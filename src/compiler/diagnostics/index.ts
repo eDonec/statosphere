@@ -1,3 +1,5 @@
+import ss2001 from "./ss2001.ts";
+
 export type DiagnosticCode = `SS${number}`;
 
 export interface Diagnostic {
@@ -17,7 +19,7 @@ export interface DiagnosticDefinition<Args extends readonly unknown[] = readonly
   fix?(...args: Args): string;
 }
 
-const all: readonly DiagnosticDefinition[] = [];
+const all: readonly DiagnosticDefinition[] = [ss2001];
 
 export const definitions: ReadonlyMap<DiagnosticCode, DiagnosticDefinition> = new Map(
   all.map((definition) => [definition.code, definition]),
