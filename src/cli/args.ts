@@ -1,0 +1,74 @@
+import { parseArgs } from "node:util";
+
+export interface Flags {
+  config?: string;
+  port?: number;
+  host?: string;
+  report?: "json";
+  level?: 0 | 1 | 2;
+}
+
+export interface CommandLine {
+  command: string | undefined;
+  positionals: string[];
+  flags: Flags;
+}
+
+function hasCode(error: unknown, code: string): boolean {
+  return error instanceof Error && "code" in error && error.code === code;
+}
+
+function port(value: string): number {
+  const n = Number(value);
+  if (!/^\d+$/.test(value) || n > 65535) throw new Error(`--port must be a whole number from 0 to 65535, got "${value}".`);
+  return n;
+}
+
+function level(value: string): 0 | 1 | 2 {
+  if (value === "0" || value === "1" || value === "2") return Number(value) as 0 | 1 | 2;
+  throw new Error(`--level must be 0, 1 or 2, got "${value}".`);
+}
+
+export function parseCommandLine(argv: readonly string[]): CommandLine {
+  let parsed: ReturnType<typeof parse>;
+  try {
+    parsed = parse(argv);
+  } catch (error) {
+    if (hasCode(error, "ERR_PARSE_ARGS_UNKNOWN_OPTION")) {
+      const flag = error instanceof Error ? /'([^']+)'/.exec(error.message)?.[1] : undefined;
+      throw new Error(`Unknown flag "${flag ?? "?"}". Flags: --config, --port, --host, --report json, --level.`);
+    }
+    if (hasCode(error, "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") && error instanceof Error) {
+      const flag = /--[a-z]+/.exec(error.message)?.[0] ?? "A flag";
+      throw new Error(`${flag} needs a value.`);
+    }
+    throw error;
+  }
+  const { values, positionals } = parsed;
+  const flags: Flags = {};
+  if (values.config !== undefined) flags.config = values.config;
+  if (values.port !== undefined) flags.port = port(values.port);
+  if (values.host !== undefined) flags.host = values.host;
+  if (values.report !== undefined) {
+    if (values.report !== "json") throw new Error(`--report accepts only json, got "${values.report}".`);
+    flags.report = "json";
+  }
+  if (values.level !== undefined) flags.level = level(values.level);
+  const [command, ...rest] = positionals;
+  return { command, positionals: rest, flags };
+}
+
+function parse(argv: readonly string[]) {
+  return parseArgs({
+    args: [...argv],
+    strict: true,
+    allowPositionals: true,
+    options: {
+      config: { type: "string" },
+      port: { type: "string" },
+      host: { type: "string" },
+      report: { type: "string" },
+      level: { type: "string" },
+    },
+  });
+}
