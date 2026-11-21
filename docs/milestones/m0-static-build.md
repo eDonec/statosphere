@@ -283,21 +283,21 @@ The exit test of `SPEC.md` section 26 for M0 is: "A static multi-page site build
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| `npm run verify` on CI, Node 22.18.0 | passes | |
-| `npm run verify` on CI, Node 24 | passes | |
-| `stato build` in `examples/site` | exit code 0; writes 5 HTML pages (index, about, three posts), and also `404.html`, `sitemap.xml` and `robots.txt` | |
-| `statosphere build` in `examples/site` | same output, byte for byte | |
-| `<script>` elements in the output | 0 | |
-| Script bytes in the build report, every page | 0 | |
-| Two builds of `examples/site` | byte-identical | |
-| Browser tests on `python3 -m http.server`, script on and off | pass, none skipped | |
-| Browser tests on `busybox httpd`, script on and off | pass, none skipped | |
-| Diagnostics with a trigger and a near miss | 7 of 7: `SS1010`, `SS1011`, `SS2001`, `SS2002`, `SS2003`, `SS2004`, `SS2010` | |
-| Feature fixtures | 4 of 4 pass | |
-| Files under `src/` that import `typescript` outside `src/compiler/ts/` | 0, held by the lint rule and its guard case | |
-| `dependencies` in `package.json` | `esbuild` and `typescript` only, held by a test | |
-| `SPEC.md` rows of "Changes this plan makes to SPEC.md" applied | all | |
-| Wall time of one `stato build` of the generated site (200 components, 500 pages), on the owner's laptop, against `SPEC.md` 25.3 | under 20 s | |
+| `npm run verify` on CI, Node 22.18.0 | passes | passes: 286 node tests, 51 browser tests, none failed or skipped (CI run 44934684453 on `dca7615`) |
+| `npm run verify` on CI, Node 24 | passes | passes: 286 node tests, 51 browser tests, none failed or skipped (CI run 44934684453 on `dca7615`) |
+| `stato build` in `examples/site` | exit code 0; writes 5 HTML pages (index, about, three posts), and also `404.html`, `sitemap.xml` and `robots.txt` | exit code 0; writes `index.html`, `about/index.html`, `blog/first-post/index.html`, `blog/second-post/index.html`, `blog/third-post/index.html`, `404.html`, `sitemap.xml`, `robots.txt` and the one stylesheet `_stato/site-FDX5BET6.css` |
+| `statosphere build` in `examples/site` | same output, byte for byte | same output, byte for byte (`diff -r`), and the same through `npx stato build` |
+| `<script>` elements in the output | 0 | 0, held by `test/invariants.test.ts` |
+| Script bytes in the build report, every page | 0 | 0 on every page, held by `test/output.test.ts` |
+| Two builds of `examples/site` | byte-identical | byte-identical file list and bytes, held by `test/invariants.test.ts` |
+| Browser tests on `python3 -m http.server`, script on and off | pass, none skipped | pass in Chromium, Firefox and WebKit, none skipped (CI run 44934684453 on `dca7615`) |
+| Browser tests on `busybox httpd`, script on and off | pass, none skipped | pass in Chromium, Firefox and WebKit, none skipped (CI run 44934684453 on `dca7615`) |
+| Diagnostics with a trigger and a near miss | 7 of 7: `SS1010`, `SS1011`, `SS2001`, `SS2002`, `SS2003`, `SS2004`, `SS2010` | 7 of 7 pass in `test/diagnostics.test.ts` |
+| Feature fixtures | 4 of 4 pass | 4 of 4 pass in `test/fixtures.test.ts` |
+| Files under `src/` that import `typescript` outside `src/compiler/ts/` | 0, held by the lint rule and its guard case | 0; `npm run lint` clean, guard case passes |
+| `dependencies` in `package.json` | `esbuild` and `typescript` only, held by a test | `esbuild` and `typescript` only; `test/invariants.test.ts` passes |
+| `SPEC.md` rows of "Changes this plan makes to SPEC.md" applied | all | all 34, each with its entry in 28.2 (`a49d705`); no `stato deploy`, `SS2070` or "pins the beta" left |
+| Wall time of one `stato build` of the generated site (200 components, 500 pages), on the owner's laptop, against `SPEC.md` 25.3 | under 20 s | 3.5 s (3489 ms), 500 HTML pages, on the owner's Windows 11 desktop (AMD Ryzen 9 7900X, 24 threads, 32 GB), Node 24.22.2, 2026-11-21. Not the laptop the row names; to be repeated there |
 
 ## Walked
 
