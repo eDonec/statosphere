@@ -1,6 +1,7 @@
 import { $a, $h, $u, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export default function Page($props: unknown, $ctx: RenderContext) {
+  $ctx.used($file);
   const on = true;
   const off = false;
   const nothing = null;

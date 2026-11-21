@@ -1,0 +1,59 @@
+declare function $state<T>(initial: T): T;
+
+declare function $derived<T>(value: T): T;
+
+declare function $effect(run: () => void): void;
+
+declare function $client(run: () => void): void;
+
+declare const $ref: {
+  <T extends Element>(): T;
+  all<T extends Element>(): T[];
+};
+
+declare function $id(): string;
+
+declare const $dev: boolean;
+
+declare function $resource<T>(
+  fetcher: (request: { readonly signal: AbortSignal }) => Promise<T>,
+  options: { readonly initial: T; readonly when?: "attach" | "manual" },
+): {
+  readonly value: T;
+  readonly loading: boolean;
+  readonly error: unknown;
+  readonly refresh: () => void;
+};
+declare function $resource<T>(
+  fetcher: (request: { readonly signal: AbortSignal }) => Promise<T>,
+  options?: { readonly when?: "attach" | "manual" },
+): {
+  readonly value: T | undefined;
+  readonly loading: boolean;
+  readonly error: unknown;
+  readonly refresh: () => void;
+};
+
+declare const $context: {
+  <T>(fallback?: T): {
+    readonly Provider: (props: { value: T; children?: import("../../dist/index.js").Children }) => JSX.Element;
+  };
+  live<T>(): {
+    readonly Provider: (props: { value: T; children?: import("../../dist/index.js").Children }) => JSX.Element;
+  };
+};
+
+declare function $use<T>(context: {
+  readonly Provider: (props: { value: T; children?: import("../../dist/index.js").Children }) => JSX.Element;
+}): T;
+
+declare function $store<T extends object>(
+  initial: T,
+  options?: {
+    readonly persist?: "local" | "session";
+    readonly key?: string;
+    readonly version?: number;
+    readonly migrate?: (old: unknown, version: number) => T;
+    readonly reflect?: { readonly [Field in keyof T]?: `data-${string}` };
+  },
+): T;

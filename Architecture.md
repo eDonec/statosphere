@@ -18,6 +18,7 @@ Last updated: 2026-11-21.
 | ------ | ----- |
 | `src/` | The package source, compiled by `tsc` to `dist/` |
 | `test/` | `node:test` files, and `test/helpers/` for writing test sites under `.tmp/` |
+| `scripts/` | Repository scripts run with Node, such as the generator of `src/types/jsx.d.ts` |
 | `fixtures/` | Compiler feature fixtures (input and expected output) and one folder per diagnostic code |
 | `docs/` | The design, the milestone files and the code notes |
 | `.github/workflows/` | CI |
@@ -33,6 +34,7 @@ Last updated: 2026-11-21.
 | Diagnostics | `src/compiler/diagnostics/` | The diagnostic type, the registry of codes, one file per code, and the formatter with its code frame |
 | Emit-server | `src/compiler/emit-server/` | Writes the server variant of a static module by splicing its source: JSX becomes string concatenation with escaping calls, and every component gains the render context; reports `SS1010` and `SS1011` |
 | Splice | `src/compiler/splice.ts` | Builds output text from copied source ranges and generated text, recording each copied range |
+| Types | `src/types/` | The hand-written public type entry, the rune globals, the JSX runtime module and the generated element and attribute types |
 | HTML tables | `src/compiler/html-tables.ts` | The hand-kept HTML lists the compiler and the render helpers share |
 | Render helpers | `src/render/` | The code emitted server modules call: escaping, attributes, URLs, `<Head>`, ids, and `finish`, which resolves a page's tokens into its HTML and usage record |
 | Browser helpers | `src/client/` | Helpers that also reach the browser, in their own TypeScript project: `safeUrl` |

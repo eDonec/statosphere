@@ -25,6 +25,17 @@ Terms are defined in `SPEC.md` section 3.
 - The shapes of `csp`, `budgets` and `load` in `src/config/define.ts` are provisional until their milestones, because `SPEC.md` 5.3 does not give them; only the default is accepted until then.
 - `src/cli/main.ts` exports `main(argv, io)` for tests and runs itself only when the real path of `process.argv[1]` is this module, because npm's bin links on Unix are symlinks.
 
+## Types
+
+- `src/types/` is excluded from `tsconfig.json`: `index.d.ts` re-exports `dist/index.d.ts`, and as a build input it would make `tsc --build` refuse to overwrite its own output (TS5055).
+- `src/types/jsx.d.ts` and `runes.d.ts` are global scripts, so `declare namespace JSX` is the one namespace in the repository; TypeScript finds the JSX types there because `statosphere/jsx-runtime` (`jsx-runtime.d.ts`) only references `jsx.d.ts` and exports nothing.
+- Regenerate `src/types/jsx.d.ts` with `node scripts/gen-jsx-types.ts` (an output path may be given) whenever the `typescript` version changes; `test/fixtures.test.ts` compares the checked-in file with a fresh run byte for byte.
+  The generator opens a session on a throwaway project in the OS temp folder with `lib: ["esnext", "dom"]` and reads `lib.dom.d.ts` from `session.files()`, because `scripts/` may not import `typescript`.
+- Every entry of `scripts/jsx-attribute-exceptions.ts` must still match `lib.dom.d.ts`: a removal names `Interface.property` as the DOM library declares it, and the generator fails on an entry that matches nothing, so a new TypeScript version cannot leave the table silently stale.
+- Every generated attribute has the type `Value` (string, number, boolean, `null` or `undefined`), because SPEC 7.3 gives a meaning to each of them on every attribute kind; only `class` and `style` have their own types, from the `types` table.
+- `Children` in `src/index.ts` is the union of everything SPEC 7.4 renders, not `Html`, because TypeScript checks a JSX child by its own type: `<Card>text</Card>` passes a `string` to `children`. At run time a component's `children` is always what `$h` returns, an `Html` or a promise of one.
+- `on*` handlers are one template-literal index signature, `` `on${Capitalize<string>}` ``, so a handler's event is typed `Event`; the DOM library names events in lower case and cannot give the camel-case names of SPEC 7.2.
+
 ## TypeScript session
 
 - `session.types` sends every node it is given in one `checker.getTypeAtLocation(nodes)` call, which the API sends as one `getTypeAtLocations` request.
@@ -71,7 +82,8 @@ Terms are defined in `SPEC.md` section 3.
 - The head token goes after the last direct child of the first `<head>` element that is a `<meta>` with `charset` or a constant `name` of `viewport` (any case), else straight after `<head>`; `headToken` in `emit-server/head.ts` is the one copy of its text, which `src/build/finalise.ts` imports.
 - A component with no parameter gains `$props: unknown, $ctx: RenderContext`; one with parameters gains `, $ctx: RenderContext` after its first; a parenthesis-free arrow parameter is wrapped in parentheses.
   The parameter list is parenthesised when the character before `parameters.pos` is `(`.
-- `$ctx.used($file);` goes right after a block body's `{`, on its own line with the first statement's indentation when that statement starts a line.
+- Every component function records its use, whether or not its module imports CSS, because CSS can reach a component module through a module with no component (`moduleCss` in `src/build/css-graph.ts`).
+  `$ctx.used($file);` goes right after a block body's `{`, on its own line with the first statement's indentation when that statement starts a line; an expression body becomes `($ctx.used($file), <body>)`.
 - Until M1, `emitServer` throws a plain `Error`, with no `SS` code, for a call of any rune but `$id`, a `key`, `ref`, `use` or `load` attribute, an attribute matching `on[A-Z]` on any element or starting with `on` (any case) on a host element, and a spread attribute on a host element.
   A spread attribute on a component is compiled as an object spread.
 - `emitServer` also throws a plain `Error` for a use of the render context outside every component function: `$id()`, a component call, `<Head>`, or a URL attribute, since `$u` takes `$ctx`; JSX inside a function nested in a component is inside it.
@@ -125,6 +137,20 @@ Terms are defined in `SPEC.md` section 3.
 
 - `finalisePage(html, usage, { stylesheets })` in `finalise.ts` replaces the first head token with `usage.head` and then one stylesheet link per given URL, and returns `{ ok: true, html }` or `{ ok: false, diagnostic }`.
   Until M0 task 11 it never returns a diagnostic and a page with no token comes back unchanged; that task adds the doctype and `SS2004`.
+- `createServerGraph(config, routes, session, root)` takes the project root as a fourth parameter, because `ResolvedConfig` holds no root and `Route.file` is relative to it.
+- Every site module must be an esbuild entry for splitting to give it a chunk of its own, and only a build finds the components.
+  `rebuild` starts from the route and layout files, and when the plugin loads a site module that is not an entry, it reopens the context with the new entries and builds again; the entry list only grows.
+- Each module's code lands in `chunks/chunk-<hash>.mjs` (esbuild names every chunk `chunk`), and esbuild's `__export` helper gets a chunk of its own.
+  Only the render entry and the files it reaches are written; the per-module entry files esbuild also emits re-export a chunk and are never loaded, so they are dropped.
+- The server build does not set `publicPath`, because esbuild also puts it in front of the import paths between chunks, which Node then cannot load.
+  The plugin loads each imported asset with a small esbuild build of its own that uses the `file` loader with `assetNames` and `publicPath`, and keeps the asset bytes in memory; the CSS build sets both directly, and the two give the same URL for the same file.
+- The server build sets `minifySyntax`, because esbuild keeps `if (false)` from the `$dev` define without it.
+- Metafile entry points of virtual modules read `<namespace>:<path>`, so the plugin resolves `stato:render-entry` to the path `render-entry` in the namespace `stato`, giving `stato:render-entry`.
+- A CSS import in a server module resolves to its real path with `sideEffects: false` and loads as an empty module, so esbuild drops the import; a bare CSS specifier resolves with `createRequire`, because `packages: "external"` would make `build.resolve` return it as external.
+- The plugin records each site module's runtime imports (`runtimeImports` in `nodes.ts`: imports and `export ... from`, type-only ones left out) in source order, resolving module imports with `build.resolve`, and records whether the module has a component function.
+  Records, assets and diagnostics are sorted by path before `rebuild` returns them, because esbuild loads modules in parallel.
+- `module-store.ts` deletes only files it wrote itself, because `loadConfig` puts its temporary bundle in the same folder.
+- In `css-graph.ts` a page links the entry of its layout chain and one entry per other module of `[route.file, ...used]` with CSS, sorted by the site-wide position of each entry's files; entries with the same file list are one stylesheet.
 
 ## Dev server
 

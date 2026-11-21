@@ -1261,11 +1261,13 @@ What emit-server writes:
 *   **The source file** is written once per module as
     `const $file = "<path>"`, relative to the project root with `/`
     separators. `$u` receives it with the source offset of the attribute.
-*   **Stylesheet use.** In a module that imports a CSS file, every component
-    function gains `$ctx.used($file);` as its first statement. An arrow
-    function with an expression body gets `($ctx.used($file), <body>)`. A
-    module with no CSS import gets nothing. `Usage.stylesheets` is the list
-    of recorded `$file` values, sorted.
+*   **Stylesheet use.** Every component function gains `$ctx.used($file);`
+    as its first statement, whether or not its module imports CSS, because
+    CSS can reach a component module through a module with no component. An
+    arrow function with an expression body gets `($ctx.used($file), <body>)`.
+    The call runs at build time only and adds no browser bytes.
+    `Usage.stylesheets` is the list of recorded `$file` values, sorted. The
+    CSS build maps each one to the CSS of that module, which may be empty.
 *   **Reserved attributes.** In M0 `key`, `ref`, `use` and `load` on an
     element are refused with the same plain error as a rune call, because
     their features arrive in M1 and M3.
@@ -1416,13 +1418,42 @@ export interface BuildResult { ok: boolean; diagnostics: readonly Diagnostic[]; 
 export function build(options: BuildOptions): Promise<BuildResult>;
 
 // src/build/server-graph.ts
+export interface ServerBuild {
+  /** The file URL of the render entry. */
+  entryUrl: string;
+  /** The files written this time, relative to the cache folder, sorted. */
+  written: readonly string[];
+  /** Each site module by root-relative path, sorted: whether it has a component function, and its runtime imports in source order. */
+  modules: ReadonlyMap<string, ModuleRecord>;
+  /** Imported assets, held in memory: `path` is `<assetsDir>/<name>-<hash>.<ext>`. */
+  assets: readonly OutputAsset[];
+  /** SS1010 and SS1011 from emit-server, sorted by file and offset. */
+  diagnostics: readonly Diagnostic[];
+}
 export interface ServerGraph {
-  /** Builds or rebuilds. Returns the file URL of the render entry and the files written this time. */
-  rebuild(): Promise<{ entryUrl: string; written: readonly string[] }>;
+  /** Builds or rebuilds. */
+  rebuild(): Promise<ServerBuild>;
   /** Removes the cache folder. */
   close(): Promise<void>;
 }
-export function createServerGraph(config: ResolvedConfig, routes: readonly Route[], session: Session): ServerGraph;
+/** `root` is the project root, because `ResolvedConfig` holds none. */
+export function createServerGraph(config: ResolvedConfig, routes: readonly Route[], session: Session, root: string): ServerGraph;
+
+// src/compiler/plugin.ts
+export type ModuleImport = { kind: "css"; file: string } | { kind: "module"; file: string };
+export interface ModuleRecord { component: boolean; imports: readonly ModuleImport[]; }
+export interface OutputAsset { path: string; contents: Uint8Array; }
+
+// src/build/css-graph.ts
+export interface CssBuild {
+  /** Every CSS file in the site-wide order. */
+  order: readonly string[];
+  /** Stylesheets and their assets, held in memory, paths relative to `outDir`. */
+  files: readonly OutputAsset[];
+  /** The stylesheet URLs a page links, with `base`, from its route and `Usage.stylesheets`. */
+  stylesheets(route: Route, used: readonly string[]): readonly string[];
+}
+export function buildCss(config: ResolvedConfig, root: string, routes: readonly Route[], modules: ReadonlyMap<string, ModuleRecord>): Promise<CssBuild>;
 
 // src/build/report.ts
 export interface Report {
@@ -1430,8 +1461,8 @@ export interface Report {
 }
 
 // src/index.ts: the public types
-/** Opaque rendered HTML, as a component receives it in `children`. */
-export type Children = Html;
+/** What a component receives in `children` and may return: rendered HTML or any child value of SPEC.md 7.4. TypeScript checks each JSX child by its own type, so this is a union; at run time `children` is what `$h` returns. */
+export type Children = Html | string | number | boolean | null | undefined | Promise<Children> | readonly Children[];
 type PathsEntry<F> = F extends () => infer R ? Awaited<R> extends readonly (infer E)[] ? E : never : never;
 export interface PageProps<F = undefined> {
   params: F extends undefined ? Record<string, string> : PathsEntry<F> extends { params: infer P } ? P : Record<string, string>;
@@ -1457,12 +1488,33 @@ context. It passes the root layout's result to `finish`.
     output extension to `.mjs`, so Node loads each file as an ES module
     whatever the site's `package.json` says. It runs with `write: false`, and
     the module store writes the code files.
-*   **Assets.** The server build sets `assetNames` to
-    `<assetsDir>/[name]-[hash]` and `publicPath` to `base`, so an imported
-    asset is the URL `<base><assetsDir>/<name>-<hash>.<ext>`. Asset output
-    files are not written to the cache folder. The server graph keeps them in
-    memory and `write.ts` writes them under `outDir`. `$u` does not prepend
-    `base` to a URL that already starts with `<base><assetsDir>/`.
+*   **Entries.** Every site module is an entry, so that code splitting gives
+    each one a chunk of its own. The entry list starts with the route and
+    layout files. When the plugin loads a site module that is not an entry,
+    the graph reopens its esbuild context with the new entries and builds
+    again. The list only grows.
+*   **Written files.** Each module's code is in `chunks/chunk-<hash>.mjs`,
+    because esbuild names every chunk `chunk`. esbuild's runtime helpers get
+    a chunk of their own. Only the render entry and the chunks it reaches are
+    written. The per-module entry files only re-export a chunk, are never
+    loaded, and are dropped.
+*   **The module store.** It writes only files that are new, and deletes the
+    files that none of the three newest versions use. It deletes only files
+    it wrote itself, because `loadConfig` puts its temporary bundle in the
+    same folder. `close()` removes the folder.
+*   **`$dev`.** The server build defines `$dev` as `false` and sets
+    `minifySyntax`, because esbuild keeps an `if (false)` branch without it.
+*   **Assets.** The server build sets no `publicPath`, because esbuild also
+    puts it in front of the import paths between chunks, which Node then
+    cannot load. The plugin loads each imported asset with a small esbuild
+    build of its own, which uses the `file` loader with `assetNames` set to
+    `<assetsDir>/[name]-[hash]` and `publicPath` set to `base`. An imported
+    asset is therefore the URL `<base><assetsDir>/<name>-<hash>.<ext>`. The
+    CSS build sets both options directly and gives the same URL for the same
+    file. Asset output files are not written to the cache folder. The server
+    graph keeps them in memory and `write.ts` writes them under `outDir`.
+    `$u` does not prepend `base` to a URL that already starts with
+    `<base><assetsDir>/`.
 *   **CSS order.** The plugin records each module's imports in source order.
     The order of all CSS files is their order of first visit in one walk of
     that record. The walk starts at the root layout, then takes every other

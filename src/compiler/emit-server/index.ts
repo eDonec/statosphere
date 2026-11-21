@@ -3,7 +3,6 @@ import { urlAttributes } from "../html-tables.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
 import {
   type ComponentFunction,
-  type ImportDeclaration,
   isBlock,
   isComponentFunction,
   isHostTag,
@@ -13,7 +12,6 @@ import {
   isJsxOpeningElement,
   isJsxSelfClosingElement,
   isJsxSpreadAttribute,
-  isStringLiteral,
   jsxAttributeName,
   jsxTagName,
   type JsxTagged,
@@ -103,10 +101,6 @@ function refuseLaterFeatures(tree: SourceFile, source: string, file: string): vo
   });
 }
 
-function importsCss(imports: readonly ImportDeclaration[]): boolean {
-  return imports.some((i) => isStringLiteral(i.moduleSpecifier) && i.moduleSpecifier.text.endsWith(".css"));
-}
-
 function indentBefore(source: string, offset: number): string | undefined {
   const lineStart = source.lastIndexOf("\n", offset - 1) + 1;
   const lead = source.slice(lineStart, offset);
@@ -118,7 +112,6 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   refuseLaterFeatures(tree, source, file);
 
   const imports = tree.statements.filter(isImportDeclaration);
-  const usesCss = importsCss(imports);
   const insertions = new Map<number, string[]>();
   const insert = (at: number, text: string): void => {
     const list = insertions.get(at);
@@ -154,7 +147,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       insert(first.end, ", $ctx: RenderContext)");
     }
     const body = fn.body;
-    if (!usesCss || body === undefined) continue;
+    if (body === undefined) continue;
     if (!isBlock(body)) {
       usedBodies.add(body);
       continue;

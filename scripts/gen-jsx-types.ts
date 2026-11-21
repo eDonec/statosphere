@@ -1,0 +1,284 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type InterfaceDeclaration,
+  isInterfaceDeclaration,
+  isLiteralTypeNode,
+  isParenthesizedTypeNode,
+  isPropertySignatureDeclaration,
+  isSetAccessorDeclaration,
+  isTemplateLiteralTypeNode,
+  isTypeAliasDeclaration,
+  isTypeReferenceNode,
+  isUnionTypeNode,
+  type Node,
+  type SourceFile,
+  SyntaxKind,
+  type TypeNode,
+} from "../src/compiler/ts/nodes.ts";
+import { openSession } from "../src/compiler/ts/session.ts";
+import { additions, prefixes, removals, renames, types } from "./jsx-attribute-exceptions.ts";
+
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
+
+const header = [
+  "declare namespace JSX {",
+  "  type Value = string | number | boolean | null | undefined;",
+  "  type Class = Value | readonly Class[] | { readonly [name: string]: boolean | null | undefined };",
+  "  type Style = string | { readonly [property: string]: string | number | boolean | null | undefined };",
+  "  type Key = string | number;",
+  '  type Load = "eager" | "visible" | "idle" | "interact" | { readonly media: string };',
+  "  type Handler = (event: Event) => void;",
+  '  type Child = import("../../dist/index.js").Children;',
+  '  type Element = import("../../dist/render/html.js").Html;',
+  "  type ElementType = keyof IntrinsicElements | ((props: never) => Child);",
+  "  interface ElementChildrenAttribute {",
+  "    children: unknown;",
+  "  }",
+  "  interface IntrinsicAttributes {",
+  "    key?: Key;",
+  "    load?: Load;",
+  "  }",
+  "  interface Reserved {",
+  "    children?: Child;",
+  "    key?: Key;",
+  "    load?: Load;",
+  "    ref?: globalThis.Element | readonly globalThis.Element[];",
+  "    use?: unknown;",
+  `    [handler: \`on\${Capitalize<string>}\`]: Handler | undefined;`,
+  `    [data: \`data-\${string}\`]: Value;`,
+  "  }",
+  "  interface OpenAttributes extends Reserved {",
+  "    [attribute: string]: unknown;",
+  "  }",
+];
+
+interface DomLib {
+  interfaces: Map<string, InterfaceDeclaration[]>;
+  aliases: Map<string, TypeNode>;
+}
+
+function readDomLib(tree: SourceFile): DomLib {
+  const interfaces = new Map<string, InterfaceDeclaration[]>();
+  const aliases = new Map<string, TypeNode>();
+  for (const statement of tree.statements) {
+    if (isInterfaceDeclaration(statement)) {
+      const name = statement.name.text;
+      interfaces.set(name, [...(interfaces.get(name) ?? []), statement]);
+    } else if (isTypeAliasDeclaration(statement) && statement.typeParameters === undefined) {
+      aliases.set(statement.name.text, statement.type);
+    }
+  }
+  return { interfaces, aliases };
+}
+
+function isAttributeType(lib: DomLib, type: TypeNode | undefined, seen: ReadonlySet<string> = new Set()): boolean {
+  if (type === undefined) return false;
+  switch (type.kind) {
+    case SyntaxKind.StringKeyword:
+    case SyntaxKind.NumberKeyword:
+    case SyntaxKind.BooleanKeyword:
+      return true;
+  }
+  if (isParenthesizedTypeNode(type)) return isAttributeType(lib, type.type, seen);
+  if (isTemplateLiteralTypeNode(type)) return true;
+  if (isLiteralTypeNode(type)) {
+    const kind = type.literal.kind;
+    return (
+      kind === SyntaxKind.StringLiteral ||
+      kind === SyntaxKind.NullKeyword ||
+      kind === SyntaxKind.TrueKeyword ||
+      kind === SyntaxKind.FalseKeyword
+    );
+  }
+  if (isUnionTypeNode(type)) {
+    const members = type.types.filter((member) => !isNullType(member));
+    return members.length > 0 && members.every((member) => isAttributeType(lib, member, seen));
+  }
+  if (isTypeReferenceNode(type) && type.typeArguments === undefined) {
+    const name = type.typeName.getText();
+    const alias = lib.aliases.get(name);
+    return alias !== undefined && !seen.has(name) && isAttributeType(lib, alias, new Set([...seen, name]));
+  }
+  return false;
+}
+
+function isNullType(type: TypeNode): boolean {
+  return isLiteralTypeNode(type) && type.literal.kind === SyntaxKind.NullKeyword;
+}
+
+function isReadonly(member: Node & { modifiers?: readonly Node[] }): boolean {
+  return (member.modifiers ?? []).some((modifier) => modifier.kind === SyntaxKind.ReadonlyKeyword);
+}
+
+function attributeName(property: string): string {
+  const renamed = renames[property];
+  if (renamed !== undefined) return renamed;
+  for (const [prefix, replacement] of prefixes) {
+    const next = property[prefix.length];
+    if (property.startsWith(prefix) && next !== undefined && next >= "A" && next <= "Z") {
+      return replacement + property.slice(prefix.length).toLowerCase();
+    }
+  }
+  return property.toLowerCase();
+}
+
+function parentsOf(declarations: readonly InterfaceDeclaration[]): string[] {
+  const parents: string[] = [];
+  for (const declaration of declarations) {
+    for (const clause of declaration.heritageClauses ?? []) {
+      for (const type of clause.types) {
+        if (isTypeReferenceNode(type)) parents.push(type.typeName.getText());
+      }
+    }
+  }
+  return parents;
+}
+
+function tagsOf(lib: DomLib, map: string): [tag: string, element: string][] {
+  const declarations = lib.interfaces.get(map);
+  if (declarations === undefined) throw new Error(`lib.dom.d.ts has no ${map}.`);
+  const tags: [string, string][] = [];
+  for (const declaration of declarations) {
+    for (const member of declaration.members) {
+      if (!isPropertySignatureDeclaration(member) || member.type === undefined || !isTypeReferenceNode(member.type)) {
+        continue;
+      }
+      tags.push([member.name.getText().replace(/^"(.*)"$/, "$1"), member.type.typeName.getText()]);
+    }
+  }
+  return tags;
+}
+
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function propertyKey(name: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name);
+}
+
+function generate(lib: DomLib): string {
+  const own = new Map<string, Map<string, string>>();
+  const parents = new Map<string, string[]>();
+  const usedRemovals = new Set<string>();
+  const usedRenames = new Set<string>();
+
+  const collect = (name: string): void => {
+    if (own.has(name)) return;
+    const declarations = lib.interfaces.get(name);
+    if (declarations === undefined) throw new Error(`lib.dom.d.ts has no interface ${name}.`);
+    const attributes = new Map<string, string>();
+    own.set(name, attributes);
+    parents.set(name, parentsOf(declarations));
+    const add = (attribute: string, origin: string): void => {
+      if (attributes.has(attribute)) throw new Error(`${origin} gives ${name} a second "${attribute}" attribute.`);
+      attributes.set(attribute, types[attribute] ?? "Value");
+    };
+    for (const declaration of declarations) {
+      for (const member of declaration.members) {
+        let type: TypeNode | undefined;
+        if (isPropertySignatureDeclaration(member) && !isReadonly(member)) type = member.type;
+        else if (isSetAccessorDeclaration(member)) type = member.parameters[0]?.type;
+        else continue;
+        if (!isAttributeType(lib, type)) continue;
+        const property = member.name.getText();
+        const key = `${name}.${property}`;
+        if (removals.includes(key)) {
+          usedRemovals.add(key);
+          continue;
+        }
+        if (renames[property] !== undefined) usedRenames.add(property);
+        add(attributeName(property), key);
+      }
+    }
+    for (const attribute of additions[name] ?? []) add(attribute, `The addition ${name}.${attribute}`);
+    for (const parent of parents.get(name) ?? []) collect(parent);
+  };
+
+  const html = tagsOf(lib, "HTMLElementTagNameMap");
+  const htmlTags = new Set(html.map(([tag]) => tag));
+  const open = [...tagsOf(lib, "SVGElementTagNameMap"), ...tagsOf(lib, "MathMLElementTagNameMap")]
+    .map(([tag]) => tag)
+    .filter((tag) => !htmlTags.has(tag));
+  for (const [, element] of html) collect(element);
+
+  const stale = [
+    ...removals.filter((key) => !usedRemovals.has(key)).map((key) => `removal ${key}`),
+    ...Object.keys(renames)
+      .filter((property) => !usedRenames.has(property))
+      .map((property) => `rename ${property}`),
+    ...Object.keys(additions)
+      .filter((name) => !own.has(name))
+      .map((name) => `additions for ${name}`),
+    ...Object.keys(types)
+      .filter((attribute) => ![...own.values()].some((attributes) => attributes.has(attribute)))
+      .map((attribute) => `type for ${attribute}`),
+  ];
+  if (stale.length > 0) throw new Error(`The exception table no longer matches lib.dom.d.ts: ${stale.join(", ")}.`);
+
+  const effective = new Map<string, string[]>();
+  const bearersOf = (name: string): string[] => {
+    const known = effective.get(name);
+    if (known !== undefined) return known;
+    const result = (own.get(name)?.size ?? 0) > 0 ? [name] : unique((parents.get(name) ?? []).flatMap(bearersOf));
+    effective.set(name, result);
+    return result;
+  };
+  const typeName = (name: string): string => (name.endsWith("Attributes") ? name : `${name}Attributes`);
+
+  const lines = [...header];
+  for (const name of [...own.keys()].sort(compare)) {
+    const attributes = own.get(name);
+    if (attributes === undefined || attributes.size === 0) continue;
+    const bases = unique((parents.get(name) ?? []).flatMap(bearersOf)).map(typeName);
+    lines.push(`  interface ${typeName(name)} extends ${(bases.length > 0 ? bases : ["Reserved"]).join(", ")} {`);
+    for (const attribute of [...attributes.keys()].sort(compare)) {
+      lines.push(`    ${propertyKey(attribute)}?: ${attributes.get(attribute)};`);
+    }
+    lines.push("  }");
+  }
+  const entries: [string, string][] = [
+    ...html.map(([tag, element]): [string, string] => {
+      const bearers = bearersOf(element).map(typeName);
+      return [tag, bearers.length > 0 ? bearers.join(" & ") : "Reserved"];
+    }),
+    ...open.map((tag): [string, string] => [tag, "OpenAttributes"]),
+  ];
+  lines.push("  interface IntrinsicElements {");
+  for (const [tag, type] of entries.sort(([a], [b]) => compare(a, b))) lines.push(`    ${propertyKey(tag)}: ${type};`);
+  lines.push("  }", "}", "");
+  return lines.join("\n");
+}
+
+function unique(names: readonly string[]): string[] {
+  return [...new Set(names)];
+}
+
+function generateFromSession(): string {
+  const project = mkdtempSync(join(tmpdir(), "statosphere-jsx-types-"));
+  try {
+    writeFileSync(
+      join(project, "tsconfig.json"),
+      JSON.stringify({ compilerOptions: { lib: ["esnext", "dom"], types: [], noEmit: true }, files: ["empty.ts"] }),
+    );
+    writeFileSync(join(project, "empty.ts"), "export {};\n");
+    const session = openSession(join(project, "tsconfig.json"));
+    try {
+      const file = session.files().find((name) => name.endsWith("/lib.dom.d.ts"));
+      if (file === undefined) throw new Error("The TypeScript session has no lib.dom.d.ts.");
+      return generate(readDomLib(session.tree(file)));
+    } finally {
+      session.close();
+    }
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+}
+
+const output = resolve(process.argv[2] ?? join(repoRoot, "src", "types", "jsx.d.ts"));
+const text = generateFromSession();
+mkdirSync(dirname(output), { recursive: true });
+writeFileSync(output, text);

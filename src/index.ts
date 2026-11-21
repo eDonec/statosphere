@@ -5,7 +5,7 @@ export type { Config } from "./config/define.ts";
 export { Head } from "./render/head.ts";
 export { raw } from "./render/raw.ts";
 
-export type Children = Html;
+export type Children = Html | string | number | boolean | null | undefined | Promise<Children> | readonly Children[];
 
 type PathsEntry<F> = F extends () => infer R ? (Awaited<R> extends readonly (infer E)[] ? E : never) : never;
 

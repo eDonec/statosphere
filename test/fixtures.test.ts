@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { finalisePage } from "../src/build/finalise.ts";
@@ -37,6 +38,7 @@ const emitter = openEmitter("fixtures-parse", {
     "export const Tag = () => <b />;",
     "",
   ].join("\n"),
+  "unit/no-css.tsx": 'import { tone } from "./tone.ts";\n\nexport const Chip = () => <i class={tone} />;\n',
   "unit/head-open.tsx": [
     "export default function Root() {",
     "  return (",
@@ -173,7 +175,156 @@ describe("splice", () => {
   });
 });
 
+describe("JSX types", () => {
+  const authorConfig = JSON.stringify({
+    compilerOptions: {
+      jsx: "preserve",
+      jsxImportSource: "statosphere",
+      types: ["statosphere"],
+      module: "esnext",
+      moduleResolution: "bundler",
+      strict: true,
+    },
+    include: ["src"],
+  });
+
+  const typeCheck = (name: string, files: Readonly<Record<string, string>>): string[] => {
+    const root = writeSite(name, { "tsconfig.json": authorConfig, ...files });
+    const tsc = join(repoRoot, "node_modules", "typescript", "bin", "tsc");
+    const run = spawnSync(process.execPath, [tsc, "-p", join(root, "tsconfig.json"), "--noEmit", "--pretty", "false"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    const errors: string[] = [];
+    for (const line of `${run.stdout}${run.stderr}`.split(/\r?\n/)) {
+      if (line.trim() === "") continue;
+      if (/^\s/.test(line) && errors.length > 0) errors[errors.length - 1] += `\n${line.trim()}`;
+      else errors.push(line.replaceAll("\\", "/"));
+    }
+    return errors;
+  };
+
+  test("an author's file type-checks with HTML attribute names, aria-*, data-*, the runes and every child SPEC 7.4 allows", () => {
+    const errors = typeCheck("jsx-types-pass", {
+      "src/page.tsx": [
+        'import { type Children, Head } from "statosphere";',
+        "",
+        "function Card({ children }: { children?: Children }) {",
+        '  return <section class={["card", false && "off", { wide: true }]}>{children}</section>;',
+        "}",
+        "",
+        "async function Late({ text }: { text: string }) {",
+        "  await Promise.resolve();",
+        "  return <p>{text}</p>;",
+        "}",
+        "",
+        "export default function Page() {",
+        "  const id = $id();",
+        "  return (",
+        "    <html lang=\"en\">",
+        "      <head>",
+        '        <meta charset="utf-8" />',
+        '        <meta http-equiv="refresh" content="5" />',
+        "        <Head>",
+        "          <title>Types</title>",
+        "        </Head>",
+        "      </head>",
+        '      <body style={{ "--progress": 0.5, color: "red" }}>',
+        '        <label for={id} aria-label="Name" data-note="x">Name</label>',
+        "        <input id={id} tabindex={0} maxlength={20} disabled={false} hidden={null} />",
+        '        <video playsinline muted src="/a.mp4" />',
+        "        <Card>Text, {1}, {true}, {null}, {undefined}, {[<b>a</b>, \"b\"]}, {Promise.resolve(\"c\")}</Card>",
+        "        <Card>",
+        '          <Late text="later" />',
+        "        </Card>",
+        "        <>",
+        '          <svg viewBox="0 0 10 10" />',
+        "        </>",
+        "      </body>",
+        "    </html>",
+        "  );",
+        "}",
+        "",
+      ].join("\n"),
+      "src/runes.tsx": [
+        "export const Site = $context<{ locale: string }>();",
+        'export const cart = $store({ items: [] as string[] }, { persist: "local", key: "cart", reflect: { items: "data-items" } });',
+        "",
+        "export function Counter() {",
+        "  let count = $state(0);",
+        "  const double = $derived(count * 2);",
+        "  const box = $ref<HTMLDivElement>();",
+        "  const rows = $ref.all<HTMLLIElement>();",
+        "  const { locale } = $use(Site);",
+        '  const products = $resource(({ signal }) => fetch("/api", { signal }).then((r) => r.json() as Promise<string[]>), { initial: [] });',
+        "  $effect(() => {",
+        "    box.hidden = $dev && double > 2;",
+        "  });",
+        "  $client(async () => {",
+        "    rows.length;",
+        "  });",
+        "  return (",
+        "    <div ref={box} lang={locale} aria-busy={products.loading}>",
+        "      <button onClick={() => (count += 1)}>{count}</button>",
+        "      <button onClick={products.refresh}>{products.value.length}</button>",
+        "      <ul>{cart.items.map((item) => <li key={item} ref={rows}>{item}</li>)}</ul>",
+        "    </div>",
+        "  );",
+        "}",
+        "",
+        "export function Root() {",
+        '  return <Site.Provider value={{ locale: "en" }}><Counter /></Site.Provider>;',
+        "}",
+        "",
+      ].join("\n"),
+    });
+    assert.deepEqual(errors, []);
+  });
+
+  test("className, htmlFor and an unknown element are type errors", () => {
+    const errors = typeCheck("jsx-types-refuse", {
+      "src/class-name.tsx": 'export const a = () => <div className="x" />;\n',
+      "src/html-for.tsx": 'export const b = () => <label htmlFor="x" />;\n',
+      "src/unknown.tsx": "export const c = () => <blinky />;\n",
+    });
+    const of = (file: string): string => errors.filter((error) => error.startsWith(`src/${file}(`)).join("\n");
+    assert.deepEqual(
+      errors.filter((error) => !/^src\/(class-name|html-for|unknown)\.tsx\(/.test(error)),
+      [],
+      "no other file has an error",
+    );
+    assert.match(of("class-name.tsx"), /error TS2322: [\s\S]*Property 'className' does not exist on type 'HTMLDivElementAttributes'/);
+    assert.match(of("html-for.tsx"), /error TS2322: [\s\S]*Property 'htmlFor' does not exist on type 'HTMLLabelElementAttributes'/);
+    assert.match(of("unknown.tsx"), /error TS2339: Property 'blinky' does not exist on type 'JSX\.IntrinsicElements'/);
+  });
+
+  test("src/types/jsx.d.ts is what the generator writes", () => {
+    const out = join(repoRoot, ".tmp", "jsx-types-generated", "jsx.d.ts");
+    rmSync(dirname(out), { recursive: true, force: true });
+    const run = spawnSync(process.execPath, [join(repoRoot, "scripts", "gen-jsx-types.ts"), out], { encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(
+      readFileSync(out).equals(readFileSync(join(repoRoot, "src", "types", "jsx.d.ts"))),
+      "src/types/jsx.d.ts differs from a fresh run of scripts/gen-jsx-types.ts",
+    );
+  });
+});
+
 describe("emit-server", () => {
+  test("a module that imports no CSS still records its use in every component", () => {
+    assert.equal(
+      emitter.emit("unit/no-css.tsx", { file: "src/chip.tsx", pageModule: false }).code,
+      [
+        'import { $a, $h, type RenderContext } from "statosphere/render";',
+        'import { tone } from "./tone.ts";',
+        'const $file = "src/chip.tsx";',
+        "",
+        'export const Chip = ($props: unknown, $ctx: RenderContext) => ($ctx.used($file), $h("<i", $a("class", tone), "></i>"));',
+        "",
+      ].join("\n"),
+    );
+  });
+
   test("a module that imports CSS records its use first in every component", () => {
     assert.equal(
       emitter.emit("unit/css.tsx", { file: "src/box.tsx", pageModule: false }).code,

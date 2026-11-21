@@ -30,6 +30,7 @@ import {
   ModifierFlags,
   type Node,
 } from "typescript/ast";
+import { isExportDeclaration, isImportDeclaration, isStringLiteral, type SourceFile, SyntaxKind } from "typescript/ast";
 
 export type {
   ArrowFunction,
@@ -39,6 +40,7 @@ export type {
   FunctionDeclaration,
   FunctionExpression,
   ImportDeclaration,
+  InterfaceDeclaration,
   JsxAttribute,
   JsxAttributeLike,
   JsxChild,
@@ -51,12 +53,23 @@ export type {
   Node,
   NodeArray,
   SourceFile,
+  TypeNode,
 } from "typescript/ast";
 export {
   isArrowFunction,
   isBlock,
   isIdentifier,
   isImportDeclaration,
+  isInterfaceDeclaration,
+  isLiteralTypeNode,
+  isParenthesizedTypeNode,
+  isPropertySignatureDeclaration,
+  isSetAccessorDeclaration,
+  isTemplateLiteralTypeNode,
+  isTypeAliasDeclaration,
+  isTypeReferenceNode,
+  isUnionTypeNode,
+  SyntaxKind,
   isJsxElement,
   isJsxExpression,
   isJsxFragment,
@@ -183,4 +196,17 @@ export function findJsxAttribute(opening: JsxTagged, name: string): JsxAttribute
     if (isTsJsxAttribute(property) && jsxAttributeName(property) === name) return property;
   }
   return undefined;
+}
+
+export function runtimeImports(tree: SourceFile): readonly string[] {
+  const specifiers: string[] = [];
+  for (const statement of tree.statements) {
+    if (isImportDeclaration(statement)) {
+      if (statement.importClause?.phaseModifier === SyntaxKind.TypeKeyword) continue;
+      if (isStringLiteral(statement.moduleSpecifier)) specifiers.push(statement.moduleSpecifier.text);
+    } else if (isExportDeclaration(statement) && !statement.isTypeOnly && statement.moduleSpecifier !== undefined) {
+      if (isStringLiteral(statement.moduleSpecifier)) specifiers.push(statement.moduleSpecifier.text);
+    }
+  }
+  return specifiers;
 }
