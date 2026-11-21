@@ -1,5 +1,4 @@
-export const voidElementsSource = "HTML Living Standard, section 13.1.2 Elements: void elements";
-
+// HTML Living Standard, section 13.1.2 Elements: void elements.
 export const voidElements: ReadonlySet<string> = new Set([
   "area",
   "base",
@@ -16,8 +15,7 @@ export const voidElements: ReadonlySet<string> = new Set([
   "wbr",
 ]);
 
-export const booleanAttributesSource = "HTML Living Standard, Index, Attributes: every attribute whose value is \"Boolean attribute\"";
-
+// HTML Living Standard, Index, Attributes: every attribute whose value is "Boolean attribute".
 export const booleanAttributes: ReadonlySet<string> = new Set([
   "allowfullscreen",
   "alpha",
@@ -51,16 +49,13 @@ export const booleanAttributes: ReadonlySet<string> = new Set([
   "shadowrootserializable",
 ]);
 
-export const urlAttributesSource = "SPEC.md section 21, URL attributes, with xlink:href, the SVG form of href";
-
+// SPEC.md section 21, URL attributes, with xlink:href, the SVG form of href.
 export const urlAttributes: ReadonlySet<string> = new Set(["href", "src", "action", "formaction", "poster", "xlink:href"]);
 
-export const mediaElementsSource = "SPEC.md section 21, media src";
-
+// SPEC.md section 21, media src.
 export const mediaElements: ReadonlySet<string> = new Set(["img", "video", "audio", "source", "track"]);
 
-export const reactAttributeNamesSource = "HTML Living Standard, Index, Attributes: the HTML name of each React name";
-
+// HTML Living Standard, Index, Attributes: the HTML name of each React name.
 export const reactAttributeNames: ReadonlyMap<string, string> = new Map([
   ["className", "class"],
   ["htmlFor", "for"],
@@ -94,8 +89,7 @@ export const reactAttributeNames: ReadonlyMap<string, string> = new Map([
   ["hrefLang", "hreflang"],
 ]);
 
-export const jsxCharacterReferencesSource = "XHTML 1.0, Appendix A.2 Entity Sets (Latin-1, Special and Symbols): the 253 names TypeScript decodes in JSX";
-
+// XHTML 1.0, Appendix A.2 Entity Sets (Latin-1, Special and Symbols): the 253 names TypeScript decodes in JSX.
 export const jsxCharacterReferences: ReadonlyMap<string, number> = new Map([
   ["quot", 0x0022],
   ["amp", 0x0026],

@@ -8,8 +8,8 @@ description: Adds or changes an invariant of the statosphere repository the only
 An invariant is a rule that must hold everywhere, every time. In this repository
 an invariant exists only when all three parts exist:
 
-1. **The note**: a bullet in `docs/code-notes.md`, because source files carry no
-   comments. It states the rule, why it exists, and its sanctioned exceptions.
+1. **The note**: a bullet in `docs/code-notes.md`, because source files carry
+   almost no comments. It states the rule, why it exists, and its sanctioned exceptions.
 2. **The enforcement**: something mechanical that fails CI when the rule breaks.
 3. **The guard test**: a test proving the enforcement fires on a violation and
    stays quiet on every sanctioned exception.

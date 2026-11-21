@@ -1,8 +1,10 @@
 # Code notes
 
-Source files carry no comments; when a rule here changes, change it here.
+Source files carry almost no comments; when a rule here changes, change it here.
 
-This file holds every rule, gotcha and invariant that would otherwise be a code comment.
+This file holds every rule, gotcha and invariant that would otherwise be a long code comment.
+A source file may carry a comment of one or two lines where it is really needed, such as the source of a hand-kept table; anything longer belongs here.
+A note is never hidden in code as an exported string or any other construct that exists only to hold it.
 `SPEC.md` binds behaviour, `docs/designs/statosphere-1.0.md` binds structure and the current milestone file holds the tasks; this file records how the code has to behave to stay inside them.
 It never restates the spec: a bullet here is something a reader of the code needs and the spec does not say.
 Editing `biome.json`, `lint-rules/**`, `test/invariants.test.ts`, `test/sizes.test.ts` or `test/lint-rule.test.ts` without touching this file trips the `check-code-notes` Stop hook.
@@ -113,7 +115,7 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Render
 
-- Each list in `src/compiler/html-tables.ts` names its source in the exported `*Source` string beside it.
+- Each list in `src/compiler/html-tables.ts` names its source in a one-line comment above it.
 - `$head` returns a promise of its token when one of its entries is a promise, so the `$h` call it sits in awaits it and every head entry is resolved before `finish`, which is synchronous.
 - `finish` resolves a token only when its number is one its context issued, written without a leading zero; any other private-use text is left as it is.
 - In `mergeHead` (`head.ts`) a later entry with the same key takes the place of the earlier one, at the earlier one's position.
