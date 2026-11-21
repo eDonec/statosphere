@@ -248,7 +248,7 @@ The config file is bundled with esbuild on its own, before the site's builds, so
 
 Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)).
 
-`stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1`.
+`stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1`. On `localhost` it listens on both `127.0.0.1` and `::1`. With `--host`, a request whose `Host` header names another host is refused: `--host localhost` accepts `localhost`, `127.0.0.1` and `[::1]`, and `--host 0.0.0.0` or `--host ::` accepts those and the addresses of the machine's own network interfaces, so another device on the network can open the preview by IP address.
 
 The binary is `stato`. An unrelated npm package already owns the name `stato`, so `npx stato` would run that package. The `statosphere` package therefore also exposes a `statosphere` binary, and docs write `npx statosphere` for one-off runs and `stato` inside package scripts.
 
@@ -1280,9 +1280,9 @@ import "./tabs.css";
 ```
 
 - A CSS file imported by a module is needed on a page when a component from that module renders on that page, or when the module is that page or one of its layouts. A CSS file imported by a non-component module belongs to that module's importers.
-- `css: "split"` (default): CSS imported by layouts is bundled into one file per layout chain. Each component module's CSS is its own hashed file, linked only on pages that render the component.
+- `css: "split"` (default): CSS imported by layouts is bundled into one file per layout chain. Each component module's CSS is its own hashed file, linked only on pages that render the component. A page links its layout chain's file first, then its components' files. A CSS file the layout chain already holds is left out of the component files on that page, so no page links a CSS file twice.
 - `css: "site"`: one stylesheet for the whole site.
-- **Order is global and deterministic.** All CSS files have one site-wide order (import order from the root layout down, ties broken by path), and every page links its subset in that order. The same two files never swap between pages. Use `@layer` for anything order-sensitive.
+- **Order is global and deterministic.** All CSS files have one site-wide order (import order from the root layout down, ties broken by path). Inside every stylesheet the files keep that order. With `css: "site"` the same two files never swap between pages. With `css: "split"` the layout chain's CSS always comes before the components' CSS, so a component file can come after a layout file that follows it in the site-wide order. Use `@layer` for anything order-sensitive.
 - esbuild bundles and minifies CSS and resolves `@import` and `url()`.
 - Class names are not scoped. Scoping is the author's convention, or native `@scope`.
 - Preprocessors and utility frameworks plug in through `esbuildPlugins`.
@@ -1892,12 +1892,14 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **What an internal link may match.** A page, any other file the build writes, a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked ([6.6](#66-links-and-redirects)).
 - **React attribute names.** `SS1010` is any name in the compiler's table of React attribute names, on a host element. A prop passed to a component is never `SS1010`, and an upper-case name not in the table is left alone ([7.2](#72-attribute-names)).
 - **Preview defaults.** `stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1` ([5.4](#54-cli)).
+- **Preview hosts.** On `localhost` the preview listens on `127.0.0.1` and `::1`. With `--host 0.0.0.0` or `::` it accepts a `Host` header naming a loopback name or an address of the machine's own interfaces, and refuses any other name ([5.4](#54-cli)).
 - **The JSON report.** `--report json` prints one JSON document to standard output in place of the text report, and everything else goes to standard error ([17.7](#177-report)).
 - **`urls: "file"` and the report.** Both are built in M0, because the reference hosts and the gate need them. M7 adds budgets and captures to the report ([26](#26-milestones)).
 - **Exit tests of M7 and M8.** M7: the example site, using one source package, runs at host levels 0, 1 and 2. M8: a new user builds the tutorial site from the docs alone and uploads it by hand ([26](#26-milestones)).
 - **No upload settings.** The config has no upload option, the manifest section names no upload tool, and the repository tree has no folder for one ([5.3](#53-statoconfigts), [19.3](#193-the-deploy-manifest), [24](#24-the-frameworks-own-repository)).
 - **Node types.** Development adds `@types/node`, types only, because `tsc` cannot check code that imports `node:fs` without it ([24](#24-the-frameworks-own-repository)).
 - **Route order.** Routes are ordered by source file path, compared by UTF-16 code unit ([6.1](#61-files-to-routes)).
+- **Split CSS order.** With `css: "split"`, a page links its layout chain's stylesheet first, then its components' stylesheets, and a file the layout chain holds is left out of the component stylesheets on that page ([15.1](#151-css)).
 - **Public files that clash.** A public file with the output path of a file the build writes is `SS2005`, not a silent replacement ([15.2](#152-assets), [20](#20-diagnostics)).
 - **Links without a trailing slash.** `/about` matches the page `/about/` in the link check and in the `urls: "file"` rewrite ([6.6](#66-links-and-redirects)).
 - **Media `src` and URL attribute names.** `data:image/` and `blob:` pass on `src` of `img`, `video`, `audio`, `source` and `track`. `xlink:href` is a URL attribute. URL attribute names are matched in any case and written in lower case ([21](#21-security)).

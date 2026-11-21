@@ -102,16 +102,26 @@ export function planCss(
   }
 
   const html = routes.filter((route) => route.kind !== "file");
-  const components = [...modules]
-    .filter(([file, record]) => record.component && !layoutFiles.has(file))
-    .map(([file]) => ownCss(file));
+  const chains = unique(html.map(chainCss));
+  const ownLists = [
+    ...html.map((route) => ownCss(route.file)),
+    ...[...modules].filter(([file, record]) => record.component && !layoutFiles.has(file)).map(([file]) => ownCss(file)),
+  ];
+  const without = (chain: readonly string[], list: readonly string[]): string[] => {
+    const linked = new Set(chain);
+    return list.filter((file) => !linked.has(file));
+  };
+  const linkedWith = (chain: readonly string[], lists: readonly (readonly string[])[]): (readonly string[])[] => {
+    const own = unique(lists.map((list) => without(chain, list)));
+    return chain.length > 0 ? [chain, ...own] : own;
+  };
   return {
     order,
-    entries: unique([...html.map(chainCss), ...html.map((route) => ownCss(route.file)), ...components]),
+    entries: unique([...chains, ...[[], ...chains].flatMap((chain) => linkedWith(chain, ownLists))]),
     entriesFor(route, used) {
       if (route.kind === "file") return [];
       const own = [route.file, ...used].filter((file) => !layoutFiles.has(file));
-      return unique([chainCss(route), ...own.map(ownCss)]);
+      return linkedWith(chainCss(route), own.map(ownCss));
     },
   };
 }

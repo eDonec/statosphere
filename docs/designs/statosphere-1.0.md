@@ -1544,7 +1544,9 @@ context. It passes the root layout's result to `finish`.
     of every module it imports that has no component function, followed
     through further modules of that kind.
 *   **CSS entries.** With `css: "split"`, the CSS build has one entry per
-    distinct layout chain and one per component module that has CSS. With
+    distinct layout chain and one per component module that has CSS, and
+    one more per pair of a chain and a component module that shares CSS
+    files with it, holding the component's files without the chain's. With
     `css: "site"` it has one entry. An entry is a virtual module that imports
     its CSS files in the site-wide order. Output names are
     `<assetsDir>/[name]-[hash].css`, where `[name]` is the base name of the
@@ -1578,8 +1580,12 @@ context. It passes the root layout's result to `finish`.
     "Not found" body when there is no `404.html` or the level is below 2. A
     request path that resolves outside the output folder is a 404. The MIME
     type comes from a fixed table by extension in `static.ts`, with
-    `application/octet-stream` for the rest. With `--host`, a request whose
-    `Host` header names another host is refused with status 403.
+    `application/octet-stream` for the rest. On `localhost` the server
+    listens on `127.0.0.1` and on `::1` (skipped where the machine has no
+    IPv6 loopback). With `--host`, a request whose `Host` header names
+    another host is refused with status 403; `localhost` accepts the three
+    loopback names, and `0.0.0.0` or `::` also accepts the addresses of the
+    machine's network interfaces, read on each request.
 *   **The text report.** One line per page, in route order: the output file,
     the HTML bytes and the script bytes.
 *   **Running a feature fixture.** `test/fixtures.test.ts` compiles

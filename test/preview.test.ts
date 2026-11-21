@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { symlinkSync } from "node:fs";
 import { type IncomingHttpHeaders, request } from "node:http";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { gunzipSync } from "node:zlib";
@@ -86,6 +87,50 @@ test("without --host the server binds to localhost", () => {
   const server = at("one");
   assert.equal(server.url, `http://localhost:${server.port}/`);
   assert.notEqual(server.port, 0);
+});
+
+const hasIpv6Loopback = Object.values(networkInterfaces()).some((list) =>
+  (list ?? []).some((address) => address.address === "::1"),
+);
+
+test("on localhost the server answers on both 127.0.0.1 and ::1", { skip: !hasIpv6Loopback && "no IPv6 loopback" }, async () => {
+  const server = at("one");
+  for (const hostname of ["127.0.0.1", "[::1]"]) {
+    assert.equal((await ask({ url: `http://${hostname}:${server.port}/` }, "/")).status, 200, hostname);
+  }
+});
+
+test("with --host localhost, a Host header naming any loopback address is served and another host is refused", async () => {
+  const server = await startStaticServer({ root: join(site, "out"), level: 1, port: 0, host: "localhost" });
+  try {
+    for (const host of [`localhost:${server.port}`, `127.0.0.1:${server.port}`, `[::1]:${server.port}`, "LOCALHOST"]) {
+      assert.equal((await ask({ url: `http://127.0.0.1:${server.port}/` }, "/", { headers: { host } })).status, 200, host);
+    }
+    for (const host of ["evil.example", `localhost:${server.port + 1}`, `localhost:`]) {
+      assert.equal((await ask({ url: `http://127.0.0.1:${server.port}/` }, "/", { headers: { host } })).status, 403, host);
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+test("with --host 0.0.0.0, a Host header naming localhost or an address of this machine is served and any other name is refused", async () => {
+  const server = await startStaticServer({ root: join(site, "out"), level: 1, port: 0, host: "0.0.0.0" });
+  const own = Object.values(networkInterfaces())
+    .flatMap((list) => list ?? [])
+    .map((address) => (address.family === "IPv6" ? `[${address.address}]` : address.address));
+  try {
+    assert.equal(server.url, `http://localhost:${server.port}/`);
+    for (const name of ["localhost", "127.0.0.1", ...own]) {
+      const host = `${name}:${server.port}`;
+      assert.equal((await ask({ url: `http://127.0.0.1:${server.port}/` }, "/", { headers: { host } })).status, 200, host);
+    }
+    for (const host of ["evil.example", `evil.example:${server.port}`, `0.0.0.0:${server.port}`, `192.0.2.1:${server.port}`]) {
+      assert.equal((await ask({ url: `http://127.0.0.1:${server.port}/` }, "/", { headers: { host } })).status, 403, host);
+    }
+  } finally {
+    await server.close();
+  }
 });
 
 test("level 0 serves a file for its exact path only", async () => {

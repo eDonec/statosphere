@@ -1,6 +1,7 @@
 import { readFile, realpath, stat } from "node:fs/promises";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { networkInterfaces } from "node:os";
 import { extname, isAbsolute, join, relative } from "node:path";
 import { gzipSync } from "node:zlib";
 
@@ -117,11 +118,24 @@ function acceptsGzip(header: string | undefined): boolean {
   });
 }
 
+const loopbackNames = ["localhost", "127.0.0.1", "::1"];
+const anyAddress = new Set(["0.0.0.0", "::"]);
+
+function allowedNames(host: string): Set<string> {
+  if (host.toLowerCase() === "localhost") return new Set(loopbackNames);
+  if (!anyAddress.has(host)) return new Set([host.toLowerCase()]);
+  const own = Object.values(networkInterfaces()).flatMap((list) => (list ?? []).map((a) => a.address.toLowerCase()));
+  return new Set([...loopbackNames, ...own]);
+}
+
 function hostAllowed(header: string | undefined, host: string, port: number): boolean {
   if (header === undefined) return false;
-  const name = host.includes(":") ? `[${host}]` : host;
   const given = header.toLowerCase();
-  return given === name.toLowerCase() || given === `${name}:${port}`.toLowerCase();
+  const match = /^(?:\[([^\]]+)\]|([^:[\]]+))(?::(\d+))?$/.exec(given);
+  if (match === null) return false;
+  const [, ipv6, other, givenPort] = match;
+  if (givenPort !== undefined && givenPort !== String(port)) return false;
+  return allowedNames(host).has(ipv6 ?? other ?? "");
 }
 
 function send(
@@ -188,36 +202,65 @@ async function respond(
   plain(req, res, 404, "Not found");
 }
 
+function listen(server: Server, port: number, host: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+}
+
+function closeServer(server: Server): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+    server.closeAllConnections();
+  });
+}
+
+const noAddress = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && (error.code === "EADDRNOTAVAIL" || error.code === "EAFNOSUPPORT");
+
 export async function startStaticServer(options: StaticServerOptions): Promise<StaticServer> {
   const root = await realpath(options.root);
   if (!(await stat(root)).isDirectory()) throw new Error(`${options.root} is not a folder.`);
   const host = options.host ?? "localhost";
   let port = options.port;
-  const server = createServer((req, res) => {
-    respond(root, options, port, req, res).catch((error: unknown) => {
-      if (res.headersSent) {
-        res.destroy();
-        return;
+  const create = (): Server =>
+    createServer((req, res) => {
+      respond(root, options, port, req, res).catch((error: unknown) => {
+        if (res.headersSent) {
+          res.destroy();
+          return;
+        }
+        plain(req, res, 500, `Internal error: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    });
+  const servers: Server[] = [];
+  const loopback = host.toLowerCase() === "localhost";
+  const first = create();
+  await listen(first, options.port, loopback ? "127.0.0.1" : host);
+  servers.push(first);
+  port = (first.address() as AddressInfo).port;
+  if (loopback) {
+    const second = create();
+    try {
+      await listen(second, port, "::1");
+      servers.push(second);
+    } catch (error) {
+      if (!noAddress(error)) {
+        await closeServer(first);
+        throw error;
       }
-      plain(req, res, 500, `Internal error: ${error instanceof Error ? error.message : String(error)}`);
-    });
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(options.port, host, () => {
-      server.off("error", reject);
-      resolve();
-    });
-  });
-  port = (server.address() as AddressInfo).port;
-  const name = host.includes(":") ? `[${host}]` : host;
+    }
+  }
+  const name = anyAddress.has(host) ? "localhost" : host.includes(":") ? `[${host}]` : host;
   return {
     url: `http://${name}:${port}/`,
     port,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-        server.closeAllConnections();
-      }),
+    close: async () => {
+      await Promise.all(servers.map(closeServer));
+    },
   };
 }

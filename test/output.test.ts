@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { type BuildResult, build } from "../src/build/index.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
 import { jsonReport, textReport } from "../src/build/report.ts";
-import { buildCss, type CssBuild } from "../src/build/css-graph.ts";
+import { buildCss, type CssBuild, type ModuleRecords, planCss } from "../src/build/css-graph.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
 import { openSession } from "../src/compiler/ts/session.ts";
 import type { ResolvedConfig } from "../src/config/define.ts";
@@ -241,6 +241,59 @@ describe("CSS order and subsets", () => {
       a.files.map((f) => [f.path, Buffer.from(f.contents).toString()]),
       b.files.map((f) => [f.path, Buffer.from(f.contents).toString()]),
     );
+  });
+});
+
+describe('css: "split" with CSS that layouts and components share', () => {
+  const css = (...files: string[]) => files.map((file) => ({ kind: "css" as const, file }));
+  const module = (file: string) => ({ kind: "module" as const, file });
+  const modules: ModuleRecords = new Map([
+    ["src/pages/_layout.tsx", { component: true, imports: [module("src/components/Nav.tsx"), ...css("src/pages/base.css")] }],
+    ["src/pages/blog/_layout.tsx", { component: true, imports: css("src/pages/blog/shared.css", "src/pages/blog/blog.css") }],
+    ["src/pages/index.tsx", { component: true, imports: [module("src/components/Card.tsx")] }],
+    ["src/pages/blog/post.tsx", { component: true, imports: [module("src/components/Card.tsx")] }],
+    ["src/components/Nav.tsx", { component: true, imports: css("src/components/nav.css") }],
+    ["src/components/Card.tsx", { component: true, imports: css("src/pages/blog/shared.css", "src/components/card.css") }],
+  ]);
+  const page = (file: string, layouts: string[]): Route => ({ kind: "page", pattern: "/", file, layouts, params: [] });
+  const index = page("src/pages/index.tsx", ["src/pages/_layout.tsx"]);
+  const post = page("src/pages/blog/post.tsx", ["src/pages/_layout.tsx", "src/pages/blog/_layout.tsx"]);
+  const plan = planCss(modules, [index, post], "src/pages/_layout.tsx", "split");
+
+  test("a CSS file the layout chain links is left out of the component stylesheets on that page", () => {
+    const linked = plan.entriesFor(post, ["src/components/Card.tsx"]);
+    assert.deepEqual(linked, [
+      ["src/pages/base.css", "src/pages/blog/shared.css", "src/pages/blog/blog.css"],
+      ["src/components/card.css"],
+    ]);
+    assert.deepEqual(plan.entriesFor(index, ["src/components/Card.tsx"]), [
+      ["src/pages/base.css"],
+      ["src/pages/blog/shared.css", "src/components/card.css"],
+    ]);
+  });
+
+  test("every list a page links is an entry of the CSS build", () => {
+    const entries = new Set(plan.entries.map((list) => list.join("\n")));
+    for (const route of [index, post]) {
+      for (const list of plan.entriesFor(route, ["src/components/Card.tsx", "src/components/Nav.tsx"])) {
+        assert.ok(entries.has(list.join("\n")), list.join(", "));
+      }
+    }
+  });
+
+  test("the layout chain's stylesheet comes first, even when a component's CSS is earlier in the site-wide order", () => {
+    const early: ModuleRecords = new Map([
+      ["src/pages/_layout.tsx", { component: true, imports: [module("src/components/Nav.tsx")] }],
+      ["src/pages/blog/_layout.tsx", { component: true, imports: css("src/pages/blog/blog.css") }],
+      ["src/pages/blog/post.tsx", { component: true, imports: [] }],
+      ["src/components/Nav.tsx", { component: true, imports: css("src/components/nav.css") }],
+    ]);
+    const nested = planCss(early, [post], "src/pages/_layout.tsx", "split");
+    assert.deepEqual(nested.order, ["src/components/nav.css", "src/pages/blog/blog.css"]);
+    assert.deepEqual(nested.entriesFor(post, ["src/components/Nav.tsx"]), [
+      ["src/pages/blog/blog.css"],
+      ["src/components/nav.css"],
+    ]);
   });
 });
 
