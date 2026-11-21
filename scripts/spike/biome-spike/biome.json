@@ -1,0 +1,5 @@
+{
+  "plugins": ["./no-client-side-effects.grit"],
+  "linter": { "enabled": true, "rules": { "preset": "none" } },
+  "files": { "includes": ["src/**"] }
+}

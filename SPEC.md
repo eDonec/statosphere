@@ -2,8 +2,8 @@
 
 |              |                                                      |
 | ------------ | ---------------------------------------------------- |
-| Status       | Draft 0.1, design only, nothing implemented          |
-| Date         | 2026-11-20                                           |
+| Status       | Draft 0.2, design only, nothing implemented          |
+| Date         | 2026-11-21                                           |
 | Package      | `statosphere` (CLI binary: `stato`)                  |
 | Runtime deps | `typescript`, `esbuild`. Both run at build time only |
 | Browser deps | None                                                 |
@@ -56,10 +56,10 @@ Every design decision below follows from these. When two conflict, the lower num
 1. **The host is dumb.** The output works on a server that only returns the bytes of a file for a path. Headers, redirects, compression and rewrites improve it but are never required ([section 19](#19-hosting-and-deploy)).
 2. **HTML first.** Every page is complete, readable HTML before any script runs. Scripts enhance markup that already exists.
 3. **Pay only for what you use.** A feature costs bytes only in the components that use it, and a component costs bytes only on the pages that render it. Nothing is shared "just in case".
-4. **No runtime.** There is no scheduler, no dependency tracker and no component tree in the browser. The compiler resolves dependencies at build time and writes direct DOM code.
+4. **No runtime.** There is no scheduler, no dependency tracker and no component tree in the browser. The compiler resolves dependencies at build time and writes direct DOM code. The few shared helpers (list reconciling, URL checking, live props, live context, stores) are each imported only by the components that use them.
 5. **One transform.** The dev server and the build run the same compiler. Dev adds tooling around the output and never changes what the output does.
 6. **The compiler refuses what it cannot compile well.** A clear build error is better than a silent fallback that ships a runtime. Error messages are part of the product.
-7. **The HTML you write is the HTML that ships.** The compiler adds attributes, never elements, with one documented exception ([section 8.6](#86-text-bindings)).
+7. **The HTML you write is the HTML that ships.** The compiler adds attributes to your elements and never changes or wraps them, with one documented exception ([section 8.6](#86-text-bindings)). What it adds beside them is inert and listed: a `<template>` for a branch or a row, a JSON `<script>` for a data island, and the head tags of [section 6.3](#63-layouts).
 8. **Plain browser APIs.** Observers, timers, `fetch` and storage are used directly. The framework wraps a browser API only where authors reliably get it wrong.
 
 ## 2. Goals and non-goals
@@ -82,31 +82,34 @@ These are refused on purpose. Each one would need a runtime that every page pays
 - A global state library with selectors, middleware or time travel.
 - Hydrating components from another framework.
 - Image optimisation and a plugin ecosystem (not in version 1).
+- Markdown and MDX (not in version 1). Convert Markdown at build time with any library and insert the result with `raw()` ([section 7.4](#74-children-and-escaping)). Components inside Markdown are not supported.
 
 Applications that are mostly client state, such as editors and dashboards, are the wrong fit. Use a client framework for those.
 
 ## 3. Glossary
 
-| Term             | Meaning                                                                                                    |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| Static component | A component with no client code. Compiles to HTML only                                                     |
-| Live component   | A component that uses state, a handler, `$effect`, `$client`, `$resource`, a live context or a store       |
-| Root             | The single host element a live component returns. Carries `data-c`                                         |
-| Instance         | One root in a page. Each instance has its own state                                                        |
-| Rune             | A compiler keyword starting with `$`. It is a global the compiler rewrites and never a runtime function    |
-| Client code      | Code that runs in the browser: handlers, reactive expressions, `$effect` and `$client` bodies              |
-| Server code      | Everything else in a component. Runs once, at build time                                                   |
-| Binding          | A JSX attribute or child expression that reads state. Re-evaluated in the browser when that state changes  |
-| Derived constant | A `const` in a component body whose initialiser reads state                                                |
-| Capture          | A build-time value that client code reads. Serialised into the HTML                                        |
-| Marker           | An attribute the compiler adds so client code can find an element (`data-r`)                               |
-| Flush            | Running the bindings and effects whose state changed                                                       |
-| Attach           | Running a live component's client function on a root. Happens once per instance                            |
-| Page entry       | The small script the build writes per page to import and attach that page's live components                |
-| Chunk            | One built JavaScript file                                                                                  |
-| Projection       | A filter, sort or slice over a build-time array, driven by state ([section 11.1](#111-projections))        |
-| Client list      | A list whose source array is state, so rows are created in the browser ([section 11.2](#112-client-lists)) |
-| Behaviour        | A hand-written client module attached to an element ([section 14](#14-behaviours-the-escape-hatch))        |
+| Term             | Meaning                                                                                                                          |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Static component | A component with no client code. Compiles to HTML only                                                                           |
+| Live component   | A component that uses state, a handler, `$effect`, `$client`, `$resource`, a live prop, a live context or a store                |
+| Root             | The single host element a live component returns. Carries `data-c`                                                               |
+| Instance         | One root in a page. Each instance has its own state                                                                              |
+| Rune             | A compiler keyword starting with `$`. It is a global the compiler rewrites and never a runtime function                          |
+| Client code      | Code that runs in the browser: handlers, reactive expressions, `$effect` and `$client` bodies                                    |
+| Server code      | Everything else in a component. Runs once, at build time                                                                         |
+| Binding          | A JSX attribute or child expression that reads state. Re-evaluated in the browser when that state changes                        |
+| Derived constant | A `const` in a component body declared with `$derived(…)`                                                                        |
+| Live prop        | A prop declared `Live<T>`, through which a parent passes state to a child ([section 8.12](#812-live-props))                      |
+| Branch           | One side of a conditional on state. Outside the document while its condition is false ([section 8.7](#87-conditional-rendering)) |
+| Capture          | A build-time value that client code reads. Serialised into the HTML                                                              |
+| Marker           | An attribute the compiler adds so client code can find an element (`data-r`)                                                     |
+| Flush            | Running the bindings and effects whose state changed                                                                             |
+| Attach           | Running a live component's client function on a root. Happens once per instance                                                  |
+| Page entry       | The small script the build writes per page to import and attach that page's live components                                      |
+| Chunk            | One built JavaScript file                                                                                                        |
+| Projection       | A filter, sort or slice over a build-time array, driven by state ([section 11.1](#111-projections))                              |
+| Client list      | A list whose source array is state, so rows are created in the browser ([section 11.2](#112-client-lists))                       |
+| Behaviour        | A hand-written client module attached to an element ([section 14](#14-behaviours-the-escape-hatch))                              |
 
 ## 4. At a glance
 
@@ -210,42 +213,44 @@ export default defineConfig({
 });
 ```
 
-| Option           | Default       | Meaning                                                                                                       |
-| ---------------- | ------------- | ------------------------------------------------------------------------------------------------------------- |
-| `site`           | required      | Absolute origin. Used for canonical URLs, the sitemap and redirect stubs                                      |
-| `base`           | `"/"`         | Path prefix when the site is served from a subfolder                                                          |
-| `srcDir`         | `"src"`       |                                                                                                               |
-| `outDir`         | `"dist"`      |                                                                                                               |
-| `publicDir`      | `"public"`    |                                                                                                               |
-| `assetsDir`      | `"_stato"`    | Folder inside `outDir` for hashed chunks, CSS and assets                                                      |
-| `urls`           | `"directory"` | `"directory"` writes `about/index.html`; `"file"` writes `about.html` ([section 19.1](#191-host-levels))      |
-| `scripts`        | `"modules"`   | `"modules"` or `"inline"` ([section 17.5](#175-inline-scripts-mode))                                          |
-| `entry`          | `"inline"`    | `"inline"` or `"file"` ([section 17.3](#173-page-entry))                                                      |
-| `css`            | `"split"`     | `"split"` or `"site"` ([section 15.1](#151-css))                                                              |
-| `target`         | `"es2022"`    | Passed to esbuild                                                                                             |
-| `csp`            | see 17.6      | Content Security Policy directives, or `false`                                                                |
-| `budgets`        | see 25        | Byte limits that fail the build                                                                               |
-| `redirects`      | `{}`          | Map of old path to new path or URL                                                                            |
-| `links`          | `"error"`     | What to do about a broken internal link: `"error"`, `"warn"`, `"off"`                                         |
-| `load`           | see 10.3      | `visibleMargin`, `idleTimeout`                                                                                |
-| `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links                                        |
-| `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin         |
-| `deploy`         | none          | Deploy target ([section 19.4](#194-stato-deploy))                                                             |
+| Option           | Default       | Meaning                                                                                                  |
+| ---------------- | ------------- | -------------------------------------------------------------------------------------------------------- |
+| `site`           | required      | Absolute origin. Used for canonical URLs, the sitemap and redirect stubs                                 |
+| `base`           | `"/"`         | Path prefix when the site is served from a subfolder                                                     |
+| `srcDir`         | `"src"`       |                                                                                                          |
+| `outDir`         | `"dist"`      |                                                                                                          |
+| `publicDir`      | `"public"`    |                                                                                                          |
+| `assetsDir`      | `"_stato"`    | Folder inside `outDir` for hashed chunks, CSS and assets                                                 |
+| `urls`           | `"directory"` | `"directory"` writes `about/index.html`; `"file"` writes `about.html` ([section 19.1](#191-host-levels)) |
+| `scripts`        | `"modules"`   | `"modules"` or `"inline"` ([section 17.5](#175-inline-scripts-mode))                                     |
+| `entry`          | `"inline"`    | `"inline"` or `"file"` ([section 17.3](#173-page-entry))                                                 |
+| `css`            | `"split"`     | `"split"` or `"site"` ([section 15.1](#151-css))                                                         |
+| `target`         | `"es2022"`    | Passed to esbuild                                                                                        |
+| `csp`            | see 17.6      | Content Security Policy directives, or `false`                                                           |
+| `budgets`        | see 25        | Byte limits that fail the build                                                                          |
+| `redirects`      | `{}`          | Map of old path to new path or URL                                                                       |
+| `links`          | `"error"`     | What to do about a broken internal link: `"error"`, `"warn"`, `"off"`                                    |
+| `load`           | see 10.3      | `visibleMargin`, `idleTimeout`                                                                           |
+| `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links                                   |
+| `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin    |
+| `deploy`         | none          | Deploy target ([section 19.4](#194-stato-deploy))                                                        |
 
 The config file is loaded through the same esbuild pass as the site, so it may be TypeScript.
 
 ### 5.4 CLI
 
-| Command                 | Does                                                                                                 |
-| ----------------------- | ---------------------------------------------------------------------------------------------------- |
-| `stato dev`             | Starts the dev server ([section 18](#18-dev-server))                                                 |
-| `stato build`           | Writes `outDir`. Prints a size report per page. Exits non-zero on any error or exceeded budget       |
-| `stato preview`         | Serves `outDir`. `--level 0`, `1` or `2` emulates a host level ([section 19.1](#191-host-levels))    |
-| `stato check`           | Runs TypeScript diagnostics and the compiler's diagnostics without writing output                    |
-| `stato explain <name>`  | Prints one component's server module, client module, markers and captures. Answers "what ships?"     |
-| `stato deploy`          | Uploads `outDir` ([section 19.4](#194-stato-deploy))                                                 |
+| Command                | Does                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------- |
+| `stato dev`            | Starts the dev server ([section 18](#18-dev-server))                                              |
+| `stato build`          | Writes `outDir`. Prints a size report per page. Exits non-zero on any error or exceeded budget    |
+| `stato preview`        | Serves `outDir`. `--level 0`, `1` or `2` emulates a host level ([section 19.1](#191-host-levels)) |
+| `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output                 |
+| `stato explain <name>` | Prints one component's server module, client module, markers and captures. Answers "what ships?"  |
+| `stato deploy`         | Uploads `outDir` ([section 19.4](#194-stato-deploy))                                              |
 
 Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report).
+
+The binary is `stato`. An unrelated npm package already owns the name `stato`, so `npx stato` would run that package. The `statosphere` package therefore also exposes a `statosphere` binary, and docs write `npx statosphere` for one-off runs and `stato` inside package scripts.
 
 ## 6. Pages and routing
 
@@ -253,15 +258,15 @@ Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` 
 
 Routes come from files under `src/pages/`. A name starting with `_` is never a route.
 
-| File                           | Route                         | Output (`urls: "directory"`)  |
-| ------------------------------ | ----------------------------- | ----------------------------- |
-| `index.tsx`                    | `/`                           | `index.html`                  |
-| `about.tsx`                    | `/about/`                     | `about/index.html`            |
-| `blog/index.tsx`               | `/blog/`                      | `blog/index.html`             |
-| `blog/[slug].tsx`              | `/blog/<slug>/`               | `blog/<slug>/index.html`      |
-| `docs/[...path].tsx`           | `/docs/<a>/<b>/…/`            | `docs/<a>/<b>/…/index.html`   |
-| `404.tsx`                      | none                          | `404.html`                    |
-| `sitemap.xml.ts`, `feed.xml.ts` | `/sitemap.xml`, `/feed.xml`  | the same path                 |
+| File                            | Route                       | Output (`urls: "directory"`) |
+| ------------------------------- | --------------------------- | ---------------------------- |
+| `index.tsx`                     | `/`                         | `index.html`                 |
+| `about.tsx`                     | `/about/`                   | `about/index.html`           |
+| `blog/index.tsx`                | `/blog/`                    | `blog/index.html`            |
+| `blog/[slug].tsx`               | `/blog/<slug>/`             | `blog/<slug>/index.html`     |
+| `docs/[...path].tsx`            | `/docs/<a>/<b>/…/`          | `docs/<a>/<b>/…/index.html`  |
+| `404.tsx`                       | none                        | `404.html`                   |
+| `sitemap.xml.ts`, `feed.xml.ts` | `/sitemap.xml`, `/feed.xml` | the same path                |
 
 Two files that resolve to the same route are an error (`SS2001`).
 
@@ -306,7 +311,7 @@ export default function Root({ children, url }: LayoutProps) {
 }
 ```
 
-The build writes `<!doctype html>` and injects into `<head>`, in this order: the CSP `<meta>`, hoisted `<Head>` content, stylesheet links, `modulepreload` links and the page entry. A root layout that renders no `<html>`, `<head>` or `<body>` is `SS2004`.
+The build writes `<!doctype html>` and injects into `<head>`, in this order: the CSP `<meta>`, hoisted `<Head>` content, stylesheet links, `modulepreload` links and the page entry. The author's `<meta charset>` and viewport tags stay first. The injected tags follow them and come before the rest of the author's head content, so the policy is in force before any author script or stylesheet. A root layout that renders no `<html>`, `<head>` or `<body>` is `SS2004`.
 
 ### 6.4 `<Head>`
 
@@ -320,7 +325,7 @@ Any component may contribute to the document head:
 </Head>
 ```
 
-Later contributions replace earlier ones with the same identity: `<title>`, `<meta>` by `name` or `property`, `<link rel="canonical">`. Everything else is appended in render order. `<Head>` is server-only and cannot contain bindings (`SS1030`).
+Later contributions replace earlier ones with the same identity: `<title>`, `<meta>` by `name` or `property`, `<link rel="canonical">`. Everything else is appended in render order. "Later" and "render order" mean document order, not the order in which `async` components finish. `<Head>` is server-only and cannot contain bindings (`SS1030`).
 
 ### 6.5 Non-HTML routes
 
@@ -344,7 +349,7 @@ Version 1 has no built-in internationalisation. The supported pattern is a `[loc
 
 A component is a function from props to JSX. It may be `async`. Components are used only through JSX; calling one as a plain function is unsupported, because the compiler threads a hidden render context through JSX calls.
 
-A component is **live** when its body uses a rune that produces client code, or an `on*` handler, or `use` ([section 14](#14-behaviours-the-escape-hatch)). Otherwise it is **static** and leaves no trace in the browser.
+A component is **live** when its body uses a rune that produces client code, or an `on*` handler, or when it declares a live prop ([8.12](#812-live-props)). `use` does not make a component live: the element it is written on becomes a root of its own ([section 14](#14-behaviours-the-escape-hatch)). Otherwise it is **static** and leaves no trace in the browser.
 
 A live component:
 
@@ -362,16 +367,16 @@ Event handlers are the exception: `on` followed by the event name in camel case 
 
 The same rules apply at build time and to bindings in the browser.
 
-| Attribute kind                             | `true`           | `false`           | `null`, `undefined` | Other                         |
-| ------------------------------------------ | ---------------- | ----------------- | ------------------- | ----------------------------- |
-| HTML boolean (`hidden`, `disabled`, `open`…) | present        | absent            | absent              | present if truthy             |
-| `aria-*`                                   | `"true"`         | `"false"`         | absent              | string                        |
-| `data-*`                                   | present, empty   | absent            | absent              | string                        |
-| Everything else                            | present, empty   | absent            | absent              | string                        |
+| Attribute kind                               | `true`         | `false`   | `null`, `undefined` | Other             |
+| -------------------------------------------- | -------------- | --------- | ------------------- | ----------------- |
+| HTML boolean (`hidden`, `disabled`, `open`…) | present        | absent    | absent              | present if truthy |
+| `aria-*`                                     | `"true"`       | `"false"` | absent              | string            |
+| `data-*`                                     | present, empty | absent    | absent              | string            |
+| Everything else                              | present, empty | absent    | absent              | string            |
 
 - `class` accepts a string, an array (falsy entries dropped, nested arrays flattened) or an object of `name: boolean`.
 - `style` accepts a string or an object. In the object form, keys are CSS property names as written in CSS, including custom properties: `style={{ "--progress": pct }}`.
-- `key` is consumed by the compiler ([section 11](#11-lists)). `ref`, `use`, `load` and `mount` are reserved ([sections 8.5](#85-refs), [14](#14-behaviours-the-escape-hatch), [10.3](#103-load-strategies), [12.5](#125-mounted-branches)).
+- `key` is consumed by the compiler ([section 11](#11-lists)). `ref`, `use` and `load` are reserved ([sections 8.5](#85-refs), [14](#14-behaviours-the-escape-hatch), [10.3](#103-load-strategies)).
 
 ### 7.4 Children and escaping
 
@@ -385,25 +390,28 @@ The same rules apply at build time and to bindings in the browser.
 
 The compiler owns these names. Writing one by hand is `SS1012`.
 
-| Attribute       | On                    | Holds                                                         |
-| --------------- | --------------------- | ------------------------------------------------------------- |
-| `data-c`        | root                  | Component id                                                  |
-| `data-p`        | root                  | Instance captures, as JSON                                    |
-| `data-l`        | root                  | Load strategy, when not eager                                 |
-| `data-x`        | root                  | Ids of the live contexts this root provides                   |
-| `data-r`        | any element           | Marker: component id plus a number                            |
-| `data-i`        | marked element        | Loop index                                                    |
-| `data-v`        | marked element        | Per-iteration captures                                        |
-| `data-k`        | list row              | Row key                                                       |
-| `data-d`        | `<script>` in root    | Data island                                                   |
-| `data-t`        | `<template>` in root  | Row or branch template                                        |
-| `data-enhanced` | root                  | Set by the page entry after a successful attach               |
+| Attribute       | On                   | Holds                                                  |
+| --------------- | -------------------- | ------------------------------------------------------ |
+| `data-c`        | root                 | Component id                                           |
+| `data-p`        | root                 | Instance captures, as JSON                             |
+| `data-l`        | root                 | Load strategy, when not eager                          |
+| `data-x`        | root                 | Ids of the live contexts this root provides            |
+| `data-o`        | root                 | Marker of the parent that passes this root a live prop |
+| `data-r`        | any element          | Marker: component id plus a number                     |
+| `data-i`        | marked element       | Loop index                                             |
+| `data-v`        | marked element       | Per-iteration captures                                 |
+| `data-k`        | list row             | Row key                                                |
+| `data-d`        | `<script>` in root   | Data island                                            |
+| `data-t`        | `<template>` in root | Row or branch template                                 |
+| `data-enhanced` | root                 | Set by the page entry after a successful attach        |
 
 `data-enhanced` may be read in CSS and in tests. It must not be written by hand.
 
+Templates and data islands are children of the element they sit in. They render nothing, but structural selectors such as `:last-child` and `:nth-child` count them.
+
 ### 7.6 Ids
 
-`$id()` returns an id that is unique in the page and stable across builds (`s1`, `s2`, … in render order). Use it to wire `label for`, `aria-controls` and `aria-labelledby`. If client code reads it, it is captured like any build-time value.
+`$id()` returns an id that is unique in the page and stable across builds (`s1`, `s2`, … in document order, whatever order `async` components finish in). Use it to wire `label for`, `aria-controls` and `aria-labelledby`. If client code reads it, it is captured like any build-time value.
 
 ## 8. Reactivity
 
@@ -431,40 +439,44 @@ let rows = $state<Row[]>([]);
 - The initialiser runs at build time. If it is not a compile-time literal, its value is captured ([section 8.8](#88-captures)).
 - Each instance has its own state.
 - Assigning with `=`, `+=`, `++` and the other assignment operators triggers a flush. Assignment is allowed only in client code (`SS1101`).
-- State is **replaced, never mutated**. `rows.push(x)` and `user.name = "x"` are `SS1102` with the fix in the message (`rows = [...rows, x]`).
+- State is **replaced, never mutated**. `rows.push(x)` and `user.name = "x"` are `SS1102` with the fix in the message (`rows = [...rows, x]`). The check sees mutations written on the state variable itself. One made through an alias, or inside a function the value is passed to, is not caught at compile time; in dev, state values are frozen, so it throws there.
 - Assigning a value that is `Object.is`-equal to the current one does nothing.
 - A component may declare at most 31 state variables (`SS1103`). The flush uses one bit per variable.
 - State cannot be exported, returned or passed to a non-JSX function as a reference. Reading it passes its current value.
 
 ### 8.3 Derived constants
 
-A `const` whose initialiser reads state is derived. There is no keyword:
+`$derived(expression)` declares a value computed from state:
 
 ```tsx
-const remaining = max - count;
-const label = open ? "Hide" : "Show";
+const remaining = $derived(max - count);
+const label = $derived(open ? "Hide" : "Show");
+const { first, rest } = $derived(split(items));
 ```
 
-It is evaluated at build time for the HTML, and re-evaluated in the browser before any binding that reads it. A derived constant that nothing in client code reads compiles to nothing.
+- Declared with `const`, at the top level of a component body (`SS1100`). Destructuring is allowed.
+- It is evaluated at build time for the HTML, and re-evaluated in the browser before any binding that reads it. A derived constant that nothing in client code reads compiles to nothing.
+- **A plain declaration must not read state.** A top-level `const` or `let` whose initialiser, when it is evaluated, reads state, a derived constant, a live prop, a live context, a store or a resource is `SS1105`, with the `$derived` form in the message. Reads inside a function body do not count, so a client function is a plain declaration, and so is a declaration whose initialiser is itself a rune call such as `$use` or `$resource`. Everything live in a component body therefore carries a `$`, and making a value state never turns the code downstream of it into client code silently.
+- JSX expressions and client functions need no keyword. They are live by position.
 
-Functions declared in the body that read or assign state are **client functions**. They may be called from bindings, handlers, effects and other client functions.
+Functions declared in the body that client code calls are **client functions**, whether or not they read state. They may be called from bindings, handlers, effects and other client functions, and the build-time values they read are captured like those of any client code ([8.8](#88-captures)). A function that only the build calls stays server code.
 
 Top-level statements that are not declarations must not read state (`SS1104`): an `if (count > 3)` in the body would run once at build time and never again, which is never what the author means. Put the logic in a derived constant or an effect.
 
 ### 8.4 Bindings
 
-Any JSX attribute value or child expression that reads state, a derived constant, a live context, a store or a resource is a binding. The compiler marks its element and adds one statement to the flush.
+Any JSX attribute value or child expression that reads state, a derived constant, a live prop, a live context, a store or a resource is a binding. The compiler marks its element and adds one statement to the flush. On a component, such an attribute is a live prop pass ([8.12](#812-live-props)).
 
-| Written                                  | Flush statement                                                    |
-| ---------------------------------------- | ------------------------------------------------------------------ |
-| `disabled={count <= min}`                | `el.disabled = c <= lo`                                            |
-| `aria-pressed={on}`                      | `el.ariaPressed = on`                                              |
-| `data-selected={i === at}`               | `el.toggleAttribute("data-selected", i === at)`                    |
-| `class={["tab", active && "is-active"]}` | `el.className = …`                                                 |
-| `style={{ "--progress": pct }}`          | `el.style.setProperty("--progress", pct)`                          |
-| `value={query}` on a form control        | `el.value = q` (and see [8.9](#89-form-controls))                  |
-| `{count}` as an only child               | `el.textContent = c`                                               |
-| `{open && <Panel />}`                    | `el.hidden = !open` ([8.7](#87-conditional-rendering))             |
+| Written                                  | Flush statement                                                |
+| ---------------------------------------- | -------------------------------------------------------------- |
+| `disabled={count <= min}`                | `el.disabled = c <= lo`                                        |
+| `aria-pressed={on}`                      | `el.ariaPressed = on`                                          |
+| `data-selected={i === at}`               | `el.toggleAttribute("data-selected", i === at)`                |
+| `class={["tab", active && "is-active"]}` | `el.className = …`                                             |
+| `style={{ "--progress": pct }}`          | `el.style.setProperty("--progress", pct)`                      |
+| `value={query}` on a form control        | `el.value = q` (and see [8.9](#89-form-controls))              |
+| `{count}` as an only child               | `el.textContent = c`                                           |
+| `{open && <Panel />}`                    | moves the element in or out ([8.7](#87-conditional-rendering)) |
 
 Bindings write the DOM directly and do not compare against the previous value.
 
@@ -487,8 +499,9 @@ const tabs = $ref.all<HTMLButtonElement>();
 
 - When the expression is the **only child** of its element, the flush sets that element's `textContent`.
 - When it is mixed with other children, as in `<p>Clicked {count} times</p>`, the compiler wraps the value in `<span data-r>` and updates the span. The fixed text stays in the HTML and out of the script.
+- When it is a direct child of a component, as in `<Card>{count}</Card>`, the parent has no host element to own it, so it is wrapped the same way.
 
-This is the one place the compiler adds an element. Comment anchors were rejected because proxies and HTML minifiers strip comments, which breaks principle 1. An author who needs exact markup writes the element themselves and gets the only-child case.
+This is the one place the compiler wraps your content in an element. Comment anchors were rejected because proxies and HTML minifiers strip comments, which breaks principle 1. An author who needs exact markup writes the element themselves and gets the only-child case.
 
 Text bindings set text only. There is no way to set HTML from client code.
 
@@ -496,35 +509,90 @@ Text bindings set text only. There is no way to set HTML from client code.
 
 `{cond && <X />}` and `{cond ? <A /> : <B />}`, where `cond` reads state:
 
-- **Both branches are rendered at build time.** The inactive one gets `hidden`.
-- The flush toggles `hidden`. No node is created or removed.
-- Each branch must be one host element, or one component whose output is one host element (`SS1120`, reported at build render with the component name). The compiler adds `hidden` and the marker to that element.
+- **Only the active branch is evaluated.** At build time the active branch is rendered in place. An inactive branch is written into a `<template data-t>` at the same position, with its build-time content in full and its bindings left out.
+- **A branch's bindings run only while its condition holds**, at build time and in the flush. A branch may therefore read what its condition guarantees: `{error && <p>{error.message}</p>}` never evaluates `error.message` without an error.
+- The flush moves the branch's element into the document when its condition becomes true and out when it becomes false. It is the same node every time. Nothing is cloned, and a control inside it keeps its value. An element that had focus loses it when it moves out.
+- When a branch moves in, its bindings run before the bindings that follow it.
+- A branch that moves out leaves an empty `<template>` in its place, so it can return to the same position. For a branch that was inactive at build, that is the template it shipped in. For one that was active at build, the chunk creates the placeholder.
+- Each branch must be one host element, or one component whose output is one host element (`SS1120`, reported at build render with the component name). The compiler adds the marker to that element.
+- The compiler's lookups reach into the template, so markers and refs inside a branch resolve at attach whether or not the branch is active. A ref to such an element is a real element that is outside the document while the branch is inactive.
+- A branch must not contain a live root (a live component or a behaviour), and must not receive, through `children` or a JSX-valued prop, an element that another component binds. The page entry and other components cannot reach into a template. This is reported at build render, whichever branch is active (`SS1320`).
+- Conditions nest. Bindings in an inner branch run only while every enclosing condition holds.
 - A branch that is text is a text binding.
 
-Because both branches exist in the DOM, hidden content is still present in the HTML. Do not use this to hold content that should not ship.
+An inactive branch is outside the document. It is not displayed whatever the site's CSS says, it is not in the accessibility tree, and its images are not fetched. Its build-time content is still in the HTML source, so do not use a branch to hold content that should not ship.
 
-The `hidden` attribute loses to any author `display` rule. Sites should carry `[hidden] { display: none !important; }`. The dev server warns when a toggled element is hidden but still displayed (`SS4003`).
+To keep an element in the document and only hide it, bind `hidden` on a host element instead: `<div hidden={!open}>{children}</div>`. That is an ordinary binding, evaluated in both states, and the element may contain live components. The `hidden` attribute loses to any author `display` rule. Sites should carry `[hidden] { display: none !important; }`. The dev server warns when an element bound this way is hidden but still displayed (`SS4003`).
 
-Branches that are large, or that depend on fetched data, can mount from a `<template>` instead ([section 12.5](#125-mounted-branches)).
+#### Worked example
+
+```tsx
+export function Signup() {
+  let error = $state<{ message: string } | null>(null);
+  const email = $ref<HTMLInputElement>();
+
+  function submit(e: SubmitEvent) {
+    e.preventDefault();
+    error = email.value.includes("@") ? null : { message: `"${email.value}" is not an email address` };
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <input ref={email} type="email" />
+      {error && <p class="error" role="alert">{error.message}</p>}
+      <button>Sign up</button>
+    </form>
+  );
+}
+```
+
+The branch is inactive at build, so it ships in a template and `error.message` is never evaluated:
+
+```html
+<form data-c="g">
+  <input type="email" data-r="g0">
+  <template data-t="g1"><p class="error" role="alert"></p></template>
+  <button>Sign up</button>
+</form>
+```
+
+```js
+export default (r) => {
+  const i = r.querySelector("[data-r=g0]");
+  const t = r.querySelector("[data-t=g1]"), p = t.content.firstElementChild;
+  let e = null, on = false;
+  const u = () => {
+    if (!!e !== on) (on = !on) ? t.replaceWith(p) : p.replaceWith(t);
+    if (on) p.textContent = e.message;
+  };
+  r.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    e = i.value.includes("@") ? null : { message: `"${i.value}" is not an email address` };
+    u();
+  });
+};
+```
+
+`error` starts as a literal `null`, so the compiler knows the branch is inactive in every instance and emits only that case. When the initial state can differ between instances, the chunk looks for the element in the document first and creates the placeholder template itself.
 
 ### 8.8 Captures
 
 Client code may read four kinds of name:
 
-1. State, derived constants, refs and client functions of its own component.
+1. State, derived constants, live props, refs and client functions of its own component.
 2. Module-scope names: imports and top-level declarations. These are **bundled** into the chunk.
 3. Browser globals.
 4. Build-time values: props, locals computed in the body, loop variables. These are **captured**.
 
 A captured value is serialised into the HTML at build time and read back at attach.
 
-| Capture                               | Written to                                                              |
-| ------------------------------------- | ----------------------------------------------------------------------- |
-| Instance values, small                | `data-p` on the root, a JSON array in capture order                     |
-| Instance values over 2 KB in total    | A data island: `<script type="application/json" data-d>` inside the root |
-| Loop index                            | `data-i` on the marked element                                          |
-| Other per-iteration values            | `data-v` on the marked element                                          |
-| Row data for a projection             | A data island, one entry per row ([section 11.1](#111-projections))     |
+| Capture                            | Written to                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------ |
+| Instance values, small             | `data-p` on the root, a JSON array in capture order                      |
+| Instance values over 2 KB in total | A data island: `<script type="application/json" data-d>` inside the root |
+| Loop index                         | `data-i` on the marked element                                           |
+| Other per-iteration values         | `data-v` on the marked element                                           |
+| Row data for a projection          | A data island, one entry per row ([section 11.1](#111-projections))      |
 
 `data-v` holds the raw text when the capture is one `string`, the decimal form when it is one `number`, and a JSON array otherwise. The compiler reads the static type to choose.
 
@@ -532,9 +600,12 @@ Rules:
 
 - **Only what is read is captured.** For `p.name` and `p.team`, only `name` and `team` are serialised. For a computed key such as `p[sortBy]`, the key's type must be a finite union of string literals; the compiler captures those fields. Anything wider is `SS1130`.
 - **Values must be JSON-serialisable**: strings, finite numbers, booleans, `null`, arrays and plain objects. The compiler checks the static type (`SS1131`) and the build checks the actual value (`SS2020`). `undefined` in an object is dropped; `Date`, `Map`, class instances, functions and JSX are refused.
-- **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. `stato build --report` and `stato explain` list every captured field.
+- **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. `stato build --report` and `stato explain` list every captured field. The build warns when one instance captures more than 10 KB (`SS3020`).
 - Assigning to a captured value from client code is `SS1133`. Make it state.
 - Client code that references `process`, a `node:` module or a module that imports one fails with `SS1134`.
+- **Module-scope names are bundled as code, not captured as values.** The declaration goes into the chunk and its initialiser runs again in the browser. An initialiser that only the build can run, because it uses `await`, reads a file or reaches anything the previous rule refuses, is `SS1134` when client code reads the name. To use such a value in client code, read it into a local in the component body: it is then a capture, narrowed and checked like any other.
+- Bundled module-scope data is not narrowed. An imported JSON file read by client code ships whole and counts towards the chunk budget ([25.2](#252-site-budgets)).
+- The build and the browser each have their own copy of a module. A module-scope variable assigned in client code is plain shared JavaScript: it is not state and triggers no flush.
 
 ### 8.9 Form controls
 
@@ -546,6 +617,8 @@ Rules:
 
 Browsers restore form values on back navigation and reload. So at attach, state bound to a control starts from **the control's current value**, not the build-time initial value. If it differs, the component flushes once. There is no two-way binding sugar in version 1.
 
+State bound to `value` must be a `string` or a `number`, and state bound to `checked` a `boolean` (`SS1142`). A control's value is always a string, so a `number` state is read back at attach as `+el.value`.
+
 ### 8.10 `$effect`
 
 ```tsx
@@ -556,7 +629,7 @@ $effect(() => {
 ```
 
 - Runs once at attach, then after any flush in which state it reads changed.
-- Its dependencies are the state, derived constants, contexts, stores and resources it reads lexically, including through client functions it calls. They are fixed at compile time; a read hidden behind a dynamic call is not tracked.
+- Its dependencies are the state, derived constants, live props, contexts, stores and resources it reads lexically, including through client functions it calls. They are fixed at compile time; a read hidden behind a dynamic call is not tracked.
 - It may return a function. That function runs before the next run of the same effect.
 - It may assign state. That causes another flush pass. A hundred consecutive passes is `SS4002` in dev; production has no guard.
 - Effects run after all bindings in the pass, in source order.
@@ -572,9 +645,107 @@ A flush happens at the end of each **run** of client code:
 
 Several assignments in one run produce one flush. Client functions called directly do not flush on their own; the run that called them does.
 
+Three rules cover what happens inside a run:
+
+- **Reads are current.** A derived constant or a projection read in client code reflects every assignment made so far in the run, not the last flush. The compiler recomputes it at the read when state it depends on was assigned earlier in the run.
+- **A run that throws still flushes.** The DOM then matches the state assigned before the error, and the error propagates as it would in plain code.
+- **Runs nest, flushes do not.** A run started inside another run, such as a handler triggered by `focus()`, `click()` or `dispatchEvent`, flushes when it returns, and the outer run flushes again at its own end. A component's flush never re-enters itself: assignments made while it is flushing are handled by a further pass ([8.10](#810-effect)).
+
 Order inside a flush: derived constants, then bindings in document order, then effects in source order.
 
-At attach, bindings are **not** run, because the HTML already shows the initial state. The exceptions are control bindings ([8.9](#89-form-controls)), persisted stores and live contexts, whose browser value may differ from the build-time one.
+At attach, bindings are **not** run, because the HTML already shows the initial state. The exceptions are control bindings ([8.9](#89-form-controls)), persisted stores and live contexts, whose browser value may differ from the build-time one. A live prop the parent has already pushed is another ([8.12](#812-live-props)).
+
+### 8.12 Live props
+
+State crosses a component boundary downwards through a **live prop**. The child declares it, and the parent passes any expression.
+
+```tsx
+import type { Live } from "statosphere";
+
+export function Badge({ count, label }: { count: Live<number>; label: string }) {
+  return <span class="badge" hidden={count === 0} aria-label={label}>{count}</span>;
+}
+
+<Badge count={items.length} label="Items in cart" />
+```
+
+In the child:
+
+- `Live<T>` is `T` to the type checker, so the marker does not survive on the resolved type. It must be written as `Live<…>` on the property itself in the component's props type, where the compiler reads it from the declaration. A parent therefore compiles knowing only the child's declaration, as with `$context.live`.
+- A live prop is read like state. Bindings, derived constants, effects and client functions that read it follow it.
+- It is read-only. Assigning it is `SS1141`.
+- Top-level statements must not read it (`SS1104`). A `$state` initialiser that reads it takes the build-time value and does not follow later changes.
+- A component that declares a live prop is live, so it returns one host root. Each live prop takes one of the 31 bits ([8.2](#82-state)).
+- `T` must be JSON-serialisable (`SS1131`), because the initial value may be captured. It is captured only when client code can read the prop before a push arrives: in a handler, an effect, `$client`, or a binding that also reads other state. `children` and JSX-valued props cannot be live.
+
+In the parent:
+
+- A prop expression on a component that reads state, a derived constant, a live prop, a live context, a store or a resource must target a prop declared `Live`. Anything else is `SS1140`, naming the prop. Inside a client-list row the rule does not apply, because static components there are inlined and their props become plain expressions ([11.2](#112-client-lists)).
+- A build-time value passed to a live prop is fine and costs nothing extra.
+- The pass is a binding of the parent. The build writes the parent's marker on the child's root as `data-o`, with `data-i` and `data-v` when the child is inside a loop, and the parent's flush has one statement per child.
+
+In the browser:
+
+- When any live prop of a child changes, the parent pushes all of that child's live props in one call. The child ignores the values that are `Object.is`-equal to the ones it holds and flushes once for the rest.
+- A push to a child that has not attached is kept for it.
+- The child flushes inside the parent's binding pass, so the child's effects run before the parent's effects of the same pass.
+- A child that has not attached yet, because its `load` is lazy or because the parent flushed during its own attach, takes the kept values at step 2 of its attach ([10.2](#102-attach-order)) and flushes once. Until then its HTML shows the build-time value.
+- Pushed values are passed by reference. Nothing is serialised after the initial capture.
+- The channel is one shared module of about 120 bytes holding a `WeakMap` from root to pending values and receiver. Only components that pass or declare a live prop import it.
+
+An instance attaches only when it has to. If a component's only client code is bindings on its live props, and a usage passes build-time values to all of them, that instance is written without `data-c` and the page does not load the chunk for it.
+
+Live props go one way. A child reaches its parent through a live context or a store ([section 13](#13-shared-state)); passing a handler down is still `SS1201`.
+
+#### Worked example
+
+```tsx
+export function Stepper({ max }: { max: number }) {
+  let count = $state(0);
+
+  return (
+    <div class="stepper">
+      <button onClick={() => (count = Math.min(max, count + 1))}>Add</button>
+      <Badge count={count} label="Items" />
+    </div>
+  );
+}
+```
+
+With the `Badge` above, `<Stepper max={3} />` builds to:
+
+```html
+<div class="stepper" data-c="s" data-p="[3]">
+  <button data-r="s0">Add</button>
+  <span class="badge" hidden aria-label="Items" data-c="b" data-o="s1">0</span>
+</div>
+```
+
+```js
+// stepper chunk
+import { push } from "/_stato/props-1c2d3e4f.js";
+export default (r) => {
+  const [m] = JSON.parse(r.dataset.p);
+  const b = r.querySelector("[data-o=s1]");
+  let c = 0;
+  r.querySelector("[data-r=s0]").addEventListener("click", () => {
+    c = Math.min(m, c + 1);
+    push(b, [c]);
+  });
+};
+```
+
+```js
+// badge chunk
+import { receive } from "/_stato/props-1c2d3e4f.js";
+export default (r) => {
+  receive(r, ([c]) => { r.hidden = c === 0; r.textContent = c; });
+};
+```
+
+`Badge` reads `count` only in bindings that a push triggers, so its root has no `data-p`. `label` is read only at build time. `receive` registers the function and calls it at once if a push is already waiting.
+
+Used elsewhere as `<Badge count={3} label="New" />`, the same component builds to `<span class="badge" aria-label="New">3</span>`, with no `data-c` and no script.
 
 ## 9. Events
 
@@ -585,7 +756,7 @@ At attach, bindings are **not** run, because the HTML already shows the initial 
 <input onKeyDown={onKey} />
 ```
 
-A handler is an inline function or the name of a client function. Any other expression is `SS1200`. Handlers exist only on host elements; passing one to a component is passing a prop, and the receiving component decides where it goes. A handler passed across a component boundary is `SS1201` in version 1, since the two components compile separately. Use a live context or a store.
+A handler is an inline function, the name of a client function, or a resource's `refresh` ([12.4](#124-resource)). Any other expression is `SS1200`. Handlers exist only on host elements; passing one to a component is passing a prop, and the receiving component decides where it goes. A handler passed across a component boundary is `SS1201` in version 1, since the two components compile separately. Use a live context or a store.
 
 `onClickCapture` (any event name plus `Capture`) listens in the capture phase.
 
@@ -597,13 +768,13 @@ A handler is an inline function or the name of a client function. Any other expr
 
 **Events that already fired.** An image may have loaded before the script attached. For these events the compiler checks the element's state at attach and, if the event already happened, calls the handler once with an `Event` of that type whose `target` is the element:
 
-| Event                           | Element          | Already fired when                         |
-| ------------------------------- | ---------------- | ------------------------------------------ |
-| `load`                          | `img`            | `complete && naturalWidth > 0`             |
-| `error`                         | `img`            | `complete && naturalWidth === 0`           |
-| `loadedmetadata`                | `video`, `audio` | `readyState >= 1`                          |
-| `loadeddata`                    | `video`, `audio` | `readyState >= 2`                          |
-| `canplay`                       | `video`, `audio` | `readyState >= 3`                          |
+| Event            | Element          | Already fired when               |
+| ---------------- | ---------------- | -------------------------------- |
+| `load`           | `img`            | `complete && naturalWidth > 0`   |
+| `error`          | `img`            | `complete && naturalWidth === 0` |
+| `loadedmetadata` | `video`, `audio` | `readyState >= 1`                |
+| `loadeddata`     | `video`, `audio` | `readyState >= 2`                |
+| `canplay`        | `video`, `audio` | `readyState >= 3`                |
 
 **Passive listeners.** `scroll`, `wheel`, `touchstart` and `touchmove` handlers are registered passive unless the handler body calls `preventDefault` or passes the event elsewhere.
 
@@ -637,7 +808,7 @@ Observers, timers, `matchMedia` and `window` listeners are plain browser code in
 For one instance:
 
 1. Read captures.
-2. Initialise state. Control-bound state reads the DOM ([8.9](#89-form-controls)).
+2. Initialise state. Control-bound state reads the DOM ([8.9](#89-form-controls)). Live props take any value the parent has already pushed ([8.12](#812-live-props)).
 3. Resolve refs and markers.
 4. Register listeners.
 5. Run `$client` bodies.
@@ -649,6 +820,8 @@ Across instances, eager roots attach in document order. A parent therefore attac
 
 A component that throws during attach is reported with `reportError` and skipped. Other instances still attach.
 
+`data-enhanced` means the attach function returned. An `async` `$client` body may still be running at that point. A component that needs a later signal, such as "the first frame is playing", sets its own attribute through a binding.
+
 `$dev` is a global boolean: `true` on the dev server, replaced by `false` and removed with its branch in a build.
 
 ### 10.3 Load strategies
@@ -659,13 +832,13 @@ A component that throws during attach is reported with `reportError` and skipped
 <AmbientVideo load="visible" src={src} />
 ```
 
-| `load`                | The page entry                                                                                      |
-| --------------------- | --------------------------------------------------------------------------------------------------- |
-| `"eager"` (default)   | Imports the chunk statically and attaches as soon as the document is parsed                         |
-| `"visible"`           | Observes the root; imports the chunk when it comes within `load.visibleMargin` (default `200px`)    |
-| `"idle"`              | Imports in `requestIdleCallback`, or after `load.idleTimeout` (default 2000 ms) where unsupported   |
-| `"interact"`          | Imports on the first `pointerenter`, `focusin` or `touchstart` on the root                          |
-| `{ media: "(…)" }`    | Imports when the media query first matches                                                          |
+| `load`              | The page entry                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| `"eager"` (default) | Imports the chunk statically and attaches as soon as the document is parsed                       |
+| `"visible"`         | Observes the root; imports the chunk when it comes within `load.visibleMargin` (default `200px`)  |
+| `"idle"`            | Imports in `requestIdleCallback`, or after `load.idleTimeout` (default 2000 ms) where unsupported |
+| `"interact"`        | Imports on the first `pointerenter`, `focusin` or `touchstart` on the root                        |
+| `{ media: "(…)" }`  | Imports when the media query first matches                                                        |
 
 - Module scripts run after parsing, so no component ever waits for `DOMContentLoaded`.
 - `load` is evaluated at build time and may differ per usage. It is not passed to the component.
@@ -730,9 +903,11 @@ A `.map()` in JSX over a build-time array with no state involved is plain build-
 A projection shows, hides and reorders rows that were all rendered at build time. No element is created in the browser.
 
 ```tsx
-const shown = people
-  .filter((p) => (team === "all" || p.team === team) && p.name.toLowerCase().includes(query))
-  .toSorted((a, b) => (a[sortBy] < b[sortBy] ? -1 : a[sortBy] > b[sortBy] ? 1 : 0) * dir);
+const shown = $derived(
+  people
+    .filter((p) => (team === "all" || p.team === team) && p.name.toLowerCase().includes(query))
+    .toSorted((a, b) => (a[sortBy] < b[sortBy] ? -1 : a[sortBy] > b[sortBy] ? 1 : 0) * dir),
+);
 
 <output>{shown.length} of {people.length}</output>
 <tbody>
@@ -746,7 +921,7 @@ const shown = people
 <p hidden={shown.length > 0}>No matches</p>
 ```
 
-A projection is a build-time array followed by any chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` whose arguments read state, ending in a `.map()` in JSX. `.sort()` and `.reverse()` mutate and are `SS1102`.
+A projection is a build-time array followed by any chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` whose arguments read state, ending in a `.map()` in JSX. The chain is written inline in JSX or in a `$derived`. `.sort()` and `.reverse()` mutate and are `SS1102`.
 
 At build time:
 
@@ -764,7 +939,7 @@ Other reads of the projection, such as `shown.length`, use the same recomputed a
 
 Row content is build-time only. A binding inside a projected row may read state and the row's index and captures, like any element in a loop.
 
-Limits: every row ships in the HTML, and each flush touches every row. This is right for hundreds of rows and acceptable for a few thousand. Past that, the data belongs behind an API and a client list.
+Limits: every row ships in the HTML, and each flush touches every row. This is right for hundreds of rows and acceptable for a few thousand. Past that, the data belongs behind an API and a client list. The build warns above 2000 rows (`SS3030`).
 
 ### 11.2 Client lists
 
@@ -819,6 +994,8 @@ Rules:
 - Handlers in a row are delegated to the list's parent. The row's item is found through its key.
 - URL attributes filled in the browser pass through `safeUrl` ([section 21](#21-security)).
 - The template is filled with properties and `textContent`. No markup is ever built from strings.
+- A row may contain a conditional. The row template holds each branch as a nested template, and the fill function moves the active one in ([8.7](#87-conditional-rendering)).
+- A row must not contain another client list (`SS1312`). Flatten the data into one list.
 
 Assign a new array to change the list: `products = [...products, item]`.
 
@@ -930,12 +1107,12 @@ const products = $resource(
 </section>
 ```
 
-| Member      | Type                                    | Notes                                                         |
-| ----------- | --------------------------------------- | ------------------------------------------------------------- |
-| `value`     | `T`, or `T \| undefined` without `initial` | The last successful result                                 |
-| `loading`   | `boolean`                               | `false` at build time                                         |
-| `error`     | `unknown`                               | The last failure, cleared on the next success                 |
-| `refresh()` | `() => void`                            | Starts a request and aborts the one in flight                 |
+| Member      | Type                                       | Notes                                         |
+| ----------- | ------------------------------------------ | --------------------------------------------- |
+| `value`     | `T`, or `T \| undefined` without `initial` | The last successful result                    |
+| `loading`   | `boolean`                                  | `false` at build time                         |
+| `error`     | `unknown`                                  | The last failure, cleared on the next success |
+| `refresh()` | `() => void`                               | Starts a request and aborts the one in flight |
 
 - Options: `initial` (the build-time value) and `when: "attach" | "manual"` (default `"attach"`).
 - If the fetcher reads state, the resource refreshes when that state changes.
@@ -943,15 +1120,17 @@ const products = $resource(
 - It compiles to three state variables and one `AbortController`, inline in the component that uses it. It counts as three towards the limit of 31.
 - A non-2xx response is not an error unless the fetcher throws.
 
-### 12.5 Mounted branches
+### 12.5 Branches on fetched data
 
-When a conditional branch is large or depends on fetched data, writing `mount` on the branch root moves it into a `<template>`:
+A conditional branch is not evaluated until its condition holds ([8.7](#87-conditional-rendering)), so markup that needs fetched data goes in a branch on that data:
 
 ```tsx
-{status === "ready" && <ResultsPanel mount results={results} />}
+{products.value && (
+  <ul>{products.value.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
+)}
 ```
 
-The inactive branch is then absent from the DOM, and the flush clones or removes it. The same restrictions as client-list rows apply: the branch must compile for the browser, and it must contain no live component and no `children` (`SS1320`).
+Without `initial`, the `<ul>` ships inside a template and moves into the document on the first successful response. The list inside it is a client list ([11.2](#112-client-lists)).
 
 ### 12.6 Where the API lives
 
@@ -959,7 +1138,7 @@ A static host runs no code. The API is another origin with CORS, or a path on th
 
 ## 13. Shared state
 
-Three mechanisms, in order of cost. Check for a native answer first: an accordion with one open item is `<details name="group">` and needs no script.
+Passing state down to a child is a live prop ([8.12](#812-live-props)). For anything wider there are three mechanisms, in order of cost. Check for a native answer first: an accordion with one open item is `<details name="group">` and needs no script.
 
 ### 13.1 Build-time context
 
@@ -1016,7 +1195,7 @@ export function SizePicker() {
 - The provider's `value` must be an object literal whose properties are state variables of the provider (`SS1400`).
 - Consumers read fields as bindings and may assign them. An assignment flushes the provider and every consumer.
 - At build time, consumers see the initial values through the render context.
-- In the browser, the provider registers its fields on its root (marked with `data-x`), and each consumer finds the nearest provider with `closest` and subscribes. This is the one place the browser holds a subscription list, in a shared module of about 120 bytes imported only by components that use a live context.
+- In the browser, the provider registers its fields on its root (marked with `data-x`), and each consumer finds the nearest provider with `closest` and subscribes. Live contexts, live props and stores are the only places the browser holds a list of subscribers. This one is a shared module of about 120 bytes, imported only by components that use a live context.
 - Providers attach before consumers, because eager roots attach in document order and a provider must be eager.
 - A consumer with no provider at build time is `SS2050`.
 
@@ -1040,15 +1219,19 @@ export const cart = $store({ items: [] as CartItem[] }, { persist: "local" });
 
 Options:
 
-| Option    | Values                       | Effect                                                                                      |
-| --------- | ---------------------------- | ------------------------------------------------------------------------------------------- |
-| `persist` | `"local"`, `"session"`       | Read from storage at load, write on change, follow `storage` events from other tabs         |
-| `key`     | string                       | Storage key. Defaults to the module path and export name                                    |
-| `reflect` | `{ field: "data-attribute" }` | Mirror a field onto `<html>`, applied by a blocking inline script before first paint       |
+| Option    | Values                        | Effect                                                                                          |
+| --------- | ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| `persist` | `"local"`, `"session"`        | Read from storage at load, write on change, follow `storage` events from other tabs             |
+| `key`     | string                        | Storage key. Required with `persist` (`SS1420`), used as written                                |
+| `version` | number, default `1`           | Stored beside the value. Stored data with another version is migrated or discarded              |
+| `migrate` | `(old, version) => value`     | Converts stored data of an older version. Without it, such data falls back to the initial value |
+| `reflect` | `{ field: "data-attribute" }` | Mirror a field onto `<html>`, applied by a blocking inline script before first paint            |
 
 Every navigation is a document load, so memory dies with the page. State that should outlive a page must be persisted.
 
 The build cannot see the visitor's storage. A persisted store renders its initial value in the HTML and corrects it at attach, which can flash. Render a neutral initial state (a hidden badge). For values that affect styling, such as a theme, `reflect` removes the flash. Storage contents are untrusted input: a value that fails to parse falls back to the initial value.
+
+Stored data outlives the deploy that wrote it. Raise `version` whenever the shape of a persisted store changes, or client code will read last release's shape. The key has no default, because a key derived from the file path would lose every visitor's data when the file moves, and two sites on one origin would share it.
 
 ### 13.4 Not provided
 
@@ -1116,12 +1299,18 @@ import logo from "./logo.svg";
 
 The compiler is one esbuild plugin. It handles `.tsx` files (and `.ts` files that declare a store or context) and produces one of two variants of each module:
 
-| Variant | Runs       | Contains                                                                                 |
-| ------- | ---------- | ---------------------------------------------------------------------------------------- |
-| Server  | Node, at build | Components as functions returning HTML strings, with markers and captures written in |
-| Client  | Browser    | One exported attach function per live component, plus the module-scope names they use    |
+| Variant | Runs           | Contains                                                                              |
+| ------- | -------------- | ------------------------------------------------------------------------------------- |
+| Server  | Node, at build | Components as functions returning HTML strings, with markers and captures written in  |
+| Client  | Browser        | One exported attach function per live component, plus the module-scope names they use |
 
-Parsing, analysis and printing use the TypeScript compiler API. Types are required for capture narrowing, serialisability checks, attribute encoding and recognising stores and contexts across modules, so the compiler holds a full `Program`.
+Parsing and type queries use TypeScript 7, the native compiler, through its programmatic API. That API first ships in 7.1; 7.0 has none. StatoSphere carries its own dependency on `typescript` 7.1 or later for this, so the project's own TypeScript, the one its editor and `tsc` use, may be 6 or 7 and is not a peer requirement. The compiler does not rely on TypeScript to print code: it writes its output by splicing source ranges with generated code, and esbuild strips the types.
+
+The API talks to the native compiler in another process. The compiler therefore asks for a module's types in one batched request, not one request per node. Types are required for capture narrowing, serialisability checks, attribute encoding and recognising stores and contexts across modules, so the compiler holds a full `Program`.
+
+Where a rule needs a type and the compiler finds `any`, `unknown` or an error type, it refuses with that rule's diagnostic (`SS1130`, `SS1131`, `SS1142`) and never guesses. The dev server does not report type errors in general, but one that blocks emit surfaces this way.
+
+Packages are external to the server graph and are not compiled, with one exception. A package whose `package.json` sets `"statosphere": true` ships TSX source. It is bundled and compiled with the site in both graphs, and its components, stores and contexts behave like the project's own. Such a package exports `.tsx` files, not built JavaScript, and lists `statosphere` as a peer dependency.
 
 ### 16.2 Pipeline
 
@@ -1131,7 +1320,7 @@ For each component module:
 2. **Find components**: exported or local functions that return JSX.
 3. **Classify** every statement and expression of each component body as server or client ([8.1](#81-the-model) to [8.3](#83-derived-constants)). Build the dependency graph: which bindings, derived constants and effects read which state.
 4. **Resolve captures** and their projections ([8.8](#88-captures)).
-5. **Assign markers** to elements that carry a binding, a handler, a ref or a list.
+5. **Assign markers** to elements that carry a binding, a handler, a ref, a list, a conditional branch or a live prop pass.
 6. **Plan the flush**: one bit per state variable, one group per binding or effect with its dependency mask. Groups with identical masks merge. A component with one group has no mask.
 7. **Plan events**: delegation, direct listeners, already-fired checks, passive flags.
 8. **Emit the server variant.**
@@ -1142,9 +1331,9 @@ For each component module:
 
 - JSX compiles to string concatenation with escaping calls. There is no JSX runtime function per element.
 - A value that is already HTML is a branded object, so strings are escaped exactly once.
-- Each component takes a hidden second parameter, the render context. It carries context values, the id counter, and what the page has used: live components and their load strategies, CSS modules, and `<Head>` content.
-- `$state(x)` becomes `x`. Handlers, `$client` and `$effect` are removed. `$ref` becomes nothing.
-- Bindings evaluate once with initial state.
+- Each component takes a hidden second parameter, the render context. It carries context values, the id counter, and what the page has used: live components and their load strategies, CSS modules, and `<Head>` content. It also carries the parent's marker to write on a child's root as `data-o`, and whether the render is inside a conditional branch, which is how `SS1320` is found.
+- `$state(x)` and `$derived(x)` become `x`. Handlers, `$client` and `$effect` are removed. `$ref` becomes nothing.
+- Bindings evaluate once with initial state. Those inside an inactive branch are left out ([8.7](#87-conditional-rendering)).
 - Captures are validated and serialised here. JSON placed in an attribute is attribute-escaped; JSON in a data island has `<` written as `<`.
 - Imports used only by removed client code are pruned.
 
@@ -1153,13 +1342,14 @@ For each component module:
 - The component function is replaced by an attach function with the signature `(root) => void`. In dev it returns a dispose function.
 - Module-scope declarations and imports are kept; esbuild removes what the attach functions do not use. Imports used only by server code are pruned first. A side-effect import (`import "./x"`) in a component module is server-only.
 - State variables become locals. Assignments set the dirty bit; run boundaries call the flush.
-- Element lookups use `querySelector` on the root with the marker.
-- **Ownership.** A lookup must match only elements this instance rendered. When a component has `children` or JSX-valued props, a nested instance of the same component can sit inside its root. In that case the emitted lookup also checks that the element's nearest `[data-c]` ancestor is this root. Components without slots skip the check.
+- Element lookups use `querySelector` on the root with the marker, and on the content of a branch template for elements inside an inactive branch ([8.7](#87-conditional-rendering)).
+- **Ownership.** A lookup must match only elements this instance rendered. When a component has `children` or JSX-valued props, a nested instance of the same component can sit inside its root. In that case the emitted lookup also checks that the element's nearest `[data-c]` ancestor is this root. Components without slots skip the check. An element inside a branch template belongs to whichever instance owns the template, since a branch cannot contain a live root. The same test guards delegated listeners: a delegated handler ignores an event whose matched element belongs to a nested instance.
 - Framework helpers are imported from internal modules only where used ([section 25](#25-size-and-speed-budgets)).
 
 ### 16.5 Component ids and markers
 
-- In a build, each live component gets a short id made of letters only (`a`…`z`, `aa`…), assigned by sorting components by module path and export name. A marker is the id followed by a decimal number, so ids and markers cannot be confused.
+- In a build, each live component gets an id of four letters, taken from a hash of its module path relative to `srcDir` (or its package name and path inside the package) and its export name (its function name when it is not exported). An id therefore depends only on the component itself: adding or removing another component changes no existing id, chunk or page. If two components collide, both take a fifth letter from their hashes. A marker is the id followed by a decimal number, so ids and markers cannot be confused.
+- The examples in this document use one-letter ids for readability.
 - In dev, the id is the component name and a short path hash, and markers read `Counter.1`.
 - An element has at most one marker. All of its bindings, handlers and refs share it.
 - Marker numbers follow source order.
@@ -1177,13 +1367,13 @@ Dev serves source maps for client chunks. Handler, effect and `$client` bodies k
 ### 17.1 Steps
 
 1. Load config. Discover routes.
-2. Create the TypeScript program.
-3. Bundle the **server graph** with esbuild (platform `node`, packages external) through the compiler plugin.
+2. Start the TypeScript compiler and load the project.
+3. Bundle the **server graph** with esbuild (platform `node`, packages external except source packages, [16.1](#161-shape)) through the compiler plugin.
 4. Bundle the **client graph** with esbuild (ESM, splitting, minified, platform `browser`). There is one entry per live component, behaviour and store reachable from any page. Steps 3 and 4 run in parallel.
 5. Run every `paths` function. Render every page with the server bundle. Each render returns the HTML plus what the page used.
 6. For each page, write the entry, preloads, stylesheet links and CSP into the head.
 7. Check links, budgets and reserved names.
-8. Write `outDir`: pages, the chunks and CSS that at least one page references, assets, `public/`, redirect stubs and the manifest.
+8. Write `outDir`: pages, the chunks and CSS that at least one page references, assets, `public/`, redirect stubs and the manifest. The build writes to a fresh directory and replaces `outDir` only on success, so no file from an earlier build survives.
 9. Print the report.
 
 Any error in any step fails the build and writes nothing.
@@ -1247,17 +1437,18 @@ Each page gets `<link rel="stylesheet">` tags for its CSS subset in the global o
 
 ### 17.6 Content Security Policy
 
-The default policy, written as `<meta http-equiv="Content-Security-Policy">` at the top of `<head>`:
+The default policy, written as `<meta http-equiv="Content-Security-Policy">` in `<head>`, straight after the charset and viewport tags ([6.3](#63-layouts)):
 
 ```
-default-src 'self'; script-src 'self' 'sha256-…'; style-src 'self'; img-src 'self' data:;
+default-src 'self'; script-src 'self' 'sha256-…'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:;
 connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 ```
 
 - A bucket cannot issue a nonce per response. The build knows every inline script it wrote, so it adds a `sha256` hash for each.
 - Config directives are merged over the defaults. `csp: false` writes no policy.
 - A `<meta>` policy cannot carry `frame-ancestors`, `sandbox` or reporting. The same policy is written to the manifest for hosts that can send it as a header.
-- An inline `<script>` or `<style>` written by the author is hashed too. Inline `style` attributes need `style-src-attr` to be opened in config; the build warns when a page uses them under the default policy (`SS3010`).
+- An inline `<script>` or `<style>` written by the author is hashed too.
+- Inline `style` attributes are allowed by default through `style-src-attr 'unsafe-inline'`, because `style` is a documented attribute ([7.3](#73-attribute-values)) whose values the build escapes. A site that removes the directive gets `SS3010` on every page that renders a `style` attribute.
 
 ### 17.7 Report
 
@@ -1269,7 +1460,7 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 
 - One process, built on `node:http`.
 - Two esbuild contexts (server graph and client graph) kept warm and rebuilt incrementally, with output held in memory.
-- An incremental TypeScript program for the compiler's type queries. The dev server does **not** report type errors; `stato check` and the editor do.
+- One TypeScript 7 project kept open and updated incrementally for the compiler's type queries. The dev server does **not** report type errors; `stato check` and the editor do. If the compiler process exits, the dev server starts it again and reloads the project.
 - A page request renders that page with the current server bundle. `paths` results are cached until a file they depend on changes.
 - Updates are pushed over Server-Sent Events at `/_stato/events`. No WebSocket, no extra dependency.
 - The dev client, about 200 lines, is served at `/_stato/dev.js` and loaded only in dev.
@@ -1278,15 +1469,16 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 
 The transform is the same. These are the only differences:
 
-| Dev                                                  | Build                              |
-| ---------------------------------------------------- | ---------------------------------- |
-| Readable component ids and markers                   | Short ids                          |
-| Unminified chunks with source maps                   | Minified, no maps                  |
-| Attach functions return a dispose function           | Cleanup removed                    |
-| `$dev` is `true`; dev checks are present             | `$dev` branches removed            |
-| Entry is a served file that includes the dev client  | Inline or hashed entry             |
-| No CSP hashes; a permissive dev policy               | Hashed policy                      |
-| Budgets are reported, not enforced                   | Budgets fail the build             |
+| Dev                                                 | Build                   |
+| --------------------------------------------------- | ----------------------- |
+| Readable component ids and markers                  | Short ids               |
+| Unminified chunks with source maps                  | Minified, no maps       |
+| Attach functions return a dispose function          | Cleanup removed         |
+| `$dev` is `true`; dev checks are present            | `$dev` branches removed |
+| State values are frozen ([8.2](#82-state))          | Not frozen              |
+| Entry is a served file that includes the dev client | Inline or hashed entry  |
+| No CSP hashes; a permissive dev policy              | Hashed policy           |
+| Budgets are reported, not enforced                  | Budgets fail the build  |
 
 `stato preview` serves a real build, for checking anything on the right-hand side.
 
@@ -1294,14 +1486,14 @@ The transform is the same. These are the only differences:
 
 The dev client keeps the last server HTML it received for the page. Updates are computed against **that**, not against the live DOM, which scripts have changed.
 
-| Change                               | Event       | The dev client                                                                                                   |
-| ------------------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------- |
-| Build-time markup or data            | `html`      | Fetches the page, diffs old server HTML against new, applies only the differences                                |
-| Client code of a component           | `component` | Disposes each instance, restores its root to the server HTML, imports the new chunk, attaches again              |
-| Both, in one component               | both        | Applies `html` first, then `component`                                                                           |
-| CSS                                  | `css`       | Swaps the stylesheet's URL                                                                                       |
-| Config, routes, a layout's document  | `reload`    | Reloads the page                                                                                                 |
-| Compile or render error              | `error`     | Shows an overlay with the code, message, code frame and fix. Cleared by the next good build                      |
+| Change                              | Event       | The dev client                                                                                      |
+| ----------------------------------- | ----------- | --------------------------------------------------------------------------------------------------- |
+| Build-time markup or data           | `html`      | Fetches the page, diffs old server HTML against new, applies only the differences                   |
+| Client code of a component          | `component` | Disposes each instance, restores its root to the server HTML, imports the new chunk, attaches again |
+| Both, in one component              | both        | Applies `html` first, then `component`                                                              |
+| CSS                                 | `css`       | Swaps the stylesheet's URL                                                                          |
+| Config, routes, a layout's document | `reload`    | Reloads the page                                                                                    |
+| Compile or render error             | `error`     | Shows an overlay with the code, message, code frame and fix. Cleared by the next good build         |
 
 Rules for the `html` diff:
 
@@ -1315,14 +1507,14 @@ State is reset when a component's client code changes. Keeping state across such
 
 These run only in dev and are reported in the console and overlay:
 
-| Code     | Check                                                                                                       |
-| -------- | ----------------------------------------------------------------------------------------------------------- |
-| `SS4001` | A binding's value computed in the browser from initial state differs from the server HTML                   |
-| `SS4002` | An effect loop: 100 flush passes in one run                                                                 |
-| `SS4003` | An element toggled with `hidden` is still displayed                                                         |
-| `SS4004` | A marker or data island the chunk expects is missing from the DOM                                           |
-| `SS4005` | A client-list key is duplicated or missing at run time                                                      |
-| `SS4006` | A `$resource` fetcher ignored its `signal`                                                                  |
+| Code     | Check                                                                                     |
+| -------- | ----------------------------------------------------------------------------------------- |
+| `SS4001` | A binding's value computed in the browser from initial state differs from the server HTML |
+| `SS4002` | An effect loop: 100 flush passes in one run                                               |
+| `SS4003` | An element toggled with `hidden` is still displayed                                       |
+| `SS4004` | A marker or data island the chunk expects is missing from the DOM                         |
+| `SS4005` | A client-list key is duplicated or missing at run time                                    |
+| `SS4006` | A `$resource` fetcher ignored its `signal`                                                |
 
 `SS4001` catches reactive expressions that are not pure functions of state and captures, such as one that reads the clock or the visitor's locale.
 
@@ -1335,23 +1527,25 @@ These run only in dev and are reported in the console and overlay:
 
 ### 19.1 Host levels
 
-| Level | The host can                                                         | What StatoSphere uses it for                                    |
-| ----- | -------------------------------------------------------------------- | --------------------------------------------------------------- |
-| 0     | Return a file's bytes for its exact path, with a MIME type by extension | Everything, with `urls: "file"`                              |
-| 1     | Also serve `index.html` for a folder path                            | Clean URLs (`urls: "directory"`, the default)                   |
-| 2     | Also set headers, send redirects, serve a custom 404, compress       | Long caching, real `301`s, header CSP, smaller transfers        |
+| Level | The host can                                                            | What StatoSphere uses it for                             |
+| ----- | ----------------------------------------------------------------------- | -------------------------------------------------------- |
+| 0     | Return a file's bytes for its exact path, with a MIME type by extension | Everything, with `urls: "file"`                          |
+| 1     | Also serve `index.html` for a folder path                               | Clean URLs (`urls: "directory"`, the default)            |
+| 2     | Also set headers, send redirects, serve a custom 404, compress          | Long caching, real `301`s, header CSP, smaller transfers |
 
 **The site must be fully functional at level 1, and at level 0 with `urls: "file"`.** Level 2 only improves it. A host that cannot even label `.js` as JavaScript is covered by `scripts: "inline"`.
+
+A bucket's plain object endpoint is level 0. It returns an object for its exact key and does not resolve `index.html` for a folder path, unless the store has a website or index-document feature and it is switched on. The default `urls: "directory"` therefore needs that feature, a CDN rule that does the same, or a real file server. Without one, use `urls: "file"`.
 
 CI serves the example site from `python3 -m http.server` and `busybox httpd` and runs the browser tests against both. That is the Doom test.
 
 ### 19.2 What a good host should send
 
-| Files                 | `Cache-Control`                          |
-| --------------------- | ---------------------------------------- |
-| `_stato/**`           | `public, max-age=31536000, immutable`    |
-| HTML and other routes | `no-cache`                               |
-| `public/**`           | `public, max-age=3600`                   |
+| Files                 | `Cache-Control`                       |
+| --------------------- | ------------------------------------- |
+| `_stato/**`           | `public, max-age=31536000, immutable` |
+| HTML and other routes | `no-cache`                            |
+| `public/**`           | `public, max-age=3600`                |
 
 JavaScript must be served as `text/javascript`, or module scripts will not run.
 
@@ -1384,6 +1578,8 @@ deploy: { target: "s3", bucket: "my-site", endpoint: "https://…", prefix: "" }
 - **Never deletes hashed files during a deploy.** Browsers holding an older page still request them. `--prune <days>` removes hashed files unreferenced for that long.
 - Shells out to the AWS CLI; no SDK is bundled. The `endpoint` option covers S3-compatible stores.
 - `--dry-run` prints the plan.
+- With `urls: "directory"`, a bucket target is refused (`SS2070`) unless the deploy config sets `indexDocuments: true`, which declares that the host resolves `index.html` for folder paths ([19.1](#191-host-levels)).
+- HTML and other unhashed files that are no longer in the manifest are deleted after the upload, so a removed page stops being served. Hashed files are removed only by `--prune`.
 
 Hosts that read `_headers` and `_redirects` files are covered by `stato build --emit headers,redirects`.
 
@@ -1396,55 +1592,62 @@ Hosts that read `_headers` and `_redirects` files are covered by `stato build --
 
 ## 20. Diagnostics
 
-Every diagnostic has a code, a one-line message, the source location and a suggested fix. Codes are stable. `1xxx` are compile errors, `2xxx` build errors found while rendering, `3xxx` warnings and `4xxx` dev run-time checks ([18.4](#184-dev-checks)).
+Every diagnostic has a code, a one-line message, the source location and a suggested fix. Codes are stable. `1xxx` are compile errors, `2xxx` build errors found while rendering, `3xxx` warnings and `4xxx` dev run-time checks ([18.4](#184-dev-checks)). Two `1xxx` codes, `SS1120` and `SS1320`, are reported at build render, because they depend on what a component outputs.
 
-| Code     | Meaning                                                                                   |
-| -------- | ----------------------------------------------------------------------------------------- |
-| `SS1001` | A live component does not return exactly one host element on every path                   |
-| `SS1002` | Client code reads a value computed after `await` that cannot be captured                  |
-| `SS1003` | Client code reads `children` or a JSX-valued prop                                         |
-| `SS1010` | React attribute name (`className`, `htmlFor`); use the HTML name                          |
-| `SS1011` | Children on a void element                                                                |
-| `SS1012` | A reserved `data-*` attribute written by hand                                             |
-| `SS1030` | A binding inside `<Head>`                                                                 |
-| `SS1031` | `raw()` called from client code                                                           |
-| `SS1100` | `$state` not declared with `let` at the top level of a component                          |
-| `SS1101` | State assigned in server code                                                             |
-| `SS1102` | State mutated in place                                                                    |
-| `SS1103` | More than 31 state variables in one component                                             |
-| `SS1104` | A top-level statement reads state                                                         |
-| `SS1110` | `$ref` used inside a loop; use `$ref.all`                                                 |
-| `SS1111` | A ref read in server code                                                                 |
-| `SS1112` | A ref that is placed on no element                                                        |
-| `SS1120` | A conditional branch is not a single host element                                         |
-| `SS1130` | A computed key on a capture whose type is not a finite union of string literals           |
-| `SS1131` | A capture whose type is not JSON-serialisable                                             |
-| `SS1132` | A capture derived from a non-`PUBLIC_` environment variable                               |
-| `SS1133` | Client code assigns to a build-time value                                                 |
-| `SS1134` | Client code reaches `process` or a Node module                                            |
-| `SS1200` | A handler that is neither an inline function nor a client function                        |
-| `SS1201` | A handler passed as a prop to another component                                           |
-| `SS1210` | `load` on a static component                                                              |
-| `SS1300` | A projection or client-list row is not a host element                                     |
-| `SS1301` | A projection or client-list row has no `key`                                              |
-| `SS1310` | A client-list row uses something that cannot run in the browser                           |
-| `SS1311` | A live component inside a client-list row                                                 |
-| `SS1320` | A mounted branch contains a live component or `children`                                  |
-| `SS1400` | A live context value is not an object literal of the provider's state                     |
-| `SS1410` | `use` on the root of a live component                                                     |
-| `SS2001` | Two page files resolve to the same route                                                  |
-| `SS2002` | A dynamic route without `paths`                                                           |
-| `SS2003` | `paths` returned the same params twice                                                    |
-| `SS2004` | The root layout does not render `<html>`, `<head>` and `<body>`                           |
-| `SS2010` | A broken internal link                                                                    |
-| `SS2020` | A captured value is not JSON-serialisable at build time                                   |
-| `SS2030` | A live context provider with a lazy `load`                                                |
-| `SS2040` | Duplicate or invalid keys in a list                                                       |
-| `SS2050` | `$use` with no provider and no fallback                                                   |
-| `SS2060` | A budget is exceeded                                                                      |
-| `SS3010` | Inline `style` attributes under a policy that blocks them                                 |
-| `SS3020` | A capture over 10 KB in one instance                                                      |
-| `SS3030` | A projection with more than 2000 rows                                                     |
+| Code     | Meaning                                                                                           |
+| -------- | ------------------------------------------------------------------------------------------------- |
+| `SS1001` | A live component does not return exactly one host element on every path                           |
+| `SS1002` | Client code reads a value computed after `await` that cannot be captured                          |
+| `SS1003` | Client code reads `children` or a JSX-valued prop                                                 |
+| `SS1010` | React attribute name (`className`, `htmlFor`); use the HTML name                                  |
+| `SS1011` | Children on a void element                                                                        |
+| `SS1012` | A reserved `data-*` attribute written by hand                                                     |
+| `SS1030` | A binding inside `<Head>`                                                                         |
+| `SS1031` | `raw()` called from client code                                                                   |
+| `SS1100` | `$state` not declared with `let`, or `$derived` not with `const`, at the top level of a component |
+| `SS1101` | State assigned in server code                                                                     |
+| `SS1102` | State mutated in place                                                                            |
+| `SS1103` | More than 31 state variables in one component                                                     |
+| `SS1104` | A top-level statement reads state                                                                 |
+| `SS1105` | A plain top-level declaration reads state; use `$derived`                                         |
+| `SS1110` | `$ref` used inside a loop; use `$ref.all`                                                         |
+| `SS1111` | A ref read in server code                                                                         |
+| `SS1112` | A ref that is placed on no element                                                                |
+| `SS1120` | A conditional branch is not a single host element                                                 |
+| `SS1130` | A computed key on a capture whose type is not a finite union of string literals                   |
+| `SS1131` | A capture whose type is not JSON-serialisable                                                     |
+| `SS1132` | A capture derived from a non-`PUBLIC_` environment variable                                       |
+| `SS1133` | Client code assigns to a build-time value                                                         |
+| `SS1134` | Client code reaches `process`, a Node module or a module-scope value only the build can compute   |
+| `SS1140` | A prop that reads state passed to a component prop not declared `Live`                            |
+| `SS1141` | A live prop assigned in the component that receives it                                            |
+| `SS1142` | State bound to `value` or `checked` has a type the control cannot hold                            |
+| `SS1200` | A handler that is neither an inline function nor a client function                                |
+| `SS1201` | A handler passed as a prop to another component                                                   |
+| `SS1210` | `load` on a static component                                                                      |
+| `SS1300` | A projection or client-list row is not a host element                                             |
+| `SS1301` | A projection or client-list row has no `key`                                                      |
+| `SS1310` | A client-list row uses something that cannot run in the browser                                   |
+| `SS1311` | A live component inside a client-list row                                                         |
+| `SS1312` | A client list inside a client-list row                                                            |
+| `SS1320` | A conditional branch contains a live root or an element another component binds                   |
+| `SS1400` | A live context value is not an object literal of the provider's state                             |
+| `SS1410` | `use` on the root of a live component                                                             |
+| `SS1420` | A persisted store without a `key`                                                                 |
+| `SS2001` | Two page files resolve to the same route                                                          |
+| `SS2002` | A dynamic route without `paths`                                                                   |
+| `SS2003` | `paths` returned the same params twice                                                            |
+| `SS2004` | The root layout does not render `<html>`, `<head>` and `<body>`                                   |
+| `SS2010` | A broken internal link                                                                            |
+| `SS2020` | A captured value is not JSON-serialisable at build time                                           |
+| `SS2030` | A live context provider with a lazy `load`                                                        |
+| `SS2040` | Duplicate or invalid keys in a list                                                               |
+| `SS2050` | `$use` with no provider and no fallback                                                           |
+| `SS2060` | A budget is exceeded                                                                              |
+| `SS2070` | `stato deploy` to a bucket with `urls: "directory"` and no `indexDocuments`                       |
+| `SS3010` | Inline `style` attributes under a policy that blocks them                                         |
+| `SS3020` | A capture over 10 KB in one instance                                                              |
+| `SS3030` | A projection with more than 2000 rows                                                             |
 
 Example of the expected quality:
 
@@ -1467,7 +1670,7 @@ SS1102  src/components/cart.tsx:14:5
 - **Captures are public** and minimised by construction ([8.8](#88-captures)). The compiler refuses to serialise more than it can prove is read.
 - **Secrets.** Client code cannot reach `process.env`. A capture tainted by a non-`PUBLIC_` variable is refused. The check follows direct assignments in the component body; it is a guard against accidents, not a proof.
 - **Data islands** escape `<` so a value cannot close the script element.
-- **CSP** is on by default, with hashes instead of `'unsafe-inline'` ([17.6](#176-content-security-policy)).
+- **CSP** is on by default. Scripts are allowed by hash and never by `'unsafe-inline'`; only `style` attributes are allowed inline ([17.6](#176-content-security-policy)).
 - **Storage** contents are parsed defensively and fall back to the initial value.
 - **Dev server** binds to `localhost` by default and serves only the project.
 
@@ -1481,9 +1684,10 @@ SS1102  src/components/cart.tsx:14:5
   ```
 
 - Collapsed states should also key on `[data-enhanced]`, so content is expanded when the script never arrives.
+- A conditional branch that is inactive at build is not part of the no-script page. Content that must be readable without script is rendered in the document and collapsed with CSS as above, not put in a branch.
 - Prefer native elements, which work with no script: `<details>` (with `name` for exclusive groups), `<dialog>`, `popover`, form validation, scroll snap.
 - The compiler does not add ARIA. Authors write `role`, `aria-*` and `tabindex`, and bindings keep them in sync.
-- `hidden` removes an inactive branch from the accessibility tree.
+- An inactive branch is outside the document, so it is not in the accessibility tree. An element bound with `hidden` is removed from it the same way.
 - `reconcile` preserves focus on rows that survive.
 - `$id()` gives stable ids for label and description wiring.
 - `stato dev` offers `?nojs` to test all of this.
@@ -1528,7 +1732,7 @@ src/
   router/          route discovery, paths, redirects
   build/           the two esbuild builds, page finalising, CSP, report, manifest
   dev/             HTTP server, events, dev client, overlay
-  client/          the internal helpers: reconcile, safe-url, context, store
+  client/          the internal helpers: reconcile, safe-url, context, props, store
   deploy/
   test/            the public test helpers
   types/           runes.d.ts, jsx.d.ts
@@ -1540,11 +1744,11 @@ docs/
 
 Rules:
 
-- **Dependencies:** `esbuild` and a peer dependency on `typescript`. Nothing else at run time. Development may add a browser test driver and nothing more; tests use `node:test`.
+- **Dependencies:** `esbuild` and `typescript` 7.1 or later, both direct. There is no peer requirement on the project's TypeScript version. Nothing else at run time. Development may add a browser test driver and nothing more; tests use `node:test`.
 - **Node 22 or later.**
-- Every module in `src/client/` has no top-level side effects and no module-level mutable state except the one `WeakMap` in `context`. The package declares `sideEffects: false`. A lint rule enforces this, because tree shaking depends on it.
+- Every module in `src/client/` has no top-level side effects and no module-level mutable state except one `WeakMap` each in `context` and `props`. The package declares `sideEffects: false`. A lint rule enforces this, because tree shaking depends on it.
 - `jsx.d.ts` (element and attribute types) is generated by a script from web platform data and checked in.
-- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types), `statosphere/test`, `statosphere/register`. The compiler's API is internal until 1.0.
+- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types including `Live`), `statosphere/test`, `statosphere/register`. The compiler's API is internal until 1.0.
 
 ## 25. Size and speed budgets
 
@@ -1552,20 +1756,23 @@ Rules:
 
 These are tests in the framework's repository. Sizes are minified, before compression.
 
-| Artefact                                        | Ceiling    |
-| ----------------------------------------------- | ---------- |
-| Scripts on a page with no live component        | 0 bytes    |
-| Page entry, one eager component                 | 200 bytes  |
-| Page entry, all five strategies in use          | 900 bytes  |
-| `Counter` chunk ([section 4](#4-at-a-glance))   | 300 bytes  |
-| `Tabs` chunk ([11.3](#113-tabs-loops-markers-and-delegation)) | 450 bytes |
-| `AmbientVideo` chunk ([10.5](#105-worked-example)) | 350 bytes |
-| Sortable, filterable table chunk                | 1200 bytes |
-| `reconcile` helper                              | 400 bytes  |
-| `safeUrl` helper                                | 150 bytes  |
-| Live context helper                             | 150 bytes  |
-| Store helper, without and with `persist`        | 250, 500 bytes |
-| `$resource`, inline cost per use                | 350 bytes  |
+| Artefact                                                      | Ceiling        |
+| ------------------------------------------------------------- | -------------- |
+| Scripts on a page with no live component                      | 0 bytes        |
+| Page entry, one eager component                               | 200 bytes      |
+| Page entry, all five strategies in use                        | 900 bytes      |
+| `Counter` chunk ([section 4](#4-at-a-glance))                 | 300 bytes      |
+| `Tabs` chunk ([11.3](#113-tabs-loops-markers-and-delegation)) | 450 bytes      |
+| `AmbientVideo` chunk ([10.5](#105-worked-example))            | 350 bytes      |
+| `Signup` chunk ([8.7](#87-conditional-rendering))             | 450 bytes      |
+| `Stepper` and `Badge` chunks ([8.12](#812-live-props))        | 300, 150 bytes |
+| Sortable, filterable table chunk                              | 1200 bytes     |
+| `reconcile` helper                                            | 400 bytes      |
+| `safeUrl` helper                                              | 150 bytes      |
+| Live props helper                                             | 150 bytes      |
+| Live context helper                                           | 150 bytes      |
+| Store helper, without and with `persist`                      | 250, 500 bytes |
+| `$resource`, inline cost per use                              | 350 bytes      |
 
 These figures are design targets. Milestone 1 measures the first three and corrects the rest of the table.
 
@@ -1573,71 +1780,79 @@ These figures are design targets. Milestone 1 measures the first three and corre
 
 `budgets` in config fails the build with `SS2060` when exceeded. Sizes are gzip.
 
-| Key         | Default  | Applies to                                  |
-| ----------- | -------- | ------------------------------------------- |
-| `component` | 2 KB     | Any one component chunk                     |
-| `pageJs`    | 15 KB    | All script a page loads eagerly             |
-| `pageHtml`  | 150 KB   | Any one HTML file                           |
-| `captures`  | 20 KB    | All captures and data islands on one page   |
+| Key         | Default | Applies to                                |
+| ----------- | ------- | ----------------------------------------- |
+| `component` | 2 KB    | Any one component chunk                   |
+| `pageJs`    | 15 KB   | All script a page loads eagerly           |
+| `pageHtml`  | 150 KB  | Any one HTML file                         |
+| `captures`  | 20 KB   | All captures and data islands on one page |
 
 ### 25.3 Speed targets
 
 On a 200-component, 500-page site on a current laptop:
 
-| Measure                                   | Target        |
-| ----------------------------------------- | ------------- |
-| Dev server cold start to first page       | under 3 s     |
-| Edit to updated browser, 95th percentile  | under 300 ms  |
-| Full build                                | under 20 s    |
-| Render, per page                          | under 5 ms    |
+| Measure                                  | Target       |
+| ---------------------------------------- | ------------ |
+| Dev server cold start to first page      | under 3 s    |
+| Edit to updated browser, 95th percentile | under 300 ms |
+| Full build                               | under 20 s   |
+| Render, per page                         | under 5 ms   |
 
-The TypeScript program is the expected bottleneck for the first two ([section 28](#28-open-questions)).
+Type queries cross a process boundary to the native compiler. A spike measured that round trip at a few milliseconds per edited module, far inside the first two targets ([section 28](#28-open-questions)).
 
 ## 26. Milestones
 
 Estimates are for one person and are rough. Each milestone ends with its exit test passing in CI.
 
-| #  | Scope                                                                                                             | Weeks | Exit test                                                                                   |
-| -- | ----------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------- |
-| M0 | CLI skeleton, config, routing, layouts, `<Head>`, string JSX, static build, CSS and assets, link check            | 3     | A static multi-page site builds, has no `<script>` and passes on both reference hosts       |
-| M1 | Compiler core: `$state`, derived constants, bindings, handlers, captures, markers, page entry, diagnostics 10xx to 11xx | 5 | `Counter` and `Tabs` work in browsers and meet their ceilings                               |
-| M2 | Dev server: incremental builds, events, HTML diff, component swap, overlay, source maps, dev checks               | 3     | Parity test passes; edits hold the 300 ms target on the example site                        |
-| M3 | `$ref`, `$effect`, `$client`, load strategies, event rules ([section 9](#9-events)), behaviours, `stato explain`  | 3     | `AmbientVideo` and one ported hand-written behaviour work with every strategy               |
-| M4 | Projections, data islands, capture narrowing by type, control bindings                                            | 3     | The table example filters, sorts and paginates under its ceiling                            |
-| M5 | Client lists, `reconcile`, `safeUrl`, `$resource`, mounted branches                                               | 5     | A product list refetches, reorders with focus kept, and survives hostile API data           |
-| M6 | Build-time context, live context, stores with `persist` and `reflect`                                             | 3     | A configurator and a persisted cart work across pages with no flash on the theme            |
-| M7 | CSP, manifest, `stato deploy`, redirect stubs, `urls: "file"`, `scripts: "inline"`, budgets, report               | 3     | The example site deploys to a bucket and runs at host levels 0, 1 and 2                     |
-| M8 | Test helpers, docs, error-message review, performance pass                                                        | 3     | A new user builds and deploys the tutorial site from the docs alone                         |
+| #   | Scope                                                                                                                                                                                                     | Weeks | Exit test                                                                                                                                                  |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M0  | CLI skeleton with both binaries, config, routing, layouts, `<Head>`, static build, CSS and assets, link check. The TypeScript 7 layer: project session, batched type queries, source splicing, string JSX | 4     | A static multi-page site builds, has no `<script>` and passes on both reference hosts                                                                      |
+| M1  | Compiler core: `$state`, `$derived`, bindings, text bindings, handlers, loops with index and delegation, captures, markers, page entry, diagnostics 10xx to 11xx                                          | 6     | `Counter` and `Tabs` work in browsers and meet their ceilings                                                                                              |
+| M2  | Dev server: incremental builds, events, HTML diff, component swap, overlay, source maps, dev checks, frozen state, compiler process restart                                                               | 3     | Parity test passes; edits hold the 300 ms target on the example site                                                                                       |
+| M3  | Conditional branches, `$ref`, `$effect`, `$client`, the run and flush rules ([8.11](#811-flush-timing)), event rules ([section 9](#9-events)), load strategies, behaviours, `stato explain`               | 5     | `AmbientVideo`, `Signup` and one ported hand-written behaviour work with every strategy                                                                    |
+| M4  | Projections, data islands, capture narrowing by type, control bindings                                                                                                                                    | 3     | The table example filters, sorts and paginates under its ceiling                                                                                           |
+| M5  | Client lists, `reconcile`, branches in rows, `safeUrl`, `$resource`                                                                                                                                       | 5     | A product list refetches, reorders with focus kept, and survives hostile API data                                                                          |
+| M6  | Live props, build-time context, live context, stores with `persist`, `version`, `migrate` and `reflect`                                                                                                   | 5     | `Stepper` and `Badge` meet their ceilings; a configurator and a persisted cart work across pages, with no flash on the theme and a store migration applied |
+| M7  | CSP, manifest, `stato deploy` with its bucket and deletion rules, redirect stubs, `urls: "file"`, `scripts: "inline"`, budgets, report, source packages                                                   | 4     | The example site, using one source package, deploys to a bucket and runs at host levels 0, 1 and 2                                                         |
+| M8  | Test helpers, docs, error-message review, performance pass                                                                                                                                                | 3     | A new user builds and deploys the tutorial site from the docs alone                                                                                        |
 
-Total: about 31 weeks to 1.0. M0 to M3, about 14 weeks, is the first version worth showing: static sites with self-contained interactive components.
+Total: about 38 weeks to 1.0. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
-The order is chosen so each milestone tests the riskiest unproven idea next. M1 answers whether the compiler approach holds at all; if `Counter` and `Tabs` cannot meet their ceilings with readable diagnostics, the design is revisited before anything else is built.
+The order is chosen so each milestone tests the riskiest unproven idea next. The TypeScript 7 layer comes first because every later milestone stands on it; the spike in [section 28](#28-open-questions) covers its feasibility, and M0 turns it into code. M1 answers whether the compiler approach holds at all: if `Counter` and `Tabs` cannot meet their ceilings with readable diagnostics, the design is revisited before anything else is built. M3 does the same for branches, the one mechanism that moves nodes.
+
+M0 depends on TypeScript 7.1. If 7.1 is not stable when M0 starts, the work pins the beta and budgets for API changes.
 
 ## 27. Prior art
 
-| Project                     | Shares                                                    | Differs                                                                                  |
-| --------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Astro                       | Static output, zero script by default, load strategies    | Its islands hydrate a component from another framework, with that framework's runtime    |
-| Svelte 5                    | Rune syntax, assignment as update, compile-time reactivity | Hydrates, re-creates structure in the browser, and ships a runtime                      |
-| Marko                       | Compiling components so only reactive parts reach the browser | Supports request-time rendering and a broader client model                           |
-| Qwik                        | Avoiding hydration                                        | Serialises closures and application state, and needs a loader on every page              |
-| Stimulus, GitHub Catalyst   | Attaching behaviour to server HTML through attributes     | Hand-written controllers, no JSX, no compile-time dependency analysis                    |
-| Alpine                      | Small, HTML-first                                         | Evaluates expressions at run time and ships its runtime to every page                    |
-| Eleventy                    | Static files, any host                                    | A template engine with no reactivity model                                               |
+| Project                   | Shares                                                        | Differs                                                                               |
+| ------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Astro                     | Static output, zero script by default, load strategies        | Its islands hydrate a component from another framework, with that framework's runtime |
+| Svelte 5                  | Rune syntax, assignment as update, compile-time reactivity    | Hydrates, re-creates structure in the browser, and ships a runtime                    |
+| Marko                     | Compiling components so only reactive parts reach the browser | Supports request-time rendering and a broader client model                            |
+| Qwik                      | Avoiding hydration                                            | Serialises closures and application state, and needs a loader on every page           |
+| Stimulus, GitHub Catalyst | Attaching behaviour to server HTML through attributes         | Hand-written controllers, no JSX, no compile-time dependency analysis                 |
+| Alpine                    | Small, HTML-first                                             | Evaluates expressions at run time and ships its runtime to every page                 |
+| Eleventy                  | Static files, any host                                        | A template engine with no reactivity model                                            |
 
 StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled to per-component DOM code with no shared runtime, for sites whose structure is known at build time. The restriction to build-time structure is what makes the compiler small.
 
 ## 28. Open questions
 
-1. **Binary name.** `statosphere` was unpublished on npm on 2026-11-20. `stato` is taken by an unrelated package (state management, last published 2022). The binary can still be called `stato`, since a binary name is set by the `statosphere` package, but `npx stato` would run the other package. Docs must say `npx statosphere`, or the binary is renamed.
-2. **Implicit derived constants.** A plain `const` that reads state is reactive ([8.3](#83-derived-constants)). It reads well, but a reader cannot tell derived from static at a glance. The alternative is an explicit `$derived`.
-3. **The text wrapper.** [8.6](#86-text-bindings) adds a `<span>` for mixed text. It can affect `:first-child` and flex layouts. Whether to offer comment anchors as an opt-in for hosts known not to strip them.
-4. **Parser speed.** TypeScript's compiler API keeps the dependency list at two but may miss the 300 ms target on large projects. The fallback is a faster parser for syntax with TypeScript used only for the type queries, at the cost of a third dependency.
-5. **State across hot reload.** The compiler knows each state variable's name and type, so keeping state when a component's client code changes is possible. Not in M2.
-6. **Replay for `load="interact"`.** Replaying the first click risks double activation of native behaviour (links, form submits, checkboxes). Left out until there is a safe rule.
-7. **Handlers across components** (`SS1201`). Passing a callback to a child is natural in JSX. Supporting it needs either cross-module compilation or a tiny event contract between roots.
-8. **Per-row state in client lists.** Component-level state keyed by row is workable but verbose for cases like inline editing.
-9. **CSS strategy default.** `split` can mean many small stylesheet requests on a component-heavy page. Whether to merge files under a size threshold.
-10. **Images.** No resizing or format conversion in version 1. This is the most likely first request from real sites.
-11. **Internationalisation.** Whether the `[locale]` pattern is enough or routing needs to know about languages (alternate links, per-locale 404s).
-12. **Reserved attribute prefix.** `data-c`, `data-r` and the others are short but could collide with a site's own attributes. `SS1012` reports the collision; a configurable prefix would avoid it.
+### 28.1 Open
+
+1. **The text wrapper.** [8.6](#86-text-bindings) adds a `<span>` for mixed text. It can affect `:first-child` and flex layouts. Whether to offer comment anchors as an opt-in for hosts known not to strip them.
+2. **State across hot reload.** The compiler knows each state variable's name and type, so keeping state when a component's client code changes is possible. Not in M2.
+3. **Replay for `load="interact"`.** Replaying the first click risks double activation of native behaviour (links, form submits, checkboxes). Left out until there is a safe rule.
+4. **Handlers across components** (`SS1201`). Passing a callback to a child is natural in JSX. Supporting it needs either cross-module compilation or a tiny event contract between roots. Live props ([8.12](#812-live-props)) already give the parent-to-child direction; this would be the reverse.
+5. **Per-row state in client lists.** Component-level state keyed by row is workable but verbose for cases like inline editing.
+6. **CSS strategy default.** `split` can mean many small stylesheet requests on a component-heavy page. Whether to merge files under a size threshold.
+7. **Images.** No resizing or format conversion in version 1. This is the most likely first request from real sites.
+8. **Internationalisation.** Whether the `[locale]` pattern is enough or routing needs to know about languages (alternate links, per-locale 404s).
+9. **Reserved attribute prefix.** `data-c`, `data-r` and the others are short but could collide with a site's own attributes. `SS1012` reports the collision; a configurable prefix would avoid it.
+10. **Live components in conditional branches.** A branch cannot contain a live root (`SS1320`), so `{data && <Results data={data} />}` with a live `Results` is refused and the markup must be host elements or sit under a `hidden` binding. Supporting it needs the page entry to attach roots inside templates, and a child that tolerates being rendered before its live props have a value.
+
+### 28.2 Decided
+
+- **Binary name.** `stato`, with a second `statosphere` binary for `npx` ([5.4](#54-cli)).
+- **Derived constants.** Explicit `$derived`. A plain declaration that reads state is an error ([8.3](#83-derived-constants)).
+- **The TypeScript 7 API.** TypeScript 7 is the only parser and type checker, which keeps the dependency list at two. A spike on `typescript@7.1.0-beta` (2026-11-21, a synthetic project of 200 components, Windows x64) confirmed the API is enough: exact source positions for splicing, literal-union members, property types, `any` detection and declarations across modules. It measured about 185 ms to start the compiler and load the project, 2 to 3 ms from an edit to a fresh syntax tree with every type in the module, and about 50 ms for a full semantic check. A compiler written in Rust, considered as the alternative, is not needed for speed. Two risks remain. 7.1 is a beta, so the API can still change before it is stable. And a malformed request made the compiler process panic instead of returning an error, which is why the dev server restarts that process ([18.1](#181-architecture)).

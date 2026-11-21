@@ -1,0 +1,13 @@
+language js
+
+or {
+  or { JsExpressionStatement(), JsIfStatement(), JsForStatement(), JsForOfStatement(), JsWhileStatement(), JsTryStatement() } as $stmt where {
+    $stmt <: not within or { JsFunctionBody(), JsArrowFunctionExpression() },
+    register_diagnostic(span = $stmt, message = "Client helpers must have no top-level side effect.", severity = "error")
+  },
+  JsVariableStatement() as $decl where {
+    $decl <: not within or { JsFunctionBody(), JsArrowFunctionExpression() },
+    $decl <: or { r"(?s)^(?:let|var)\s.*", r"(?s).*=\s*new\s+(?:Map|Set|WeakMap|WeakSet|Array)\b.*", r"(?s).*=\s*[\[{].*" },
+    register_diagnostic(span = $decl, message = "Client helpers must keep no module-level state.", severity = "error")
+  }
+}

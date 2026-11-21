@@ -1,0 +1,11 @@
+node_modules/
+dist/
+
+.claude/settings.local.json
+.claude/worktrees/
+
+graphify-out/
+
+*.log
+.DS_Store
+Thumbs.db

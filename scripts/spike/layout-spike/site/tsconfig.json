@@ -1,0 +1,1 @@
+{ "compilerOptions": { "jsx": "preserve", "jsxImportSource": "statosphere", "types": ["statosphere"], "module": "esnext", "moduleResolution": "bundler", "strict": true, "noEmit": true }, "include": ["src"] }
