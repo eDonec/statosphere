@@ -17,8 +17,9 @@ Last updated: 2026-11-21.
 | Folder | Holds |
 | ------ | ----- |
 | `src/` | The package source, compiled by `tsc` to `dist/` |
-| `test/` | `node:test` files, and `test/helpers/` for writing test sites under `.tmp/` |
+| `test/` | `node:test` files, `test/helpers/` for writing test sites under `.tmp/`, and `test/browser/` for the Playwright tests |
 | `scripts/` | Repository scripts run with Node, such as the generator of `src/types/jsx.d.ts` |
+| `examples/site/` | The reference site: a root layout with a stylesheet, static pages, a blog route with `paths`, a sitemap route and a 404 page. The browser tests and the invariants build it |
 | `fixtures/` | Compiler feature fixtures (input and expected output) and one folder per diagnostic code |
 | `docs/` | The design, the milestone files and the code notes |
 | `.github/workflows/` | CI |
@@ -70,6 +71,6 @@ The server build runs first; the CSS build uses the stylesheet imports it record
 
 ## Build, test and CI
 
-`npm run verify` runs, in order and stopping at the first failure: `npm run build` (`tsc --build`), `npm run check` (`tsc -p tsconfig.check.json` over `test/` and `scripts/`), `npm run lint` (Biome), `npm test` (`node --test "test/*.test.ts"`) and `npm run test:browser` (Playwright, which has no tests yet).
+`npm run verify` runs, in order and stopping at the first failure: `npm run build` (`tsc --build`), `npm run check` (`tsc -p tsconfig.check.json` over `test/` and `scripts/`), `npm run lint` (Biome), `npm test` (`node --test "test/*.test.ts"`) and `npm run test:browser` (Playwright: builds `examples/site`, serves it from `python3 -m http.server`, `busybox httpd` and `stato preview --level 2`, and drives it in Chromium, Firefox and WebKit with and without script; a missing host program is skipped locally and is an error on CI).
 
-CI (`.github/workflows/ci.yml`) runs on every push on `ubuntu-latest` with Node 22.18.0 and Node 24: `npm ci`, the Playwright browsers, `npm run build`, then `npm run verify`.
+CI (`.github/workflows/ci.yml`) runs on every push on `ubuntu-latest` with Node 22.18.0 and Node 24: busybox, `npm ci`, the Playwright browsers, `npm run build`, `npm install` in `examples/site`, then `npm run verify`.

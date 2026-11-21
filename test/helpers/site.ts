@@ -24,9 +24,10 @@ export function writeSite(name: string, files: Readonly<Record<string, string>>)
   return root;
 }
 
-export function copySite(name: string, from: string): string {
+export function copySite(name: string, from: string, skip: readonly string[] = []): string {
   const root = freshSite(name);
-  cpSync(from, root, { recursive: true });
+  const left = new Set(skip.map((entry) => join(from, entry)));
+  cpSync(from, root, { recursive: true, filter: (source) => !left.has(source) });
   return root;
 }
 

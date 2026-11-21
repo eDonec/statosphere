@@ -1,0 +1,95 @@
+import { expect, type Page, test } from "@playwright/test";
+import { type Host, hostUrl, missingMessage, previewHost, referenceHosts } from "./hosts.ts";
+
+const pages: readonly { path: string; heading: string }[] = [
+  { path: "/", heading: "StatoSphere example site" },
+  { path: "/about/", heading: "About this site" },
+  { path: "/blog/first-post/", heading: "The first post" },
+  { path: "/blog/second-post/", heading: "The second post" },
+  { path: "/blog/third-post/", heading: "The third post" },
+];
+
+const notFound = { path: "/404.html", heading: "Page not found" };
+
+function baseUrl(host: Host): string {
+  const url = hostUrl(host);
+  if (url === undefined) throw new Error(`${host.name} has no URL.`);
+  return url;
+}
+
+function skipWhenMissing(host: Host): void {
+  test.skip(() => hostUrl(host) === undefined, missingMessage(host));
+}
+
+async function internalLinks(page: Page): Promise<string[]> {
+  const hrefs: string[] = [];
+  for (const anchor of await page.locator("a[href^='/']").all()) {
+    const href = await anchor.getAttribute("href");
+    if (href !== null) hrefs.push(href);
+  }
+  return hrefs;
+}
+
+for (const host of referenceHosts) {
+  for (const script of [true, false]) {
+    test.describe(`${host.name}, ${script ? "with" : "without"} script`, () => {
+      test.use({ javaScriptEnabled: script });
+      skipWhenMissing(host);
+
+      test("every page returns 200 and shows its heading", async ({ page }) => {
+        const base = baseUrl(host);
+        for (const { path, heading } of [...pages, notFound]) {
+          const response = await page.goto(new URL(path, base).href);
+          expect(response?.status(), path).toBe(200);
+          await expect(page.locator("h1"), path).toHaveText(heading);
+        }
+      });
+
+      test("every internal link reaches a page", async ({ page }) => {
+        const base = baseUrl(host);
+        const links = new Set<string>();
+        for (const { path } of [...pages, notFound]) {
+          await page.goto(new URL(path, base).href);
+          for (const href of await internalLinks(page)) links.add(href);
+        }
+        expect(links.size).toBeGreaterThan(0);
+        for (const href of [...links].sort()) {
+          const response = await page.request.get(new URL(href, base).href);
+          expect(response.status(), href).toBe(200);
+          if (href.endsWith("/")) expect(response.headers()["content-type"], href).toContain("text/html");
+        }
+      });
+
+      test("the stylesheet is applied", async ({ page }) => {
+        const base = baseUrl(host);
+        for (const { path } of [...pages, notFound]) {
+          await page.goto(new URL(path, base).href);
+          await expect(page.locator("h1"), path).toHaveCSS("color", "rgb(26, 54, 93)");
+          await expect(page.locator(".site-nav ul"), path).toHaveCSS("display", "flex");
+        }
+      });
+
+      test("/sitemap.xml lists every page", async ({ page }) => {
+        const base = baseUrl(host);
+        const response = await page.request.get(new URL("/sitemap.xml", base).href);
+        expect(response.status()).toBe(200);
+        const body = await response.text();
+        const listed = [...body.matchAll(/<loc>([^<]*)<\/loc>/g)].map((match) => new URL(match[1] ?? "").pathname);
+        expect(listed.sort()).toEqual(pages.map((entry) => entry.path).sort());
+        for (const loc of body.matchAll(/<loc>([^<]*)<\/loc>/g)) expect(loc[1]).toMatch(/^https:\/\/example\.com\//);
+      });
+    });
+  }
+}
+
+test.describe(previewHost.name, () => {
+  skipWhenMissing(previewHost);
+
+  test("an unknown path shows the 404 page", async ({ page }) => {
+    const base = baseUrl(previewHost);
+    const response = await page.goto(new URL("/no-such-page/", base).href);
+    expect(response?.status()).toBe(404);
+    await expect(page.locator("h1")).toHaveText("Page not found");
+    await expect(page.locator("h1")).toHaveCSS("color", "rgb(26, 54, 93)");
+  });
+});

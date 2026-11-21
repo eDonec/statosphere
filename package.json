@@ -28,7 +28,7 @@
     "check": "tsc -p tsconfig.check.json",
     "lint": "biome lint .",
     "test": "node --test \"test/*.test.ts\"",
-    "test:browser": "playwright test --pass-with-no-tests",
+    "test:browser": "playwright test",
     "verify": "npm run build && npm run check && npm run lint && npm test && npm run test:browser"
   },
   "dependencies": {

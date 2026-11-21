@@ -210,6 +210,36 @@ Terms are defined in `SPEC.md` section 3.
 - `test/fixtures.test.ts` imports `createContext` and `finish` from `dist/render/index.js`, the module the emitted `statosphere/render` import resolves to through the junction, because `stateOf` refuses a context made by another copy of the module; `npm test` therefore needs `npm run build` first.
 - A feature fixture's `page.html` is the finished HTML with one `\n` added; with a `layout.tsx`, the layout is called with the awaited page result as `children` and the same context, and `finalisePage` is applied after `finish`.
 - `UPDATE_FIXTURES=1` makes `test/fixtures.test.ts` write `server.ts`, `layout.server.ts` and `page.html` instead of comparing them.
+- `copySite(name, from, skip)` in `test/helpers/site.ts` leaves out the top-level entries named in `skip`; `test/invariants.test.ts` skips `node_modules`, `dist` and `package-lock.json` of `examples/site`, because the copy has its own `node_modules/statosphere` junction.
+
+### Invariants over all output
+
+- `test/invariants.test.ts` copies `examples/site` to `.tmp/invariants-a/` and `.tmp/invariants-b/` and builds each with `build()`, because `build()` writes to the config's `outDir` under the root and has no output override; the checks below read the first build's `dist/`.
+- No HTML file of the output holds a `<script>` element, matched as `<script` followed by whitespace, `/` or `>`, in any case.
+  Why: M0 has no live component, and a page with no live component ships no script, so any `<script>` is a leak of client code or a data island onto a static page.
+  Enforced by `scriptElements` over every `.html` file (`test/invariants.test.ts`); guarded by the guard case beside it, which feeds it `<script>` in three forms and `&lt;script&gt;`, `<noscript>` and `<scripts>`.
+  Exceptions: none until M1 adds live components to `examples/site`, when the check becomes "no `<script>` on a page with no live component".
+  Source: SPEC 23.2.
+- No output file contains the text `innerHTML`, read byte for byte as Latin-1 so binary files are scanned too.
+  Why: generated code that assigns HTML strings in the browser would bypass escaping and `safeUrl`.
+  Enforced by `innerHtmlUses` over every file of the output (`test/invariants.test.ts`); guarded by the guard case beside it, with text and binary input.
+  Exceptions: none.
+  Source: SPEC 21 and 23.2.
+- Two builds of `examples/site` in two different folders write the same file list with the same bytes.
+  Why: output that depends on the project's absolute path, the time, file-system order or worker timing would change between builds and break caching and review.
+  Enforced by `treeDifferences` over the two output trees (`test/invariants.test.ts`); guarded by the guard case beside it, which feeds it a changed byte, a file only in the first tree and a file only in the second.
+  Exceptions: none.
+  Source: SPEC 16.6 and 23.2.
+- No element in an HTML file of the output carries a reserved attribute of SPEC 7.5; attribute names are read from inside start tags only, ignoring case, so text and attribute values that mention a name do not count.
+  Why: those attributes belong to the compiler and the page entry, and one written by anything else would make the client code attach to the wrong element.
+  Enforced by `reservedAttributes` over every `.html` file (`test/invariants.test.ts`); guarded by the guard case beside it, which feeds every name of the table in lower and upper case, and the names inside text, inside a value and as a prefix of a longer name.
+  Exceptions: none until M1, which writes `data-c`, `data-r` and the others on the elements it marks; the check then accepts a name only on an element its owner marked.
+  Source: SPEC 7.5 and 23.2.
+- `dependencies` in the root `package.json` holds exactly `esbuild` and `typescript`.
+  Why: every other package would be installed into every site that uses StatoSphere.
+  Enforced by `dependencyProblems` (`test/invariants.test.ts`); guarded by the guard case beside it, with an extra package, a missing one and no `dependencies` field.
+  Exceptions: none.
+  Source: SPEC 24.
 
 ## Tooling and CI
 
