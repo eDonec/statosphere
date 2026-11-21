@@ -8,6 +8,7 @@ import {
   isHostTag,
   isImportDeclaration,
   isJsxAttribute,
+  isJsxElement,
   isJsxElementLike,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
@@ -21,7 +22,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { findHeadTarget, headImportNames } from "./head.ts";
-import { emitJsx, literal, type ServerEmit } from "./jsx.ts";
+import { emitJsx, literal, rawTextElements, type ServerEmit, significant } from "./jsx.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -62,6 +63,9 @@ function contextUse(node: Node, headNames: ReadonlySet<string>): string | undefi
     if (isJsxAttribute(property) && urlAttributes.has(jsxAttributeName(property).toLowerCase())) {
       return `The URL attribute \`${jsxAttributeName(property)}\` on \`<${tag}>\``;
     }
+  }
+  if (rawTextElements.has(tag) && isJsxOpeningElement(node) && isJsxElement(node.parent) && significant(node.parent.children).length > 0) {
+    return `The text inside \`<${tag}>\``;
   }
   return undefined;
 }

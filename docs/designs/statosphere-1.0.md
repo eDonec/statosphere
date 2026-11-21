@@ -1046,7 +1046,7 @@ Each step ends with `npm run build`, `npm run lint` and `npm test` passing.
     `finalise.ts`, `links.ts`, `write.ts`, `report.ts`, with
     `test/build.test.ts` and `test/invariants.test.ts`. When
     `src/build/index.ts` exists, the project-shape diagnostics folders for
-    `SS2001`, `SS2002`, `SS2003`, `SS2004`, `SS2005` and `SS2010` are added.
+    `SS2001`, `SS2002`, `SS2003`, `SS2004`, `SS2005`, `SS2006` and `SS2010` are added.
 8.  `stato preview`, `examples/site` and the browser tests on both reference
     hosts.
 9.  `README.md`, `Architecture.md` and the first bullets of
@@ -1059,7 +1059,7 @@ emit-server, and a project folder by calling the build of
 run before step 7. A project-shape code is therefore built in two parts. Its
 `ss<code>.ts` file, its detection and a unit test of the rule arrive in the
 step that builds the detecting file: `SS2001` in step 4 with
-`test/router.test.ts`, and `SS2002`, `SS2003`, `SS2004`, `SS2005` and `SS2010` in step 7
+`test/router.test.ts`, and `SS2002`, `SS2003`, `SS2004`, `SS2005`, `SS2006` and `SS2010` in step 7
 with `test/build.test.ts`. Its fixture folder arrives in step 7, once the
 build can run it. In M0 this is the one exception to the rule that a code's
 fixture is written before its detection.
@@ -1215,6 +1215,8 @@ export type Part = string | Promise<string>;
 export function $h(...parts: readonly Part[]): Html | Promise<Html>;
 /** A child value (SPEC.md 7.4): escapes strings and numbers, passes `Html` through, drops `true`, `false`, `null` and `undefined`, flattens arrays, awaits promises. */
 export function $t(child: unknown): Part;
+/** The children of `<style>` or `<script>` (SPEC.md 7.4): like `$t` but unescaped. Reports `SS2006` into the usage record when the joined text holds `</style` in a style, or `</script` or `<!--` in a script, in any case; `start` and `end` are the children's source range. */
+export function $r(ctx: RenderContext, tag: string, file: string, start: number, end: number, ...children: readonly unknown[]): Part;
 /** One non-constant attribute by the table of SPEC.md 7.3, with its leading space, or an empty string when the attribute is absent. Handles `class` and `style` by name. */
 export function $a(name: string, value: unknown): string;
 /** One URL attribute, constant or not: applies `safeUrl` and `base`, and for `href` the `.html` rewrite; an internal `href` or `src` is recorded as a link with its source position. */
@@ -1244,6 +1246,12 @@ What emit-server writes:
     literal, already escaped.
 *   **An expression child** `{x}` becomes `$t(x)`. JSX inside it is compiled
     in place, so `{ok && <b>yes</b>}` becomes `$t(ok && $h("<b>yes</b>"))`.
+*   **The children of `<style>` and `<script>`** become one
+    `$r($ctx, tag, $file, start, end, …)` call, with each constant text child
+    as a decoded string literal and each expression child copied, so a
+    closing sequence split over two children is still found. Such an element
+    with children outside a component is refused, like a URL attribute,
+    because `$r` needs the render context.
 *   **A component** `<C a={1}>…</C>` becomes
     `$t(C({ a: 1, children: $h(…) }, $ctx))`. A component may return any child
     value, so its result goes through `$t` like any other child.
@@ -1777,7 +1785,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | File                       | M  | Purpose                                                                                                   |
 | -------------------------- | -- | --------------------------------------------------------------------------------------------------------- |
 | `src/render/index.ts`      | M0 | The `statosphere/render` entry: re-exports the helpers emitted server code calls, as the contract "Render helpers and emitted code" lists them |
-| `src/render/html.ts`       | M0 | Escaping, the value type that marks a string as already HTML, which `raw()` and rendered children return (SPEC.md 7.4), joining children, awaiting promises in source order           |
+| `src/render/html.ts`       | M0 | Escaping, the value type that marks a string as already HTML, which `raw()` and rendered children return (SPEC.md 7.4), joining children, awaiting promises in source order, and the unescaped children of `<style>` and `<script>`, reporting `SS2006` |
 | `src/render/attributes.ts` | M0 | Attribute encoding by kind, `class` and `style` forms, and the URL helper that applies `base`, the `.html` rewrite and `safeUrl`, and records each link |
 | `src/render/context.ts`    | M0 | The render context: context values, the id counter, the usage record, the branch flag, the parent marker; `createContext` and `finish`, which resolves the id and head tokens |
 | `src/render/head.ts`       | M0 | The `Head` export, `$head`, and the replace-by-identity rule (SPEC.md 6.4), applied in document order when the page is finished |
@@ -1889,14 +1897,14 @@ A diagnostics folder has one of three shapes:
 *   **Single file** (the compile-time codes): `trigger.tsx` and
     `near-miss.tsx`.
 *   **Project** (codes that need several files or config: `SS2001`, `SS2002`,
-    `SS2003`, `SS2004`, `SS2005`, `SS2010`, and from M7 `SS2060` and `SS3010`): `trigger/` and
+    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, and from M7 `SS2060` and `SS3010`): `trigger/` and
     `near-miss/`, each a small site with its own `stato.config.ts`.
 *   **Browser** (`SS4001` to `SS4006`): `trigger.tsx` and `near-miss.tsx`, run
     by `test/browser/dev-checks.spec.ts` against `stato dev`.
 
 | Milestone | Folders under `fixtures/`                                                                                   |
 | --------- | ----------------------------------------------------------------------------------------------------------- |
-| M0        | `static-jsx`, `attributes`, `head`, `async-children`                                                        |
+| M0        | `static-jsx`, `attributes`, `head`, `async-children`, `raw-text`                                            |
 | M1        | `counter`, `tabs`, `text-binding`, `derived`, `captures`, `delegation`                                      |
 | M2        | none; M2 adds no compiler feature                                                                           |
 | M3        | `branch-signup`, `branch-nested`, `refs`, `effect`, `ambient-video`, `load-strategies`, `behaviour`         |

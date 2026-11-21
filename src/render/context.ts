@@ -1,4 +1,5 @@
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
+import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { mergeHead } from "./head.ts";
 
 export interface RenderContext {
@@ -18,6 +19,7 @@ export class PageContext implements RenderContext {
   readonly heads: (readonly HeadEntry[])[] = [];
   readonly stylesheets = new Set<string>();
   readonly links: Link[] = [];
+  readonly diagnostics: Diagnostic[] = [];
 
   constructor(site: SiteInfo) {
     this.site = site;
@@ -79,7 +81,7 @@ export function finish(ctx: RenderContext, html: string): { html: string; usage:
       head: resolve(head),
       links: [...page.links].sort(compareLinks),
       captures: [],
-      diagnostics: [],
+      diagnostics: [...page.diagnostics],
     },
   };
 }

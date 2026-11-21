@@ -102,7 +102,7 @@ Every path is a row of the design's "Target Files to Create/Modify" with **M0** 
 | `test/helpers/site.ts` | Create | Writes a test site under `.tmp/` and links the package into it |
 | `test/session.test.ts`, `config.test.ts`, `router.test.ts`, `render.test.ts`, `fixtures.test.ts`, `diagnostics.test.ts`, `build.test.ts`, `output.test.ts`, `preview.test.ts`, `invariants.test.ts` (all in `test/`) | Create | Unit and build tests |
 | `test/browser/hosts.ts`, `test/browser/site.spec.ts` | Create | Browser tests |
-| `fixtures/static-jsx/`, `fixtures/attributes/`, `fixtures/head/`, `fixtures/async-children/` | Create | Feature fixtures |
+| `fixtures/static-jsx/`, `fixtures/attributes/`, `fixtures/head/`, `fixtures/async-children/`, `fixtures/raw-text/` | Create | Feature fixtures |
 | `fixtures/diagnostics/ss<code>/` for the seven codes | Create | Diagnostics fixtures |
 | `examples/site/package.json`, `examples/site/tsconfig.json`, `examples/site/stato.config.ts`, `examples/site/public/robots.txt`, `examples/site/src/site.css` | Create | The reference site |
 | `examples/site/src/pages/_layout.tsx`, `index.tsx`, `about.tsx`, `404.tsx`, `blog/[slug].tsx`, `sitemap.xml.ts` (all in `examples/site/src/pages/`) | Create | The reference site's pages |
@@ -121,6 +121,7 @@ Each code goes through `/add-diagnostic`. A diagnostics folder has one of the sh
 | `SS2003` | 6.2, 20 | Project | `build/render-pool.ts` | Two entries with the same params | Two entries with the same props and different params |
 | `SS2004` | 6.3, 20 | Project | `build/finalise.ts` | A root layout with no `<head>` | A root layout with `<html>`, `<head>` and `<body>` but no charset or viewport tag |
 | `SS2005` | 15.2, 20 | Project | `build/write.ts` | A public file at `public/about/index.html` beside `src/pages/about.tsx` | A public file at `public/about.html` beside `src/pages/about.tsx` |
+| `SS2006` | 7.4, 20 | Project | `render/html.ts` | JSON with `</script>` in a string, written into `<script type="application/ld+json">` | The same JSON with `<` replaced by its `\u003c` escape |
 | `SS2010` | 6.6, 20 | Project | `build/links.ts` | A link to a page that does not exist | A link to a public file |
 
 The `SS1010` message names the HTML attribute to use, from the table in `src/compiler/html-tables.ts`.
@@ -133,6 +134,7 @@ A project folder needs the whole build to run, so it is added in task 11. Until 
 | `fixtures/attributes/` | 7.3 | Every row of the attribute table, `class` as string, array and object, `style` as string and object, a URL attribute through `safeUrl` |
 | `fixtures/head/` | 6.3, 6.4 | The head token after charset and viewport; `<Head>` from two components; replacement by identity. Has a `layout.tsx` |
 | `fixtures/async-children/` | 7.4, 7.6 | An `async` component, sibling promises written in source order, `$id()` in document order |
+| `fixtures/raw-text/` | 7.4 | `<style>` and `<script>` children written unescaped, constant text with a reference decoded, a `<p>` beside them still escaped |
 
 Each feature folder holds `input.tsx`, the expected `server.ts` and the expected `page.html`; `fixtures/head/` also holds `layout.tsx` and `layout.server.ts`. None has a `client.ts`, because M0 compiles no live component. How the test runs a folder is in the design, "Rules the M0 build follows".
 
@@ -293,8 +295,8 @@ The exit test of `SPEC.md` section 26 for M0 is: "A static multi-page site build
 | Two builds of `examples/site` | byte-identical | byte-identical file list and bytes, held by `test/invariants.test.ts` |
 | Browser tests on `python3 -m http.server`, script on and off | pass, none skipped | pass in Chromium, Firefox and WebKit, none skipped (CI run 44934684453 on `dca7615`) |
 | Browser tests on `busybox httpd`, script on and off | pass, none skipped | pass in Chromium, Firefox and WebKit, none skipped (CI run 44934684453 on `dca7615`) |
-| Diagnostics with a trigger and a near miss | 8 of 8: `SS1010`, `SS1011`, `SS2001`, `SS2002`, `SS2003`, `SS2004`, `SS2005`, `SS2010` | 8 of 8 pass in `test/diagnostics.test.ts` |
-| Feature fixtures | 4 of 4 pass | 4 of 4 pass in `test/fixtures.test.ts` |
+| Diagnostics with a trigger and a near miss | 9 of 9: `SS1010`, `SS1011`, `SS2001`, `SS2002`, `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010` | 9 of 9 pass in `test/diagnostics.test.ts` |
+| Feature fixtures | 5 of 5 pass | 5 of 5 pass in `test/fixtures.test.ts` |
 | Files under `src/` that import `typescript` outside `src/compiler/ts/` | 0, held by the lint rule and its guard case | 0; `npm run lint` clean, guard case passes |
 | `dependencies` in `package.json` | `esbuild` and `typescript` only, held by a test | `esbuild` and `typescript` only; `test/invariants.test.ts` passes |
 | `SPEC.md` rows of "Changes this plan makes to SPEC.md" applied | all | all 34, each with its entry in 28.2 (`a49d705`); no `stato deploy`, `SS2070` or "pins the beta" left |

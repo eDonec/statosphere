@@ -93,7 +93,9 @@ function cleanText(raw: string): string {
   return lines.join(" ");
 }
 
-function significant(children: NodeArray<JsxChild>): Child[] {
+export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"]);
+
+export function significant(children: NodeArray<JsxChild>): Child[] {
   const kept: Child[] = [];
   for (const node of children) {
     if (isJsxText(node)) {
@@ -207,8 +209,26 @@ function hostPieces(
     }
     return;
   }
-  childrenPieces(e, children, pieces, e.headTarget?.element === node ? e.headTarget : undefined);
+  if (rawTextElements.has(tag)) rawTextPieces(e, tag, children, pieces);
+  else childrenPieces(e, children, pieces, e.headTarget?.element === node ? e.headTarget : undefined);
   pieces.push(`</${tag}>`);
+}
+
+function rawTextPieces(e: ServerEmit, tag: string, children: readonly Child[], pieces: Piece[]): void {
+  const first = children[0];
+  const last = children.at(-1);
+  if (first === undefined || last === undefined) return;
+  pieces.push(() => {
+    e.helpers.add("$r");
+    e.out.insert(`$r($ctx, ${literal(tag)}, $file, ${first.node.getStart()}, ${last.node.end}`);
+    for (const child of children) {
+      e.out.insert(", ");
+      if (child.text !== undefined) e.out.insert(literal(decodeReferences(child.text)));
+      else if (isJsxExpression(child.node)) e.emitNode(child.node.expression as Expression);
+      else emitJsx(e, child.node as JsxNode);
+    }
+    e.out.insert(")");
+  });
 }
 
 function constantAttribute(name: string, value: string | true): string {

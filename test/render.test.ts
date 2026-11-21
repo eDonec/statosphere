@@ -7,6 +7,7 @@ import {
   $a,
   $h,
   $head,
+  $r,
   $t,
   $u,
   createContext,
@@ -404,5 +405,51 @@ describe("the design's worked example", () => {
     );
     assert.equal(done.usage.head, "<title>Contact</title>");
     assert.deepEqual(done.usage.links, [{ href: "/about/", attribute: "href", file: "input.tsx", start: 377 }]);
+  });
+});
+
+describe("$r, the children of <style> and <script>", () => {
+  const site: SiteInfo = { site: "https://example.com", base: "/", urls: "directory", assetsDir: "_stato", routes: pages };
+  const codes = (ctx: RenderContext): string[] => finish(ctx, "").usage.diagnostics.map((d) => d.code);
+
+  test("writes text, numbers, arrays and Html as they are, and drops true, false, null and undefined", () => {
+    const ctx = createContext(site);
+    assert.equal($r(ctx, "style", "a.tsx", 0, 1, "p > a & b", 1, ["<x>", null], new Html("<i>"), true, undefined), "p > a & b1<x><i>");
+    assert.deepEqual(codes(ctx), []);
+  });
+
+  test("awaits promises", async () => {
+    const ctx = createContext(site);
+    assert.equal(await $r(ctx, "script", "a.tsx", 0, 1, Promise.resolve("let a = 1 < 2;")), "let a = 1 < 2;");
+    assert.deepEqual(codes(ctx), []);
+  });
+
+  test("reports SS2006 for </style in a style, and </script or <!-- in a script, in any case", async () => {
+    for (const [tag, text] of [
+      ["style", "a{}</style><b>"],
+      ["style", "a{}</STYLE"],
+      ["script", '{"t":"</script>"}'],
+      ["script", "x </Script "],
+      ["script", "<!-- x"],
+    ] as const) {
+      const ctx = createContext(site);
+      await $r(ctx, tag, "src/pages/index.tsx", 10, 20, Promise.resolve(text));
+      const [diagnostic] = finish(ctx, "").usage.diagnostics;
+      assert.equal(diagnostic?.code, "SS2006", text);
+      assert.deepEqual([diagnostic?.file, diagnostic?.start, diagnostic?.end], ["src/pages/index.tsx", 10, 20]);
+    }
+  });
+
+  test("a closing sequence split over two children is still found", () => {
+    const ctx = createContext(site);
+    $r(ctx, "script", "a.tsx", 0, 1, "<", "/script>");
+    assert.deepEqual(codes(ctx), ["SS2006"]);
+  });
+
+  test("the other element's closing tag and <!-- in a style are not refused", () => {
+    const ctx = createContext(site);
+    $r(ctx, "style", "a.tsx", 0, 1, "/* </script> <!-- */");
+    $r(ctx, "script", "a.tsx", 0, 1, '"</style>"');
+    assert.deepEqual(codes(ctx), []);
   });
 });

@@ -78,6 +78,9 @@ Terms are defined in `SPEC.md` section 3.
 - Constant JSX text and constant attribute values keep a character reference such as `&amp;` or `&copy;` as written and escape a bare `&`, `<` and `>` (and `"` in an attribute), so no entity table is needed.
   A string that becomes a JavaScript value (a component prop, a URL attribute, a `<meta>` key) is decoded by `decodeReferences` as TypeScript decodes JSX strings: numeric references, and the 253 XHTML names of `jsxCharacterReferences` in `html-tables.ts`; any other name is left as written.
   That table was taken from Babel's JSX entity table, which holds the same 253 names TypeScript does.
+- The children of `<style>` and `<script>` (`rawTextElements` in `jsx.ts`) skip escaping and go to one `$r` call; constant text is passed decoded, because the browser does not decode references there.
+  `$r` joins every child before it looks for `</style`, `</script` or `<!--`, so a sequence split over two children is found, and reports `SS2006` into the page's usage record on the children's source range, so every bad element is listed, not only the first.
+  An SVG `<style>` or `<script>` is treated the same, though inside `<svg>` the browser parses it as ordinary text: there a `<` would start a tag and a reference would be decoded, which nothing checks yet.
 - A constant attribute is written into the `$h` literal by `constantAttribute`, which follows the same table as `$a` in `src/render/attributes.ts`; the two must change together.
 - Every URL attribute goes through `$u`, constant or not, with the offset of the attribute's first character as `start`.
   A host element's attribute name is looked up in `urlAttributes` in lower case and written to `$u` in lower case, so `<a HREF={u}>` is checked by `safeUrl`; `xlink:href` is in the table as the SVG form of `href`.

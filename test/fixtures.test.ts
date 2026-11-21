@@ -70,6 +70,22 @@ const emitter = openEmitter("fixtures-parse", {
   "unit/outside-component.tsx": "function Note() {\n  return <p />;\n}\n\nexport const note = <Note />;\n",
   "unit/outside-id.tsx": "export const id = $id();\n",
   "unit/outside-url.tsx": "function link() {\n  return <a href=\"/\">Home</a>;\n}\n\nexport default function Page() {\n  return <nav>{link()}</nav>;\n}\n",
+  "unit/outside-style.tsx": [
+    'const css = <style>{"p > a { color: red }"}</style>;',
+    "",
+    "export default function Page() {",
+    "  return <main>{css}</main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/outside-empty-style.tsx": [
+    "const css = <style></style>;",
+    "",
+    "export default function Page() {",
+    "  return <main>{css}</main>;",
+    "}",
+    "",
+  ].join("\n"),
   "unit/outside-head.tsx":
     'import { Head } from "statosphere";\n\nexport const head = <Head><title>T</title></Head>;\n',
   "unit/outside-plain.tsx": [
@@ -408,7 +424,7 @@ describe("emit-server", () => {
     assert.ok(code.includes('$h("<p title=\\"&copy; &bogus;\\">", $t(text), " &copy;</p>")'), code);
   });
 
-  for (const file of ["unit/outside-component.tsx", "unit/outside-id.tsx", "unit/outside-url.tsx", "unit/outside-head.tsx"]) {
+  for (const file of ["unit/outside-component.tsx", "unit/outside-id.tsx", "unit/outside-url.tsx", "unit/outside-head.tsx", "unit/outside-style.tsx"]) {
     test(`refuses ${file}, which needs the render context outside a component function`, () => {
       assert.throws(
         () => emitter.emit(file),
@@ -416,6 +432,10 @@ describe("emit-server", () => {
       );
     });
   }
+
+  test("an empty <style> outside a component needs no render context and compiles", () => {
+    assert.ok(emitter.emit("unit/outside-empty-style.tsx").code.includes('const css = $h("<style></style>");'));
+  });
 
   test("JSX outside a component that needs no render context compiles, and so does JSX in a function inside one", () => {
     const { code } = emitter.emit("unit/outside-plain.tsx");

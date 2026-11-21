@@ -386,6 +386,7 @@ The same rules apply at build time and to bindings in the browser.
 ### 7.4 Children and escaping
 
 - Strings and numbers are escaped (`&`, `<`, `>` in text; also `"` in attributes).
+- The children of `<style>` and `<script>` are the exception: they are written as they are, because the browser does not decode character references inside these two elements, so an escaped `>` or `&` would reach the CSS or the script as `&gt;` or `&amp;`. What could end the element early is refused instead (`SS2006`): `</style` inside `<style>`, and `</script` or `<!--` inside `<script>`, in any case. For JSON in a script, write `JSON.stringify(data).replaceAll("<", "\\u003c")`.
 - A character reference such as `&amp;` or `&copy;` in constant JSX text or a constant attribute on a host element is written as it stands. In a string that becomes a JavaScript value (a component prop, a URL attribute, a `<meta>` key) it is decoded as TypeScript decodes JSX strings: numeric references and the XHTML table of 253 names; any other name is left as written.
 - `true`, `false`, `null` and `undefined` render nothing.
 - Arrays render each item in order. Promises are awaited; siblings render concurrently and are written in source order.
@@ -1640,6 +1641,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS2003` | `paths` returned the same params twice, or a dynamic-route page writes another page's output file |
 | `SS2004` | The root layout file does not itself write `<html>` (outermost), `<head>` and `<body>`            |
 | `SS2005` | A file in `public/` has the output path of a file the build writes                                |
+| `SS2006` | The text inside `<style>` or `<script>` could end the element early                               |
 | `SS2010` | A broken internal link                                                                            |
 | `SS2020` | A captured value is not JSON-serialisable at build time                                           |
 | `SS2030` | A live context provider with a lazy `load`                                                        |
@@ -1665,7 +1667,7 @@ SS1102  src/components/cart.tsx:14:5
 
 ## 21. Security
 
-- **Escaping.** All text and attribute values are escaped at build time. `raw()` is the only bypass and is build-time only.
+- **Escaping.** All text and attribute values are escaped at build time. `raw()` is the only bypass and is build-time only. The children of `<style>` and `<script>` are written unescaped, and any text that could end those elements early is a build error (`SS2006`, [7.4](#74-children-and-escaping)).
 - **No HTML from strings in the browser.** Generated client code sets `textContent`, properties and attributes, and clones templates. It never assigns `innerHTML` or calls `insertAdjacentHTML`. A test over the compiler's output enforces this.
 - **URL attributes.** A non-constant value written to `href`, `src`, `action`, `formaction` or `poster`, at build time or in the browser, passes through `safeUrl`. It allows `http:`, `https:`, `mailto:`, `tel:`, relative URLs and fragments, plus `data:image/` and `blob:` on media `src` (`img`, `video`, `audio`, `source` and `track`). Anything else becomes `#`. `xlink:href` is a URL attribute like `href`. URL attribute names are matched in any case and written in lower case.
 - **Captures are public** and minimised by construction ([8.8](#88-captures)). The compiler refuses to serialise more than it can prove is read.
@@ -1899,6 +1901,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **No upload settings.** The config has no upload option, the manifest section names no upload tool, and the repository tree has no folder for one ([5.3](#53-statoconfigts), [19.3](#193-the-deploy-manifest), [24](#24-the-frameworks-own-repository)).
 - **Node types.** Development adds `@types/node`, types only, because `tsc` cannot check code that imports `node:fs` without it ([24](#24-the-frameworks-own-repository)).
 - **Route order.** Routes are ordered by source file path, compared by UTF-16 code unit ([6.1](#61-files-to-routes)).
+- **`<style>` and `<script>` children.** They are written without escaping, and text that could end the element early (`</style`, `</script`, `<!--` in a script) is `SS2006` ([7.4](#74-children-and-escaping), [20](#20-diagnostics)).
 - **Split CSS order.** With `css: "split"`, a page links its layout chain's stylesheet first, then its components' stylesheets, and a file the layout chain holds is left out of the component stylesheets on that page ([15.1](#151-css)).
 - **Public files that clash.** A public file with the output path of a file the build writes is `SS2005`, not a silent replacement ([15.2](#152-assets), [20](#20-diagnostics)).
 - **Links without a trailing slash.** `/about` matches the page `/about/` in the link check and in the `urls: "file"` rewrite ([6.6](#66-links-and-redirects)).
