@@ -1,0 +1,562 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { type BuildResult, build } from "../src/build/index.ts";
+import type { SiteInfo } from "../src/build/protocol.ts";
+import { jsonReport, textReport } from "../src/build/report.ts";
+import { buildCss, type CssBuild, type ModuleRecords, planCss } from "../src/build/css-graph.ts";
+import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
+import { openSession } from "../src/compiler/ts/session.ts";
+import type { ResolvedConfig } from "../src/config/define.ts";
+import { validateConfig } from "../src/config/validate.ts";
+import { discoverRoutes } from "../src/router/discover.ts";
+import type * as Render from "../src/render/index.ts";
+import type { Route } from "../src/router/routes.ts";
+import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
+
+const tsconfig = JSON.stringify({
+  compilerOptions: {
+    jsx: "preserve",
+    noEmit: true,
+    module: "nodenext",
+    moduleResolution: "nodenext",
+    allowImportingTsExtensions: true,
+    types: [],
+  },
+  include: ["src"],
+});
+
+const rule = (name: string): string => `.${name} { color: red; }\n`;
+
+const files: Readonly<Record<string, string>> = {
+  "tsconfig.json": tsconfig,
+  "src/pages/_layout.tsx": [
+    'import "./reset.css";',
+    'import { Nav } from "../components/Nav.tsx";',
+    'import "./layout.css";',
+    "",
+    "export default function Layout({ children }: { children: unknown }) {",
+    "  return <html><head></head><body><Nav />{children}</body></html>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/reset.css": rule("reset"),
+  "src/pages/layout.css": rule("layout"),
+  "src/pages/blog/_layout.tsx": [
+    'import "./blog.css";',
+    "",
+    "export default function Blog({ children }: { children: unknown }) {",
+    "  return <section>{children}</section>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/blog/blog.css": rule("blog"),
+  "src/pages/blog/post.tsx": [
+    'import { Card } from "../../components/Card.tsx";',
+    "",
+    "export default function Post() {",
+    "  return <article><Card /></article>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/index.tsx": [
+    'import { accent } from "../lib/theme.ts";',
+    'import { Card } from "../components/Card.tsx";',
+    "",
+    "export default function Index() {",
+    "  return <main class={accent}><Card /></main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/about.tsx": [
+    'import "./about.css";',
+    "",
+    "export default function About() {",
+    "  return <main>About</main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/about.css": rule("about"),
+  "src/pages/badge.tsx": [
+    'import { Badge } from "../components/Badge.tsx";',
+    "",
+    "export default function BadgePage() {",
+    "  return <main><Badge /></main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/components/Badge.tsx": [
+    'import { badge } from "../lib/badge-style.ts";',
+    "",
+    "export function Badge() {",
+    "  return <span class={badge}>Badge</span>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/lib/badge-style.ts": 'import "./badge.css";\n\nexport const badge = "badge";\n',
+  "src/lib/badge.css": rule("badge"),
+  "src/pages/sitemap.xml.ts": 'export default function sitemap() {\n  return "<urlset/>";\n}\n',
+  "src/lib/theme.ts": 'import "./theme.css";\n\nexport const accent = "accent";\n',
+  "src/lib/theme.css": rule("theme"),
+  "src/components/Nav.tsx": 'import "./nav.css";\n\nexport function Nav() {\n  return <nav>Nav</nav>;\n}\n',
+  "src/components/nav.css": rule("nav"),
+  "src/components/Card.tsx": 'import "./card.css";\n\nexport function Card() {\n  return <div>Card</div>;\n}\n',
+  "src/components/card.css": rule("card"),
+};
+
+const name = "output-css";
+let root = "";
+let server: ServerBuild;
+let routes: readonly Route[] = [];
+let badgeUsed: readonly string[] = [];
+
+function config(css: "split" | "site"): ResolvedConfig {
+  return { ...validateConfig({ site: "https://example.com" }), css };
+}
+
+before(async () => {
+  root = writeSite(name, files);
+  routes = discoverRoutes(join(root, "src", "pages"), root).routes;
+  const session = openSession(join(root, "tsconfig.json"));
+  const graph = createServerGraph(config("split"), routes, session, root);
+  try {
+    server = await graph.rebuild();
+    const entry = (await import(server.entryUrl)) as {
+      routes: Record<string, { module: { default: (props: unknown, ctx: Render.RenderContext) => Promise<Render.Html> } }>;
+    };
+    const render = (await import(pathToFileURL(join(repoRoot, "dist", "render", "index.js")).href)) as typeof Render;
+    const site: SiteInfo = { site: "https://example.com", base: "/", urls: "directory", assetsDir: "_stato", routes };
+    const ctx = render.createContext(site);
+    const page = entry.routes["/badge/"]?.module.default;
+    assert.ok(page);
+    const html = await page({ params: {}, props: undefined, url: new URL("https://example.com/badge/") }, ctx);
+    badgeUsed = render.finish(ctx, html.html).usage.stylesheets;
+  } finally {
+    await graph.close();
+    session.close();
+  }
+});
+
+after(() => removeSite(name));
+
+function route(file: string): Route {
+  const found = routes.find((r) => r.file === `src/pages/${file}`);
+  assert.ok(found, file);
+  return found;
+}
+
+const used: Readonly<Record<string, readonly string[]>> = {
+  "index.tsx": ["src/components/Card.tsx", "src/components/Nav.tsx", "src/pages/_layout.tsx"],
+  "about.tsx": ["src/components/Nav.tsx", "src/pages/_layout.tsx", "src/pages/about.tsx"],
+  "blog/post.tsx": [
+    "src/components/Card.tsx",
+    "src/components/Nav.tsx",
+    "src/pages/_layout.tsx",
+    "src/pages/blog/_layout.tsx",
+  ],
+};
+
+function rules(css: CssBuild, urls: readonly string[]): string[] {
+  return urls.flatMap((url) => {
+    const file = css.files.find((f) => `/${f.path}` === url);
+    assert.ok(file, `${url} is built`);
+    return [...Buffer.from(file.contents).toString().matchAll(/\.([a-z]+)\{/g)].map((m) => m[1] as string);
+  });
+}
+
+describe("CSS order and subsets", () => {
+  test("the site-wide order is the first visit of one walk from the root layout", async () => {
+    const css = await buildCss(config("split"), root, routes, server.modules);
+    assert.deepEqual(css.order, [
+      "src/pages/reset.css",
+      "src/components/nav.css",
+      "src/pages/layout.css",
+      "src/pages/about.css",
+      "src/lib/badge.css",
+      "src/pages/blog/blog.css",
+      "src/components/card.css",
+      "src/lib/theme.css",
+    ]);
+  });
+
+  test("each page links only its subset, in the site-wide order", async () => {
+    const css = await buildCss(config("split"), root, routes, server.modules);
+    const index = css.stylesheets(route("index.tsx"), used["index.tsx"] ?? []);
+    for (const url of index) assert.match(url, /^\/_stato\/[a-z]+-[A-Z0-9]{8}\.css$/);
+    assert.deepEqual(rules(css, index), ["reset", "layout", "nav", "card", "theme"]);
+    assert.match(index[0] ?? "", /^\/_stato\/reset-/);
+    assert.deepEqual(rules(css, css.stylesheets(route("about.tsx"), used["about.tsx"] ?? [])), [
+      "reset",
+      "layout",
+      "nav",
+      "about",
+    ]);
+    assert.deepEqual(rules(css, css.stylesheets(route("blog/post.tsx"), used["blog/post.tsx"] ?? [])), [
+      "reset",
+      "layout",
+      "blog",
+      "nav",
+      "card",
+    ]);
+    assert.deepEqual(css.stylesheets(route("index.tsx"), ["src/pages/_layout.tsx"]).length, 2);
+    assert.deepEqual(css.stylesheets(route("sitemap.xml.ts"), []), []);
+  });
+
+  test("CSS imported by a module with no component belongs to its importers", async () => {
+    assert.deepEqual(server.modules.get("src/lib/theme.ts"), {
+      component: false,
+      imports: [{ kind: "css", file: "src/lib/theme.css" }],
+    });
+    const css = await buildCss(config("split"), root, routes, server.modules);
+    const index = css.stylesheets(route("index.tsx"), ["src/pages/_layout.tsx"]);
+    assert.deepEqual(rules(css, index), ["reset", "layout", "theme"]);
+    assert.ok(css.files.every((file) => !file.path.includes("theme-") || index.includes(`/${file.path}`)));
+  });
+
+  test("a component whose CSS comes through a module with no component reports its use, and its page links that CSS", async () => {
+    assert.ok(badgeUsed.includes("src/components/Badge.tsx"), badgeUsed.join(", "));
+    const css = await buildCss(config("split"), root, routes, server.modules);
+    assert.deepEqual(rules(css, css.stylesheets(route("badge.tsx"), badgeUsed)), ["reset", "layout", "badge"]);
+  });
+
+  test('css: "site" gives one stylesheet that every page links', async () => {
+    const css = await buildCss(config("site"), root, routes, server.modules);
+    const sheets = css.files.filter((file) => file.path.endsWith(".css"));
+    assert.equal(sheets.length, 1);
+    const url = `/${sheets[0]?.path}`;
+    assert.match(url, /^\/_stato\/reset-[A-Z0-9]{8}\.css$/);
+    for (const file of ["index.tsx", "about.tsx", "badge.tsx", "blog/post.tsx"]) {
+      assert.deepEqual(css.stylesheets(route(file), []), [url]);
+    }
+    assert.deepEqual(css.stylesheets(route("sitemap.xml.ts"), []), []);
+    assert.deepEqual(rules(css, [url]), ["reset", "nav", "layout", "about", "badge", "blog", "card", "theme"]);
+  });
+
+  test("two CSS builds are byte-identical", async () => {
+    const a = await buildCss(config("split"), root, routes, server.modules);
+    const b = await buildCss(config("split"), root, routes, server.modules);
+    assert.deepEqual(
+      a.files.map((f) => [f.path, Buffer.from(f.contents).toString()]),
+      b.files.map((f) => [f.path, Buffer.from(f.contents).toString()]),
+    );
+  });
+});
+
+describe('css: "split" with CSS that layouts and components share', () => {
+  const css = (...files: string[]) => files.map((file) => ({ kind: "css" as const, file }));
+  const module = (file: string) => ({ kind: "module" as const, file });
+  const modules: ModuleRecords = new Map([
+    ["src/pages/_layout.tsx", { component: true, imports: [module("src/components/Nav.tsx"), ...css("src/pages/base.css")] }],
+    ["src/pages/blog/_layout.tsx", { component: true, imports: css("src/pages/blog/shared.css", "src/pages/blog/blog.css") }],
+    ["src/pages/index.tsx", { component: true, imports: [module("src/components/Card.tsx")] }],
+    ["src/pages/blog/post.tsx", { component: true, imports: [module("src/components/Card.tsx")] }],
+    ["src/components/Nav.tsx", { component: true, imports: css("src/components/nav.css") }],
+    ["src/components/Card.tsx", { component: true, imports: css("src/pages/blog/shared.css", "src/components/card.css") }],
+  ]);
+  const page = (file: string, layouts: string[]): Route => ({ kind: "page", pattern: "/", file, layouts, params: [] });
+  const index = page("src/pages/index.tsx", ["src/pages/_layout.tsx"]);
+  const post = page("src/pages/blog/post.tsx", ["src/pages/_layout.tsx", "src/pages/blog/_layout.tsx"]);
+  const plan = planCss(modules, [index, post], "src/pages/_layout.tsx", "split");
+
+  test("a CSS file the layout chain links is left out of the component stylesheets on that page", () => {
+    const linked = plan.entriesFor(post, ["src/components/Card.tsx"]);
+    assert.deepEqual(linked, [
+      ["src/pages/base.css", "src/pages/blog/shared.css", "src/pages/blog/blog.css"],
+      ["src/components/card.css"],
+    ]);
+    assert.deepEqual(plan.entriesFor(index, ["src/components/Card.tsx"]), [
+      ["src/pages/base.css"],
+      ["src/pages/blog/shared.css", "src/components/card.css"],
+    ]);
+  });
+
+  test("every list a page links is an entry of the CSS build", () => {
+    const entries = new Set(plan.entries.map((list) => list.join("\n")));
+    for (const route of [index, post]) {
+      for (const list of plan.entriesFor(route, ["src/components/Card.tsx", "src/components/Nav.tsx"])) {
+        assert.ok(entries.has(list.join("\n")), list.join(", "));
+      }
+    }
+  });
+
+  test("the layout chain's stylesheet comes first, even when a component's CSS is earlier in the site-wide order", () => {
+    const early: ModuleRecords = new Map([
+      ["src/pages/_layout.tsx", { component: true, imports: [module("src/components/Nav.tsx")] }],
+      ["src/pages/blog/_layout.tsx", { component: true, imports: css("src/pages/blog/blog.css") }],
+      ["src/pages/blog/post.tsx", { component: true, imports: [] }],
+      ["src/components/Nav.tsx", { component: true, imports: css("src/components/nav.css") }],
+    ]);
+    const nested = planCss(early, [post], "src/pages/_layout.tsx", "split");
+    assert.deepEqual(nested.order, ["src/components/nav.css", "src/pages/blog/blog.css"]);
+    assert.deepEqual(nested.entriesFor(post, ["src/components/Nav.tsx"]), [
+      ["src/pages/blog/blog.css"],
+      ["src/components/nav.css"],
+    ]);
+  });
+});
+
+const finishedName = "output-finished";
+
+const finishedFiles: Readonly<Record<string, string>> = {
+  "stato.config.ts": 'export default { site: "https://example.com" };\n',
+  "tsconfig.json": tsconfig,
+  "public/favicon.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
+  "src/pages/site.css": "body { margin: 0; }\n",
+  "src/pages/_layout.tsx": [
+    'import { Head } from "statosphere";',
+    'import "./site.css";',
+    "",
+    "export default function Layout({ children }: { children: unknown }) {",
+    "  return (",
+    '    <html lang="en">',
+    "      <head>",
+    '        <meta charset="utf-8" />',
+    '        <meta name="viewport" content="width=device-width" />',
+    '        <link rel="icon" href="/favicon.svg" />',
+    "      </head>",
+    "      <body>",
+    '        <Head><meta name="generator" content="stato" /></Head>',
+    "        {children}",
+    "      </body>",
+    "    </html>",
+    "  );",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/index.tsx": [
+    'import { Head } from "statosphere";',
+    "",
+    "export default function Index() {",
+    "  return <main><Head><title>Home</title></Head><h1>Home</h1></main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/about.tsx": "export default function About() {\n  return <main>About</main>;\n}\n",
+  "src/pages/404.tsx": "export default function Missing() {\n  return <main>Not found</main>;\n}\n",
+  "src/pages/sitemap.xml.ts": 'export default function sitemap() {\n  return "<urlset/>";\n}\n',
+};
+
+const shapesName = "output-css-shapes";
+
+const shapesFiles: Readonly<Record<string, string>> = {
+  "stato.config.ts": 'export default { site: "https://example.com" };\n',
+  "tsconfig.json": tsconfig,
+  "src/pages/site.css": rule("site"),
+  "src/pages/_layout.tsx": [
+    'import "./site.css";',
+    "",
+    "export default function Layout({ children }: { children: unknown }) {",
+    "  return <html><head></head><body>{children}</body></html>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/blog/blog.css": "/* blog */\n",
+  "src/pages/blog/_layout.tsx": [
+    'import "./blog.css";',
+    "",
+    "export default function Blog({ children }: { children: unknown }) {",
+    "  return <section>{children}</section>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/blog/x.tsx": "export default function X() {\n  return <main>X</main>;\n}\n",
+  "src/pages/index.tsx": "export default function Index() {\n  return <main>Home</main>;\n}\n",
+  "src/pages/cards.tsx": [
+    'import { One } from "../components/one/One.tsx";',
+    'import { Two } from "../components/two/Two.tsx";',
+    "",
+    "export default function Cards() {",
+    "  return <main><One /><Two /></main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/one.tsx":
+    'import { One } from "../components/one/One.tsx";\n\nexport default function OnePage() {\n  return <main><One /></main>;\n}\n',
+  "src/pages/two.tsx":
+    'import { Two } from "../components/two/Two.tsx";\n\nexport default function TwoPage() {\n  return <main><Two /></main>;\n}\n',
+  "src/pages/page.css": rule("page"),
+  "src/pages/variable.tsx": [
+    'import "./page.css";',
+    "",
+    "export default function Variable() {",
+    "  const body = <main>Variable</main>;",
+    "  return body;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/components/one/card.css": rule("card"),
+  "src/components/one/One.tsx": 'import "./card.css";\n\nexport function One() {\n  return <b>One</b>;\n}\n',
+  "src/components/two/card.css": rule("card"),
+  "src/components/two/Two.tsx": 'import "./card.css";\n\nexport function Two() {\n  return <i>Two</i>;\n}\n',
+  "src/pages/shapes.tsx": [
+    'import { Maybe } from "../components/Maybe.tsx";',
+    'import { Wrapped } from "../components/Wrapped.tsx";',
+    'import { List } from "../components/List.tsx";',
+    "",
+    "export default function Shapes() {",
+    '  return <main><Maybe ok={true} /><Wrapped /><List items={["a"]} /></main>;',
+    "}",
+    "",
+  ].join("\n"),
+  "src/components/maybe.css": rule("maybe"),
+  "src/components/Maybe.tsx": [
+    'import "./maybe.css";',
+    "",
+    "export function Maybe({ ok }: { ok: boolean }) {",
+    "  return ok && <p>Maybe</p>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/components/wrapped.css": rule("wrapped"),
+  "src/components/Wrapped.tsx": [
+    'import "./wrapped.css";',
+    "",
+    "export function Wrapped() {",
+    "  const body = <p>Wrapped</p>;",
+    "  return body;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/components/list.css": rule("list"),
+  "src/components/List.tsx": [
+    'import "./list.css";',
+    "",
+    "export function List({ items }: { items: string[] }) {",
+    "  return items.map((item) => <p>{item}</p>);",
+    "}",
+    "",
+  ].join("\n"),
+};
+
+describe("stylesheets that bundle to the same bytes, and components whose return is not literally JSX", () => {
+  let siteRoot = "";
+  let result: BuildResult;
+
+  before(async () => {
+    siteRoot = writeSite(shapesName, shapesFiles);
+    result = await build({ root: siteRoot, workers: 1 });
+  });
+
+  after(() => removeSite(shapesName));
+
+  const linked = (file: string): string[] => {
+    const html = readFileSync(join(siteRoot, "dist", file), "utf8");
+    return [...html.matchAll(/<link rel="stylesheet" href="\/([^"]+)">/g)].map((m) => m[1] as string);
+  };
+
+  const rulesOf = (files: readonly string[]): string[] =>
+    files.flatMap((file) =>
+      [...readFileSync(join(siteRoot, "dist", file), "utf8").matchAll(/\.([a-z]+)\{/g)].map((m) => m[1] as string),
+    );
+
+  test("the build succeeds", () => {
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.ok, true);
+  });
+
+  test("a layout chain whose own CSS adds no bytes links the same stylesheet as the root layout's chain", () => {
+    const home = linked("index.html");
+    assert.equal(home.length, 1);
+    assert.deepEqual(linked("blog/x/index.html"), home);
+    assert.deepEqual(rulesOf(home), ["site"]);
+  });
+
+  test("two component modules importing byte-identical CSS both get that stylesheet", () => {
+    const one = linked("one/index.html");
+    assert.deepEqual(rulesOf(one), ["site", "card"]);
+    assert.deepEqual(linked("two/index.html"), one);
+    assert.deepEqual(linked("cards/index.html"), one);
+  });
+
+  test("the CSS of a component whose return is not literally JSX is linked", () => {
+    assert.deepEqual(rulesOf(linked("shapes/index.html")).sort(), ["list", "maybe", "site", "wrapped"]);
+    assert.deepEqual(rulesOf(linked("variable/index.html")), ["site", "page"]);
+  });
+});
+
+function htmlFiles(dir: string, prefix = ""): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? htmlFiles(join(dir, entry.name), `${prefix}${entry.name}/`)
+      : entry.name.endsWith(".html")
+        ? [`${prefix}${entry.name}`]
+        : [],
+  );
+}
+
+describe("finished pages and the report", () => {
+  let siteRoot = "";
+  let result: BuildResult;
+
+  before(async () => {
+    siteRoot = writeSite(finishedName, finishedFiles);
+    result = await build({ root: siteRoot, workers: 2 });
+  });
+
+  after(() => removeSite(finishedName));
+
+  test("the build succeeds", () => {
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.ok, true);
+  });
+
+  test("each page starts with <!doctype html>", () => {
+    const pages = htmlFiles(join(siteRoot, "dist")).sort();
+    assert.deepEqual(pages, ["404.html", "about/index.html", "index.html"]);
+    for (const file of pages) {
+      assert.ok(readFileSync(join(siteRoot, "dist", file), "utf8").startsWith("<!doctype html><html"), file);
+    }
+  });
+
+  test("the injected tags follow the charset and viewport tags and come before the rest of the author's head, hoisted head content first", () => {
+    const html = readFileSync(join(siteRoot, "dist", "index.html"), "utf8");
+    assert.match(
+      html,
+      new RegExp(
+        [
+          '^<!doctype html><html lang="en"><head>',
+          '<meta charset="utf-8"><meta name="viewport" content="width=device-width">',
+          '<meta name="generator" content="stato"><title>Home</title>',
+          '<link rel="stylesheet" href="/_stato/site-[A-Z0-9]{8}\\.css">',
+          '<link rel="icon" href="/favicon.svg"></head><body>',
+        ].join(""),
+      ),
+    );
+  });
+
+  test("the report gives each page's HTML bytes and 0 script bytes, in route order", () => {
+    const sizeOf = (file: string): number => statSync(join(siteRoot, "dist", file)).size;
+    assert.deepEqual(result.report, {
+      pages: [
+        { url: "/404.html", file: "404.html", htmlBytes: sizeOf("404.html"), scriptBytes: 0, scriptGzipBytes: 0, chunks: [], captures: [] },
+        { url: "/about/", file: "about/index.html", htmlBytes: sizeOf("about/index.html"), scriptBytes: 0, scriptGzipBytes: 0, chunks: [], captures: [] },
+        { url: "/", file: "index.html", htmlBytes: sizeOf("index.html"), scriptBytes: 0, scriptGzipBytes: 0, chunks: [], captures: [] },
+      ],
+    });
+  });
+
+  test("the text report has one line per page with the output file, the HTML bytes and the script bytes", () => {
+    const lines = textReport(result.report).split("\n");
+    assert.equal(lines.length, 3);
+    for (const [index, page] of result.report.pages.entries()) {
+      const escaped = page.file.replaceAll(".", "\\.");
+      assert.match(lines[index] ?? "", new RegExp(`^${escaped}\\s+${page.htmlBytes} B HTML\\s+0 B script$`));
+    }
+  });
+
+  test("the JSON report is the document of SPEC 17.7", () => {
+    assert.deepEqual(JSON.parse(jsonReport(result.report)), {
+      pages: result.report.pages.map((page) => ({
+        url: page.url,
+        file: page.file,
+        htmlBytes: page.htmlBytes,
+        scriptBytes: 0,
+        scriptGzipBytes: 0,
+        chunks: [],
+        captures: [],
+      })),
+    });
+  });
+});

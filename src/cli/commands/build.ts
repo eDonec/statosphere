@@ -1,0 +1,47 @@
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { build as runBuild } from "../../build/index.ts";
+import { jsonReport, textReport } from "../../build/report.ts";
+import { format } from "../../compiler/diagnostics/index.ts";
+import type { Flags } from "../args.ts";
+import type { Io } from "../main.ts";
+
+function sourceOf(root: string, file: string): string {
+  try {
+    return readFileSync(join(root, file), "utf8");
+  } catch {
+    return "";
+  }
+}
+
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const frames = (error.stack ?? "").split("\n").filter((line) => /^\s+at /.test(line));
+  return [error.message, ...frames].join("\n");
+}
+
+export function projectOf(cwd: string, config: string | undefined): { root: string; configPath?: string } {
+  if (config === undefined) return { root: resolve(cwd) };
+  const configPath = resolve(cwd, config);
+  return { root: dirname(configPath), configPath };
+}
+
+export async function build(cwd: string, flags: Flags, io: Io): Promise<number> {
+  const { root, configPath } = projectOf(cwd, flags.config);
+  let result: Awaited<ReturnType<typeof runBuild>>;
+  try {
+    result = await runBuild(configPath === undefined ? { root } : { root, configPath });
+  } catch (error) {
+    io.err(describeError(error));
+    return 1;
+  }
+  for (const diagnostic of result.diagnostics) io.err(format(diagnostic, sourceOf(root, diagnostic.file)));
+  if (!result.ok) {
+    const errors = result.diagnostics.filter((d) => d.severity === "error").length;
+    io.err(`The build failed with ${errors} ${errors === 1 ? "error" : "errors"}; nothing was written.`);
+    return 1;
+  }
+  if (flags.report === "json") io.out(jsonReport(result.report));
+  else io.err(textReport(result.report));
+  return 0;
+}

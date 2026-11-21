@@ -1,0 +1,42 @@
+import type { Plugin } from "esbuild";
+
+export type CspDirectives = Readonly<Record<string, string>>;
+
+export interface Budgets {
+  component: number;
+  pageJs: number;
+  pageHtml: number;
+  captures: number;
+}
+
+export interface LoadOptions {
+  visibleMargin: string;
+  idleTimeout: number;
+}
+
+export interface Config {
+  site: string;
+  base?: string;
+  srcDir?: string;
+  outDir?: string;
+  publicDir?: string;
+  assetsDir?: string;
+  urls?: "directory" | "file";
+  scripts?: "modules" | "inline";
+  entry?: "inline" | "file";
+  css?: "split" | "site";
+  target?: string;
+  csp?: CspDirectives | false;
+  budgets?: Budgets;
+  redirects?: Readonly<Record<string, string>>;
+  links?: "error" | "warn" | "off";
+  load?: LoadOptions;
+  speculation?: boolean;
+  esbuildPlugins?: readonly Plugin[];
+}
+
+export type ResolvedConfig = Required<Config>;
+
+export function defineConfig(config: Config): Config {
+  return config;
+}

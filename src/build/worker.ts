@@ -1,0 +1,169 @@
+import { type MessagePort, parentPort } from "node:worker_threads";
+import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import ss2002 from "../compiler/diagnostics/ss2002.ts";
+import { createContext, finish, type RenderContext } from "../render/context.ts";
+import { $t } from "../render/html.ts";
+import { pageUrl, paramProblem, type Route, withBase } from "../router/routes.ts";
+import { createPathsStore, type PathsEntry } from "./paths-store.ts";
+import type { BuiltPage, Request, Response, SiteInfo, WorkerError } from "./protocol.ts";
+
+type Module = Readonly<Record<string, unknown>>;
+type RenderEntry = Readonly<Record<string, { module: Module; layouts: readonly Module[] }>>;
+type Component = (...args: readonly [props: unknown, ctx?: RenderContext]) => unknown;
+
+class SiteError extends Error {
+  readonly diagnostic: Diagnostic | undefined;
+  constructor(message: string, diagnostic?: Diagnostic) {
+    super(message);
+    this.diagnostic = diagnostic;
+  }
+}
+
+function componentOf(module: Module, file: string): Component {
+  const component = module.default;
+  if (typeof component !== "function") throw new SiteError(`\`${file}\` has no default export function.`);
+  return component as Component;
+}
+
+function checkEntries(value: unknown, route: Route): readonly PathsEntry[] {
+  const refuse = (why: string): never => {
+    throw new SiteError(`\`paths\` in \`${route.file}\` ${why}`);
+  };
+  if (!Array.isArray(value)) return refuse("must return a list of `{ params, props }` entries.");
+  return value.map((entry: unknown, index) => {
+    const params = (entry as { params?: unknown } | null)?.params;
+    if (typeof params !== "object" || params === null) return refuse(`returns an entry with no \`params\` object at index ${index}.`);
+    for (const [name, param] of Object.entries(params)) {
+      if (typeof param !== "string") refuse(`returns the param \`${name}\` as a ${typeof param} at index ${index}; params are strings.`);
+    }
+    for (const name of route.params) {
+      if (!(name in params)) refuse(`returns an entry without the param \`${name}\` at index ${index}.`);
+      const value = (params as Record<string, string>)[name] as string;
+      const problem = paramProblem(route, name, value);
+      if (problem !== undefined) {
+        refuse(
+          `returns the param \`${name}\` as ${JSON.stringify(value)} at index ${index}, which ${problem}; a param value must be a valid URL path segment.`,
+        );
+      }
+    }
+    return { params: params as Record<string, string>, props: (entry as { props?: unknown }).props };
+  });
+}
+
+function asWorkerError(error: unknown, context: string): WorkerError {
+  const message = error instanceof Error ? error.message : String(error);
+  const stack = error instanceof Error ? (error.stack ?? message) : message;
+  const diagnostic = error instanceof SiteError ? error.diagnostic : undefined;
+  return diagnostic === undefined
+    ? { message: `${context}: ${message}`, stack }
+    : { message: `${context}: ${message}`, stack, diagnostic };
+}
+
+function serve(port: MessagePort): void {
+  const store = createPathsStore();
+  let loaded: { entry: RenderEntry; site: SiteInfo } | undefined;
+
+  const state = () => {
+    if (loaded === undefined) throw new Error("The worker got a request before `load`.");
+    return loaded;
+  };
+
+  const routeOf = (pattern: string) => {
+    const { entry, site } = state();
+    const route = site.routes.find((candidate) => candidate.pattern === pattern);
+    const modules = entry[pattern];
+    if (route === undefined || modules === undefined) throw new Error(`The render entry has no route \`${pattern}\`.`);
+    return { route, modules, site };
+  };
+
+  const runPaths = (pattern: string): Promise<readonly PathsEntry[]> => {
+    const { route, modules } = routeOf(pattern);
+    const { module } = modules;
+    return store.run(pattern, module, async () => {
+      if (route.params.length === 0) return [{ params: {}, props: undefined }];
+      const paths = module.paths;
+      if (typeof paths !== "function") {
+        throw new SiteError(ss2002.message(route.file, route.pattern, route.params), {
+          code: ss2002.code,
+          severity: ss2002.severity,
+          file: route.file,
+          start: 0,
+          end: 0,
+          message: ss2002.message(route.file, route.pattern, route.params),
+          fix: ss2002.fix(route.file, route.pattern, route.params),
+        });
+      }
+      return checkEntries(await (paths as () => unknown)(), route);
+    });
+  };
+
+  const render = async (pattern: string, index: number) => {
+    const { route, modules, site } = routeOf(pattern);
+    const entry = store.entry(pattern, modules.module, index);
+    if (entry === undefined) throw new Error(`The route \`${pattern}\` has no page ${index}; \`paths\` must run first in this worker.`);
+    const { params, props } = entry;
+    const url = new URL(withBase(site.base, pageUrl(route, params, site.urls)), site.site);
+    const ctx = createContext(site);
+    let result = await componentOf(modules.module, route.file)({ params, props, url }, ctx);
+    for (let i = modules.layouts.length - 1; i >= 0; i -= 1) {
+      const layout = componentOf(modules.layouts[i] as Module, route.layouts[i] ?? route.file);
+      result = await layout({ children: result, params, url }, ctx);
+    }
+    return finish(ctx, await $t(result));
+  };
+
+  const renderFile = async (pattern: string, pages: readonly BuiltPage[]) => {
+    const { route, modules, site } = routeOf(pattern);
+    const body = await componentOf(modules.module, route.file)({ routes: pages, site: site.site });
+    if (typeof body !== "string" && !(body instanceof Uint8Array)) {
+      throw new SiteError(`The default export of \`${route.file}\` must return a string or a Uint8Array.`);
+    }
+    return body;
+  };
+
+  const contextOf = (request: Request): string => {
+    if (request.kind === "load") return "Loading the render entry failed";
+    const route = loaded?.site.routes.find((candidate) => candidate.pattern === request.route);
+    const named = route === undefined ? `\`${request.route}\`` : `\`${route.pattern}\` (${route.file})`;
+    if (request.kind === "paths") return `\`paths\` of the route ${named} failed`;
+    if (request.kind === "render" && route !== undefined && loaded !== undefined) {
+      const entry = store.entry(request.route, loaded.entry[request.route]?.module ?? {}, request.index);
+      if (entry !== undefined) return `Rendering the page ${pageUrl(route, entry.params, loaded.site.urls)} of the route ${named} failed`;
+    }
+    return `Rendering the route ${named} failed`;
+  };
+
+  const answer = async (request: Request): Promise<Response> => {
+    const { id } = request;
+    switch (request.kind) {
+      case "load": {
+        const imported = (await import(request.url)) as { routes?: RenderEntry };
+        if (imported.routes === undefined) throw new Error(`\`${request.url}\` exports no \`routes\`.`);
+        loaded = { entry: imported.routes, site: request.site };
+        return { id, ok: true, kind: "load" };
+      }
+      case "paths": {
+        const entries = await runPaths(request.route);
+        return { id, ok: true, kind: "paths", params: entries.map((entry) => ({ ...entry.params })) };
+      }
+      case "render": {
+        const { html, usage } = await render(request.route, request.index);
+        return { id, ok: true, kind: "render", html, usage };
+      }
+      case "renderFile":
+        return { id, ok: true, kind: "renderFile", body: await renderFile(request.route, request.pages) };
+    }
+  };
+
+  port.on("message", (request: Request) => {
+    answer(request).then(
+      (response) => port.postMessage(response),
+      (error: unknown) => {
+        const response: Response = { id: request.id, ok: false, error: asWorkerError(error, contextOf(request)) };
+        port.postMessage(response);
+      },
+    );
+  });
+}
+
+if (parentPort !== null) serve(parentPort);

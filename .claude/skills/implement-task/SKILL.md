@@ -145,7 +145,7 @@ the right reason**; then implement until it passes.
 Honour the house contracts: only the session talks to TypeScript, types are
 asked for in one batch per module, every diagnostic is detected in the one file the design names for it,
 emitters splice source ranges and never print from the tree, output is
-byte-identical across runs, no new dependency, no code comments (rules go in
+byte-identical across runs, no new dependency, comments kept to the one or two lines rule 0.1 allows (rules go in
 `docs/code-notes.md`). Reuse an existing stage, helper or query before writing
 new machinery.
 
@@ -274,7 +274,8 @@ deliberately left.
 - **Phase 0 is mandatory**, however small the task.
 - **Test-first.** No implementation ahead of a test that demands it.
 - **Reviewer is not the implementer** for substantial work; run all three lenses.
-- **No code comments.** A rule worth writing down goes in `docs/code-notes.md`.
+- **Comments are rare.** One or two lines where really needed; a rule worth
+  writing down goes in `docs/code-notes.md`.
 - **The spec decides.** A behaviour it does not state goes to the owner, not
   into the code.
 - **Close the documentation loop**: an aligned codebase with stale docs is still

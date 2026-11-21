@@ -36,6 +36,6 @@ EOF2
 [ "$relevant" -eq 0 ] && exit 0
 
 cat <<'JSON'
-{"decision":"block","reason":"Rule-bearing files changed (biome.json, lint-rules/**, test/invariants.test.ts, test/sizes.test.ts or test/lint-rule.test.ts) but docs/code-notes.md was not updated. Source files carry no comments, so the rule, gotcha or invariant behind this change lives in docs/code-notes.md under the matching section. Add or amend the bullet now (use the add-invariant skill when the change introduces or alters an enforced invariant). A changed byte ceiling is an owner decision that changes SPEC.md section 25.1 first. If this change genuinely alters no rule, state that briefly and stop."}
+{"decision":"block","reason":"Rule-bearing files changed (biome.json, lint-rules/**, test/invariants.test.ts, test/sizes.test.ts or test/lint-rule.test.ts) but docs/code-notes.md was not updated. Source files carry almost no comments, so the rule, gotcha or invariant behind this change lives in docs/code-notes.md under the matching section. Add or amend the bullet now (use the add-invariant skill when the change introduces or alters an enforced invariant). A changed byte ceiling is an owner decision that changes SPEC.md section 25.1 first. If this change genuinely alters no rule, state that briefly and stop."}
 JSON
 exit 0

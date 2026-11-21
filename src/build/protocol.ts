@@ -1,0 +1,51 @@
+import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import type { Route } from "../router/routes.ts";
+
+export type Request =
+  | { id: number; kind: "load"; url: string; site: SiteInfo }
+  | { id: number; kind: "paths"; route: string }
+  | { id: number; kind: "render"; route: string; index: number }
+  | { id: number; kind: "renderFile"; route: string; pages: readonly BuiltPage[] };
+
+export interface SiteInfo {
+  site: string;
+  base: string;
+  urls: "directory" | "file";
+  assetsDir: string;
+  routes: readonly Route[];
+}
+
+export interface BuiltPage {
+  route: string;
+  url: string;
+  params: Readonly<Record<string, string>>;
+}
+
+export type Response =
+  | { id: number; ok: true; kind: "load" }
+  | { id: number; ok: true; kind: "paths"; params: readonly Record<string, string>[] }
+  | { id: number; ok: true; kind: "render"; html: string; usage: Usage }
+  | { id: number; ok: true; kind: "renderFile"; body: string | Uint8Array }
+  | { id: number; ok: false; error: WorkerError };
+
+export interface Link {
+  href: string;
+  attribute: string;
+  file: string;
+  start: number;
+}
+
+export interface Usage {
+  components: readonly { id: string; load: string }[];
+  stylesheets: readonly string[];
+  head: string;
+  links: readonly Link[];
+  captures: readonly { component: string; fields: readonly string[]; bytes: number }[];
+  diagnostics: readonly Diagnostic[];
+}
+
+export interface WorkerError {
+  message: string;
+  stack: string;
+  diagnostic?: Diagnostic;
+}

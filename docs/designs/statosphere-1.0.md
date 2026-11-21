@@ -993,7 +993,7 @@ Choices made here that SPEC.md leaves open:
     ```json
     {
       "bin": { "stato": "./dist/cli/main.js", "statosphere": "./dist/cli/main.js" },
-      "files": ["dist", "src/types"],
+      "files": ["dist", "!dist/**/*.tsbuildinfo", "src/types"],
       "exports": {
         ".": { "types": "./src/types/index.d.ts", "default": "./dist/index.js" },
         "./test": { "types": "./dist/test/index.d.ts", "default": "./dist/test/index.js" },
@@ -1046,7 +1046,7 @@ Each step ends with `npm run build`, `npm run lint` and `npm test` passing.
     `finalise.ts`, `links.ts`, `write.ts`, `report.ts`, with
     `test/build.test.ts` and `test/invariants.test.ts`. When
     `src/build/index.ts` exists, the project-shape diagnostics folders for
-    `SS2001`, `SS2002`, `SS2003`, `SS2004` and `SS2010` are added.
+    `SS2001`, `SS2002`, `SS2003`, `SS2004`, `SS2005`, `SS2006` and `SS2010` are added.
 8.  `stato preview`, `examples/site` and the browser tests on both reference
     hosts.
 9.  `README.md`, `Architecture.md` and the first bullets of
@@ -1059,7 +1059,7 @@ emit-server, and a project folder by calling the build of
 run before step 7. A project-shape code is therefore built in two parts. Its
 `ss<code>.ts` file, its detection and a unit test of the rule arrive in the
 step that builds the detecting file: `SS2001` in step 4 with
-`test/router.test.ts`, and `SS2002`, `SS2003`, `SS2004` and `SS2010` in step 7
+`test/router.test.ts`, and `SS2002`, `SS2003`, `SS2004`, `SS2005`, `SS2006` and `SS2010` in step 7
 with `test/build.test.ts`. Its fixture folder arrives in step 7, once the
 build can run it. In M0 this is the one exception to the rule that a code's
 fixture is written before its detection.
@@ -1104,6 +1104,13 @@ export interface Session {
 export function openSession(tsconfigPath: string, options?: { createApi?: (cwd: string) => API }): Session;
 // The error after a second failure names the file of `tree`, the source file of
 // the nodes of `types`, and every file of `changed`.
+// The project is opened on the first call, not in openSession, so a compiler that
+// never starts fails the call that needed it. After a restart, `types` re-parses
+// the nodes' file in the new process and finds each node by kind, pos and end.
+// `typeToString` is not repeated after a restart, because a type cannot move to
+// the new process: it restarts and throws an error asking for the types again.
+/** The default `createApi`. Exported so tests, which cannot import `typescript`, can wrap it. */
+export function startApi(cwd: string): API;
 
 // Built on these calls of `typescript/sync`, all synchronous:
 //   new API({ cwd })                                   starts the compiler as a child process
@@ -1160,7 +1167,7 @@ export type Request =
   | { id: number; kind: "render"; route: string; index: number }
   | { id: number; kind: "renderFile"; route: string; pages: readonly BuiltPage[] };
 /** The config values render needs inside a worker. */
-export interface SiteInfo { site: string; base: string; urls: "directory" | "file"; }
+export interface SiteInfo { site: string; base: string; urls: "directory" | "file"; assetsDir: string; routes: readonly Route[]; }
 /** One entry of the `routes` list a non-HTML route receives (SPEC.md 6.5). */
 export interface BuiltPage {
   /** The route pattern, such as `/blog/[slug]`. */
@@ -1208,10 +1215,13 @@ export type Part = string | Promise<string>;
 export function $h(...parts: readonly Part[]): Html | Promise<Html>;
 /** A child value (SPEC.md 7.4): escapes strings and numbers, passes `Html` through, drops `true`, `false`, `null` and `undefined`, flattens arrays, awaits promises. */
 export function $t(child: unknown): Part;
+/** The children of `<style>` or `<script>` (SPEC.md 7.4): like `$t` but unescaped. Reports `SS2006` into the usage record when the joined text holds `</style` in a style, or `</script` or `<!--` in a script, in any case; `start` and `end` are the children's source range. */
+export function $r(ctx: RenderContext, tag: string, file: string, start: number, end: number, ...children: readonly unknown[]): Part;
 /** One non-constant attribute by the table of SPEC.md 7.3, with its leading space, or an empty string when the attribute is absent. Handles `class` and `style` by name. */
 export function $a(name: string, value: unknown): string;
-/** One URL attribute, constant or not: applies `safeUrl`, `base` and the `.html` rewrite, and records an internal link with its source position. */
-export function $u(name: string, value: unknown, ctx: RenderContext, file: string, start: number): string;
+/** One URL attribute, constant or not: applies `safeUrl` and `base`, and for `href` the `.html` rewrite; an internal `href` or `src` is recorded as a link with its source position. */
+/** `element` is the host element's tag name; `data:image/` and `blob:` pass only on `src` of a media element of `html-tables.ts`. Under `urls: "file"` an internal link is matched against `site.routes` with `matchRoute` and rewritten to the page's file form; a link that matches no route is left for the link check. */
+export function $u(name: string, value: unknown, ctx: RenderContext, file: string, start: number, element: string): string;
 /** One `<Head>` element. Each entry is a direct child with its identity key, or `null` when it has none. Returns a head token. */
 export function $head(ctx: RenderContext, entries: readonly (readonly [key: string | null, html: Html | Promise<Html>])[]): string;
 
@@ -1236,6 +1246,12 @@ What emit-server writes:
     literal, already escaped.
 *   **An expression child** `{x}` becomes `$t(x)`. JSX inside it is compiled
     in place, so `{ok && <b>yes</b>}` becomes `$t(ok && $h("<b>yes</b>"))`.
+*   **The children of `<style>` and `<script>`** become one
+    `$r($ctx, tag, $file, start, end, …)` call, with each constant text child
+    as a decoded string literal and each expression child copied, so a
+    closing sequence split over two children is still found. Such an element
+    with children outside a component is refused, like a URL attribute,
+    because `$r` needs the render context.
 *   **A component** `<C a={1}>…</C>` becomes
     `$t(C({ a: 1, children: $h(…) }, $ctx))`. A component may return any child
     value, so its result goes through `$t` like any other child.
@@ -1253,11 +1269,13 @@ What emit-server writes:
 *   **The source file** is written once per module as
     `const $file = "<path>"`, relative to the project root with `/`
     separators. `$u` receives it with the source offset of the attribute.
-*   **Stylesheet use.** In a module that imports a CSS file, every component
-    function gains `$ctx.used($file);` as its first statement. An arrow
-    function with an expression body gets `($ctx.used($file), <body>)`. A
-    module with no CSS import gets nothing. `Usage.stylesheets` is the list
-    of recorded `$file` values, sorted.
+*   **Stylesheet use.** Every component function gains `$ctx.used($file);`
+    as its first statement, whether or not its module imports CSS, because
+    CSS can reach a component module through a module with no component. An
+    arrow function with an expression body gets `($ctx.used($file), <body>)`.
+    The call runs at build time only and adds no browser bytes.
+    `Usage.stylesheets` is the list of recorded `$file` values, sorted. The
+    CSS build maps each one to the CSS of that module, which may be empty.
 *   **Reserved attributes.** In M0 `key`, `ref`, `use` and `load` on an
     element are refused with the same plain error as a rune call, because
     their features arrive in M1 and M3.
@@ -1322,7 +1340,7 @@ function Field({ label }: { label: string }, $ctx: RenderContext) {
 
 export default function Page({ url }: PageProps, $ctx: RenderContext) {
   return (
-    $h("<main class=\"page\">", $head($ctx, [["title", $h("<title>Contact</title>")]]), "<a", $u("href", "/about/", $ctx, $file, 377), ">About</a>", $t(Field({ label: "Name & surname" }, $ctx)), "</main>")
+    $h("<main class=\"page\">", $head($ctx, [["title", $h("<title>Contact</title>")]]), "<a", $u("href", "/about/", $ctx, $file, 377, "a"), ">About</a>", $t(Field({ label: "Name & surname" }, $ctx)), "</main>")
   );
 }
 ```
@@ -1379,10 +1397,12 @@ export interface Route {
 export function pageUrl(route: Route, params: Readonly<Record<string, string>>, urls: "directory" | "file"): string;
 /** The output file of that page, relative to `outDir`. */
 export function outputFile(route: Route, params: Readonly<Record<string, string>>, urls: "directory" | "file"): string;
+/** The page route and params a URL path (no `base`, no query, no fragment) belongs to, or `undefined`. Static segments match exactly, `[name]` one segment, `[...name]` one or more. Used by `$u` for the `.html` rewrite. */
+export function matchRoute(routes: readonly Route[], path: string): { route: Route; params: Record<string, string> } | undefined;
 
 // src/router/discover.ts
-/** Routes sorted by `file`, compared by UTF-16 code unit. Reports SS2001. */
-export function discoverRoutes(pagesDir: string): { routes: readonly Route[]; diagnostics: readonly Diagnostic[] };
+/** Routes sorted by `file`, compared by UTF-16 code unit. Reports SS2001. `root` is the project root that `Route.file` is relative to. */
+export function discoverRoutes(pagesDir: string, root: string): { routes: readonly Route[]; diagnostics: readonly Diagnostic[] };
 
 // stato:render-entry, generated by the plugin; imports are static
 export const routes: Readonly<Record<string, {
@@ -1406,13 +1426,61 @@ export interface BuildResult { ok: boolean; diagnostics: readonly Diagnostic[]; 
 export function build(options: BuildOptions): Promise<BuildResult>;
 
 // src/build/server-graph.ts
+export interface ServerBuild {
+  /** The file URL of the render entry. */
+  entryUrl: string;
+  /** The files written this time, relative to the cache folder, sorted. */
+  written: readonly string[];
+  /** Each site module by root-relative path, sorted: whether it has a component function, and its runtime imports in source order. */
+  modules: ReadonlyMap<string, ModuleRecord>;
+  /** Imported assets, held in memory: `path` is `<assetsDir>/<name>-<hash>.<ext>`. */
+  assets: readonly OutputAsset[];
+  /** SS1010 and SS1011 from emit-server, sorted by file and offset. */
+  diagnostics: readonly Diagnostic[];
+}
 export interface ServerGraph {
-  /** Builds or rebuilds. Returns the file URL of the render entry and the files written this time. */
-  rebuild(): Promise<{ entryUrl: string; written: readonly string[] }>;
+  /** Builds or rebuilds. */
+  rebuild(): Promise<ServerBuild>;
   /** Removes the cache folder. */
   close(): Promise<void>;
 }
-export function createServerGraph(config: ResolvedConfig, routes: readonly Route[], session: Session): ServerGraph;
+/** `root` is the project root, because `ResolvedConfig` holds none. */
+export function createServerGraph(config: ResolvedConfig, routes: readonly Route[], session: Session, root: string): ServerGraph;
+
+// src/compiler/plugin.ts
+export type ModuleImport = { kind: "css"; file: string } | { kind: "module"; file: string };
+export interface ModuleRecord { component: boolean; imports: readonly ModuleImport[]; }
+export interface OutputAsset { path: string; contents: Uint8Array; }
+
+// src/build/css-graph.ts
+export interface CssBuild {
+  /** Every CSS file in the site-wide order. */
+  order: readonly string[];
+  /** Stylesheets and their assets, held in memory, paths relative to `outDir`. */
+  files: readonly OutputAsset[];
+  /** The stylesheet URLs a page links, with `base`, from its route and `Usage.stylesheets`. */
+  stylesheets(route: Route, used: readonly string[]): readonly string[];
+}
+export function buildCss(config: ResolvedConfig, root: string, routes: readonly Route[], modules: ReadonlyMap<string, ModuleRecord>): Promise<CssBuild>;
+
+// src/build/render-pool.ts
+/** Starts min(workers, route count) workers; route i renders in worker i mod count. The worker file is resolved as dist/build/worker.js from both src/ and dist/, so it always uses the dist copy of the render helpers. */
+export function createRenderPool(options: { entryUrl: string; site: SiteInfo; workers?: number; renderTimeoutMs?: number }): RenderPool;
+export interface RenderPool {
+  /** Loads the render entry in every worker and runs every `paths`. SS2002 and SS2003 come back in `diagnostics`. */
+  paths(): Promise<{ pages: readonly PlannedPage[]; diagnostics: readonly Diagnostic[] }>;
+  /** Refused until a `paths()` has returned no diagnostic. */
+  render(): Promise<readonly RenderedPage[]>;
+  /** Sends `renderFile` only after every `paths` answer. */
+  renderFiles(): Promise<readonly RenderedFile[]>;
+  close(): Promise<void>;
+}
+export interface PlannedPage { route: Route; index: number; params: Readonly<Record<string, string>>; url: string; file: string; }
+export type RenderedPage = PlannedPage & { html: string; usage: Usage };
+export interface RenderedFile { route: Route; file: string; body: string | Uint8Array; }
+// A site error, a crash or a timeout rejects with an Error naming the page URL,
+// the route pattern and the file, carrying the original stack. Results and
+// errors are reported in route order, then paths order.
 
 // src/build/report.ts
 export interface Report {
@@ -1420,8 +1488,8 @@ export interface Report {
 }
 
 // src/index.ts: the public types
-/** Opaque rendered HTML, as a component receives it in `children`. */
-export type Children = Html;
+/** What a component receives in `children` and may return: rendered HTML or any child value of SPEC.md 7.4. TypeScript checks each JSX child by its own type, so this is a union; at run time `children` is what `$h` returns. */
+export type Children = Html | string | number | boolean | null | undefined | Promise<Children> | readonly Children[];
 type PathsEntry<F> = F extends () => infer R ? Awaited<R> extends readonly (infer E)[] ? E : never : never;
 export interface PageProps<F = undefined> {
   params: F extends undefined ? Record<string, string> : PathsEntry<F> extends { params: infer P } ? P : Record<string, string>;
@@ -1447,12 +1515,33 @@ context. It passes the root layout's result to `finish`.
     output extension to `.mjs`, so Node loads each file as an ES module
     whatever the site's `package.json` says. It runs with `write: false`, and
     the module store writes the code files.
-*   **Assets.** The server build sets `assetNames` to
-    `<assetsDir>/[name]-[hash]` and `publicPath` to `base`, so an imported
-    asset is the URL `<base><assetsDir>/<name>-<hash>.<ext>`. Asset output
-    files are not written to the cache folder. The server graph keeps them in
-    memory and `write.ts` writes them under `outDir`. `$u` does not prepend
-    `base` to a URL that already starts with `<base><assetsDir>/`.
+*   **Entries.** Every site module is an entry, so that code splitting gives
+    each one a chunk of its own. The entry list starts with the route and
+    layout files. When the plugin loads a site module that is not an entry,
+    the graph reopens its esbuild context with the new entries and builds
+    again. The list only grows.
+*   **Written files.** Each module's code is in `chunks/chunk-<hash>.mjs`,
+    because esbuild names every chunk `chunk`. esbuild's runtime helpers get
+    a chunk of their own. Only the render entry and the chunks it reaches are
+    written. The per-module entry files only re-export a chunk, are never
+    loaded, and are dropped.
+*   **The module store.** It writes only files that are new, and deletes the
+    files that none of the three newest versions use. It deletes only files
+    it wrote itself, because `loadConfig` puts its temporary bundle in the
+    same folder. `close()` removes the folder.
+*   **`$dev`.** The server build defines `$dev` as `false` and sets
+    `minifySyntax`, because esbuild keeps an `if (false)` branch without it.
+*   **Assets.** The server build sets no `publicPath`, because esbuild also
+    puts it in front of the import paths between chunks, which Node then
+    cannot load. The plugin loads each imported asset with a small esbuild
+    build of its own, which uses the `file` loader with `assetNames` set to
+    `<assetsDir>/[name]-[hash]` and `publicPath` set to `base`. An imported
+    asset is therefore the URL `<base><assetsDir>/<name>-<hash>.<ext>`. The
+    CSS build sets both options directly and gives the same URL for the same
+    file. Asset output files are not written to the cache folder. The server
+    graph keeps them in memory and `write.ts` writes them under `outDir`.
+    `$u` does not prepend `base` to a URL that already starts with
+    `<base><assetsDir>/`.
 *   **CSS order.** The plugin records each module's imports in source order.
     The order of all CSS files is their order of first visit in one walk of
     that record. The walk starts at the root layout, then takes every other
@@ -1463,7 +1552,9 @@ context. It passes the root layout's result to `finish`.
     of every module it imports that has no component function, followed
     through further modules of that kind.
 *   **CSS entries.** With `css: "split"`, the CSS build has one entry per
-    distinct layout chain and one per component module that has CSS. With
+    distinct layout chain and one per component module that has CSS, and
+    one more per pair of a chain and a component module that shares CSS
+    files with it, holding the component's files without the chain's. With
     `css: "site"` it has one entry. An entry is a virtual module that imports
     its CSS files in the site-wide order. Output names are
     `<assetsDir>/[name]-[hash].css`, where `[name]` is the base name of the
@@ -1471,8 +1562,11 @@ context. It passes the root layout's result to `finish`.
 *   **The output folder.** `write.ts` writes to `<outDir>.stato-new`. On
     success it renames `outDir` to `<outDir>.stato-old`, renames the new
     folder to `outDir` and deletes the old one. On a failure it deletes
-    `<outDir>.stato-new` and leaves `outDir` alone. A folder left under
-    either name by an earlier crash is deleted at the start of a build.
+    `<outDir>.stato-new` and leaves `outDir` alone. At the start of a build,
+    a `<outDir>.stato-new` left by an earlier crash is deleted. A
+    `<outDir>.stato-old` is renamed back to `outDir` when `outDir` is
+    missing, because a crash between the two renames left the previous
+    output only there, and is deleted otherwise.
 *   **`SS2004`.** In the root layout module, which the plugin names to
     emit-server by its path, emit-server writes the `head` token after the
     last `<meta charset>` or viewport `<meta>` that is a direct child of
@@ -1494,8 +1588,12 @@ context. It passes the root layout's result to `finish`.
     "Not found" body when there is no `404.html` or the level is below 2. A
     request path that resolves outside the output folder is a 404. The MIME
     type comes from a fixed table by extension in `static.ts`, with
-    `application/octet-stream` for the rest. With `--host`, a request whose
-    `Host` header names another host is refused with status 403.
+    `application/octet-stream` for the rest. On `localhost` the server
+    listens on `127.0.0.1` and on `::1` (skipped where the machine has no
+    IPv6 loopback). With `--host`, a request whose `Host` header names
+    another host is refused with status 403; `localhost` accepts the three
+    loopback names, and `0.0.0.0` or `::` also accepts the addresses of the
+    machine's network interfaces, read on each request.
 *   **The text report.** One line per page, in route order: the output file,
     the HTML bytes and the script bytes.
 *   **Running a feature fixture.** `test/fixtures.test.ts` compiles
@@ -1578,7 +1676,7 @@ context. It passes the root layout's result to `finish`.
 | `src/compiler/ts/session.ts`        | M0 | The TypeScript session: open project, get tree, batched types, notify change, close; after the child process exits, one restart and one repeat of the request; a second exit on the same request is an error that names the file   |
 | `src/compiler/ts/queries.ts`        | M1 | Type questions the rules need: members of a literal union, fields of a type, whether a type is serialisable, whether it is `any`, `unknown` or an error type |
 | `src/compiler/ts/nodes.ts`          | M0 | Syntax helpers: walk a tree, recognise JSX forms, rune calls and component functions                         |
-| `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), and from M1 the non-bubbling, already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
+| `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the media elements whose `src` admits `data:image/` and `blob:` (`img`, `video`, `audio`, `source`, `track`; 21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), and from M1 the non-bubbling, already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
 | `src/compiler/splice.ts`            | M0 | Builds output text by copying source ranges and inserting generated text, recording each copied range        |
 | `src/compiler/sourcemap.ts`         | M2 | Turns the recorded ranges into a source map                                                                  |
 | `src/compiler/plugin.ts`            | M0 | The esbuild plugin: picks the variant by build mode, defines the virtual modules, strips CSS imports from the server and client graphs and records them; resolves imported assets to hashed URLs (SPEC.md 15.2) with esbuild's `file` loader for `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, `.mp4`, `.webm`, `.mp3` and `.pdf`, other types being the job of `esbuildPlugins`; keeps packages external in the server build (SPEC.md 17.1); sets `$dev` to `false` in builds so esbuild removes its branches (SPEC.md 18.2); from M7 compiles source packages marked `"statosphere": true` |
@@ -1687,7 +1785,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | File                       | M  | Purpose                                                                                                   |
 | -------------------------- | -- | --------------------------------------------------------------------------------------------------------- |
 | `src/render/index.ts`      | M0 | The `statosphere/render` entry: re-exports the helpers emitted server code calls, as the contract "Render helpers and emitted code" lists them |
-| `src/render/html.ts`       | M0 | Escaping, the value type that marks a string as already HTML, which `raw()` and rendered children return (SPEC.md 7.4), joining children, awaiting promises in source order           |
+| `src/render/html.ts`       | M0 | Escaping, the value type that marks a string as already HTML, which `raw()` and rendered children return (SPEC.md 7.4), joining children, awaiting promises in source order, and the unescaped children of `<style>` and `<script>`, reporting `SS2006` |
 | `src/render/attributes.ts` | M0 | Attribute encoding by kind, `class` and `style` forms, and the URL helper that applies `base`, the `.html` rewrite and `safeUrl`, and records each link |
 | `src/render/context.ts`    | M0 | The render context: context values, the id counter, the usage record, the branch flag, the parent marker; `createContext` and `finish`, which resolves the id and head tokens |
 | `src/render/head.ts`       | M0 | The `Head` export, `$head`, and the replace-by-identity rule (SPEC.md 6.4), applied in document order when the page is finished |
@@ -1717,7 +1815,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/paths-store.ts`  | M0 | Runs inside the worker: keeps each route's `paths` result by reference together with the page module that produced it, and reuses it while that module is still the one the render entry exports; reports the time of a `paths` call over 100 ms |
 | `src/build/finalise.ts`     | M0 | Replaces the head placeholder with the tags a page needs, in the order of SPEC.md 6.3; writes `modulepreload` links (SPEC.md 17.3); from M6 the blocking inline script for store `reflect` (SPEC.md 13.3); from M7 the `speculation` rules (SPEC.md 5.3)                      |
 | `src/build/links.ts`        | M0 | Checks recorded internal links against pages, the other files the build writes, public files and redirects |
-| `src/build/write.ts`        | M0 | Writes pages, stylesheets and assets to a fresh folder, copies `public/`, swaps it in for `outDir` on success |
+| `src/build/write.ts`        | M0 | Writes pages, stylesheets and assets to a fresh folder, copies `public/`, swaps it in for `outDir` on success. Reports `SS2005` |
 | `src/build/report.ts`       | M0 | The per-page size report, as text and as JSON                                                              |
 | `src/build/client-graph.ts` | M1 | The client esbuild build: entries from the registry of live components, behaviours and stores. Output names are `_stato/[name]-[hash]` for entries, chunks and assets, where `[name]` is the source file's base name in lower case with every character outside `a-z0-9` replaced by `_`, and `[hash]` is esbuild's content hash              |
 | `src/build/entry.ts`        | M1 | Generates a page's entry script from its usage record; lazy strategies arrive in M3; `entry: "file"` arrives in M7                        |
@@ -1799,14 +1897,14 @@ A diagnostics folder has one of three shapes:
 *   **Single file** (the compile-time codes): `trigger.tsx` and
     `near-miss.tsx`.
 *   **Project** (codes that need several files or config: `SS2001`, `SS2002`,
-    `SS2003`, `SS2004`, `SS2010`, and from M7 `SS2060` and `SS3010`): `trigger/` and
+    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, and from M7 `SS2060` and `SS3010`): `trigger/` and
     `near-miss/`, each a small site with its own `stato.config.ts`.
 *   **Browser** (`SS4001` to `SS4006`): `trigger.tsx` and `near-miss.tsx`, run
     by `test/browser/dev-checks.spec.ts` against `stato dev`.
 
 | Milestone | Folders under `fixtures/`                                                                                   |
 | --------- | ----------------------------------------------------------------------------------------------------------- |
-| M0        | `static-jsx`, `attributes`, `head`, `async-children`                                                        |
+| M0        | `static-jsx`, `attributes`, `head`, `async-children`, `raw-text`                                            |
 | M1        | `counter`, `tabs`, `text-binding`, `derived`, `captures`, `delegation`                                      |
 | M2        | none; M2 adds no compiler feature                                                                           |
 | M3        | `branch-signup`, `branch-nested`, `refs`, `effect`, `ambient-video`, `load-strategies`, `behaviour`         |

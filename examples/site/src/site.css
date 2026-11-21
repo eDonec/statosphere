@@ -1,0 +1,39 @@
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: #1f2933;
+  background: #fdfdfb;
+}
+
+.site-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0;
+  padding: 1rem;
+  list-style: none;
+  border-bottom: 1px solid #d9dee3;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+h1 {
+  color: rgb(26, 54, 93);
+}
+
+.counter:not([data-enhanced]) button {
+  display: none;
+}
+
+.tabs:not([data-enhanced]) [role="tablist"] {
+  display: none;
+}

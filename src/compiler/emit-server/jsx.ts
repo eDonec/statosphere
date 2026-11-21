@@ -1,0 +1,354 @@
+import type { Diagnostic } from "../diagnostics/index.ts";
+import ss1010 from "../diagnostics/ss1010.ts";
+import ss1011 from "../diagnostics/ss1011.ts";
+import {
+  booleanAttributes,
+  jsxCharacterReferences,
+  reactAttributeNames,
+  urlAttributes,
+  voidElements,
+} from "../html-tables.ts";
+import type { Splice } from "../splice.ts";
+import {
+  type Expression,
+  isHostTag,
+  isJsxElement,
+  isJsxExpression,
+  isJsxFragment,
+  isJsxSpreadAttribute,
+  isJsxText,
+  isStringLiteral,
+  type JsxAttribute,
+  type JsxChild,
+  type JsxElement,
+  type JsxFragment,
+  type JsxSelfClosingElement,
+  type JsxTagged,
+  jsxAttributeName,
+  jsxTagName,
+  type Node,
+  type NodeArray,
+} from "../ts/nodes.ts";
+import { type HeadKey, type HeadTarget, headKey, headToken } from "./head.ts";
+
+export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
+
+export interface ServerEmit {
+  readonly file: string;
+  readonly out: Splice;
+  readonly helpers: Set<string>;
+  readonly diagnostics: Diagnostic[];
+  readonly headNames: ReadonlySet<string>;
+  readonly headTarget: HeadTarget | undefined;
+  emitNode(node: Node): void;
+}
+
+type Piece = string | (() => void);
+
+interface Child {
+  node: JsxChild;
+  text?: string;
+}
+
+const reference = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g;
+
+export function decodeReferences(raw: string): string {
+  return raw.replace(reference, (whole, name: string) => {
+    const point = jsxCharacterReferences.get(name);
+    if (name[0] !== "#") return point === undefined ? whole : String.fromCodePoint(point);
+    const code = name[1] === "x" || name[1] === "X" ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
+    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+}
+
+const bareAmpersand = /&(?!#[0-9]+;|#[xX][0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)/g;
+
+function escapeConstant(raw: string, attribute: boolean): string {
+  const text = raw.replace(bareAmpersand, "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return attribute ? text.replaceAll('"', "&quot;") : text;
+}
+
+export function literal(text: string): string {
+  return JSON.stringify(text).replace(/[\uE000\uE001]/g, (c) => `\\u${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+const lineBreak = /[\n\r\u2028\u2029]/;
+const blank = /[ \t\v\f\u00a0\u1680\u2000-\u200b\u202f\u205f\u3000\ufeff]/;
+
+function cleanText(raw: string): string {
+  const lines: string[] = [];
+  let first = 0;
+  let last = -1;
+  for (let i = 0; i < raw.length; i += 1) {
+    const c = raw[i] as string;
+    if (lineBreak.test(c)) {
+      if (first !== -1 && last !== -1) lines.push(raw.slice(first, last + 1));
+      first = -1;
+    } else if (!blank.test(c)) {
+      last = i;
+      if (first === -1) first = i;
+    }
+  }
+  if (first !== -1) lines.push(raw.slice(first));
+  return lines.join(" ");
+}
+
+export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"]);
+
+export function significant(children: NodeArray<JsxChild>): Child[] {
+  const kept: Child[] = [];
+  for (const node of children) {
+    if (isJsxText(node)) {
+      const text = cleanText(node.text);
+      if (text !== "") kept.push({ node, text });
+    } else if (!isJsxExpression(node) || node.expression !== undefined) {
+      kept.push({ node });
+    }
+  }
+  return kept;
+}
+
+function merge(pieces: readonly Piece[]): Piece[] {
+  const merged: Piece[] = [];
+  for (const piece of pieces) {
+    const previous = merged.at(-1);
+    if (typeof piece === "string" && typeof previous === "string") merged[merged.length - 1] = previous + piece;
+    else if (piece !== "") merged.push(piece);
+  }
+  return merged;
+}
+
+function writeCall(e: ServerEmit, name: string, pieces: readonly Piece[]): void {
+  e.helpers.add(name);
+  e.out.insert(`${name}(`);
+  merge(pieces).forEach((piece, index) => {
+    if (index > 0) e.out.insert(", ");
+    if (typeof piece === "string") e.out.insert(literal(piece));
+    else piece();
+  });
+  e.out.insert(")");
+}
+
+export function emitJsx(e: ServerEmit, node: JsxNode): void {
+  const pieces: Piece[] = [];
+  nodePieces(e, node, pieces);
+  writeCall(e, "$h", pieces);
+}
+
+function openingOf(node: JsxElement | JsxSelfClosingElement): JsxTagged {
+  return isJsxElement(node) ? node.openingElement : node;
+}
+
+function nodePieces(e: ServerEmit, node: JsxNode, pieces: Piece[]): void {
+  if (isJsxFragment(node)) {
+    childrenPieces(e, significant(node.children), pieces, undefined);
+    return;
+  }
+  const opening = openingOf(node);
+  const children = isJsxElement(node) ? significant(node.children) : [];
+  if (isHostTag(opening)) {
+    hostPieces(e, node, opening, children, pieces);
+  } else if (e.headNames.has(jsxTagName(opening))) {
+    pieces.push(() => writeHead(e, flatten(children)));
+  } else {
+    pieces.push(() => writeComponent(e, opening, children));
+  }
+}
+
+function childPieces(e: ServerEmit, child: Child, pieces: Piece[]): void {
+  const { node } = child;
+  if (child.text !== undefined) {
+    pieces.push(escapeConstant(child.text, false));
+  } else if (isJsxExpression(node)) {
+    const expression = node.expression as Expression;
+    pieces.push(() => {
+      e.helpers.add("$t");
+      e.out.insert("$t(");
+      e.emitNode(expression);
+      e.out.insert(")");
+    });
+  } else {
+    nodePieces(e, node as JsxNode, pieces);
+  }
+}
+
+function childrenPieces(e: ServerEmit, children: readonly Child[], pieces: Piece[], target: HeadTarget | undefined): void {
+  if (target !== undefined && target.after === undefined) pieces.push(headToken);
+  for (const child of children) {
+    childPieces(e, child, pieces);
+    if (target !== undefined && target.after === child.node) pieces.push(headToken);
+  }
+}
+
+function hostPieces(
+  e: ServerEmit,
+  node: JsxElement | JsxSelfClosingElement,
+  opening: JsxTagged,
+  children: readonly Child[],
+  pieces: Piece[],
+): void {
+  const tag = jsxTagName(opening);
+  pieces.push(`<${tag}`);
+  for (const attribute of opening.attributes.properties) {
+    if (!isJsxSpreadAttribute(attribute)) attributePieces(e, attribute, tag, pieces);
+  }
+  pieces.push(">");
+  if (voidElements.has(tag)) {
+    const first = children[0];
+    const last = children.at(-1);
+    if (first !== undefined && last !== undefined) {
+      e.diagnostics.push({
+        code: ss1011.code,
+        severity: ss1011.severity,
+        file: e.file,
+        start: first.node.getStart(),
+        end: last.node.end,
+        message: ss1011.message(tag),
+        fix: ss1011.fix(tag),
+      });
+    }
+    return;
+  }
+  if (rawTextElements.has(tag)) rawTextPieces(e, tag, children, pieces);
+  else childrenPieces(e, children, pieces, e.headTarget?.element === node ? e.headTarget : undefined);
+  pieces.push(`</${tag}>`);
+}
+
+function rawTextPieces(e: ServerEmit, tag: string, children: readonly Child[], pieces: Piece[]): void {
+  const first = children[0];
+  const last = children.at(-1);
+  if (first === undefined || last === undefined) return;
+  pieces.push(() => {
+    e.helpers.add("$r");
+    e.out.insert(`$r($ctx, ${literal(tag)}, $file, ${first.node.getStart()}, ${last.node.end}`);
+    for (const child of children) {
+      e.out.insert(", ");
+      if (child.text !== undefined) e.out.insert(literal(decodeReferences(child.text)));
+      else if (isJsxExpression(child.node)) e.emitNode(child.node.expression as Expression);
+      else emitJsx(e, child.node as JsxNode);
+    }
+    e.out.insert(")");
+  });
+}
+
+function constantAttribute(name: string, value: string | true): string {
+  if (booleanAttributes.has(name)) return value === true || value !== "" ? ` ${name}` : "";
+  if (value === true) return name.startsWith("aria-") ? ` ${name}="true"` : ` ${name}=""`;
+  return ` ${name}="${escapeConstant(value, true)}"`;
+}
+
+function attributePieces(e: ServerEmit, attribute: JsxAttribute, tag: string, pieces: Piece[]): void {
+  const name = jsxAttributeName(attribute);
+  const html = reactAttributeNames.get(name);
+  if (html !== undefined) {
+    const written = html + attribute.getText().slice(name.length);
+    e.diagnostics.push({
+      code: ss1010.code,
+      severity: ss1010.severity,
+      file: e.file,
+      start: attribute.name.getStart(),
+      end: attribute.name.end,
+      message: ss1010.message(name, html, written),
+      fix: ss1010.fix(name, html, written),
+    });
+  }
+  const value = attribute.initializer;
+  const lower = name.toLowerCase();
+  if (urlAttributes.has(lower)) {
+    pieces.push(() => {
+      e.helpers.add("$u");
+      e.out.insert(`$u(${literal(lower)}, `);
+      writeValue(e, attribute);
+      e.out.insert(`, $ctx, $file, ${attribute.getStart()}, ${literal(tag)})`);
+    });
+  } else if (value === undefined) {
+    pieces.push(constantAttribute(name, true));
+  } else if (isStringLiteral(value)) {
+    pieces.push(constantAttribute(name, value.text));
+  } else {
+    pieces.push(() => {
+      e.helpers.add("$a");
+      e.out.insert(`$a(${literal(name)}, `);
+      writeValue(e, attribute);
+      e.out.insert(")");
+    });
+  }
+}
+
+function writeValue(e: ServerEmit, attribute: JsxAttribute): void {
+  const value = attribute.initializer;
+  if (value === undefined) e.out.insert("true");
+  else if (isStringLiteral(value)) e.out.insert(literal(decodeReferences(value.text)));
+  else if (isJsxExpression(value)) {
+    if (value.expression === undefined) e.out.insert("undefined");
+    else e.emitNode(value.expression);
+  } else emitJsx(e, value);
+}
+
+function propertyKey(name: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(name) ? name : literal(name);
+}
+
+function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Child[]): void {
+  e.helpers.add("$t");
+  e.out.insert("$t(");
+  e.out.copy(opening.tagName.getStart(), opening.tagName.end);
+  e.out.insert("({");
+  let count = 0;
+  const separate = (): void => e.out.insert(count++ === 0 ? " " : ", ");
+  for (const attribute of opening.attributes.properties) {
+    separate();
+    if (isJsxSpreadAttribute(attribute)) {
+      e.out.insert("...");
+      e.emitNode(attribute.expression);
+    } else {
+      e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
+      writeValue(e, attribute);
+    }
+  }
+  if (children.length > 0) {
+    separate();
+    e.out.insert("children: ");
+    const pieces: Piece[] = [];
+    childrenPieces(e, children, pieces, undefined);
+    writeCall(e, "$h", pieces);
+  }
+  e.out.insert(count === 0 ? "}, $ctx))" : " }, $ctx))");
+}
+
+function flatten(children: readonly Child[]): Child[] {
+  return children.flatMap((child) =>
+    isJsxFragment(child.node) ? flatten(significant(child.node.children)) : [child],
+  );
+}
+
+function writeKey(e: ServerEmit, key: HeadKey): void {
+  if (key === null || typeof key === "string") {
+    e.out.insert(key === null ? "null" : literal(key));
+    return;
+  }
+  const value = key.attribute.initializer;
+  if (value !== undefined && isStringLiteral(value)) {
+    e.out.insert(literal(key.prefix + decodeReferences(value.text)));
+  } else {
+    e.out.insert(`${literal(key.prefix)} + (`);
+    writeValue(e, key.attribute);
+    e.out.insert(")");
+  }
+}
+
+function writeHead(e: ServerEmit, children: readonly Child[]): void {
+  e.helpers.add("$head");
+  e.out.insert("$head($ctx, [");
+  children.forEach((child, index) => {
+    if (index > 0) e.out.insert(", ");
+    e.out.insert("[");
+    writeKey(e, headKey(child.node));
+    e.out.insert(", ");
+    const pieces: Piece[] = [];
+    childPieces(e, child, pieces);
+    writeCall(e, "$h", pieces);
+    e.out.insert("]");
+  });
+  e.out.insert("])");
+}

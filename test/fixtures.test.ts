@@ -1,0 +1,504 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { after, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { finalisePage } from "../src/build/finalise.ts";
+import type { SiteInfo } from "../src/build/protocol.ts";
+import { createSplice } from "../src/compiler/splice.ts";
+import type * as Render from "../src/render/index.ts";
+import { openEmitter } from "./helpers/emit.ts";
+import { repoRoot, writeSite } from "./helpers/site.ts";
+
+const update = process.env.UPDATE_FIXTURES === "1";
+const fixturesRoot = join(repoRoot, "fixtures");
+
+const folders = readdirSync(fixturesRoot)
+  .filter((name) => name !== "diagnostics" && statSync(join(fixturesRoot, name)).isDirectory())
+  .sort();
+
+const sources: Record<string, string> = {};
+for (const name of folders) {
+  for (const file of ["input.tsx", "layout.tsx"]) {
+    const path = join(fixturesRoot, name, file);
+    if (existsSync(path)) sources[`${name}/${file}`] = readFileSync(path, "utf8");
+  }
+}
+
+const emitter = openEmitter("fixtures-parse", {
+  ...sources,
+  "unit/css.tsx": [
+    'import "./box.css";',
+    "",
+    "export function Box() {",
+    "  return <div />;",
+    "}",
+    "",
+    "export const Tag = () => <b />;",
+    "",
+  ].join("\n"),
+  "unit/no-css.tsx": 'import { tone } from "./tone.ts";\n\nexport const Chip = () => <i class={tone} />;\n',
+  "unit/head-open.tsx": [
+    "export default function Root() {",
+    "  return (",
+    "    <html>",
+    "      <head>",
+    "        <title>Plain</title>",
+    "      </head>",
+    "      <body />",
+    "    </html>",
+    "  );",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/no-head.tsx": "export default function Root() {\n  return <html><body /></html>;\n}\n",
+  "unit/rune.tsx": "export function Counter() {\n  let count = $state(0);\n  return <p>{count}</p>;\n}\n",
+  "unit/handler.tsx": "export function Button() {\n  return <button onClick={() => {}}>Go</button>;\n}\n",
+  "unit/key.tsx": "export function List() {\n  return <ul><li key=\"a\">A</li></ul>;\n}\n",
+  "unit/ref.tsx": "export function Box() {\n  return <div ref={undefined} />;\n}\n",
+  "unit/references.tsx": [
+    "function Note({ text }: { text: string }) {",
+    "  return <p title=\"&copy; &bogus;\">{text} &copy;</p>;",
+    "}",
+    "",
+    "export default function Page() {",
+    '  return <Note text="&copy; 2026 &hearts; &#169; &#xA9; &bogus; &amp;" />;',
+    "}",
+    "",
+  ].join("\n"),
+  "unit/outside-component.tsx": "function Note() {\n  return <p />;\n}\n\nexport const note = <Note />;\n",
+  "unit/outside-id.tsx": "export const id = $id();\n",
+  "unit/outside-url.tsx": "function link() {\n  return <a href=\"/\">Home</a>;\n}\n\nexport default function Page() {\n  return <nav>{link()}</nav>;\n}\n",
+  "unit/outside-style.tsx": [
+    'const css = <style>{"p > a { color: red }"}</style>;',
+    "",
+    "export default function Page() {",
+    "  return <main>{css}</main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/outside-empty-style.tsx": [
+    "const css = <style></style>;",
+    "",
+    "export default function Page() {",
+    "  return <main>{css}</main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/outside-head.tsx":
+    'import { Head } from "statosphere";\n\nexport const head = <Head><title>T</title></Head>;\n',
+  "unit/outside-plain.tsx": [
+    "const plain = <p class=\"x\">{1}</p>;",
+    "",
+    "export default function Page() {",
+    '  const items = ["/a/"];',
+    "  return <ul>{plain}{items.map((href) => <li><a href={href}>A</a></li>)}</ul>;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/rest.tsx": "export function List(...items: unknown[]) {\n  return <p>{items.length}</p>;\n}\n",
+  "unit/url-case.tsx": [
+    "export function Links({ u }: { u: string }) {",
+    '  return <p><a HREF={u}>A</a><img Src="/a.png" /><form ACTION={u} /><svg><use xlink:href={u} /></svg></p>;',
+    "}",
+    "",
+  ].join("\n"),
+  "unit/url-outside.tsx": 'export const link = <a HREF="/">A</a>;\n',
+  "unit/xlink-outside.tsx": 'export const use = <use xlink:href="#i" />;\n',
+  "unit/and-return.tsx": [
+    'import { Card } from "./card.tsx";',
+    "",
+    "export function Maybe({ ok }: { ok: boolean }) {",
+    "  return ok && <main><Card /></main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/variable-return.tsx": [
+    'import { Card } from "./card.tsx";',
+    "",
+    "export function Wrapped() {",
+    "  const body = <main><Card /></main>;",
+    "  return body;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/map-return.tsx": [
+    "export function List({ items }: { items: string[] }) {",
+    '  return items.map((item) => <li><a href={item}>{item}</a></li>);',
+    "}",
+    "",
+  ].join("\n"),
+  "unit/not-component.tsx": [
+    "export function Helper() {",
+    "  return 1;",
+    "}",
+    "",
+    "export function lower() {",
+    "  return <p />;",
+    "}",
+    "",
+  ].join("\n"),
+});
+after(() => emitter.close());
+
+const site: SiteInfo = { site: "https://example.com", base: "/", urls: "directory", assetsDir: "_stato", routes: [] };
+
+function expectFile(path: string, actual: string): void {
+  if (update) {
+    writeFileSync(path, actual);
+    return;
+  }
+  assert.equal(actual, readFileSync(path, "utf8"), path);
+}
+
+type Component = (props: unknown, ctx: Render.RenderContext) => Render.Html | Promise<Render.Html>;
+
+async function importDefault(path: string): Promise<Component> {
+  return ((await import(pathToFileURL(path).href)) as { default: Component }).default;
+}
+
+describe("feature fixtures", () => {
+  for (const name of folders) {
+    test(name, async () => {
+      const folder = join(fixturesRoot, name);
+      const page = emitter.emit(`${name}/input.tsx`, { file: "input.tsx" });
+      assert.deepEqual(page.diagnostics, []);
+      expectFile(join(folder, "server.ts"), page.code);
+      const hasLayout = `${name}/layout.tsx` in sources;
+      const layout = hasLayout
+        ? emitter.emit(`${name}/layout.tsx`, { file: "layout.tsx", rootLayout: true })
+        : undefined;
+      if (layout !== undefined) {
+        assert.deepEqual(layout.diagnostics, []);
+        expectFile(join(folder, "layout.server.ts"), layout.code);
+      }
+
+      const root = writeSite(`fixture-${name}`, {
+        "server.ts": page.code,
+        ...(layout === undefined ? {} : { "layout.server.ts": layout.code }),
+      });
+      const render = (await import(pathToFileURL(join(repoRoot, "dist", "render", "index.js")).href)) as typeof Render;
+      const ctx = render.createContext(site);
+      const url = new URL("https://example.com/");
+      let result = await (await importDefault(join(root, "server.ts")))({ params: {}, props: undefined, url }, ctx);
+      if (layout !== undefined) {
+        const Layout = await importDefault(join(root, "layout.server.ts"));
+        result = await Layout({ children: result, params: {}, url }, ctx);
+      }
+      const done = render.finish(ctx, result.html);
+      let html = done.html;
+      if (layout !== undefined) {
+        const finished = finalisePage(done.html, done.usage, {
+          stylesheets: [],
+          layout: "layout.tsx",
+          file: "input.tsx",
+          expectedLayout: "layout.tsx",
+        });
+        assert.ok(finished.ok, "the page is finalised");
+        html = finished.html;
+      }
+      expectFile(join(folder, "page.html"), `${html}\n`);
+    });
+  }
+});
+
+describe("splice", () => {
+  test("records each copied range with its output offset", () => {
+    const splice = createSplice("abcdefgh");
+    splice.insert("<<");
+    splice.copy(1, 3);
+    splice.insert("-");
+    splice.copy(4, 4);
+    splice.copy(5, 8);
+    assert.deepEqual(splice.finish(), {
+      text: "<<bc-fgh",
+      ranges: [
+        { sourceStart: 1, sourceEnd: 3, outputStart: 2 },
+        { sourceStart: 5, sourceEnd: 8, outputStart: 5 },
+      ],
+    });
+  });
+
+  test("records inserted text attributed to a source offset as an empty range", () => {
+    const splice = createSplice("abc");
+    splice.copy(0, 1);
+    splice.insert("xyz", 2);
+    assert.deepEqual(splice.finish().ranges, [
+      { sourceStart: 0, sourceEnd: 1, outputStart: 0 },
+      { sourceStart: 2, sourceEnd: 2, outputStart: 1 },
+    ]);
+  });
+
+  test("refuses a range outside the source", () => {
+    const splice = createSplice("abc");
+    assert.throws(() => splice.copy(2, 4));
+    assert.throws(() => splice.copy(2, 1));
+  });
+});
+
+describe("JSX types", () => {
+  const authorConfig = JSON.stringify({
+    compilerOptions: {
+      jsx: "preserve",
+      jsxImportSource: "statosphere",
+      types: ["statosphere"],
+      module: "esnext",
+      moduleResolution: "bundler",
+      strict: true,
+    },
+    include: ["src"],
+  });
+
+  const typeCheck = (name: string, files: Readonly<Record<string, string>>): string[] => {
+    const root = writeSite(name, { "tsconfig.json": authorConfig, ...files });
+    const tsc = join(repoRoot, "node_modules", "typescript", "bin", "tsc");
+    const run = spawnSync(process.execPath, [tsc, "-p", join(root, "tsconfig.json"), "--noEmit", "--pretty", "false"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    const errors: string[] = [];
+    for (const line of `${run.stdout}${run.stderr}`.split(/\r?\n/)) {
+      if (line.trim() === "") continue;
+      if (/^\s/.test(line) && errors.length > 0) errors[errors.length - 1] += `\n${line.trim()}`;
+      else errors.push(line.replaceAll("\\", "/"));
+    }
+    return errors;
+  };
+
+  test("an author's file type-checks with HTML attribute names, aria-*, data-*, the runes and every child SPEC 7.4 allows", () => {
+    const errors = typeCheck("jsx-types-pass", {
+      "src/page.tsx": [
+        'import { type Children, Head } from "statosphere";',
+        "",
+        "function Card({ children }: { children?: Children }) {",
+        '  return <section class={["card", false && "off", { wide: true }]}>{children}</section>;',
+        "}",
+        "",
+        "async function Late({ text }: { text: string }) {",
+        "  await Promise.resolve();",
+        "  return <p>{text}</p>;",
+        "}",
+        "",
+        "export default function Page() {",
+        "  const id = $id();",
+        "  return (",
+        "    <html lang=\"en\">",
+        "      <head>",
+        '        <meta charset="utf-8" />',
+        '        <meta http-equiv="refresh" content="5" />',
+        "        <Head>",
+        "          <title>Types</title>",
+        "        </Head>",
+        "      </head>",
+        '      <body style={{ "--progress": 0.5, color: "red" }}>',
+        '        <label for={id} aria-label="Name" data-note="x">Name</label>',
+        "        <input id={id} tabindex={0} maxlength={20} disabled={false} hidden={null} />",
+        '        <video playsinline muted src="/a.mp4" />',
+        "        <Card>Text, {1}, {true}, {null}, {undefined}, {[<b>a</b>, \"b\"]}, {Promise.resolve(\"c\")}</Card>",
+        "        <Card>",
+        '          <Late text="later" />',
+        "        </Card>",
+        "        <>",
+        '          <svg viewBox="0 0 10 10" />',
+        "        </>",
+        "      </body>",
+        "    </html>",
+        "  );",
+        "}",
+        "",
+      ].join("\n"),
+      "src/runes.tsx": [
+        "export const Site = $context<{ locale: string }>();",
+        'export const cart = $store({ items: [] as string[] }, { persist: "local", key: "cart", reflect: { items: "data-items" } });',
+        "",
+        "export function Counter() {",
+        "  let count = $state(0);",
+        "  const double = $derived(count * 2);",
+        "  const box = $ref<HTMLDivElement>();",
+        "  const rows = $ref.all<HTMLLIElement>();",
+        "  const { locale } = $use(Site);",
+        '  const products = $resource(({ signal }) => fetch("/api", { signal }).then((r) => r.json() as Promise<string[]>), { initial: [] });',
+        "  $effect(() => {",
+        "    box.hidden = $dev && double > 2;",
+        "  });",
+        "  $client(async () => {",
+        "    rows.length;",
+        "  });",
+        "  return (",
+        "    <div ref={box} lang={locale} aria-busy={products.loading}>",
+        "      <button onClick={() => (count += 1)}>{count}</button>",
+        "      <button onClick={products.refresh}>{products.value.length}</button>",
+        "      <ul>{cart.items.map((item) => <li key={item} ref={rows}>{item}</li>)}</ul>",
+        "    </div>",
+        "  );",
+        "}",
+        "",
+        "export function Root() {",
+        '  return <Site.Provider value={{ locale: "en" }}><Counter /></Site.Provider>;',
+        "}",
+        "",
+      ].join("\n"),
+    });
+    assert.deepEqual(errors, []);
+  });
+
+  test("className, htmlFor and an unknown element are type errors", () => {
+    const errors = typeCheck("jsx-types-refuse", {
+      "src/class-name.tsx": 'export const a = () => <div className="x" />;\n',
+      "src/html-for.tsx": 'export const b = () => <label htmlFor="x" />;\n',
+      "src/unknown.tsx": "export const c = () => <blinky />;\n",
+    });
+    const of = (file: string): string => errors.filter((error) => error.startsWith(`src/${file}(`)).join("\n");
+    assert.deepEqual(
+      errors.filter((error) => !/^src\/(class-name|html-for|unknown)\.tsx\(/.test(error)),
+      [],
+      "no other file has an error",
+    );
+    assert.match(of("class-name.tsx"), /error TS2322: [\s\S]*Property 'className' does not exist on type 'HTMLDivElementAttributes'/);
+    assert.match(of("html-for.tsx"), /error TS2322: [\s\S]*Property 'htmlFor' does not exist on type 'HTMLLabelElementAttributes'/);
+    assert.match(of("unknown.tsx"), /error TS2339: Property 'blinky' does not exist on type 'JSX\.IntrinsicElements'/);
+  });
+
+  test("src/types/jsx.d.ts is what the generator writes", () => {
+    const out = join(repoRoot, ".tmp", "jsx-types-generated", "jsx.d.ts");
+    rmSync(dirname(out), { recursive: true, force: true });
+    const run = spawnSync(process.execPath, [join(repoRoot, "scripts", "gen-jsx-types.ts"), out], { encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(
+      readFileSync(out).equals(readFileSync(join(repoRoot, "src", "types", "jsx.d.ts"))),
+      "src/types/jsx.d.ts differs from a fresh run of scripts/gen-jsx-types.ts",
+    );
+  });
+});
+
+describe("emit-server", () => {
+  test("a module that imports no CSS still records its use in every component", () => {
+    assert.equal(
+      emitter.emit("unit/no-css.tsx", { file: "src/chip.tsx", pageModule: false }).code,
+      [
+        'import { $a, $h, type RenderContext } from "statosphere/render";',
+        'import { tone } from "./tone.ts";',
+        'const $file = "src/chip.tsx";',
+        "",
+        'export const Chip = ($props: unknown, $ctx: RenderContext) => ($ctx.used($file), $h("<i", $a("class", tone), "></i>"));',
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("a module that imports CSS records its use first in every component", () => {
+    assert.equal(
+      emitter.emit("unit/css.tsx", { file: "src/box.tsx", pageModule: false }).code,
+      [
+        'import { $h, type RenderContext } from "statosphere/render";',
+        'import "./box.css";',
+        'const $file = "src/box.tsx";',
+        "",
+        "export function Box($props: unknown, $ctx: RenderContext) {",
+        "  $ctx.used($file);",
+        '  return $h("<div></div>");',
+        "}",
+        "",
+        'export const Tag = ($props: unknown, $ctx: RenderContext) => ($ctx.used($file), $h("<b></b>"));',
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("the head token follows the opening <head> tag when there is no charset or viewport tag", () => {
+    const { code } = emitter.emit("unit/head-open.tsx", { rootLayout: true });
+    assert.ok(code.includes('$h("<html><head>\\uE000head\\uE001<title>Plain</title></head><body></body></html>")'), code);
+  });
+
+  test("a root layout with no <head> gets no head token, and only the root layout gets one", () => {
+    assert.ok(!emitter.emit("unit/no-head.tsx", { rootLayout: true }).code.includes("\\uE000head"));
+    assert.ok(!emitter.emit("unit/head-open.tsx", { rootLayout: false }).code.includes("\\uE000head"));
+  });
+
+  test("a string that becomes a JavaScript value decodes references as TypeScript's JSX does", () => {
+    const { code } = emitter.emit("unit/references.tsx");
+    const c = (point: number): string => String.fromCodePoint(point);
+    const value = `${c(0xa9)} 2026 ${c(0x2665)} ${c(0xa9)} ${c(0xa9)} &bogus; &`;
+    assert.ok(code.includes(`Note({ text: ${JSON.stringify(value)} }, $ctx)`), code);
+    assert.ok(code.includes('$h("<p title=\\"&copy; &bogus;\\">", $t(text), " &copy;</p>")'), code);
+  });
+
+  for (const file of ["unit/outside-component.tsx", "unit/outside-id.tsx", "unit/outside-url.tsx", "unit/outside-head.tsx", "unit/outside-style.tsx"]) {
+    test(`refuses ${file}, which needs the render context outside a component function`, () => {
+      assert.throws(
+        () => emitter.emit(file),
+        (error: unknown) => error instanceof Error && /must be inside a component function/.test(error.message),
+      );
+    });
+  }
+
+  test("an empty <style> outside a component needs no render context and compiles", () => {
+    assert.ok(emitter.emit("unit/outside-empty-style.tsx").code.includes('const css = $h("<style></style>");'));
+  });
+
+  test("JSX outside a component that needs no render context compiles, and so does JSX in a function inside one", () => {
+    const { code } = emitter.emit("unit/outside-plain.tsx");
+    assert.ok(code.includes('const plain = $h("<p class=\\"x\\">", $t(1), "</p>");'), code);
+    assert.ok(code.includes('items.map((href) => $h("<li><a", $u("href", href, $ctx, $file, '), code);
+  });
+
+  test("a URL attribute on an HTML element goes through $u whatever its case, written in lower case, and so does xlink:href", () => {
+    const { code } = emitter.emit("unit/url-case.tsx", { pageModule: false });
+    assert.ok(code.includes('$u("href", u, $ctx, $file, '), code);
+    assert.ok(code.includes('$u("src", "/a.png", $ctx, $file, '), code);
+    assert.ok(code.includes('$u("action", u, $ctx, $file, '), code);
+    assert.ok(code.includes('$u("xlink:href", u, $ctx, $file, '), code);
+    assert.ok(!code.includes("$a("), code);
+    assert.ok(!/HREF|Src|ACTION/.test(code), code);
+  });
+
+  test("refuses a URL attribute in any case outside a component, and xlink:href too", () => {
+    assert.throws(
+      () => emitter.emit("unit/url-outside.tsx"),
+      (error: unknown) => error instanceof Error && /`HREF`.*must be inside a component function/.test(error.message),
+    );
+    assert.throws(
+      () => emitter.emit("unit/xlink-outside.tsx"),
+      (error: unknown) => error instanceof Error && /`xlink:href`.*must be inside a component function/.test(error.message),
+    );
+  });
+
+  for (const [file, name] of [
+    ["unit/and-return.tsx", "Maybe"],
+    ["unit/variable-return.tsx", "Wrapped"],
+    ["unit/map-return.tsx", "List"],
+  ] as const) {
+    test(`${file}: a component whose return is not literally JSX is still a component`, () => {
+      const { code } = emitter.emit(file, { pageModule: false });
+      assert.match(code, new RegExp(`export function ${name}\\([^)]*\\$ctx: RenderContext\\) \\{\\n  \\$ctx\\.used\\(\\$file\\);`));
+    });
+  }
+
+  test("a function with no JSX in its body, or with a lower-case name, is not a component", () => {
+    const { code } = emitter.emit("unit/not-component.tsx", { pageModule: false });
+    assert.ok(!code.includes("$ctx"), code);
+  });
+
+  test("refuses a component whose first parameter is a rest parameter", () => {
+    assert.throws(
+      () => emitter.emit("unit/rest.tsx"),
+      (error: unknown) => error instanceof Error && /rest parameter/.test(error.message),
+    );
+  });
+
+  for (const [file, feature] of [
+    ["unit/rune.tsx", "$state"],
+    ["unit/handler.tsx", "onClick"],
+    ["unit/key.tsx", "key"],
+    ["unit/ref.tsx", "ref"],
+  ] as const) {
+    test(`refuses ${feature} with an error naming a later milestone`, () => {
+      assert.throws(
+        () => emitter.emit(file),
+        (error: unknown) =>
+          error instanceof Error && error.message.includes(feature) && /later milestone/.test(error.message),
+      );
+    });
+  }
+});

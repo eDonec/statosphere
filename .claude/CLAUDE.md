@@ -17,7 +17,7 @@ Nothing is implemented yet. Every `src/`, `test/`, `fixtures/` and `examples/` p
 
 ## 0 · Non-negotiables (read first)
 
-1. **No code comments.** Never write a comment in source code unless it is genuinely obscure and cannot be expressed in names, types or tests. Budget: fewer than one comment line per 1000 lines of code. The only sanctioned forms are `biome-ignore` with a reason, `@ts-expect-error` with a description and `/// <reference`. Workflow YAML and shell scripts may carry a `#` reason. Documentation lives in Markdown files, never in code: rules and gotchas go in `docs/code-notes.md`, the map of what is built in `Architecture.md`, behaviour in `SPEC.md`, usage in `README.md` and `docs/`.
+1. **Comments are rare and short.** Code explains itself through names, types and tests. A comment of one or two lines is fine where it is really needed: something genuinely obscure, or a fact the code cannot hold, such as the source a hand-kept table was copied from. A comment never restates the code. Never dodge this rule by hiding a note in code, for example an exported string that nothing reads: write the comment. `biome-ignore` with a reason, `@ts-expect-error` with a description and `/// <reference` are always allowed, and workflow YAML and shell scripts may carry a `#` reason. Anything longer than two lines is documentation and lives in Markdown, never in code: rules and gotchas go in `docs/code-notes.md`, the map of what is built in `Architecture.md`, behaviour in `SPEC.md`, usage in `README.md` and `docs/`.
 2. **The spec decides, not the code.** A behaviour `SPEC.md` does not state is not decided in code. Stop, ask the owner, and record the answer first: behaviour in `SPEC.md` (section 28.2, "Decided", and the section it changes), structure in the design doc (its table "Changes this plan makes to SPEC.md" or "Alternatives Considered").
 3. **Two dependencies.** `esbuild` and `typescript` 7.1 or later, both direct, both build-time only. Development adds Playwright, Biome and `@types/node` (types only), and nothing more. Tests use `node:test`. The package's own source is compiled by `tsc`; no other build tool, no formatter, no test library. A new dependency of any kind is an owner decision recorded in the design doc first.
 4. **No runtime in the browser** (SPEC 1, principles 3 and 4). No scheduler, no dependency tracker, no component tree, nothing shared "just in case". Generated client code is direct DOM code; the helpers in `src/client/` are each imported only by the components that use them.
@@ -70,7 +70,7 @@ Nothing is implemented yet. Every `src/`, `test/`, `fixtures/` and `examples/` p
 - `node:test` for everything under `test/` except `test/browser/`, which is Playwright driving `examples/site` on both reference hosts, with and without script.
 - Coverage is by rule, not by percentage: every diagnostic code has a trigger and a near miss, every compiler feature has a fixture folder (`input.tsx` with expected `server.ts`, `client.ts` and `page.html`: the emitters' own output before esbuild), every reference component has a byte ceiling.
 - Expected fixture files are reviewed output. `UPDATE_FIXTURES=1 npm test` (in PowerShell, `$env:UPDATE_FIXTURES=1; npm test`) is run only on purpose, and the resulting diff is read line by line before it is kept; it is never the way to turn a red fixture green.
-- The invariants over all output live in `test/invariants.test.ts`: no `<script>` on a static page, no `innerHTML` in any chunk, two builds byte-identical, no reserved attribute without its owner.
+- The invariants over all output live in `test/invariants.test.ts`: no `<script>` on a static page, no `innerHTML` in any chunk, two builds byte-identical, no reserved attribute without its owner, every `<script>` and `<style>` closed exactly once.
 
 ---
 
@@ -106,5 +106,5 @@ Read on demand:
 - **`SPEC.md`**: the behaviour. Sections 1, 2, 3, 26 and 28 are loaded at session start (`.claude/hooks/session-context.sh`); every other section is read when a task touches it. Section 3 is the glossary, 20 the diagnostics, 24 the repository rules, 25 the ceilings, 26 the milestones, 28 the open and decided questions.
 - **`docs/designs/statosphere-1.0.md`**: the parts, the three graphs, the render workers, the dev server, the alternatives considered and the target file of every milestone.
 - **`docs/milestones/`**: one file per milestone, written from `_template.md` and approved by the owner before work starts.
-- **`docs/code-notes.md`**: every rule and gotcha that would otherwise be a code comment.
+- **`docs/code-notes.md`**: every rule and gotcha that would otherwise be a long code comment.
 - **`Architecture.md`**: the map of what is built, once something is. Loaded at session start. It binds nothing.

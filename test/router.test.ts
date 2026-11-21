@@ -1,0 +1,350 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+import { collectRoutes, discoverRoutes } from "../src/router/discover.ts";
+import { matchRoute, outputFile, pageUrl, paramProblem, type Route } from "../src/router/routes.ts";
+import { removeSite, writeSite } from "./helpers/site.ts";
+
+const page = "export default function Page() { return <main />; }\n";
+const sites: string[] = [];
+
+function site(name: string, files: readonly string[]): string {
+  const full = `router-${name}`;
+  sites.push(full);
+  return writeSite(full, Object.fromEntries(files.map((file) => [`src/pages/${file}`, page])));
+}
+
+function discover(name: string, files: readonly string[]) {
+  const root = site(name, files);
+  return discoverRoutes(join(root, "src", "pages"), root);
+}
+
+function routeOf(routes: readonly Route[], file: string): Route {
+  const route = routes.find((r) => r.file === `src/pages/${file}`);
+  assert.ok(route, `${file} is a route`);
+  return route;
+}
+
+after(() => {
+  for (const name of sites) removeSite(name);
+});
+
+describe("the SPEC 6.1 table", () => {
+  const rows: readonly {
+    file: string;
+    kind: Route["kind"];
+    pattern: string;
+    params: Record<string, string>;
+    directory: [string, string];
+    file_: [string, string];
+  }[] = [
+    {
+      file: "index.tsx",
+      kind: "page",
+      pattern: "/",
+      params: {},
+      directory: ["/", "index.html"],
+      file_: ["/index.html", "index.html"],
+    },
+    {
+      file: "about.tsx",
+      kind: "page",
+      pattern: "/about/",
+      params: {},
+      directory: ["/about/", "about/index.html"],
+      file_: ["/about.html", "about.html"],
+    },
+    {
+      file: "blog/index.tsx",
+      kind: "page",
+      pattern: "/blog/",
+      params: {},
+      directory: ["/blog/", "blog/index.html"],
+      file_: ["/blog/index.html", "blog/index.html"],
+    },
+    {
+      file: "blog/[slug].tsx",
+      kind: "page",
+      pattern: "/blog/[slug]/",
+      params: { slug: "hello" },
+      directory: ["/blog/hello/", "blog/hello/index.html"],
+      file_: ["/blog/hello.html", "blog/hello.html"],
+    },
+    {
+      file: "docs/[...path].tsx",
+      kind: "page",
+      pattern: "/docs/[...path]/",
+      params: { path: "a/b" },
+      directory: ["/docs/a/b/", "docs/a/b/index.html"],
+      file_: ["/docs/a/b.html", "docs/a/b.html"],
+    },
+    {
+      file: "404.tsx",
+      kind: "notFound",
+      pattern: "/404.html",
+      params: {},
+      directory: ["/404.html", "404.html"],
+      file_: ["/404.html", "404.html"],
+    },
+    {
+      file: "sitemap.xml.ts",
+      kind: "file",
+      pattern: "/sitemap.xml",
+      params: {},
+      directory: ["/sitemap.xml", "sitemap.xml"],
+      file_: ["/sitemap.xml", "sitemap.xml"],
+    },
+    {
+      file: "feed.xml.ts",
+      kind: "file",
+      pattern: "/feed.xml",
+      params: {},
+      directory: ["/feed.xml", "feed.xml"],
+      file_: ["/feed.xml", "feed.xml"],
+    },
+  ];
+
+  const { routes, diagnostics } = discover(
+    "table",
+    rows.map((row) => row.file),
+  );
+
+  test("reports nothing", () => {
+    assert.deepEqual(diagnostics, []);
+  });
+
+  for (const row of rows) {
+    test(`${row.file} has kind ${row.kind} and pattern ${row.pattern}`, () => {
+      const route = routeOf(routes, row.file);
+      assert.equal(route.kind, row.kind);
+      assert.equal(route.pattern, row.pattern);
+      assert.deepEqual(route.params, Object.keys(row.params));
+    });
+
+    test(`${row.file} with urls: "directory"`, () => {
+      const route = routeOf(routes, row.file);
+      assert.equal(pageUrl(route, row.params, "directory"), row.directory[0]);
+      assert.equal(outputFile(route, row.params, "directory"), row.directory[1]);
+    });
+
+    test(`${row.file} with urls: "file"`, () => {
+      const route = routeOf(routes, row.file);
+      assert.equal(pageUrl(route, row.params, "file"), row.file_[0]);
+      assert.equal(outputFile(route, row.params, "file"), row.file_[1]);
+    });
+  }
+});
+
+test("a file or folder whose name starts with _ is not a route", () => {
+  const { routes, diagnostics } = discover("underscore", [
+    "index.tsx",
+    "_layout.tsx",
+    "_draft.tsx",
+    "_parts/card.tsx",
+    "blog/_hidden.tsx",
+    "blog/_drafts/post.tsx",
+  ]);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(
+    routes.map((r) => r.file),
+    ["src/pages/index.tsx"],
+  );
+});
+
+test("the layout chain of a nested page lists its layouts from the root down", () => {
+  const { routes } = discover("layouts", [
+    "_layout.tsx",
+    "index.tsx",
+    "docs/_layout.tsx",
+    "docs/guide/_layout.tsx",
+    "docs/guide/intro.tsx",
+    "docs/api/index.tsx",
+    "sitemap.xml.ts",
+  ]);
+  assert.deepEqual(routeOf(routes, "docs/guide/intro.tsx").layouts, [
+    "src/pages/_layout.tsx",
+    "src/pages/docs/_layout.tsx",
+    "src/pages/docs/guide/_layout.tsx",
+  ]);
+  assert.deepEqual(routeOf(routes, "docs/api/index.tsx").layouts, [
+    "src/pages/_layout.tsx",
+    "src/pages/docs/_layout.tsx",
+  ]);
+  assert.deepEqual(routeOf(routes, "index.tsx").layouts, ["src/pages/_layout.tsx"]);
+  assert.deepEqual(routeOf(routes, "sitemap.xml.ts").layouts, []);
+});
+
+test("a catch-all param holds / separators and keeps them in the URL and the file name", () => {
+  const { routes } = discover("catch-all", ["docs/[...path].tsx"]);
+  const route = routeOf(routes, "docs/[...path].tsx");
+  const params = { path: "guide/getting started/install" };
+  assert.equal(pageUrl(route, params, "directory"), "/docs/guide/getting%20started/install/");
+  assert.equal(outputFile(route, params, "directory"), "docs/guide/getting started/install/index.html");
+  assert.equal(pageUrl(route, params, "file"), "/docs/guide/getting%20started/install.html");
+  assert.equal(outputFile(route, params, "file"), "docs/guide/getting started/install.html");
+});
+
+test("a param with a space and a non-ASCII letter is percent-encoded in the URL and written as it is in the file name", () => {
+  const { routes } = discover("encoding", ["blog/[slug].tsx"]);
+  const route = routeOf(routes, "blog/[slug].tsx");
+  const params = { slug: "café menu" };
+  assert.equal(pageUrl(route, params, "directory"), "/blog/caf%C3%A9%20menu/");
+  assert.equal(outputFile(route, params, "directory"), "blog/café menu/index.html");
+  assert.equal(pageUrl(route, params, "file"), "/blog/caf%C3%A9%20menu.html");
+  assert.equal(outputFile(route, params, "file"), "blog/café menu.html");
+});
+
+describe("a param value must be a valid URL path segment (SPEC 6.2)", () => {
+  const { routes } = discover("param-values", ["blog/[slug].tsx", "docs/[...path].tsx"]);
+  const slug = routeOf(routes, "blog/[slug].tsx");
+  const path = routeOf(routes, "docs/[...path].tsx");
+
+  test("an empty value, . or .., or one holding /, \\ or NUL is refused for a [name] param", () => {
+    for (const value of ["", ".", "..", "../../escaped", "a/b", "a\\b", "a\u0000b"]) {
+      assert.ok(paramProblem(slug, "slug", value), JSON.stringify(value));
+    }
+  });
+
+  test("each /-separated part of a catch-all is held to the same rule, and an empty catch-all is refused", () => {
+    for (const value of ["", "/", "a//b", "a/", "/a", "a/./b", "a/../b", "..", "a\\b/c", "a/\u0000"]) {
+      assert.ok(paramProblem(path, "path", value), JSON.stringify(value));
+    }
+  });
+
+  test("a value with a dot, a space or a non-ASCII letter is accepted", () => {
+    for (const value of ["hello", "v1.2", "...", ".hidden", "café menu", "a%2Fb"]) {
+      assert.equal(paramProblem(slug, "slug", value), undefined, value);
+    }
+    for (const value of ["a", "a/b/c", "guide/getting started/install", "v1.2/..."]) {
+      assert.equal(paramProblem(path, "path", value), undefined, value);
+    }
+  });
+});
+
+describe("SS2001", () => {
+  test("about.tsx and about/index.tsx have the same route", () => {
+    const { diagnostics } = discover("ss2001-index", ["about.tsx", "about/index.tsx"]);
+    assert.equal(diagnostics.length, 1);
+    const [diagnostic] = diagnostics;
+    assert.equal(diagnostic?.code, "SS2001");
+    assert.equal(diagnostic?.severity, "error");
+    assert.equal(diagnostic?.file, "src/pages/about/index.tsx");
+    assert.match(diagnostic?.message ?? "", /src\/pages\/about\.tsx/);
+    assert.match(diagnostic?.message ?? "", /src\/pages\/about\/index\.tsx/);
+    assert.match(diagnostic?.message ?? "", /\/about\//);
+    assert.ok(diagnostic?.fix);
+  });
+
+  test("[slug].tsx and [id].tsx in one folder have the same route", () => {
+    const { diagnostics } = discover("ss2001-params", ["blog/[slug].tsx", "blog/[id].tsx"]);
+    assert.deepEqual(
+      diagnostics.map((d) => d.code),
+      ["SS2001"],
+    );
+    assert.match(diagnostics[0]?.message ?? "", /src\/pages\/blog\/\[id\]\.tsx/);
+    assert.match(diagnostics[0]?.message ?? "", /src\/pages\/blog\/\[slug\]\.tsx/);
+  });
+
+  test("about.tsx and blog/about.tsx do not", () => {
+    const { routes, diagnostics } = discover("ss2001-near-miss", ["about.tsx", "blog/about.tsx"]);
+    assert.deepEqual(diagnostics, []);
+    assert.equal(routes.length, 2);
+  });
+});
+
+describe("route order", () => {
+  const files = [
+    "src/pages/index.tsx",
+    "src/pages/Zebra.tsx",
+    "src/pages/about.tsx",
+    "src/pages/blog/[slug].tsx",
+    "src/pages/blog/index.tsx",
+    "src/pages/blog-archive.tsx",
+    "src/pages/sitemap.xml.ts",
+    "src/pages/é.tsx",
+    "src/pages/𝒳.tsx",
+    "src/pages/ﬀ.tsx",
+  ];
+  const expected = [...files].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  test("routes are sorted by file, compared by UTF-16 code unit, whatever order the files come in", () => {
+    const shuffled = [5, 9, 2, 0, 7, 3, 8, 1, 6, 4].map((i) => files[i] ?? "");
+    assert.deepEqual(
+      collectRoutes(shuffled, "src/pages").routes.map((r) => r.file),
+      expected,
+    );
+    assert.deepEqual(
+      collectRoutes([...files].reverse(), "src/pages").routes.map((r) => r.file),
+      expected,
+    );
+    assert.ok(expected.indexOf("src/pages/𝒳.tsx") < expected.indexOf("src/pages/ﬀ.tsx"));
+  });
+
+  test("two runs over one folder give the same routes", () => {
+    const names = files.map((file) => file.slice("src/pages/".length));
+    const root = site("order", names);
+    const first = discoverRoutes(join(root, "src", "pages"), root);
+    const again = discoverRoutes(join(root, "src", "pages"), root);
+    assert.deepEqual(
+      first.routes.map((r) => r.file),
+      expected,
+    );
+    assert.deepEqual(again.routes, first.routes);
+  });
+});
+
+describe("matchRoute", () => {
+  const route = (file: string, pattern: string, kind: Route["kind"] = "page"): Route => ({
+    kind,
+    pattern,
+    file: `src/pages/${file}`,
+    layouts: [],
+    params: [...pattern.matchAll(/\[(?:\.\.\.)?([^\]]+)\]/g)].map((m) => m[1] as string),
+  });
+  const routes: readonly Route[] = [
+    route("index.tsx", "/"),
+    route("about.tsx", "/about/"),
+    route("blog/index.tsx", "/blog/"),
+    route("blog/new.tsx", "/blog/new/"),
+    route("blog/[slug].tsx", "/blog/[slug]/"),
+    route("blog/[slug]/[...rest].tsx", "/blog/[slug]/[...rest]/"),
+    route("docs/[...path].tsx", "/docs/[...path]/"),
+    route("docs/api/[name].tsx", "/docs/api/[name]/"),
+    route("404.tsx", "/404/", "notFound"),
+    route("sitemap.xml.ts", "/sitemap.xml", "file"),
+  ];
+  const match = (path: string) => {
+    const found = matchRoute(routes, path);
+    return found === undefined ? undefined : { file: found.route.file, params: found.params };
+  };
+
+  test("static segments match exactly", () => {
+    assert.deepEqual(match("/"), { file: "src/pages/index.tsx", params: {} });
+    assert.deepEqual(match("/about/"), { file: "src/pages/about.tsx", params: {} });
+    assert.deepEqual(match("/blog/"), { file: "src/pages/blog/index.tsx", params: {} });
+    assert.equal(match("/contact/"), undefined);
+    assert.equal(match("/about.html"), undefined);
+  });
+
+  test("a param matches one segment and a catch-all one or more, percent-decoded", () => {
+    assert.deepEqual(match("/blog/caf%C3%A9%20menu/"), { file: "src/pages/blog/[slug].tsx", params: { slug: "café menu" } });
+    assert.deepEqual(match("/docs/a/b%20c/d/"), { file: "src/pages/docs/[...path].tsx", params: { path: "a/b c/d" } });
+    assert.deepEqual(match("/blog/x/y/z/"), { file: "src/pages/blog/[slug]/[...rest].tsx", params: { slug: "x", rest: "y/z" } });
+    assert.equal(match("/docs/"), undefined);
+  });
+
+  test("a static segment beats a param and a param beats a catch-all, segment by segment", () => {
+    assert.deepEqual(match("/blog/new/"), { file: "src/pages/blog/new.tsx", params: {} });
+    assert.deepEqual(match("/docs/api/list/"), { file: "src/pages/docs/api/[name].tsx", params: { name: "list" } });
+    assert.deepEqual(match("/docs/api/list/more/"), { file: "src/pages/docs/[...path].tsx", params: { path: "api/list/more" } });
+  });
+
+  test("only page routes match", () => {
+    assert.equal(match("/404/"), undefined);
+    assert.equal(match("/sitemap.xml"), undefined);
+  });
+
+  test("a malformed percent-encoding matches nothing", () => {
+    assert.equal(match("/blog/%E0%A4%A/"), undefined);
+  });
+});

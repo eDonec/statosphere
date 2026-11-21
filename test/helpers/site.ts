@@ -1,0 +1,36 @@
+import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+
+const tmpRoot = join(repoRoot, ".tmp");
+
+function freshSite(name: string): string {
+  const root = join(tmpRoot, name);
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(join(root, "node_modules"), { recursive: true });
+  symlinkSync(repoRoot, join(root, "node_modules", "statosphere"), "junction");
+  return root;
+}
+
+export function writeSite(name: string, files: Readonly<Record<string, string>>): string {
+  const root = freshSite(name);
+  for (const [path, text] of Object.entries(files)) {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  }
+  return root;
+}
+
+export function copySite(name: string, from: string, skip: readonly string[] = []): string {
+  const root = freshSite(name);
+  const left = new Set(skip.map((entry) => join(from, entry)));
+  cpSync(from, root, { recursive: true, filter: (source) => !left.has(source) });
+  return root;
+}
+
+export function removeSite(name: string): void {
+  rmSync(join(tmpRoot, name), { recursive: true, force: true });
+}

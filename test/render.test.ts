@@ -1,0 +1,455 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import type { SiteInfo } from "../src/build/protocol.ts";
+import { safeUrl } from "../src/client/safe-url.ts";
+import type { Route } from "../src/router/routes.ts";
+import {
+  $a,
+  $h,
+  $head,
+  $r,
+  $t,
+  $u,
+  createContext,
+  finish,
+  Html,
+  type Part,
+  type RenderContext,
+} from "../src/render/index.ts";
+import { raw } from "../src/render/raw.ts";
+
+const pages: readonly Route[] = [
+  { kind: "page", pattern: "/", file: "src/pages/index.tsx", layouts: [], params: [] },
+  { kind: "page", pattern: "/about/", file: "src/pages/about.tsx", layouts: [], params: [] },
+  { kind: "page", pattern: "/blog/", file: "src/pages/blog/index.tsx", layouts: [], params: [] },
+  { kind: "page", pattern: "/blog/[slug]/", file: "src/pages/blog/[slug].tsx", layouts: [], params: ["slug"] },
+];
+
+const site: SiteInfo = { site: "https://example.com", base: "/", urls: "directory", assetsDir: "_stato", routes: pages };
+
+function later<T>(value: T, ms: number, order?: string[]): Promise<T> {
+  return new Promise((resolve) =>
+    setTimeout(() => {
+      order?.push(String(value));
+      resolve(value);
+    }, ms),
+  );
+}
+
+async function html(value: Html | Promise<Html>): Promise<string> {
+  return (await value).html;
+}
+
+async function part(value: Part): Promise<string> {
+  return await value;
+}
+
+describe("escaping", () => {
+  test("text escapes &, < and >", async () => {
+    assert.equal(await part($t(`a & <b> "q" 'r'`)), `a &amp; &lt;b&gt; "q" 'r'`);
+    assert.equal(await part($t(42)), "42");
+  });
+
+  test("attribute values also escape the double quote", () => {
+    assert.equal($a("title", `a & <b> "q"`), ` title="a &amp; &lt;b&gt; &quot;q&quot;"`);
+  });
+});
+
+describe("children", () => {
+  test("true, false, null and undefined render nothing", async () => {
+    for (const value of [true, false, null, undefined]) assert.equal(await part($t(value)), "");
+  });
+
+  test("arrays render each item in order, nested arrays flattened", async () => {
+    assert.equal(await part($t(["a", 1, ["b", null, ["c"]], false, raw("<i>")])), "a1bc<i>");
+  });
+
+  test("two promise children that resolve in reverse order are written in source order", async () => {
+    const order: string[] = [];
+    const out = $h("<ul>", $t(later("first", 30, order)), $t(later("second", 5, order)), "</ul>");
+    assert.ok(out instanceof Promise);
+    assert.equal(await html(out), "<ul>firstsecond</ul>");
+    assert.deepEqual(order, ["second", "first"]);
+  });
+
+  test("$h with no promise part returns Html at once", () => {
+    const out = $h("<p>", $t("x"), "</p>");
+    assert.ok(out instanceof Html);
+    assert.equal(out.html, "<p>x</p>");
+  });
+
+  test("raw() output is not escaped", async () => {
+    assert.equal(await part($t(raw("<b>&amp;</b>"))), "<b>&amp;</b>");
+    assert.equal(await html($h("<p>", $t(raw("<i>a & b</i>")), "</p>")), "<p><i>a & b</i></p>");
+  });
+});
+
+describe("attribute table of SPEC.md 7.3", () => {
+  const cells: readonly (readonly [string, unknown, string])[] = [
+    ["hidden", true, " hidden"],
+    ["hidden", false, ""],
+    ["hidden", null, ""],
+    ["hidden", undefined, ""],
+    ["hidden", "yes", " hidden"],
+    ["disabled", 0, ""],
+    ["open", "", ""],
+    ["aria-pressed", true, ` aria-pressed="true"`],
+    ["aria-pressed", false, ` aria-pressed="false"`],
+    ["aria-pressed", null, ""],
+    ["aria-pressed", undefined, ""],
+    ["aria-checked", "mixed", ` aria-checked="mixed"`],
+    ["aria-level", 2, ` aria-level="2"`],
+    ["data-note", true, ` data-note=""`],
+    ["data-note", false, ""],
+    ["data-note", null, ""],
+    ["data-note", undefined, ""],
+    ["data-note", "a\"b", ` data-note="a&quot;b"`],
+    ["data-count", 0, ` data-count="0"`],
+    ["title", true, ` title=""`],
+    ["title", false, ""],
+    ["title", null, ""],
+    ["title", undefined, ""],
+    ["title", "Hello", ` title="Hello"`],
+    ["tabindex", 0, ` tabindex="0"`],
+  ];
+  for (const [name, value, expected] of cells) {
+    test(`${name} = ${JSON.stringify(value) ?? "undefined"}`, () => {
+      assert.equal($a(name, value), expected);
+    });
+  }
+});
+
+describe("class and style", () => {
+  test("class as a string", () => {
+    assert.equal($a("class", "a b"), ` class="a b"`);
+  });
+
+  test("class as a nested array with falsy entries", () => {
+    assert.equal($a("class", ["a", false, null, undefined, "", 0, ["b", ["c", false]]]), ` class="a b c"`);
+  });
+
+  test("class as an object", () => {
+    assert.equal($a("class", { a: true, b: false, "c-d": true }), ` class="a c-d"`);
+  });
+
+  test("style as a string", () => {
+    assert.equal($a("style", "color: red"), ` style="color: red"`);
+  });
+
+  test("style as an object with a custom property", () => {
+    assert.equal($a("style", { color: "red", "--progress": 0.5 }), ` style="color:red;--progress:0.5"`);
+  });
+});
+
+describe("safeUrl", () => {
+  test("each allowed scheme passes", () => {
+    for (const url of [
+      "http://example.com/",
+      "https://example.com/a?b#c",
+      "HTTPS://example.com/",
+      "mailto:someone@example.com",
+      "tel:+441234567",
+      "/about/",
+      "about/",
+      "../up",
+      "?q=1",
+      "#top",
+      "",
+    ]) {
+      assert.equal(safeUrl(url, false), url, url);
+    }
+  });
+
+  test("javascript: and other schemes become #", () => {
+    for (const url of [
+      "javascript:alert(1)",
+      "JavaScript:alert(1)",
+      " javascript:alert(1)",
+      "java\tscript:alert(1)",
+      "java\nscript:alert(1)",
+      "vbscript:x",
+      "data:text/html,<b>",
+      "file:///etc/passwd",
+    ]) {
+      assert.equal(safeUrl(url, false), "#", url);
+    }
+  });
+
+  test("data:image/ and blob: pass only on a media src", () => {
+    assert.equal(safeUrl("data:image/png;base64,AAAA", true), "data:image/png;base64,AAAA");
+    assert.equal(safeUrl("blob:https://example.com/1", true), "blob:https://example.com/1");
+    assert.equal(safeUrl("data:image/png;base64,AAAA", false), "#");
+    assert.equal(safeUrl("blob:https://example.com/1", false), "#");
+    assert.equal(safeUrl("data:text/html,<b>", true), "#");
+    assert.equal(safeUrl("javascript:alert(1)", true), "#");
+  });
+});
+
+describe("$u", () => {
+  test("prepends base to an internal URL", () => {
+    const ctx = createContext({ ...site, base: "/docs/" });
+    assert.equal($u("href", "/about/", ctx, "a.tsx", 1, "a"), ` href="/docs/about/"`);
+    assert.equal($u("href", "/", ctx, "a.tsx", 2, "a"), ` href="/docs/"`);
+    const root = createContext(site);
+    assert.equal($u("href", "/about/", root, "a.tsx", 1, "a"), ` href="/about/"`);
+  });
+
+  test("leaves an external URL alone and does not record it", () => {
+    const ctx = createContext({ ...site, base: "/docs/" });
+    assert.equal($u("href", "https://other.example/x", ctx, "a.tsx", 1, "a"), ` href="https://other.example/x"`);
+    assert.equal($u("href", "mailto:a@b.c", ctx, "a.tsx", 2, "a"), ` href="mailto:a@b.c"`);
+    assert.equal($u("href", "#top", ctx, "a.tsx", 3, "a"), ` href="#top"`);
+    assert.deepEqual(finish(ctx, "").usage.links, []);
+  });
+
+  test("applies safeUrl and the attribute table", () => {
+    const ctx = createContext(site);
+    assert.equal($u("href", "javascript:alert(1)", ctx, "a.tsx", 1, "a"), ` href="#"`);
+    assert.equal($u("href", null, ctx, "a.tsx", 2, "a"), "");
+    assert.equal($u("href", false, ctx, "a.tsx", 3, "a"), "");
+    assert.equal($u("href", "/a?x=1&y=2", ctx, "a.tsx", 4, "a"), ` href="/a?x=1&amp;y=2"`);
+  });
+
+  test("rewrites an internal page link to its .html form under urls: \"file\", keeping query and fragment", () => {
+    const ctx = createContext({ ...site, urls: "file" });
+    assert.equal($u("href", "/", ctx, "a.tsx", 1, "a"), ` href="/index.html"`);
+    assert.equal($u("href", "/about/?x=1#team", ctx, "a.tsx", 2, "a"), ` href="/about.html?x=1#team"`);
+    assert.equal($u("href", "/blog/", ctx, "a.tsx", 3, "a"), ` href="/blog/index.html"`);
+    assert.equal($u("href", "/blog/hello/#c", ctx, "a.tsx", 4, "a"), ` href="/blog/hello.html#c"`);
+    assert.equal($u("href", "/blog/caf%C3%A9/", ctx, "a.tsx", 5, "a"), ` href="/blog/caf%C3%A9.html"`);
+    assert.equal($u("href", "/missing/", ctx, "a.tsx", 6, "a"), ` href="/missing/"`);
+    assert.equal($u("href", "/about/", createContext(site), "a.tsx", 7, "a"), ` href="/about/"`);
+    const based = createContext({ ...site, urls: "file", base: "/docs/" });
+    assert.equal($u("href", "/about/?x=1", based, "a.tsx", 8, "a"), ` href="/docs/about.html?x=1"`);
+    assert.deepEqual(
+      finish(ctx, "").usage.links.map((link) => link.href),
+      ["/", "/about/?x=1#team", "/blog/", "/blog/hello/#c", "/blog/caf%C3%A9/", "/missing/"],
+    );
+  });
+
+  test("leaves an asset URL alone: no rewrite and no second base", () => {
+    const ctx = createContext({ ...site, urls: "file", base: "/docs/" });
+    assert.equal($u("src", "/docs/_stato/logo-AB12CD34.svg", ctx, "a.tsx", 1, "img"), ` src="/docs/_stato/logo-AB12CD34.svg"`);
+    const root = createContext({ ...site, urls: "file" });
+    assert.equal($u("href", "/_stato/site-AB12CD34.css", root, "a.tsx", 2, "link"), ` href="/_stato/site-AB12CD34.css"`);
+    assert.deepEqual(
+      finish(ctx, "").usage.links,
+      [{ href: "/docs/_stato/logo-AB12CD34.svg", attribute: "src", file: "a.tsx", start: 1 }],
+    );
+  });
+
+  test("data:image/ and blob: pass only on the src of a media element", () => {
+    const ctx = createContext(site);
+    const data = "data:image/png;base64,AAAA";
+    assert.equal($u("src", data, ctx, "a.tsx", 1, "img"), ` src="${data}"`);
+    assert.equal($u("src", "blob:https://example.com/1", ctx, "a.tsx", 2, "video"), ` src="blob:https://example.com/1"`);
+    assert.equal($u("href", data, ctx, "a.tsx", 3, "a"), ` href="#"`);
+    assert.equal($u("src", data, ctx, "a.tsx", 4, "script"), ` src="#"`);
+    assert.equal($u("poster", data, ctx, "a.tsx", 5, "video"), ` poster="#"`);
+  });
+
+  test("action, formaction, poster and xlink:href get safeUrl and base but are neither recorded nor rewritten to .html", () => {
+    const ctx = createContext({ ...site, urls: "file", base: "/docs/" });
+    assert.equal($u("action", "/about/", ctx, "a.tsx", 1, "form"), ` action="/docs/about/"`);
+    assert.equal($u("formaction", "/about/", ctx, "a.tsx", 2, "button"), ` formaction="/docs/about/"`);
+    assert.equal($u("poster", "/about/", ctx, "a.tsx", 3, "video"), ` poster="/docs/about/"`);
+    assert.equal($u("xlink:href", "/about/", ctx, "a.tsx", 4, "use"), ` xlink:href="/docs/about/"`);
+    assert.equal($u("action", "javascript:alert(1)", ctx, "a.tsx", 5, "form"), ` action="#"`);
+    assert.equal($u("xlink:href", "javascript:alert(1)", ctx, "a.tsx", 6, "use"), ` xlink:href="#"`);
+    assert.equal($u("src", "/about/", ctx, "a.tsx", 7, "img"), ` src="/docs/about/"`);
+    assert.equal($u("href", "/about/", ctx, "a.tsx", 8, "a"), ` href="/docs/about.html"`);
+    assert.deepEqual(
+      finish(ctx, "").usage.links.map((link) => link.attribute),
+      ["src", "href"],
+    );
+  });
+
+  test("records each internal link with its attribute name, file and offset", () => {
+    const ctx = createContext({ ...site, base: "/docs/" });
+    $u("src", "/logo.png", ctx, "src/pages/index.tsx", 40, "img");
+    $u("href", "/about/#team", ctx, "src/pages/index.tsx", 12, "a");
+    $u("href", "https://other.example/", ctx, "src/pages/index.tsx", 60, "a");
+    assert.deepEqual(finish(ctx, "").usage.links, [
+      { href: "/about/#team", attribute: "href", file: "src/pages/index.tsx", start: 12 },
+      { href: "/logo.png", attribute: "src", file: "src/pages/index.tsx", start: 40 },
+    ]);
+  });
+});
+
+describe("$ctx.id()", () => {
+  test("numbers ids in order of first appearance, an unwritten id last", async () => {
+    const ctx = createContext(site);
+    const unwritten = ctx.id();
+    async function Late($ctx: RenderContext) {
+      await later(null, 20);
+      const id = $ctx.id();
+      return $h("<label", $a("for", id), "></label><input", $a("id", id), ">");
+    }
+    function Early($ctx: RenderContext) {
+      const id = $ctx.id();
+      return $h("<p", $a("id", id), "></p>");
+    }
+    const page = await html($h("<main>", $t(Late(ctx)), $t(Early(ctx)), "</main>"));
+    assert.ok(unwritten.length > 0);
+    const done = finish(ctx, page);
+    assert.equal(done.html, `<main><label for="s1"></label><input id="s1"><p id="s2"></p></main>`);
+    const again = createContext(site);
+    const a = again.id();
+    const b = again.id();
+    const c = again.id();
+    assert.equal(finish(again, `${c}|${a}`).html, "s1|s2");
+    assert.notEqual(b, a);
+  });
+});
+
+describe("$head", () => {
+  test("a later title, meta by name or property and canonical link replace earlier ones; the rest is appended", async () => {
+    const ctx = createContext(site);
+    const first = await $head(ctx, [
+      ["title", $h("<title>Site</title>")],
+      ["meta:description", $h(`<meta name="description" content="site">`)],
+      ["meta:og:title", $h(`<meta property="og:title" content="Site">`)],
+      [null, $h(`<link rel="icon" href="/icon.svg">`)],
+      ["link:canonical", $h(`<link rel="canonical" href="https://example.com/">`)],
+    ]);
+    const second = await $head(ctx, [
+      ["title", later($h("<title>Post</title>") as Html, 10)],
+      ["meta:description", $h(`<meta name="description" content="post">`)],
+      ["meta:og:title", $h(`<meta property="og:title" content="Post">`)],
+      [null, $h(`<meta name="robots" content="noindex">`)],
+      ["link:canonical", $h(`<link rel="canonical" href="https://example.com/post/">`)],
+    ]);
+    const done = finish(ctx, `<html><head>${first}</head><body>${second}</body></html>`);
+    assert.equal(done.html, "<html><head></head><body></body></html>");
+    assert.equal(
+      done.usage.head,
+      [
+        "<title>Post</title>",
+        `<meta name="description" content="post">`,
+        `<meta property="og:title" content="Post">`,
+        `<link rel="icon" href="/icon.svg">`,
+        `<link rel="canonical" href="https://example.com/post/">`,
+        `<meta name="robots" content="noindex">`,
+      ].join(""),
+    );
+  });
+
+  test("later follows the order of the head tokens in the page, not the order of the calls", async () => {
+    const ctx = createContext(site);
+    const called1 = await $head(ctx, [["title", $h("<title>One</title>")]]);
+    const called2 = await $head(ctx, [["title", $h("<title>Two</title>")], [null, $h("<style>a{}</style>")]]);
+    const done = finish(ctx, `${called2}<p>${called1}</p>`);
+    assert.equal(done.html, "<p></p>");
+    assert.equal(done.usage.head, "<title>One</title><style>a{}</style>");
+  });
+
+  test("id tokens inside head content get the page's numbers", async () => {
+    const ctx = createContext(site);
+    const id = ctx.id();
+    const token = await $head(ctx, [[null, $h("<meta", $a("content", id), ">")]]);
+    const done = finish(ctx, `${token}<p${$a("id", id)}></p>`);
+    assert.equal(done.html, `<p id="s1"></p>`);
+    assert.equal(done.usage.head, `<meta content="s1">`);
+  });
+});
+
+describe("finish", () => {
+  test("leaves a private-use character it did not issue as it is", () => {
+    const ctx = createContext(site);
+    const id = ctx.id();
+    const foreign = "i7 h3 head   ";
+    const done = finish(ctx, `<p${$a("id", id)}>${foreign}</p>`);
+    assert.equal(done.html, `<p id="s1">${foreign}</p>`);
+  });
+
+  test("$ctx.used fills Usage.stylesheets, sorted and without duplicates", () => {
+    const ctx = createContext(site);
+    ctx.used("src/b.tsx");
+    ctx.used("src/a.tsx");
+    ctx.used("src/b.tsx");
+    const usage = finish(ctx, "").usage;
+    assert.deepEqual(usage.stylesheets, ["src/a.tsx", "src/b.tsx"]);
+    assert.deepEqual(usage.components, []);
+    assert.deepEqual(usage.captures, []);
+    assert.deepEqual(usage.diagnostics, []);
+  });
+});
+
+describe("the design's worked example", () => {
+  test("renders the page fragment and the usage record of the contract", async () => {
+    const $file = "input.tsx";
+
+    function Field({ label }: { label: string }, $ctx: RenderContext) {
+      const id = $ctx.id();
+      return $h("<p><label", $a("for", id), ">", $t(label), "</label><input", $a("id", id), "></p>");
+    }
+
+    function Page(_props: { url: URL }, $ctx: RenderContext) {
+      return $h(
+        '<main class="page">',
+        $head($ctx, [["title", $h("<title>Contact</title>")]]),
+        "<a",
+        $u("href", "/about/", $ctx, $file, 377, "a"),
+        ">About</a>",
+        $t(Field({ label: "Name & surname" }, $ctx)),
+        "</main>",
+      );
+    }
+
+    const ctx = createContext({ ...site, base: "" });
+    const page = await html(Page({ url: new URL("https://example.com/contact/") }, ctx));
+    const done = finish(ctx, page);
+    assert.equal(
+      done.html,
+      `<main class="page"><a href="/about/">About</a><p><label for="s1">Name &amp; surname</label><input id="s1"></p></main>`,
+    );
+    assert.equal(done.usage.head, "<title>Contact</title>");
+    assert.deepEqual(done.usage.links, [{ href: "/about/", attribute: "href", file: "input.tsx", start: 377 }]);
+  });
+});
+
+describe("$r, the children of <style> and <script>", () => {
+  const site: SiteInfo = { site: "https://example.com", base: "/", urls: "directory", assetsDir: "_stato", routes: pages };
+  const codes = (ctx: RenderContext): string[] => finish(ctx, "").usage.diagnostics.map((d) => d.code);
+
+  test("writes text, numbers, arrays and Html as they are, and drops true, false, null and undefined", () => {
+    const ctx = createContext(site);
+    assert.equal($r(ctx, "style", "a.tsx", 0, 1, "p > a & b", 1, ["<x>", null], new Html("<i>"), true, undefined), "p > a & b1<x><i>");
+    assert.deepEqual(codes(ctx), []);
+  });
+
+  test("awaits promises", async () => {
+    const ctx = createContext(site);
+    assert.equal(await $r(ctx, "script", "a.tsx", 0, 1, Promise.resolve("let a = 1 < 2;")), "let a = 1 < 2;");
+    assert.deepEqual(codes(ctx), []);
+  });
+
+  test("reports SS2006 for </style in a style, and </script or <!-- in a script, in any case", async () => {
+    for (const [tag, text] of [
+      ["style", "a{}</style><b>"],
+      ["style", "a{}</STYLE"],
+      ["script", '{"t":"</script>"}'],
+      ["script", "x </Script "],
+      ["script", "<!-- x"],
+    ] as const) {
+      const ctx = createContext(site);
+      await $r(ctx, tag, "src/pages/index.tsx", 10, 20, Promise.resolve(text));
+      const [diagnostic] = finish(ctx, "").usage.diagnostics;
+      assert.equal(diagnostic?.code, "SS2006", text);
+      assert.deepEqual([diagnostic?.file, diagnostic?.start, diagnostic?.end], ["src/pages/index.tsx", 10, 20]);
+    }
+  });
+
+  test("a closing sequence split over two children is still found", () => {
+    const ctx = createContext(site);
+    $r(ctx, "script", "a.tsx", 0, 1, "<", "/script>");
+    assert.deepEqual(codes(ctx), ["SS2006"]);
+  });
+
+  test("the other element's closing tag and <!-- in a style are not refused", () => {
+    const ctx = createContext(site);
+    $r(ctx, "style", "a.tsx", 0, 1, "/* </script> <!-- */");
+    $r(ctx, "script", "a.tsx", 0, 1, '"</style>"');
+    assert.deepEqual(codes(ctx), []);
+  });
+});
