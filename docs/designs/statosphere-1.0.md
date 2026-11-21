@@ -1,0 +1,1904 @@
+# StatoSphere 1.0
+
+*   **Author:** nader.zouauoi
+*   **Status:** Draft
+*   **Date:** 2026-11-21
+
+--------------------------------------------------------------------------------
+
+## Overview
+
+StatoSphere is a build tool for websites. An author writes pages and components
+in JSX and TypeScript. The `stato build` command turns them into plain HTML
+files, plus one small script per interactive component. Each script is loaded
+only by the pages that render its component. A page with no interactive
+component gets no `<script>` tag at all.
+
+The output is a folder of files. It must work on a server that does nothing
+except return the bytes of a file for a path.
+
+This document covers the 1.0 release: the compiler, the build and the dev
+server, which are milestones M0 to M6 of SPEC.md section 26. Milestones M7 and
+M8 (the policy tag, the manifest, budgets, the two extra output modes, source
+packages, the test helpers and the docs) come after 1.0 and get their own
+design. They appear below only where a 1.0 part must leave room for them.
+`stato deploy` is not planned.
+
+The behaviour of each feature is specified in [SPEC.md](../../SPEC.md) (Draft
+0.2). Its section 3 is the glossary for terms such as live component, capture,
+marker, flush, attach function and page entry. This document says how that
+behaviour is built: which parts exist, how they connect, and which files hold
+them. Where the two disagree, SPEC.md describes the intended behaviour and this
+document must be corrected, except for the changes listed under "Changes this
+plan makes to SPEC.md", which SPEC.md will be edited to match.
+
+Nothing is implemented yet. One spike has been run, against the TypeScript 7.1
+beta, to confirm the compiler can get the syntax trees and types it needs
+(SPEC.md section 28.2).
+
+## The Problem
+
+A site that is mostly content needs very little script: a menu, a set of tabs, a
+filter on a table, a cart badge. The author has three ways to add that script
+today, and each has a cost.
+
+1.  **Write the browser code by hand.** One file per widget, attached to
+    server-made HTML through `data-` attributes. The script is small and loads
+    only where it is used. The cost is that the markup and the script are two
+    separate descriptions of the same widget. A selector in the script and an
+    attribute in the markup can drift apart, and nothing reports it until a
+    visitor clicks. Each widget also repeats the same DOM plumbing: find the
+    elements, attach listeners, write the new state back.
+2.  **Use a component framework with hydration.** The author writes one
+    description, in JSX or a template. The cost is that the browser receives
+    the framework's runtime and re-runs each component to rebuild what the
+    HTML already shows. A page with one counter pays for the whole runtime.
+3.  **Use an islands tool.** Static pages ship no script, and only marked
+    components load. The cost moves but stays: each island still brings the
+    runtime of the framework it was written in.
+
+The gap is a tool where the author writes one description of a component, as in
+option 2, and the browser receives what a careful person would have written by
+hand, as in option 1.
+
+StatoSphere fills that gap with a compiler. Site structure is known at build
+time, so the compiler can work out, before the browser is involved, which
+element each piece of state affects. It then writes direct DOM code for those
+elements only.
+
+**How well the problem is established.** The evidence is one earlier site
+builder project by the same author. It used option 1 and ended with seven
+hand-written behaviour files, a registry kept in sync by a test, and a list of
+documented pitfalls. That is a real case, but it is one project. There are no
+measurements of how often authors hit this problem, and no users asking for the
+tool. The size figures in the goals are targets from hand-written examples and
+have not been measured on compiled output.
+
+## Goals
+
+Each goal has a test that decides whether it is met.
+
+*   **No script on static pages.** A page that renders no live component and no
+    behaviour contains no `<script>` element. A test over all build output
+    checks this.
+*   **Small scripts for interactive components.** The reference components stay
+    under their byte ceilings, minified and before compression: `Counter` 300
+    bytes, `Tabs` 450 bytes, `AmbientVideo` 350 bytes, and a page entry for one
+    eager component 200 bytes (SPEC.md section 25.1).
+*   **No shared runtime.** No scheduler, dependency tracker or component tree
+    reaches the browser. Shared helpers exist for five features only (client
+    lists, URL checking, live props, live context, stores), and each is loaded
+    only by pages that use that feature. A test over all build output fails if
+    a page loads a helper for a feature it does not use, or if any script in
+    the output comes from a package file other than those five helpers.
+*   **Works on a file server.** The reference site passes its browser tests when
+    served by `python3 -m http.server` and by `busybox httpd`, with no headers,
+    redirects or rewrites configured.
+*   **Readable without script.** With scripts disabled, every page of the
+    reference site shows its initial state with all build-time content
+    readable.
+*   **Fast edit loop.** On a site of 200 components and 500 pages, the time from
+    saving a file to the browser showing the change is under 300 ms at the 95th
+    percentile. It is measured by `test/bench.test.ts` on the generated site,
+    on the CI runner and on the owner's development machine; both must pass.
+*   **Repeatable output.** Two builds of the same sources, config and dependency
+    versions produce byte-identical files.
+*   **Errors over fallbacks.** Every construct the compiler cannot turn into
+    direct DOM code is a build error with a stable code, a source location and
+    a suggested fix. Each code has a test that triggers it and a near miss that
+    does not.
+*   **Two dependencies.** The published package depends on `esbuild` and
+    `typescript` and on nothing else. A test reads `package.json` and fails on
+    any other entry under `dependencies`. Nothing from the package runs in the
+    browser except the code listed under "What runs in the browser".
+
+## Non-Goals
+
+*   **Client-side routing.** Every navigation loads a new document.
+*   **Request-time rendering.** No server rendering per request, no streaming,
+    no server functions. All rendering happens in `stato build`.
+*   **Applications that are mostly client state.** Editors and dashboards are
+    out of scope. A client framework fits those better.
+*   **Live components inside lists built in the browser.** A row created in the
+    browser cannot contain a component with its own state.
+*   **Live components inside conditional branches.** A branch that can leave the
+    document cannot contain a component with its own state. This is a limit of
+    1.0, recorded as an open question.
+*   **Hydrating components from another framework.**
+*   **A state library** with selectors, middleware or time travel.
+*   **Markdown and MDX.** Not supported and not planned. `raw()` is an escape
+    hatch that inserts trusted markup unchanged, in the way `innerHTML` does.
+    It is not a content pipeline: markup passed to it gets no escaping, no link
+    check, no `base` prefix, no `.html` rewrite and no policy hash.
+*   **A deploy command.** The output is a folder. The hosting notes give the
+    upload order for a bucket; no `stato deploy` is built.
+*   **Image resizing and format conversion.**
+*   **A plugin system.** The only extension point is a list of esbuild plugins
+    for CSS and asset loading.
+*   **Replacing an existing product.** StatoSphere is a standalone tool. It is
+    not designed to be the rendering layer of the site builder project that
+    motivated it.
+
+## Open Questions
+
+These are unresolved. The first three can change the plan; "Risks and
+mitigations" says what is done about each. The last ten are feature questions
+carried over from SPEC.md section 28.1. Three earlier questions (the dev
+worker's cost, how the worker loads the server code, and the lint rule) were closed
+by the spikes in `scripts/spike/`.
+
+*   **TypeScript 7.1 is a beta.** The compiler depends on a programmatic API
+    that first ships in 7.1. The dependency is a range that admits betas and
+    not nightly builds, and the owner follows each beta release. If the API changes before the
+    stable release, the TypeScript layer changes with it. There is no fallback
+    to the TypeScript 6 API, because the two APIs are unrelated (Alternative
+    D). If 7.1 is withdrawn, the work waits.
+*   **The byte ceilings are unmeasured.** The example chunks in SPEC.md were
+    written by hand. Compiled output may be larger. Milestone 1 is the first
+    point where this is known.
+*   **The estimate is rough.** About 31 weeks for one person for M0 to M6
+    (SPEC.md section 26), with no allowance for the design being revisited
+    after Milestone 1.
+*   **The text wrapper.** Mixed text and state adds a `<span>`. Whether to offer
+    comment anchors as an opt-in.
+*   **State across hot reload.** Whether to keep component state when its client
+    code changes.
+*   **Replay for `load="interact"`.** The event that triggers a lazy load is not
+    replayed.
+*   **Handlers across components.** Passing a callback to a child is refused.
+*   **Per-row state in client lists.** Workable but verbose.
+*   **CSS strategy default.** Whether to merge small stylesheets.
+*   **Images.** The most likely first request from real sites.
+*   **Internationalisation.** Whether routing needs to know about languages.
+*   **Reserved attribute prefix.** Whether `data-c`, `data-r` and the others
+    need a configurable prefix.
+*   **Live components in conditional branches.** What it would take to lift the
+    limit listed under Non-Goals.
+
+## Critical User Journeys (CUJs)
+
+### CUJ 1: A static page ships no script
+
+*   **Given**: A project with a layout and a page that use only static
+    components.
+*   **When**: The author runs `stato build`.
+*   **Then**: The output folder contains one HTML file for the page and its
+    stylesheet. The HTML has no `<script>` element. The build report shows 0
+    bytes of script for the page.
+
+### CUJ 2: One interactive component costs only its own script
+
+*   **Given**: The site from CUJ 1, with a second page.
+*   **When**: The author adds `<Counter start={5} />` to the second page and
+    builds.
+*   **Then**: The second page's HTML shows `5`, carries a page entry, and loads
+    one chunk under 300 bytes. Clicking the buttons changes the number. The
+    first page is byte-identical to its previous build.
+
+### CUJ 3: The compiler refuses code it cannot compile well
+
+*   **Given**: A component that changes state in place, such as
+    `items.push(item)`.
+*   **When**: The author builds, or saves the file while `stato dev` runs.
+*   **Then**: The build fails with `SS1102`, the file, line and column, a
+    one-line reason, and the fix `items = [...items, item]`. No output is
+    written. In dev, the same message appears in an overlay and clears on the
+    next good save.
+
+### CUJ 4: An edit shows up without losing state
+
+*   **Given**: `stato dev` is running and the browser shows a page with a
+    counter at 7.
+*   **When**: The author edits build-time text elsewhere on that page and
+    saves.
+*   **Then**: The text changes in the browser within the edit-loop target, the
+    page does not reload, and the counter still shows 7.
+
+### CUJ 5: The site works on a host that only serves files
+
+*   **Given**: A built site and a server that only returns files and serves
+    `index.html` for a folder, such as `python3 -m http.server`.
+*   **When**: The author copies the output folder to that server.
+*   **Then**: Every page and script works with no headers, redirects or rewrite
+    rules configured, and so does every link written through an attribute.
+    Links inside markup passed to `raw()` are the author's responsibility. A
+    host that returns objects by exact key only, such as a bare bucket, needs
+    `urls: "file"`. File names and link rewriting for that mode are built in
+    M0; its browser run at host level 0 joins the test suite in M7.
+
+### CUJ 6: A visitor without script can read the page
+
+*   **Given**: A built page with tabs, and a browser with scripts disabled.
+*   **When**: The visitor opens the page.
+*   **Then**: All build-time content is readable. Controls that need script are
+    hidden by the site's CSS until the component's root has `data-enhanced`.
+
+## Technical Plan (Architecture)
+
+SPEC.md defines what each feature does. This section defines the parts that
+produce that behaviour and how data moves between them.
+
+### The parts
+
+StatoSphere is one npm package. At run time it uses one main process, two
+child processes that run third-party programs (the TypeScript compiler and
+esbuild), and one or more worker threads.
+
+```text
+ main process (Node)
+ ┌──────────────────────────────────────────────────────────────────────┐
+ │  CLI ── config ── router                                             │
+ │                                                                      │
+ │  compiler                                                            │
+ │   ├─ TypeScript session ◄────► TypeScript 7 compiler (child process) │
+ │   ├─ analyse  ──► module model (cached per file)                     │
+ │   ├─ emit-server ─┐                                                  │
+ │   └─ emit-client ─┤                                                  │
+ │                   ▼                                                  │
+ │  build ── esbuild plugin ◄───► esbuild (child process)               │
+ │   │        server graph, then client graph, then CSS                 │
+ │   │                                                                  │
+ │   ├─ render pool ◄── messages ──► render worker(s) (worker threads)  │
+ │   │                               load the server modules, run       │
+ │   │                               `paths`, return HTML + usage       │
+ │   ├─ page finaliser: entry script, head tags, CSP, link check        │
+ │   └─ writer: fresh output folder, manifest, report                   │
+ │                                                                      │
+ │  dev server: HTTP, file watcher, change classifier, event stream     │
+ └──────────────────────────────────────────────────────────────────────┘
+```
+
+| Part               | Job                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| CLI                | Parses the command and flags, loads config, calls one command function                |
+| Router             | Maps files under `src/pages/` to routes; holds redirects                              |
+| TypeScript session | Keeps one project open in the TypeScript 7 compiler; returns syntax trees and types   |
+| Analyse            | Turns one module's syntax tree and types into a module model, plus diagnostics        |
+| Emit-server        | Writes the module variant that returns HTML strings                                   |
+| Emit-client        | Writes the module variant that holds one attach function per live component           |
+| esbuild plugin     | Hands the right variant to esbuild for each file; defines the virtual modules         |
+| Render pool        | Owns the render workers; sends them `paths` and `render` requests                     |
+| Render worker      | Imports the server modules and runs them                                              |
+| Page finaliser     | Completes each page's `<head>`, checks links and budgets                              |
+| Writer             | Writes the output folder, the manifest and the report                                 |
+| Dev server         | Serves pages and chunks from memory, watches files, pushes update events              |
+
+### The compiler
+
+The compiler has three stages. Only the first talks to TypeScript.
+
+**1. TypeScript session.** One object wraps the `typescript/sync` API. It opens
+the project's `tsconfig.json` once and keeps it open. It offers four calls:
+give me the syntax tree of a file, give me the types of these nodes in one
+request, tell the compiler this file's text changed, and close. The API runs
+the compiler in a child process, so every call is a message. Analyse therefore
+collects all the nodes it needs types for in a module and asks once. If the
+child process exits, the session starts it again, reopens the project and
+repeats the request once. A second exit on the same request is an error that
+names the file, so a request that always crashes the compiler cannot loop.
+
+**2. Analyse.** Input: one module's syntax tree, and types on request. Output:
+a **module model**, a plain data structure that both emitters read. For each
+component it records:
+
+*   state variables, derived constants, live props, refs, client functions,
+    effects and `$client` bodies, each with its source range;
+*   every binding, with the element it sits on, what it writes (attribute,
+    property, text, branch, list, live prop pass) and which state it reads;
+*   every handler, with its event, its element and its delegation decision;
+*   every capture, with the fields to serialise and where they are written;
+*   the marker number of each marked element;
+*   conditional branches and lists, with their nesting;
+*   the flush plan: one bit per state variable and one group per dependency
+    mask.
+
+SPEC.md rules numbered `SS1xxx` are checked here, with four exceptions.
+`SS1010` and `SS1011` need only the syntax tree and are reported by
+emit-server, which exists a milestone before analyse. `SS1120` and `SS1320`
+depend on what a component outputs and are reported during render, as SPEC.md
+section 20 says. The code ranges are: `1xxx` compile errors, `2xxx` errors
+found while rendering, `3xxx` warnings, `4xxx` dev run-time checks.
+
+Analyse needs a few facts about other modules: whether an imported component
+is live, which of its props are declared `Live`, whether an imported name is a
+store or a context. Each module therefore also produces a small **facts**
+record holding those answers. This is what lets a parent compile knowing only
+the child's declaration.
+
+The model is cached by file path. It is recomputed when the file's own text
+changes or when any module it imports, directly or through other modules,
+changes. Facts alone are not a safe key, because analyse also reads types that
+come from other modules' bodies, such as the inferred return type of an
+imported function. A change to `tsconfig.json` or to an ambient declaration
+file drops every cached model. A one-shot build analyses each module once and
+needs no cache, so the cache is built with the dev server in M2.
+
+**3. Emit.** Each emitter takes the model and the original source text and
+writes new source text. It copies the author's code by source range and
+inserts generated code around it. It does not rebuild code from the syntax
+tree. The output is TypeScript without JSX; esbuild strips the types. Each
+emitter also returns a source map built from the ranges it copied, so esbuild
+can chain it.
+
+*   **Emit-server** turns JSX into string concatenation with escaping calls,
+    replaces `$state(x)` and `$derived(x)` with `x`, drops handlers, effects
+    and `$client` bodies, and writes markers and captures into the HTML it
+    produces. Every component gains a hidden second parameter, the render
+    context.
+*   **Emit-client** replaces each live component with an attach function and
+    keeps the module-scope code those functions use.
+
+### The esbuild plugin and the three graphs
+
+One plugin serves three esbuild builds. It is created per build with a mode.
+
+| Build  | Entries                                                                    | Plugin returns for a `.tsx` file | Output                          |
+| ------ | -------------------------------------------------------------------------- | -------------------------------- | ------------------------------- |
+| Server | The render entry, plus every page, layout and component module on its own  | The server variant               | One hashed ESM file per module, in the cache folder |
+| Client | One per live component, behaviour and store found by the server build      | The client variant               | Hashed chunks, held in memory   |
+| CSS    | One per component stylesheet and one per layout chain, or one for the site | Nothing; CSS only                | Hashed stylesheets              |
+
+The server build runs first. While it runs, analyse registers every live
+component, behaviour and store it meets. That registry is the entry list of the
+client build, so the client build cannot start before the server build ends.
+The CSS build uses the list of stylesheet imports recorded per module and can
+run alongside the client build.
+
+The plugin also defines virtual modules: one entry module per live component
+that re-exports its attach function, the render entry that maps routes to page
+modules, and the internal helpers (`reconcile`, `safeUrl`, live props, live
+context, store), which resolve to files inside the package.
+
+**The server build keeps modules apart.** It does not produce one bundle.
+Every server-variant module is an entry point, and esbuild's code splitting
+writes each module's code to its own file, named with a hash of its content
+and of the files it imports. The files go to a cache folder inside the
+project, `node_modules/.cache/statosphere/`. A render worker imports the
+render entry from there by file URL. Node loads the files as it loads any file
+in the project, so package imports resolve with no custom loader and stack
+traces show real paths.
+
+The reason is what happens on an edit. A module that did not change, and
+imports nothing that changed, keeps its file name. Node has already loaded
+that file and does not load it again. An edit therefore reloads the edited
+module and the modules that import it, up to the pages, and nothing else.
+Module-scope data in unchanged modules is not copied, and a class defined in
+an unchanged module stays the same class.
+
+After each rebuild the build writes only the files that are new, and deletes
+files that none of the three newest versions use. It deletes the folder when
+it ends. Client chunks and stylesheets are held in memory.
+
+The spike compared this with one bundle per rebuild. On a site with heavy
+module-scope work, an edit took 56 ms instead of 175 ms at the 95th
+percentile, and the worker's heap after 50 edits was 175 MB instead of
+3430 MB. On a light site it took 50 ms instead of 31 ms, because an edit
+writes and loads about 15 small files (Alternatives K and Q).
+
+### Rendering in worker threads
+
+A dynamic route's page module exports a `paths` function (SPEC.md 6.2). The
+author writes it. It runs at build time, decides which pages the route
+produces, and returns one `{ params, props }` entry per page. It may read
+files or fetch data, so it can be slow.
+
+The server modules never run in the main process. A **render worker** imports
+them and answers three requests:
+
+| Request             | Returns                                                                |
+| ------------------- | ---------------------------------------------------------------------- |
+| `paths(route)`      | The route's list of `{ params, props }`                                |
+| `render(page)`      | The page's HTML and a usage record                                     |
+| `renderFile(route)` | The text or bytes of a non-HTML route such as a sitemap                |
+
+A worker holds no site-wide knowledge of its own, so two things reach it in
+messages. The `load` request carries the site's `site`, `base` and `urls`
+values, which the URL helper needs during render. The `renderFile` request
+carries the list of every built page, which SPEC.md 6.5 passes to the route's
+function as `routes`. The main process builds that list from the `paths`
+answers of all workers, in route order and then in `paths` order, and sends
+`renderFile` requests only after every `paths` request has been answered. A
+non-HTML route can therefore render in any worker.
+
+The **usage record** is everything the main process needs to finish the page:
+which live components rendered and with which load strategy, which stylesheet
+modules were used, the hoisted `<Head>` content, every internal link and its
+source attribute, the captures written, and any `SS2xxx` error found during
+render.
+
+**Where `paths` results live.** In the worker that ran the function. Props are
+passed to the page by reference and are never copied, as SPEC.md 6.2 requires.
+Only the list of params crosses to the main process, which needs it to name the
+output files.
+
+In `stato build` the pool holds several workers, sized to the machine. All
+pages of one route render in the worker that ran that route's `paths`, so
+`paths` runs once per build. Work is uneven when one route holds most of the
+pages. The result does not depend on which worker rendered a page: `$id()`
+counts per page, and component ids come from a hash of the component's path
+and name.
+
+In `stato dev` the pool holds one worker, and it stays alive across rebuilds.
+After each rebuild the worker imports the new render entry, which loads only
+the module files that are new. The worker keeps each route's `paths` result
+together with the page module that produced it, and reuses the result while
+that page module is still the loaded one. A page module is replaced when its
+own file, or anything it imports, changes. `paths` then runs again, with the
+new code, so a stored result is never rendered by a different copy of the
+module that made it.
+
+A worker cannot unload code it has loaded. The old copy of each edited module
+therefore stays in memory until the worker is **recycled**: ended and replaced
+by a new one. The pool recycles the worker after 50 rebuilds or when its heap
+passes 512 MB, whichever comes first. A recycle also ends a worker that has
+not answered a request for 30 seconds. In the spike's heaviest case the heap
+reached 175 MB after 50 edits, so the heap limit is a guard and the rebuild
+count is what normally triggers a recycle.
+
+Four consequences follow:
+
+*   Editing a component that a dynamic route's page renders replaces that
+    page module, so its `paths` runs again on that edit. A `paths` function
+    that does slow work on every call makes those edits slow. The remedy is
+    the pattern of SPEC.md 12.1: load the data in a separate module and keep
+    the promise at module scope. That module is not replaced by an edit to a
+    component, so the data is loaded once and `paths` returns at once. The dev
+    server prints the time of any `paths` call over 100 ms with this advice.
+*   The first request after a recycle runs `paths` again and reloads all
+    module-scope data.
+*   Timers and open handles started by user modules at module scope pile up
+    between recycles, one set per copy of an edited module.
+*   A file that site code reads from disk at run time, such as a folder of
+    content, is not part of the import graph. The watcher therefore treats any
+    change to a project file outside the import graph, the output folder and
+    `node_modules` as a change to the site's data: the worker is recycled and
+    the browser gets `reload`. Recycling, not only dropping `paths` results,
+    is needed because the data may be held at module scope. This is slower
+    than it needs to be and never shows stale content.
+
+### Finishing a page without an HTML parser
+
+The build never parses the HTML it wrote. Three mechanisms make that possible:
+
+*   **The head.** Emit-server knows where the root layout's `<head>` is in the
+    source. It writes a placeholder after the charset and viewport tags. The
+    page finaliser replaces the placeholder with the policy tag, the hoisted
+    head content, the stylesheet links, the preloads and the page entry.
+*   **Links.** The helper that writes `href` and `src` attributes during render
+    applies `base`, rewrites to the `.html` form when `urls` is `"file"`, and
+    records the link in the usage record. Link checking reads that record.
+*   **Policy hashes.** The finaliser hashes the inline scripts it wrote itself.
+    An inline `<script>` or `<style>` written by the author is recorded by
+    emit-server at the point it is rendered.
+*   **Document order.** `async` components finish in any order, but `$id()`
+    numbers and `<Head>` contributions follow document order (SPEC.md 6.4,
+    7.6). During render, `$id()` and `<Head>` each write a short token into
+    the HTML. When the page's HTML is complete, the worker reads the tokens
+    from left to right, numbers the ids, merges the head contributions in
+    that order and removes the tokens. The contract "Render helpers and
+    emitted code" gives the token format.
+
+The page entry is generated from the usage record: static imports for eager
+components, and only the loader code for the strategies that page used.
+
+### The dev server
+
+```text
+ file saved
+     │
+     ▼
+ watcher ──► TypeScript session: text changed
+     │
+     ▼
+ server build (incremental) ──► render worker loads the new version
+     │
+     ▼
+ client build (incremental), CSS build
+     │
+     ▼
+ change classifier ──► event stream ──► dev client in the browser
+```
+
+The **change classifier** decides which event to send by comparing hashes
+before and after the rebuild:
+
+| What changed                                    | Event       |
+| ----------------------------------------------- | ----------- |
+| A component's server variant, or a page's data  | `html`      |
+| A live component's client chunk                 | `component` |
+| A stylesheet                                    | `css`       |
+| Config, the route list, the root layout's shell | `reload`    |
+| Any diagnostic                                  | `error`     |
+
+A page request renders that one page through the worker and finalises it the
+same way a build does. Client chunks and stylesheets are served from memory.
+The dev client diffs the previous server HTML against the new one in the
+browser, using the browser's own parser.
+
+The watcher uses `node:fs` recursive watching. No watcher library is added.
+
+### Test helpers and the register hook (after 1.0)
+
+Both arrive with M8. They are described here because they reuse the compiler
+stages unchanged.
+
+*   **`statosphere/test`** exposes `render`, which calls the same compiler and
+    runs the server variant in the test's own process, and `attach`, which runs
+    a component's client variant on an element the test supplies.
+*   **`statosphere/register`** is a Node module hook for an author's own test
+    runner. It compiles `.tsx` files on import with the same analyse and emit
+    stages, using one TypeScript session for the process. It is a different
+    hook, and the build itself uses none.
+
+### What runs in the browser
+
+Four kinds of code reach the browser from a build. The page finaliser writes
+the page entry. The client build produces the other three: the attach
+functions emitted from the site's own components, the site's own behaviour
+files, and the helper modules a page's components import. The helpers are the
+only hand-written package code that reaches the browser. They are plain
+modules with no state at module level apart from one `WeakMap` each in the
+live props and live context helpers. In dev, the dev client, the overlay and
+the run-time checks are added.
+
+### Changes this plan makes to SPEC.md
+
+Each row is a decision of the owner, who is the author of both documents.
+SPEC.md is edited to match in M0.
+
+| SPEC.md says                                                         | This plan needs                                                                                              |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 17.1: the server and client builds run in parallel                   | The client build starts after the server build, because its entry list comes from it                         |
+| 18.1: `paths` results are cached until a file they depend on changes | Cached until the route's page module or anything it imports changes, any project file outside the import graph changes, or the worker is recycled |
+| 18.1: "Two esbuild contexts"                                         | Three contexts: server, client and CSS                                                                       |
+| 24: "the two esbuild builds"                                         | Three builds: server, client and CSS                                                                         |
+| 24: public entry points are `statosphere`, `/test` and `/register`   | Adds `statosphere/jsx-runtime`, types only                                                                   |
+| 24: development adds a browser test driver "and nothing more"        | Also adds Biome as the linter                                                                                |
+| 24: `jsx.d.ts` is generated "from web platform data"                 | Generated from TypeScript's DOM library, with a hand-kept exception table                                    |
+| 24: the repository tree                                              | Gains `test/`, `scripts/`, `lint-rules/` and `src/compiler/ts/`                                              |
+| 5.3: the config loads "through the same esbuild pass as the site"    | The config is bundled on its own, before the site's builds                                                   |
+| 26: Milestone 1 covers "diagnostics 10xx to 11xx"                    | Each code is built in the milestone that builds its feature                                                  |
+| 26: if 7.1 is not stable, "the work pins the beta"                   | A range that admits betas and release candidates but no nightly build; the owner follows each beta           |
+| 18.1: rebuilt output is "held in memory"                             | The server modules are written to a cache folder, one file per module; client chunks and stylesheets stay in memory |
+| 17.2: file names such as `counter-4f1a2b3c.js`                       | The hash is esbuild's own: eight characters, upper-case letters and digits                                   |
+| 28.2: "2 to 3 ms from an edit to fresh types"                        | About 12 ms at the 95th percentile, of which 2 to 3 ms is the type query                                     |
+| 17.1, steps 3 and 5: the server graph is one bundle                  | One file per module with a content hash in its name, so an edit reloads only what changed                    |
+| 23.2: expected fixture files `server.js` and `client.js`             | `server.ts` and `client.ts`: the emitters' own output before esbuild                                         |
+| 26: 1.0 is M0 to M8, about 38 weeks                                  | 1.0 is M0 to M6, about 31 weeks; M7 and M8 follow                                                            |
+| 19.4, 5.4 and `SS2070`: `stato deploy`                               | Removed. Section 19 keeps the upload order as guidance for any tool                                          |
+| 24: public entry points                                              | Also adds `statosphere/render`, which emitted server code imports. It is internal and site code must not import it |
+| 6.5: `routes` "lists every built page", with no entry shape          | Each entry is `{ route, url, params }`: the route pattern, the page's URL with `base` applied in the link form of the `urls` mode, and its params. Entries are in route order, then `paths` order |
+| 7.6: `$id()` gives `s1`, `s2`, … "in document order"                 | Document order is the order in which the ids first appear in the page's HTML. An id that is never written into the page is numbered after those that are, in call order |
+| 6.1: the output column covers `urls: "directory"` only               | Gains a column for `urls: "file"`: `index.html`, `about.html`, `blog/index.html`, `blog/<slug>.html`, `docs/<a>/<b>.html`, `404.html`, and non-HTML routes unchanged. A page link is rewritten to `/` plus that file name, so `/` becomes `/index.html` and `/blog/` becomes `/blog/index.html`. A query string and a fragment are kept |
+| 6.2: the build percent-encodes a param "in file names and links"     | A file name holds the param as written; only links are percent-encoded. A file server decodes the request path before it looks the file up, so an encoded file name would never be found |
+| 6.2, 20: `SS2003` is two `paths` entries with the same params        | `SS2003` also covers a page of a dynamic route whose output file is the output file of another page          |
+| 6.1, 20: `SS2001`, "the same route"                                  | Two files have the same route when their route patterns are equal once every param name is replaced by one placeholder: `about.tsx` and `about/index.tsx`, or `[slug].tsx` and `[id].tsx` in one folder |
+| 6.3, 20: `SS2004`, a root layout that "renders no" `<html>`, `<head>` or `<body>` | The three elements must be written in the root layout file itself, with `<html>` as the outermost element. A `<head>` rendered by a component the layout calls is `SS2004` |
+| 6.6: an internal link must match a "route, public file or redirect"  | It must match a page, any other file the build writes (a non-HTML route, a file under `assetsDir`, `404.html`), a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked |
+| 7.2, 20: `SS1010` names `className` and `htmlFor`                    | `SS1010` is any name in the table of React attribute names in `src/compiler/html-tables.ts`, on a host element. A prop passed to a component is never `SS1010`. A name with an upper-case letter that is not in the table is left alone, because SVG has such attributes |
+| 5.4: `stato preview` flags have no defaults                          | `--port` 4173, `--host` `localhost`, `--level` 1                                                             |
+| 17.7: "`--report json` writes the same data"                         | It prints one JSON document to standard output in place of the text report: `{ "pages": [{ "url", "file", "htmlBytes", "scriptBytes", "scriptGzipBytes", "chunks", "captures" }] }`, pages in route order. Everything else the build prints goes to standard error |
+| 26: M7 covers `urls: "file"` and "report"                            | Both are built in M0, because the reference hosts and the gate need them. M7 adds budgets and captures to the report |
+| 26: the exit tests of M7 and M8 say "deploys"                        | M7: "The example site, using one source package, runs at host levels 0, 1 and 2". M8: "A new user builds the tutorial site from the docs alone and uploads it by hand" |
+| 5.3, 19.3, 24: other mentions of `stato deploy`                      | Removed with it: the `deploy` option row in 5.3, "`stato deploy` skips it" in 19.3 and the `deploy/` folder in the tree of 24 |
+| 24: development adds a browser test driver "and nothing more"        | Also adds `@types/node`, types only. `tsc` cannot check code that imports `node:fs` without it               |
+
+### How the plan maps to the milestones
+
+| Milestone | Parts built                                                                                         |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| M0        | CLI, config, router, TypeScript session, emit-server for static JSX, server and CSS builds, render pool, page finaliser, writer |
+| M1        | Analyse, the module model and facts, emit-client, the client build, the page entry                  |
+| M2        | Dev server, watcher, change classifier, dev client, source maps                                     |
+| M3        | Branches, refs, effects, `$client`, load strategies, behaviours, `stato explain`                    |
+| M4        | Projections, data islands, type-based capture narrowing, control bindings                           |
+| M5        | Client lists, the `reconcile` and `safeUrl` helpers, `$resource`                                    |
+| M6        | Live props, contexts, stores and their helpers                                                      |
+| M7 (after 1.0) | Policy tag, manifest, redirect stubs, the level-0 browser run of `urls: "file"`, `scripts: "inline"`, budgets, source packages |
+| M8 (after 1.0) | Test helpers, the register hook, docs                                                          |
+
+1.0 ends with M6. Until M8, the only documentation is `README.md` and the
+diagnostic messages.
+
+## Alternatives Considered
+
+These alternatives come from the design discussion that produced SPEC.md Draft
+0.2 and from the review of this plan. "The owner" is the author of both
+documents. Where the owner chose between options, the entry records the
+decision and the trade-off that was accepted. These decisions are closed
+unless an entry says it is open.
+
+### Alternative A: Use an existing islands tool with a component framework
+
+*   **Pros**: Exists today. Static pages already ship no script. Large
+    ecosystems, including Markdown and image handling.
+*   **Cons**: Each island loads the runtime of the framework it is written in
+    and re-runs the component in the browser to take over the HTML.
+*   **Reason for Rejection**: It does not meet the "no shared runtime" goal. A
+    page with one counter still pays for a runtime. This is the gap the project
+    exists to fill, so accepting it means not building the project.
+
+### Alternative B: Hand-written behaviour files only
+
+*   **Pros**: No compiler to build. Output is as small as the author makes it.
+    Proven in the site builder project that motivated this work.
+*   **Cons**: Markup and script describe the same widget twice and can drift
+    apart. Every widget repeats the same DOM plumbing.
+*   **Reason for Rejection**: It is the problem statement. It is kept as the
+    escape hatch (behaviours, SPEC.md section 14) for third-party widgets and
+    for anything the compiler refuses.
+
+### Alternative C: A compiler written in Rust, or a separate fast parser
+
+*   **Pros**: Full control over parse speed. No dependency on a TypeScript API
+    that is still in beta.
+*   **Cons**: A parser alone gives no types, and the compiler needs types for
+    capture narrowing and serialisation checks. A third dependency, or a second
+    codebase in another language.
+*   **Reason for Rejection**: A spike on `typescript@7.1.0-beta` showed the
+    TypeScript 7 API returns what the compiler needs, with about 12 ms at the
+    95th percentile from an edit to fresh types for a module, on a generated
+    project of 200 components. Speed was the only reason to consider Rust, and
+    the measurement removed it. This is revisited if that figure passes 50 ms
+    on the reference site.
+
+### Alternative D: Use whichever TypeScript version the project has installed
+
+*   **Pros**: One copy of TypeScript in the project. Works for projects on
+    TypeScript 6.
+*   **Cons**: The TypeScript 6 and 7 APIs are unrelated. Supporting both means
+    two front ends for the compiler, each with its own syntax tree types.
+*   **Reason for Rejection**: StatoSphere carries its own `typescript` 7.1
+    dependency instead, and the project's own version can be 6 or 7. One front
+    end is built, not two.
+
+### Alternative E: Plain `const` declarations that are reactive when they read state
+
+*   **Pros**: Nothing extra to type. Looks like ordinary JSX component code.
+*   **Cons**: A reader cannot tell a live value from a build-time one. Turning a
+    value into state silently turns every declaration downstream of it into
+    browser code, which starts shipping helpers and data with no visible
+    change at those lines.
+*   **Reason for Rejection**: The owner chose explicit `$derived`. The silent
+    shipping case conflicts with two stated principles: pay only for what you
+    use, and refuse what cannot be compiled well.
+
+### Alternative F: Render both branches of a conditional and toggle `hidden`
+
+*   **Pros**: No node is ever moved or created. Simplest generated code. This
+    was the original design in SPEC.md Draft 0.1.
+*   **Cons**: The inactive branch is evaluated at build time and in every
+    flush, so `{error && <p>{error.message}</p>}` throws while `error` is
+    empty. TypeScript's narrowing tells the author the code is safe.
+*   **Reason for Rejection**: It throws on `{x && <p>{x.field}</p>}` whenever
+    `x` is empty. The owner chose that inactive branches ship in a `<template>`
+    and move in and out. The trade-off accepted is that a branch cannot contain
+    a live component (`SS1320`).
+
+### Alternative G: Refuse state passed to a child component
+
+*   **Pros**: No channel between components, so no helper module and no
+    subscription path. Components stay fully independent.
+*   **Cons**: Common cases such as a badge or an icon that depends on parent
+    state must be written as host elements inside the parent.
+*   **Reason for Rejection**: The owner chose live props, a one-way channel from
+    parent to child. A middle option, inlining static children into the parent,
+    was also declined. The trade-off accepted is one
+    more shared helper and a `Live<T>` marker that child components must
+    declare.
+
+### Alternative H: Import the server bundle into the main process
+
+*   **Pros**: Fewest moving parts. Ordinary stack traces. Props pass by
+    reference with no copying.
+*   **Cons**: Node cannot unload an imported module. Each rebuild in dev leaves
+    the previous module graph and its data in memory, and a hang in user code
+    hangs the dev server.
+*   **Reason for Rejection**: The owner chose a worker thread, so a hang in
+    user code cannot hang the dev server and memory can be freed by replacing
+    the worker. A third option, Node's `vm` modules, was also declined; it
+    depends on an experimental API. The worker is long-lived (see Alternatives
+    I and J), so old copies of edited modules stay in memory until it is
+    recycled.
+
+### Alternative I: Keep `paths` results in the main process and copy them
+
+*   **Pros**: Results survive any number of worker replacements, so `paths`
+    reruns only when its own code changes.
+*   **Cons**: Props cross a thread boundary. They must survive a structured
+    clone, so functions are refused and class instances lose their methods.
+*   **Reason for Rejection**: The owner chose this first, then reversed it
+    because it contradicts SPEC.md 6.2, which passes props by reference. Props
+    now stay in the worker that produced them.
+
+### Alternative J: A new worker for every rebuild
+
+*   **Pros**: Memory is fully freed on every edit. No recycle rule to tune.
+    Stored props never outlive the modules that made them, so `instanceof`
+    holds. The spike measured it at about 30 ms slower per edit than a
+    long-lived worker, and still under 240 ms in the heaviest case tried.
+*   **Cons**: With props held in the worker, every server edit reruns `paths`
+    for the page being viewed, which contradicts SPEC.md 18.1 and misses the
+    300 ms goal when `paths` is slow.
+*   **Reason for Rejection**: The owner holds the 300 ms goal as fixed, and
+    this option misses it whenever `paths` is slow. The long-lived worker that
+    is recycled stays. The trade-off accepted is memory that grows between
+    recycles and a slow first edit after each one. With one file per module
+    the long-lived worker measured 50 to 56 ms for its part of the loop, less
+    than a new worker per rebuild in the heavy case, and class identity holds
+    without replacing the worker.
+
+### Alternative Q: One server bundle per rebuild
+
+*   **Pros**: One file to write and load. About 20 ms faster per edit on a
+    site with little module-scope work. This was the plan before the spike.
+*   **Cons**: Every rebuild loads the whole site again. The worker keeps one
+    copy of all module-scope data per rebuild: 3430 MB after 50 edits in the
+    spike's heavy case, against a 512 MB recycle limit. A stored `paths`
+    result is rendered by a newer copy of its own classes, so
+    `props instanceof SomeSiteClass` fails after an edit.
+*   **Reason for Rejection**: The owner found the memory use excessive. One
+    file per module removes the cause: 175 MB in the same case, a faster edit
+    there, and no class-identity limit. The trade-off accepted is about 20 ms
+    per edit on light sites, some hundreds of small files in the cache folder,
+    and `paths` rerunning when a component its page renders is edited.
+
+### Alternative K: Keep the server bundle in memory and load it through a module hook
+
+*   **Pros**: No disk write and no folder to clean up. Matches SPEC.md 18.1 as
+    written.
+*   **Cons**: A custom loader that must match Node's resolution of external
+    packages. Stack traces show made-up URLs. `module.registerHooks` is marked
+    "active development" in Node 22, which is the reason `vm` modules were
+    declined.
+*   **Reason for Rejection**: The owner asked for a measurement before
+    choosing. The spike found the cache folder 1 to 10 ms slower per edit, with
+    a disk write under 2 ms, on Windows. That is too small to pay for a custom
+    loader. Linux was not measured; its file writes are not expected to be
+    slower.
+
+### Alternative L: A discovery pass so both builds run in parallel
+
+*   **Pros**: A shorter full build. Matches SPEC.md 17.1 as written.
+*   **Cons**: The compiler would walk the import graph itself, and its walk can
+    disagree with esbuild's when an alias or a resolver plugin is in use.
+*   **Reason for Rejection**: The owner chose to run the client build after the
+    server build, so esbuild's walk is the only one and the two cannot
+    disagree.
+
+### Alternative M: ESLint with typescript-eslint, or a test with no linter
+
+*   **Pros**: ESLint has the longest-used API for custom rules. A test alone
+    adds no dependency.
+*   **Cons**: typescript-eslint needs the TypeScript 6 API, so the repository
+    would carry a second TypeScript copy, and lint and build would read the
+    code with different versions. A test alone lints nothing else and shows
+    nothing in the editor.
+*   **Reason for Rejection**: The owner chose Biome. A framework's own code
+    needs enforced rules, and Biome brings them as one package with its own
+    parser and no TypeScript copy. The spike wrote the client-helper rule as a
+    Biome plugin of 12 lines and it reported every violation in the test file.
+    The trade-off accepted is that the plugin finds module-level state by the
+    text of a declaration, so state returned from a function call is not
+    caught.
+
+### Alternative N: Pin an exact TypeScript version until 7.1 is stable
+
+*   **Pros**: Every install gets the compiler the code was tested with.
+*   **Cons**: Each new beta needs a deliberate bump.
+*   **Reason for Rejection**: The owner chose a range and will follow each beta
+    release. The plain range `>=7.1.0-0` cannot be used: the spike found that
+    npm resolves it to a nightly build. The range is therefore
+    `>=7.1.0-beta <7.1.0-c || >=7.1.0-rc <7.1.0-s || >=7.1.0`, which admits
+    betas, release candidates and stable releases and no nightly. The
+    trade-off accepted is that a later beta which changes the API can break a
+    fresh install until StatoSphere is updated.
+
+### Alternative O: Built-in Markdown, or a contract for source loaders
+
+*   **Pros**: Many content and documentation sites are written in Markdown.
+*   **Cons**: A Markdown parser is a third dependency. MDX output calls a JSX
+    runtime, which StatoSphere does not have.
+*   **Reason for Rejection**: The owner does not plan to support Markdown.
+    `raw()` exists to insert trusted markup unchanged, as `innerHTML` does. It
+    is not a route for content, so the build does not check what it inserts.
+
+### Alternative P: Component ids assigned by a site-wide sort
+
+*   **Pros**: Ids of one or two letters, so slightly smaller HTML.
+*   **Cons**: Adding one component renames others. Every affected chunk gets a
+    new hash, which defeats long-lived caching of unchanged components.
+*   **Reason for Rejection**: Ids now come from a hash of the component's path
+    and name, four letters long, so they depend only on the component itself.
+    The one exception is a collision, where both components take a fifth
+    letter (SPEC.md 16.5). With 26 letters and 200 components the chance that
+    a site has any collision is about 4 percent.
+
+## Risks and mitigations
+
+| Risk | What is done about it |
+| ---- | --------------------- |
+| Compiled chunks miss the byte ceilings | Decided at the end of M1 on `Counter` and `Tabs`. At or under the ceiling: continue. Up to 25 percent over: the ceiling in SPEC.md 25.1 is raised to the measured size with the cause recorded, and work continues. More than 25 percent over: work stops and the emitted code's design is revisited before M2. The 25 percent line is the owner's to change |
+| The TypeScript 7.1 API changes in a later beta | Only `src/compiler/ts/` imports `typescript`, and a lint rule enforces that. The version range admits no nightly build. A fresh install can break until StatoSphere is updated; the owner accepts this |
+| The edit loop misses 300 ms | The worker's share is measured: 50 ms on a light site, 56 ms on one with heavy module-scope work. The compiler's share is not measured until M2. If the whole loop misses at M2, the measured parts say where the time goes |
+| The dev worker's memory grows | One file per module keeps growth to the edited modules: 175 MB after 50 edits in the heaviest case measured. Recycled after 50 rebuilds or 512 MB. Each recycle is logged with the heap size |
+| A slow `paths` reruns when a component on its page is edited | The dev server reports any `paths` call over 100 ms and points to the module-scope pattern of SPEC.md 12.1 |
+| An edit to a module that most of the site imports reloads most of the site | Accepted. It costs what one bundle per rebuild cost on every edit |
+| A site's code hangs or crashes a worker | A request with no answer for 30 seconds ends the worker. In a build that is an error naming the route; in dev the worker is replaced |
+| One route holds most of a site's pages | All its pages render in one worker, so that route gets no parallel speed-up and its props sit in one heap. This is a stated limit of 1.0, not a defect to fix |
+| Shared data fetched at module scope differs between build workers | Module-scope code runs once per worker. A site that needs one snapshot for the whole build fetches it in `paths` of one route or reads a file it wrote beforehand. Documented with the build |
+| The estimate of 31 weeks has no allowance | The M1 decision above is the planned point to revise it |
+| No real site has used the tool | Before M4, two widgets from the site builder project that motivated the work are rewritten as components and compared with the hand-written originals for size and source length |
+
+--------------------------------------------------------------------------------
+
+## Non-Functional Requirements
+
+### Security and privacy
+
+*   **Captured values are public.** Anything client code reads from build-time
+    data is written into the page source. The compiler serialises only the
+    fields it can prove are read, refuses values taken from environment
+    variables without a `PUBLIC_` prefix, and lists every captured field in the
+    build report. The environment check follows direct assignments only. It
+    guards against accidents and is not a proof.
+*   **No HTML from strings in the browser.** Generated code sets text,
+    properties and attributes. A test over all emitted chunks fails if one
+    contains `innerHTML` or `insertAdjacentHTML`. Hand-written behaviour files
+    are outside this check.
+*   **URL attributes** set from non-constant values pass through `safeUrl`, at
+    build time and in the browser.
+*   **`raw()` is unchecked.** It is the one bypass of escaping and is for
+    trusted markup only. Markup inserted with it is not escaped and its links
+    are not checked. From M7, inline scripts inside it get no policy hash, so
+    the default policy blocks them.
+*   **Render workers run the site's own code** with the same access as the
+    user who started the build. The worker boundary is for memory and
+    recovery. It is not a sandbox.
+*   **The dev server binds to `localhost`** unless `--host` is given, and serves
+    only the project and its own dev client. When bound to loopback it answers
+    only requests whose `Host` header is `localhost`, `127.0.0.1` or `[::1]`,
+    which stops another site from reading source through DNS rebinding. It
+    sends no cross-origin headers and resolves every served path inside the
+    project folder. With `--host` the `Host` check is off and the server
+    prints a warning that source is exposed to the network. No config option
+    is added for this.
+
+### Performance
+
+*   The byte ceilings and speed targets in SPEC.md section 25 are tests in the
+    repository. A change that breaks one fails CI.
+*   The edit loop has three costs that add up: re-analysis of the changed
+    modules, three incremental esbuild rebuilds (server, client, CSS), and
+    loading the changed modules into the render worker, including their
+    module-scope work. The spike measured the first at about 12 ms and the
+    server rebuild plus the worker load at 50 to 56 ms. The client and CSS
+    rebuilds and the browser's diff are measured in Milestone 2.
+*   The render worker's memory grows with each rebuild until it is recycled.
+    The dev server logs each recycle with the heap size that triggered it, so a
+    site that recycles often is visible.
+
+### Release and rollback
+
+*   Nothing is published before Milestone 3. Versions before 1.0 may change any
+    behaviour; diagnostic codes are kept stable from their first release.
+*   The `typescript` dependency is a range that admits betas, release
+    candidates and stable releases from 7.1.0, and no nightly build. While
+    7.1 is a beta, a newer beta that changes the API can break a fresh install
+    with no change on StatoSphere's side. The owner accepts this risk and
+    follows each beta release.
+*   A site rolls back by uploading an earlier build. This works as long as the
+    upload never deletes hashed files.
+
+--------------------------------------------------------------------------------
+
+## Additional Resources
+
+*   [SPEC.md](../../SPEC.md), Draft 0.2: the behaviour this plan implements.
+*   SPEC.md section 28.2: the result of the first TypeScript 7.1 spike, whose
+    scripts were not kept.
+*   `scripts/spike/README.md`: the spikes run for this plan, with their
+    scripts and results. They cover the dev worker, the bundle loader, the
+    TypeScript session, the Biome rule, the package layout and the version
+    range. They ran on Windows and Node 24 only.
+*   The site builder project that motivated the work. It is referred to as
+    evidence for the problem only; no code is shared with it.
+
+## Future Improvements
+
+*   **Finer content file tracking**: let a route declare the files or folders
+    its `paths` function reads, so a content edit refreshes that route only
+    and not every route.
+*   **Live components in branches**: refused in 1.0 and listed under Open
+    Questions.
+*   **Handlers passed to children**: refused in 1.0 and listed under Open
+    Questions.
+
+--------------------------------------------------------------------------------
+
+## Detailed Implementation Plan
+
+Every file below is new unless marked Modify. The tracked files today are
+`SPEC.md` and `LICENSE`. The **M** column is the milestone that creates the
+file. Where a later milestone adds to a file, the row says so.
+
+This plan is detailed enough to start M0. Before each later milestone starts,
+its files get a short plan of their own with exported signatures and an ordered
+task list, written against the code that exists by then.
+
+1.0 is M0 to M6. Rows marked M7 or M8 are built after 1.0. They are listed so
+that the 1.0 files leave room for them, and they are not part of this plan's
+commitment.
+
+Choices made here that SPEC.md leaves open:
+
+*   The package's own source is TypeScript, compiled to `dist/` by the `tsc`
+    that ships with the `typescript` dependency. No other build tool is added.
+*   Type-checking the package's own source needs Node's type declarations,
+    so `@types/node` is a third dev dependency. A `tsc` run on a file that
+    imports `node:fs` without it fails with error TS2591.
+*   Tests use `node:test`. Browser tests use Playwright (`@playwright/test`).
+    Tests and scripts are TypeScript files that Node runs directly by stripping
+    types, so the minimum Node version for working on this repository is 22.18,
+    the release where Node 22 enables type stripping by default. The
+    repository's source therefore uses no `enum`, `namespace`, parameter
+    property or import alias, and writes relative imports with the `.ts`
+    extension; `tsc`
+    rewrites the extension in `dist/` (`rewriteRelativeImportExtensions`). A
+    second config, `tsconfig.check.json`, type-checks `test/` and `scripts/`
+    with no output.
+*   The repository is linted with Biome (`@biomejs/biome`), which has its own
+    parser and needs no TypeScript copy. The lint rule of SPEC.md section 24
+    (no side effects in client helpers) is a Biome plugin kept in the
+    repository. The spike in `scripts/spike/biome-spike/` holds a working
+    version of it. The two allowed `WeakMap`s carry a
+    `// biome-ignore lint/plugin: <reason>` comment. A second rule, Biome's
+    built-in restricted-imports rule, lets only `src/compiler/ts/` import
+    `typescript`.
+*   Element and attribute types are generated from TypeScript's own DOM library
+    through the TypeScript session, so no data package is needed. This changes
+    SPEC.md section 24, which names web platform data as the source. The DOM
+    library lists script properties, not HTML attributes, so the generator
+    keeps a property only when it is writable and has a string, number or
+    boolean type, lowercases its name, and then applies a hand-kept table of
+    renames (`className` to `class`, `htmlFor` to `for`, `httpEquiv` to
+    `http-equiv`, the ARIA properties to `aria-*`), additions (attributes with
+    no property) and removals (properties that are not attributes, such as
+    `innerHTML`). The output is checked in.
+*   The package exports `statosphere/jsx-runtime` as types only. TypeScript
+    looks there for JSX types when `jsxImportSource` is `statosphere`.
+*   The package is ESM (`"type": "module"`). Its layout:
+
+    ```json
+    {
+      "bin": { "stato": "./dist/cli/main.js", "statosphere": "./dist/cli/main.js" },
+      "files": ["dist", "src/types"],
+      "exports": {
+        ".": { "types": "./src/types/index.d.ts", "default": "./dist/index.js" },
+        "./test": { "types": "./dist/test/index.d.ts", "default": "./dist/test/index.js" },
+        "./register": "./dist/test/register.js",
+        "./jsx-runtime": { "types": "./src/types/jsx-runtime.d.ts" },
+        "./render": "./dist/render/index.js"
+      }
+    }
+    ```
+
+    The `./test` and `./register` entries are added in M8, when their files
+    exist. The `./render` entry is what emitted server code imports. Packages
+    are external to the server build, so Node resolves `statosphere/render`
+    from the cache folder through the project's `node_modules`, and the
+    helpers are the same module instances as the `Head` and `raw` a site
+    imports from `statosphere`. `src/types/index.d.ts` is hand-written. It re-exports the declarations of
+    `dist/index.d.ts` and references `runes.d.ts` and `jsx.d.ts`, so
+    `types: ["statosphere"]` (SPEC.md 5.2) loads the rune globals and the JSX
+    types. The hand-written type files ship from `src/types/` because `tsc`
+    does not copy `.d.ts` inputs. Compiled browser helpers are in
+    `dist/client/`; the plugin resolves helper imports there. The spike in
+    `scripts/spike/layout-spike/` checked this layout with the author-side
+    `tsconfig.json` of SPEC.md 5.2: the rune globals and the JSX types load,
+    and `className` and unknown elements are refused.
+
+### Order of work in M0
+
+Each step ends with `npm run build`, `npm run lint` and `npm test` passing.
+
+1.  The `SPEC.md` edits, so the two documents agree before any code exists.
+    Then the toolchain: `package.json`, the `tsconfig.json` files,
+    `biome.json`, `.gitignore`, the CI workflow. The dependency versions the spikes ran on
+    are the starting versions: `typescript` 7.1.0-beta, `esbuild` 0.28.2,
+    `@biomejs/biome` 2.6.8. Run the worker spike once on the Linux CI runner
+    and add its numbers to `scripts/spike/README.md`. If the per-module mode
+    is over 100 ms at the 95th percentile there, the result goes to the owner
+    before the build is written.
+2.  The TypeScript session (`src/compiler/ts/session.ts`, `nodes.ts`) with
+    `test/session.test.ts`. Also `src/compiler/diagnostics/index.ts` and
+    `test/diagnostics.test.ts`, which every later step that adds a code
+    needs. With no fixture folder yet, the test passes with nothing to run.
+3.  Config and CLI (`src/config/`, `src/cli/main.ts`, `args.ts`).
+4.  Router (`src/router/discover.ts`, `routes.ts`) with `test/router.test.ts`.
+5.  Render helpers (`src/render/`), `src/client/safe-url.ts`,
+    `src/compiler/html-tables.ts` and `src/build/protocol.ts`, with
+    `test/render.test.ts`.
+6.  The static compiler path: `splice.ts`, `emit-server/`, `plugin.ts`, the
+    M0 feature fixtures, `test/fixtures.test.ts`, and the single-file
+    diagnostics folders for `SS1010` and `SS1011`.
+7.  The build: `server-graph.ts`, `module-store.ts`, `worker.ts`, `render-pool.ts`, `paths-store.ts`, `css-graph.ts`,
+    `finalise.ts`, `links.ts`, `write.ts`, `report.ts`, with
+    `test/build.test.ts` and `test/invariants.test.ts`. When
+    `src/build/index.ts` exists, the project-shape diagnostics folders for
+    `SS2001`, `SS2002`, `SS2003`, `SS2004` and `SS2010` are added.
+8.  `stato preview`, `examples/site` and the browser tests on both reference
+    hosts.
+9.  `README.md`, `Architecture.md` and the first bullets of
+    `docs/code-notes.md`.
+
+**When a diagnostic's parts arrive.** `test/diagnostics.test.ts` runs a
+single-file folder by compiling `trigger.tsx` and `near-miss.tsx` with
+emit-server, and a project folder by calling the build of
+`src/build/index.ts` on `trigger/` and `near-miss/`. A project folder cannot
+run before step 7. A project-shape code is therefore built in two parts. Its
+`ss<code>.ts` file, its detection and a unit test of the rule arrive in the
+step that builds the detecting file: `SS2001` in step 4 with
+`test/router.test.ts`, and `SS2002`, `SS2003`, `SS2004` and `SS2010` in step 7
+with `test/build.test.ts`. Its fixture folder arrives in step 7, once the
+build can run it. In M0 this is the one exception to the rule that a code's
+fixture is written before its detection.
+
+### Contracts to write before the code that depends on them
+
+The M0 contracts are declared below the table. The session contract comes from
+the spike, which ran every call it names. The other five are this plan's
+choices and may change while M0 is built; a change is made here first. The M1
+and M2 contracts are written into their milestone plans.
+
+| Contract               | File                                | Needed by | Must state |
+| ---------------------- | ----------------------------------- | --------- | ---------- |
+| TypeScript session     | `src/compiler/ts/session.ts`        | M0 step 2 | The `typescript/sync` calls behind each of the four operations; sync or async; the node handle type; the result of a batched type request; how a dead child process is detected |
+| Splice                 | `src/compiler/splice.ts`            | M0 step 6 | The builder's methods and the recorded-range type |
+| Diagnostic             | `src/compiler/diagnostics/index.ts` | M0 step 2 | The diagnostic type, the registry, what a per-code file exports, the docs link format |
+| Render helpers and emitted code | `src/render/index.ts`      | M0 step 5 | The helpers emitted server code calls and their signatures; the import specifier; the hidden parameter; what `$id()` and `<Head>` compile to; the token format; one worked example |
+| Plugin                 | `src/compiler/plugin.ts`            | M0 step 6 | Virtual module names and esbuild namespaces |
+| Worker protocol        | `src/build/protocol.ts`             | M0 step 5, because the render helpers use its `SiteInfo` and `Usage` types | Request and response types for `load`, `paths`, `render` and `renderFile`; the site values and the page list a worker is sent; the usage record; how an error crosses the thread boundary |
+| Module model and facts | `src/compiler/analyse/model.ts`     | M1        | Field names, the source-range type, the binding kinds, the flush plan, the capture shape, the facts fields |
+| Dev events             | `src/dev/events.ts`                 | M2        | Payloads of `html`, `component`, `css`, `reload` and `error` |
+
+```ts
+// src/compiler/ts/session.ts. Only files in src/compiler/ts/ import `typescript`;
+// nodes.ts re-exports the `Node` and `SourceFile` types for the rest of src/.
+import type { Node, SourceFile } from "typescript/ast";
+import type { API, Type } from "typescript/sync";
+
+export interface Session {
+  /** Every file of the program, TypeScript's own library files included. */
+  files(): readonly string[];
+  /** The syntax tree of a file in the project. */
+  tree(file: string): SourceFile;
+  /** The types of these nodes of one file, in one request, in the same order. */
+  types(nodes: readonly Node[]): readonly Type[];
+  typeToString(type: Type): string;
+  /** Tells the compiler these files changed on disk. Trees and types fetched before are stale. */
+  changed(files: readonly string[]): void;
+  close(): void;
+}
+/** `createApi` replaces `new API({ cwd })`. Tests pass one whose calls throw an EPIPE error, once or always. */
+export function openSession(tsconfigPath: string, options?: { createApi?: (cwd: string) => API }): Session;
+// The error after a second failure names the file of `tree`, the source file of
+// the nodes of `types`, and every file of `changed`.
+
+// Built on these calls of `typescript/sync`, all synchronous:
+//   new API({ cwd })                                   starts the compiler as a child process
+//   project.program.getSourceFileNames()               behind files()
+//   api.createSnapshot({ openProjects: [tsconfig] })
+//   snapshot.getConfiguredProject(tsconfig)            gives .program and .checker
+//   project.program.getSourceFile(file)
+//   project.checker.getTypeAtLocation(nodes)           array in, array out
+//   snapshot.update({ fileNotifications: { changed }, ensurePrograms: true }), then dispose the old snapshot
+//   api.close()
+// A dead child process shows as an Error whose code is "EPIPE". The session then
+// builds a new API, reopens the project and repeats the request once.
+
+// src/compiler/splice.ts
+export interface Splice {
+  /** Copies source text [start, end) to the output and records the range. */
+  copy(start: number, end: number): void;
+  /** Adds generated text. `mapTo` is the source offset it is attributed to. */
+  insert(text: string, mapTo?: number): void;
+  finish(): { text: string; ranges: readonly CopiedRange[] };
+}
+export interface CopiedRange { sourceStart: number; sourceEnd: number; outputStart: number; }
+export function createSplice(source: string): Splice;
+
+// src/compiler/diagnostics/index.ts
+export interface Diagnostic {
+  code: `SS${number}`;
+  severity: "error" | "warning";
+  file: string;
+  start: number;
+  end: number;
+  message: string;
+  fix?: string;
+}
+/** What each `ss<code>.ts` file exports as its default. */
+export interface DiagnosticDefinition<Args extends readonly unknown[] = readonly unknown[]> {
+  code: `SS${number}`;
+  severity: "error" | "warning";
+  message(...args: Args): string;
+  fix?(...args: Args): string;
+}
+/** The docs link is `https://statosphere.dev/diagnostics#ss<code>` until the docs have a home. */
+export function format(diagnostic: Diagnostic, sourceText: string): string;
+
+// src/compiler/plugin.ts: virtual modules, all in the esbuild namespace "stato"
+//   stato:render-entry              maps each route to its page module
+//   stato:component/<component id>  re-exports one live component's attach function (from M1)
+//   stato:helper/<name>             resolves to dist/client/<name>.js (from M5)
+
+// src/build/protocol.ts: messages between the main process and a render worker
+export type Request =
+  | { id: number; kind: "load"; url: string; site: SiteInfo }
+  | { id: number; kind: "paths"; route: string }
+  | { id: number; kind: "render"; route: string; index: number }
+  | { id: number; kind: "renderFile"; route: string; pages: readonly BuiltPage[] };
+/** The config values render needs inside a worker. */
+export interface SiteInfo { site: string; base: string; urls: "directory" | "file"; }
+/** One entry of the `routes` list a non-HTML route receives (SPEC.md 6.5). */
+export interface BuiltPage {
+  /** The route pattern, such as `/blog/[slug]`. */
+  route: string;
+  /** The page's URL with `base` applied, in the link form of the `urls` mode. */
+  url: string;
+  params: Readonly<Record<string, string>>;
+}
+export type Response =
+  | { id: number; ok: true; kind: "load" }
+  | { id: number; ok: true; kind: "paths"; params: readonly Record<string, string>[] }
+  | { id: number; ok: true; kind: "render"; html: string; usage: Usage }
+  | { id: number; ok: true; kind: "renderFile"; body: string | Uint8Array }
+  | { id: number; ok: false; error: WorkerError };
+/** `load` gives the file URL of the newest render entry and the site values; later requests use both. `index` in a render request is the position of the page in its route's `paths` result. `pages` lists every built page in route order, then `paths` order; the worker passes it to the route's function as `routes`, with `site` from the `load` request. */
+export interface Usage {
+  components: readonly { id: string; load: string }[];
+  stylesheets: readonly string[];
+  head: string;
+  links: readonly { href: string; attribute: string; file: string; start: number }[];
+  captures: readonly { component: string; fields: readonly string[]; bytes: number }[];
+  diagnostics: readonly Diagnostic[];
+}
+/** An error thrown by site code, or a crash. Sent as plain data, never as an Error object. */
+export interface WorkerError { message: string; stack: string; diagnostic?: Diagnostic; }
+```
+
+**Render helpers and emitted code.** Emitted server code imports its helpers
+from `statosphere/render`, which is `src/render/index.ts`. The names start
+with `$` so they cannot collide with a site's own names.
+
+```ts
+// src/render/index.ts: everything emitted server code imports
+import type { SiteInfo, Usage } from "../build/protocol.ts";
+
+/** A string that is already HTML (SPEC.md 16.3). `raw()` and every JSX expression produce one. */
+export class Html {
+  readonly html: string;
+  constructor(html: string);
+}
+/** One piece of output: HTML text, or a promise of it. */
+export type Part = string | Promise<string>;
+
+/** Joins the parts of one JSX expression in source order. Returns a promise only when a part is one; the parts are then awaited together. */
+export function $h(...parts: readonly Part[]): Html | Promise<Html>;
+/** A child value (SPEC.md 7.4): escapes strings and numbers, passes `Html` through, drops `true`, `false`, `null` and `undefined`, flattens arrays, awaits promises. */
+export function $t(child: unknown): Part;
+/** One non-constant attribute by the table of SPEC.md 7.3, with its leading space, or an empty string when the attribute is absent. Handles `class` and `style` by name. */
+export function $a(name: string, value: unknown): string;
+/** One URL attribute, constant or not: applies `safeUrl`, `base` and the `.html` rewrite, and records an internal link with its source position. */
+export function $u(name: string, value: unknown, ctx: RenderContext, file: string, start: number): string;
+/** One `<Head>` element. Each entry is a direct child with its identity key, or `null` when it has none. Returns a head token. */
+export function $head(ctx: RenderContext, entries: readonly (readonly [key: string | null, html: Html | Promise<Html>])[]): string;
+
+export interface RenderContext {
+  /** What `$id()` compiles to. Returns an id token. */
+  id(): string;
+  /** Records that a component of this module rendered, for the page's stylesheets. */
+  used(file: string): void;
+  readonly site: SiteInfo;
+}
+/** One context per page render. */
+export function createContext(site: SiteInfo): RenderContext;
+/** Called by the worker on the complete HTML of a page: resolves the tokens and returns the page with its usage record. */
+export function finish(ctx: RenderContext, html: string): { html: string; usage: Usage };
+```
+
+What emit-server writes:
+
+*   **One `$h` call per JSX expression, not per element.** Nested host
+    elements are flattened into the call, and neighbouring constant text is
+    merged into one string literal. A constant attribute is part of that
+    literal, already escaped.
+*   **An expression child** `{x}` becomes `$t(x)`. JSX inside it is compiled
+    in place, so `{ok && <b>yes</b>}` becomes `$t(ok && $h("<b>yes</b>"))`.
+*   **A component** `<C a={1}>…</C>` becomes
+    `$t(C({ a: 1, children: $h(…) }, $ctx))`. A component may return any child
+    value, so its result goes through `$t` like any other child.
+*   **The hidden parameter** is named `$ctx`, has the type `RenderContext` and
+    is the second parameter of every component function. A component written
+    with no parameter gains `$props: unknown, $ctx: RenderContext`. JSX in a
+    function nested inside a component uses that component's `$ctx`.
+*   **`$id()`** becomes `$ctx.id()`.
+*   **`<Head>`** is recognised by its import from `statosphere`, under any
+    local name, and becomes a `$head` call. The key of a direct child is
+    `"title"` for `<title>`, `"meta:" + value` for a `<meta>` with a `name`
+    or `property` attribute, `"link:canonical"` for `<link rel="canonical">`,
+    and `null` for anything else. The `Head` export of `statosphere` exists so
+    the import resolves; emitted code never calls it.
+*   **The source file** is written once per module as
+    `const $file = "<path>"`, relative to the project root with `/`
+    separators. `$u` receives it with the source offset of the attribute.
+*   **Stylesheet use.** In a module that imports a CSS file, every component
+    function gains `$ctx.used($file);` as its first statement. An arrow
+    function with an expression body gets `($ctx.used($file), <body>)`. A
+    module with no CSS import gets nothing. `Usage.stylesheets` is the list
+    of recorded `$file` values, sorted.
+*   **Reserved attributes.** In M0 `key`, `ref`, `use` and `load` on an
+    element are refused with the same plain error as a rune call, because
+    their features arrive in M1 and M3.
+
+**Tokens.** A token is the character U+E000, a kind, a number and the
+character U+E001. Both characters are in Unicode's private-use area, and
+neither HTML escaping nor `JSON.stringify` changes them, so a token survives
+being written as text, as an attribute value or inside a capture.
+
+| Token     | Written by                         | Resolved by    | Becomes                                                     |
+| --------- | ---------------------------------- | -------------- | ----------------------------------------------------------- |
+| `i<n>`    | `$ctx.id()`, `n` in call order     | `finish`       | `s1`, `s2`, … in order of first appearance in the page's HTML |
+| `h<n>`    | `$head`, `n` in call order         | `finish`       | Nothing. Its entries are merged into `Usage.head` in order of appearance, a later key replacing an earlier equal key |
+| `head`    | Emit-server, in the root layout    | `finalise.ts`  | The injected head tags (SPEC.md 6.3)                        |
+
+`finish` resolves only tokens whose number its context issued. Any other
+private-use character in a page is left as it is. After the document's ids
+are numbered, `finish` replaces the id tokens inside `Usage.head` with the
+same numbers.
+
+A worked example, with `urls: "directory"` and an empty `base`:
+
+```tsx
+// input.tsx
+import { Head, type PageProps } from "statosphere";
+
+function Field({ label }: { label: string }) {
+  const id = $id();
+  return (
+    <p>
+      <label for={id}>{label}</label>
+      <input id={id} />
+    </p>
+  );
+}
+
+export default function Page({ url }: PageProps) {
+  return (
+    <main class="page">
+      <Head>
+        <title>Contact</title>
+      </Head>
+      <a href="/about/">About</a>
+      <Field label="Name & surname" />
+    </main>
+  );
+}
+```
+
+```ts
+// server.ts
+import { $a, $h, $head, $t, $u, type RenderContext } from "statosphere/render";
+import { Head, type PageProps } from "statosphere";
+const $file = "input.tsx";
+
+function Field({ label }: { label: string }, $ctx: RenderContext) {
+  const id = $ctx.id();
+  return (
+    $h("<p><label", $a("for", id), ">", $t(label), "</label><input", $a("id", id), "></p>")
+  );
+}
+
+export default function Page({ url }: PageProps, $ctx: RenderContext) {
+  return (
+    $h("<main class=\"page\">", $head($ctx, [["title", $h("<title>Contact</title>")]]), "<a", $u("href", "/about/", $ctx, $file, 377), ">About</a>", $t(Field({ label: "Name & surname" }, $ctx)), "</main>")
+  );
+}
+```
+
+`377` stands for the offset of the `href` attribute in `input.tsx`. The
+rendered page fragment, after `finish`:
+
+```html
+<main class="page"><a href="/about/">About</a><p><label for="s1">Name &amp; surname</label><input id="s1"></p></main>
+```
+
+`Usage.head` is `<title>Contact</title>`, and `Usage.links` holds one entry
+for `/about/`.
+
+**Build interfaces.** The types and functions the M0 parts share.
+
+```ts
+// src/config/define.ts
+export interface Config {
+  site: string;
+  base?: string;
+  srcDir?: string;
+  outDir?: string;
+  publicDir?: string;
+  assetsDir?: string;
+  urls?: "directory" | "file";
+  css?: "split" | "site";
+  target?: string;
+  links?: "error" | "warn" | "off";
+  esbuildPlugins?: readonly import("esbuild").Plugin[];
+  // scripts, entry, csp, budgets, redirects, load and speculation: typed as SPEC.md 5.3 gives them
+}
+export type ResolvedConfig = Required<Config>;
+export function defineConfig(config: Config): Config;
+
+// src/config/load.ts and validate.ts
+/** Bundles and imports the config file, validates it and fills the defaults. Throws an error whose message names the option. */
+export function loadConfig(root: string, configPath?: string): Promise<ResolvedConfig>;
+export function validateConfig(value: unknown): ResolvedConfig;
+
+// src/router/routes.ts
+export interface Route {
+  kind: "page" | "notFound" | "file";
+  /** The route pattern: `/`, `/about/`, `/blog/[slug]/`, `/docs/[...path]/`, `/sitemap.xml`. */
+  pattern: string;
+  /** The source file, relative to the project root with `/` separators. */
+  file: string;
+  /** Layout files from the root layout down. Empty for a non-HTML route. */
+  layouts: readonly string[];
+  /** Param names in pattern order. Empty for a static route. */
+  params: readonly string[];
+}
+/** The URL of one page of a route, without `base`, in the link form of the `urls` mode. */
+export function pageUrl(route: Route, params: Readonly<Record<string, string>>, urls: "directory" | "file"): string;
+/** The output file of that page, relative to `outDir`. */
+export function outputFile(route: Route, params: Readonly<Record<string, string>>, urls: "directory" | "file"): string;
+
+// src/router/discover.ts
+/** Routes sorted by `file`, compared by UTF-16 code unit. Reports SS2001. */
+export function discoverRoutes(pagesDir: string): { routes: readonly Route[]; diagnostics: readonly Diagnostic[] };
+
+// stato:render-entry, generated by the plugin; imports are static
+export const routes: Readonly<Record<string, {
+  /** The page module, or the module of a non-HTML route. */
+  module: Record<string, unknown>;
+  /** Layout modules from the root layout down. */
+  layouts: readonly Record<string, unknown>[];
+}>>;
+
+// src/build/index.ts
+export interface BuildOptions {
+  /** The project folder that holds the config file. */
+  root: string;
+  configPath?: string;
+  /** Worker count. Default: `os.availableParallelism() - 1`, at least 1. */
+  workers?: number;
+  /** How long a worker may take to answer one request. Default: 30000. */
+  renderTimeoutMs?: number;
+}
+export interface BuildResult { ok: boolean; diagnostics: readonly Diagnostic[]; report: Report; }
+export function build(options: BuildOptions): Promise<BuildResult>;
+
+// src/build/server-graph.ts
+export interface ServerGraph {
+  /** Builds or rebuilds. Returns the file URL of the render entry and the files written this time. */
+  rebuild(): Promise<{ entryUrl: string; written: readonly string[] }>;
+  /** Removes the cache folder. */
+  close(): Promise<void>;
+}
+export function createServerGraph(config: ResolvedConfig, routes: readonly Route[], session: Session): ServerGraph;
+
+// src/build/report.ts
+export interface Report {
+  pages: readonly { url: string; file: string; htmlBytes: number; scriptBytes: number; scriptGzipBytes: number; chunks: readonly string[]; captures: readonly string[] }[];
+}
+
+// src/index.ts: the public types
+/** Opaque rendered HTML, as a component receives it in `children`. */
+export type Children = Html;
+type PathsEntry<F> = F extends () => infer R ? Awaited<R> extends readonly (infer E)[] ? E : never : never;
+export interface PageProps<F = undefined> {
+  params: F extends undefined ? Record<string, string> : PathsEntry<F> extends { params: infer P } ? P : Record<string, string>;
+  props: F extends undefined ? undefined : PathsEntry<F> extends { props: infer P } ? P : undefined;
+  /** The page's address: `site`, `base` and the page URL. */
+  url: URL;
+}
+export interface LayoutProps { children: Children; params: Record<string, string>; url: URL; }
+```
+
+`workers` and `renderTimeoutMs` are options of `build()` only. They are not
+config options and have no CLI flag; the tests use them.
+
+**How a page is rendered.** The worker calls the page's default export with
+its props and a new context. It then calls each layout from the innermost to
+the root layout, passing the previous result as `children`, with the same
+context. It passes the root layout's result to `finish`.
+
+**Rules the M0 build follows.**
+
+*   **Server module files.** The server build sets `entryNames` to
+    `[dir]/[name]-[hash]`, `chunkNames` to `chunks/[name]-[hash]` and the
+    output extension to `.mjs`, so Node loads each file as an ES module
+    whatever the site's `package.json` says. It runs with `write: false`, and
+    the module store writes the code files.
+*   **Assets.** The server build sets `assetNames` to
+    `<assetsDir>/[name]-[hash]` and `publicPath` to `base`, so an imported
+    asset is the URL `<base><assetsDir>/<name>-<hash>.<ext>`. Asset output
+    files are not written to the cache folder. The server graph keeps them in
+    memory and `write.ts` writes them under `outDir`. `$u` does not prepend
+    `base` to a URL that already starts with `<base><assetsDir>/`.
+*   **CSS order.** The plugin records each module's imports in source order.
+    The order of all CSS files is their order of first visit in one walk of
+    that record. The walk starts at the root layout, then takes every other
+    layout, page and non-HTML route sorted by `file`. It is depth-first and
+    follows a module's imports in source order, a CSS import at its own
+    position. "Ties broken by path" in SPEC.md 15.1 is that sort by `file`.
+*   **CSS of a module.** A module's CSS files are those it imports, plus those
+    of every module it imports that has no component function, followed
+    through further modules of that kind.
+*   **CSS entries.** With `css: "split"`, the CSS build has one entry per
+    distinct layout chain and one per component module that has CSS. With
+    `css: "site"` it has one entry. An entry is a virtual module that imports
+    its CSS files in the site-wide order. Output names are
+    `<assetsDir>/[name]-[hash].css`, where `[name]` is the base name of the
+    entry's first CSS file.
+*   **The output folder.** `write.ts` writes to `<outDir>.stato-new`. On
+    success it renames `outDir` to `<outDir>.stato-old`, renames the new
+    folder to `outDir` and deletes the old one. On a failure it deletes
+    `<outDir>.stato-new` and leaves `outDir` alone. A folder left under
+    either name by an earlier crash is deleted at the start of a build.
+*   **`SS2004`.** In the root layout module, which the plugin names to
+    emit-server by its path, emit-server writes the `head` token after the
+    last `<meta charset>` or viewport `<meta>` that is a direct child of
+    `<head>`, or straight after the opening `<head>` tag when the layout has
+    neither. A root layout with no `<head>` element in its own source gets no
+    token. `finalise.ts` reports `SS2004` when a page does not start with
+    `<html`, has no `head` token, or has no `<body` after the token.
+*   **Config options of later milestones.** `scripts`, `entry`, `csp`,
+    `budgets`, `redirects`, `load` and `speculation` are refused when the
+    given value is not deeply equal to the default.
+*   **Commands not built yet.** `stato dev`, `stato check` and
+    `stato explain` print one line naming the milestone that builds them and
+    exit with code 1.
+*   **`stato preview`.** Level 0 serves a file for its exact path. Level 1
+    also serves `index.html` for a folder path. Level 2 also answers a
+    missing path with the content of `404.html`, and compresses HTML, CSS,
+    JavaScript, JSON, XML, SVG and plain text with gzip when the request
+    accepts it. A missing path is status 404 at every level, with a plain
+    "Not found" body when there is no `404.html` or the level is below 2. A
+    request path that resolves outside the output folder is a 404. The MIME
+    type comes from a fixed table by extension in `static.ts`, with
+    `application/octet-stream` for the rest. With `--host`, a request whose
+    `Host` header names another host is refused with status 403.
+*   **The text report.** One line per page, in route order: the output file,
+    the HTML bytes and the script bytes.
+*   **Running a feature fixture.** `test/fixtures.test.ts` compiles
+    `input.tsx` with emit-server and compares the result with `server.ts`. It
+    then writes the emitted text to a folder under `.tmp/`, imports it, and
+    renders the default export as a page with empty params, no props and the
+    URL `https://example.com/`. `page.html` is the result of `finish`. A
+    folder may also hold `layout.tsx`, which is compiled as the root layout
+    with the expected file `layout.server.ts`; `page.html` is then the
+    finished page, with the head tags injected. This is the one place a
+    server module runs outside a worker. `UPDATE_FIXTURES=1 npm test`
+    rewrites the expected files; `node --test` passes no flag on to a test
+    file, so the switch is an environment variable.
+*   **Sites the tests build.** A test site lives under `.tmp/` in the
+    repository, which `.gitignore` lists. `test/helpers/site.ts` writes the
+    files, or copies a project fixture, and links
+    `.tmp/<name>/node_modules/statosphere` to the repository root as a
+    junction. The site then resolves `statosphere` like an installed package,
+    so `npm test` needs `npm run build` to have run.
+*   **The JSX type generator.** `scripts/gen-jsx-types.ts` finds
+    `lib.dom.d.ts` in `session.files()` and reads its syntax tree with
+    `session.tree`. It needs no type query: it reads `HTMLElementTagNameMap`,
+    each element interface with its `extends` clauses, and each property's
+    `readonly` modifier and type annotation. SVG and MathML elements get an
+    open attribute type in M0. `key`, `ref`, `use`, `load` and the `on*`
+    handlers are written by the generator from a fixed header. The type-check
+    test runs the `tsc` program on a test site and reads its output, as the
+    layout spike did.
+
+### Target Files to Create/Modify
+
+#### 1. Repository root, `lint-rules/` and `.github/`
+
+| File                       | M  | Purpose                                                                                                                         |
+| -------------------------- | -- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `package.json`             | M0 | Package name `statosphere`; binaries `stato` and `statosphere`; exports `.`, `./test`, `./register`, `./jsx-runtime`, `./render`; `esbuild` (`^0.28.2`) and `typescript` (`>=7.1.0-beta <7.1.0-c || >=7.1.0-rc <7.1.0-s || >=7.1.0`, which admits betas, release candidates and stable releases and no nightly build) as dependencies; `@playwright/test`, `@biomejs/biome` (`^2.6.8`) and `@types/node` (`^22`) as dev dependencies; `sideEffects: false`; `engines.node` `>=22.18`; scripts `build` (`tsc --build`), `check` (`tsc -p tsconfig.check.json`), `lint` (`biome lint .`), `test` (`node --test "test/*.test.ts"`), `test:browser` (`playwright test`, with `--pass-with-no-tests` until the first browser test exists), `verify` (`build`, `check`, `lint`, `test` and `test:browser` in that order, stopping at the first failure) |
+| `package-lock.json`        | M0 | Written by `npm install` and committed, because CI runs `npm ci`                                                                |
+| `biome.json`               | M0 | Lint setup for the repository; ignores `dist/`, `fixtures/`, `examples/` and `.tmp/`; the restricted-imports rule refuses `typescript` and every `typescript/*` path, type-only imports included, outside `src/compiler/ts/`; M5 adds the custom rule for `src/client/` |
+| `lint-rules/no-client-side-effects.grit` | M5 | The custom rule, as a Biome plugin: no top-level side effect and no module-level state in `src/client/` beyond the one `WeakMap` each in `props.ts` and `context.ts` |
+| `tsconfig.json`            | M0 | Compiles `src/` for Node to `dist/`, with declarations, in strict mode. Excludes `src/client/` and `src/dev/browser/`, which have their own configs and are referenced as projects                                    |
+| `tsconfig.check.json`      | M0 | Type-checks `test/` and `scripts/` with no output                                                                               |
+| `.gitignore`               | M0 | Ignores `dist/`, `node_modules/`, `.tmp/`, `test-results/` and `playwright-report/`; the review reports at the repository root are not ignored and are committed or deleted by hand                                                                                |
+| `Architecture.md`          | M0 | The map of what is built: parts, processes, build graphs, entry points and dependencies. Kept by the `keep-architecture-updated` skill |
+| `README.md`                | M0 | What the project is, its status, and how to run the build and the tests                                                         |
+| `.github/workflows/ci.yml` | M0 | Runs on `ubuntu-latest` with Node 22.18.0 and Node 24, on each push. Steps in order: check out; set up Node; `sudo apt-get install -y busybox`; `npm ci`; `npx playwright install --with-deps`; `npm run build`; `npm install` in `examples/site`, once that folder exists; `npm run verify`. M1 adds the size test and M2 the parity test    |
+| `.github/workflows/spike.yml` | M0 | Started by hand (`workflow_dispatch`). On `ubuntu-latest` with Node 22.18.0: `npm install` in `scripts/spike`, then `SPIKE_MODES=modules node --expose-gc worker-spike.mjs 50` with `SPIKE_WEIGHT` unset, 1000 and 5000. Its numbers are copied by hand into `scripts/spike/README.md` |
+| `scripts/spike/README.md` (Modify) | M0 | Gains the Linux numbers of the worker spike                                                                             |
+| `SPEC.md` (Modify)         | M0 | Applies every row of "Changes this plan makes to SPEC.md". The edits are made on top of the uncommitted changes `SPEC.md` has today                                                                             |
+
+#### 2. `src/` top level, `src/types/` and its generator
+
+| File                           | M  | Purpose                                                                                                         |
+| ------------------------------ | -- | --------------------------------------------------------------------------------------------------------------- |
+| `src/index.ts`                 | M0 | The public entry: `defineConfig`, `Head`, `raw`, and the types `PageProps`, `LayoutProps`, `Children`, `Live`   |
+| `src/types/index.d.ts`         | M0 | The package's types entry: re-exports the public types and references `runes.d.ts` and `jsx.d.ts`               |
+| `src/types/runes.d.ts`         | M0 | Declares the runes as globals so author code type-checks: `$state`, `$derived`, `$effect`, `$client`, `$ref`, `$id`, `$dev`, `$resource`, `$context`, `$use`, `$store`. The whole file is written in M0, from the spike's copy, because `index.d.ts` references it and `$id` is compiled in M0. A rune declared here before its milestone type-checks and is then refused by the compiler |
+| `src/types/jsx.d.ts`           | M0 | Generated element and attribute types, including `key`, `ref`, `use`, `load` and the `on*` handlers             |
+| `src/types/jsx-runtime.d.ts`   | M0 | Types-only module that points TypeScript at `jsx.d.ts` for the `statosphere` JSX import source                  |
+| `scripts/jsx-attribute-exceptions.ts` | M0 | The hand-kept renames, additions and removals the generator applies                                      |
+| `scripts/gen-jsx-types.ts`     | M0 | Reads the syntax tree of TypeScript's DOM library through the session, applies the mapping and the exception table, and writes `jsx.d.ts`. Run by hand when the TypeScript version changes; CI fails if the checked-in file differs from a fresh run    |
+
+#### 3. `src/cli/` and `src/config/`
+
+| File                          | M  | Purpose                                                                                                |
+| ----------------------------- | -- | ------------------------------------------------------------------------------------------------------ |
+| `src/cli/main.ts`             | M0 | Entry for both binaries. Reads the command name and calls its command function. Exit code 0 on success and 1 on any error, an unknown command included. A command a later milestone builds prints one line naming that milestone and exits with code 1 |
+| `src/cli/args.ts`             | M0 | Parses flags (`--config`, `--port`, `--host`, `--report`, `--level`, from M2 `--sourcemap`, and from M7 `--emit`) with `parseArgs` from `node:util` |
+| `src/cli/commands/build.ts`   | M0 | Runs the build and prints the report                                                                   |
+| `src/cli/commands/check.ts`   | M1 | Runs TypeScript's diagnostics and the compiler's, writing no output                                    |
+| `src/cli/commands/dev.ts`     | M2 | Starts the dev server                                                                                  |
+| `src/cli/commands/preview.ts` | M0 | Serves the output folder at host level 0, 1 or 2 (SPEC.md 19.1)                                                       |
+| `src/cli/commands/explain.ts` | M3 | Prints one component's two variants, markers and captures                                              |
+| `src/config/define.ts`        | M0 | `defineConfig` and the config type, one field per option in SPEC.md 5.3, without the `deploy` options. Both `urls` values work from M0 |
+| `src/config/defaults.ts`      | M0 | The default value of every option, in one place                                                        |
+| `src/config/load.ts`          | M0 | Bundles `stato.config.ts` with esbuild into the cache folder and imports it by file URL                |
+| `src/config/validate.ts`      | M0 | Rejects unknown keys and wrong types with a message naming the option. An option whose feature a later milestone builds (`scripts`, `entry`, `csp`, `budgets`, `redirects`, `load`, `speculation`) accepts only a value deeply equal to its default until then; another value is a config error that names the option |
+
+#### 4. `src/compiler/`: TypeScript layer and shared pieces
+
+| File                                | M  | Purpose                                                                                                      |
+| ----------------------------------- | -- | ------------------------------------------------------------------------------------------------------------ |
+| `src/compiler/ts/session.ts`        | M0 | The TypeScript session: open project, get tree, batched types, notify change, close; after the child process exits, one restart and one repeat of the request; a second exit on the same request is an error that names the file   |
+| `src/compiler/ts/queries.ts`        | M1 | Type questions the rules need: members of a literal union, fields of a type, whether a type is serialisable, whether it is `any`, `unknown` or an error type |
+| `src/compiler/ts/nodes.ts`          | M0 | Syntax helpers: walk a tree, recognise JSX forms, rune calls and component functions                         |
+| `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), and from M1 the non-bubbling, already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
+| `src/compiler/splice.ts`            | M0 | Builds output text by copying source ranges and inserting generated text, recording each copied range        |
+| `src/compiler/sourcemap.ts`         | M2 | Turns the recorded ranges into a source map                                                                  |
+| `src/compiler/plugin.ts`            | M0 | The esbuild plugin: picks the variant by build mode, defines the virtual modules, strips CSS imports from the server and client graphs and records them; resolves imported assets to hashed URLs (SPEC.md 15.2) with esbuild's `file` loader for `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, `.mp4`, `.webm`, `.mp3` and `.pdf`, other types being the job of `esbuildPlugins`; keeps packages external in the server build (SPEC.md 17.1); sets `$dev` to `false` in builds so esbuild removes its branches (SPEC.md 18.2); from M7 compiles source packages marked `"statosphere": true` |
+| `src/compiler/diagnostics/index.ts` | M0 | The diagnostic type, the registry of codes, and the formatter that prints the code frame and the fix         |
+
+#### 5. `src/compiler/analyse/`
+
+| File                                   | M  | Purpose                                                                                                 |
+| -------------------------------------- | -- | ------------------------------------------------------------------------------------------------------- |
+| `src/compiler/analyse/model.ts`        | M1 | The types of the module model and the facts record. The emitters and the fixture tests read these                  |
+| `src/compiler/analyse/index.ts`        | M1 | Runs the stages below in order for one module and returns its model, facts and diagnostics              |
+| `src/compiler/analyse/cache.ts`        | M2 | Holds models by file; recomputes one when its text or any module in its transitive imports changes; drops everything when `tsconfig.json` or an ambient declaration file changes                 |
+| `src/compiler/analyse/facts.ts`        | M1 | Builds a module's facts: which exports are components, which are live, their `Live` props, stores and contexts |
+| `src/compiler/analyse/components.ts`   | M1 | Finds components, decides live or static, checks the single-root rule                                   |
+| `src/compiler/analyse/classify.ts`     | M1 | Marks each statement and expression of a component body as server or client code                        |
+| `src/compiler/analyse/state.ts`        | M1 | `$state` and `$derived` declarations and their rules (`SS1100` to `SS1105`)                             |
+| `src/compiler/analyse/bindings.ts`     | M1 | Finds bindings in JSX, decides what each one writes, applies the attribute and text rules               |
+| `src/compiler/analyse/events.ts`       | M1 | Handlers: direct or delegated, capture phase, passive, already-fired checks (SPEC.md 9.2)                             |
+| `src/compiler/analyse/captures.ts`     | M1 | Which build-time values client code reads, which fields, and where each is written; type narrowing arrives in M4 |
+| `src/compiler/analyse/markers.ts`      | M1 | Gives each marked element its number in source order                                                    |
+| `src/compiler/analyse/flush.ts`        | M1 | The flush plan: bits, dependency masks, merged groups, read-time recomputation of derived values        |
+| `src/compiler/analyse/ids.ts`          | M1 | Component ids from a hash of path and name, with the collision rule (SPEC.md 16.5). The hash input is the module's path relative to the project root, with forward slashes on every platform, then `#`, then the export name. The hash is SHA-256. Letter n of the id is byte n of the hash modulo 26, as `a` to `z`; a colliding pair takes byte 4 as a fifth letter                                     |
+| `src/compiler/analyse/branches.ts`     | M3 | Conditionals on state: branch elements, nesting, which bindings each branch guards                      |
+| `src/compiler/analyse/refs.ts`         | M3 | `$ref` and `$ref.all` and their rules                                                                   |
+| `src/compiler/analyse/effects.ts`      | M3 | `$effect` and `$client`: dependencies, order, cleanup                                                   |
+| `src/compiler/analyse/load.ts`         | M3 | The `load` attribute and `use` on host elements                                                         |
+| `src/compiler/analyse/lists.ts`        | M4 | Recognises projections and client lists, their keys and row rules                                       |
+| `src/compiler/analyse/controls.ts`     | M4 | Control bindings on form elements and the `SS1142` type rule                                            |
+| `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
+| `src/compiler/analyse/live-props.ts`   | M6 | `Live` declarations in a child and state passed by a parent (`SS1140`, `SS1141`)                        |
+| `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
+| `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations, field reads and assignments, the `key` rule (`SS1420`)                           |
+
+#### 6. `src/compiler/emit-server/` and `src/compiler/emit-client/`
+
+| File                                      | M  | Purpose                                                                                            |
+| ----------------------------------------- | -- | -------------------------------------------------------------------------------------------------- |
+| `src/compiler/emit-server/index.ts`       | M0 | Writes a module's server variant from its model, or from the syntax tree alone for a static module. In M0 a module with a call to any rune other than `$id`, or with an `on*` attribute, is refused with a plain error saying live components arrive in M1; M1 removes that error. `$id` is the one rune M0 compiles (SPEC.md 7.6) |
+| `src/compiler/emit-server/jsx.ts`         | M0 | JSX to string concatenation with escaping calls; component calls with the render context; reports `SS1010` and `SS1011`, which need only the syntax tree           |
+| `src/compiler/emit-server/head.ts`        | M0 | The head placeholder in the root layout and the hoisting of `<Head>` content                       |
+| `src/compiler/emit-server/markers.ts`     | M1 | Writes `data-c`, `data-r`, `data-i`, `data-v` and the capture attributes into the output; from M3 `data-l` and the attributes for `use` and behaviours; from M4 `data-o`, `data-x` and control bindings; from M6 build-time context providers           |
+| `src/compiler/emit-server/branches.ts`    | M3 | Active branch in place, inactive branch in a template with its bindings left out                   |
+| `src/compiler/emit-server/lists.ts`       | M4 | Projection rows in order with their data island; client-list rows with keys and the row template   |
+| `src/compiler/emit-client/index.ts`       | M1 | Writes a module's client variant: kept module-scope code plus one attach function per live component |
+| `src/compiler/emit-client/attach.ts`      | M1 | The attach function: reading captures, element lookups, the ownership check, the attach order (SPEC.md 10.2)      |
+| `src/compiler/emit-client/flush.ts`       | M1 | The flush function and the calls to it at the end of each run                                      |
+| `src/compiler/emit-client/bindings.ts`    | M1 | One statement per binding, by kind; from M4 control bindings                                                                 |
+| `src/compiler/emit-client/events.ts`      | M1 | Listener registration, delegation, already-fired calls (SPEC.md 9.2)                                             |
+| `src/compiler/emit-client/branches.ts`    | M3 | Moving a branch in and out, the placeholder, guarded bindings                                      |
+| `src/compiler/emit-client/effects.ts`     | M3 | Effects, `$client` bodies, dev-only cleanup                                                        |
+| `src/compiler/emit-client/lists.ts`       | M4 | Projection recomputation; in M5 the fill function and the call to `reconcile`                      |
+| `src/compiler/emit-client/resource.ts`    | M5 | The inline code of a resource: request, abort, stale-result check                                  |
+| `src/compiler/emit-client/live-props.ts`  | M6 | The parent's push and the child's receive                                                          |
+| `src/compiler/emit-client/context.ts`     | M6 | Provider registration and consumer subscription                                                    |
+| `src/compiler/emit-client/stores.ts`      | M6 | Store reads, assignments and subscription                                                          |
+
+#### 7. `src/compiler/diagnostics/`: one file per code
+
+Each file holds one code's message, its fix text and its docs link, as SPEC.md
+section 24 requires. Files are named `ss<code>.ts` and are created in the
+milestone that implements the rule.
+
+| Milestone | Files (`src/compiler/diagnostics/ss<code>.ts`)                                                           |
+| --------- | -------------------------------------------------------------------------------------------------------- |
+| M0        | 1010, 1011, 2001, 2002, 2003, 2004, 2010                                                                 |
+| M1        | 1001, 1002, 1003, 1012, 1030, 1031, 1100, 1101, 1102, 1103, 1104, 1105, 1131, 1132, 1133, 1134, 1200, 1201, 2020 |
+| M2        | 4001, 4002, 4003, 4004                                                                                   |
+| M3        | 1110, 1111, 1112, 1120, 1210, 1320, 1410                                                                 |
+| M4        | 1130, 1142, 1300, 1301, 2040, 3020, 3030                                                                 |
+| M5        | 1310, 1311, 1312, 4005, 4006                                                                             |
+| M6        | 1140, 1141, 1400, 1420, 2030, 2050                                                                       |
+| M7        | 2060, 3010 (`SS2070` is removed with `stato deploy`)                                                     |
+
+Codes are listed in SPEC.md section 20. Each is detected in one file:
+
+| Detected in                              | Codes                                      |
+| ---------------------------------------- | ------------------------------------------ |
+| `emit-server/jsx.ts`                     | 1010, 1011                                 |
+| `analyse/components.ts`                  | 1001                                       |
+| `analyse/captures.ts`                    | 1002, 1003, 1130, 1131, 1132, 1133, 1134   |
+| `analyse/bindings.ts`                    | 1012, 1030                                 |
+| `analyse/classify.ts`                    | 1031                                       |
+| `analyse/state.ts`                       | 1100 to 1105                               |
+| `analyse/refs.ts`                        | 1110, 1111, 1112                           |
+| `analyse/events.ts`                      | 1200, 1201                                 |
+| `analyse/load.ts`                        | 1210, 1410                                 |
+| `analyse/lists.ts`                       | 1300, 1301, 1310, 1311, 1312               |
+| `analyse/controls.ts`                    | 1142                                       |
+| `analyse/live-props.ts`                  | 1140, 1141                                 |
+| `analyse/context.ts`                     | 1400                                       |
+| `analyse/stores.ts`                      | 1420                                       |
+| `render/context.ts` (at render)          | 1120, 1320, 2030, 2050                     |
+| `render/serialize.ts` (at render)        | 2020, 3020                                 |
+| `router/discover.ts`                     | 2001                                       |
+| `build/worker.ts`                        | 2002                                       |
+| `build/render-pool.ts`                   | 2003, for equal params and for equal output files |
+| `build/finalise.ts`                      | 2004, by the rule under "Rules the M0 build follows" |
+| `build/links.ts`                         | 2010                                       |
+| `render/keys.ts` (at render)             | 2040, 3030                                 |
+| `build/budgets.ts`                       | 2060                                       |
+| `build/csp.ts` (M7, after 1.0)           | 3010                                       |
+| `dev/browser/checks.ts`                  | 4001 to 4006                               |
+
+#### 8. `src/render/`: code that runs inside the render worker
+
+| File                       | M  | Purpose                                                                                                   |
+| -------------------------- | -- | --------------------------------------------------------------------------------------------------------- |
+| `src/render/index.ts`      | M0 | The `statosphere/render` entry: re-exports the helpers emitted server code calls, as the contract "Render helpers and emitted code" lists them |
+| `src/render/html.ts`       | M0 | Escaping, the value type that marks a string as already HTML, which `raw()` and rendered children return (SPEC.md 7.4), joining children, awaiting promises in source order           |
+| `src/render/attributes.ts` | M0 | Attribute encoding by kind, `class` and `style` forms, and the URL helper that applies `base`, the `.html` rewrite and `safeUrl`, and records each link |
+| `src/render/context.ts`    | M0 | The render context: context values, the id counter, the usage record, the branch flag, the parent marker; `createContext` and `finish`, which resolves the id and head tokens |
+| `src/render/head.ts`       | M0 | The `Head` export, `$head`, and the replace-by-identity rule (SPEC.md 6.4), applied in document order when the page is finished |
+| `src/render/raw.ts`        | M0 | `raw()`                                                                                                   |
+| `src/render/keys.ts`       | M4 | Called by the list code emit-server writes: checks row keys are unique and valid (`SS2040`) and warns over 2000 rows (`SS3030`) |
+| `src/render/serialize.ts`  | M1 | Checks a captured value is JSON-serialisable (`SS2020`) and writes it for an attribute or a data island   |
+
+#### 9. `src/router/`
+
+| File                      | M  | Purpose                                                                                          |
+| ------------------------- | -- | ------------------------------------------------------------------------------------------------ |
+| `src/router/discover.ts`  | M0 | Walks `src/pages/`, builds the route list and the layout chain of each page, reports `SS2001`    |
+| `src/router/routes.ts`    | M0 | Route types, URL and output file name for each `urls` mode, percent-encoding of params           |
+| `src/router/redirects.ts` | M7 | The stub HTML file for a redirect and its manifest entry                                         |
+
+#### 10. `src/build/`
+
+| File                        | M  | Purpose                                                                                                    |
+| --------------------------- | -- | ---------------------------------------------------------------------------------------------------------- |
+| `src/build/index.ts`        | M0 | Runs the build steps in order and stops at the first error                                                 |
+| `src/build/server-graph.ts` | M0 | The server esbuild build: one entry per server-variant module plus the render entry, code splitting on, hashed file names; hands its output files to the module store                       |
+| `src/build/module-store.ts` | M0 | Writes the server build's new output files to `node_modules/.cache/statosphere/`, returns the file URL of the render entry, deletes files that none of the three newest versions use, and removes the folder when the build or the dev server ends |
+| `src/build/css-graph.ts`    | M0 | The CSS build, the site-wide order, and each page's subset                                                 |
+| `src/build/protocol.ts`     | M0 | The message types between the main process and a render worker, including the usage record                 |
+| `src/build/worker.ts`       | M0 | The worker's entry: imports the newest render entry by its file URL, reports `SS2002`, answers `paths`, `render` and `renderFile` |
+| `src/build/render-pool.ts`  | M0 | Starts and ends workers. A build uses `os.availableParallelism() - 1` workers, at least one; dev uses one. Routes go to workers in turn, in route order, and all pages of a route go to the worker that ran its `paths`. Recycles the dev worker after 50 rebuilds, above 512 MB of heap, or when a request has had no answer for 30 seconds. Turns a worker crash or a 30-second timeout in a build into a build error naming the route. Reports `SS2003`. (The recycle limits rest on the spike's memory figures; the 30 seconds is a starting value.) |
+| `src/build/paths-store.ts`  | M0 | Runs inside the worker: keeps each route's `paths` result by reference together with the page module that produced it, and reuses it while that module is still the one the render entry exports; reports the time of a `paths` call over 100 ms |
+| `src/build/finalise.ts`     | M0 | Replaces the head placeholder with the tags a page needs, in the order of SPEC.md 6.3; writes `modulepreload` links (SPEC.md 17.3); from M6 the blocking inline script for store `reflect` (SPEC.md 13.3); from M7 the `speculation` rules (SPEC.md 5.3)                      |
+| `src/build/links.ts`        | M0 | Checks recorded internal links against pages, the other files the build writes, public files and redirects |
+| `src/build/write.ts`        | M0 | Writes pages, stylesheets and assets to a fresh folder, copies `public/`, swaps it in for `outDir` on success |
+| `src/build/report.ts`       | M0 | The per-page size report, as text and as JSON                                                              |
+| `src/build/client-graph.ts` | M1 | The client esbuild build: entries from the registry of live components, behaviours and stores. Output names are `_stato/[name]-[hash]` for entries, chunks and assets, where `[name]` is the source file's base name in lower case with every character outside `a-z0-9` replaced by `_`, and `[hash]` is esbuild's content hash              |
+| `src/build/entry.ts`        | M1 | Generates a page's entry script from its usage record; lazy strategies arrive in M3; `entry: "file"` arrives in M7                        |
+| `src/build/csp.ts`          | M7 | Builds the policy, hashes inline scripts and styles, merges config                                         |
+| `src/build/manifest.ts`     | M7 | Writes `stato-manifest.json`                                                                               |
+| `src/build/budgets.ts`      | M7 | Measures gzip sizes against `budgets`                                                                      |
+| `src/build/inline.ts`       | M7 | `scripts: "inline"`: one classic script per page with no imports                                           |
+| `src/build/host-files.ts`   | M7 | Writes `_headers` and `_redirects` for `--emit`                                                            |
+
+#### 11. `src/dev/`
+
+| File                   | M  | Purpose                                                                                                     |
+| ---------------------- | -- | ----------------------------------------------------------------------------------------------------------- |
+| `src/dev/static.ts`    | M0 | A file server with host levels 0, 1 and 2 (SPEC.md 19.1), used by `stato preview`, with the defaults `--port` 4173, `--host` `localhost` and `--level` 1. In M0 level 2 adds the custom 404 page and gzip; headers and redirects arrive in M7 with the manifest                                          |
+| `src/dev/server.ts`    | M2 | The HTTP server: renders the requested page, serves chunks and stylesheets from memory, handles `?nojs` and `?explain`; checks the `Host` header when bound to loopback, sends no cross-origin headers, confines served paths to the project, warns when `--host` is used |
+| `src/dev/watch.ts`     | M2 | Recursive file watching. Changes are collected for 50 ms after the first event and handled as one batch, with duplicates removed (starting value). A change to a project file outside the import graph, the output folder and `node_modules` recycles the worker and sends `reload`                                                                |
+| `src/dev/classify.ts`  | M2 | The change classifier: compares hashes before and after a rebuild and picks the events                      |
+| `src/dev/events.ts`    | M2 | The Server-Sent Events endpoint                                                                             |
+| `src/dev/browser/tsconfig.json` | M2 | Compiles this folder for the browser with the DOM library. The dev server bundles `client.ts` with esbuild at start and serves it at `/_stato/dev.js` (SPEC.md 18.1) |
+| `src/dev/browser/client.ts` | M2 | The dev client that runs in the browser: keeps the last server HTML, applies the `html` diff, swaps components and stylesheets |
+| `src/dev/browser/overlay.ts` | M2 | The error overlay and the `?explain` overlay, in the browser                                                |
+| `src/dev/browser/checks.ts` | M2 | The dev-only run-time checks that emitted code calls (`SS4001` to `SS4006`), and state freezing             |
+
+#### 12. `src/client/`: helpers that reach the browser
+
+| File                       | M  | Purpose                                                                                          |
+| -------------------------- | -- | ------------------------------------------------------------------------------------------------ |
+| `src/client/tsconfig.json` | M0 | Compiles this folder for the browser to `dist/client/`, with the DOM library and no Node types. The root config references it as a TypeScript project reference                     |
+| `src/client/reconcile.ts`  | M5 | Keyed list update: reuse, clone, remove, move only what is out of place                          |
+| `src/client/safe-url.ts`   | M0 | The URL allow-list. Uses no DOM and no Node API, so `src/render/attributes.ts` imports it at build time and the browser helpers import it from M5 |
+| `src/client/props.ts`      | M6 | `push` and `receive` for live props, with one `WeakMap`                                          |
+| `src/client/context.ts`    | M6 | Provider registry and consumer lookup for live contexts, with one `WeakMap`                      |
+| `src/client/store.ts`      | M6 | Store subscription, persistence, versions and migration, storage events                          |
+
+#### 13. `src/test/` (after 1.0)
+
+| File                   | M  | Purpose                                                                                               |
+| ---------------------- | -- | ----------------------------------------------------------------------------------------------------- |
+| `src/test/index.ts`    | M8 | `render` and `attach` for site authors                                                                |
+| `src/test/register.ts` | M8 | Registers the Node module hook                                                                        |
+| `src/test/hook.ts`     | M8 | The hook itself: compiles `.tsx` on import through analyse and emit; registered with `module.registerHooks`, which Node 22 marks as in active development                                   |
+
+#### 14. `test/` and `playwright.config.ts`: the framework's own tests
+
+| File                               | M  | Purpose                                                                                                |
+| ---------------------------------- | -- | ------------------------------------------------------------------------------------------------------ |
+| `test/router.test.ts`              | M0 | Route discovery, duplicate routes, file names for both `urls` modes                                    |
+| `test/render.test.ts`              | M0 | Escaping, attribute encoding, head replacement, async order                                            |
+| `test/session.test.ts`             | M0 | The TypeScript session: batched types, change notification, restart after the process is killed        |
+| `test/helpers/site.ts`             | M0 | Writes a test site, or copies a project fixture, under `.tmp/` and links `statosphere` into it. Used by every test that builds a site |
+| `test/build.test.ts`               | M0 | A static site builds; the fresh-folder swap; link errors; `paths` runs once per build; a module in the cache folder resolves a package import; the cache folder is gone after the build; a second `rebuild()` of one server graph after an edit writes only the changed modules' files; an `esbuildPlugins` entry runs |
+| `test/preview.test.ts`             | M0 | The file server at each host level: exact paths, folder paths, the 404 page, gzip, MIME types, a path outside the folder, the `Host` check |
+| `test/invariants.test.ts`          | M0 | Over the HTML files of the output: no `<script>` on static pages and no reserved attribute (SPEC.md 7.5) on an element the compiler did not mark. Over every output file: no `innerHTML`, two builds byte-identical. Over the repository: `dependencies` in `package.json` holds `esbuild` and `typescript` only, and `biome lint` refuses a file outside `src/compiler/ts/` that imports `typescript`. Each scan has a guard case fed bad input |
+| `test/fixtures.test.ts`            | M0 | Compiles every fixture folder and compares with its expected files; `UPDATE_FIXTURES=1` rewrites them  |
+| `test/diagnostics.test.ts`         | M0 | Every code has a trigger that produces it and a near miss that does not                                |
+| `test/sizes.test.ts`               | M1 | The byte ceilings of SPEC.md 25.1                                                                      |
+| `test/dev.test.ts`                 | M2 | The change classifier; `paths` results reused while the page module is unchanged and rerun when it or one of its imports changes; a class instance in a stored result passes `instanceof` after an edit elsewhere; a content file change recycles the worker |
+| `test/lint-rule.test.ts`           | M5 | The custom lint rule reports a side effect and module-level state, and accepts the two allowed `WeakMap`s |
+| `test/config.test.ts`              | M0 | Defaults, unknown keys, wrong types; flag parsing                                                      |
+| `test/output.test.ts`              | M0 | Head tag order, CSS order and per-page subset, the report; from M2 source maps; from M7 the policy tag, the manifest, budgets, inline-scripts mode, redirect stubs and `--emit` files |
+| `test/bench.test.ts`               | M2 | Runs the edit loop and a full build on the generated site and compares with SPEC.md 25.3; not part of `npm test` |
+| `scripts/gen-bench-site.ts`        | M0 | Writes a StatoSphere site to `.tmp/bench-site`: 200 components, 20 static pages and one dynamic route of 480 pages, the sizes of the spike's generator. It is written anew, because the spike's generator writes server modules by hand. Static components in M0; M1 makes some of them live |
+| `test/browser/hosts.ts`            | M0 | Builds `examples/site`, then starts and stops `python3 -m http.server`, `busybox httpd -f -p <port>` and `stato preview --level 2` on the build output, each on a free port. When a host program is missing, as on Windows, its tests are skipped with a message that names the program. When the `CI` environment variable is set, a missing program is an error and not a skip                    |
+| `test/browser/site.spec.ts`        | M0 | Drives the reference site in real browsers on both hosts, with and without script                        |
+| `test/browser/helpers.spec.ts`     | M5 | The client helpers in a real browser: list reconciling with focus, URL checking, stores across tabs    |
+| `test/browser/parity.spec.ts`      | M2 | The parity test: the same pages from `stato dev` and from `stato preview` give the same DOM and the same behaviour |
+| `test/browser/dev-checks.spec.ts`  | M2 | Runs the browser-shaped diagnostics fixtures against `stato dev`                                       |
+| `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
+
+#### 15. `fixtures/`
+
+Each feature folder holds `input.tsx` and the expected `server.ts`, `client.ts`
+and `page.html`. The expected files are the emitters' own output before
+esbuild, not minified, with build-mode ids. A static feature has no
+`client.ts`. `UPDATE_FIXTURES=1 npm test` rewrites them.
+
+A diagnostics folder has one of three shapes:
+
+*   **Single file** (the compile-time codes): `trigger.tsx` and
+    `near-miss.tsx`.
+*   **Project** (codes that need several files or config: `SS2001`, `SS2002`,
+    `SS2003`, `SS2004`, `SS2010`, and from M7 `SS2060` and `SS3010`): `trigger/` and
+    `near-miss/`, each a small site with its own `stato.config.ts`.
+*   **Browser** (`SS4001` to `SS4006`): `trigger.tsx` and `near-miss.tsx`, run
+    by `test/browser/dev-checks.spec.ts` against `stato dev`.
+
+| Milestone | Folders under `fixtures/`                                                                                   |
+| --------- | ----------------------------------------------------------------------------------------------------------- |
+| M0        | `static-jsx`, `attributes`, `head`, `async-children`                                                        |
+| M1        | `counter`, `tabs`, `text-binding`, `derived`, `captures`, `delegation`                                      |
+| M2        | none; M2 adds no compiler feature                                                                           |
+| M3        | `branch-signup`, `branch-nested`, `refs`, `effect`, `ambient-video`, `load-strategies`, `behaviour`         |
+| M4        | `projection`, `data-island`, `capture-narrowing`, `control-binding`                                         |
+| M5        | `client-list`, `client-list-branch`, `resource`                                                             |
+| M6        | `live-props`, `live-props-static-use`, `build-context`, `live-context`, `store`, `store-persist`            |
+| M7        | `inline-scripts`, `source-package`                                                                          |
+| M8        | none                                                                                                        |
+| All       | `diagnostics/ss<code>/`, one folder per code, created with that code's file                                 |
+
+#### 16. `examples/`: the reference site and its source package
+
+| File                                             | M  | Purpose                                                                   |
+| ------------------------------------------------ | -- | ------------------------------------------------------------------------- |
+| `examples/site/package.json`                     | M0 | Depends on the package as `file:../..` and, from M7, on the kit as `file:../ui-kit`; CI runs `npm install` in this folder after the root build; scripts for dev and build                   |
+| `examples/site/tsconfig.json`                    | M0 | The author-side config of SPEC.md 5.2                                     |
+| `examples/site/stato.config.ts`                  | M0 | `site`, and in M7 the redirects and budgets                               |
+| `examples/site/public/robots.txt`                | M0 | Lets the build test check that `public/` is copied unchanged                                      |
+| `examples/site/src/site.css`                     | M0 | Site styles, including the `[hidden]` rule and the `data-enhanced` rules  |
+| `examples/site/src/pages/_layout.tsx`            | M0 | The root layout                                                           |
+| `examples/site/src/pages/index.tsx`              | M0 | A static page; from M1 it hosts `Counter` and `Tabs`                      |
+| `examples/site/src/pages/about.tsx`              | M0 | A page that stays static, for the no-script invariant                     |
+| `examples/site/src/pages/404.tsx`                | M0 | The not-found page                                                        |
+| `examples/site/src/pages/blog/[slug].tsx`        | M0 | A dynamic route with `paths`                                              |
+| `examples/site/src/pages/sitemap.xml.ts`         | M0 | A non-HTML route                                                          |
+| `examples/site/src/components/counter.tsx`       | M1 | The `Counter` of SPEC.md section 4                                        |
+| `examples/site/src/components/tabs.tsx`          | M1 | The `Tabs` of SPEC.md 11.3                                                |
+| `examples/site/src/components/tabs.css`          | M1 | A component stylesheet, for per-page CSS                                  |
+| `examples/site/src/components/ambient-video.tsx` | M3 | The `AmbientVideo` of SPEC.md 10.5, used with each load strategy          |
+| `examples/site/src/components/signup.tsx`        | M3 | The `Signup` of SPEC.md 8.7                                               |
+| `examples/site/src/components/carousel.client.ts` | M3 | A hand-written behaviour                                                 |
+| `examples/site/src/pages/media.tsx`              | M3 | Hosts the video, the signup form and the carousel                         |
+| `examples/site/src/components/people-table.tsx`  | M4 | A sortable, filterable, paginated table                                   |
+| `examples/site/src/pages/people.tsx`             | M4 | Hosts the table                                                           |
+| `examples/site/src/components/product-list.tsx`  | M5 | A client list fed by `$resource`                                          |
+| `examples/site/src/pages/shop.tsx`               | M5 | Hosts the product list                                                    |
+| `examples/site/public/api/products.json`         | M5 | A static file standing in for the API                                     |
+| `examples/site/src/components/stepper.tsx`       | M6 | The `Stepper` of SPEC.md 8.12                                             |
+| `examples/site/src/components/badge.tsx`         | M6 | The `Badge` of SPEC.md 8.12, used live and static                         |
+| `examples/site/src/components/configurator.tsx`  | M6 | A live context provider and two consumers                                 |
+| `examples/site/src/stores/cart.ts`               | M6 | A persisted store with a version and a migration                          |
+| `examples/site/src/stores/theme.ts`              | M6 | A store with `reflect`                                                    |
+| `examples/ui-kit/package.json`                   | M7 | A source package with `"statosphere": true`                               |
+| `examples/ui-kit/src/notice.tsx`                 | M7 | One component the reference site imports from that package                  |
+
+#### 17. `docs/` and its generator
+
+| File                             | M  | Purpose                                                                   |
+| -------------------------------- | -- | ------------------------------------------------------------------------- |
+| `docs/code-notes.md` (Modify)    | M0 | Gains a bullet for each rule and gotcha a milestone adds, from M0 on      |
+| `docs/getting-started.md`        | M8 | Install, create a page, run dev and build                                 |
+| `docs/tutorial.md`               | M8 | Builds a small site and uploads it by hand; the exit test of M8 uses only this file |
+| `docs/concepts.md`               | M8 | Build time and browser time, live and static, what ships                  |
+| `docs/reference/runes.md`        | M8 | Every rune                                                                |
+| `docs/reference/config.md`       | M8 | Every config option                                                       |
+| `docs/reference/cli.md`          | M8 | Every command and flag                                                    |
+| `docs/reference/diagnostics.md`  | M8 | Generated from the diagnostics files, one section per code                |
+| `docs/hosting.md`                | M8 | Host levels, buckets, cache headers                                       |
+| `scripts/gen-diagnostics-doc.ts` | M8 | Writes `docs/reference/diagnostics.md` from the registry; the output is checked in, and CI fails if it differs from a fresh run                  |
+
+### Verification Plan
+
+*   **One command**: `npm run verify` runs the `build`, `check`, `lint`,
+    `test` and `test:browser` scripts in that order and stops at the first
+    failure. It is what a contributor runs before a pull request and what CI
+    runs.
+*   **Compilation/Build**: `npm run build` runs `tsc --build` on the root
+    `tsconfig.json`, which compiles `src/` and its referenced projects
+    (`src/client/` from M0, `src/dev/browser/` from M2). It must finish with no
+    errors.
+*   **Unit Tests**: `npm test` runs `node --test "test/*.test.ts"`. The pattern
+    leaves out `test/browser/`, which Playwright runs.
+*   **Static Analysis & Linting**: The framework's own source passes `tsc` in
+    strict mode, and `npm run lint` exits with no errors and no warnings,
+    including the custom rule over `src/client/`.
+*   **Test Coverage Requirement**: No percentage. Coverage is by rule: every
+    diagnostic code has a trigger and a near miss, every compiler feature has a
+    fixture folder, and every artefact listed in SPEC.md 25.1 has a size test.
+*   **E2E/Integration**: `npx playwright test` builds `examples/site`, serves it
+    from `python3 -m http.server` and from `busybox httpd`, and runs the same
+    checks on both, once with script and once without.
+*   **Per milestone**: each milestone is finished when its exit test in SPEC.md
+    section 26 passes. For M0 to M6, which make up 1.0, that is a CI run.
+*   **Measured at M1 and M2**: At M1, `test/sizes.test.ts` checks `Counter` and
+    `Tabs` against their ceilings in SPEC.md 25.1. At M2, `test/bench.test.ts`
+    checks that the time from a saved file to an updated browser is under
+    300 ms at the 95th percentile on the generated site of 200 components and
+    500 pages. If either fails, the matching goal and SPEC.md section 25 are
+    revised, or the design is, before the next milestone starts.
+
+--------------------------------------------------------------------------------
+
+*Drafted with EGM*

@@ -1,0 +1,3 @@
+node_modules/
+out/
+!layout-spike/site/node_modules/

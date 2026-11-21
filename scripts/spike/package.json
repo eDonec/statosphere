@@ -1,0 +1,10 @@
+{
+  "name": "statosphere-spike",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@biomejs/biome": "2.6.8",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.0-beta"
+  }
+}
