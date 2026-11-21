@@ -1,0 +1,291 @@
+import { availableParallelism } from "node:os";
+import { Worker } from "node:worker_threads";
+import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import ss2003 from "../compiler/diagnostics/ss2003.ts";
+import { outputFile, pageUrl, type Route, withBase } from "../router/routes.ts";
+import type { BuiltPage, Request, Response, SiteInfo, Usage, WorkerError } from "./protocol.ts";
+
+export interface RenderPoolOptions {
+  entryUrl: string;
+  site: SiteInfo;
+  workers?: number;
+  renderTimeoutMs?: number;
+}
+
+export interface PlannedPage {
+  route: Route;
+  index: number;
+  params: Readonly<Record<string, string>>;
+  url: string;
+  file: string;
+}
+
+export interface RenderedPage extends PlannedPage {
+  html: string;
+  usage: Usage;
+}
+
+export interface RenderedFile {
+  route: Route;
+  file: string;
+  body: string | Uint8Array;
+}
+
+export interface PathsResult {
+  pages: readonly PlannedPage[];
+  diagnostics: readonly Diagnostic[];
+}
+
+export interface RenderPool {
+  paths(): Promise<PathsResult>;
+  render(): Promise<readonly RenderedPage[]>;
+  renderFiles(): Promise<readonly RenderedFile[]>;
+  close(): Promise<void>;
+}
+
+export const defaultRenderTimeoutMs = 30000;
+
+export function defaultWorkers(): number {
+  return Math.max(1, availableParallelism() - 1);
+}
+
+const workerUrl = new URL("../../dist/build/worker.js", import.meta.url);
+
+type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
+type Payload = WithoutId<Request>;
+type Answer = Exclude<Response, { ok: false }>;
+type Outcome = { ok: true; answer: Answer } | { ok: false; error: WorkerError };
+
+interface Lane {
+  send(payload: Payload, label: string): Promise<Outcome>;
+  terminate(): Promise<void>;
+}
+
+interface Pending {
+  id: number;
+  label: string;
+  timer: NodeJS.Timeout;
+  resolve(outcome: Outcome): void;
+  reject(error: Error): void;
+}
+
+function openLane(timeoutMs: number, nextId: () => number): Lane {
+  const worker = new Worker(workerUrl);
+  let pending: Pending | undefined;
+  let stopped: string | undefined;
+  let queue: Promise<unknown> = Promise.resolve();
+
+  const stop = (reason: string): void => {
+    stopped ??= reason;
+    const current = pending;
+    pending = undefined;
+    if (current === undefined) return;
+    clearTimeout(current.timer);
+    current.reject(new Error(`${current.label} failed: ${reason}`));
+  };
+
+  worker.on("message", (response: Response) => {
+    const current = pending;
+    if (current === undefined || current.id !== response.id) return;
+    pending = undefined;
+    clearTimeout(current.timer);
+    current.resolve(response.ok ? { ok: true, answer: response } : { ok: false, error: response.error });
+  });
+  worker.on("error", (error: Error) => stop(`the render worker crashed: ${error.message}`));
+  worker.on("exit", (code: number) => stop(`the render worker stopped with exit code ${code}.`));
+
+  const run = (payload: Payload, label: string) => (): Promise<Outcome> =>
+    new Promise((resolve, reject) => {
+      if (stopped !== undefined) {
+        reject(new Error(`${label} failed: ${stopped}`));
+        return;
+      }
+      const id = nextId();
+      const timer = setTimeout(() => {
+        pending = undefined;
+        stopped = `its render worker was stopped after ${label} took longer than ${timeoutMs} ms.`;
+        reject(new Error(`${label} took longer than ${timeoutMs} ms.`));
+        void worker.terminate();
+      }, timeoutMs);
+      pending = { id, label, timer, resolve, reject };
+      worker.postMessage({ ...payload, id });
+    });
+
+  return {
+    send(payload, label) {
+      const next = queue.then(run(payload, label), run(payload, label));
+      queue = next.catch(() => undefined);
+      return next;
+    },
+    async terminate() {
+      stopped ??= "the render pool is closed.";
+      await worker.terminate();
+    },
+  };
+}
+
+function thrown(error: WorkerError): Error {
+  const out = new Error(error.message);
+  out.stack = error.stack;
+  return out;
+}
+
+function answersOf<T>(settled: readonly PromiseSettledResult<Outcome>[], read: (answer: Answer, index: number) => T): T[] {
+  const out: T[] = [];
+  for (const [index, result] of settled.entries()) {
+    if (result.status === "rejected") throw result.reason;
+    if (!result.value.ok) throw thrown(result.value.error);
+    out.push(read(result.value.answer, index));
+  }
+  return out;
+}
+
+const named = (route: Route): string => `\`${route.pattern}\` (${route.file})`;
+
+const paramsKey = (params: Readonly<Record<string, string>>): string =>
+  JSON.stringify(Object.entries(params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+
+function clash(route: Route, args: Parameters<typeof ss2003.message>[1]): Diagnostic {
+  return {
+    code: ss2003.code,
+    severity: ss2003.severity,
+    file: route.file,
+    start: 0,
+    end: 0,
+    message: ss2003.message(route.file, args),
+    fix: ss2003.fix(route.file, args),
+  };
+}
+
+export function createRenderPool(options: RenderPoolOptions): RenderPool {
+  const { site, entryUrl } = options;
+  const timeoutMs = options.renderTimeoutMs ?? defaultRenderTimeoutMs;
+  const wanted = options.workers ?? defaultWorkers();
+  if (!Number.isInteger(wanted) || wanted < 1) throw new Error("`workers` must be a whole number of at least 1.");
+  if (!(timeoutMs > 0)) throw new Error("`renderTimeoutMs` must be a number above 0.");
+  const count = Math.max(1, Math.min(wanted, site.routes.length));
+  let id = 0;
+  let lanes: Lane[] | undefined;
+  let started: Promise<void> | undefined;
+  let planned: readonly PlannedPage[] | undefined;
+  const laneOf = new Map(site.routes.map((route, index) => [route.pattern, index % count]));
+
+  const start = (): Promise<void> => {
+    started ??= (async () => {
+      const open = Array.from({ length: count }, () => openLane(timeoutMs, () => ++id));
+      lanes = open;
+      const settled = await Promise.allSettled(
+        open.map((lane) => lane.send({ kind: "load", url: entryUrl, site }, "Loading the render entry")),
+      );
+      answersOf(settled, () => undefined);
+    })();
+    return started;
+  };
+
+  const send = (route: Route, payload: Payload, label: string): Promise<Outcome> => {
+    const lane = lanes?.[laneOf.get(route.pattern) ?? 0];
+    if (lane === undefined) return Promise.reject(new Error("The render pool has not started."));
+    return lane.send(payload, label);
+  };
+
+  const ready = (): readonly PlannedPage[] => {
+    if (planned === undefined) throw new Error("`paths` must succeed with no diagnostic before pages are rendered.");
+    return planned;
+  };
+
+  return {
+    async paths() {
+      await start();
+      const routes = site.routes.filter((route) => route.kind !== "file");
+      const settled = await Promise.allSettled(
+        routes.map((route) => send(route, { kind: "paths", route: route.pattern }, `\`paths\` of the route ${named(route)}`)),
+      );
+      const diagnostics: Diagnostic[] = [];
+      const lists: (readonly Readonly<Record<string, string>>[])[] = [];
+      for (const result of settled) {
+        if (result.status === "rejected") throw result.reason;
+        if (result.value.ok) {
+          lists.push(result.value.answer.kind === "paths" ? result.value.answer.params : []);
+        } else if (result.value.error.diagnostic !== undefined) {
+          diagnostics.push(result.value.error.diagnostic);
+          lists.push([]);
+        } else {
+          throw thrown(result.value.error);
+        }
+      }
+
+      const pages: PlannedPage[] = [];
+      const writers = new Map<string, Route>();
+      for (const route of site.routes) {
+        if (route.params.length === 0) writers.set(outputFile(route, {}, site.urls), route);
+      }
+      for (const [at, route] of routes.entries()) {
+        const seen = new Set<string>();
+        const repeated = new Set<string>();
+        for (const [index, params] of (lists[at] ?? []).entries()) {
+          const key = paramsKey(params);
+          if (seen.has(key)) {
+            if (!repeated.has(key)) diagnostics.push(clash(route, { kind: "params", params: JSON.stringify(params) }));
+            repeated.add(key);
+            continue;
+          }
+          seen.add(key);
+          const file = outputFile(route, params, site.urls);
+          const url = withBase(site.base, pageUrl(route, params, site.urls));
+          if (route.params.length > 0) {
+            const other = writers.get(file);
+            if (other !== undefined) {
+              diagnostics.push(clash(route, { kind: "file", url, output: file, other: other.file }));
+              continue;
+            }
+            writers.set(file, route);
+          }
+          pages.push({ route, index, params, url, file });
+        }
+      }
+      planned = diagnostics.length === 0 ? pages : undefined;
+      return { pages, diagnostics };
+    },
+
+    async render() {
+      const pages = ready();
+      const settled = await Promise.allSettled(
+        pages.map((page) =>
+          send(
+            page.route,
+            { kind: "render", route: page.route.pattern, index: page.index },
+            `Rendering the page ${page.url} of the route ${named(page.route)}`,
+          ),
+        ),
+      );
+      return answersOf(settled, (answer, index) => {
+        const page = pages[index] as PlannedPage;
+        if (answer.kind !== "render") throw new Error(`The render worker answered ${answer.kind} for ${page.url}.`);
+        return { ...page, html: answer.html, usage: answer.usage };
+      });
+    },
+
+    async renderFiles() {
+      const built: BuiltPage[] = ready()
+        .filter((page) => page.route.kind === "page")
+        .map((page) => ({ route: page.route.pattern, url: page.url, params: page.params }));
+      const routes = site.routes.filter((route) => route.kind === "file");
+      const settled = await Promise.allSettled(
+        routes.map((route) =>
+          send(route, { kind: "renderFile", route: route.pattern, pages: built }, `Rendering the route ${named(route)}`),
+        ),
+      );
+      return answersOf(settled, (answer, index) => {
+        const route = routes[index] as Route;
+        if (answer.kind !== "renderFile") throw new Error(`The render worker answered ${answer.kind} for ${route.file}.`);
+        return { route, file: outputFile(route, {}, site.urls), body: answer.body };
+      });
+    },
+
+    async close() {
+      const open = lanes ?? [];
+      lanes = [];
+      await Promise.all(open.map((lane) => lane.terminate()));
+    },
+  };
+}

@@ -38,7 +38,7 @@ Last updated: 2026-11-21.
 | HTML tables | `src/compiler/html-tables.ts` | The hand-kept HTML lists the compiler and the render helpers share |
 | Render helpers | `src/render/` | The code emitted server modules call: escaping, attributes, URLs, `<Head>`, ids, and `finish`, which resolves a page's tokens into its HTML and usage record |
 | Browser helpers | `src/client/` | Helpers that also reach the browser, in their own TypeScript project: `safeUrl` |
-| Build | `src/build/` | The messages between the main process and a render worker, and the page finaliser, which so far only injects the head tags |
+| Build | `src/build/` | The server graph and its module store, the CSS build, the messages between the main process and a render worker, and the page finaliser, which so far only injects the head tags |
 
 ## Processes
 
@@ -46,11 +46,16 @@ Last updated: 2026-11-21.
 | ------- | ---------- | ------------------------- |
 | Main process | The `stato` or `statosphere` binary | |
 | TypeScript compiler | The TypeScript session, through `typescript/sync` | The project's `tsconfig.json`, file change notices, node handles in and types out |
-| esbuild | Config loading | The config file in, its bundled code out |
+| esbuild | Config loading, the server graph and the CSS build | Source in through the plugin (`src/compiler/plugin.ts`), which hands esbuild the server variant of each module; bundled code, CSS and assets out |
 
 ## Build graphs
 
-None yet. Config loading runs one esbuild build of its own.
+| Build | Entries | Output |
+| ----- | ------- | ------ |
+| Server | The render entry (`stato:render-entry`), and every page, layout and component module | One ESM file per module with a content hash in its name, written to `node_modules/.cache/statosphere/`; imported assets kept in memory |
+| CSS | One per layout chain and one per component module with CSS, or one for the site | Hashed stylesheets in the site-wide order |
+
+The server build runs first; the CSS build uses the stylesheet imports it recorded per module. Config loading runs one esbuild build of its own before both. There is no client build yet.
 
 ## Data flows
 

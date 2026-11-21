@@ -47,6 +47,10 @@ export function pageUrl(route: Route, params: Params, urls: Urls): string {
   return `/${path(route, parts, urls)}`;
 }
 
+export function withBase(base: string, url: string): string {
+  return base.replace(/\/$/, "") + url;
+}
+
 export function outputFile(route: Route, params: Params, urls: Urls): string {
   return path(route, segments(route, params, false), urls);
 }

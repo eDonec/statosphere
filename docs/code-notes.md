@@ -101,6 +101,9 @@ Terms are defined in `SPEC.md` section 3.
   A name not in that table is left alone, upper-case letters or not.
 - `SS1011` covers the children that remain after JSX whitespace is removed, so `<br></br>` is not reported and `<br> </br>` is; its range runs from the first child to the last.
 - Emit goes on after `SS1010` or `SS1011`, so one run reports every such attribute and element in a module.
+- `SS2002` is found by the worker when it answers `paths` for a route with params whose module has no `paths` function; it crosses as `WorkerError.diagnostic`, and the pool returns it in the `diagnostics` of `paths()` instead of throwing. It is reported at offset 0 of the page file.
+- `SS2003` compares params by their entries sorted by name, and reports one diagnostic per repeated params value; the repeated entries are left out of the output-file check.
+  For the output-file case the pool first records the output file of every route with no params, non-HTML routes included, then walks the pages of dynamic routes in route order and `paths` order, so the page reported is always a dynamic route's; both cases are reported at offset 0 of that page file.
 
 ## Render
 
@@ -132,6 +135,7 @@ Terms are defined in `SPEC.md` section 3.
   The static segments of a pattern are written as they are in both.
 - Two routes have the same route (`SS2001`) when their patterns are equal after `[name]` becomes `[]` and `[...name]` becomes `[...]`.
   The diagnostic is reported on the later file in route order and names the first.
+- `withBase(base, url)` in `routes.ts` joins `base` with its trailing `/` removed; the render pool uses it for `BuiltPage.url` and the worker for the page's `url`.
 
 ## Build
 
@@ -151,6 +155,17 @@ Terms are defined in `SPEC.md` section 3.
   Records, assets and diagnostics are sorted by path before `rebuild` returns them, because esbuild loads modules in parallel.
 - `module-store.ts` deletes only files it wrote itself, because `loadConfig` puts its temporary bundle in the same folder.
 - In `css-graph.ts` a page links the entry of its layout chain and one entry per other module of `[route.file, ...used]` with CSS, sorted by the site-wide position of each entry's files; entries with the same file list are one stylesheet.
+- `createRenderPool({ entryUrl, site, workers, renderTimeoutMs })` in `render-pool.ts`: `paths()` loads the render entry in every worker, runs `paths` for every HTML route and returns `{ pages, diagnostics }`; `render()` and `renderFiles()` refuse to run until a `paths()` has returned no diagnostic, so `renderFile` is never sent before every `paths` answer; `close()` terminates the workers.
+- The pool starts `min(workers, routes)` workers and sends every request of the route at position `i` of `site.routes` to worker `i mod count`, so a route's pages render where its `paths` ran and its props stay there by reference.
+  Each worker has one request in flight at a time, so `renderTimeoutMs` counts from when a request is sent, not from when it was queued; a worker that times out is terminated, and every later request to it fails naming its own route.
+- Results and failures are read with `Promise.allSettled` and reported in route order, then `paths` order, so the error a build reports does not depend on which worker finished first.
+- A site error crosses as `WorkerError` data; the pool throws an `Error` whose message is the worker's (the page URL, the route pattern and its file, then the original message) and whose `stack` is the original stack.
+- The pool starts `new URL("../../dist/build/worker.js", import.meta.url)`, the same file from `src/build/` and from `dist/build/`, because the worker must import the `dist/render/` copy that emitted server modules reach through `statosphere/render`, or `stateOf` refuses the context; tests that drive the pool need `npm run build` first.
+- A route with no params answers `paths` with one entry of empty params and no props, and its `paths` export, if any, is not called.
+  The worker checks a `paths` result: a list whose entries each hold a `params` object of strings with every param of the route.
+- The worker calls the page's default export with `{ params, props, url }` and a new context, each layout from the innermost out with `{ children, params, url }` and the same context, and passes the root result through `$t` to `finish`; `url` is `new URL(withBase(base, pageUrl(...)), site)`.
+- A non-HTML route's default export receives `{ routes, site }`, where `site` is the config's `site` string and `routes` holds the pages of kind `page` only, so `404.html` is not in it.
+- `paths-store.ts` keeps each route's entries with the page module object that produced them, and gives them back only while that module object is the one asked about; a failed `paths` is not kept.
 
 ## Dev server
 

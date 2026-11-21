@@ -1455,6 +1455,25 @@ export interface CssBuild {
 }
 export function buildCss(config: ResolvedConfig, root: string, routes: readonly Route[], modules: ReadonlyMap<string, ModuleRecord>): Promise<CssBuild>;
 
+// src/build/render-pool.ts
+/** Starts min(workers, route count) workers; route i renders in worker i mod count. The worker file is resolved as dist/build/worker.js from both src/ and dist/, so it always uses the dist copy of the render helpers. */
+export function createRenderPool(options: { entryUrl: string; site: SiteInfo; workers?: number; renderTimeoutMs?: number }): RenderPool;
+export interface RenderPool {
+  /** Loads the render entry in every worker and runs every `paths`. SS2002 and SS2003 come back in `diagnostics`. */
+  paths(): Promise<{ pages: readonly PlannedPage[]; diagnostics: readonly Diagnostic[] }>;
+  /** Refused until a `paths()` has returned no diagnostic. */
+  render(): Promise<readonly RenderedPage[]>;
+  /** Sends `renderFile` only after every `paths` answer. */
+  renderFiles(): Promise<readonly RenderedFile[]>;
+  close(): Promise<void>;
+}
+export interface PlannedPage { route: Route; index: number; params: Readonly<Record<string, string>>; url: string; file: string; }
+export type RenderedPage = PlannedPage & { html: string; usage: Usage };
+export interface RenderedFile { route: Route; file: string; body: string | Uint8Array; }
+// A site error, a crash or a timeout rejects with an Error naming the page URL,
+// the route pattern and the file, carrying the original stack. Results and
+// errors are reported in route order, then paths order.
+
 // src/build/report.ts
 export interface Report {
   pages: readonly { url: string; file: string; htmlBytes: number; scriptBytes: number; scriptGzipBytes: number; chunks: readonly string[]; captures: readonly string[] }[];

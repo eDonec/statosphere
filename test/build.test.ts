@@ -3,11 +3,14 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { Plugin } from "esbuild";
+import { createRenderPool, type RenderedFile, type RenderedPage } from "../src/build/render-pool.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
+import type { Diagnostic } from "../src/compiler/diagnostics/index.ts";
 import { openSession, type Session } from "../src/compiler/ts/session.ts";
 import type { ResolvedConfig } from "../src/config/define.ts";
 import { validateConfig } from "../src/config/validate.ts";
 import { discoverRoutes } from "../src/router/discover.ts";
+import type { Route } from "../src/router/routes.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const tsconfig = JSON.stringify({
@@ -89,17 +92,24 @@ interface Opened {
   session: Session;
   graph: ReturnType<typeof createServerGraph>;
   cache: string;
+  config: ResolvedConfig;
+  routes: readonly Route[];
 }
 
-function open(name: string, extra?: Readonly<Record<string, string>>, config?: Partial<ResolvedConfig>): Opened {
+function open(
+  name: string,
+  extra?: Readonly<Record<string, string>>,
+  config?: Partial<ResolvedConfig>,
+  base: Readonly<Record<string, string>> = files,
+): Opened {
   const full = `build-${name}`;
   sites.push(full);
-  const root = writeSite(full, { ...files, ...extra });
+  const root = writeSite(full, { ...base, ...extra });
   const resolved = { ...validateConfig({ site: "https://example.com" }), ...config };
   const { routes } = discoverRoutes(join(root, "src", "pages"), root);
   const session = openSession(join(root, "tsconfig.json"));
   const graph = createServerGraph(resolved, routes, session, root);
-  return { root, session, graph, cache: join(root, "node_modules", ".cache", "statosphere") };
+  return { root, session, graph, cache: join(root, "node_modules", ".cache", "statosphere"), config: resolved, routes };
 }
 
 async function shut(opened: Opened): Promise<void> {
@@ -326,5 +336,280 @@ describe("the server graph", () => {
     } finally {
       await shut(site);
     }
+  });
+});
+
+const blogPage = [
+  'import { Post, posts } from "../../posts.ts";',
+  "",
+  "let calls = 0;",
+  "",
+  "export const paths = () => {",
+  "  calls += 1;",
+  "  return posts.map((post) => ({ params: { slug: post.slug }, props: { post } }));",
+  "};",
+  "",
+  "export default function BlogPost({ params, props }: { params: { slug: string }; props: { post: Post } }) {",
+  "  return <article><h1>{props.post.title}</h1><p>{[params.slug, props.post instanceof Post, calls].join(\":\")}</p></article>;",
+  "}",
+  "",
+].join("\n");
+
+const renderSite: Readonly<Record<string, string>> = {
+  "tsconfig.json": tsconfig,
+  "src/posts.ts": [
+    "export class Post {",
+    "  slug: string;",
+    "  title: string;",
+    "  constructor(slug: string, title: string) {",
+    "    this.slug = slug;",
+    "    this.title = title;",
+    "  }",
+    "}",
+    "",
+    'export const posts = [new Post("gamma", "Gamma"), new Post("alpha", "Alpha"), new Post("beta", "Beta")];',
+    "",
+  ].join("\n"),
+  "src/pages/_layout.tsx": [
+    'import { Head } from "statosphere";',
+    'import "./site.css";',
+    "",
+    "export default function Layout({ children, url }: { children: unknown; url: URL }) {",
+    "  return (",
+    "    <html>",
+    '      <head><meta charset="utf-8" /></head>',
+    "      <body>",
+    '        <Head><meta name="generator" content="stato" /></Head>',
+    '        <a href="/">Home</a>',
+    "        {children}",
+    "        <footer>{url.href}</footer>",
+    "      </body>",
+    "    </html>",
+    "  );",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/site.css": "body { margin: 0; }\n",
+  "src/pages/index.tsx": [
+    'import { Head } from "statosphere";',
+    "",
+    "export default function Index() {",
+    '  return <main><Head><title>Home</title></Head><a href="/blog/alpha/">Alpha</a></main>;',
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/about.tsx": "export default function About() {\n  return <main>About</main>;\n}\n",
+  "src/pages/blog/[slug].tsx": blogPage,
+  "src/pages/sitemap.xml.ts": [
+    "export default function sitemap({ routes, site }: { routes: unknown; site: unknown }) {",
+    "  return JSON.stringify({ routes, site });",
+    "}",
+    "",
+  ].join("\n"),
+};
+
+interface RenderOutcome {
+  diagnostics: readonly Diagnostic[];
+  pages: readonly RenderedPage[];
+  files: readonly RenderedFile[];
+}
+
+async function renderOf(
+  name: string,
+  extra?: Readonly<Record<string, string>>,
+  options: { workers?: number; renderTimeoutMs?: number } = {},
+): Promise<RenderOutcome> {
+  const site = open(name, extra, undefined, renderSite);
+  try {
+    const built = await site.graph.rebuild();
+    const pool = createRenderPool({
+      entryUrl: built.entryUrl,
+      site: {
+        site: site.config.site,
+        base: site.config.base,
+        urls: site.config.urls,
+        assetsDir: site.config.assetsDir,
+        routes: site.routes,
+      },
+      ...options,
+    });
+    try {
+      const planned = await pool.paths();
+      if (planned.diagnostics.length > 0) return { diagnostics: planned.diagnostics, pages: [], files: [] };
+      return { diagnostics: [], pages: await pool.render(), files: await pool.renderFiles() };
+    } finally {
+      await pool.close();
+    }
+  } finally {
+    await shut(site);
+  }
+}
+
+const pageOf = (outcome: RenderOutcome, url: string): RenderedPage => {
+  const page = outcome.pages.find((p) => p.url === url);
+  assert.ok(page, `the page ${url} was rendered`);
+  return page;
+};
+
+const emptyBlog = "export default function BlogPost() {\n  return <article />;\n}\n";
+
+describe("the render workers", () => {
+  test("paths runs once per build for a dynamic route, and props reach the page by reference", async () => {
+    const outcome = await renderOf("paths-once", undefined, { workers: 4 });
+    assert.deepEqual(outcome.diagnostics, []);
+    for (const slug of ["gamma", "alpha", "beta"]) {
+      assert.match(pageOf(outcome, `/blog/${slug}/`).html, new RegExp(`<p>${slug}:true:1</p>`));
+    }
+  });
+
+  test("a page and its layouts receive params and url", async () => {
+    const outcome = await renderOf("page-props", undefined, { workers: 2 });
+    const page = pageOf(outcome, "/blog/beta/");
+    assert.equal(page.file, "blog/beta/index.html");
+    assert.deepEqual(page.params, { slug: "beta" });
+    assert.match(page.html, /<h1>Beta<\/h1>/);
+    assert.match(page.html, /<footer>https:\/\/example\.com\/blog\/beta\/<\/footer>/);
+  });
+
+  test("a dynamic route without paths gives SS2002", async () => {
+    const outcome = await renderOf("ss2002", { "src/pages/blog/[slug].tsx": emptyBlog });
+    assert.deepEqual(
+      outcome.diagnostics.map((d) => [d.code, d.file]),
+      [["SS2002", "src/pages/blog/[slug].tsx"]],
+    );
+    assert.match(outcome.diagnostics[0]?.message ?? "", /paths/);
+  });
+
+  test("paths that returns an empty list gives no SS2002 and no page", async () => {
+    const outcome = await renderOf("ss2002-near", {
+      "src/pages/blog/[slug].tsx": `export const paths = () => [];\n\n${emptyBlog}`,
+    });
+    assert.deepEqual(outcome.diagnostics, []);
+    assert.equal(outcome.pages.filter((p) => p.route.file === "src/pages/blog/[slug].tsx").length, 0);
+  });
+
+  test("two paths entries with equal params give SS2003", async () => {
+    const outcome = await renderOf("ss2003-params", {
+      "src/pages/blog/[slug].tsx": `export const paths = () => [{ params: { slug: "a" }, props: 1 }, { params: { slug: "a" }, props: 2 }];\n\n${emptyBlog}`,
+    });
+    assert.deepEqual(
+      outcome.diagnostics.map((d) => [d.code, d.file]),
+      [["SS2003", "src/pages/blog/[slug].tsx"]],
+    );
+    assert.match(outcome.diagnostics[0]?.message ?? "", /"slug":"a"|slug: "a"/);
+  });
+
+  test("two paths entries with equal props and different params give no SS2003", async () => {
+    const outcome = await renderOf("ss2003-near", {
+      "src/pages/blog/[slug].tsx": `export const paths = () => [{ params: { slug: "a" }, props: 1 }, { params: { slug: "b" }, props: 1 }];\n\n${emptyBlog}`,
+    });
+    assert.deepEqual(outcome.diagnostics, []);
+  });
+
+  test("a dynamic-route page that writes another page's output file gives SS2003", async () => {
+    const outcome = await renderOf("ss2003-file", {
+      "src/pages/[page].tsx": `export const paths = () => [{ params: { page: "about" } }];\n\n${emptyBlog}`,
+    });
+    assert.deepEqual(
+      outcome.diagnostics.map((d) => [d.code, d.file]),
+      [["SS2003", "src/pages/[page].tsx"]],
+    );
+    assert.match(outcome.diagnostics[0]?.message ?? "", /about\/index\.html/);
+    assert.match(outcome.diagnostics[0]?.message ?? "", /src\/pages\/about\.tsx/);
+  });
+
+  test("a non-HTML route returns its text and receives every built page, in route order, with four workers", async () => {
+    const outcome = await renderOf("non-html", undefined, { workers: 4 });
+    assert.equal(outcome.files.length, 1);
+    const sitemap = outcome.files[0];
+    assert.equal(sitemap?.file, "sitemap.xml");
+    assert.equal(typeof sitemap?.body, "string");
+    assert.deepEqual(JSON.parse(String(sitemap?.body)), {
+      site: "https://example.com",
+      routes: [
+        { route: "/about/", url: "/about/", params: {} },
+        { route: "/blog/[slug]/", url: "/blog/gamma/", params: { slug: "gamma" } },
+        { route: "/blog/[slug]/", url: "/blog/alpha/", params: { slug: "alpha" } },
+        { route: "/blog/[slug]/", url: "/blog/beta/", params: { slug: "beta" } },
+        { route: "/", url: "/", params: {} },
+      ],
+    });
+  });
+
+  test("the usage record of a page lists its stylesheets, its hoisted head content and its internal links", async () => {
+    const outcome = await renderOf("usage");
+    const index = pageOf(outcome, "/");
+    assert.deepEqual(index.usage.stylesheets, ["src/pages/_layout.tsx", "src/pages/index.tsx"]);
+    assert.match(index.usage.head, /<meta name="generator" content="stato">/);
+    assert.match(index.usage.head, /<title>Home<\/title>/);
+    assert.deepEqual(
+      index.usage.links.map((link) => [link.href, link.attribute, link.file]),
+      [
+        ["/", "href", "src/pages/_layout.tsx"],
+        ["/blog/alpha/", "href", "src/pages/index.tsx"],
+      ],
+    );
+  });
+
+  test("an error thrown by site code fails with the route named and the original stack", async () => {
+    await assert.rejects(
+      renderOf("site-error", {
+        "src/pages/broken.tsx": [
+          "function explode(): never {",
+          '  throw new Error("boom");',
+          "}",
+          "",
+          "export default function Broken() {",
+          "  explode();",
+          "  return <main />;",
+          "}",
+          "",
+        ].join("\n"),
+      }),
+      (error: Error) => {
+        assert.match(error.message, /src\/pages\/broken\.tsx/);
+        assert.match(error.message, /\/broken\//);
+        assert.match(error.message, /boom/);
+        assert.match(error.stack ?? "", /explode/);
+        return true;
+      },
+    );
+  });
+
+  test("a page that never resolves fails after renderTimeoutMs with the route named", async () => {
+    await assert.rejects(
+      renderOf(
+        "timeout",
+        {
+          "src/pages/stuck.tsx": [
+            "export default async function Stuck() {",
+            "  await new Promise(() => {});",
+            "  return <main />;",
+            "}",
+            "",
+          ].join("\n"),
+        },
+        { renderTimeoutMs: 200 },
+      ),
+      (error: Error) => {
+        assert.match(error.message, /src\/pages\/stuck\.tsx/);
+        assert.match(error.message, /200 ms/);
+        return true;
+      },
+    );
+  });
+
+  test("one worker and four workers give byte-identical output", async () => {
+    const one = await renderOf("workers-one", undefined, { workers: 1 });
+    const four = await renderOf("workers-four", undefined, { workers: 4 });
+    assert.equal(one.pages.length, 5);
+    assert.deepEqual(
+      four.pages.map((p) => [p.file, p.html]),
+      one.pages.map((p) => [p.file, p.html]),
+    );
+    assert.deepEqual(
+      four.files.map((f) => [f.file, f.body]),
+      one.files.map((f) => [f.file, f.body]),
+    );
   });
 });
