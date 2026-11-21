@@ -1,7 +1,7 @@
 # Milestone M0: static build
 
 - **Written against:** `8bb10e2` on `master`, which holds `SPEC.md` and `docs/designs/statosphere-1.0.md` as of 2026-11-21.
-- **Approved by the owner:** not yet. Work does not start before this line is filled.
+- **Approved by the owner:** nader.zouauoi, 2026-11-21.
 - **Readiness review:** round 1 run on 2026-11-21. The report was removed from the repository afterwards; it is `m0_implementation_readiness_report.md` at commit `8bb10e2`. Its 4 Blockers and 22 Majors were then answered in the design and in this file. No second round has been run.
 
 A milestone file never introduces a decision. A question that `SPEC.md` does not answer stops the milestone and goes to the owner, and the answer lands first in `SPEC.md` (section 28.2 and the section it changes) for behaviour, or in `docs/designs/statosphere-1.0.md` for structure.

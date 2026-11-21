@@ -156,7 +156,7 @@ And this page entry in `<head>`:
 
 ```html
 <script type="module">
-import c from "/_stato/counter-4f1a2b3c.js";
+import c from "/_stato/counter-4F1A2B3C.js";
 const m = (f, r) => { try { f(r); r.dataset.enhanced = ""; } catch (e) { reportError(e); } };
 const M = { c };
 for (const r of document.querySelectorAll("[data-c]")) m(M[r.dataset.c], r);
@@ -233,9 +233,8 @@ export default defineConfig({
 | `load`           | see 10.3      | `visibleMargin`, `idleTimeout`                                                                           |
 | `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links                                   |
 | `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin    |
-| `deploy`         | none          | Deploy target ([section 19.4](#194-stato-deploy))                                                        |
 
-The config file is loaded through the same esbuild pass as the site, so it may be TypeScript.
+The config file is bundled with esbuild on its own, before the site's builds, so it may be TypeScript.
 
 ### 5.4 CLI
 
@@ -246,9 +245,10 @@ The config file is loaded through the same esbuild pass as the site, so it may b
 | `stato preview`        | Serves `outDir`. `--level 0`, `1` or `2` emulates a host level ([section 19.1](#191-host-levels)) |
 | `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output                 |
 | `stato explain <name>` | Prints one component's server module, client module, markers and captures. Answers "what ships?"  |
-| `stato deploy`         | Uploads `outDir` ([section 19.4](#194-stato-deploy))                                              |
 
-Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report).
+Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)).
+
+`stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1`.
 
 The binary is `stato`. An unrelated npm package already owns the name `stato`, so `npx stato` would run that package. The `statosphere` package therefore also exposes a `statosphere` binary, and docs write `npx statosphere` for one-off runs and `stato` inside package scripts.
 
@@ -258,17 +258,19 @@ The binary is `stato`. An unrelated npm package already owns the name `stato`, s
 
 Routes come from files under `src/pages/`. A name starting with `_` is never a route.
 
-| File                            | Route                       | Output (`urls: "directory"`) |
-| ------------------------------- | --------------------------- | ---------------------------- |
-| `index.tsx`                     | `/`                         | `index.html`                 |
-| `about.tsx`                     | `/about/`                   | `about/index.html`           |
-| `blog/index.tsx`                | `/blog/`                    | `blog/index.html`            |
-| `blog/[slug].tsx`               | `/blog/<slug>/`             | `blog/<slug>/index.html`     |
-| `docs/[...path].tsx`            | `/docs/<a>/<b>/…/`          | `docs/<a>/<b>/…/index.html`  |
-| `404.tsx`                       | none                        | `404.html`                   |
-| `sitemap.xml.ts`, `feed.xml.ts` | `/sitemap.xml`, `/feed.xml` | the same path                |
+| File                            | Route                       | Output (`urls: "directory"`) | Output (`urls: "file"`) |
+| ------------------------------- | --------------------------- | ---------------------------- | ----------------------- |
+| `index.tsx`                     | `/`                         | `index.html`                 | `index.html`            |
+| `about.tsx`                     | `/about/`                   | `about/index.html`           | `about.html`            |
+| `blog/index.tsx`                | `/blog/`                    | `blog/index.html`            | `blog/index.html`       |
+| `blog/[slug].tsx`               | `/blog/<slug>/`             | `blog/<slug>/index.html`     | `blog/<slug>.html`      |
+| `docs/[...path].tsx`            | `/docs/<a>/<b>/…/`          | `docs/<a>/<b>/…/index.html`  | `docs/<a>/<b>.html`     |
+| `404.tsx`                       | none                        | `404.html`                   | `404.html`              |
+| `sitemap.xml.ts`, `feed.xml.ts` | `/sitemap.xml`, `/feed.xml` | the same path                | the same path           |
 
-Two files that resolve to the same route are an error (`SS2001`).
+Two files have the same route when their route patterns are equal once every param name is replaced by one placeholder: `about.tsx` and `about/index.tsx`, or `[slug].tsx` and `[id].tsx` in one folder. Two files with the same route are an error (`SS2001`).
+
+Route order is the order of routes by source file path, compared by UTF-16 code unit.
 
 ### 6.2 Page modules
 
@@ -285,10 +287,10 @@ export default function Post({ props }: PageProps<typeof paths>) {
 }
 ```
 
-- A dynamic route (`[x]` or `[...x]`) must export `paths`. It returns every instance to build. A missing `paths` is `SS2002`; two entries with the same params are `SS2003`.
+- A dynamic route (`[x]` or `[...x]`) must export `paths`. It returns every instance to build. A missing `paths` is `SS2002`. Two entries with the same params are `SS2003`, and so is a page of a dynamic route whose output file is the output file of another page.
 - `paths` runs once per build. `props` is passed by reference and is never serialised unless client code reads it.
 - A catch-all param is a string with `/` separators.
-- A param value must be a valid URL path segment; the build percent-encodes it in file names and links.
+- A param value must be a valid URL path segment. A file name holds the param as written; only links percent-encode it. A file server decodes the request path before it looks the file up, so an encoded file name would never be found.
 
 ### 6.3 Layouts
 
@@ -311,7 +313,7 @@ export default function Root({ children, url }: LayoutProps) {
 }
 ```
 
-The build writes `<!doctype html>` and injects into `<head>`, in this order: the CSP `<meta>`, hoisted `<Head>` content, stylesheet links, `modulepreload` links and the page entry. The author's `<meta charset>` and viewport tags stay first. The injected tags follow them and come before the rest of the author's head content, so the policy is in force before any author script or stylesheet. A root layout that renders no `<html>`, `<head>` or `<body>` is `SS2004`.
+The build writes `<!doctype html>` and injects into `<head>`, in this order: the CSP `<meta>`, hoisted `<Head>` content, stylesheet links, `modulepreload` links and the page entry. The author's `<meta charset>` and viewport tags stay first. The injected tags follow them and come before the rest of the author's head content, so the policy is in force before any author script or stylesheet. The root layout file must write `<html>`, `<head>` and `<body>` itself, with `<html>` as the outermost element. A root layout that does not is `SS2004`, and so is one whose `<head>` is rendered by a component the layout calls.
 
 ### 6.4 `<Head>`
 
@@ -329,13 +331,13 @@ Later contributions replace earlier ones with the same identity: `<title>`, `<me
 
 ### 6.5 Non-HTML routes
 
-A `.ts` file whose name carries another extension default-exports a function returning a `string` or `Uint8Array`. It receives `{ routes, site }`, where `routes` lists every built page. This covers sitemaps, feeds and `robots.txt`.
+A `.ts` file whose name carries another extension default-exports a function returning a `string` or `Uint8Array`. It receives `{ routes, site }`, where `routes` lists every built page as `{ route, url, params }`: the route pattern, the page's URL with `base` applied in the link form of the `urls` mode, and its params. Entries are in route order, then in `paths` order. This covers sitemaps, feeds and `robots.txt`.
 
 ### 6.6 Links and redirects
 
 - Links are plain `<a href>`. There is no link component.
-- With `links: "error"`, an internal `href` or `src` that starts with `/` and matches no route, public file or redirect fails the build (`SS2010`), naming the page and the attribute.
-- With `urls: "file"`, the build rewrites internal page links in server-rendered `href` attributes to their `.html` form.
+- With `links: "error"`, an internal `href` or `src` that starts with `/` fails the build (`SS2010`), naming the page and the attribute, unless it matches a page, any other file the build writes (a non-HTML route, a file under `assetsDir`, `404.html`), a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked.
+- With `urls: "file"`, the build rewrites internal page links in server-rendered `href` attributes to `/` plus the page's file name ([6.1](#61-files-to-routes)), so `/` becomes `/index.html` and `/blog/` becomes `/blog/index.html`. A query string and a fragment are kept.
 - `base` is prepended to internal URLs in server-rendered attributes and to every URL the build emits. URLs set by client code are not rewritten; pass the base in as a prop where one is needed.
 - Each `redirects` entry writes a stub HTML file at the old path containing `<meta http-equiv="refresh">` and a canonical link, so redirects work on any host. The entry is also listed in the manifest for hosts that can send a real `301` ([section 19.3](#193-the-deploy-manifest)).
 
@@ -359,7 +361,7 @@ A live component:
 
 ### 7.2 Attribute names
 
-Attributes use HTML's names in lowercase, not React's: `class`, `for`, `tabindex`, `playsinline`, `maxlength`. Writing `className` or `htmlFor` is `SS1010`, with the correct name in the message. `aria-*` and `data-*` are written as in HTML.
+Attributes use HTML's names in lowercase, not React's: `class`, `for`, `tabindex`, `playsinline`, `maxlength`. Writing a React attribute name on a host element is `SS1010`, with the correct name in the message. The React names are those in the table in `src/compiler/html-tables.ts`, such as `className` and `htmlFor`. A prop passed to a component is never `SS1010`. A name with an upper-case letter that is not in the table is left alone, because SVG has such attributes. `aria-*` and `data-*` are written as in HTML.
 
 Event handlers are the exception: `on` followed by the event name in camel case (`onClick`, `onKeyDown`, `onPointerEnter`). The compiler lowercases the event name.
 
@@ -411,7 +413,7 @@ Templates and data islands are children of the element they sit in. They render 
 
 ### 7.6 Ids
 
-`$id()` returns an id that is unique in the page and stable across builds (`s1`, `s2`, … in document order, whatever order `async` components finish in). Use it to wire `label for`, `aria-controls` and `aria-labelledby`. If client code reads it, it is captured like any build-time value.
+`$id()` returns an id that is unique in the page and stable across builds (`s1`, `s2`, … in document order, whatever order `async` components finish in). Document order is the order in which the ids first appear in the page's HTML. An id that is never written into the page is numbered after those that are, in call order. Use it to wire `label for`, `aria-controls` and `aria-labelledby`. If client code reads it, it is captured like any build-time value.
 
 ## 8. Reactivity
 
@@ -723,7 +725,7 @@ With the `Badge` above, `<Stepper max={3} />` builds to:
 
 ```js
 // stepper chunk
-import { push } from "/_stato/props-1c2d3e4f.js";
+import { push } from "/_stato/props-1C2D3E4F.js";
 export default (r) => {
   const [m] = JSON.parse(r.dataset.p);
   const b = r.querySelector("[data-o=s1]");
@@ -737,7 +739,7 @@ export default (r) => {
 
 ```js
 // badge chunk
-import { receive } from "/_stato/props-1c2d3e4f.js";
+import { receive } from "/_stato/props-1C2D3E4F.js";
 export default (r) => {
   receive(r, ([c]) => { r.hidden = c === 0; r.textContent = c; });
 };
@@ -1368,9 +1370,9 @@ Dev serves source maps for client chunks. Handler, effect and `$client` bodies k
 
 1. Load config. Discover routes.
 2. Start the TypeScript compiler and load the project.
-3. Bundle the **server graph** with esbuild (platform `node`, packages external except source packages, [16.1](#161-shape)) through the compiler plugin.
-4. Bundle the **client graph** with esbuild (ESM, splitting, minified, platform `browser`). There is one entry per live component, behaviour and store reachable from any page. Steps 3 and 4 run in parallel.
-5. Run every `paths` function. Render every page with the server bundle. Each render returns the HTML plus what the page used.
+3. Build the **server graph** with esbuild (platform `node`, packages external except source packages, [16.1](#161-shape)) through the compiler plugin. It is written as one file per module, with a content hash in each file name, so an edit reloads only the modules that changed.
+4. Bundle the **client graph** with esbuild (ESM, splitting, minified, platform `browser`). There is one entry per live component, behaviour and store reachable from any page. Step 4 starts after step 3, because its entry list comes from the server build. The **CSS build** runs alongside it, from the stylesheet imports the server build recorded ([15.1](#151-css)).
+5. Run every `paths` function. Render every page with the server modules. Each render returns the HTML plus what the page used.
 6. For each page, write the entry, preloads, stylesheet links and CSP into the head.
 7. Check links, budgets and reserved names.
 8. Write `outDir`: pages, the chunks and CSS that at least one page references, assets, `public/`, redirect stubs and the manifest. The build writes to a fresh directory and replaces `outDir` only on success, so no file from an earlier build survives.
@@ -1389,15 +1391,15 @@ dist/
   sitemap.xml
   stato-manifest.json
   _stato/
-    counter-4f1a2b3c.js
-    tabs-91bc77de.js
-    reconcile-aa10f3e2.js       shared helper, only if some page uses a client list
-    site-77de0b1a.css
-    tabs-0c3d9e4f.css
-    logo-5e6f7a8b.svg
+    counter-4F1A2B3C.js
+    tabs-91BC77DE.js
+    reconcile-AA10F3E2.js       shared helper, only if some page uses a client list
+    site-77DE0B1A.css
+    tabs-0C3D9E4F.css
+    logo-5E6F7A8B.svg
 ```
 
-Everything under `_stato/` has a content hash in its name and never changes once written.
+Everything under `_stato/` has a content hash in its name and never changes once written. The hash is esbuild's own: eight characters, upper-case letters and digits.
 
 ### 17.3 Page entry
 
@@ -1413,7 +1415,7 @@ const m = (f, r) => { try { f(r); r.dataset.enhanced = ""; } catch (e) { reportE
 const io = new IntersectionObserver((es) => es.forEach((e) => {
   if (!e.isIntersecting) return;
   io.unobserve(e.target);
-  import("/_stato/ambient_video-1a2b3c4d.js").then((x) => m(x.default, e.target));
+  import("/_stato/ambient_video-1A2B3C4D.js").then((x) => m(x.default, e.target));
 }), { rootMargin: "200px" });
 document.querySelectorAll("[data-l=visible]").forEach((r) => io.observe(r));
 </script>
@@ -1452,16 +1454,16 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 
 ### 17.7 Report
 
-`stato build` prints, per page: HTML bytes, script bytes (raw and gzip), the chunks referenced, and the captures written. `--report json` writes the same data for CI.
+`stato build` prints, per page: HTML bytes, script bytes (raw and gzip), the chunks referenced, and the captures written. `--report json` prints one JSON document to standard output in place of the text report: `{ "pages": [{ "url", "file", "htmlBytes", "scriptBytes", "scriptGzipBytes", "chunks", "captures" }] }`, with pages in route order. Everything else the build prints goes to standard error.
 
 ## 18. Dev server
 
 ### 18.1 Architecture
 
 - One process, built on `node:http`.
-- Two esbuild contexts (server graph and client graph) kept warm and rebuilt incrementally, with output held in memory.
+- Three esbuild contexts (server graph, client graph and CSS) kept warm and rebuilt incrementally. The server modules are written to a cache folder, one file per module; client chunks and stylesheets stay in memory.
 - One TypeScript 7 project kept open and updated incrementally for the compiler's type queries. The dev server does **not** report type errors; `stato check` and the editor do. If the compiler process exits, the dev server starts it again and reloads the project.
-- A page request renders that page with the current server bundle. `paths` results are cached until a file they depend on changes.
+- A page request renders that page with the current server modules. `paths` results are cached until the route's page module or anything it imports changes, any project file outside the import graph changes, or the render worker is recycled.
 - Updates are pushed over Server-Sent Events at `/_stato/events`. No WebSocket, no extra dependency.
 - The dev client, about 200 lines, is served at `/_stato/dev.js` and loaded only in dev.
 
@@ -1558,30 +1560,25 @@ JavaScript must be served as `text/javascript`, or module scripts will not run.
   "version": 1,
   "files": {
     "index.html": { "type": "text/html; charset=utf-8", "cache": "no-cache", "csp": "default-src 'self'; …" },
-    "_stato/tabs-91bc77de.js": { "type": "text/javascript", "cache": "public, max-age=31536000, immutable" }
+    "_stato/tabs-91BC77DE.js": { "type": "text/javascript", "cache": "public, max-age=31536000, immutable" }
   },
   "redirects": [{ "from": "/old/", "to": "/new/", "status": 301 }],
   "notFound": "404.html"
 }
 ```
 
-The manifest must not be served publicly; `stato deploy` skips it.
-
-### 19.4 `stato deploy`
-
-```ts
-deploy: { target: "s3", bucket: "my-site", endpoint: "https://…", prefix: "" }
-```
-
-- Uploads with the content type and cache policy from the manifest.
-- **Assets first, HTML last**, so no page ever points at a chunk that is not there yet.
-- **Never deletes hashed files during a deploy.** Browsers holding an older page still request them. `--prune <days>` removes hashed files unreferenced for that long.
-- Shells out to the AWS CLI; no SDK is bundled. The `endpoint` option covers S3-compatible stores.
-- `--dry-run` prints the plan.
-- With `urls: "directory"`, a bucket target is refused (`SS2070`) unless the deploy config sets `indexDocuments: true`, which declares that the host resolves `index.html` for folder paths ([19.1](#191-host-levels)).
-- HTML and other unhashed files that are no longer in the manifest are deleted after the upload, so a removed page stops being served. Hashed files are removed only by `--prune`.
+The manifest must not be served publicly.
 
 Hosts that read `_headers` and `_redirects` files are covered by `stato build --emit headers,redirects`.
+
+### 19.4 Upload order
+
+StatoSphere does not upload the output. Any tool that does should follow this order:
+
+- Upload with the content type and cache policy from the manifest, and leave the manifest itself out.
+- **Assets first, HTML last**, so no page ever points at a chunk that is not there yet.
+- **Never delete hashed files during an upload.** Browsers holding an older page still request them.
+- Delete HTML and other unhashed files that are no longer in the manifest only after the upload, so a removed page stops being served.
 
 ### 19.5 What a bucket cannot do
 
@@ -1599,7 +1596,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1001` | A live component does not return exactly one host element on every path                           |
 | `SS1002` | Client code reads a value computed after `await` that cannot be captured                          |
 | `SS1003` | Client code reads `children` or a JSX-valued prop                                                 |
-| `SS1010` | React attribute name (`className`, `htmlFor`); use the HTML name                                  |
+| `SS1010` | React attribute name (`className`, `htmlFor`, [7.2](#72-attribute-names)) on a host element; use the HTML name |
 | `SS1011` | Children on a void element                                                                        |
 | `SS1012` | A reserved `data-*` attribute written by hand                                                     |
 | `SS1030` | A binding inside `<Head>`                                                                         |
@@ -1634,17 +1631,16 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1400` | A live context value is not an object literal of the provider's state                             |
 | `SS1410` | `use` on the root of a live component                                                             |
 | `SS1420` | A persisted store without a `key`                                                                 |
-| `SS2001` | Two page files resolve to the same route                                                          |
+| `SS2001` | Two page files have the same route once param names are set aside ([6.1](#61-files-to-routes))    |
 | `SS2002` | A dynamic route without `paths`                                                                   |
-| `SS2003` | `paths` returned the same params twice                                                            |
-| `SS2004` | The root layout does not render `<html>`, `<head>` and `<body>`                                   |
+| `SS2003` | `paths` returned the same params twice, or a dynamic-route page writes another page's output file |
+| `SS2004` | The root layout file does not itself write `<html>` (outermost), `<head>` and `<body>`            |
 | `SS2010` | A broken internal link                                                                            |
 | `SS2020` | A captured value is not JSON-serialisable at build time                                           |
 | `SS2030` | A live context provider with a lazy `load`                                                        |
 | `SS2040` | Duplicate or invalid keys in a list                                                               |
 | `SS2050` | `$use` with no provider and no fallback                                                           |
 | `SS2060` | A budget is exceeded                                                                              |
-| `SS2070` | `stato deploy` to a bucket with `urls: "directory"` and no `indexDocuments`                       |
 | `SS3010` | Inline `style` attributes under a policy that blocks them                                         |
 | `SS3020` | A capture over 10 KB in one instance                                                              |
 | `SS3030` | A projection with more than 2000 rows                                                             |
@@ -1710,7 +1706,7 @@ const { html, live, captures } = await render(<Counter start={5} />);
 
 ### 23.2 For the framework
 
-- **Fixtures.** Each compiler feature has a folder with `input.tsx` and expected `server.js`, `client.js` and `page.html`. A flag regenerates them; review catches regressions.
+- **Fixtures.** Each compiler feature has a folder with `input.tsx` and expected `server.ts`, `client.ts` and `page.html`. `server.ts` and `client.ts` are the emitters' own output, before esbuild. A flag regenerates them; review catches regressions.
 - **Diagnostics.** Every code in [section 20](#20-diagnostics) has at least one fixture that triggers it and one near miss that does not.
 - **Size.** The reference components have byte ceilings ([section 25](#25-size-and-speed-budgets)).
 - **Invariants over all output:** a page with no live component has no `<script>`; no generated chunk contains `innerHTML`; output is byte-identical across two builds; no reserved attribute appears without its owner.
@@ -1724,18 +1720,21 @@ src/
   cli/             command parsing, one file per command
   config/          defineConfig, defaults, validation
   compiler/
+    ts/            the TypeScript session and type queries
     analyse/       classification, dependency graph, captures
     emit-server/
     emit-client/
     diagnostics/   one file per code: message, fix, docs link
   render/          HTML string helpers, escaping, render context, Head
   router/          route discovery, paths, redirects
-  build/           the two esbuild builds, page finalising, CSP, report, manifest
+  build/           the three esbuild builds (server, client and CSS), page finalising, CSP, report, manifest
   dev/             HTTP server, events, dev client, overlay
   client/          the internal helpers: reconcile, safe-url, context, props, store
-  deploy/
   test/            the public test helpers
   types/           runes.d.ts, jsx.d.ts
+test/              the framework's own tests
+scripts/           repository scripts, such as the jsx.d.ts generator
+lint-rules/        the repository's own lint rules
 fixtures/
 examples/
   site/            the reference site used by browser tests
@@ -1744,11 +1743,12 @@ docs/
 
 Rules:
 
-- **Dependencies:** `esbuild` and `typescript` 7.1 or later, both direct. There is no peer requirement on the project's TypeScript version. Nothing else at run time. Development may add a browser test driver and nothing more; tests use `node:test`.
+- **Dependencies:** `esbuild` and `typescript` 7.1 or later, both direct. There is no peer requirement on the project's TypeScript version. Nothing else at run time. Development may add a browser test driver, Biome as the linter and `@types/node` (types only, because `tsc` cannot check code that imports `node:fs` without it), and nothing more; tests use `node:test`.
 - **Node 22 or later.**
 - Every module in `src/client/` has no top-level side effects and no module-level mutable state except one `WeakMap` each in `context` and `props`. The package declares `sideEffects: false`. A lint rule enforces this, because tree shaking depends on it.
-- `jsx.d.ts` (element and attribute types) is generated by a script from web platform data and checked in.
-- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types including `Live`), `statosphere/test`, `statosphere/register`. The compiler's API is internal until 1.0.
+- `jsx.d.ts` (element and attribute types) is generated by a script from TypeScript's DOM library, with a hand-kept exception table, and checked in.
+- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types including `Live`), `statosphere/jsx-runtime` (types only), `statosphere/test`, `statosphere/register`. The compiler's API is internal until 1.0.
+- The package also exports `statosphere/render`, which emitted server code imports. It is internal, and site code must not import it.
 
 ## 25. Size and speed budgets
 
@@ -1806,21 +1806,23 @@ Estimates are for one person and are rough. Each milestone ends with its exit te
 
 | #   | Scope                                                                                                                                                                                                     | Weeks | Exit test                                                                                                                                                  |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| M0  | CLI skeleton with both binaries, config, routing, layouts, `<Head>`, static build, CSS and assets, link check. The TypeScript 7 layer: project session, batched type queries, source splicing, string JSX | 4     | A static multi-page site builds, has no `<script>` and passes on both reference hosts                                                                      |
-| M1  | Compiler core: `$state`, `$derived`, bindings, text bindings, handlers, loops with index and delegation, captures, markers, page entry, diagnostics 10xx to 11xx                                          | 6     | `Counter` and `Tabs` work in browsers and meet their ceilings                                                                                              |
+| M0  | CLI skeleton with both binaries, config, routing, layouts, `<Head>`, static build, CSS and assets, link check, `urls: "file"`, report. The TypeScript 7 layer: project session, batched type queries, source splicing, string JSX | 4     | A static multi-page site builds, has no `<script>` and passes on both reference hosts                                                                      |
+| M1  | Compiler core: `$state`, `$derived`, bindings, text bindings, handlers, loops with index and delegation, captures, markers, page entry                                                                    | 6     | `Counter` and `Tabs` work in browsers and meet their ceilings                                                                                              |
 | M2  | Dev server: incremental builds, events, HTML diff, component swap, overlay, source maps, dev checks, frozen state, compiler process restart                                                               | 3     | Parity test passes; edits hold the 300 ms target on the example site                                                                                       |
 | M3  | Conditional branches, `$ref`, `$effect`, `$client`, the run and flush rules ([8.11](#811-flush-timing)), event rules ([section 9](#9-events)), load strategies, behaviours, `stato explain`               | 5     | `AmbientVideo`, `Signup` and one ported hand-written behaviour work with every strategy                                                                    |
 | M4  | Projections, data islands, capture narrowing by type, control bindings                                                                                                                                    | 3     | The table example filters, sorts and paginates under its ceiling                                                                                           |
 | M5  | Client lists, `reconcile`, branches in rows, `safeUrl`, `$resource`                                                                                                                                       | 5     | A product list refetches, reorders with focus kept, and survives hostile API data                                                                          |
 | M6  | Live props, build-time context, live context, stores with `persist`, `version`, `migrate` and `reflect`                                                                                                   | 5     | `Stepper` and `Badge` meet their ceilings; a configurator and a persisted cart work across pages, with no flash on the theme and a store migration applied |
-| M7  | CSP, manifest, `stato deploy` with its bucket and deletion rules, redirect stubs, `urls: "file"`, `scripts: "inline"`, budgets, report, source packages                                                   | 4     | The example site, using one source package, deploys to a bucket and runs at host levels 0, 1 and 2                                                         |
-| M8  | Test helpers, docs, error-message review, performance pass                                                                                                                                                | 3     | A new user builds and deploys the tutorial site from the docs alone                                                                                        |
+| M7  | CSP, manifest, redirect stubs, `scripts: "inline"`, budgets, with budgets and captures added to the report, source packages                                                                               | 4     | The example site, using one source package, runs at host levels 0, 1 and 2                                                                                 |
+| M8  | Test helpers, docs, error-message review, performance pass                                                                                                                                                | 3     | A new user builds the tutorial site from the docs alone and uploads it by hand                                                                             |
 
-Total: about 38 weeks to 1.0. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
+Each diagnostic code is built in the milestone that builds its feature.
+
+1.0 is M0 to M6, about 31 weeks. M7 and M8 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
 The order is chosen so each milestone tests the riskiest unproven idea next. The TypeScript 7 layer comes first because every later milestone stands on it; the spike in [section 28](#28-open-questions) covers its feasibility, and M0 turns it into code. M1 answers whether the compiler approach holds at all: if `Counter` and `Tabs` cannot meet their ceilings with readable diagnostics, the design is revisited before anything else is built. M3 does the same for branches, the one mechanism that moves nodes.
 
-M0 depends on TypeScript 7.1. If 7.1 is not stable when M0 starts, the work pins the beta and budgets for API changes.
+M0 depends on TypeScript 7.1. If 7.1 is not stable when M0 starts, the dependency range admits its betas and release candidates but no nightly build, and the owner follows each beta.
 
 ## 27. Prior art
 
@@ -1855,4 +1857,39 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 
 - **Binary name.** `stato`, with a second `statosphere` binary for `npx` ([5.4](#54-cli)).
 - **Derived constants.** Explicit `$derived`. A plain declaration that reads state is an error ([8.3](#83-derived-constants)).
-- **The TypeScript 7 API.** TypeScript 7 is the only parser and type checker, which keeps the dependency list at two. A spike on `typescript@7.1.0-beta` (2026-11-21, a synthetic project of 200 components, Windows x64) confirmed the API is enough: exact source positions for splicing, literal-union members, property types, `any` detection and declarations across modules. It measured about 185 ms to start the compiler and load the project, 2 to 3 ms from an edit to a fresh syntax tree with every type in the module, and about 50 ms for a full semantic check. A compiler written in Rust, considered as the alternative, is not needed for speed. Two risks remain. 7.1 is a beta, so the API can still change before it is stable. And a malformed request made the compiler process panic instead of returning an error, which is why the dev server restarts that process ([18.1](#181-architecture)).
+- **The TypeScript 7 API.** TypeScript 7 is the only parser and type checker, which keeps the dependency list at two. A spike on `typescript@7.1.0-beta` (2026-11-21, a synthetic project of 200 components, Windows x64) confirmed the API is enough: exact source positions for splicing, literal-union members, property types, `any` detection and declarations across modules. It measured about 185 ms to start the compiler and load the project, about 12 ms at the 95th percentile from an edit to a fresh syntax tree with every type in the module, of which 2 to 3 ms is the type query, and about 50 ms for a full semantic check. A compiler written in Rust, considered as the alternative, is not needed for speed. Two risks remain. 7.1 is a beta, so the API can still change before it is stable. And a malformed request made the compiler process panic instead of returning an error, which is why the dev server restarts that process ([18.1](#181-architecture)).
+- **Build order.** The client build starts after the server build, because its entry list comes from it ([17.1](#171-steps)).
+- **Caching `paths` in dev.** `paths` results are cached until the route's page module or anything it imports changes, any project file outside the import graph changes, or the render worker is recycled ([18.1](#181-architecture)).
+- **Dev contexts.** The dev server keeps three esbuild contexts: server, client and CSS ([18.1](#181-architecture)).
+- **Three builds.** The build runs three esbuild builds: server, client and CSS ([24](#24-the-frameworks-own-repository)).
+- **JSX runtime entry point.** The package adds the public entry point `statosphere/jsx-runtime`, which holds types only ([24](#24-the-frameworks-own-repository)).
+- **Linter.** Development adds Biome as the linter ([24](#24-the-frameworks-own-repository)).
+- **Source of `jsx.d.ts`.** It is generated from TypeScript's DOM library, with a hand-kept exception table ([24](#24-the-frameworks-own-repository)).
+- **Repository tree.** The repository has `test/`, `scripts/`, `lint-rules/` and `src/compiler/ts/` ([24](#24-the-frameworks-own-repository)).
+- **Loading the config.** The config file is bundled on its own, before the site's builds ([5.3](#53-statoconfigts)).
+- **Diagnostics by milestone.** Each diagnostic code is built in the milestone that builds its feature ([26](#26-milestones)).
+- **TypeScript before 7.1 is stable.** The dependency range admits betas and release candidates but no nightly build, and the owner follows each beta ([26](#26-milestones)).
+- **Dev output.** The server modules are written to a cache folder, one file per module; client chunks and stylesheets stay in memory ([18.1](#181-architecture)).
+- **Hashes in file names.** The hash is esbuild's own: eight characters, upper-case letters and digits ([17.2](#172-directory)).
+- **Edit to fresh types.** About 12 ms at the 95th percentile, of which 2 to 3 ms is the type query (the TypeScript 7 API entry above).
+- **Server graph files.** The server graph is written as one file per module with a content hash in its name, so an edit reloads only what changed ([17.1](#171-steps)).
+- **Fixture files.** The expected files of a compiler fixture are `server.ts` and `client.ts`, the emitters' own output before esbuild, with `page.html` ([23.2](#232-for-the-framework)).
+- **Scope of 1.0.** 1.0 is M0 to M6, about 31 weeks; M7 and M8 follow it ([26](#26-milestones)).
+- **No upload command.** StatoSphere does not upload the output. Section 19 gives the upload order as guidance for any tool ([19.4](#194-upload-order)).
+- **Render entry point.** The package also exports `statosphere/render`, which emitted server code imports. It is internal, and site code must not import it ([24](#24-the-frameworks-own-repository)).
+- **The `routes` entries.** Each entry is `{ route, url, params }`: the route pattern, the page's URL with `base` applied in the link form of the `urls` mode, and its params. Entries are in route order, then `paths` order ([6.5](#65-non-html-routes)).
+- **Document order of ids.** `$id()` numbers ids in the order they first appear in the page's HTML. An id never written into the page is numbered after those that are, in call order ([7.6](#76-ids)).
+- **Output files with `urls: "file"`.** A page is written as `index.html`, `about.html`, `blog/index.html`, `blog/<slug>.html`, `docs/<a>/<b>.html` or `404.html`; non-HTML routes are unchanged. A page link is rewritten to `/` plus that file name, keeping a query string and a fragment ([6.1](#61-files-to-routes), [6.6](#66-links-and-redirects)).
+- **Params in file names.** A file name holds the param as written; only links are percent-encoded, because a file server decodes the request path before it looks the file up ([6.2](#62-page-modules)).
+- **Output file clashes.** `SS2003` also covers a page of a dynamic route whose output file is the output file of another page ([6.2](#62-page-modules)).
+- **The same route.** Two files have the same route when their route patterns are equal once every param name is replaced by one placeholder (`SS2001`, [6.1](#61-files-to-routes)).
+- **The root layout's document.** `<html>`, `<head>` and `<body>` are written in the root layout file itself, with `<html>` outermost. A `<head>` rendered by a component the layout calls is `SS2004` ([6.3](#63-layouts)).
+- **What an internal link may match.** A page, any other file the build writes, a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked ([6.6](#66-links-and-redirects)).
+- **React attribute names.** `SS1010` is any name in the compiler's table of React attribute names, on a host element. A prop passed to a component is never `SS1010`, and an upper-case name not in the table is left alone ([7.2](#72-attribute-names)).
+- **Preview defaults.** `stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1` ([5.4](#54-cli)).
+- **The JSON report.** `--report json` prints one JSON document to standard output in place of the text report, and everything else goes to standard error ([17.7](#177-report)).
+- **`urls: "file"` and the report.** Both are built in M0, because the reference hosts and the gate need them. M7 adds budgets and captures to the report ([26](#26-milestones)).
+- **Exit tests of M7 and M8.** M7: the example site, using one source package, runs at host levels 0, 1 and 2. M8: a new user builds the tutorial site from the docs alone and uploads it by hand ([26](#26-milestones)).
+- **No upload settings.** The config has no upload option, the manifest section names no upload tool, and the repository tree has no folder for one ([5.3](#53-statoconfigts), [19.3](#193-the-deploy-manifest), [24](#24-the-frameworks-own-repository)).
+- **Node types.** Development adds `@types/node`, types only, because `tsc` cannot check code that imports `node:fs` without it ([24](#24-the-frameworks-own-repository)).
+- **Route order.** Routes are ordered by source file path, compared by UTF-16 code unit ([6.1](#61-files-to-routes)).
