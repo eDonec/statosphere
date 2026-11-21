@@ -1104,6 +1104,13 @@ export interface Session {
 export function openSession(tsconfigPath: string, options?: { createApi?: (cwd: string) => API }): Session;
 // The error after a second failure names the file of `tree`, the source file of
 // the nodes of `types`, and every file of `changed`.
+// The project is opened on the first call, not in openSession, so a compiler that
+// never starts fails the call that needed it. After a restart, `types` re-parses
+// the nodes' file in the new process and finds each node by kind, pos and end.
+// `typeToString` is not repeated after a restart, because a type cannot move to
+// the new process: it restarts and throws an error asking for the types again.
+/** The default `createApi`. Exported so tests, which cannot import `typescript`, can wrap it. */
+export function startApi(cwd: string): API;
 
 // Built on these calls of `typescript/sync`, all synchronous:
 //   new API({ cwd })                                   starts the compiler as a child process

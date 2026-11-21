@@ -13,13 +13,50 @@ A bullet holds one rule and names the file or symbol it explains; each sentence 
 An invariant's bullet has the form `<Rule>. Why: <failure prevented>. Enforced by <rule/test> (<file>); guarded by <test file>. Exceptions: <paths> | none. Source: SPEC <section> | design, "<heading>".`
 Terms are defined in `SPEC.md` section 3.
 
+## Config and CLI
+
+- `src/config/load.ts` bundles the config file on its own with `packages: "external"` into `node_modules/.cache/statosphere/` under the project root.
+  `statosphere` and every other package then resolve from the project's own `node_modules`, and relative imports are bundled in.
+- Each bundled config file is named by the code's hash, the process id and a load counter, and is removed in a `finally` after the import.
+  Two loads at once never share a file, and a repeat load is never served from Node's module cache.
+  It is a temporary file, not build output, so it does not affect byte-identical output.
+- An option a later milestone builds is compared with `isDeepStrictEqual` against `defaults()` in `src/config/validate.ts`.
+  When its milestone arrives, it moves from the `later` table to `checks`.
+- The shapes of `csp`, `budgets` and `load` in `src/config/define.ts` are provisional until their milestones, because `SPEC.md` 5.3 does not give them; only the default is accepted until then.
+- `src/cli/main.ts` exports `main(argv, io)` for tests and runs itself only when the real path of `process.argv[1]` is this module, because npm's bin links on Unix are symlinks.
+
 ## TypeScript session
+
+- `session.types` sends every node it is given in one `checker.getTypeAtLocation(nodes)` call, which the API sends as one `getTypeAtLocations` request.
+  Every call of the API is a message to the compiler's child process, so analyse collects all the nodes of a module it needs types for and asks once; a loop of one-node calls is the cost the session exists to avoid.
+  The nodes of one call come from one file, and the error after a second failure names that file.
+- `openSession` opens the project on the first call that needs it, not when it is created, so a compiler that fails to start fails that call, which then names its file.
+- A dead child process shows as an `Error` whose `code` is `"EPIPE"`, on the next request and also on `api.close()`.
+  The session then closes the old API, ignoring that error, builds a new one with `createApi`, reopens the project and repeats the request once (`run` in `session.ts`).
+  A second `EPIPE` on the same request throws an error naming the file of `tree`, the file of the nodes of `types`, every file of `changed`, or the `tsconfig.json` for `files`, so a file that always crashes the compiler cannot loop.
+- Nodes belong to the process that parsed them.
+  The session records the restart count of each tree it returns; when `types` is given nodes of a tree from before a restart, it parses the file again in the new process and finds each node by kind, `pos` and `end`.
+- A `Type` cannot be moved to a new process the same way, so `typeToString` on a type fetched before a restart restarts the compiler and throws an error that asks for the types again.
+- `changed` calls `snapshot.update({ fileNotifications: { changed }, ensurePrograms: true })` and then disposes the old snapshot, because the child process keeps every snapshot that is not disposed.
+  Trees and types fetched before `changed` are stale; ask for them again.
+  A change to one file updates the types of the files that import it, because the update rebuilds the whole program.
+- The TypeScript 7.1 API returns file names with forward slashes (`C:/Users/...` on Windows), whatever form the path was given in.
+- `nodes.ts` re-exports `Node` and `SourceFile` from `typescript/ast`, so the rest of `src/` names syntax types without importing `typescript`.
+- A component function (`isComponentFunction` in `nodes.ts`) is a function declaration, arrow function or function expression that returns JSX and is named with an upper-case first letter; a function expression or arrow takes the name of the variable it initialises.
+  In a page module (`pageModule: true`) the default export is a component whatever its name.
+  It returns JSX when a `return` of its own body, outside nested functions, or its expression body is a JSX element, a self-closing element or a fragment, through parentheses and either branch of a conditional.
+- `runeOf` in `nodes.ts` names the rune of a call whose callee is a rune identifier or a property of one, so `$ref.all()` is a call of `$ref`.
+  It reads syntax only: a local variable named like a rune is still a rune, because runes are compiler keywords (SPEC 3).
 
 ## Analyse
 
 ## Emit
 
 ## Diagnostics
+
+- `definitions` in `diagnostics/index.ts` is built from one static list; a code is registered by importing its `ss<code>.ts` default export into `index.ts` and adding it to that list.
+- `format` prints the first line of the range only, with the underline stopped at the line end and at least one caret, and keeps the tabs of the source line in front of the underline so it lines up in a terminal.
+  The message's own line breaks are kept and indented; the first line of the message is the one-line message, the rest is why it is refused.
 
 ## Render
 
@@ -32,6 +69,13 @@ Terms are defined in `SPEC.md` section 3.
 ## Browser helpers
 
 ## Tests and fixtures
+
+- `test/helpers/site.ts` writes each test site to `.tmp/<name>/`, deleting what was there, so every test uses a site name no other test file uses, and test files can run in parallel.
+  It links `.tmp/<name>/node_modules/statosphere` to the repository root as a junction, which `fs.rmSync` removes without following.
+- Tests cannot import `typescript`, so `session.ts` exports `startApi`, the default `createApi`, for the tests that wrap or replace it.
+  The test that `close` ends the child process reads the API's private `client.channel.child`, the one place a test reaches into the TypeScript API's internals.
+- `test/diagnostics.test.ts` loads `src/build/index.ts` with a computed specifier, so the type check and the run do not need that file before the first project-shape folder exists; a single-file folder fails until M0 task 7 wires emit-server into the test.
+  A folder `ss4xxx` is the browser shape and is run by the browser tests, not here.
 
 ## Tooling and CI
 

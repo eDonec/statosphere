@@ -1,0 +1,125 @@
+import {
+  type ArrowFunction,
+  type CallExpression,
+  type Expression,
+  type FunctionDeclaration,
+  type FunctionExpression,
+  getCombinedModifierFlags,
+  isArrowFunction,
+  isBlock,
+  isCallExpression,
+  isConditionalExpression,
+  isExportAssignment,
+  isFunctionDeclaration,
+  isFunctionExpression,
+  isIdentifier,
+  isJsxAttribute as isTsJsxAttribute,
+  isJsxElement,
+  isJsxFragment,
+  isJsxSelfClosingElement,
+  isParenthesizedExpression,
+  isPropertyAccessExpression,
+  isReturnStatement,
+  isVariableDeclaration,
+  type JsxAttribute,
+  type JsxElement,
+  type JsxFragment,
+  type JsxSelfClosingElement,
+  ModifierFlags,
+  type Node,
+} from "typescript/ast";
+
+export type { Node, SourceFile } from "typescript/ast";
+
+export const runes = [
+  "$state",
+  "$derived",
+  "$effect",
+  "$client",
+  "$ref",
+  "$id",
+  "$dev",
+  "$resource",
+  "$context",
+  "$use",
+  "$store",
+] as const;
+
+export type Rune = (typeof runes)[number];
+
+export type ComponentFunction = FunctionDeclaration | ArrowFunction | FunctionExpression;
+
+const runeNames: ReadonlySet<string> = new Set(runes);
+
+export function walk(root: Node, visit: (node: Node) => boolean | undefined): void {
+  const step = (node: Node): undefined => {
+    if (visit(node) !== false) node.forEachChild(step);
+    return undefined;
+  };
+  step(root);
+}
+
+export function isJsxElementLike(node: Node): node is JsxElement | JsxSelfClosingElement | JsxFragment {
+  return isJsxElement(node) || isJsxSelfClosingElement(node) || isJsxFragment(node);
+}
+
+export function isJsxAttribute(node: Node): node is JsxAttribute {
+  return isTsJsxAttribute(node);
+}
+
+export function runeOf(node: Node): Rune | undefined {
+  if (!isCallExpression(node)) return undefined;
+  const callee = isPropertyAccessExpression(node.expression) ? node.expression.expression : node.expression;
+  return isIdentifier(callee) && runeNames.has(callee.text) ? (callee.text as Rune) : undefined;
+}
+
+export function isRuneCall(node: Node): node is CallExpression {
+  return runeOf(node) !== undefined;
+}
+
+export function isComponentFunction(node: Node, options?: { pageModule?: boolean }): node is ComponentFunction {
+  if (!isFunctionDeclaration(node) && !isArrowFunction(node) && !isFunctionExpression(node)) return false;
+  const named = hasComponentName(node);
+  const pageDefault = options?.pageModule === true && isDefaultExport(node);
+  return (named || pageDefault) && returnsJsx(node);
+}
+
+function hasComponentName(node: ComponentFunction): boolean {
+  const name = isFunctionDeclaration(node)
+    ? node.name
+    : isVariableDeclaration(node.parent)
+      ? node.parent.name
+      : undefined;
+  return name !== undefined && isIdentifier(name) && /^[A-Z]/.test(name.text);
+}
+
+function isDefaultExport(node: ComponentFunction): boolean {
+  if (isFunctionDeclaration(node)) {
+    const flags = getCombinedModifierFlags(node);
+    return (flags & ModifierFlags.Export) !== 0 && (flags & ModifierFlags.Default) !== 0;
+  }
+  let parent = node.parent;
+  while (isParenthesizedExpression(parent)) parent = parent.parent;
+  return isExportAssignment(parent) && !parent.isExportEquals;
+}
+
+function returnsJsx(fn: ComponentFunction): boolean {
+  const body = fn.body;
+  if (body === undefined) return false;
+  if (!isBlock(body)) return isJsxResult(body as Expression);
+  let found = false;
+  walk(body, (node) => {
+    if (found) return false;
+    if (isFunctionDeclaration(node) || isArrowFunction(node) || isFunctionExpression(node)) return false;
+    if (isReturnStatement(node) && node.expression !== undefined && isJsxResult(node.expression)) found = true;
+    return undefined;
+  });
+  return found;
+}
+
+function isJsxResult(expression: Expression): boolean {
+  let inner = expression;
+  while (isParenthesizedExpression(inner)) inner = inner.expression;
+  if (isConditionalExpression(inner)) return isJsxResult(inner.whenTrue) || isJsxResult(inner.whenFalse);
+  return isJsxElementLike(inner);
+}
