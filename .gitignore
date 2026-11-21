@@ -6,6 +6,9 @@ dist/
 
 graphify-out/
 
+/*_report.md
+/design_draft.md
+
 *.log
 .DS_Store
 Thumbs.db

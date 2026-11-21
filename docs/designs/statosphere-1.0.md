@@ -145,7 +145,7 @@ These are unresolved. The first three can change the plan; "Risks and
 mitigations" says what is done about each. The last ten are feature questions
 carried over from SPEC.md section 28.1. Three earlier questions (the dev
 worker's cost, how the worker loads the server code, and the lint rule) were closed
-by the spikes in `scripts/spike/`.
+by spikes run for this plan.
 
 *   **TypeScript 7.1 is a beta.** The compiler depends on a programmatic API
     that first ships in 7.1. The dependency is a range that admits betas and
@@ -917,10 +917,11 @@ unless an entry says it is open.
 *   [SPEC.md](../../SPEC.md), Draft 0.2: the behaviour this plan implements.
 *   SPEC.md section 28.2: the result of the first TypeScript 7.1 spike, whose
     scripts were not kept.
-*   `scripts/spike/README.md`: the spikes run for this plan, with their
-    scripts and results. They cover the dev worker, the bundle loader, the
-    TypeScript session, the Biome rule, the package layout and the version
-    range. They ran on Windows and Node 24 only.
+*   The spikes run for this plan on 2026-11-21. They cover the dev worker,
+    the bundle loader, the TypeScript session, the Biome rule, the package
+    layout and the version range. They ran on Windows and Node 24 only. Their
+    scripts were removed before the build started; this document keeps the
+    results.
 *   The site builder project that motivated the work. It is referred to as
     evidence for the problem only; no code is shared with it.
 
@@ -970,8 +971,8 @@ Choices made here that SPEC.md leaves open:
 *   The repository is linted with Biome (`@biomejs/biome`), which has its own
     parser and needs no TypeScript copy. The lint rule of SPEC.md section 24
     (no side effects in client helpers) is a Biome plugin kept in the
-    repository. The spike in `scripts/spike/biome-spike/` holds a working
-    version of it. The two allowed `WeakMap`s carry a
+    repository. A spike wrote a working version of it in 12 lines of GritQL.
+    The two allowed `WeakMap`s carry a
     `// biome-ignore lint/plugin: <reason>` comment. A second rule, Biome's
     built-in restricted-imports rule, lets only `src/compiler/ts/` import
     `typescript`.
@@ -1013,8 +1014,8 @@ Choices made here that SPEC.md leaves open:
     `types: ["statosphere"]` (SPEC.md 5.2) loads the rune globals and the JSX
     types. The hand-written type files ship from `src/types/` because `tsc`
     does not copy `.d.ts` inputs. Compiled browser helpers are in
-    `dist/client/`; the plugin resolves helper imports there. The spike in
-    `scripts/spike/layout-spike/` checked this layout with the author-side
+    `dist/client/`; the plugin resolves helper imports there. A spike
+    checked this layout with the author-side
     `tsconfig.json` of SPEC.md 5.2: the rune globals and the JSX types load,
     and `className` and unknown elements are refused.
 
@@ -1026,10 +1027,9 @@ Each step ends with `npm run build`, `npm run lint` and `npm test` passing.
     Then the toolchain: `package.json`, the `tsconfig.json` files,
     `biome.json`, `.gitignore`, the CI workflow. The dependency versions the spikes ran on
     are the starting versions: `typescript` 7.1.0-beta, `esbuild` 0.28.2,
-    `@biomejs/biome` 2.6.8. Run the worker spike once on the Linux CI runner
-    and add its numbers to `scripts/spike/README.md`. If the per-module mode
-    is over 100 ms at the 95th percentile there, the result goes to the owner
-    before the build is written.
+    `@biomejs/biome` 2.6.8. The worker spike ran on Windows only and its
+    scripts are gone, so the first Linux figure for the edit loop is the one
+    `test/bench.test.ts` takes in M2.
 2.  The TypeScript session (`src/compiler/ts/session.ts`, `nodes.ts`) with
     `test/session.test.ts`. Also `src/compiler/diagnostics/index.ts` and
     `test/diagnostics.test.ts`, which every later step that adds a code
@@ -1537,12 +1537,10 @@ context. It passes the root layout's result to `finish`.
 | `lint-rules/no-client-side-effects.grit` | M5 | The custom rule, as a Biome plugin: no top-level side effect and no module-level state in `src/client/` beyond the one `WeakMap` each in `props.ts` and `context.ts` |
 | `tsconfig.json`            | M0 | Compiles `src/` for Node to `dist/`, with declarations, in strict mode. Excludes `src/client/` and `src/dev/browser/`, which have their own configs and are referenced as projects                                    |
 | `tsconfig.check.json`      | M0 | Type-checks `test/` and `scripts/` with no output                                                                               |
-| `.gitignore`               | M0 | Ignores `dist/`, `node_modules/`, `.tmp/`, `test-results/` and `playwright-report/`; the review reports at the repository root are not ignored and are committed or deleted by hand                                                                                |
+| `.gitignore`               | M0 | Ignores `dist/`, `node_modules/`, `.tmp/`, `test-results/` and `playwright-report/`; also the working files an EGM review writes to the repository root, `/*_report.md` and `/design_draft.md`                                                                                |
 | `Architecture.md`          | M0 | The map of what is built: parts, processes, build graphs, entry points and dependencies. Kept by the `keep-architecture-updated` skill |
 | `README.md`                | M0 | What the project is, its status, and how to run the build and the tests                                                         |
 | `.github/workflows/ci.yml` | M0 | Runs on `ubuntu-latest` with Node 22.18.0 and Node 24, on each push. Steps in order: check out; set up Node; `sudo apt-get install -y busybox`; `npm ci`; `npx playwright install --with-deps`; `npm run build`; `npm install` in `examples/site`, once that folder exists; `npm run verify`. M1 adds the size test and M2 the parity test    |
-| `.github/workflows/spike.yml` | M0 | Started by hand (`workflow_dispatch`). On `ubuntu-latest` with Node 22.18.0: `npm install` in `scripts/spike`, then `SPIKE_MODES=modules node --expose-gc worker-spike.mjs 50` with `SPIKE_WEIGHT` unset, 1000 and 5000. Its numbers are copied by hand into `scripts/spike/README.md` |
-| `scripts/spike/README.md` (Modify) | M0 | Gains the Linux numbers of the worker spike                                                                             |
 | `SPEC.md` (Modify)         | M0 | Applies every row of "Changes this plan makes to SPEC.md". The edits are made on top of the uncommitted changes `SPEC.md` has today                                                                             |
 
 #### 2. `src/` top level, `src/types/` and its generator
@@ -1551,7 +1549,7 @@ context. It passes the root layout's result to `finish`.
 | ------------------------------ | -- | --------------------------------------------------------------------------------------------------------------- |
 | `src/index.ts`                 | M0 | The public entry: `defineConfig`, `Head`, `raw`, and the types `PageProps`, `LayoutProps`, `Children`, `Live`   |
 | `src/types/index.d.ts`         | M0 | The package's types entry: re-exports the public types and references `runes.d.ts` and `jsx.d.ts`               |
-| `src/types/runes.d.ts`         | M0 | Declares the runes as globals so author code type-checks: `$state`, `$derived`, `$effect`, `$client`, `$ref`, `$id`, `$dev`, `$resource`, `$context`, `$use`, `$store`. The whole file is written in M0, from the spike's copy, because `index.d.ts` references it and `$id` is compiled in M0. A rune declared here before its milestone type-checks and is then refused by the compiler |
+| `src/types/runes.d.ts`         | M0 | Declares the runes as globals so author code type-checks: `$state`, `$derived`, `$effect`, `$client`, `$ref`, `$id`, `$dev`, `$resource`, `$context`, `$use`, `$store`. The whole file is written in M0, because `index.d.ts` references it and `$id` is compiled in M0. A rune declared here before its milestone type-checks and is then refused by the compiler |
 | `src/types/jsx.d.ts`           | M0 | Generated element and attribute types, including `key`, `ref`, `use`, `load` and the `on*` handlers             |
 | `src/types/jsx-runtime.d.ts`   | M0 | Types-only module that points TypeScript at `jsx.d.ts` for the `statosphere` JSX import source                  |
 | `scripts/jsx-attribute-exceptions.ts` | M0 | The hand-kept renames, additions and removals the generator applies                                      |
@@ -1781,7 +1779,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/config.test.ts`              | M0 | Defaults, unknown keys, wrong types; flag parsing                                                      |
 | `test/output.test.ts`              | M0 | Head tag order, CSS order and per-page subset, the report; from M2 source maps; from M7 the policy tag, the manifest, budgets, inline-scripts mode, redirect stubs and `--emit` files |
 | `test/bench.test.ts`               | M2 | Runs the edit loop and a full build on the generated site and compares with SPEC.md 25.3; not part of `npm test` |
-| `scripts/gen-bench-site.ts`        | M0 | Writes a StatoSphere site to `.tmp/bench-site`: 200 components, 20 static pages and one dynamic route of 480 pages, the sizes of the spike's generator. It is written anew, because the spike's generator writes server modules by hand. Static components in M0; M1 makes some of them live |
+| `scripts/gen-bench-site.ts`        | M0 | Writes a StatoSphere site to `.tmp/bench-site`: 200 components, 20 static pages and one dynamic route of 480 pages, the sizes the worker spike used. Static components in M0; M1 makes some of them live |
 | `test/browser/hosts.ts`            | M0 | Builds `examples/site`, then starts and stops `python3 -m http.server`, `busybox httpd -f -p <port>` and `stato preview --level 2` on the build output, each on a free port. When a host program is missing, as on Windows, its tests are skipped with a message that names the program. When the `CI` environment variable is set, a missing program is an error and not a skip                    |
 | `test/browser/site.spec.ts`        | M0 | Drives the reference site in real browsers on both hosts, with and without script                        |
 | `test/browser/helpers.spec.ts`     | M5 | The client helpers in a real browser: list reconciling with focus, URL checking, stores across tabs    |

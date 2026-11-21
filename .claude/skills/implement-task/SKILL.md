@@ -86,8 +86,8 @@ Always read:
 6. **`README.md`**, and `examples/site/` when the task changes what a site
    author writes or what a page ships.
 
-The EGM review reports in the repository root (`critic_report.md` and the
-others) are review history. They bind nothing.
+An EGM review writes its reports to the repository root (`critic_report.md`
+and the others). They are working files, ignored by git. They bind nothing.
 
 Then **restate the task**: what you'll build, the acceptance criteria (the SPEC
 rules, the fixtures and diagnostics that prove them, the milestone's exit test),

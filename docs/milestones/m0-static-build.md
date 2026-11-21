@@ -1,12 +1,12 @@
 # Milestone M0: static build
 
-- **Written against:** `499aed3` on `master`, plus the uncommitted `SPEC.md`, `docs/designs/statosphere-1.0.md` and `scripts/spike/` of 2026-11-21. Task 1 commits them, and this line is then changed to that commit.
+- **Written against:** `8bb10e2` on `master`, which holds `SPEC.md` and `docs/designs/statosphere-1.0.md` as of 2026-11-21.
 - **Approved by the owner:** not yet. Work does not start before this line is filled.
-- **Readiness review:** round 1 run on 2026-11-21, report in `m0_implementation_readiness_report.md`. Its 4 Blockers and 22 Majors were then answered in the design and in this file. No second round has been run.
+- **Readiness review:** round 1 run on 2026-11-21. The report was removed from the repository afterwards; it is `m0_implementation_readiness_report.md` at commit `8bb10e2`. Its 4 Blockers and 22 Majors were then answered in the design and in this file. No second round has been run.
 
 A milestone file never introduces a decision. A question that `SPEC.md` does not answer stops the milestone and goes to the owner, and the answer lands first in `SPEC.md` (section 28.2 and the section it changes) for behaviour, or in `docs/designs/statosphere-1.0.md` for structure.
 
-In this file, "the design" is `docs/designs/statosphere-1.0.md`, and "the spike" is `scripts/spike/` with its `README.md`. Four names with a leading slash are skills under `.claude/skills/`: `/implement-task`, `/add-diagnostic`, `/add-invariant` and `/keep-architecture-updated`.
+In this file, "the design" is `docs/designs/statosphere-1.0.md`. "The spike" is the set of measurements run for the design on 2026-11-21; its scripts were removed, and the design keeps the results. Four names with a leading slash are skills under `.claude/skills/`: `/implement-task`, `/add-diagnostic`, `/add-invariant` and `/keep-architecture-updated`.
 
 ## Objective
 
@@ -62,17 +62,17 @@ Design questions closed before this file was written:
 | Question | Answer | Recorded in |
 | --- | --- | --- |
 | How the worker loads server code | From a cache folder, one file per module | Design, "The esbuild plugin and the three graphs"; Alternatives K and Q |
-| Whether rebuild, load and render fit inside the 300 ms edit target | They take 50 to 56 ms at the 95th percentile on one Windows machine. TypeScript analysis, the client and CSS builds and the HTML diff are not in that figure and are measured in M2 | Spike README, section 1 |
-| The linter | Biome; the client-helper rule is a plugin | Design, Alternative M; spike README, section 3 |
-| The `typescript` range | Betas, release candidates and stable releases; no nightly | Design, Alternative N; spike README, section 5 |
-| The package layout | The planned `exports` map and type files load under the author-side `tsconfig.json` | Spike README, section 4 |
+| Whether rebuild, load and render fit inside the 300 ms edit target | They take 50 to 56 ms at the 95th percentile on one Windows machine. TypeScript analysis, the client and CSS builds and the HTML diff are not in that figure and are measured in M2 | Design, "The esbuild plugin and the three graphs" |
+| The linter | Biome; the client-helper rule is a plugin | Design, Alternative M |
+| The `typescript` range | Betas, release candidates and stable releases; no nightly | Design, Alternative N |
+| The package layout | The planned `exports` map and type files load under the author-side `tsconfig.json` | Design, "Choices made here that SPEC.md leaves open" |
 | The session's API calls | Listed in the session contract | Design, "Contracts to write before the code that depends on them" |
 | What emitted server code looks like | Listed with a worked example | Design, "Render helpers and emitted code" |
 | The interfaces the build's parts share | Listed | Design, "Build interfaces" and "Rules the M0 build follows" |
 
 Behaviour `SPEC.md` did not state, now decided by the owner and applied to `SPEC.md` in task 1: the `urls: "file"` outputs, file names of params, the reach of `SS2001`, `SS2003`, `SS2004` and `SS1010`, the link check's allowed targets, the `stato preview` defaults, the report format, the shape of a `routes` entry, and document order for `$id()`. Each is a row of the design's "Changes this plan makes to SPEC.md".
 
-One item is still open and is a task here, not a decision: the worker spike has not run on Linux (task 2).
+The worker spike ran on Windows only. M0 does not repeat it: the first Linux figure for the edit loop is taken in M2 by `test/bench.test.ts`.
 
 ## Target files
 
@@ -83,8 +83,7 @@ Every path is a row of the design's "Target Files to Create/Modify" with **M0** 
 | `SPEC.md` | Modify | Every row of "Changes this plan makes to SPEC.md" |
 | `package.json`, `package-lock.json`, `tsconfig.json`, `tsconfig.check.json`, `biome.json`, `playwright.config.ts` | Create | Toolchain |
 | `.gitignore` | Modify | Ignores build and test output |
-| `.github/workflows/ci.yml`, `.github/workflows/spike.yml` | Create | CI, and the one-off Linux run of the worker spike |
-| `scripts/spike/README.md` | Modify | The Linux numbers |
+| `.github/workflows/ci.yml` | Create | CI |
 | `README.md`, `Architecture.md` | Create | Usage, and the map of what is built |
 | `src/index.ts`, `src/types/index.d.ts`, `src/types/runes.d.ts`, `src/types/jsx.d.ts`, `src/types/jsx-runtime.d.ts` | Create | Public entry and types |
 | `scripts/gen-jsx-types.ts`, `scripts/jsx-attribute-exceptions.ts` | Create | Generator of `jsx.d.ts` and its exception table |
@@ -142,7 +141,7 @@ Tasks 2 to 13 run through `/implement-task`: the test is written first and fails
 
 1. **Agree the documents.** No code.
    1. Apply every row of the design's "Changes this plan makes to SPEC.md" to `SPEC.md`. Each row gets one entry in section 28.2 that states the new rule and does not quote the removed text.
-   2. Commit on a feature branch: `SPEC.md`, the design, `scripts/spike/`, this file, `.claude/`, `.gitignore`, `docs/`, and the review reports and `design_draft.md` at the repository root, which are kept as review history. Set "Written against" to that commit.
+   2. Commit the edited `SPEC.md` on a feature branch. The design, this file and the house files under `.claude/` are already on `master`.
    3. Check: a search of `SPEC.md` for `stato deploy`, `SS2070` and "pins the beta" finds nothing.
 
 2. **Toolchain.**
@@ -151,9 +150,8 @@ Tasks 2 to 13 run through `/implement-task`: the test is written first and fails
    3. Write `tsconfig.json` with `rewriteRelativeImportExtensions`, `erasableSyntaxOnly` and `verbatimModuleSyntax`, and `tsconfig.check.json` for `test/` and `scripts/`. The project reference to `src/client/` is added in task 6, when that folder has its first file.
    4. Write `biome.json`: recommended rules; `dist/`, `fixtures/`, `examples/` and `.tmp/` ignored; and the restricted-imports rule that refuses `typescript` and every `typescript/*` path outside `src/compiler/ts/`. This invariant goes through `/add-invariant`; its guard case is in `test/invariants.test.ts`, which this task creates with that one case.
    5. Write `playwright.config.ts` with `testDir` set to `test/browser`.
-   6. Write `.github/workflows/ci.yml` and `.github/workflows/spike.yml` with the steps the design's rows list.
+   6. Write `.github/workflows/ci.yml` with the steps the design's row lists.
    7. Add `src/config/define.ts` with `defineConfig` and the config type, and `src/index.ts` that re-exports it, so the test passes.
-   8. Run the spike workflow once and add the Linux numbers to `scripts/spike/README.md`. The number that decides is the time from an edit to the worker's answer in the `modules` mode, at the 95th percentile, for each of the three weights. If any is over 100 ms, stop and take it to the owner.
 
 3. **TypeScript session and the diagnostics base.**
    1. Test first, `test/session.test.ts`, on a project of three files written under `.tmp/`:
@@ -165,7 +163,7 @@ Tasks 2 to 13 run through `/implement-task`: the test is written first and fails
       - with a `createApi` whose first call throws an EPIPE error, the call succeeds;
       - with a `createApi` whose calls always throw an EPIPE error, `tree` throws an error that names the file;
       - `close` ends the child process.
-   2. Write `src/compiler/ts/session.ts` to the contract in the design, with the calls the spike used.
+   2. Write `src/compiler/ts/session.ts` to the contract in the design, with the calls it lists.
    3. Write `src/compiler/ts/nodes.ts`: a tree walk; predicates for JSX elements, JSX attributes, component functions and rune calls; and the re-exported `Node` and `SourceFile` types. M0 uses the rune predicate only to refuse a module it cannot compile yet.
    4. Write `test/helpers/site.ts`, which the session test uses first.
    5. Write `src/compiler/diagnostics/index.ts` to its contract and `test/diagnostics.test.ts`, which runs every folder under `fixtures/diagnostics/` in its shape and checks that the trigger reports exactly its code and the near miss reports nothing. With no folder yet it runs nothing and passes.
@@ -225,7 +223,7 @@ Tasks 2 to 13 run through `/implement-task`: the test is written first and fails
 8. **JSX types.**
    1. Test first, in `test/fixtures.test.ts`: `tsc` run on a test site whose file uses `class`, `for`, `tabindex`, `playsinline`, `maxlength`, `charset`, `aria-label`, `data-note`, `http-equiv` and `$id()` reports no error; `className`, `htmlFor` and an unknown element each give an error. A second case fails when `src/types/jsx.d.ts` differs from a fresh run of the generator.
    2. Write `scripts/jsx-attribute-exceptions.ts` and `scripts/gen-jsx-types.ts` as the design's "The JSX type generator" says, and check in the generated `src/types/jsx.d.ts`.
-   3. Write `src/types/runes.d.ts` from the spike's copy, and `src/types/jsx-runtime.d.ts` and `src/types/index.d.ts` in the layout the spike checked.
+   3. Write `src/types/runes.d.ts`, which declares every rune of the design's row, and `src/types/jsx-runtime.d.ts` and `src/types/index.d.ts` in the layout the design gives.
 
 9. **Plugin, server build and CSS build.**
    1. Tests first, `test/build.test.ts`, on a site of one layout, two pages and three components under `.tmp/`:
@@ -276,7 +274,7 @@ Tasks 2 to 13 run through `/implement-task`: the test is written first and fails
 13. **Close the milestone.**
     1. Write `README.md` and `Architecture.md` (`/keep-architecture-updated`), and check that every invariant added in M0 has its bullet in `docs/code-notes.md`.
     2. Write `scripts/gen-bench-site.ts`. On the owner's laptop, build its site once with `stato build` and record the wall time and the machine in the gate table.
-    3. Run each check of the gate table and fill the Observed column. Every row is read from the CI run of the final commit, except the two timing rows, which name their own source.
+    3. Run each check of the gate table and fill the Observed column. Every row is read from the CI run of the final commit, except the timing row, which names its own source.
     4. Open the pull request.
 
 ## Gate
@@ -300,7 +298,6 @@ The exit test of `SPEC.md` section 26 for M0 is: "A static multi-page site build
 | `dependencies` in `package.json` | `esbuild` and `typescript` only, held by a test | |
 | `SPEC.md` rows of "Changes this plan makes to SPEC.md" applied | all | |
 | Wall time of one `stato build` of the generated site (200 components, 500 pages), on the owner's laptop, against `SPEC.md` 25.3 | under 20 s | |
-| Worker spike on the Linux CI runner: time from an edit to the worker's answer, `modules` mode, 95th percentile, each of the three weights | 100 ms or under | |
 
 ## Walked
 
