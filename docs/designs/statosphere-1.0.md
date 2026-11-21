@@ -1046,7 +1046,7 @@ Each step ends with `npm run build`, `npm run lint` and `npm test` passing.
     `finalise.ts`, `links.ts`, `write.ts`, `report.ts`, with
     `test/build.test.ts` and `test/invariants.test.ts`. When
     `src/build/index.ts` exists, the project-shape diagnostics folders for
-    `SS2001`, `SS2002`, `SS2003`, `SS2004` and `SS2010` are added.
+    `SS2001`, `SS2002`, `SS2003`, `SS2004`, `SS2005` and `SS2010` are added.
 8.  `stato preview`, `examples/site` and the browser tests on both reference
     hosts.
 9.  `README.md`, `Architecture.md` and the first bullets of
@@ -1059,7 +1059,7 @@ emit-server, and a project folder by calling the build of
 run before step 7. A project-shape code is therefore built in two parts. Its
 `ss<code>.ts` file, its detection and a unit test of the rule arrive in the
 step that builds the detecting file: `SS2001` in step 4 with
-`test/router.test.ts`, and `SS2002`, `SS2003`, `SS2004` and `SS2010` in step 7
+`test/router.test.ts`, and `SS2002`, `SS2003`, `SS2004`, `SS2005` and `SS2010` in step 7
 with `test/build.test.ts`. Its fixture folder arrives in step 7, once the
 build can run it. In M0 this is the one exception to the rule that a code's
 fixture is written before its detection.
@@ -1801,7 +1801,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/paths-store.ts`  | M0 | Runs inside the worker: keeps each route's `paths` result by reference together with the page module that produced it, and reuses it while that module is still the one the render entry exports; reports the time of a `paths` call over 100 ms |
 | `src/build/finalise.ts`     | M0 | Replaces the head placeholder with the tags a page needs, in the order of SPEC.md 6.3; writes `modulepreload` links (SPEC.md 17.3); from M6 the blocking inline script for store `reflect` (SPEC.md 13.3); from M7 the `speculation` rules (SPEC.md 5.3)                      |
 | `src/build/links.ts`        | M0 | Checks recorded internal links against pages, the other files the build writes, public files and redirects |
-| `src/build/write.ts`        | M0 | Writes pages, stylesheets and assets to a fresh folder, copies `public/`, swaps it in for `outDir` on success |
+| `src/build/write.ts`        | M0 | Writes pages, stylesheets and assets to a fresh folder, copies `public/`, swaps it in for `outDir` on success. Reports `SS2005` |
 | `src/build/report.ts`       | M0 | The per-page size report, as text and as JSON                                                              |
 | `src/build/client-graph.ts` | M1 | The client esbuild build: entries from the registry of live components, behaviours and stores. Output names are `_stato/[name]-[hash]` for entries, chunks and assets, where `[name]` is the source file's base name in lower case with every character outside `a-z0-9` replaced by `_`, and `[hash]` is esbuild's content hash              |
 | `src/build/entry.ts`        | M1 | Generates a page's entry script from its usage record; lazy strategies arrive in M3; `entry: "file"` arrives in M7                        |
@@ -1883,7 +1883,7 @@ A diagnostics folder has one of three shapes:
 *   **Single file** (the compile-time codes): `trigger.tsx` and
     `near-miss.tsx`.
 *   **Project** (codes that need several files or config: `SS2001`, `SS2002`,
-    `SS2003`, `SS2004`, `SS2010`, and from M7 `SS2060` and `SS3010`): `trigger/` and
+    `SS2003`, `SS2004`, `SS2005`, `SS2010`, and from M7 `SS2060` and `SS3010`): `trigger/` and
     `near-miss/`, each a small site with its own `stato.config.ts`.
 *   **Browser** (`SS4001` to `SS4006`): `trigger.tsx` and `near-miss.tsx`, run
     by `test/browser/dev-checks.spec.ts` against `stato dev`.

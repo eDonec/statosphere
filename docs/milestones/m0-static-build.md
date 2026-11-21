@@ -120,6 +120,7 @@ Each code goes through `/add-diagnostic`. A diagnostics folder has one of the sh
 | `SS2002` | 6.2, 20 | Project | `build/worker.ts` | `blog/[slug].tsx` with no `paths` export | `paths` that returns an empty list |
 | `SS2003` | 6.2, 20 | Project | `build/render-pool.ts` | Two entries with the same params | Two entries with the same props and different params |
 | `SS2004` | 6.3, 20 | Project | `build/finalise.ts` | A root layout with no `<head>` | A root layout with `<html>`, `<head>` and `<body>` but no charset or viewport tag |
+| `SS2005` | 15.2, 20 | Project | `build/write.ts` | A public file at `public/about/index.html` beside `src/pages/about.tsx` | A public file at `public/about.html` beside `src/pages/about.tsx` |
 | `SS2010` | 6.6, 20 | Project | `build/links.ts` | A link to a page that does not exist | A link to a public file |
 
 The `SS1010` message names the HTML attribute to use, from the table in `src/compiler/html-tables.ts`.
@@ -292,7 +293,7 @@ The exit test of `SPEC.md` section 26 for M0 is: "A static multi-page site build
 | Two builds of `examples/site` | byte-identical | byte-identical file list and bytes, held by `test/invariants.test.ts` |
 | Browser tests on `python3 -m http.server`, script on and off | pass, none skipped | pass in Chromium, Firefox and WebKit, none skipped (CI run 44934684453 on `dca7615`) |
 | Browser tests on `busybox httpd`, script on and off | pass, none skipped | pass in Chromium, Firefox and WebKit, none skipped (CI run 44934684453 on `dca7615`) |
-| Diagnostics with a trigger and a near miss | 7 of 7: `SS1010`, `SS1011`, `SS2001`, `SS2002`, `SS2003`, `SS2004`, `SS2010` | 7 of 7 pass in `test/diagnostics.test.ts` |
+| Diagnostics with a trigger and a near miss | 8 of 8: `SS1010`, `SS1011`, `SS2001`, `SS2002`, `SS2003`, `SS2004`, `SS2005`, `SS2010` | 8 of 8 pass in `test/diagnostics.test.ts` |
 | Feature fixtures | 4 of 4 pass | 4 of 4 pass in `test/fixtures.test.ts` |
 | Files under `src/` that import `typescript` outside `src/compiler/ts/` | 0, held by the lint rule and its guard case | 0; `npm run lint` clean, guard case passes |
 | `dependencies` in `package.json` | `esbuild` and `typescript` only, held by a test | `esbuild` and `typescript` only; `test/invariants.test.ts` passes |

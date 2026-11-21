@@ -12,7 +12,7 @@ import type { Link, SiteInfo } from "./protocol.ts";
 import { createRenderPool, type RenderPool } from "./render-pool.ts";
 import type { Report } from "./report.ts";
 import { cacheDir, createServerGraph, rootLayoutOf, type ServerGraph } from "./server-graph.ts";
-import { listFiles, type OutputFile, removeLeftovers, writeOutput } from "./write.ts";
+import { listFiles, type OutputFile, publicClashes, removeLeftovers, writeOutput } from "./write.ts";
 
 export interface BuildOptions {
   root: string;
@@ -91,14 +91,24 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     if (hasError(early)) return failed(early);
 
     const prefix = publicPath(config.base);
+    const writtenCss = css.files.filter((file) => !file.path.endsWith(".css") || linked.has(prefix + file.path));
     const output: OutputFile[] = [
       ...pages.map((page) => ({ path: page.file, contents: page.html })),
       ...files.map((file) => ({ path: file.file, contents: file.body })),
-      ...css.files.filter((file) => !file.path.endsWith(".css") || linked.has(prefix + file.path)),
+      ...writtenCss,
       ...server.assets,
     ];
     const publicDir = resolve(root, config.publicDir);
-    const written = new Set([...output.map((file) => file.path), ...listFiles(publicDir)]);
+    const publicFiles = listFiles(publicDir);
+    const builtBy = new Map<string, string>([
+      ...server.assets.map((file): [string, string] => [file.path, "the build of an imported asset"]),
+      ...writtenCss.map((file): [string, string] => [file.path, "the CSS build"]),
+      ...files.map((file): [string, string] => [file.file, `\`${file.route.file}\``]),
+      ...rendered.map((page): [string, string] => [page.file, `\`${page.route.file}\``]),
+    ]);
+    const clashes = publicClashes(toRootPath(root, publicDir), publicFiles, builtBy);
+    if (clashes.length > 0) return failed([...early, ...clashes]);
+    const written = new Set([...output.map((file) => file.path), ...publicFiles]);
     const linkDiagnostics =
       config.links === "off"
         ? []

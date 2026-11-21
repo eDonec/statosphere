@@ -1,6 +1,8 @@
 import { existsSync, readdirSync } from "node:fs";
 import { cp, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import ss2005 from "../compiler/diagnostics/ss2005.ts";
 
 export interface OutputFile {
   path: string;
@@ -23,6 +25,29 @@ export function listFiles(dir: string): string[] {
       entry.isDirectory() ? walk(join(current, entry.name), `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`],
     );
   return walk(dir, "").sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+export function publicClashes(
+  publicName: string,
+  publicFiles: readonly string[],
+  builtBy: ReadonlyMap<string, string>,
+): Diagnostic[] {
+  return publicFiles.flatMap((path) => {
+    const by = builtBy.get(path);
+    if (by === undefined) return [];
+    const file = `${publicName}/${path}`;
+    return [
+      {
+        code: ss2005.code,
+        severity: ss2005.severity,
+        file,
+        start: 0,
+        end: 0,
+        message: ss2005.message(file, path, by),
+        fix: ss2005.fix(file, path, by),
+      },
+    ];
+  });
 }
 
 async function fill(target: string, publicDir: string, files: readonly OutputFile[]): Promise<void> {

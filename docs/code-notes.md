@@ -155,7 +155,8 @@ Terms are defined in `SPEC.md` section 3.
 - The link check (`linkResolves` in `links.ts`) removes the query and fragment, then accepts a path whose decoded form, without its leading `/`, is a file the build writes or a public file; a path under `<base><assetsDir>/` is compared without `base`, as `$u` records it.
   Otherwise the path must match a page by `matchRoute`, whose output file is written, so `/about` without the trailing `/` matches `about.tsx` like `/about/`.
   A folder path is not resolved to an `index.html` under `public/`.
-- `write.ts` copies `public/` into `<outDir>.stato-new` first and then writes the build's own files, so a built file with the path of a public file replaces it.
+- `write.ts` copies `public/` into `<outDir>.stato-new` first and then writes the build's own files. A public file with the path of a built file never reaches that step: `publicClashes` reports `SS2005` on it first, at offset 0 of the public file, naming the page or route file that writes the same path, or the CSS build or an imported asset.
+  The comparison is by exact path, before the link check; a stylesheet bundle that no page links is not written and so does not clash.
   When the rename of the new folder fails, the old folder is renamed back to `outDir` before the error is thrown.
 - Only the stylesheets some page links are written; the other files of the CSS build (assets from `url()`) are all written.
 - `src/cli/commands/build.ts` treats `--config` as the config file and its folder as the project root (`projectOf`); without it the root is the current folder.

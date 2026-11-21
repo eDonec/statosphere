@@ -272,6 +272,8 @@ Two files have the same route when their route patterns are equal once every par
 
 Route order is the order of routes by source file path, compared by UTF-16 code unit.
 
+Only `404.tsx` at the top of `src/pages/` is the not-found page. A `404.tsx` in a folder, such as `blog/404.tsx`, is an ordinary page with the route `/blog/404/`.
+
 ### 6.2 Page modules
 
 A page module default-exports a component. It receives `params`, `props` and `url`:
@@ -289,7 +291,7 @@ export default function Post({ props }: PageProps<typeof paths>) {
 
 - A dynamic route (`[x]` or `[...x]`) must export `paths`. It returns every instance to build. A missing `paths` is `SS2002`. Two entries with the same params are `SS2003`, and so is a page of a dynamic route whose output file is the output file of another page.
 - `paths` runs once per build. `props` is passed by reference and is never serialised unless client code reads it.
-- A catch-all param is a string with `/` separators.
+- A catch-all param is a string with `/` separators. An empty catch-all value is refused, so `docs/[...path].tsx` never builds `/docs/`; that page is `docs/index.tsx`.
 - A param value must be a valid URL path segment. A file name holds the param as written; only links percent-encode it. A file server decodes the request path before it looks the file up, so an encoded file name would never be found.
 
 ### 6.3 Layouts
@@ -331,13 +333,13 @@ Later contributions replace earlier ones with the same identity: `<title>`, `<me
 
 ### 6.5 Non-HTML routes
 
-A `.ts` file whose name carries another extension default-exports a function returning a `string` or `Uint8Array`. It receives `{ routes, site }`, where `routes` lists every built page as `{ route, url, params }`: the route pattern, the page's URL with `base` applied in the link form of the `urls` mode, and its params. Entries are in route order, then in `paths` order. This covers sitemaps, feeds and `robots.txt`.
+A `.ts` file whose name carries another extension default-exports a function returning a `string` or `Uint8Array`. It receives `{ routes, site }`, where `routes` lists every built page as `{ route, url, params }`: the route pattern, the page's URL with `base` applied in the link form of the `urls` mode, and its params. Entries are in route order, then in `paths` order. This covers sitemaps, feeds and `robots.txt`. `404.html` is not a page of `routes`. A non-HTML route has no params: a file name with `[x]` and another extension is unsupported.
 
 ### 6.6 Links and redirects
 
 - Links are plain `<a href>`. There is no link component.
-- With `links: "error"`, an internal `href` or `src` that starts with `/` fails the build (`SS2010`), naming the page and the attribute, unless it matches a page, any other file the build writes (a non-HTML route, a file under `assetsDir`, `404.html`), a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked.
-- With `urls: "file"`, the build rewrites internal page links in server-rendered `href` attributes to `/` plus the page's file name ([6.1](#61-files-to-routes)), so `/` becomes `/index.html` and `/blog/` becomes `/blog/index.html`. A query string and a fragment are kept.
+- With `links: "error"`, an internal `href` or `src` that starts with `/` fails the build (`SS2010`), naming the page and the attribute, unless it matches a page, any other file the build writes (a non-HTML route, a file under `assetsDir`, `404.html`), a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked. A page link without its trailing slash, such as `/about`, matches the page `/about/`.
+- With `urls: "file"`, the build rewrites internal page links in server-rendered `href` attributes to `/` plus the page's file name ([6.1](#61-files-to-routes)), so `/` becomes `/index.html` and `/blog/` becomes `/blog/index.html`. `/blog` without the slash is rewritten the same way. A query string and a fragment are kept.
 - `base` is prepended to internal URLs in server-rendered attributes and to every URL the build emits. URLs set by client code are not rewritten; pass the base in as a prop where one is needed.
 - Each `redirects` entry writes a stub HTML file at the old path containing `<meta http-equiv="refresh">` and a canonical link, so redirects work on any host. The entry is also listed in the manifest for hosts that can send a real `301` ([section 19.3](#193-the-deploy-manifest)).
 
@@ -376,6 +378,7 @@ The same rules apply at build time and to bindings in the browser.
 | `data-*`                                     | present, empty | absent    | absent              | string            |
 | Everything else                              | present, empty | absent    | absent              | string            |
 
+- `hidden` is an HTML boolean, so `hidden="until-found"` renders as `hidden`.
 - `class` accepts a string, an array (falsy entries dropped, nested arrays flattened) or an object of `name: boolean`.
 - `style` accepts a string or an object. In the object form, keys are CSS property names as written in CSS, including custom properties: `style={{ "--progress": pct }}`.
 - `key` is consumed by the compiler ([section 11](#11-lists)). `ref`, `use` and `load` are reserved ([sections 8.5](#85-refs), [14](#14-behaviours-the-escape-hatch), [10.3](#103-load-strategies)).
@@ -383,6 +386,7 @@ The same rules apply at build time and to bindings in the browser.
 ### 7.4 Children and escaping
 
 - Strings and numbers are escaped (`&`, `<`, `>` in text; also `"` in attributes).
+- A character reference such as `&amp;` or `&copy;` in constant JSX text or a constant attribute on a host element is written as it stands. In a string that becomes a JavaScript value (a component prop, a URL attribute, a `<meta>` key) it is decoded as TypeScript decodes JSX strings: numeric references and the XHTML table of 253 names; any other name is left as written.
 - `true`, `false`, `null` and `undefined` render nothing.
 - Arrays render each item in order. Promises are awaited; siblings render concurrently and are written in source order.
 - `raw(html)` from `statosphere` inserts a string without escaping. It is build-time only; client code cannot call it (`SS1031`).
@@ -1292,7 +1296,7 @@ import logo from "./logo.svg";
 ```
 
 - An imported image, font or other file resolves to its hashed URL under `assetsDir`. The same file yields the same URL in build-time and client code.
-- `public/` is copied unchanged and referenced by absolute path. Public files are not hashed and get the short cache policy.
+- `public/` is copied unchanged and referenced by absolute path. Public files are not hashed and get the short cache policy. A public file with the output path of a file the build writes (a page, a non-HTML route, a stylesheet or an asset) is an error (`SS2005`), because the built file would replace it.
 - No image resizing or format conversion in version 1.
 
 ## 16. The compiler
@@ -1635,6 +1639,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS2002` | A dynamic route without `paths`                                                                   |
 | `SS2003` | `paths` returned the same params twice, or a dynamic-route page writes another page's output file |
 | `SS2004` | The root layout file does not itself write `<html>` (outermost), `<head>` and `<body>`            |
+| `SS2005` | A file in `public/` has the output path of a file the build writes                                |
 | `SS2010` | A broken internal link                                                                            |
 | `SS2020` | A captured value is not JSON-serialisable at build time                                           |
 | `SS2030` | A live context provider with a lazy `load`                                                        |
@@ -1662,7 +1667,7 @@ SS1102  src/components/cart.tsx:14:5
 
 - **Escaping.** All text and attribute values are escaped at build time. `raw()` is the only bypass and is build-time only.
 - **No HTML from strings in the browser.** Generated client code sets `textContent`, properties and attributes, and clones templates. It never assigns `innerHTML` or calls `insertAdjacentHTML`. A test over the compiler's output enforces this.
-- **URL attributes.** A non-constant value written to `href`, `src`, `action`, `formaction` or `poster`, at build time or in the browser, passes through `safeUrl`. It allows `http:`, `https:`, `mailto:`, `tel:`, relative URLs and fragments, plus `data:image/` and `blob:` on media `src`. Anything else becomes `#`.
+- **URL attributes.** A non-constant value written to `href`, `src`, `action`, `formaction` or `poster`, at build time or in the browser, passes through `safeUrl`. It allows `http:`, `https:`, `mailto:`, `tel:`, relative URLs and fragments, plus `data:image/` and `blob:` on media `src` (`img`, `video`, `audio`, `source` and `track`). Anything else becomes `#`. `xlink:href` is a URL attribute like `href`. URL attribute names are matched in any case and written in lower case.
 - **Captures are public** and minimised by construction ([8.8](#88-captures)). The compiler refuses to serialise more than it can prove is read.
 - **Secrets.** Client code cannot reach `process.env`. A capture tainted by a non-`PUBLIC_` variable is refused. The check follows direct assignments in the component body; it is a guard against accidents, not a proof.
 - **Data islands** escape `<` so a value cannot close the script element.
@@ -1893,3 +1898,11 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **No upload settings.** The config has no upload option, the manifest section names no upload tool, and the repository tree has no folder for one ([5.3](#53-statoconfigts), [19.3](#193-the-deploy-manifest), [24](#24-the-frameworks-own-repository)).
 - **Node types.** Development adds `@types/node`, types only, because `tsc` cannot check code that imports `node:fs` without it ([24](#24-the-frameworks-own-repository)).
 - **Route order.** Routes are ordered by source file path, compared by UTF-16 code unit ([6.1](#61-files-to-routes)).
+- **Public files that clash.** A public file with the output path of a file the build writes is `SS2005`, not a silent replacement ([15.2](#152-assets), [20](#20-diagnostics)).
+- **Links without a trailing slash.** `/about` matches the page `/about/` in the link check and in the `urls: "file"` rewrite ([6.6](#66-links-and-redirects)).
+- **Media `src` and URL attribute names.** `data:image/` and `blob:` pass on `src` of `img`, `video`, `audio`, `source` and `track`. `xlink:href` is a URL attribute. URL attribute names are matched in any case and written in lower case ([21](#21-security)).
+- **`hidden`.** It stays an HTML boolean, so `hidden="until-found"` renders as `hidden` ([7.3](#73-attribute-values)).
+- **`csp`, `budgets` and `load` before their milestones.** Only their defaults are accepted until the milestone that builds each one fixes its shape ([5.3](#53-statoconfigts), [26](#26-milestones)).
+- **Route edge cases.** An empty catch-all value is refused. Only the top-level `404.tsx` is the not-found page; a nested one is an ordinary page. A non-HTML route has no params, and `404.html` is not in its `routes` ([6.1](#61-files-to-routes), [6.2](#62-page-modules), [6.5](#65-non-html-routes)).
+- **Character references.** A string that becomes a JavaScript value decodes numeric references and the XHTML table of 253 names, as TypeScript's JSX does; constant HTML text keeps them as written ([7.4](#74-children-and-escaping)).
+- **Before their milestones.** A spread attribute on a host element, a custom element and the type of `use` arrive with the milestones that build them; until then a spread on a host element is refused, a custom element is a type error and `use` is typed `unknown` ([26](#26-milestones)).
