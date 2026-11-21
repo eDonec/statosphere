@@ -993,7 +993,7 @@ Choices made here that SPEC.md leaves open:
     ```json
     {
       "bin": { "stato": "./dist/cli/main.js", "statosphere": "./dist/cli/main.js" },
-      "files": ["dist", "src/types"],
+      "files": ["dist", "!dist/**/*.tsbuildinfo", "src/types"],
       "exports": {
         ".": { "types": "./src/types/index.d.ts", "default": "./dist/index.js" },
         "./test": { "types": "./dist/test/index.d.ts", "default": "./dist/test/index.js" },

@@ -1,0 +1,43 @@
+{
+  "name": "statosphere",
+  "version": "0.0.0",
+  "description": "Compiles JSX and TypeScript into plain HTML plus one small script per interactive component.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "stato": "./dist/cli/main.js",
+    "statosphere": "./dist/cli/main.js"
+  },
+  "files": ["dist", "!dist/**/*.tsbuildinfo", "src/types"],
+  "exports": {
+    ".": {
+      "types": "./src/types/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./jsx-runtime": {
+      "types": "./src/types/jsx-runtime.d.ts"
+    },
+    "./render": "./dist/render/index.js"
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "check": "tsc -p tsconfig.check.json",
+    "lint": "biome lint .",
+    "test": "node --test \"test/*.test.ts\"",
+    "test:browser": "playwright test --pass-with-no-tests",
+    "verify": "npm run build && npm run check && npm run lint && npm test && npm run test:browser"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": ">=7.1.0-beta <7.1.0-c || >=7.1.0-rc <7.1.0-s || >=7.1.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^22"
+  }
+}

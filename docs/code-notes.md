@@ -13,8 +13,6 @@ A bullet holds one rule and names the file or symbol it explains; each sentence 
 An invariant's bullet has the form `<Rule>. Why: <failure prevented>. Enforced by <rule/test> (<file>); guarded by <test file>. Exceptions: <paths> | none. Source: SPEC <section> | design, "<heading>".`
 Terms are defined in `SPEC.md` section 3.
 
-Nothing is implemented yet, so the sections below are empty. The first bullets arrive with Milestone 0.
-
 ## TypeScript session
 
 ## Analyse
@@ -36,3 +34,11 @@ Nothing is implemented yet, so the sections below are empty. The first bullets a
 ## Tests and fixtures
 
 ## Tooling and CI
+
+- Only files under `src/compiler/ts/` import `typescript` or any `typescript/*` path, type-only imports and re-exports included.
+  Why: the TypeScript session is the one place that talks to the compiler, so its batching and restart rules cannot be bypassed and the rest of the compiler stays free of the TypeScript API.
+  Enforced by Biome's `noRestrictedImports` rule, with an override that turns it off for `src/compiler/ts/**` (`biome.json`); guarded by `test/invariants.test.ts`, which lints probe files in a temporary copy of the config.
+  Exceptions: `src/compiler/ts/**`, the session's own folder.
+  Source: design, "Choices made here that SPEC.md leaves open".
+- `biome.json` turns off Biome's formatter and its assist actions, because the repository uses no formatter and no tool rewrites the source's layout or import order.
+- `tsconfig.check.json` extends `tsconfig.json`, emits nothing, and allows `.ts` import extensions, because tests and scripts import `src/` files by their `.ts` path and Node runs them by stripping types.
