@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { collectRoutes, discoverRoutes } from "../src/router/discover.ts";
-import { outputFile, pageUrl, type Route } from "../src/router/routes.ts";
+import { matchRoute, outputFile, pageUrl, type Route } from "../src/router/routes.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const page = "export default function Page() { return <main />; }\n";
@@ -263,5 +263,61 @@ describe("route order", () => {
       expected,
     );
     assert.deepEqual(again.routes, first.routes);
+  });
+});
+
+describe("matchRoute", () => {
+  const route = (file: string, pattern: string, kind: Route["kind"] = "page"): Route => ({
+    kind,
+    pattern,
+    file: `src/pages/${file}`,
+    layouts: [],
+    params: [...pattern.matchAll(/\[(?:\.\.\.)?([^\]]+)\]/g)].map((m) => m[1] as string),
+  });
+  const routes: readonly Route[] = [
+    route("index.tsx", "/"),
+    route("about.tsx", "/about/"),
+    route("blog/index.tsx", "/blog/"),
+    route("blog/new.tsx", "/blog/new/"),
+    route("blog/[slug].tsx", "/blog/[slug]/"),
+    route("blog/[slug]/[...rest].tsx", "/blog/[slug]/[...rest]/"),
+    route("docs/[...path].tsx", "/docs/[...path]/"),
+    route("docs/api/[name].tsx", "/docs/api/[name]/"),
+    route("404.tsx", "/404/", "notFound"),
+    route("sitemap.xml.ts", "/sitemap.xml", "file"),
+  ];
+  const match = (path: string) => {
+    const found = matchRoute(routes, path);
+    return found === undefined ? undefined : { file: found.route.file, params: found.params };
+  };
+
+  test("static segments match exactly", () => {
+    assert.deepEqual(match("/"), { file: "src/pages/index.tsx", params: {} });
+    assert.deepEqual(match("/about/"), { file: "src/pages/about.tsx", params: {} });
+    assert.deepEqual(match("/blog/"), { file: "src/pages/blog/index.tsx", params: {} });
+    assert.equal(match("/contact/"), undefined);
+    assert.equal(match("/about.html"), undefined);
+  });
+
+  test("a param matches one segment and a catch-all one or more, percent-decoded", () => {
+    assert.deepEqual(match("/blog/caf%C3%A9%20menu/"), { file: "src/pages/blog/[slug].tsx", params: { slug: "café menu" } });
+    assert.deepEqual(match("/docs/a/b%20c/d/"), { file: "src/pages/docs/[...path].tsx", params: { path: "a/b c/d" } });
+    assert.deepEqual(match("/blog/x/y/z/"), { file: "src/pages/blog/[slug]/[...rest].tsx", params: { slug: "x", rest: "y/z" } });
+    assert.equal(match("/docs/"), undefined);
+  });
+
+  test("a static segment beats a param and a param beats a catch-all, segment by segment", () => {
+    assert.deepEqual(match("/blog/new/"), { file: "src/pages/blog/new.tsx", params: {} });
+    assert.deepEqual(match("/docs/api/list/"), { file: "src/pages/docs/api/[name].tsx", params: { name: "list" } });
+    assert.deepEqual(match("/docs/api/list/more/"), { file: "src/pages/docs/[...path].tsx", params: { path: "api/list/more" } });
+  });
+
+  test("only page routes match", () => {
+    assert.equal(match("/404/"), undefined);
+    assert.equal(match("/sitemap.xml"), undefined);
+  });
+
+  test("a malformed percent-encoding matches nothing", () => {
+    assert.equal(match("/blog/%E0%A4%A/"), undefined);
   });
 });

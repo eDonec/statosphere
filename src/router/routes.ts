@@ -50,3 +50,64 @@ export function pageUrl(route: Route, params: Params, urls: Urls): string {
 export function outputFile(route: Route, params: Params, urls: Urls): string {
   return path(route, segments(route, params, false), urls);
 }
+
+function decode(segment: string): string | undefined {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return undefined;
+  }
+}
+
+function matchOne(route: Route, parts: readonly string[]): { params: Record<string, string>; rank: number[] } | undefined {
+  const pattern = route.pattern.split("/").filter((segment) => segment !== "");
+  const params: Record<string, string> = {};
+  const rank: number[] = [];
+  for (const [index, segment] of pattern.entries()) {
+    const rest = catchAll.exec(segment)?.[1];
+    if (rest !== undefined) {
+      if (index !== pattern.length - 1 || parts.length <= index) return undefined;
+      params[rest] = parts.slice(index).join("/");
+      rank.push(2);
+      return { params, rank };
+    }
+    const part = parts[index];
+    if (part === undefined) return undefined;
+    const name = single.exec(segment)?.[1];
+    if (name === undefined) {
+      if (part !== segment) return undefined;
+      rank.push(0);
+    } else {
+      params[name] = part;
+      rank.push(1);
+    }
+  }
+  return parts.length === pattern.length ? { params, rank } : undefined;
+}
+
+function before(a: readonly number[], b: readonly number[]): boolean {
+  for (let i = 0; i < Math.min(a.length, b.length); i += 1) {
+    if (a[i] !== b[i]) return (a[i] as number) < (b[i] as number);
+  }
+  return false;
+}
+
+export function matchRoute(
+  routes: readonly Route[],
+  path: string,
+): { route: Route; params: Record<string, string> } | undefined {
+  const parts: string[] = [];
+  for (const segment of path.split("/")) {
+    if (segment === "") continue;
+    const decoded = decode(segment);
+    if (decoded === undefined) return undefined;
+    parts.push(decoded);
+  }
+  let best: { route: Route; params: Record<string, string>; rank: number[] } | undefined;
+  for (const route of routes) {
+    if (route.kind !== "page") continue;
+    const found = matchOne(route, parts);
+    if (found !== undefined && (best === undefined || before(found.rank, best.rank))) best = { route, ...found };
+  }
+  return best === undefined ? undefined : { route: best.route, params: best.params };
+}

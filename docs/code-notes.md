@@ -57,16 +57,50 @@ Terms are defined in `SPEC.md` section 3.
 - `definitions` in `diagnostics/index.ts` is built from one static list; a code is registered by importing its `ss<code>.ts` default export into `index.ts` and adding it to that list.
 - `format` prints the first line of the range only, with the underline stopped at the line end and at least one caret, and keeps the tabs of the source line in front of the underline so it lines up in a terminal.
   The message's own line breaks are kept and indented; the first line of the message is the one-line message, the rest is why it is refused.
+- A code's file exports its definition with `satisfies DiagnosticDefinition<...>`, not a type annotation, so the stage that reports it calls `fix` without a check for `undefined`.
+- `SS2001` is about whole files, so it is reported at offset 0 of the later file, with an empty range.
 
 ## Render
 
+- Each list in `src/compiler/html-tables.ts` names its source in the exported `*Source` string beside it.
+- `$head` returns a promise of its token when one of its entries is a promise, so the `$h` call it sits in awaits it and every head entry is resolved before `finish`, which is synchronous.
+- `finish` resolves a token only when its number is one its context issued, written without a leading zero; any other private-use text is left as it is.
+- In `mergeHead` (`head.ts`) a later entry with the same key takes the place of the earlier one, at the earlier one's position.
+- `$u` joins `base` with its trailing `/` removed, so `""` and `"/"` both mean the root.
+  A URL is internal when it starts with one `/` not followed by `/` or `\`; browsers read `/\` as `//`.
+  The recorded `href` is the URL after `safeUrl` and before `base` and the `.html` rewrite.
+- Under `urls: "file"`, `$u` writes a matched page link as `pageUrl(route, params, "file")`, which is `/` plus the output file with each param percent-encoded, as links must be (SPEC 6.2).
+- `matchRoute` in `src/router/routes.ts` drops empty segments, so `/about` and `/about/` both match `about.tsx`.
+  Among matching routes the one with the lower rank wins, compared segment by segment (static 0, param 1, catch-all 2); on a tie the earlier route wins.
+- `Usage.links` is sorted by file, offset, attribute and `href`, because `async` components call `$u` in the order they resolve and the record must not depend on it.
+- `context.ts` and `head.ts` import each other; neither uses the other's bindings while the module is evaluated, so the cycle is safe.
+- Helpers reach a context's state through `stateOf`, which refuses a context that `createContext` did not make.
+
 ## Router
+
+- `discoverRoutes(pagesDir, root)` takes the project root as a second parameter, because `Route.file` and each layout are relative to the root, which `pagesDir` alone cannot give.
+- `collectRoutes` in `discover.ts` holds every rule over a list of root-relative paths, and `discoverRoutes` only walks the folder and hands it the list, so the tests can check the order on a shuffled list without depending on how the file system lists a folder.
+  JavaScript's `<` on strings compares UTF-16 code units, which is the order SPEC 6.1 asks for; `localeCompare` is not.
+- A path with any segment starting with `_` is never a route; the one such file that counts is `_layout.tsx`, and only when no folder above it starts with `_`.
+- A route file is a `.tsx` page or a `.ts` file whose name holds a second extension (`sitemap.xml.ts`); any other file under the pages folder, a `.d.ts` included, is not a route.
+  Only `404.tsx` at the top of the pages folder is kind `notFound`, with the pattern `/404.html`.
+- A param is a whole segment, `[name]` or `[...name]`; `paramOf` in `routes.ts` reads it and nothing else does.
+- `outputFile` and `pageUrl` know an index page from `route.file` ending in `/index.tsx`, because `/about/` and `/blog/` have the same shape of pattern and only the index writes `index.html` under `urls: "file"`.
+- `pageUrl` passes each param value through `encodeURIComponent`, a catch-all value one part per `/`, and `outputFile` writes values as they are (SPEC 6.2).
+  The static segments of a pattern are written as they are in both.
+- Two routes have the same route (`SS2001`) when their patterns are equal after `[name]` becomes `[]` and `[...name]` becomes `[...]`.
+  The diagnostic is reported on the later file in route order and names the first.
 
 ## Build
 
 ## Dev server
 
 ## Browser helpers
+
+- `src/client/` is its own TypeScript project (`src/client/tsconfig.json`), emitting to `dist/client/`; the root `tsconfig.json` excludes the folder and references the project.
+  `src/render/attributes.ts` imports `../client/safe-url.ts`, which `tsc` rewrites to `../client/safe-url.js`: the same relative path in `dist/` as in `src/`, so it resolves at run time.
+- `safeUrl(url, media)` reads the scheme as a browser does: leading control characters and spaces skipped, tabs and line breaks removed anywhere, case ignored.
+  It returns the URL unchanged when it is allowed; the caller says whether the attribute is a media `src`.
 
 ## Tests and fixtures
 

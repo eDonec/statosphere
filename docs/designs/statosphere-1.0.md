@@ -1167,7 +1167,7 @@ export type Request =
   | { id: number; kind: "render"; route: string; index: number }
   | { id: number; kind: "renderFile"; route: string; pages: readonly BuiltPage[] };
 /** The config values render needs inside a worker. */
-export interface SiteInfo { site: string; base: string; urls: "directory" | "file"; }
+export interface SiteInfo { site: string; base: string; urls: "directory" | "file"; assetsDir: string; routes: readonly Route[]; }
 /** One entry of the `routes` list a non-HTML route receives (SPEC.md 6.5). */
 export interface BuiltPage {
   /** The route pattern, such as `/blog/[slug]`. */
@@ -1218,7 +1218,8 @@ export function $t(child: unknown): Part;
 /** One non-constant attribute by the table of SPEC.md 7.3, with its leading space, or an empty string when the attribute is absent. Handles `class` and `style` by name. */
 export function $a(name: string, value: unknown): string;
 /** One URL attribute, constant or not: applies `safeUrl`, `base` and the `.html` rewrite, and records an internal link with its source position. */
-export function $u(name: string, value: unknown, ctx: RenderContext, file: string, start: number): string;
+/** `element` is the host element's tag name; `data:image/` and `blob:` pass only on `src` of a media element of `html-tables.ts`. Under `urls: "file"` an internal link is matched against `site.routes` with `matchRoute` and rewritten to the page's file form; a link that matches no route is left for the link check. */
+export function $u(name: string, value: unknown, ctx: RenderContext, file: string, start: number, element: string): string;
 /** One `<Head>` element. Each entry is a direct child with its identity key, or `null` when it has none. Returns a head token. */
 export function $head(ctx: RenderContext, entries: readonly (readonly [key: string | null, html: Html | Promise<Html>])[]): string;
 
@@ -1329,7 +1330,7 @@ function Field({ label }: { label: string }, $ctx: RenderContext) {
 
 export default function Page({ url }: PageProps, $ctx: RenderContext) {
   return (
-    $h("<main class=\"page\">", $head($ctx, [["title", $h("<title>Contact</title>")]]), "<a", $u("href", "/about/", $ctx, $file, 377), ">About</a>", $t(Field({ label: "Name & surname" }, $ctx)), "</main>")
+    $h("<main class=\"page\">", $head($ctx, [["title", $h("<title>Contact</title>")]]), "<a", $u("href", "/about/", $ctx, $file, 377, "a"), ">About</a>", $t(Field({ label: "Name & surname" }, $ctx)), "</main>")
   );
 }
 ```
@@ -1386,6 +1387,8 @@ export interface Route {
 export function pageUrl(route: Route, params: Readonly<Record<string, string>>, urls: "directory" | "file"): string;
 /** The output file of that page, relative to `outDir`. */
 export function outputFile(route: Route, params: Readonly<Record<string, string>>, urls: "directory" | "file"): string;
+/** The page route and params a URL path (no `base`, no query, no fragment) belongs to, or `undefined`. Static segments match exactly, `[name]` one segment, `[...name]` one or more. Used by `$u` for the `.html` rewrite. */
+export function matchRoute(routes: readonly Route[], path: string): { route: Route; params: Record<string, string> } | undefined;
 
 // src/router/discover.ts
 /** Routes sorted by `file`, compared by UTF-16 code unit. Reports SS2001. `root` is the project root that `Route.file` is relative to. */
@@ -1585,7 +1588,7 @@ context. It passes the root layout's result to `finish`.
 | `src/compiler/ts/session.ts`        | M0 | The TypeScript session: open project, get tree, batched types, notify change, close; after the child process exits, one restart and one repeat of the request; a second exit on the same request is an error that names the file   |
 | `src/compiler/ts/queries.ts`        | M1 | Type questions the rules need: members of a literal union, fields of a type, whether a type is serialisable, whether it is `any`, `unknown` or an error type |
 | `src/compiler/ts/nodes.ts`          | M0 | Syntax helpers: walk a tree, recognise JSX forms, rune calls and component functions                         |
-| `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), and from M1 the non-bubbling, already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
+| `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the media elements whose `src` admits `data:image/` and `blob:` (`img`, `video`, `audio`, `source`, `track`; 21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), and from M1 the non-bubbling, already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
 | `src/compiler/splice.ts`            | M0 | Builds output text by copying source ranges and inserting generated text, recording each copied range        |
 | `src/compiler/sourcemap.ts`         | M2 | Turns the recorded ranges into a source map                                                                  |
 | `src/compiler/plugin.ts`            | M0 | The esbuild plugin: picks the variant by build mode, defines the virtual modules, strips CSS imports from the server and client graphs and records them; resolves imported assets to hashed URLs (SPEC.md 15.2) with esbuild's `file` loader for `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, `.mp4`, `.webm`, `.mp3` and `.pdf`, other types being the job of `esbuildPlugins`; keeps packages external in the server build (SPEC.md 17.1); sets `$dev` to `false` in builds so esbuild removes its branches (SPEC.md 18.2); from M7 compiles source packages marked `"statosphere": true` |
