@@ -24,7 +24,7 @@ function ask(server: Pick<StaticServer, "url">, path: string, options: Ask = {})
   const { hostname, port } = new URL(server.url);
   return new Promise((resolve, reject) => {
     const req = request(
-      { hostname, port, path, method: options.method ?? "GET", headers: options.headers, agent: false },
+      { hostname: hostname.replace(/^\[(.*)\]$/, "$1"), port, path, method: options.method ?? "GET", headers: options.headers, agent: false },
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
