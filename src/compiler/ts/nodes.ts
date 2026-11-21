@@ -1,14 +1,11 @@
 import {
   type ArrowFunction,
   type CallExpression,
-  type Expression,
   type FunctionDeclaration,
   type FunctionExpression,
   getCombinedModifierFlags,
   isArrowFunction,
-  isBlock,
   isCallExpression,
-  isConditionalExpression,
   isExportAssignment,
   isFunctionDeclaration,
   isFunctionExpression,
@@ -20,7 +17,6 @@ import {
   isJsxSelfClosingElement,
   isParenthesizedExpression,
   isPropertyAccessExpression,
-  isReturnStatement,
   isVariableDeclaration,
   type JsxAttribute,
   type JsxElement,
@@ -132,7 +128,7 @@ export function isComponentFunction(node: Node, options?: { pageModule?: boolean
   if (!isFunctionDeclaration(node) && !isArrowFunction(node) && !isFunctionExpression(node)) return false;
   const named = hasComponentName(node);
   const pageDefault = options?.pageModule === true && isDefaultExport(node);
-  return (named || pageDefault) && returnsJsx(node);
+  return (named || pageDefault) && containsJsx(node);
 }
 
 function hasComponentName(node: ComponentFunction): boolean {
@@ -154,25 +150,16 @@ function isDefaultExport(node: ComponentFunction): boolean {
   return isExportAssignment(parent) && !parent.isExportEquals;
 }
 
-function returnsJsx(fn: ComponentFunction): boolean {
+function containsJsx(fn: ComponentFunction): boolean {
   const body = fn.body;
   if (body === undefined) return false;
-  if (!isBlock(body)) return isJsxResult(body as Expression);
   let found = false;
   walk(body, (node) => {
     if (found) return false;
-    if (isFunctionDeclaration(node) || isArrowFunction(node) || isFunctionExpression(node)) return false;
-    if (isReturnStatement(node) && node.expression !== undefined && isJsxResult(node.expression)) found = true;
+    if (isJsxElementLike(node)) found = true;
     return undefined;
   });
   return found;
-}
-
-function isJsxResult(expression: Expression): boolean {
-  let inner = expression;
-  while (isParenthesizedExpression(inner)) inner = inner.expression;
-  if (isConditionalExpression(inner)) return isJsxResult(inner.whenTrue) || isJsxResult(inner.whenFalse);
-  return isJsxElementLike(inner);
 }
 
 export type JsxTagged = JsxOpeningElement | JsxSelfClosingElement;

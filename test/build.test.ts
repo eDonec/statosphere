@@ -522,6 +522,39 @@ describe("the render workers", () => {
     assert.match(outcome.diagnostics[0]?.message ?? "", /src\/pages\/about\.tsx/);
   });
 
+  for (const [label, value] of [
+    ["climbs out of outDir", "../../escaped"],
+    ["is ..", ".."],
+    ["is .", "."],
+    ["holds a /", "a/b"],
+    ["holds a \\\\", "a\\\\b"],
+    ["is empty", ""],
+  ] as const) {
+    test(`a [slug] value that ${label} is refused naming the route and its file`, async () => {
+      await assert.rejects(
+        renderOf(`param-${label.replace(/\W+/g, "-")}`, {
+          "src/pages/blog/[slug].tsx": `export const paths = () => [{ params: { slug: "${value}" } }];\n\n${emptyBlog}`,
+        }),
+        (error: Error) => {
+          assert.match(error.message, /src\/pages\/blog\/\[slug\]\.tsx/);
+          assert.match(error.message, /`slug`/);
+          assert.match(error.message, /URL path segment/);
+          return true;
+        },
+      );
+    });
+  }
+
+  test("a catch-all value with an empty or .. part is refused, and one with / separators is accepted", async () => {
+    const docs = (value: string) => ({
+      "src/pages/docs/[...path].tsx": `export const paths = () => [{ params: { path: "${value}" } }];\n\n${emptyBlog}`,
+    });
+    await assert.rejects(renderOf("param-catch-all-dots", docs("a/../../b")), /`path`[\s\S]*URL path segment/);
+    await assert.rejects(renderOf("param-catch-all-empty", docs("")), /`path`[\s\S]*URL path segment/);
+    const outcome = await renderOf("param-catch-all-good", docs("a/b"));
+    assert.equal(pageOf(outcome, "/docs/a/b/").file, "docs/a/b/index.html");
+  });
+
   test("a non-HTML route returns its text and receives every built page, in route order, with four workers", async () => {
     const outcome = await renderOf("non-html", undefined, { workers: 4 });
     assert.equal(outcome.files.length, 1);
@@ -826,6 +859,17 @@ describe("the build", () => {
     assert.equal(existsSync(cacheOf(root)), false);
   });
 
+  test('outDir: "." is refused naming the option, and the project is left in place', async () => {
+    const root = siteOf("outdir-root", { "stato.config.ts": 'export default { site: "https://example.com", outDir: "." };\n' });
+    const before = treeOf(join(root, "src"));
+    await assert.rejects(build({ root, workers: 2 }), /"outDir"/);
+    assert.deepEqual(treeOf(join(root, "src")), before);
+    assert.ok(existsSync(join(root, "stato.config.ts")));
+    assert.ok(existsSync(join(root, "public", "robots.txt")));
+    assert.equal(existsSync(`${root}.stato-new`), false);
+    assert.equal(existsSync(`${root}.stato-old`), false);
+  });
+
   test("two builds are byte-identical", async () => {
     const one = siteOf("twice-one");
     const two = siteOf("twice-two");
@@ -872,6 +916,26 @@ describe("stato build", () => {
         ["index.html", 0],
       ],
     );
+  });
+
+  test("--report json keeps standard output to the report when site code calls console.log", async () => {
+    const root = siteOf("cli-json-log", {
+      "src/pages/about.tsx": [
+        'console.log("loaded about");',
+        "",
+        "export default function About() {",
+        '  console.log("rendering about");',
+        '  console.error("an error line");',
+        '  return <main id="team">About</main>;',
+        "}",
+        "",
+      ].join("\n"),
+    });
+    const child = await run(process.execPath, [join(repoRoot, "dist", "cli", "main.js"), "build", "--report", "json"], { cwd: root });
+    const report = JSON.parse(child.stdout) as { pages: { file: string }[] };
+    assert.ok(report.pages.some((page) => page.file === "about/index.html"));
+    assert.match(child.stderr, /rendering about/);
+    assert.match(child.stderr, /an error line/);
   });
 
   test("a failed build exits 1 and prints the diagnostic with its code frame", async () => {

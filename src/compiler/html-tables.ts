@@ -51,9 +51,9 @@ export const booleanAttributes: ReadonlySet<string> = new Set([
   "shadowrootserializable",
 ]);
 
-export const urlAttributesSource = "SPEC.md section 21, URL attributes";
+export const urlAttributesSource = "SPEC.md section 21, URL attributes, with xlink:href, the SVG form of href";
 
-export const urlAttributes: ReadonlySet<string> = new Set(["href", "src", "action", "formaction", "poster"]);
+export const urlAttributes: ReadonlySet<string> = new Set(["href", "src", "action", "formaction", "poster", "xlink:href"]);
 
 export const mediaElementsSource = "SPEC.md section 21, media src";
 

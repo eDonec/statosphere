@@ -280,6 +280,31 @@ test("stato preview serves outDir from the config until interrupted", async () =
   }
 });
 
+test("stato preview --config takes the config file's folder as the project root, as stato build does", async () => {
+  const root = writeSite("preview-config", {
+    "site1/stato.config.ts": 'export default { site: "https://example.com", outDir: "out" };\n',
+    "site1/out/index.html": "<h1>Site one</h1>",
+  });
+  const cwd = process.cwd();
+  process.chdir(root);
+  try {
+    const { lines, io } = capture();
+    const running = main(["preview", "--config", join("site1", "stato.config.ts"), "--port", "0"], io);
+    try {
+      await waitFor(() => lines.some((line) => /http:\/\/localhost:\d+\/|stato build/.test(line)));
+      const url = /http:\/\/localhost:\d+\//.exec(lines.join("\n"))?.[0];
+      assert.ok(url, lines.join("\n"));
+      assert.equal((await ask({ url }, "/")).body.toString(), "<h1>Site one</h1>");
+    } finally {
+      process.emit("SIGINT");
+    }
+    assert.equal(await running, 0);
+  } finally {
+    process.chdir(cwd);
+    removeSite("preview-config");
+  }
+});
+
 test("stato preview without an output folder exits with code 1", async () => {
   const root = writeSite("preview-empty", {
     "stato.config.ts": 'export default { site: "https://example.com" };\n',

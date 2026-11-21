@@ -23,6 +23,9 @@ Terms are defined in `SPEC.md` section 3.
 - An option a later milestone builds is compared with `isDeepStrictEqual` against `defaults()` in `src/config/validate.ts`.
   When its milestone arrives, it moves from the `later` table to `checks`.
 - The shapes of `csp`, `budgets` and `load` in `src/config/define.ts` are provisional until their milestones, because `SPEC.md` 5.3 does not give them; only the default is accepted until then.
+- `validateConfig` refuses a `base` that does not start with `/` and an `assetsDir` that is empty, absolute on either platform, or has a `..` segment.
+  The checks that need the project root are `checkFolders(config, root, configFile)`, which `loadConfig` runs after `validateConfig`: `outDir` must not resolve to the root or a folder above it, nor be or hold `srcDir`, `publicDir` or the config file, because the build swaps `outDir` whole and removes the old one.
+- `projectOf(cwd, config)` in `src/cli/commands/build.ts` gives the project root for `stato build` and `stato preview` alike: the folder of `--config` when given, otherwise the current folder.
 - `src/cli/main.ts` exports `main(argv, io)` for tests and runs itself only when the real path of `process.argv[1]` is this module, because npm's bin links on Unix are symlinks.
 
 ## Types
@@ -53,9 +56,9 @@ Terms are defined in `SPEC.md` section 3.
   A change to one file updates the types of the files that import it, because the update rebuilds the whole program.
 - The TypeScript 7.1 API returns file names with forward slashes (`C:/Users/...` on Windows), whatever form the path was given in.
 - `nodes.ts` re-exports `Node` and `SourceFile` from `typescript/ast`, so the rest of `src/` names syntax types without importing `typescript`.
-- A component function (`isComponentFunction` in `nodes.ts`) is a function declaration, arrow function or function expression that returns JSX and is named with an upper-case first letter; a function expression or arrow takes the name of the variable it initialises.
+- A component function (`isComponentFunction` in `nodes.ts`) is a function declaration, arrow function or function expression whose body holds JSX and that is named with an upper-case first letter; a function expression or arrow takes the name of the variable it initialises.
   In a page module (`pageModule: true`) the default export is a component whatever its name.
-  It returns JSX when a `return` of its own body, outside nested functions, or its expression body is a JSX element, a self-closing element or a fragment, through parentheses and either branch of a conditional.
+  Its body holds JSX when a JSX element, self-closing element or fragment appears anywhere in it, nested functions included, so `return ok && <p />`, `const body = <p />; return body;` and `return items.map((item) => <li>{item}</li>)` are all components.
 - `runeOf` in `nodes.ts` names the rune of a call whose callee is a rune identifier or a property of one, so `$ref.all()` is a call of `$ref`.
   It reads syntax only: a local variable named like a rune is still a rune, because runes are compiler keywords (SPEC 3).
 
@@ -75,6 +78,7 @@ Terms are defined in `SPEC.md` section 3.
   That table was taken from Babel's JSX entity table, which holds the same 253 names TypeScript does.
 - A constant attribute is written into the `$h` literal by `constantAttribute`, which follows the same table as `$a` in `src/render/attributes.ts`; the two must change together.
 - Every URL attribute goes through `$u`, constant or not, with the offset of the attribute's first character as `start`.
+  A host element's attribute name is looked up in `urlAttributes` in lower case and written to `$u` in lower case, so `<a HREF={u}>` is checked by `safeUrl`; `xlink:href` is in the table as the SVG form of `href`.
 - String literals are written with `JSON.stringify`, with U+E000 and U+E001 written as `\uE000` and `\uE001` (`literal` in `jsx.ts`), so a head token stays readable in an expected `server.ts`.
 - A tag is a host element when it is a namespaced name or an identifier that starts with a lower-case letter or holds a `-` (`isHostTag` in `nodes.ts`); anything else is a component, called with its tag copied from the source.
 - `<Head>` is any tag whose name is a local binding of `Head` imported, not type-only, from `statosphere`; fragments among its children are flattened, and each remaining child is one entry.
@@ -116,6 +120,7 @@ Terms are defined in `SPEC.md` section 3.
 - `$u` joins `base` with its trailing `/` removed, so `""` and `"/"` both mean the root.
   A URL is internal when it starts with one `/` not followed by `/` or `\`; browsers read `/\` as `//`.
   The recorded `href` is the URL after `safeUrl` and before `base` and the `.html` rewrite.
+  Only `href` and `src` record a link (SPEC 6.6) and only `href` gets the `.html` rewrite; every URL attribute gets `safeUrl` and `base`.
 - Under `urls: "file"`, `$u` writes a matched page link as `pageUrl(route, params, "file")`, which is `/` plus the output file with each param percent-encoded, as links must be (SPEC 6.2).
 - `matchRoute` in `src/router/routes.ts` drops empty segments, so `/about` and `/about/` both match `about.tsx`.
   Among matching routes the one with the lower rank wins, compared segment by segment (static 0, param 1, catch-all 2); on a tie the earlier route wins.
@@ -137,6 +142,7 @@ Terms are defined in `SPEC.md` section 3.
   The static segments of a pattern are written as they are in both.
 - Two routes have the same route (`SS2001`) when their patterns are equal after `[name]` becomes `[]` and `[...name]` becomes `[...]`.
   The diagnostic is reported on the later file in route order and names the first.
+- `paramProblem(route, name, value)` in `routes.ts` says why a param value is not a valid URL path segment (SPEC 6.2): empty, `.`, `..`, or holding `/`, `\` or NUL; a catch-all value is checked one `/`-separated part at a time, so an empty catch-all is refused, matching `matchRoute`, which never matches `/docs/` to `docs/[...path].tsx`.
 - `withBase(base, url)` in `routes.ts` joins `base` with its trailing `/` removed; the render pool uses it for `BuiltPage.url` and the worker for the page's `url`.
 
 ## Build
@@ -152,7 +158,9 @@ Terms are defined in `SPEC.md` section 3.
 - `write.ts` copies `public/` into `<outDir>.stato-new` first and then writes the build's own files, so a built file with the path of a public file replaces it.
   When the rename of the new folder fails, the old folder is renamed back to `outDir` before the error is thrown.
 - Only the stylesheets some page links are written; the other files of the CSS build (assets from `url()`) are all written.
-- `src/cli/commands/build.ts` treats `--config` as the config file and its folder as the project root; without it the root is the current folder.
+- `src/cli/commands/build.ts` treats `--config` as the config file and its folder as the project root (`projectOf`); without it the root is the current folder.
+- Each render worker is opened with `stdout: true` and `stderr: true` and both are piped to the main process's stderr, so site `console.log` never reaches stdout, which `--report json` keeps for the report (SPEC 17.7).
+- The `SS2003` output-file check compares `posix.normalize` of each output file.
 - `createServerGraph(config, routes, session, root)` takes the project root as a fourth parameter, because `ResolvedConfig` holds no root and `Route.file` is relative to it.
 - Every site module must be an esbuild entry for splitting to give it a chunk of its own, and only a build finds the components.
   `rebuild` starts from the route and layout files, and when the plugin loads a site module that is not an entry, it reopens the context with the new entries and builds again; the entry list only grows.
@@ -167,6 +175,8 @@ Terms are defined in `SPEC.md` section 3.
   Records, assets and diagnostics are sorted by path before `rebuild` returns them, because esbuild loads modules in parallel.
 - `module-store.ts` deletes only files it wrote itself, because `loadConfig` puts its temporary bundle in the same folder.
 - In `css-graph.ts` a page links the entry of its layout chain and one entry per other module of `[route.file, ...used]` with CSS, sorted by the site-wide position of each entry's files; entries with the same file list are one stylesheet.
+  Each page's own CSS is an entry even when its module has no component, and a page links each URL once.
+- Two CSS entries with the same output name that bundle to the same bytes get one output path, and esbuild's metafile names only one of them as its `entryPoint`; `buildCss` builds each entry left without an output again on its own, which gives the same path, and throws when that path is not among the files written, or when a page asks for an entry with no stylesheet.
 - `createRenderPool({ entryUrl, site, workers, renderTimeoutMs })` in `render-pool.ts`: `paths()` loads the render entry in every worker, runs `paths` for every HTML route and returns `{ pages, diagnostics }`; `render()` and `renderFiles()` refuse to run until a `paths()` has returned no diagnostic, so `renderFile` is never sent before every `paths` answer; `close()` terminates the workers.
 - The pool starts `min(workers, routes)` workers and sends every request of the route at position `i` of `site.routes` to worker `i mod count`, so a route's pages render where its `paths` ran and its props stay there by reference.
   Each worker has one request in flight at a time, so `renderTimeoutMs` counts from when a request is sent, not from when it was queued; a worker that times out is terminated, and every later request to it fails naming its own route.
@@ -174,7 +184,7 @@ Terms are defined in `SPEC.md` section 3.
 - A site error crosses as `WorkerError` data; the pool throws an `Error` whose message is the worker's (the page URL, the route pattern and its file, then the original message) and whose `stack` is the original stack.
 - The pool starts `new URL("../../dist/build/worker.js", import.meta.url)`, the same file from `src/build/` and from `dist/build/`, because the worker must import the `dist/render/` copy that emitted server modules reach through `statosphere/render`, or `stateOf` refuses the context; tests that drive the pool need `npm run build` first.
 - A route with no params answers `paths` with one entry of empty params and no props, and its `paths` export, if any, is not called.
-  The worker checks a `paths` result: a list whose entries each hold a `params` object of strings with every param of the route.
+  The worker checks a `paths` result: a list whose entries each hold a `params` object of strings with every param of the route, each of which `paramProblem` accepts.
 - The worker calls the page's default export with `{ params, props, url }` and a new context, each layout from the innermost out with `{ children, params, url }` and the same context, and passes the root result through `$t` to `finish`; `url` is `new URL(withBase(base, pageUrl(...)), site)`.
 - A non-HTML route's default export receives `{ routes, site }`, where `site` is the config's `site` string and `routes` holds the pages of kind `page` only, so `404.html` is not in it.
 - `paths-store.ts` keeps each route's entries with the page module object that produced them, and gives them back only while that module object is the one asked about; a failed `paths` is not kept.

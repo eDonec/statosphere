@@ -82,6 +82,47 @@ const emitter = openEmitter("fixtures-parse", {
     "",
   ].join("\n"),
   "unit/rest.tsx": "export function List(...items: unknown[]) {\n  return <p>{items.length}</p>;\n}\n",
+  "unit/url-case.tsx": [
+    "export function Links({ u }: { u: string }) {",
+    '  return <p><a HREF={u}>A</a><img Src="/a.png" /><form ACTION={u} /><svg><use xlink:href={u} /></svg></p>;',
+    "}",
+    "",
+  ].join("\n"),
+  "unit/url-outside.tsx": 'export const link = <a HREF="/">A</a>;\n',
+  "unit/xlink-outside.tsx": 'export const use = <use xlink:href="#i" />;\n',
+  "unit/and-return.tsx": [
+    'import { Card } from "./card.tsx";',
+    "",
+    "export function Maybe({ ok }: { ok: boolean }) {",
+    "  return ok && <main><Card /></main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/variable-return.tsx": [
+    'import { Card } from "./card.tsx";',
+    "",
+    "export function Wrapped() {",
+    "  const body = <main><Card /></main>;",
+    "  return body;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/map-return.tsx": [
+    "export function List({ items }: { items: string[] }) {",
+    '  return items.map((item) => <li><a href={item}>{item}</a></li>);',
+    "}",
+    "",
+  ].join("\n"),
+  "unit/not-component.tsx": [
+    "export function Helper() {",
+    "  return 1;",
+    "}",
+    "",
+    "export function lower() {",
+    "  return <p />;",
+    "}",
+    "",
+  ].join("\n"),
 });
 after(() => emitter.close());
 
@@ -380,6 +421,43 @@ describe("emit-server", () => {
     const { code } = emitter.emit("unit/outside-plain.tsx");
     assert.ok(code.includes('const plain = $h("<p class=\\"x\\">", $t(1), "</p>");'), code);
     assert.ok(code.includes('items.map((href) => $h("<li><a", $u("href", href, $ctx, $file, '), code);
+  });
+
+  test("a URL attribute on an HTML element goes through $u whatever its case, written in lower case, and so does xlink:href", () => {
+    const { code } = emitter.emit("unit/url-case.tsx", { pageModule: false });
+    assert.ok(code.includes('$u("href", u, $ctx, $file, '), code);
+    assert.ok(code.includes('$u("src", "/a.png", $ctx, $file, '), code);
+    assert.ok(code.includes('$u("action", u, $ctx, $file, '), code);
+    assert.ok(code.includes('$u("xlink:href", u, $ctx, $file, '), code);
+    assert.ok(!code.includes("$a("), code);
+    assert.ok(!/HREF|Src|ACTION/.test(code), code);
+  });
+
+  test("refuses a URL attribute in any case outside a component, and xlink:href too", () => {
+    assert.throws(
+      () => emitter.emit("unit/url-outside.tsx"),
+      (error: unknown) => error instanceof Error && /`HREF`.*must be inside a component function/.test(error.message),
+    );
+    assert.throws(
+      () => emitter.emit("unit/xlink-outside.tsx"),
+      (error: unknown) => error instanceof Error && /`xlink:href`.*must be inside a component function/.test(error.message),
+    );
+  });
+
+  for (const [file, name] of [
+    ["unit/and-return.tsx", "Maybe"],
+    ["unit/variable-return.tsx", "Wrapped"],
+    ["unit/map-return.tsx", "List"],
+  ] as const) {
+    test(`${file}: a component whose return is not literally JSX is still a component`, () => {
+      const { code } = emitter.emit(file, { pageModule: false });
+      assert.match(code, new RegExp(`export function ${name}\\([^)]*\\$ctx: RenderContext\\) \\{\\n  \\$ctx\\.used\\(\\$file\\);`));
+    });
+  }
+
+  test("a function with no JSX in its body, or with a lower-case name, is not a component", () => {
+    const { code } = emitter.emit("unit/not-component.tsx", { pageModule: false });
+    assert.ok(!code.includes("$ctx"), code);
   });
 
   test("refuses a component whose first parameter is a rest parameter", () => {

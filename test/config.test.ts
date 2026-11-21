@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseCommandLine } from "../src/cli/args.ts";
 import { main } from "../src/cli/main.ts";
 import { loadConfig } from "../src/config/load.ts";
-import { validateConfig } from "../src/config/validate.ts";
+import { checkFolders, validateConfig } from "../src/config/validate.ts";
 import { defineConfig } from "../src/index.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -79,6 +79,63 @@ test("a value of the wrong type is refused naming the option", () => {
   refusal({ site: "https://example.com", esbuildPlugins: [{ name: "x" }] }, "esbuildPlugins");
   refusal({ site: "https://example.com", esbuildPlugins: {} }, "esbuildPlugins");
   assert.throws(() => validateConfig(null), /config/i);
+});
+
+test("a base that does not start with / is refused naming the option", () => {
+  const site = "https://example.com";
+  refusal({ site, base: "docs/" }, "base");
+  refusal({ site, base: "" }, "base");
+  refusal({ site, base: "https://example.com/docs/" }, "base");
+  assert.equal(validateConfig({ site, base: "/docs/" }).base, "/docs/");
+});
+
+test("an assetsDir that is empty, absolute or has a .. segment is refused naming the option", () => {
+  const site = "https://example.com";
+  for (const assetsDir of ["", "/assets", "C:\\assets", "\\\\server\\share", "..", "../assets", "a/../../b", "a\\..\\b"]) {
+    refusal({ site, assetsDir }, "assetsDir");
+  }
+  for (const assetsDir of ["_stato", "static/js", "a..b", "..a"]) {
+    assert.equal(validateConfig({ site, assetsDir }).assetsDir, assetsDir);
+  }
+});
+
+describe("the folders of a config, against the project root", () => {
+  const root = resolve(repoRoot, ".tmp", "folders", "project");
+  const configFile = join(root, "stato.config.ts");
+  const placed = (options: Record<string, unknown>, file = configFile) => () =>
+    checkFolders(validateConfig({ site: "https://example.com", ...options }), root, file);
+  const refused = (options: Record<string, unknown>, option: string, file = configFile): void => {
+    assert.throws(placed(options, file), (error: unknown) => error instanceof Error && error.message.includes(`"${option}"`));
+  };
+
+  test("an outDir that is the project root or a folder above it is refused", () => {
+    for (const outDir of [".", "", "./", "..", "../..", root, resolve(root, "..")]) refused({ outDir }, "outDir");
+  });
+
+  test("an outDir that is or holds srcDir or publicDir is refused", () => {
+    refused({ outDir: "src" }, "outDir");
+    refused({ outDir: "site", srcDir: "site/src" }, "outDir");
+    refused({ outDir: "public" }, "outDir");
+    refused({ outDir: "web", publicDir: "web/static" }, "outDir");
+  });
+
+  test("an outDir that holds the config file is refused", () => {
+    refused({ outDir: "config" }, "outDir", join(root, "config", "stato.config.ts"));
+  });
+
+  test("an outDir of its own, inside or beside the project, is accepted", () => {
+    for (const outDir of ["dist", "build/out", "../project-out", "src-out", "dist/src"]) placed({ outDir })();
+    placed({ outDir: "site/out", srcDir: "site/src" })();
+  });
+
+  test("loadConfig refuses an outDir of . naming the option", async () => {
+    const dir = join(repoRoot, ".tmp", "config-outdir");
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "stato.config.ts"), 'export default { site: "https://example.com", outDir: "." };\n');
+    await assert.rejects(loadConfig(dir), /"outDir"/);
+    rmSync(dir, { recursive: true, force: true });
+  });
 });
 
 test("urls file is accepted", () => {

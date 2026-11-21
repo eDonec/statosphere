@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import type { ResolvedConfig } from "./define.ts";
-import { validateConfig } from "./validate.ts";
+import { checkFolders, validateConfig } from "./validate.ts";
 
 export const configFileName = "stato.config.ts";
 
@@ -50,7 +50,9 @@ export async function loadConfig(root: string, configPath?: string): Promise<Res
   }
   if (module.default === undefined) throw new Error(`${file} has no default export. Write export default defineConfig({ ... }).`);
   try {
-    return validateConfig(module.default);
+    const config = validateConfig(module.default);
+    checkFolders(config, resolve(root), file);
+    return config;
   } catch (error) {
     throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
   }

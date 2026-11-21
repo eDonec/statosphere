@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { collectRoutes, discoverRoutes } from "../src/router/discover.ts";
-import { matchRoute, outputFile, pageUrl, type Route } from "../src/router/routes.ts";
+import { matchRoute, outputFile, pageUrl, paramProblem, type Route } from "../src/router/routes.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const page = "export default function Page() { return <main />; }\n";
@@ -192,6 +192,33 @@ test("a param with a space and a non-ASCII letter is percent-encoded in the URL 
   assert.equal(outputFile(route, params, "directory"), "blog/café menu/index.html");
   assert.equal(pageUrl(route, params, "file"), "/blog/caf%C3%A9%20menu.html");
   assert.equal(outputFile(route, params, "file"), "blog/café menu.html");
+});
+
+describe("a param value must be a valid URL path segment (SPEC 6.2)", () => {
+  const { routes } = discover("param-values", ["blog/[slug].tsx", "docs/[...path].tsx"]);
+  const slug = routeOf(routes, "blog/[slug].tsx");
+  const path = routeOf(routes, "docs/[...path].tsx");
+
+  test("an empty value, . or .., or one holding /, \\ or NUL is refused for a [name] param", () => {
+    for (const value of ["", ".", "..", "../../escaped", "a/b", "a\\b", "a\u0000b"]) {
+      assert.ok(paramProblem(slug, "slug", value), JSON.stringify(value));
+    }
+  });
+
+  test("each /-separated part of a catch-all is held to the same rule, and an empty catch-all is refused", () => {
+    for (const value of ["", "/", "a//b", "a/", "/a", "a/./b", "a/../b", "..", "a\\b/c", "a/\u0000"]) {
+      assert.ok(paramProblem(path, "path", value), JSON.stringify(value));
+    }
+  });
+
+  test("a value with a dot, a space or a non-ASCII letter is accepted", () => {
+    for (const value of ["hello", "v1.2", "...", ".hidden", "café menu", "a%2Fb"]) {
+      assert.equal(paramProblem(slug, "slug", value), undefined, value);
+    }
+    for (const value of ["a", "a/b/c", "guide/getting started/install", "v1.2/..."]) {
+      assert.equal(paramProblem(path, "path", value), undefined, value);
+    }
+  });
 });
 
 describe("SS2001", () => {

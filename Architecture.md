@@ -47,7 +47,8 @@ Last updated: 2026-11-21.
 | ------- | ---------- | ------------------------- |
 | Main process | The `stato` or `statosphere` binary | |
 | TypeScript compiler | The TypeScript session, through `typescript/sync` | The project's `tsconfig.json`, file change notices, node handles in and types out |
-| Render workers | The render pool, one per route group, sized to the machine | The render entry's file URL and the site values in; `paths` params, page HTML with its usage record, and non-HTML route bodies out; errors as plain data | Source in through the plugin (`src/compiler/plugin.ts`), which hands esbuild the server variant of each module; bundled code, CSS and assets out |
+| Render workers | The render pool, as many as the machine allows less one, at most one per route | The render entry's file URL and the site values in; `paths` params, page HTML with its usage record, and non-HTML route bodies out; errors as plain data |
+| esbuild | Config loading, the server graph and the CSS build | Source in through the plugin (`src/compiler/plugin.ts`), which hands esbuild the server variant of each module; bundled code, CSS and assets out |
 
 ## Build graphs
 

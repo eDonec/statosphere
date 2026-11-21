@@ -1217,7 +1217,7 @@ export function $h(...parts: readonly Part[]): Html | Promise<Html>;
 export function $t(child: unknown): Part;
 /** One non-constant attribute by the table of SPEC.md 7.3, with its leading space, or an empty string when the attribute is absent. Handles `class` and `style` by name. */
 export function $a(name: string, value: unknown): string;
-/** One URL attribute, constant or not: applies `safeUrl`, `base` and the `.html` rewrite, and records an internal link with its source position. */
+/** One URL attribute, constant or not: applies `safeUrl` and `base`, and for `href` the `.html` rewrite; an internal `href` or `src` is recorded as a link with its source position. */
 /** `element` is the host element's tag name; `data:image/` and `blob:` pass only on `src` of a media element of `html-tables.ts`. Under `urls: "file"` an internal link is matched against `site.routes` with `matchRoute` and rewritten to the page's file form; a link that matches no route is left for the link check. */
 export function $u(name: string, value: unknown, ctx: RenderContext, file: string, start: number, element: string): string;
 /** One `<Head>` element. Each entry is a direct child with its identity key, or `null` when it has none. Returns a head token. */

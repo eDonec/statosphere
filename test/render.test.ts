@@ -247,6 +247,22 @@ describe("$u", () => {
     assert.equal($u("poster", data, ctx, "a.tsx", 5, "video"), ` poster="#"`);
   });
 
+  test("action, formaction, poster and xlink:href get safeUrl and base but are neither recorded nor rewritten to .html", () => {
+    const ctx = createContext({ ...site, urls: "file", base: "/docs/" });
+    assert.equal($u("action", "/about/", ctx, "a.tsx", 1, "form"), ` action="/docs/about/"`);
+    assert.equal($u("formaction", "/about/", ctx, "a.tsx", 2, "button"), ` formaction="/docs/about/"`);
+    assert.equal($u("poster", "/about/", ctx, "a.tsx", 3, "video"), ` poster="/docs/about/"`);
+    assert.equal($u("xlink:href", "/about/", ctx, "a.tsx", 4, "use"), ` xlink:href="/docs/about/"`);
+    assert.equal($u("action", "javascript:alert(1)", ctx, "a.tsx", 5, "form"), ` action="#"`);
+    assert.equal($u("xlink:href", "javascript:alert(1)", ctx, "a.tsx", 6, "use"), ` xlink:href="#"`);
+    assert.equal($u("src", "/about/", ctx, "a.tsx", 7, "img"), ` src="/docs/about/"`);
+    assert.equal($u("href", "/about/", ctx, "a.tsx", 8, "a"), ` href="/docs/about.html"`);
+    assert.deepEqual(
+      finish(ctx, "").usage.links.map((link) => link.attribute),
+      ["src", "href"],
+    );
+  });
+
   test("records each internal link with its attribute name, file and offset", () => {
     const ctx = createContext({ ...site, base: "/docs/" });
     $u("src", "/logo.png", ctx, "src/pages/index.tsx", 40, "img");

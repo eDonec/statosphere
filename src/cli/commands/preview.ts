@@ -4,6 +4,7 @@ import { loadConfig } from "../../config/load.ts";
 import { startStaticServer } from "../../dev/static.ts";
 import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
+import { projectOf } from "./build.ts";
 
 function interrupted(): Promise<void> {
   return new Promise((done) => {
@@ -17,8 +18,9 @@ function interrupted(): Promise<void> {
   });
 }
 
-export async function preview(root: string, flags: Flags, io: Io): Promise<number> {
-  const config = await loadConfig(root, flags.config);
+export async function preview(cwd: string, flags: Flags, io: Io): Promise<number> {
+  const { root, configPath } = projectOf(cwd, flags.config);
+  const config = await loadConfig(root, configPath);
   const folder = resolve(root, config.outDir);
   if (!existsSync(folder) || !statSync(folder).isDirectory()) {
     throw new Error(`No output folder at ${folder}. Run stato build first.`);

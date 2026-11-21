@@ -1,3 +1,4 @@
+import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { type Defaults, defaults } from "./defaults.ts";
 import type { ResolvedConfig } from "./define.ts";
@@ -26,6 +27,19 @@ const anOrigin: Check = (value) => {
     : "must be an http or https origin such as \"https://example.com\"";
 };
 
+const aBase: Check = (value) => {
+  if (typeof value !== "string") return "must be a string";
+  return value.startsWith("/") ? undefined : "must be a path prefix starting with \"/\", such as \"/docs/\"";
+};
+
+const anAssetsDir: Check = (value) => {
+  const inside = "a folder inside outDir, such as \"_stato\"";
+  if (typeof value !== "string") return "must be a string";
+  if (value === "") return `must not be empty: it is ${inside}`;
+  if (posix.isAbsolute(value) || win32.isAbsolute(value)) return `must be a relative path: it is ${inside}`;
+  return value.split(/[\\/]/).includes("..") ? `must not have a ".." segment: it is ${inside}` : undefined;
+};
+
 const plugins: Check = (value) => {
   const message = "must be an array of esbuild plugins, each an object with a string name and a setup function";
   if (!Array.isArray(value)) return message;
@@ -36,11 +50,11 @@ const plugins: Check = (value) => {
 
 const checks: Readonly<Record<string, Check>> = {
   site: anOrigin,
-  base: aString,
+  base: aBase,
   srcDir: aString,
   outDir: aString,
   publicDir: aString,
-  assetsDir: aString,
+  assetsDir: anAssetsDir,
   urls: oneOf("directory", "file"),
   css: oneOf("split", "site"),
   target: aString,
@@ -60,6 +74,21 @@ const later: Readonly<Record<string, string>> = {
 
 function refuse(option: string, reason: string): never {
   throw new Error(`Config option "${option}" ${reason}.`);
+}
+
+function within(folder: string, path: string): boolean {
+  const rel = relative(folder, path);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+export function checkFolders(config: ResolvedConfig, root: string, configFile: string): void {
+  const outDir = resolve(root, config.outDir);
+  const own = "; the build replaces outDir whole, so it must be a folder of its own such as \"dist\"";
+  if (within(outDir, root)) refuse("outDir", `resolves to ${outDir}, the project root or a folder above it${own}`);
+  for (const option of ["srcDir", "publicDir"] as const) {
+    if (within(outDir, resolve(root, config[option]))) refuse("outDir", `resolves to ${outDir}, which is or holds ${option}${own}`);
+  }
+  if (within(outDir, resolve(configFile))) refuse("outDir", `resolves to ${outDir}, which holds the config file${own}`);
 }
 
 export function validateConfig(value: unknown): ResolvedConfig {

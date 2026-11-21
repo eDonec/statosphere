@@ -68,9 +68,9 @@ export function $u(
   if (value === true) return ` ${name}=""`;
   const url = safeUrl(String(value), name === "src" && mediaElements.has(element));
   if (!isInternal(url)) return write(name, url);
-  stateOf(ctx).links.push({ href: url, attribute: name, file, start });
+  if (name === "href" || name === "src") stateOf(ctx).links.push({ href: url, attribute: name, file, start });
   const { base, assetsDir, urls, routes } = ctx.site;
   const root = base.replace(/\/$/, "");
   if (url.startsWith(`${root}/${assetsDir}/`)) return write(name, url);
-  return write(name, root + (urls === "file" ? fileForm(url, routes) : url));
+  return write(name, root + (urls === "file" && name === "href" ? fileForm(url, routes) : url));
 }

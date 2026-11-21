@@ -233,10 +233,11 @@ function attributePieces(e: ServerEmit, attribute: JsxAttribute, tag: string, pi
     });
   }
   const value = attribute.initializer;
-  if (urlAttributes.has(name)) {
+  const lower = name.toLowerCase();
+  if (urlAttributes.has(lower)) {
     pieces.push(() => {
       e.helpers.add("$u");
-      e.out.insert(`$u(${literal(name)}, `);
+      e.out.insert(`$u(${literal(lower)}, `);
       writeValue(e, attribute);
       e.out.insert(`, $ctx, $file, ${attribute.getStart()}, ${literal(tag)})`);
     });

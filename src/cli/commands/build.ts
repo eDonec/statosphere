@@ -20,9 +20,14 @@ function describeError(error: unknown): string {
   return [error.message, ...frames].join("\n");
 }
 
+export function projectOf(cwd: string, config: string | undefined): { root: string; configPath?: string } {
+  if (config === undefined) return { root: resolve(cwd) };
+  const configPath = resolve(cwd, config);
+  return { root: dirname(configPath), configPath };
+}
+
 export async function build(cwd: string, flags: Flags, io: Io): Promise<number> {
-  const configPath = flags.config === undefined ? undefined : resolve(cwd, flags.config);
-  const root = configPath === undefined ? resolve(cwd) : dirname(configPath);
+  const { root, configPath } = projectOf(cwd, flags.config);
   let result: Awaited<ReturnType<typeof runBuild>>;
   try {
     result = await runBuild(configPath === undefined ? { root } : { root, configPath });

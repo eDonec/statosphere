@@ -3,7 +3,7 @@ import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2002 from "../compiler/diagnostics/ss2002.ts";
 import { createContext, finish, type RenderContext } from "../render/context.ts";
 import { $t } from "../render/html.ts";
-import { pageUrl, type Route, withBase } from "../router/routes.ts";
+import { pageUrl, paramProblem, type Route, withBase } from "../router/routes.ts";
 import { createPathsStore, type PathsEntry } from "./paths-store.ts";
 import type { BuiltPage, Request, Response, SiteInfo, WorkerError } from "./protocol.ts";
 
@@ -38,6 +38,13 @@ function checkEntries(value: unknown, route: Route): readonly PathsEntry[] {
     }
     for (const name of route.params) {
       if (!(name in params)) refuse(`returns an entry without the param \`${name}\` at index ${index}.`);
+      const value = (params as Record<string, string>)[name] as string;
+      const problem = paramProblem(route, name, value);
+      if (problem !== undefined) {
+        refuse(
+          `returns the param \`${name}\` as ${JSON.stringify(value)} at index ${index}, which ${problem}; a param value must be a valid URL path segment.`,
+        );
+      }
     }
     return { params: params as Record<string, string>, props: (entry as { props?: unknown }).props };
   });

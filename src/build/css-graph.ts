@@ -107,7 +107,7 @@ export function planCss(
     .map(([file]) => ownCss(file));
   return {
     order,
-    entries: unique([...html.map(chainCss), ...components]),
+    entries: unique([...html.map(chainCss), ...html.map((route) => ownCss(route.file)), ...components]),
     entriesFor(route, used) {
       if (route.kind === "file") return [];
       const own = [route.file, ...used].filter((file) => !layoutFiles.has(file));
@@ -128,42 +128,58 @@ export async function buildCss(
   let files: OutputAsset[] = [];
   if (plan.entries.length > 0) {
     const outdir = join(absRoot, config.outDir);
-    const result = await build({
-      absWorkingDir: absRoot,
-      entryPoints: plan.entries.map((list, index) => ({
-        in: cssEntryPath(index),
-        out: `${config.assetsDir}/${basename(list[0] ?? "site", ".css")}`,
-      })),
-      bundle: true,
-      minify: true,
-      write: false,
-      metafile: true,
-      outdir,
-      entryNames: "[dir]/[name]-[hash]",
-      assetNames: `${config.assetsDir}/[name]-[hash]`,
-      publicPath: publicPath(config.base),
-      loader: assetLoaders,
-      logLevel: "silent",
-      plugins: [statoPlugin({ mode: "css", root: absRoot, entries: plan.entries }), ...config.esbuildPlugins],
-    });
-    for (const [path, output] of Object.entries(result.metafile.outputs)) {
-      const entry = output.entryPoint;
-      if (entry === undefined) continue;
-      const list = plan.entries[Number(entry.slice(entry.lastIndexOf("/") + 1))];
-      if (list !== undefined) urls.set(list.join("\n"), publicPath(config.base) + toRootPath(outdir, resolve(absRoot, path)));
-    }
+    const run = (indexes: readonly number[]) =>
+      build({
+        absWorkingDir: absRoot,
+        entryPoints: indexes.map((index) => ({
+          in: cssEntryPath(index),
+          out: `${config.assetsDir}/${basename(plan.entries[index]?.[0] ?? "site", ".css")}`,
+        })),
+        bundle: true,
+        minify: true,
+        write: false,
+        metafile: true,
+        outdir,
+        entryNames: "[dir]/[name]-[hash]",
+        assetNames: `${config.assetsDir}/[name]-[hash]`,
+        publicPath: publicPath(config.base),
+        loader: assetLoaders,
+        logLevel: "silent",
+        plugins: [statoPlugin({ mode: "css", root: absRoot, entries: plan.entries }), ...config.esbuildPlugins],
+      });
+    const outputsOf = (outputs: Record<string, { entryPoint?: string }>): Map<number, string> => {
+      const byEntry = new Map<number, string>();
+      for (const [path, output] of Object.entries(outputs)) {
+        const entry = output.entryPoint;
+        if (entry !== undefined) byEntry.set(Number(entry.slice(entry.lastIndexOf("/") + 1)), toRootPath(outdir, resolve(absRoot, path)));
+      }
+      return byEntry;
+    };
+    const result = await run(plan.entries.map((_, index) => index));
     files = result.outputFiles
       .map((output) => ({ path: toRootPath(outdir, output.path), contents: output.contents }))
       .sort((a, b) => byCodeUnit(a.path, b.path));
+    const written = new Set(files.map((file) => file.path));
+    const paths = outputsOf(result.metafile.outputs);
+    for (const [index, list] of plan.entries.entries()) {
+      let path = paths.get(index);
+      if (path === undefined) path = outputsOf((await run([index])).metafile.outputs).get(index);
+      if (path === undefined || !written.has(path)) {
+        throw new Error(`The CSS build wrote no stylesheet for the entry ${list.join(", ")}.`);
+      }
+      urls.set(list.join("\n"), publicPath(config.base) + path);
+    }
   }
   return {
     order: plan.order,
     files,
     stylesheets(route, used) {
-      return plan.entriesFor(route, used).flatMap((list) => {
+      const linked = plan.entriesFor(route, used).map((list) => {
         const url = urls.get(list.join("\n"));
-        return url === undefined ? [] : [url];
+        if (url === undefined) throw new Error(`The CSS build has no stylesheet for the entry ${list.join(", ")}.`);
+        return url;
       });
+      return [...new Set(linked)];
     },
   };
 }

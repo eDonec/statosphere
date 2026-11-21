@@ -285,6 +285,144 @@ const finishedFiles: Readonly<Record<string, string>> = {
   "src/pages/sitemap.xml.ts": 'export default function sitemap() {\n  return "<urlset/>";\n}\n',
 };
 
+const shapesName = "output-css-shapes";
+
+const shapesFiles: Readonly<Record<string, string>> = {
+  "stato.config.ts": 'export default { site: "https://example.com" };\n',
+  "tsconfig.json": tsconfig,
+  "src/pages/site.css": rule("site"),
+  "src/pages/_layout.tsx": [
+    'import "./site.css";',
+    "",
+    "export default function Layout({ children }: { children: unknown }) {",
+    "  return <html><head></head><body>{children}</body></html>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/blog/blog.css": "/* blog */\n",
+  "src/pages/blog/_layout.tsx": [
+    'import "./blog.css";',
+    "",
+    "export default function Blog({ children }: { children: unknown }) {",
+    "  return <section>{children}</section>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/blog/x.tsx": "export default function X() {\n  return <main>X</main>;\n}\n",
+  "src/pages/index.tsx": "export default function Index() {\n  return <main>Home</main>;\n}\n",
+  "src/pages/cards.tsx": [
+    'import { One } from "../components/one/One.tsx";',
+    'import { Two } from "../components/two/Two.tsx";',
+    "",
+    "export default function Cards() {",
+    "  return <main><One /><Two /></main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/one.tsx":
+    'import { One } from "../components/one/One.tsx";\n\nexport default function OnePage() {\n  return <main><One /></main>;\n}\n',
+  "src/pages/two.tsx":
+    'import { Two } from "../components/two/Two.tsx";\n\nexport default function TwoPage() {\n  return <main><Two /></main>;\n}\n',
+  "src/pages/page.css": rule("page"),
+  "src/pages/variable.tsx": [
+    'import "./page.css";',
+    "",
+    "export default function Variable() {",
+    "  const body = <main>Variable</main>;",
+    "  return body;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/components/one/card.css": rule("card"),
+  "src/components/one/One.tsx": 'import "./card.css";\n\nexport function One() {\n  return <b>One</b>;\n}\n',
+  "src/components/two/card.css": rule("card"),
+  "src/components/two/Two.tsx": 'import "./card.css";\n\nexport function Two() {\n  return <i>Two</i>;\n}\n',
+  "src/pages/shapes.tsx": [
+    'import { Maybe } from "../components/Maybe.tsx";',
+    'import { Wrapped } from "../components/Wrapped.tsx";',
+    'import { List } from "../components/List.tsx";',
+    "",
+    "export default function Shapes() {",
+    '  return <main><Maybe ok={true} /><Wrapped /><List items={["a"]} /></main>;',
+    "}",
+    "",
+  ].join("\n"),
+  "src/components/maybe.css": rule("maybe"),
+  "src/components/Maybe.tsx": [
+    'import "./maybe.css";',
+    "",
+    "export function Maybe({ ok }: { ok: boolean }) {",
+    "  return ok && <p>Maybe</p>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/components/wrapped.css": rule("wrapped"),
+  "src/components/Wrapped.tsx": [
+    'import "./wrapped.css";',
+    "",
+    "export function Wrapped() {",
+    "  const body = <p>Wrapped</p>;",
+    "  return body;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/components/list.css": rule("list"),
+  "src/components/List.tsx": [
+    'import "./list.css";',
+    "",
+    "export function List({ items }: { items: string[] }) {",
+    "  return items.map((item) => <p>{item}</p>);",
+    "}",
+    "",
+  ].join("\n"),
+};
+
+describe("stylesheets that bundle to the same bytes, and components whose return is not literally JSX", () => {
+  let siteRoot = "";
+  let result: BuildResult;
+
+  before(async () => {
+    siteRoot = writeSite(shapesName, shapesFiles);
+    result = await build({ root: siteRoot, workers: 1 });
+  });
+
+  after(() => removeSite(shapesName));
+
+  const linked = (file: string): string[] => {
+    const html = readFileSync(join(siteRoot, "dist", file), "utf8");
+    return [...html.matchAll(/<link rel="stylesheet" href="\/([^"]+)">/g)].map((m) => m[1] as string);
+  };
+
+  const rulesOf = (files: readonly string[]): string[] =>
+    files.flatMap((file) =>
+      [...readFileSync(join(siteRoot, "dist", file), "utf8").matchAll(/\.([a-z]+)\{/g)].map((m) => m[1] as string),
+    );
+
+  test("the build succeeds", () => {
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.ok, true);
+  });
+
+  test("a layout chain whose own CSS adds no bytes links the same stylesheet as the root layout's chain", () => {
+    const home = linked("index.html");
+    assert.equal(home.length, 1);
+    assert.deepEqual(linked("blog/x/index.html"), home);
+    assert.deepEqual(rulesOf(home), ["site"]);
+  });
+
+  test("two component modules importing byte-identical CSS both get that stylesheet", () => {
+    const one = linked("one/index.html");
+    assert.deepEqual(rulesOf(one), ["site", "card"]);
+    assert.deepEqual(linked("two/index.html"), one);
+    assert.deepEqual(linked("cards/index.html"), one);
+  });
+
+  test("the CSS of a component whose return is not literally JSX is linked", () => {
+    assert.deepEqual(rulesOf(linked("shapes/index.html")).sort(), ["list", "maybe", "site", "wrapped"]);
+    assert.deepEqual(rulesOf(linked("variable/index.html")), ["site", "page"]);
+  });
+});
+
 function htmlFiles(dir: string, prefix = ""): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory()

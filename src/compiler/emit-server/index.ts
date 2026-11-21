@@ -59,7 +59,7 @@ function contextUse(node: Node, headNames: ReadonlySet<string>): string | undefi
   const tag = jsxTagName(node);
   if (!isHostTag(node)) return headNames.has(tag) ? `\`<${tag}>\`` : `The component call \`<${tag}>\``;
   for (const property of node.attributes.properties) {
-    if (isJsxAttribute(property) && urlAttributes.has(jsxAttributeName(property))) {
+    if (isJsxAttribute(property) && urlAttributes.has(jsxAttributeName(property).toLowerCase())) {
       return `The URL attribute \`${jsxAttributeName(property)}\` on \`<${tag}>\``;
     }
   }

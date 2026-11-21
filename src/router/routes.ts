@@ -16,6 +16,23 @@ export function paramOf(segment: string): string | undefined {
   return (catchAll.exec(segment) ?? single.exec(segment))?.[1];
 }
 
+function segmentProblem(part: string): string | undefined {
+  if (part === "") return "is empty";
+  if (part === "." || part === "..") return `is "${part}"`;
+  if (/[/\\\0]/.test(part)) return "holds a /, a \\ or a NUL";
+  return undefined;
+}
+
+export function paramProblem(route: Route, name: string, value: string): string | undefined {
+  const spread = route.pattern.split("/").some((segment) => catchAll.exec(segment)?.[1] === name);
+  const parts = spread ? value.split("/") : [value];
+  for (const part of parts) {
+    const problem = segmentProblem(part);
+    if (problem !== undefined) return spread && parts.length > 1 ? `has a part that ${problem}` : problem;
+  }
+  return undefined;
+}
+
 function segments(route: Route, params: Params, encode: boolean): string[] {
   const out: string[] = [];
   for (const segment of route.pattern.split("/")) {

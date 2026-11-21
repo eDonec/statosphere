@@ -1,4 +1,5 @@
 import { availableParallelism } from "node:os";
+import { posix } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2003 from "../compiler/diagnostics/ss2003.ts";
@@ -70,7 +71,9 @@ interface Pending {
 }
 
 function openLane(timeoutMs: number, nextId: () => number): Lane {
-  const worker = new Worker(workerUrl);
+  const worker = new Worker(workerUrl, { stdout: true, stderr: true });
+  worker.stdout.pipe(process.stderr, { end: false });
+  worker.stderr.pipe(process.stderr, { end: false });
   let pending: Pending | undefined;
   let stopped: string | undefined;
   let queue: Promise<unknown> = Promise.resolve();
@@ -217,7 +220,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
       const pages: PlannedPage[] = [];
       const writers = new Map<string, Route>();
       for (const route of site.routes) {
-        if (route.params.length === 0) writers.set(outputFile(route, {}, site.urls), route);
+        if (route.params.length === 0) writers.set(posix.normalize(outputFile(route, {}, site.urls)), route);
       }
       for (const [at, route] of routes.entries()) {
         const seen = new Set<string>();
@@ -233,12 +236,13 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
           const file = outputFile(route, params, site.urls);
           const url = withBase(site.base, pageUrl(route, params, site.urls));
           if (route.params.length > 0) {
-            const other = writers.get(file);
+            const written = posix.normalize(file);
+            const other = writers.get(written);
             if (other !== undefined) {
               diagnostics.push(clash(route, { kind: "file", url, output: file, other: other.file }));
               continue;
             }
-            writers.set(file, route);
+            writers.set(written, route);
           }
           pages.push({ route, index, params, url, file });
         }
