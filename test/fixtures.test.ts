@@ -132,7 +132,12 @@ describe("feature fixtures", () => {
       const done = render.finish(ctx, result.html);
       let html = done.html;
       if (layout !== undefined) {
-        const finished = finalisePage(done.html, done.usage, { stylesheets: [] });
+        const finished = finalisePage(done.html, done.usage, {
+          stylesheets: [],
+          layout: "layout.tsx",
+          file: "input.tsx",
+          expectedLayout: "layout.tsx",
+        });
         assert.ok(finished.ok, "the page is finalised");
         html = finished.html;
       }

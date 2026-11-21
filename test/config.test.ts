@@ -199,8 +199,6 @@ test("commands of later milestones name their milestone and exit with code 1", a
     ["dev", /^stato dev arrives in M2\.$/],
     ["check", /^stato check arrives in M1\.$/],
     ["explain", /^stato explain arrives in M3\.$/],
-    ["build", /^stato build arrives in M0 task 11\.$/],
-    ["preview", /^stato preview arrives in M0 task 11\.$/],
   ];
   for (const [command, message] of expected) {
     const { lines, io } = capture();

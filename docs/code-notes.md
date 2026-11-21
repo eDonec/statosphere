@@ -104,6 +104,8 @@ Terms are defined in `SPEC.md` section 3.
 - `SS2002` is found by the worker when it answers `paths` for a route with params whose module has no `paths` function; it crosses as `WorkerError.diagnostic`, and the pool returns it in the `diagnostics` of `paths()` instead of throwing. It is reported at offset 0 of the page file.
 - `SS2003` compares params by their entries sorted by name, and reports one diagnostic per repeated params value; the repeated entries are left out of the output-file check.
   For the output-file case the pool first records the output file of every route with no params, non-HTML routes included, then walks the pages of dynamic routes in route order and `paths` order, so the page reported is always a dynamic route's; both cases are reported at offset 0 of that page file.
+- `SS2004` is reported at offset 0 of the root layout, or of the page when it has no root layout, with an empty range; its message says which of `<html>`, `<head>` and `<body>` is missing, checked in that order.
+- `SS2010` is reported on the attribute's name in the file that wrote the link, from `Link.start`; with `links: "warn"` the diagnostic's `severity` is `"warning"`, though its definition says `"error"`.
 
 ## Render
 
@@ -139,8 +141,18 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Build
 
-- `finalisePage(html, usage, { stylesheets })` in `finalise.ts` replaces the first head token with `usage.head` and then one stylesheet link per given URL, and returns `{ ok: true, html }` or `{ ok: false, diagnostic }`.
-  Until M0 task 11 it never returns a diagnostic and a page with no token comes back unchanged; that task adds the doctype and `SS2004`.
+- `finalisePage(html, usage, { stylesheets, layout, file, expectedLayout })` in `finalise.ts` puts `<!doctype html>` in front, replaces the first head token with `usage.head` and then one stylesheet link per given URL, and returns `{ ok: true, html }` or `{ ok: false, diagnostic }`.
+  `layout` is the page's root layout, or `undefined` when its chain does not start at the top `_layout.tsx` (`rootLayoutOf`); `file` is the page file named in that case, and `expectedLayout` the layout path the fix names.
+- `build(options)` in `src/build/index.ts` stops after the first step that reports an error, so `SS2010` is never reported beside `SS2004`; every later step is skipped and nothing is written.
+  Its `finally` closes the pool, the server graph and the session, then removes `node_modules/.cache/statosphere/` itself, because `loadConfig` creates that folder before the server graph exists.
+- The same `SS2004` on every page of one layout is reported once (`unique` in `index.ts`); `SS2010` is reported once per link in the source (file, offset, attribute, `href`), naming the first page in route order and counting the others.
+- The link check (`linkResolves` in `links.ts`) removes the query and fragment, then accepts a path whose decoded form, without its leading `/`, is a file the build writes or a public file; a path under `<base><assetsDir>/` is compared without `base`, as `$u` records it.
+  Otherwise the path must match a page by `matchRoute`, whose output file is written, so `/about` without the trailing `/` matches `about.tsx` like `/about/`.
+  A folder path is not resolved to an `index.html` under `public/`.
+- `write.ts` copies `public/` into `<outDir>.stato-new` first and then writes the build's own files, so a built file with the path of a public file replaces it.
+  When the rename of the new folder fails, the old folder is renamed back to `outDir` before the error is thrown.
+- Only the stylesheets some page links are written; the other files of the CSS build (assets from `url()`) are all written.
+- `src/cli/commands/build.ts` treats `--config` as the config file and its folder as the project root; without it the root is the current folder.
 - `createServerGraph(config, routes, session, root)` takes the project root as a fourth parameter, because `ResolvedConfig` holds no root and `Route.file` is relative to it.
 - Every site module must be an esbuild entry for splitting to give it a chunk of its own, and only a build finds the components.
   `rebuild` starts from the route and layout files, and when the plugin loads a site module that is not an entry, it reopens the context with the new entries and builds again; the entry list only grows.
@@ -169,6 +181,15 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Dev server
 
+- `src/dev/static.ts` splits the request path on `/` and percent-decodes each segment on its own, so `%2F` and `%5C` can never join two segments; a segment that is `.` or `..`, or holds `/`, `\` or a NUL (and on Windows a `:`), makes the request a 404, and empty segments are dropped.
+  The file found is then passed through `realpath` and must still be inside the `realpath` of the root, so a link inside the folder cannot serve a file outside it.
+- A folder path is one ending in `/`; a request for a folder without the trailing slash is a 404 at every level, because a redirect is level 2 behaviour that arrives with the manifest in M7.
+- With `host` given, the `Host` header must equal that host, or that host and the bound port, ignoring case (an IPv6 host in brackets); a request without a `Host` header is refused too.
+  Without `host`, the server binds to `localhost` and checks nothing; Node binds the first address `localhost` resolves to, which may be `::1` only.
+- At level 2 a text type carries `Vary: Accept-Encoding` whether it is compressed or not; `gzip` or `*` with a `q` above 0 in `Accept-Encoding` turns compression on.
+- Methods other than `GET` and `HEAD` get 405 with `Allow: GET, HEAD`; HTML, CSS, JavaScript and plain text carry `charset=utf-8`, because the build writes UTF-8.
+- `src/cli/commands/preview.ts` resolves `outDir` against the working directory, refuses a missing folder with a pointer to `stato build`, and returns 0 on `SIGINT` or `SIGTERM`; `test/preview.test.ts` stops it with `process.emit("SIGINT")`.
+
 ## Browser helpers
 
 - `src/client/` is its own TypeScript project (`src/client/tsconfig.json`), emitting to `dist/client/`; the root `tsconfig.json` excludes the folder and references the project.
@@ -184,6 +205,7 @@ Terms are defined in `SPEC.md` section 3.
   The test that `close` ends the child process reads the API's private `client.channel.child`, the one place a test reaches into the TypeScript API's internals.
 - `test/diagnostics.test.ts` loads `src/build/index.ts` with a computed specifier, so the type check and the run do not need that file before the first project-shape folder exists.
   A folder `ss4xxx` is the browser shape and is run by the browser tests, not here.
+- A project-shape folder's `trigger/` and `near-miss/` are each a whole site with the `tsconfig.json` of SPEC 5.2, so its near miss must build cleanly; the CLI test in `test/build.test.ts` runs `dist/cli/main.js` in a child process for `stato` and `main` with `--config` for `statosphere`, since both binaries are that file.
 - `test/helpers/emit.ts` copies the files it is given into one `.tmp/` site with a `tsconfig.json`, opens one session on it and gets each tree with `session.tree`; `test/fixtures.test.ts` and the single-file shape of `test/diagnostics.test.ts` both use it, one session per test file.
 - `test/fixtures.test.ts` imports `createContext` and `finish` from `dist/render/index.js`, the module the emitted `statosphere/render` import resolves to through the junction, because `stateOf` refuses a context made by another copy of the module; `npm test` therefore needs `npm run build` first.
 - A feature fixture's `page.html` is the finished HTML with one `\n` added; with a `layout.tsx`, the layout is called with the awaited page result as `children` and the same context, and `finalisePage` is applied after `finish`.

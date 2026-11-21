@@ -1552,8 +1552,11 @@ context. It passes the root layout's result to `finish`.
 *   **The output folder.** `write.ts` writes to `<outDir>.stato-new`. On
     success it renames `outDir` to `<outDir>.stato-old`, renames the new
     folder to `outDir` and deletes the old one. On a failure it deletes
-    `<outDir>.stato-new` and leaves `outDir` alone. A folder left under
-    either name by an earlier crash is deleted at the start of a build.
+    `<outDir>.stato-new` and leaves `outDir` alone. At the start of a build,
+    a `<outDir>.stato-new` left by an earlier crash is deleted. A
+    `<outDir>.stato-old` is renamed back to `outDir` when `outDir` is
+    missing, because a crash between the two renames left the previous
+    output only there, and is deleted otherwise.
 *   **`SS2004`.** In the root layout module, which the plugin names to
     emit-server by its path, emit-server writes the `head` token after the
     last `<meta charset>` or viewport `<meta>` that is a direct child of

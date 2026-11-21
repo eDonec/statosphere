@@ -3,6 +3,8 @@ import ss1011 from "./ss1011.ts";
 import ss2001 from "./ss2001.ts";
 import ss2002 from "./ss2002.ts";
 import ss2003 from "./ss2003.ts";
+import ss2004 from "./ss2004.ts";
+import ss2010 from "./ss2010.ts";
 
 export type DiagnosticCode = `SS${number}`;
 
@@ -23,7 +25,7 @@ export interface DiagnosticDefinition<Args extends readonly unknown[] = readonly
   fix?(...args: Args): string;
 }
 
-const all: readonly DiagnosticDefinition[] = [ss1010, ss1011, ss2001, ss2002, ss2003];
+const all: readonly DiagnosticDefinition[] = [ss1010, ss1011, ss2001, ss2002, ss2003, ss2004, ss2010];
 
 export const definitions: ReadonlyMap<DiagnosticCode, DiagnosticDefinition> = new Map(
   all.map((definition) => [definition.code, definition]),

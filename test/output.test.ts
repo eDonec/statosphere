@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { type BuildResult, build } from "../src/build/index.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
+import { jsonReport, textReport } from "../src/build/report.ts";
 import { buildCss, type CssBuild } from "../src/build/css-graph.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
 import { openSession } from "../src/compiler/ts/session.ts";
@@ -238,5 +241,131 @@ describe("CSS order and subsets", () => {
       a.files.map((f) => [f.path, Buffer.from(f.contents).toString()]),
       b.files.map((f) => [f.path, Buffer.from(f.contents).toString()]),
     );
+  });
+});
+
+const finishedName = "output-finished";
+
+const finishedFiles: Readonly<Record<string, string>> = {
+  "stato.config.ts": 'export default { site: "https://example.com" };\n',
+  "tsconfig.json": tsconfig,
+  "public/favicon.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
+  "src/pages/site.css": "body { margin: 0; }\n",
+  "src/pages/_layout.tsx": [
+    'import { Head } from "statosphere";',
+    'import "./site.css";',
+    "",
+    "export default function Layout({ children }: { children: unknown }) {",
+    "  return (",
+    '    <html lang="en">',
+    "      <head>",
+    '        <meta charset="utf-8" />',
+    '        <meta name="viewport" content="width=device-width" />',
+    '        <link rel="icon" href="/favicon.svg" />',
+    "      </head>",
+    "      <body>",
+    '        <Head><meta name="generator" content="stato" /></Head>',
+    "        {children}",
+    "      </body>",
+    "    </html>",
+    "  );",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/index.tsx": [
+    'import { Head } from "statosphere";',
+    "",
+    "export default function Index() {",
+    "  return <main><Head><title>Home</title></Head><h1>Home</h1></main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/about.tsx": "export default function About() {\n  return <main>About</main>;\n}\n",
+  "src/pages/404.tsx": "export default function Missing() {\n  return <main>Not found</main>;\n}\n",
+  "src/pages/sitemap.xml.ts": 'export default function sitemap() {\n  return "<urlset/>";\n}\n',
+};
+
+function htmlFiles(dir: string, prefix = ""): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? htmlFiles(join(dir, entry.name), `${prefix}${entry.name}/`)
+      : entry.name.endsWith(".html")
+        ? [`${prefix}${entry.name}`]
+        : [],
+  );
+}
+
+describe("finished pages and the report", () => {
+  let siteRoot = "";
+  let result: BuildResult;
+
+  before(async () => {
+    siteRoot = writeSite(finishedName, finishedFiles);
+    result = await build({ root: siteRoot, workers: 2 });
+  });
+
+  after(() => removeSite(finishedName));
+
+  test("the build succeeds", () => {
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.ok, true);
+  });
+
+  test("each page starts with <!doctype html>", () => {
+    const pages = htmlFiles(join(siteRoot, "dist")).sort();
+    assert.deepEqual(pages, ["404.html", "about/index.html", "index.html"]);
+    for (const file of pages) {
+      assert.ok(readFileSync(join(siteRoot, "dist", file), "utf8").startsWith("<!doctype html><html"), file);
+    }
+  });
+
+  test("the injected tags follow the charset and viewport tags and come before the rest of the author's head, hoisted head content first", () => {
+    const html = readFileSync(join(siteRoot, "dist", "index.html"), "utf8");
+    assert.match(
+      html,
+      new RegExp(
+        [
+          '^<!doctype html><html lang="en"><head>',
+          '<meta charset="utf-8"><meta name="viewport" content="width=device-width">',
+          '<meta name="generator" content="stato"><title>Home</title>',
+          '<link rel="stylesheet" href="/_stato/site-[A-Z0-9]{8}\\.css">',
+          '<link rel="icon" href="/favicon.svg"></head><body>',
+        ].join(""),
+      ),
+    );
+  });
+
+  test("the report gives each page's HTML bytes and 0 script bytes, in route order", () => {
+    const sizeOf = (file: string): number => statSync(join(siteRoot, "dist", file)).size;
+    assert.deepEqual(result.report, {
+      pages: [
+        { url: "/404.html", file: "404.html", htmlBytes: sizeOf("404.html"), scriptBytes: 0, scriptGzipBytes: 0, chunks: [], captures: [] },
+        { url: "/about/", file: "about/index.html", htmlBytes: sizeOf("about/index.html"), scriptBytes: 0, scriptGzipBytes: 0, chunks: [], captures: [] },
+        { url: "/", file: "index.html", htmlBytes: sizeOf("index.html"), scriptBytes: 0, scriptGzipBytes: 0, chunks: [], captures: [] },
+      ],
+    });
+  });
+
+  test("the text report has one line per page with the output file, the HTML bytes and the script bytes", () => {
+    const lines = textReport(result.report).split("\n");
+    assert.equal(lines.length, 3);
+    for (const [index, page] of result.report.pages.entries()) {
+      const escaped = page.file.replaceAll(".", "\\.");
+      assert.match(lines[index] ?? "", new RegExp(`^${escaped}\\s+${page.htmlBytes} B HTML\\s+0 B script$`));
+    }
+  });
+
+  test("the JSON report is the document of SPEC 17.7", () => {
+    assert.deepEqual(JSON.parse(jsonReport(result.report)), {
+      pages: result.report.pages.map((page) => ({
+        url: page.url,
+        file: page.file,
+        htmlBytes: page.htmlBytes,
+        scriptBytes: 0,
+        scriptGzipBytes: 0,
+        chunks: [],
+        captures: [],
+      })),
+    });
   });
 });

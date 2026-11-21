@@ -4,7 +4,7 @@ The map of what is built today. It binds nothing: behaviour is in `SPEC.md`, the
 
 ## Overview
 
-StatoSphere is one npm package, `statosphere`, that will compile JSX and TypeScript into plain HTML plus one small script per interactive component. Milestone 0, the static build, is under way: the config, the CLI shell, the router, the TypeScript session, the render helpers and emit-server for static modules exist, and no command builds a site yet.
+StatoSphere is one npm package, `statosphere`, that will compile JSX and TypeScript into plain HTML plus one small script per interactive component. Milestone 0, the static build, is under way: the config, the CLI shell, the router, the TypeScript session, emit-server for static modules, the server and CSS builds, the render workers, the page finaliser and the writer exist. `stato build` builds a static site and `stato preview` serves it.
 
 - Node: 22.18 or later to work on the repository; tests and scripts are TypeScript files that Node runs by stripping types.
 - `typescript`: `>=7.1.0-beta <7.1.0-c || >=7.1.0-rc <7.1.0-s || >=7.1.0`, the native compiler.
@@ -27,7 +27,7 @@ Last updated: 2026-11-21.
 
 | Part | Folder | Job |
 | ---- | ------ | --- |
-| CLI | `src/cli/` | Parses the command and flags. Every command answers with the milestone that builds it |
+| CLI | `src/cli/` | Parses the command and flags and runs `build` or `preview`; `dev`, `check` and `explain` answer with the milestone that builds them |
 | Config | `src/config/` | Bundles `stato.config.ts` with esbuild on its own, validates it and fills the defaults |
 | Router | `src/router/` | Maps files under the pages folder to routes, output files and URLs in both `urls` modes; reports `SS2001` |
 | TypeScript session | `src/compiler/ts/` | Keeps one project open in the TypeScript compiler; returns syntax trees and batched types; restarts the compiler once if it dies |
@@ -38,7 +38,7 @@ Last updated: 2026-11-21.
 | HTML tables | `src/compiler/html-tables.ts` | The hand-kept HTML lists the compiler and the render helpers share |
 | Render helpers | `src/render/` | The code emitted server modules call: escaping, attributes, URLs, `<Head>`, ids, and `finish`, which resolves a page's tokens into its HTML and usage record |
 | Browser helpers | `src/client/` | Helpers that also reach the browser, in their own TypeScript project: `safeUrl` |
-| Build | `src/build/` | The server graph and its module store, the CSS build, the messages between the main process and a render worker, and the page finaliser, which so far only injects the head tags |
+| Build | `src/build/` | Drives a build: the server graph and its module store, the CSS build, the render pool and its workers, the page finaliser, the link check, the writer and the report |
 
 ## Processes
 
@@ -46,7 +46,7 @@ Last updated: 2026-11-21.
 | ------- | ---------- | ------------------------- |
 | Main process | The `stato` or `statosphere` binary | |
 | TypeScript compiler | The TypeScript session, through `typescript/sync` | The project's `tsconfig.json`, file change notices, node handles in and types out |
-| esbuild | Config loading, the server graph and the CSS build | Source in through the plugin (`src/compiler/plugin.ts`), which hands esbuild the server variant of each module; bundled code, CSS and assets out |
+| Render workers | The render pool, one per route group, sized to the machine | The render entry's file URL and the site values in; `paths` params, page HTML with its usage record, and non-HTML route bodies out; errors as plain data | Source in through the plugin (`src/compiler/plugin.ts`), which hands esbuild the server variant of each module; bundled code, CSS and assets out |
 
 ## Build graphs
 
@@ -59,11 +59,11 @@ The server build runs first; the CSS build uses the stylesheet imports it record
 
 ## Data flows
 
-None yet: no command builds a site.
+`stato build`: load and validate the config; discover the routes; open the TypeScript session on the project; build the server graph into the cache folder; build the CSS; the render workers import the render entry, run every `paths`, render every page and then every non-HTML route; finalise each page (doctype, head tags); check the links; write everything with `public/` into `<outDir>.stato-new` and swap it in for `outDir`; print the report. The cache folder is removed at the end. Any error diagnostic stops the build before anything is written.
 
 ## Public surface
 
-- Binaries: `stato` and `statosphere`, both `dist/cli/main.js`.
+- Binaries: `stato` and `statosphere`, both `dist/cli/main.js`, with the commands `build` (`--config`, `--report json`) and `preview` (`--config`, `--port`, `--host`, `--level`).
 - `statosphere`: `defineConfig`, `Head`, `raw`, and the types `Config`, `PageProps`, `LayoutProps`, `Children` and `Live`.
 - `statosphere/render`: the helpers emitted server code imports. Internal; site code does not import it.
 - `statosphere/jsx-runtime`: types only.

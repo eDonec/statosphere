@@ -2,6 +2,8 @@
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseCommandLine } from "./args.ts";
+import { build } from "./commands/build.ts";
+import { preview } from "./commands/preview.ts";
 
 export interface Io {
   out(line: string): void;
@@ -13,24 +15,26 @@ const processIo: Io = {
   err: (line) => process.stderr.write(`${line}\n`),
 };
 
-const commands: Readonly<Record<string, string>> = {
+const later: Readonly<Record<string, string>> = {
   dev: "M2",
-  build: "M0 task 11",
-  preview: "M0 task 11",
   check: "M1",
   explain: "M3",
 };
 
+const names = ["dev", "build", "preview", "check", "explain"].join(", ");
+
 export async function main(argv: readonly string[], io: Io = processIo): Promise<number> {
   try {
-    const { command } = parseCommandLine(argv);
+    const { command, flags } = parseCommandLine(argv);
     if (command === undefined) {
-      io.err(`Usage: stato <command> [flags]. Commands: ${Object.keys(commands).join(", ")}.`);
+      io.err(`Usage: stato <command> [flags]. Commands: ${names}.`);
       return 1;
     }
-    const milestone = Object.hasOwn(commands, command) ? commands[command] : undefined;
+    if (command === "build") return await build(process.cwd(), flags, io);
+    if (command === "preview") return await preview(process.cwd(), flags, io);
+    const milestone = Object.hasOwn(later, command) ? later[command] : undefined;
     if (milestone === undefined) {
-      io.err(`Unknown command "${command}". Commands: ${Object.keys(commands).join(", ")}.`);
+      io.err(`Unknown command "${command}". Commands: ${names}.`);
       return 1;
     }
     io.err(`stato ${command} arrives in ${milestone}.`);

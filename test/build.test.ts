@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
+import { promisify } from "node:util";
 import type { Plugin } from "esbuild";
+import { build } from "../src/build/index.ts";
 import { createRenderPool, type RenderedFile, type RenderedPage } from "../src/build/render-pool.ts";
+import { main } from "../src/cli/main.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
 import type { Diagnostic } from "../src/compiler/diagnostics/index.ts";
 import { openSession, type Session } from "../src/compiler/ts/session.ts";
@@ -11,7 +15,7 @@ import type { ResolvedConfig } from "../src/config/define.ts";
 import { validateConfig } from "../src/config/validate.ts";
 import { discoverRoutes } from "../src/router/discover.ts";
 import type { Route } from "../src/router/routes.ts";
-import { removeSite, writeSite } from "./helpers/site.ts";
+import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
 const tsconfig = JSON.stringify({
   compilerOptions: {
@@ -611,5 +615,275 @@ describe("the render workers", () => {
       four.files.map((f) => [f.file, f.body]),
       one.files.map((f) => [f.file, f.body]),
     );
+  });
+});
+
+const layoutOf = (inner: string): string =>
+  [
+    'import "./site.css";',
+    "",
+    "export default function Layout({ children }: { children: unknown }) {",
+    `  return ${inner};`,
+    "}",
+    "",
+  ].join("\n");
+
+const goodLayout = layoutOf('<html lang="en"><head><meta charset="utf-8" /></head><body>{children}</body></html>');
+
+const indexPage = (extra = ""): string =>
+  [
+    'import logo from "../logo.svg";',
+    "",
+    "export default function Index() {",
+    "  return (",
+    "    <main>",
+    '      <img src={logo} alt="" />',
+    '      <a href="/about/">About</a>',
+    '      <a href="/about/#team">Team</a>',
+    '      <a href="/robots.txt">Robots</a>',
+    '      <a href="/files/data.bin?v=1">Data</a>',
+    '      <a href="/sitemap.xml">Sitemap</a>',
+    `      ${extra}`,
+    "    </main>",
+    "  );",
+    "}",
+    "",
+  ].join("\n");
+
+const binary = "\u0000\u0001ÿ binary \r\n";
+
+const siteFiles: Readonly<Record<string, string>> = {
+  "stato.config.ts": 'export default { site: "https://example.com" };\n',
+  "tsconfig.json": tsconfig,
+  "public/robots.txt": "User-agent: *\r\n",
+  "public/files/data.bin": binary,
+  "src/logo.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
+  "src/logo.d.ts": 'declare module "*.svg" { const url: string; export default url; }\n',
+  "src/pages/site.css": "body { margin: 0; }\n",
+  "src/pages/_layout.tsx": goodLayout,
+  "src/pages/index.tsx": indexPage(),
+  "src/pages/about.tsx": 'export default function About() {\n  return <main id="team">About</main>;\n}\n',
+  "src/pages/404.tsx": "export default function Missing() {\n  return <main>Not found</main>;\n}\n",
+  "src/pages/sitemap.xml.ts": 'export default function sitemap() {\n  return "<urlset/>";\n}\n',
+};
+
+const brokenLink = '<a href="/missing/?q=1#top">Missing</a>';
+
+function siteOf(name: string, extra?: Readonly<Record<string, string>>): string {
+  const full = `full-${name}`;
+  sites.push(full);
+  return writeSite(full, { ...siteFiles, ...extra });
+}
+
+function treeOf(dir: string): Record<string, string> {
+  return Object.fromEntries(listFiles(dir).sort().map((file) => [file, readFileSync(join(dir, file)).toString("base64")]));
+}
+
+const cacheOf = (root: string): string => join(root, "node_modules", ".cache", "statosphere");
+
+describe("the build", () => {
+  test("the site builds with no diagnostic: a public file, an imported asset, /sitemap.xml and a page with a fragment are valid links", async () => {
+    const root = siteOf("valid");
+    const result = await build({ root, workers: 2 });
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.ok, true);
+    const written = listFiles(join(root, "dist")).sort();
+    assert.ok(written.includes("index.html"));
+    assert.ok(written.includes("about/index.html"));
+    assert.ok(written.includes("404.html"));
+    assert.ok(written.includes("sitemap.xml"));
+    assert.ok(written.some((file) => /^_stato\/logo-[A-Z0-9]{8}\.svg$/.test(file)));
+    assert.ok(written.some((file) => /^_stato\/site-[A-Z0-9]{8}\.css$/.test(file)));
+    assert.equal(readFileSync(join(root, "dist", "sitemap.xml"), "utf8"), "<urlset/>");
+  });
+
+  for (const [name, layout, reason] of [
+    ["no-head", layoutOf("<html><body>{children}</body></html>"), /<head>/],
+    ["not-html", layoutOf('<div><head><meta charset="utf-8" /></head><body>{children}</body></div>'), /<html>/],
+    ["no-body", layoutOf('<html><head><meta charset="utf-8" /></head><main>{children}</main></html>'), /<body>/],
+  ] as const) {
+    test(`a root layout with ${name.replace("-", " ")} gives SS2004 and writes nothing`, async () => {
+      const root = siteOf(`ss2004-${name}`, { "src/pages/_layout.tsx": layout });
+      const result = await build({ root, workers: 2 });
+      assert.equal(result.ok, false);
+      assert.deepEqual(
+        result.diagnostics.map((d) => [d.code, d.file]),
+        [["SS2004", "src/pages/_layout.tsx"]],
+      );
+      assert.match(result.diagnostics[0]?.message ?? "", reason);
+      assert.equal(existsSync(join(root, "dist")), false);
+    });
+  }
+
+  test("a root layout with <html>, <head> and <body> but no charset or viewport tag gives no SS2004", async () => {
+    const root = siteOf("ss2004-near", {
+      "src/pages/_layout.tsx": layoutOf("<html><head></head><body>{children}</body></html>"),
+    });
+    const result = await build({ root, workers: 2 });
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(readFileSync(join(root, "dist", "index.html"), "utf8"), /^<!doctype html><html><head><link rel="stylesheet"/);
+  });
+
+  test("a link to a missing page gives SS2010 naming the page and the attribute", async () => {
+    const root = siteOf("ss2010", { "src/pages/index.tsx": indexPage(brokenLink) });
+    const result = await build({ root, workers: 2 });
+    assert.equal(result.ok, false);
+    assert.deepEqual(
+      result.diagnostics.map((d) => [d.code, d.severity, d.file]),
+      [["SS2010", "error", "src/pages/index.tsx"]],
+    );
+    const diagnostic = result.diagnostics[0];
+    assert.ok(diagnostic);
+    assert.match(diagnostic.message, /\/missing\//);
+    assert.match(diagnostic.message, /`href`/);
+    assert.match(diagnostic.message, /page `\/`/);
+    const source = readFileSync(join(root, "src/pages/index.tsx"), "utf8");
+    assert.equal(source.slice(diagnostic.start, diagnostic.end), "href");
+    assert.equal(existsSync(join(root, "dist")), false);
+  });
+
+  test('links: "warn" reports SS2010 as a warning and the build succeeds', async () => {
+    const root = siteOf("links-warn", {
+      "stato.config.ts": 'export default { site: "https://example.com", links: "warn" };\n',
+      "src/pages/index.tsx": indexPage(brokenLink),
+    });
+    const result = await build({ root, workers: 2 });
+    assert.equal(result.ok, true);
+    assert.deepEqual(
+      result.diagnostics.map((d) => [d.code, d.severity]),
+      [["SS2010", "warning"]],
+    );
+    assert.ok(existsSync(join(root, "dist", "index.html")));
+  });
+
+  test('links: "off" checks no link', async () => {
+    const root = siteOf("links-off", {
+      "stato.config.ts": 'export default { site: "https://example.com", links: "off" };\n',
+      "src/pages/index.tsx": indexPage(brokenLink),
+    });
+    const result = await build({ root, workers: 2 });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.diagnostics, []);
+  });
+
+  test("public/ is copied unchanged", async () => {
+    const root = siteOf("public");
+    const result = await build({ root, workers: 2 });
+    assert.equal(result.ok, true);
+    for (const file of ["robots.txt", "files/data.bin"]) {
+      assert.deepEqual(readFileSync(join(root, "dist", file)), readFileSync(join(root, "public", file)), file);
+    }
+  });
+
+  test("a failed build leaves the previous outDir untouched and no .stato-new folder", async () => {
+    const root = siteOf("failed");
+    assert.equal((await build({ root, workers: 2 })).ok, true);
+    const before = treeOf(join(root, "dist"));
+    writeFileSync(join(root, "src/pages/index.tsx"), indexPage(brokenLink));
+    const result = await build({ root, workers: 2 });
+    assert.equal(result.ok, false);
+    assert.deepEqual(treeOf(join(root, "dist")), before);
+    assert.equal(existsSync(join(root, "dist.stato-new")), false);
+    assert.equal(existsSync(join(root, "dist.stato-old")), false);
+  });
+
+  test("a successful build leaves no file from the previous one, and no folder an earlier crash left", async () => {
+    const root = siteOf("fresh");
+    assert.equal((await build({ root, workers: 2 })).ok, true);
+    writeFileSync(join(root, "dist", "stale.txt"), "stale");
+    rmSync(join(root, "src/pages/about.tsx"));
+    writeFileSync(join(root, "src/pages/index.tsx"), indexPage().replace('<a href="/about/">About</a>', "").replace('<a href="/about/#team">Team</a>', ""));
+    for (const leftover of ["dist.stato-new", "dist.stato-old"]) {
+      mkdirSync(join(root, leftover), { recursive: true });
+      writeFileSync(join(root, leftover, "crash.txt"), "crash");
+    }
+    const result = await build({ root, workers: 2 });
+    assert.deepEqual(result.diagnostics, []);
+    const written = listFiles(join(root, "dist"));
+    assert.equal(written.includes("stale.txt"), false);
+    assert.equal(written.includes("about/index.html"), false);
+    assert.ok(written.includes("index.html"));
+    assert.equal(existsSync(join(root, "dist.stato-new")), false);
+    assert.equal(existsSync(join(root, "dist.stato-old")), false);
+  });
+
+  test("a build that finds only the old folder of a crash between the two renames restores it as outDir", async () => {
+    const root = siteOf("restore");
+    mkdirSync(join(root, "dist.stato-old"), { recursive: true });
+    writeFileSync(join(root, "dist.stato-old", "previous.txt"), "previous");
+    writeFileSync(join(root, "src/pages/index.tsx"), indexPage(brokenLink));
+    assert.equal((await build({ root, workers: 2 })).ok, false);
+    assert.equal(readFileSync(join(root, "dist", "previous.txt"), "utf8"), "previous");
+    assert.equal(existsSync(join(root, "dist.stato-old")), false);
+  });
+
+  test("the cache folder is gone after a build that succeeds and after one that fails", async () => {
+    const root = siteOf("cache");
+    assert.equal((await build({ root, workers: 2 })).ok, true);
+    assert.equal(existsSync(cacheOf(root)), false);
+    writeFileSync(join(root, "src/pages/index.tsx"), indexPage(brokenLink));
+    assert.equal((await build({ root, workers: 2 })).ok, false);
+    assert.equal(existsSync(cacheOf(root)), false);
+  });
+
+  test("two builds are byte-identical", async () => {
+    const one = siteOf("twice-one");
+    const two = siteOf("twice-two");
+    assert.equal((await build({ root: one, workers: 1 })).ok, true);
+    assert.equal((await build({ root: two, workers: 3 })).ok, true);
+    assert.deepEqual(treeOf(join(two, "dist")), treeOf(join(one, "dist")));
+  });
+});
+
+const run = promisify(execFile);
+
+describe("stato build", () => {
+  test("node dist/cli/main.js build and statosphere build exit 0 and write the same bytes", async () => {
+    const one = siteOf("cli-node");
+    const two = siteOf("cli-main");
+    const child = await run(process.execPath, [join(repoRoot, "dist", "cli", "main.js"), "build"], { cwd: one });
+    assert.match(child.stderr, /index\.html\s+\d+ B HTML\s+0 B script/);
+    assert.equal(child.stdout, "");
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await main(["build", "--config", join(two, "stato.config.ts")], {
+      out: (line) => out.push(line),
+      err: (line) => err.push(line),
+    });
+    assert.equal(code, 0, err.join("\n"));
+    assert.deepEqual(out, []);
+    assert.deepEqual(treeOf(join(two, "dist")), treeOf(join(one, "dist")));
+  });
+
+  test("--report json prints the report to standard output and nothing else there", async () => {
+    const root = siteOf("cli-json");
+    const out: string[] = [];
+    const code = await main(["build", "--config", join(root, "stato.config.ts"), "--report", "json"], {
+      out: (line) => out.push(line),
+      err: () => undefined,
+    });
+    assert.equal(code, 0);
+    const report = JSON.parse(out.join("\n")) as { pages: { file: string; scriptBytes: number }[] };
+    assert.deepEqual(
+      report.pages.map((page) => [page.file, page.scriptBytes]),
+      [
+        ["404.html", 0],
+        ["about/index.html", 0],
+        ["index.html", 0],
+      ],
+    );
+  });
+
+  test("a failed build exits 1 and prints the diagnostic with its code frame", async () => {
+    const root = siteOf("cli-fail", { "src/pages/index.tsx": indexPage(brokenLink) });
+    const err: string[] = [];
+    const code = await main(["build", "--config", join(root, "stato.config.ts")], {
+      out: () => undefined,
+      err: (line) => err.push(line),
+    });
+    assert.equal(code, 1);
+    const text = err.join("\n");
+    assert.match(text, /^SS2010 {2}src\/pages\/index\.tsx:\d+:\d+$/m);
+    assert.match(text, /\^\^\^\^/);
   });
 });
