@@ -1716,7 +1716,7 @@ const { html, live, captures } = await render(<Counter start={5} />);
 - **Fixtures.** Each compiler feature has a folder with `input.tsx` and expected `server.ts`, `client.ts` and `page.html`. `server.ts` and `client.ts` are the emitters' own output, before esbuild. A flag regenerates them; review catches regressions.
 - **Diagnostics.** Every code in [section 20](#20-diagnostics) has at least one fixture that triggers it and one near miss that does not.
 - **Size.** The reference components have byte ceilings ([section 25](#25-size-and-speed-budgets)).
-- **Invariants over all output:** a page with no live component has no `<script>`; no generated chunk contains `innerHTML`; output is byte-identical across two builds; no reserved attribute appears without its owner.
+- **Invariants over all output:** a page with no live component has no `<script>`; no generated chunk contains `innerHTML`; output is byte-identical across two builds; no reserved attribute appears without its owner; every `<script>` and `<style>` is closed exactly once, and no `<script>` holds `<!--`.
 - **Browser tests** drive the example site in real browsers, including with scripts disabled, on both reference hosts ([19.1](#191-host-levels)).
 - **Parity.** The same interaction script runs against `stato dev` and `stato preview` and must leave the same DOM.
 
@@ -1901,6 +1901,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **No upload settings.** The config has no upload option, the manifest section names no upload tool, and the repository tree has no folder for one ([5.3](#53-statoconfigts), [19.3](#193-the-deploy-manifest), [24](#24-the-frameworks-own-repository)).
 - **Node types.** Development adds `@types/node`, types only, because `tsc` cannot check code that imports `node:fs` without it ([24](#24-the-frameworks-own-repository)).
 - **Route order.** Routes are ordered by source file path, compared by UTF-16 code unit ([6.1](#61-files-to-routes)).
+- **Closed raw-text elements.** An invariant over all output checks that every `<script>` and `<style>` is closed exactly once and that no `<script>` holds `<!--`, so compiler-written scripts are held to the rule `SS2006` holds author text to ([23.2](#232-for-the-framework)).
 - **`<style>` and `<script>` children.** They are written without escaping, and text that could end the element early (`</style`, `</script`, `<!--` in a script) is `SS2006` ([7.4](#74-children-and-escaping), [20](#20-diagnostics)).
 - **Split CSS order.** With `css: "split"`, a page links its layout chain's stylesheet first, then its components' stylesheets, and a file the layout chain holds is left out of the component stylesheets on that page ([15.1](#151-css)).
 - **Public files that clash.** A public file with the output path of a file the build writes is `SS2005`, not a silent replacement ([15.2](#152-assets), [20](#20-diagnostics)).

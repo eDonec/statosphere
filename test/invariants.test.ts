@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -30,6 +30,48 @@ const reservedNames: readonly string[] = [
 
 function scriptElements(html: string): number {
   return html.match(/<script[\s/>]/gi)?.length ?? 0;
+}
+
+function rawTextProblems(html: string): string[] {
+  const problems: string[] = [];
+  const lower = html.toLowerCase();
+  const closing = (tag: string, from: number): number => {
+    const found = new RegExp(`</${tag}[\\s/>]`, "g");
+    found.lastIndex = from;
+    return found.exec(lower)?.index ?? -1;
+  };
+  const opening = /<(script|style)[\s/>]/g;
+  let at = 0;
+  const closed = new Set<number>();
+  const contents: [number, number][] = [];
+  for (let open = opening.exec(lower); open !== null; open = opening.exec(lower)) {
+    if (open.index < at) continue;
+    const tag = open[1] as string;
+    const start = lower.indexOf(">", open.index);
+    const end = start === -1 ? -1 : closing(tag, start + 1);
+    if (end === -1) {
+      problems.push(`<${tag}> at ${open.index} is never closed`);
+      break;
+    }
+    if (tag === "script" && lower.slice(start + 1, end).includes("<!--")) problems.push(`<!-- inside the <script> at ${open.index}`);
+    closed.add(end);
+    contents.push([start + 1, end]);
+    at = end;
+    opening.lastIndex = end;
+  }
+  for (const stray of lower.matchAll(/<\/(script|style)[\s/>]/g)) {
+    const inside = contents.some(([from, to]) => stray.index >= from && stray.index < to);
+    if (!closed.has(stray.index) && !inside) problems.push(`</${stray[1]}> at ${stray.index} closes no element`);
+  }
+  return problems;
+}
+
+function fixturePages(): [string, string][] {
+  const folder = join(repoRoot, "fixtures");
+  return readdirSync(folder)
+    .filter((name) => existsSync(join(folder, name, "page.html")))
+    .sort()
+    .map((name) => [`fixtures/${name}/page.html`, readFileSync(join(folder, name, "page.html"), "utf8")]);
 }
 
 function innerHtmlUses(contents: Buffer): number {
@@ -122,6 +164,24 @@ describe("the output of examples/site", () => {
   test("the script scan finds a <script> element in any case and form", () => {
     assert.equal(scriptElements('<p>a</p><script type="module">x</script><SCRIPT>y</SCRIPT><script/>'), 3);
     assert.equal(scriptElements("<p>&lt;script&gt; is text</p><noscript>z</noscript><scripts>"), 0);
+  });
+
+  test("every <script> and <style> in every HTML file, and in every reviewed fixture page, is closed exactly once", () => {
+    const pages = [...htmlFiles(first), ...fixturePages()];
+    assert.ok(pages.some(([path]) => path === "fixtures/raw-text/page.html"));
+    for (const [path, html] of pages) assert.deepEqual(rawTextProblems(html), [], path);
+  });
+
+  test("the raw-text scan finds an extra closing tag, a missing one and <!-- in a script, and passes text that only mentions them", () => {
+    assert.deepEqual(rawTextProblems('<style>a > b {}</style><script type="module">import "./a.js";</script><SCRIPT>x</Script >'), []);
+    assert.deepEqual(rawTextProblems("<p>&lt;/script&gt; and &lt;!-- are text</p><scripts></scripts><styles>"), []);
+    assert.deepEqual(rawTextProblems("<style>/* </script> <!-- */</style><script>\"</style>\"</script>"), []);
+    assert.deepEqual(rawTextProblems('<script type="application/ld+json">{"t":"</script>"}</script>'), [
+      "</script> at 52 closes no element",
+    ]);
+    assert.deepEqual(rawTextProblems("<style>a{}</STYLE>b</style>"), ["</style> at 19 closes no element"]);
+    assert.deepEqual(rawTextProblems("<main><script>let a = 1;</main>"), ["<script> at 6 is never closed"]);
+    assert.deepEqual(rawTextProblems("<script><!-- x</script>"), ["<!-- inside the <script> at 0"]);
   });
 
   test("no output file contains innerHTML", () => {

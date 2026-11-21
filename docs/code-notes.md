@@ -243,6 +243,11 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by `innerHtmlUses` over every file of the output (`test/invariants.test.ts`); guarded by the guard case beside it, with text and binary input.
   Exceptions: none.
   Source: SPEC 21 and 23.2.
+- Every `<script>` and `<style>` in every HTML file of the output, and in every reviewed `fixtures/*/page.html`, is closed exactly once: each opening tag is followed by its closing tag, no closing tag of either element appears outside one, and no `<script>` holds `<!--`. A closing tag of the other element inside one is text and does not count.
+  Why: the browser ends these elements at the first closing tag, so a script the compiler writes itself (the page entry, a data island, the store `reflect` script), which never passes through `$r` and `SS2006`, could otherwise end early and turn the rest of its text into HTML.
+  Enforced by `rawTextProblems` (`test/invariants.test.ts`); guarded by the guard case beside it, which feeds it a JSON island holding `</script>`, a doubled `</style>`, an unclosed `<script>`, `<!--` in a script, and text, `<scripts>` and the other element's closing tag that must pass.
+  Exceptions: none. `examples/site` has neither element in M0, which is why the fixture pages are scanned too; `fixtures/raw-text/page.html` must be among them.
+  Source: SPEC 7.4, 21 and 23.2.
 - Two builds of `examples/site` in two different folders write the same file list with the same bytes.
   Why: output that depends on the project's absolute path, the time, file-system order or worker timing would change between builds and break caching and review.
   Enforced by `treeDifferences` over the two output trees (`test/invariants.test.ts`); guarded by the guard case beside it, which feeds it a changed byte, a file only in the first tree and a file only in the second.

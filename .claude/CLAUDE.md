@@ -70,7 +70,7 @@ Nothing is implemented yet. Every `src/`, `test/`, `fixtures/` and `examples/` p
 - `node:test` for everything under `test/` except `test/browser/`, which is Playwright driving `examples/site` on both reference hosts, with and without script.
 - Coverage is by rule, not by percentage: every diagnostic code has a trigger and a near miss, every compiler feature has a fixture folder (`input.tsx` with expected `server.ts`, `client.ts` and `page.html`: the emitters' own output before esbuild), every reference component has a byte ceiling.
 - Expected fixture files are reviewed output. `UPDATE_FIXTURES=1 npm test` (in PowerShell, `$env:UPDATE_FIXTURES=1; npm test`) is run only on purpose, and the resulting diff is read line by line before it is kept; it is never the way to turn a red fixture green.
-- The invariants over all output live in `test/invariants.test.ts`: no `<script>` on a static page, no `innerHTML` in any chunk, two builds byte-identical, no reserved attribute without its owner.
+- The invariants over all output live in `test/invariants.test.ts`: no `<script>` on a static page, no `innerHTML` in any chunk, two builds byte-identical, no reserved attribute without its owner, every `<script>` and `<style>` closed exactly once.
 
 ---
 
