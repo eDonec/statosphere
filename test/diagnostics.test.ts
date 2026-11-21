@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, test } from "node:test";
+import { after, describe, test } from "node:test";
 import { type Diagnostic, type DiagnosticCode, definitions, format } from "../src/compiler/diagnostics/index.ts";
+import { type Emitter, openEmitter } from "./helpers/emit.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
 describe("format", () => {
@@ -103,14 +104,27 @@ async function buildProject(name: string, from: string): Promise<readonly Diagno
   }
 }
 
-async function compileSingleFile(file: string): Promise<readonly Diagnostic[]> {
-  throw new Error(`Running ${file} needs emit-server, which M0 task 7 wires into this test.`);
+const singleFiles: Record<string, string> = {};
+for (const name of folders) {
+  const folder = join(fixturesRoot, name);
+  if (shapeOf(folder, Number(name.slice(2))) !== "single") continue;
+  for (const side of ["trigger", "near-miss"]) {
+    singleFiles[`${name}/${side}.tsx`] = readFileSync(join(folder, `${side}.tsx`), "utf8");
+  }
+}
+
+let emitter: Emitter | undefined;
+after(() => emitter?.close());
+
+async function compileSingleFile(name: string, side: string): Promise<readonly Diagnostic[]> {
+  emitter ??= openEmitter("diagnostics-single", singleFiles);
+  return emitter.emit(`${name}/${side}.tsx`, { file: `${side}.tsx` }).diagnostics;
 }
 
 async function run(folder: string, name: string, shape: Exclude<Shape, "browser">, side: string) {
   return shape === "project"
     ? buildProject(`diagnostics-${name}-${side}`, join(folder, side))
-    : compileSingleFile(join(folder, `${side}.tsx`));
+    : compileSingleFile(name, side);
 }
 
 describe("diagnostics fixtures", () => {

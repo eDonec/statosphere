@@ -52,6 +52,32 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Emit
 
+- `emitServer({ file, sourceText, tree, pageModule, rootLayout })` in `emit-server/index.ts` returns `{ code, ranges, diagnostics }`; `file` is the root-relative path with `/` separators, written once as `$file`, and `pageModule` makes the default export a component whatever its name.
+  It reads the syntax tree only, which comes from `session.tree`; `typescript/ast` has no parser of its own, because TypeScript 7 parses in its child process.
+- Output is built by one `createSplice` over the source: `emitRange` copies the gaps between rewrite points (outermost JSX, `$id()`, an expression body that gains `$ctx.used`) and insertion points (the `$ctx` parameter, `$ctx.used($file);`, `const $file`), and each rewrite copies its own sub-expressions through `emitNode`, so JSX inside `{...}` is compiled in place.
+  An insertion inside a rewritten node is left to that node's own `emitRange`, so it is written once.
+- The `statosphere/render` import line is known only after the body is written, so it is put in front of the spliced text and every recorded range is shifted by its length.
+- `Splice.insert(text, mapTo)` records an empty range at `mapTo`; `copy` may copy a range twice, because a `<meta>` key built from an expression copies that expression once for the key and once for the attribute.
+- JSX text follows TypeScript's whitespace rule (`cleanText` in `jsx.ts`): lines are trimmed at line breaks only, whitespace-only lines are dropped and the rest are joined with one space, so a single-line `" "` is kept.
+- Constant JSX text and constant attribute values keep a character reference such as `&amp;` or `&copy;` as written and escape a bare `&`, `<` and `>` (and `"` in an attribute), so no entity table is needed.
+  A string that becomes a JavaScript value (a component prop, a URL attribute, a `<meta>` key) is decoded by `decodeReferences` as TypeScript decodes JSX strings: numeric references, and the 253 XHTML names of `jsxCharacterReferences` in `html-tables.ts`; any other name is left as written.
+  That table was taken from Babel's JSX entity table, which holds the same 253 names TypeScript does.
+- A constant attribute is written into the `$h` literal by `constantAttribute`, which follows the same table as `$a` in `src/render/attributes.ts`; the two must change together.
+- Every URL attribute goes through `$u`, constant or not, with the offset of the attribute's first character as `start`.
+- String literals are written with `JSON.stringify`, with U+E000 and U+E001 written as `\uE000` and `\uE001` (`literal` in `jsx.ts`), so a head token stays readable in an expected `server.ts`.
+- A tag is a host element when it is a namespaced name or an identifier that starts with a lower-case letter or holds a `-` (`isHostTag` in `nodes.ts`); anything else is a component, called with its tag copied from the source.
+- `<Head>` is any tag whose name is a local binding of `Head` imported, not type-only, from `statosphere`; fragments among its children are flattened, and each remaining child is one entry.
+  A `<meta>` key comes from `name`, else `property`; an expression value gives `"meta:" + (value)`; a `<link>` is canonical only for a constant `rel` that is `canonical` in any case.
+- The head token goes after the last direct child of the first `<head>` element that is a `<meta>` with `charset` or a constant `name` of `viewport` (any case), else straight after `<head>`; `headToken` in `emit-server/head.ts` is the one copy of its text, which `src/build/finalise.ts` imports.
+- A component with no parameter gains `$props: unknown, $ctx: RenderContext`; one with parameters gains `, $ctx: RenderContext` after its first; a parenthesis-free arrow parameter is wrapped in parentheses.
+  The parameter list is parenthesised when the character before `parameters.pos` is `(`.
+- `$ctx.used($file);` goes right after a block body's `{`, on its own line with the first statement's indentation when that statement starts a line.
+- Until M1, `emitServer` throws a plain `Error`, with no `SS` code, for a call of any rune but `$id`, a `key`, `ref`, `use` or `load` attribute, an attribute matching `on[A-Z]` on any element or starting with `on` (any case) on a host element, and a spread attribute on a host element.
+  A spread attribute on a component is compiled as an object spread.
+- `emitServer` also throws a plain `Error` for a use of the render context outside every component function: `$id()`, a component call, `<Head>`, or a URL attribute, since `$u` takes `$ctx`; JSX inside a function nested in a component is inside it.
+  Without this the emitted code would compile and then fail at render with a `ReferenceError` for `$ctx`.
+- A component whose first parameter is a rest parameter is refused the same way, because `$ctx` cannot follow a rest parameter.
+
 ## Diagnostics
 
 - `definitions` in `diagnostics/index.ts` is built from one static list; a code is registered by importing its `ss<code>.ts` default export into `index.ts` and adding it to that list.
@@ -59,6 +85,10 @@ Terms are defined in `SPEC.md` section 3.
   The message's own line breaks are kept and indented; the first line of the message is the one-line message, the rest is why it is refused.
 - A code's file exports its definition with `satisfies DiagnosticDefinition<...>`, not a type annotation, so the stage that reports it calls `fix` without a check for `undefined`.
 - `SS2001` is about whole files, so it is reported at offset 0 of the later file, with an empty range.
+- `SS1010` is checked on host elements only, against `reactAttributeNames` in `html-tables.ts`, and its range is the attribute's name; its fix is the attribute as written with the HTML name in place of the React one.
+  A name not in that table is left alone, upper-case letters or not.
+- `SS1011` covers the children that remain after JSX whitespace is removed, so `<br></br>` is not reported and `<br> </br>` is; its range runs from the first child to the last.
+- Emit goes on after `SS1010` or `SS1011`, so one run reports every such attribute and element in a module.
 
 ## Render
 
@@ -93,6 +123,9 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Build
 
+- `finalisePage(html, usage, { stylesheets })` in `finalise.ts` replaces the first head token with `usage.head` and then one stylesheet link per given URL, and returns `{ ok: true, html }` or `{ ok: false, diagnostic }`.
+  Until M0 task 11 it never returns a diagnostic and a page with no token comes back unchanged; that task adds the doctype and `SS2004`.
+
 ## Dev server
 
 ## Browser helpers
@@ -108,8 +141,12 @@ Terms are defined in `SPEC.md` section 3.
   It links `.tmp/<name>/node_modules/statosphere` to the repository root as a junction, which `fs.rmSync` removes without following.
 - Tests cannot import `typescript`, so `session.ts` exports `startApi`, the default `createApi`, for the tests that wrap or replace it.
   The test that `close` ends the child process reads the API's private `client.channel.child`, the one place a test reaches into the TypeScript API's internals.
-- `test/diagnostics.test.ts` loads `src/build/index.ts` with a computed specifier, so the type check and the run do not need that file before the first project-shape folder exists; a single-file folder fails until M0 task 7 wires emit-server into the test.
+- `test/diagnostics.test.ts` loads `src/build/index.ts` with a computed specifier, so the type check and the run do not need that file before the first project-shape folder exists.
   A folder `ss4xxx` is the browser shape and is run by the browser tests, not here.
+- `test/helpers/emit.ts` copies the files it is given into one `.tmp/` site with a `tsconfig.json`, opens one session on it and gets each tree with `session.tree`; `test/fixtures.test.ts` and the single-file shape of `test/diagnostics.test.ts` both use it, one session per test file.
+- `test/fixtures.test.ts` imports `createContext` and `finish` from `dist/render/index.js`, the module the emitted `statosphere/render` import resolves to through the junction, because `stateOf` refuses a context made by another copy of the module; `npm test` therefore needs `npm run build` first.
+- A feature fixture's `page.html` is the finished HTML with one `\n` added; with a `layout.tsx`, the layout is called with the awaited page result as `children` and the same context, and `finalisePage` is applied after `finish`.
+- `UPDATE_FIXTURES=1` makes `test/fixtures.test.ts` write `server.ts`, `layout.server.ts` and `page.html` instead of comparing them.
 
 ## Tooling and CI
 

@@ -4,7 +4,7 @@ The map of what is built today. It binds nothing: behaviour is in `SPEC.md`, the
 
 ## Overview
 
-StatoSphere is one npm package, `statosphere`, that will compile JSX and TypeScript into plain HTML plus one small script per interactive component. Milestone 0, the static build, is under way: the config, the CLI shell, the router, the TypeScript session and the render helpers exist, and no command builds a site yet.
+StatoSphere is one npm package, `statosphere`, that will compile JSX and TypeScript into plain HTML plus one small script per interactive component. Milestone 0, the static build, is under way: the config, the CLI shell, the router, the TypeScript session, the render helpers and emit-server for static modules exist, and no command builds a site yet.
 
 - Node: 22.18 or later to work on the repository; tests and scripts are TypeScript files that Node runs by stripping types.
 - `typescript`: `>=7.1.0-beta <7.1.0-c || >=7.1.0-rc <7.1.0-s || >=7.1.0`, the native compiler.
@@ -18,6 +18,7 @@ Last updated: 2026-11-21.
 | ------ | ----- |
 | `src/` | The package source, compiled by `tsc` to `dist/` |
 | `test/` | `node:test` files, and `test/helpers/` for writing test sites under `.tmp/` |
+| `fixtures/` | Compiler feature fixtures (input and expected output) and one folder per diagnostic code |
 | `docs/` | The design, the milestone files and the code notes |
 | `.github/workflows/` | CI |
 
@@ -30,10 +31,12 @@ Last updated: 2026-11-21.
 | Router | `src/router/` | Maps files under the pages folder to routes, output files and URLs in both `urls` modes; reports `SS2001` |
 | TypeScript session | `src/compiler/ts/` | Keeps one project open in the TypeScript compiler; returns syntax trees and batched types; restarts the compiler once if it dies |
 | Diagnostics | `src/compiler/diagnostics/` | The diagnostic type, the registry of codes, one file per code, and the formatter with its code frame |
+| Emit-server | `src/compiler/emit-server/` | Writes the server variant of a static module by splicing its source: JSX becomes string concatenation with escaping calls, and every component gains the render context; reports `SS1010` and `SS1011` |
+| Splice | `src/compiler/splice.ts` | Builds output text from copied source ranges and generated text, recording each copied range |
 | HTML tables | `src/compiler/html-tables.ts` | The hand-kept HTML lists the compiler and the render helpers share |
 | Render helpers | `src/render/` | The code emitted server modules call: escaping, attributes, URLs, `<Head>`, ids, and `finish`, which resolves a page's tokens into its HTML and usage record |
 | Browser helpers | `src/client/` | Helpers that also reach the browser, in their own TypeScript project: `safeUrl` |
-| Build | `src/build/` | The messages between the main process and a render worker |
+| Build | `src/build/` | The messages between the main process and a render worker, and the page finaliser, which so far only injects the head tags |
 
 ## Processes
 

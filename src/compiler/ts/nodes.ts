@@ -16,6 +16,7 @@ import {
   isJsxAttribute as isTsJsxAttribute,
   isJsxElement,
   isJsxFragment,
+  isJsxNamespacedName,
   isJsxSelfClosingElement,
   isParenthesizedExpression,
   isPropertyAccessExpression,
@@ -24,12 +25,49 @@ import {
   type JsxAttribute,
   type JsxElement,
   type JsxFragment,
+  type JsxOpeningElement,
   type JsxSelfClosingElement,
   ModifierFlags,
   type Node,
 } from "typescript/ast";
 
-export type { Node, SourceFile } from "typescript/ast";
+export type {
+  ArrowFunction,
+  Block,
+  CallExpression,
+  Expression,
+  FunctionDeclaration,
+  FunctionExpression,
+  ImportDeclaration,
+  JsxAttribute,
+  JsxAttributeLike,
+  JsxChild,
+  JsxElement,
+  JsxExpression,
+  JsxFragment,
+  JsxSelfClosingElement,
+  JsxTagNameExpression,
+  JsxText,
+  Node,
+  NodeArray,
+  SourceFile,
+} from "typescript/ast";
+export {
+  isArrowFunction,
+  isBlock,
+  isIdentifier,
+  isImportDeclaration,
+  isJsxElement,
+  isJsxExpression,
+  isJsxFragment,
+  isJsxNamespacedName,
+  isJsxOpeningElement,
+  isJsxSelfClosingElement,
+  isJsxSpreadAttribute,
+  isJsxText,
+  isNamedImports,
+  isStringLiteral,
+} from "typescript/ast";
 
 export const runes = [
   "$state",
@@ -122,4 +160,27 @@ function isJsxResult(expression: Expression): boolean {
   while (isParenthesizedExpression(inner)) inner = inner.expression;
   if (isConditionalExpression(inner)) return isJsxResult(inner.whenTrue) || isJsxResult(inner.whenFalse);
   return isJsxElementLike(inner);
+}
+
+export type JsxTagged = JsxOpeningElement | JsxSelfClosingElement;
+
+export function jsxTagName(opening: JsxTagged): string {
+  return opening.tagName.getText();
+}
+
+export function isHostTag(opening: JsxTagged): boolean {
+  const tag = opening.tagName;
+  if (isJsxNamespacedName(tag)) return true;
+  return isIdentifier(tag) && (/^[a-z]/.test(tag.text) || tag.text.includes("-"));
+}
+
+export function jsxAttributeName(attribute: JsxAttribute): string {
+  return attribute.name.getText();
+}
+
+export function findJsxAttribute(opening: JsxTagged, name: string): JsxAttribute | undefined {
+  for (const property of opening.attributes.properties) {
+    if (isTsJsxAttribute(property) && jsxAttributeName(property) === name) return property;
+  }
+  return undefined;
 }
