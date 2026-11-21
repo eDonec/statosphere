@@ -79,8 +79,9 @@ have not been measured on compiled output.
 Each goal has a test that decides whether it is met.
 
 *   **No script on static pages.** A page that renders no live component and no
-    behaviour contains no `<script>` element. A test over all build output
-    checks this.
+    behaviour contains no `<script>` element added by the compiler. A
+    `<script>` the author writes in JSX is the author's markup and is
+    allowed. A test over all build output checks this.
 *   **Small scripts for interactive components.** The reference components stay
     under their byte ceilings, minified and before compression: `Counter` 300
     bytes, `Tabs` 450 bytes, `AmbientVideo` 350 bytes, and a page entry for one

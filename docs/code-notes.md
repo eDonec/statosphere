@@ -234,9 +234,9 @@ Terms are defined in `SPEC.md` section 3.
 
 - `test/invariants.test.ts` copies `examples/site` to `.tmp/invariants-a/` and `.tmp/invariants-b/` and builds each with `build()`, because `build()` writes to the config's `outDir` under the root and has no output override; the checks below read the first build's `dist/`.
 - No HTML file of the output holds a `<script>` element, matched as `<script` followed by whitespace, `/` or `>`, in any case.
-  Why: M0 has no live component, and a page with no live component ships no script, so any `<script>` is a leak of client code or a data island onto a static page.
+  Why: M0 has no live component, and a page with no live component ships no script the compiler adds, so any such `<script>` is a leak of client code or a data island onto a static page. The rule allows a `<script>` the author writes in JSX; the check can count every `<script>` only because `examples/site` writes none of its own.
   Enforced by `scriptElements` over every `.html` file (`test/invariants.test.ts`); guarded by the guard case beside it, which feeds it `<script>` in three forms and `&lt;script&gt;`, `<noscript>` and `<scripts>`.
-  Exceptions: none until M1 adds live components to `examples/site`, when the check becomes "no `<script>` on a page with no live component".
+  Exceptions: none until M1 adds live components to `examples/site`, when the check becomes "no compiler-added `<script>` on a page with no live component"; an author `<script>` added to the site then has to be told apart from the compiler's.
   Source: SPEC 23.2.
 - No output file contains the text `innerHTML`, read byte for byte as Latin-1 so binary files are scanned too.
   Why: generated code that assigns HTML strings in the browser would bypass escaping and `safeUrl`.

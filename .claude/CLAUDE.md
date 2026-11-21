@@ -58,7 +58,7 @@ Nothing is implemented yet. Every `src/`, `test/`, `fixtures/` and `examples/` p
 - Three esbuild builds through one plugin (`src/compiler/plugin.ts`): server, then client, then CSS. The client build starts after the server build because its entry list comes from it.
 - The server build writes one file per module, named by content hash, to `node_modules/.cache/statosphere/`, so an edit reloads only the modules that changed. The server modules run in render worker threads, never in the main process. The worker boundary is for memory and recovery, not a sandbox.
 - A page is finished without an HTML parser: the head placeholder is replaced by the tags the page's usage record asks for, in the order of SPEC 6.3.
-- A page with no live component has no `<script>` tag.
+- A page with no live component has no `<script>` tag added by the compiler. A `<script>` the author writes in JSX (structured data, say) is theirs and is allowed.
 - One transform (SPEC 1, principle 5): the dev server and the build run the same compiler. Dev adds tooling around the output and never changes what the output does; the parity test holds it.
 - The build writes to a fresh folder and swaps it in for `outDir` on success.
 - The dev server binds to `localhost` unless `--host` is given, and then checks the `Host` header of every request.
