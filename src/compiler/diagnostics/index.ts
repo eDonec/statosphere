@@ -50,6 +50,11 @@ function lineAt(source: string, offset: number): { number: number; start: number
   return { number, start, end };
 }
 
+export function location(sourceText: string, file: string, offset: number): string {
+  const line = lineAt(sourceText, offset);
+  return `${file}:${line.number}:${offset - line.start + 1}`;
+}
+
 const indent = (text: string): string =>
   text
     .split("\n")

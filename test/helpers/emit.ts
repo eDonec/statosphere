@@ -1,9 +1,11 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { analyse } from "../../src/compiler/analyse/index.ts";
 import { type EmitServerResult, emitServer } from "../../src/compiler/emit-server/index.ts";
+import { createQueries } from "../../src/compiler/ts/queries.ts";
 import { openSession } from "../../src/compiler/ts/session.ts";
 import { repoRoot, writeSite } from "./site.ts";
 
-const tsconfig = JSON.stringify({
+export const emitterTsconfig = JSON.stringify({
   compilerOptions: {
     strict: true,
     jsx: "preserve",
@@ -23,16 +25,20 @@ export interface Emitter {
 }
 
 export function openEmitter(name: string, files: Readonly<Record<string, string>>): Emitter {
-  const root = writeSite(name, { ...files, "tsconfig.json": tsconfig });
+  const root = writeSite(name, { ...files, "tsconfig.json": emitterTsconfig });
   const session = openSession(join(root, "tsconfig.json"));
+  const queries = createQueries(session);
   return {
     emit(path, options) {
       const tree = session.tree(join(root, path));
+      const file = options?.file ?? path;
+      const pageModule = options?.pageModule ?? true;
+      analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule });
       return emitServer({
-        file: options?.file ?? path,
+        file,
         sourceText: tree.text,
         tree,
-        pageModule: options?.pageModule ?? true,
+        pageModule,
         rootLayout: options?.rootLayout ?? false,
       });
     },

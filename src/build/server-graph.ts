@@ -10,6 +10,7 @@ import {
   statoPlugin,
   toRootPath,
 } from "../compiler/plugin.ts";
+import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import type { Route } from "../router/routes.ts";
@@ -66,9 +67,11 @@ export function createServerGraph(
   const plugin = statoPlugin({
     mode: "server",
     root: absRoot,
+    srcDir: resolve(absRoot, config.srcDir),
     routes,
     rootLayout: rootLayoutOf(config, absRoot, routes),
     session,
+    queries: createQueries(session),
     base: config.base,
     assetsDir: config.assetsDir,
     record,

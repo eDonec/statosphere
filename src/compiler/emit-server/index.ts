@@ -1,4 +1,4 @@
-import type { Diagnostic } from "../diagnostics/index.ts";
+import { type Diagnostic, location } from "../diagnostics/index.ts";
 import { urlAttributes } from "../html-tables.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
 import {
@@ -12,10 +12,8 @@ import {
   isJsxElementLike,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
-  isJsxSpreadAttribute,
   jsxAttributeName,
   jsxTagName,
-  type JsxTagged,
   type Node,
   runeOf,
   type SourceFile,
@@ -38,20 +36,8 @@ export interface EmitServerResult {
   diagnostics: readonly Diagnostic[];
 }
 
-const reservedAttributes: ReadonlySet<string> = new Set(["key", "ref", "use", "load"]);
-
-function location(source: string, file: string, offset: number): string {
-  const before = source.slice(0, offset);
-  const line = before.split("\n").length;
-  return `${file}:${line}:${offset - before.lastIndexOf("\n")}`;
-}
-
 function fail(source: string, file: string, node: Node, message: string): never {
   throw new Error(`${location(source, file, node.getStart())}: ${message}`);
-}
-
-function refuse(source: string, file: string, node: Node, what: string): never {
-  fail(source, file, node, `${what} arrives in a later milestone; this milestone compiles static components only.`);
 }
 
 function contextUse(node: Node, headNames: ReadonlySet<string>): string | undefined {
@@ -87,24 +73,6 @@ function refuseContextOutsideComponents(
   });
 }
 
-function refuseLaterFeatures(tree: SourceFile, source: string, file: string): void {
-  walk(tree, (node) => {
-    const rune = runeOf(node);
-    if (rune !== undefined && rune !== "$id") refuse(source, file, node, `\`${rune}\``);
-    if (isJsxAttribute(node) || isJsxSpreadAttribute(node)) {
-      const host = isHostTag(node.parent.parent as JsxTagged);
-      if (isJsxSpreadAttribute(node)) {
-        if (host) refuse(source, file, node, "A spread attribute on an HTML element");
-        return undefined;
-      }
-      const name = jsxAttributeName(node);
-      if (reservedAttributes.has(name)) refuse(source, file, node, `The \`${name}\` attribute`);
-      if (/^on[A-Z]/.test(name) || (host && /^on/i.test(name))) refuse(source, file, node, `The \`${name}\` handler`);
-    }
-    return undefined;
-  });
-}
-
 function indentBefore(source: string, offset: number): string | undefined {
   const lineStart = source.lastIndexOf("\n", offset - 1) + 1;
   const lead = source.slice(lineStart, offset);
@@ -113,7 +81,6 @@ function indentBefore(source: string, offset: number): string | undefined {
 
 export function emitServer(input: EmitServerInput): EmitServerResult {
   const { file, sourceText: source, tree } = input;
-  refuseLaterFeatures(tree, source, file);
 
   const imports = tree.statements.filter(isImportDeclaration);
   const insertions = new Map<number, string[]>();

@@ -487,17 +487,16 @@ describe("emit-server", () => {
     );
   });
 
-  for (const [file, feature] of [
-    ["unit/rune.tsx", "$state"],
-    ["unit/handler.tsx", "onClick"],
-    ["unit/key.tsx", "key"],
-    ["unit/ref.tsx", "ref"],
+  for (const [file, feature, ending] of [
+    ["unit/rune.tsx", "$state", /a later task of this milestone builds it\.$/],
+    ["unit/handler.tsx", "onClick", /a later task of this milestone builds it\.$/],
+    ["unit/key.tsx", "key", /it arrives in Milestone 4\.$/],
+    ["unit/ref.tsx", "ref", /it arrives in Milestone 3\.$/],
   ] as const) {
-    test(`refuses ${feature} with an error naming a later milestone`, () => {
+    test(`refuses ${feature} with an error naming what builds it`, () => {
       assert.throws(
         () => emitter.emit(file),
-        (error: unknown) =>
-          error instanceof Error && error.message.includes(feature) && /later milestone/.test(error.message),
+        (error: unknown) => error instanceof Error && error.message.includes(feature) && ending.test(error.message),
       );
     });
   }

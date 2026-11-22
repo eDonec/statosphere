@@ -30,6 +30,7 @@ import {
   isArrayLiteralExpression,
   isExportDeclaration,
   isImportDeclaration,
+  isNamedExports,
   isNoSubstitutionTemplateLiteral,
   isNumericLiteral,
   isObjectLiteralExpression,
@@ -187,12 +188,35 @@ export function isComponentFunction(node: Node, options?: { pageModule?: boolean
 }
 
 function hasComponentName(node: ComponentFunction): boolean {
-  const name = isFunctionDeclaration(node)
-    ? node.name
-    : isVariableDeclaration(node.parent)
-      ? node.parent.name
-      : undefined;
-  return name !== undefined && isIdentifier(name) && /^[A-Z]/.test(name.text);
+  return /^[A-Z]/.test(functionNameOf(node) ?? "");
+}
+
+export function functionNameOf(fn: ComponentFunction): string | undefined {
+  const name = isFunctionDeclaration(fn) ? fn.name : isVariableDeclaration(fn.parent) ? fn.parent.name : undefined;
+  return name !== undefined && isIdentifier(name) ? name.text : undefined;
+}
+
+export function exportNameOf(fn: ComponentFunction): string | undefined {
+  if (isDefaultExport(fn)) return "default";
+  const declaration = isFunctionDeclaration(fn) ? fn : isVariableDeclaration(fn.parent) ? fn.parent : undefined;
+  const name = functionNameOf(fn);
+  if (declaration === undefined || name === undefined) return undefined;
+  if ((getCombinedModifierFlags(declaration) & ModifierFlags.Export) !== 0) return name;
+  const statement = isVariableDeclaration(declaration) ? declaration.parent.parent : declaration;
+  const tree = fn.getSourceFile();
+  if (statement.parent !== tree) return undefined;
+  for (const exported of tree.statements) {
+    if (isExportAssignment(exported) && !exported.isExportEquals) {
+      if (isIdentifier(exported.expression) && exported.expression.text === name) return "default";
+    } else if (isExportDeclaration(exported) && !exported.isTypeOnly && exported.moduleSpecifier === undefined) {
+      const clause = exported.exportClause;
+      if (clause === undefined || !isNamedExports(clause)) continue;
+      for (const specifier of clause.elements) {
+        if (!specifier.isTypeOnly && (specifier.propertyName ?? specifier.name).text === name) return specifier.name.text;
+      }
+    }
+  }
+  return undefined;
 }
 
 function isDefaultExport(node: ComponentFunction): boolean {

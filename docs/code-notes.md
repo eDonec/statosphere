@@ -72,6 +72,16 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Analyse
 
+- `refuseNamed` in `analyse/index.ts` makes one walk in source order and throws a plain `Error`, with no `SS` code, at the first refused node, so a module with several refused constructs reports the first one.
+  It takes the place of M0's `refuseLaterFeatures` and keeps its detection: a rune by `runeOf`, an attribute matching `on[A-Z]` on any element or starting with `on` in any case on a host element.
+  Until task 3 of M1 it also refuses `$state`, `$derived` and every `on*` handler, so no live component reaches `findComponents` through `analyse`; `test/analyse.test.ts` calls `findComponents` on a `Work` directly.
+  `$id` and `$dev` are not refused, and neither is a spread attribute on a component.
+- The error location comes from `location` in `diagnostics/index.ts`, which `emitServer` uses too.
+- `findComponents` finds every component function, nested ones included, and marks it live from its own body only: a component function nested in it is skipped.
+- A component's export name comes from `exportNameOf` in `ts/nodes.ts`: `export` on the declaration or its variable statement, `export default` of the function or of its name, or the first `export { name as alias }` in source order for a top-level declaration.
+- `idKey` resolves `file` against `root` and makes it relative to `srcDir`, so `test/helpers/emit.ts` sets `srcDir` to the folder of `file` and a fixture's key starts with `input.tsx#`.
+- The plugin's `component` flag of a module record is `model.components.length > 0`.
+
 ## Emit
 
 - `emitServer({ file, sourceText, tree, pageModule, rootLayout })` in `emit-server/index.ts` returns `{ code, ranges, diagnostics }`; `file` is the root-relative path with `/` separators, written once as `$file`, and `pageModule` makes the default export a component whatever its name.
@@ -99,7 +109,7 @@ Terms are defined in `SPEC.md` section 3.
   The parameter list is parenthesised when the character before `parameters.pos` is `(`.
 - Every component function records its use, whether or not its module imports CSS, because CSS can reach a component module through a module with no component (`moduleCss` in `src/build/css-graph.ts`).
   `$ctx.used($file);` goes right after a block body's `{`, on its own line with the first statement's indentation when that statement starts a line; an expression body becomes `($ctx.used($file), <body>)`.
-- Until M1, `emitServer` throws a plain `Error`, with no `SS` code, for a call of any rune but `$id`, a `key`, `ref`, `use` or `load` attribute, an attribute matching `on[A-Z]` on any element or starting with `on` (any case) on a host element, and a spread attribute on a host element.
+- `emitServer` no longer refuses constructs of later milestones: `analyse` runs before it, in the plugin and in `test/helpers/emit.ts`, and throws those refusals (see "Analyse").
   A spread attribute on a component is compiled as an object spread.
 - `emitServer` also throws a plain `Error` for a use of the render context outside every component function: `$id()`, a component call, `<Head>`, or a URL attribute, since `$u` takes `$ctx`; JSX inside a function nested in a component is inside it.
   Without this the emitted code would compile and then fail at render with a `ReferenceError` for `$ctx`.
