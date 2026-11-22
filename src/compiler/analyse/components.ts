@@ -17,13 +17,14 @@ import {
   isReturnStatement,
   type JsxTagged,
   jsxAttributeName,
+  jsxTagName,
   type Node,
   type ReturnStatement,
   runeOf,
   walk,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
-import { type ComponentSyntax, type ComponentWork, type HostElement, refuseLater, report, type Work } from "./index.ts";
+import { type ComponentSyntax, type ComponentWork, type HostElement, report, type Work } from "./index.ts";
 
 export function isFunctionLike(node: Node): boolean {
   return isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node);
@@ -87,6 +88,8 @@ function emptySyntax(): ComponentSyntax {
     handlerFor: new Map(),
     bindingFor: new Map(),
     captureNodes: new Map(),
+    captureElements: new Map(),
+    loopIndex: new Map(),
     marked: new Map(),
   };
 }
@@ -100,7 +103,10 @@ function checkRoot(work: Work, component: ComponentWork): void {
   syntax.returned = returned === undefined ? undefined : unwrap(returned);
   syntax.rootElement = syntax.returned === undefined ? undefined : hostElementOf(syntax.returned);
   if (syntax.rootElement !== undefined) {
-    component.root = { start: syntax.rootElement.getStart(), end: syntax.rootElement.end };
+    const root = syntax.rootElement;
+    const tag = jsxTagName(isJsxElement(root) ? root.openingElement : root);
+    component.root = { start: root.getStart(), end: root.end };
+    component.rootHtml = tag !== "svg" && tag !== "math";
     return;
   }
   const at = syntax.returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn);
@@ -126,6 +132,7 @@ export function findComponents(work: Work): void {
       id: "",
       nested: false,
       root: { start: 0, end: 0 },
+      rootHtml: true,
       states: [],
       derived: [],
       clientFunctions: [],
@@ -153,12 +160,5 @@ export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>): 
     });
     const type = props.get(component);
     component.nested = other !== undefined || (type !== undefined && work.input.queries.holdsHtml(type));
-    if (component.nested) {
-      refuseLater(
-        work,
-        other ?? component.fn,
-        "A live component whose JSX holds a component, or whose props may hold JSX,",
-      );
-    }
   }
 }

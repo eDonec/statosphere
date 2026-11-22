@@ -139,6 +139,30 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     5,
   ],
   [
+    "class-form",
+    box(["let n = $state(0);", "return <p class={n}>{n}</p>;"]),
+    "n}>",
+    "A `class` binding that is not a string or an array or object literal of class names",
+    "none",
+  ],
+  [
+    "style-form",
+    box(['let css = $state({ color: "red" });', "return <p style={css}>x</p>;"]),
+    "css}>",
+    "A `style` binding that is not a string or an object literal of plain entries",
+    "none",
+  ],
+  [
+    "outer-loop",
+    box(
+      ["let n = $state(0);", "return <div>{rows.map((row) => <ul>{row.cells.map((cell) => <li onClick={() => (n = row.id)}>{cell}</li>)}</ul>)}</div>;"],
+      "{ rows }: { rows: { id: number; cells: string[] }[] }",
+    ),
+    "row.id)",
+    "Client code that reads a name of an outer loop's callback",
+    "none",
+  ],
+  [
     "text-type",
     box(["let on = $state(false);", "return <p>{on}</p>;"]),
     "on}",
@@ -216,21 +240,8 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
 ];
 
 const laterTask: readonly (readonly [string, string, string, string])[] = [
-  ["attribute", box(["let n = $state(0);", "return <button disabled={n > 1} onClick={() => (n += 1)}>+</button>;"]), "disabled", "An attribute binding"],
   ["mixed-text", box(["let n = $state(0);", "return <p>Count: {n}</p>;"]), "{n}", "A text binding mixed with other children"],
   ["component-child", box(["let n = $state(0);", "return <div><Card>{n}</Card></div>;"], "", card), "{n}", "A text binding that is not inside a host element"],
-  [
-    "map-element",
-    box(["let n = $state(0);", "return <div>{list.map((x) => <button onClick={() => (n += 1)}>{x}</button>)}</div>;"], "{ list }: { list: string[] }"),
-    "<button",
-    "A marked element inside a `.map()` callback",
-  ],
-  [
-    "maybe-element",
-    box(["let n = $state(0);", "return <div>{ok && <button onClick={() => (n += 1)}>+</button>}</div>;"], "{ ok }: { ok: boolean }"),
-    "<button",
-    "A marked element that the build may render zero or several times",
-  ],
   [
     "derived-read",
     box(["let n = $state(0);", "const d = $derived(n * 2);", "return <button onClick={() => console.log(d)}>+</button>;"]),
@@ -261,12 +272,6 @@ const laterTask: readonly (readonly [string, string, string, string])[] = [
     "Nested elements that handle the same event",
   ],
   ["prop-handler", box(["let n = $state(0);", "return <div><Card onPick={() => (n += 1)} /></div>;"], "", card), "onPick={", "A handler passed as a prop to a component"],
-  [
-    "iteration-read",
-    box(["let n = $state(\"\");", "return <div>{list.map((x) => <button onClick={() => (n = x)}>{x}</button>)}</div>;"], "{ list }: { list: string[] }"),
-    "x)}>",
-    "Client code that reads a name of a `.map()` callback",
-  ],
   ["process", box(["let n = $state(0);", "return <button onClick={() => (n = process.pid)}>{n}</button>;"]), "process", "Client code that reaches `process` or a Node module"],
   [
     "statosphere",
@@ -282,25 +287,10 @@ const laterTask: readonly (readonly [string, string, string, string])[] = [
   ],
   ["shorthand", box(["let n = $state(0);", "return <button onClick={() => console.log({ n })}>+</button>;"]), "n })", "A shorthand property in client code"],
   [
-    "ownership",
-    box(["let n = $state(0);", "return <div><Card /><button onClick={() => (n += 1)}>+</button></div>;"], "", card),
-    "<Card />",
-    "A live component whose JSX holds a component, or whose props may hold JSX,",
-  ],
-  [
     "env",
     box(['const key = process.env.KEY ?? "";', "let n = $state(\"\");", "return <button onClick={() => (n = key)}>{n}</button>;"]),
     "key)",
     "A capture whose value may come from `process.env`",
-  ],
-  [
-    "html-capture",
-    box(["let n = $state(\"\");", "return <button onClick={() => (n = String(kids))}>{n}</button>;"], "{ kids }: { kids: Html }", [
-      'import type { Html } from "statosphere/render";',
-      "",
-    ]),
-    "kids))",
-    "Client code that reads a value holding rendered JSX",
   ],
   [
     "promise-capture",
@@ -333,7 +323,9 @@ const allowed: readonly (readonly [string, string])[] = [
   ["a client function as an on* value", box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={inc}>{n}</button>;"])],
 ];
 
-files["counter/input.tsx"] = readFileSync(join(repoRoot, "fixtures", "counter", "input.tsx"), "utf8");
+for (const name of ["counter", "tabs", "captures"]) {
+  files[`${name}/input.tsx`] = readFileSync(join(repoRoot, "fixtures", name, "input.tsx"), "utf8");
+}
 for (const [name, source] of laterNamed) files[`named/${name}.tsx`] = source;
 for (const [name, source] of laterTask) files[`later/${name}.tsx`] = source;
 allowed.forEach(([, source], index) => {
@@ -570,35 +562,137 @@ describe("the model of Counter", () => {
   });
 
   test("costs two batched requests and the six that prime its props type", () => {
-    let requests = 0;
-    const counting = openSession(join(root, "tsconfig.json"), {
-      createApi(cwd) {
-        const api = startApi(cwd);
-        const client = (api as unknown as { client: { apiRequest: (...args: unknown[]) => unknown } }).client;
-        const send = client.apiRequest.bind(client);
-        client.apiRequest = (...args: unknown[]) => {
-          requests += 1;
-          return send(...args);
-        };
-        return api;
-      },
+    assert.equal(requestsFor("counter"), 8);
+  });
+});
+
+function requestsFor(name: string): number {
+  let requests = 0;
+  const counting = openSession(join(root, "tsconfig.json"), {
+    createApi(cwd) {
+      const api = startApi(cwd);
+      const client = (api as unknown as { client: { apiRequest: (...args: unknown[]) => unknown } }).client;
+      const send = client.apiRequest.bind(client);
+      client.apiRequest = (...args: unknown[]) => {
+        requests += 1;
+        return send(...args);
+      };
+      return api;
+    },
+  });
+  try {
+    const tree = counting.tree(join(root, `${name}/input.tsx`));
+    const before = requests;
+    analyse({
+      file: `${name}/input.tsx`,
+      root,
+      srcDir: join(root, name),
+      tree,
+      session: counting,
+      queries: createQueries(counting),
+      pageModule: true,
     });
-    try {
-      const tree = counting.tree(join(root, "counter/input.tsx"));
-      const before = requests;
-      analyse({
-        file: "counter/input.tsx",
-        root,
-        srcDir: join(root, "counter"),
-        tree,
-        session: counting,
-        queries: createQueries(counting),
-        pageModule: true,
-      });
-      assert.equal(requests - before, 8);
-    } finally {
-      counting.close();
-    }
+    return requests - before;
+  } finally {
+    counting.close();
+  }
+}
+
+describe("the model of Tabs", () => {
+  const { model, diagnostics } = analyse({ ...inputOf("tabs/input.tsx", true), srcDir: join(root, "tabs") });
+  const tabs = model.components[0];
+  const text = files["tabs/input.tsx"] as string;
+  const slice = (range: { start: number; end: number }): string => text.slice(range.start, range.end);
+
+  test("has no diagnostics, the id of input.tsx#Tabs and no ownership filter", () => {
+    assert.deepEqual(diagnostics, []);
+    assert.equal(tabs?.id, "dyur");
+    assert.equal(tabs?.nested, false);
+    assert.deepEqual(tabs?.captures, []);
+  });
+
+  test("two marked elements, both many, each reading the index i from data-i", () => {
+    assert.deepEqual(
+      tabs?.elements.map((e) => [e.marker, e.count, e.index, e.indexReads.map(slice), slice(e.opening).slice(0, 8)]),
+      [
+        [0, "many", "i", ["i", "i", "i"], "<button\n"],
+        [1, "many", "i", ["i"], "<section"],
+      ],
+    );
+  });
+
+  test("an ARIA property, a reflected tabIndex and hidden, and one delegated click handler", () => {
+    assert.deepEqual(
+      tabs?.bindings.map((b) => [b.element, b.target, b.shape, b.mask]),
+      [
+        [0, { kind: "aria", property: "ariaSelected" }, "boolean", 1],
+        [0, { kind: "property", name: "tabIndex" }, "number", 1],
+        [1, { kind: "property", name: "hidden" }, "boolean", 1],
+      ],
+    );
+    assert.deepEqual(tabs?.handlers.map((h) => [h.element, h.event, h.delegated, h.assignsMask]), [[0, "click", true, 1]]);
+  });
+
+  test("costs two batched requests and thirteen that prime its types", () => {
+    assert.equal(requestsFor("tabs"), 15);
+  });
+});
+
+describe("iteration captures", () => {
+  test("each marked element in a loop has its own slots, in source order, with the shapes that pick the data-v form", () => {
+    const text = files["captures/input.tsx"] as string;
+    const { model, diagnostics } = analyse({ ...inputOf("captures/input.tsx", true), srcDir: join(root, "captures") });
+    assert.deepEqual(diagnostics, []);
+    const slice = (range: { start: number; end: number }): string => text.slice(range.start, range.end);
+    const [component] = model.components;
+    assert.deepEqual(
+      component?.captures.filter((c) => c.scope === "iteration").map((c) => [c.element, c.slot, slice(c.expression), c.shape]),
+      [
+        [5, 0, "item.label", "string"],
+        [6, 0, "item.count", "number"],
+        [7, 0, "item.label", "string"],
+        [7, 1, "item.count", "number"],
+      ],
+    );
+    assert.deepEqual(component?.elements.map((e) => [e.marker, e.count, e.index]).filter(([, count]) => count === "many"), [
+      [4, "many", undefined],
+      [5, "many", undefined],
+      [6, "many", undefined],
+      [7, "many", "i"],
+    ]);
+  });
+});
+
+describe("request B after a compiler restart", () => {
+  test("analyse asks for the types again and repeats step 11 once", () => {
+    let generation = 0;
+    let typeCalls = 0;
+    let failed = false;
+    const restarting = {
+      ...session,
+      generation: () => generation,
+      types(nodes: Parameters<typeof session.types>[0]) {
+        typeCalls += 1;
+        return session.types(nodes);
+      },
+      properties(type: Parameters<typeof session.properties>[0]) {
+        if (!failed) {
+          failed = true;
+          generation += 1;
+          throw new Error("The compiler restarted; ask for the types again.");
+        }
+        return session.properties(type);
+      },
+    };
+    const { model, diagnostics } = analyse({
+      ...inputOf("tabs/input.tsx", true),
+      srcDir: join(root, "tabs"),
+      session: restarting,
+      queries: createQueries(restarting),
+    });
+    assert.deepEqual(diagnostics, []);
+    assert.equal(typeCalls, 2);
+    assert.equal(model.components[0]?.bindings.length, 3);
   });
 });
 

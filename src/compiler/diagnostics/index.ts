@@ -1,6 +1,8 @@
 import ss1001 from "./ss1001.ts";
+import ss1003 from "./ss1003.ts";
 import ss1010 from "./ss1010.ts";
 import ss1011 from "./ss1011.ts";
+import ss1012 from "./ss1012.ts";
 import ss1100 from "./ss1100.ts";
 import ss1101 from "./ss1101.ts";
 import ss1102 from "./ss1102.ts";
@@ -39,8 +41,10 @@ export interface DiagnosticDefinition<Args extends readonly unknown[] = readonly
 
 const all: readonly DiagnosticDefinition[] = [
   ss1001,
+  ss1003,
   ss1010,
   ss1011,
+  ss1012,
   ss1100,
   ss1101,
   ss1102,

@@ -93,7 +93,15 @@ Terms are defined in `SPEC.md` section 3.
   Binding expressions and client functions stay in the server variant, so an import they use is never client-only.
 - Request B is one `session.types` call over the capture expressions, the binding expressions and the props parameter of each live component; `typesStep` in `index.ts` repeats it once when the compiler restarted during it, dropping the diagnostics the failed attempt added.
   For `Counter` analyse makes eight requests: A, B and the six that prime the props type (five for the object, one for `number | undefined`); `test/analyse.test.ts` counts them by wrapping the API client's `apiRequest`.
-- `Counter`'s own id in the fixture is `vdir` (`input.tsx#Counter`) and on the reference site `uhwz` (`components/counter.tsx#Counter`).
+- `Counter`'s own id in the fixture is `vdir` (`input.tsx#Counter`) and on the reference site `uhwz` (`components/counter.tsx#Counter`); `Tabs` is `dyur` in the fixture and `tccl` on the reference site, and costs 15 requests (A, B and thirteen that prime its types).
+- A name of a `.map()` callback read in client code belongs to the marked element whose handler or binding reads it; it must be declared by that element's innermost `.map()` callback (`innerLoop` in `markers.ts`), or it is refusal 19.
+  A read of the callback's second parameter goes to `loopIndex` and becomes the element's `index` and `indexReads`; any other read is an iteration capture, grouped and chained like an instance capture, with slots numbered per element.
+  Captures and loop indexes are kept against the syntax element in step 10 and get their marker number in `numberMarkers` (step 12), as bindings and handlers do.
+- `Capture.shape`, `MarkedElement.indexReads`, `ComponentModel.rootHtml` and the `entries` and `property` fields of the `class` and `style` targets are model fields the milestone file does not list: emit-client needs them to choose `data-v`'s form, to declare the index only where it is read, to pick `className` or `setAttribute` on an `<svg>` root, and to write a literal `class` or `style` binding without the tree.
+- A `style` object literal becomes one binding per entry that reads state, each with the entry's own shape and mask; a `class` literal stays one binding whose entries emit-client turns into `[...].filter(Boolean).join(" ")`.
+- An attribute binding's target is chosen in step 11, because a reflected property applies only for its shape: `hidden` typed `true | null` is a `boolean` target with `!!v`, not `el.hidden`.
+- `SS1012` (`checkReserved` in `bindings.ts`) runs on every module, static ones included, before analyse stops for a module with no live component, because a hand-written `data-c` breaks the page entry whatever component holds it; names are compared in lower case, on host elements only.
+- `delegateLoops` in `events.ts` runs after `numberMarkers`: an inline handler on a `many` element is delegated even when it is the only handler of its event, since `count` is not known when handlers are found.
 - The error location comes from `location` in `diagnostics/index.ts`, which `emitServer` uses too.
 - `findComponents` finds every component function, nested ones included, and marks it live from its own body only: a component function nested in it is skipped.
 - A component's export name comes from `exportNameOf` in `ts/nodes.ts`: `export` on the declaration or its variable statement, `export default` of the function or of its name, or the first `export { name as alias }` in source order for a top-level declaration.
@@ -112,6 +120,12 @@ Terms are defined in `SPEC.md` section 3.
 - A capture's local in the attach function is the author's name for a bare name and `$p<slot>` for a chain or a state initialiser (`captureLocal`); `copyCode` copies a range and replaces each capture read inside it by that local, leaving a read that already reads as its local untouched.
 - The flush function is written only when the component has a binding and some handler assigns state, and a lookup only for an element whose binding the flush writes or whose handler is direct; a delegated handler needs no lookup.
 - `bindingStatement` is split around a placeholder value so the binding expression is copied by range at each place the statement uses it.
+  It wraps the value in parentheses wherever an operator follows or precedes it (`(v) ?? null`, `!!(v)`, the `== null` test), and the general rows copy the expression three times, so a binding expression is evaluated more than once in those rows.
+- A `many` element's flush statements run in one `forEach` per run of adjacent bindings on that element; the callback starts with `const <index> = +$el.dataset.i;` only when one of those statements reads the index, and with the `data-v` locals only when one reads an iteration capture.
+  An iteration capture's local is the author's name for a bare name and `$p<marker>_<slot>` for a chain, so it never shadows an instance capture's `$p<slot>`.
+- A delegated listener with one handler is written as `const $hit = $ev.target.closest(selector); if ($hit) …`, as the `Tabs` example shows; with several handlers it keeps the `Counter` form unless a handler reads the loop or the ownership filter is on, in which case each branch assigns `$hit` from its own `closest` call.
+- With `nested` set, `$own` (`$el.closest("[data-c]") === $root`) is declared before the lookups; a `one` lookup becomes `[...querySelectorAll(selector)].find($own)`, a `many` one `.filter($own)`, and a delegated branch adds `&& $own($hit)`.
+- A captured member chain in the server variant is written `a?.b ?? null`, so a chain under a false build-time condition gives `null`, which `serialise` accepts, rather than `undefined`, which it refuses.
 - A delegated listener sets `$hit` to `$ev.target` and tests each handler's selector with `$hit.closest` in source order, as the `Counter` worked example shows; a named handler gets `$e<n>.addEventListener(event, name)` when it needs no flush, and otherwise a wrapper that calls it with the event and then `$flush()`.
   It reads the syntax tree only, which comes from `session.tree`; `typescript/ast` has no parser of its own, because TypeScript 7 parses in its child process.
 - Output is built by one `createSplice` over the source: `emitRange` copies the gaps between rewrite points (outermost JSX, `$id()`, an expression body that gains `$ctx.used`) and insertion points (the `$ctx` parameter, `$ctx.used($file);`, `const $file`), and each rewrite copies its own sub-expressions through `emitNode`, so JSX inside `{...}` is compiled in place.
@@ -290,6 +304,8 @@ Terms are defined in `SPEC.md` section 3.
 - `UPDATE_FIXTURES=1` makes `test/fixtures.test.ts` write `server.ts`, `client.ts`, `layout.server.ts` and `page.html` instead of comparing them.
 - `emit` in `test/helpers/emit.ts` returns `{ server, client, diagnostics }`: `client` is the client variant when the model holds a live component and analyse reported no error.
   A feature folder whose `input.tsx` has a live component must hold `client.ts` and one without must not, and every `data-r` in `page.html` must appear as `"[data-r=<marker>]"` in `client.ts` unless it is a wrapper `<span data-r>`.
+- `test/browser/bindings.spec.ts` runs each row of "Binding statements" on a fresh element and compares the attribute with the same tag parsed from `$a`'s output; a `style` row compares `style.cssText`, because the browser normalises the declaration text, and uses `width`, where `0` is valid and `1`, `"x"` and `true` are not on both sides.
+  The page-side code is typed structurally, because `tsconfig.check.json` has no DOM library.
 - `test/diagnostics.test.ts` checks that each single-file trigger's diagnostics have a two-line message, a fix and a non-empty range inside `trigger.tsx`.
 - `copySite(name, from, skip)` in `test/helpers/site.ts` leaves out the top-level entries named in `skip`; `test/invariants.test.ts` skips `node_modules`, `dist` and `package-lock.json` of `examples/site`, because the copy has its own `node_modules/statosphere` junction.
 
@@ -306,7 +322,8 @@ Terms are defined in `SPEC.md` section 3.
 - The `Counter` of SPEC 4 on `examples/site`, its entry file plus every chunk that file imports statically, is at most 300 bytes and imports nothing; the page entry for that one eager component is at most 200 bytes; `about.html` holds no `<script>` (SPEC 25.1, "0 bytes" of compiler-added script).
   Why: the ceilings are the test of the compiler approach (SPEC 26); a miss is a finding for the owner, never an edited number.
   Enforced by `test/sizes.test.ts`, which builds the site once, finds the chunk from the entry's import, follows its static imports with `staticImports`, and measures `pageEntry` for the component alone with the built URL; guarded by the case beside it that feeds `staticImports` a `from` import, a bare import and a dynamic one.
-  Measured in task 3 of M1: `Counter` 260 bytes, entry 181 bytes.
+  `Tabs` of SPEC 11.3 on the same site, its entry file plus its static imports, is at most 450 bytes; each component's chunk is found through the entry's id map, because the entry imports components in id order.
+  Measured in task 3 of M1: `Counter` 260 bytes, entry 181 bytes; in task 5: `Tabs` 356 bytes, and 423 bytes with `Tab.body` typed as JSX, which turns the ownership filter on.
   Exceptions: none.
   Source: SPEC 25.1.
 - No output file contains the text `innerHTML`, read byte for byte as Latin-1 so binary files are scanned too.

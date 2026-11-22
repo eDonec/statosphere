@@ -1,4 +1,5 @@
-import type { Capture, ComponentModel, Range } from "../analyse/model.ts";
+import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
+import type { Capture, ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { writeListeners } from "./events.ts";
 import { needsFlush, writeFlush } from "./flush.ts";
@@ -7,6 +8,7 @@ export const indent = "  ";
 
 export function captureLocal(component: ComponentModel, capture: Capture, source: string): string {
   const text = source.slice(capture.expression.start, capture.expression.end);
+  if (capture.scope === "iteration") return text.includes(".") ? `$p${capture.element}_${capture.slot}` : text;
   const fromState = component.states.some((state) => state.capture === capture.slot);
   return fromState || text.includes(".") ? `$p${capture.slot}` : text;
 }
@@ -32,6 +34,44 @@ export function copyCode(out: Splice, component: ComponentModel, source: string,
 
 export function lookupName(marker: number): string {
   return marker === -1 ? "$root" : `$e${marker}`;
+}
+
+export function elementOf(component: ComponentModel, marker: number): MarkedElement | undefined {
+  return component.elements.find((e) => e.marker === marker);
+}
+
+const within = (ranges: readonly Range[]) => (read: Range): boolean =>
+  ranges.some((range) => range.start <= read.start && read.end <= range.end);
+
+export function readsLoop(component: ComponentModel, marker: number, ranges: readonly Range[]): boolean {
+  const element = elementOf(component, marker);
+  if (element === undefined) return false;
+  const inside = within(ranges);
+  return element.indexReads.some(inside) || iterationCaptures(component, marker).some((c) => c.reads.some(inside));
+}
+
+export function writeLoopLocals(
+  out: Splice,
+  component: ComponentModel,
+  source: string,
+  marker: number,
+  el: string,
+  ranges: readonly Range[],
+  depth: string,
+): void {
+  const element = elementOf(component, marker);
+  if (element === undefined) return;
+  const inside = within(ranges);
+  if (element.index !== undefined && element.indexReads.some(inside)) {
+    out.insert(`${depth}const ${element.index} = +${el}.dataset.i;\n`);
+  }
+  const captures = iterationCaptures(component, marker);
+  if (!captures.some((c) => c.reads.some(inside))) return;
+  const locals = captures.map((capture) => captureLocal(component, capture, source));
+  const form = dataVForm(captures.map((c) => c.shape));
+  if (form === "s") out.insert(`${depth}const ${locals[0]} = ${el}.dataset.v;\n`);
+  else if (form === "n") out.insert(`${depth}const ${locals[0]} = +${el}.dataset.v;\n`);
+  else out.insert(`${depth}const [${locals.join(", ")}] = JSON.parse(${el}.dataset.v);\n`);
 }
 
 function writeCaptures(out: Splice, component: ComponentModel, source: string): void {
@@ -71,10 +111,16 @@ function lookups(component: ComponentModel, flush: boolean): number[] {
 }
 
 function writeLookups(out: Splice, component: ComponentModel, flush: boolean): void {
-  for (const marker of lookups(component, flush)) {
-    const element = component.elements.find((e) => e.marker === marker);
-    if (element?.count !== "one") throw new Error(`Marker ${marker} of ${component.name} has no lookup the emitter writes yet.`);
-    out.insert(`${indent}const ${lookupName(marker)} = $root.querySelector("[data-r=${component.id}${marker}]");\n`);
+  const markers = lookups(component, flush);
+  const owned = component.nested && (markers.length > 0 || component.handlers.some((handler) => handler.delegated));
+  if (owned) out.insert(`${indent}const $own = ($el) => $el.closest("[data-c]") === $root;\n`);
+  for (const marker of markers) {
+    const many = elementOf(component, marker)?.count === "many";
+    const selector = JSON.stringify(`[data-r=${component.id}${marker}]`);
+    let lookup: string;
+    if (!component.nested) lookup = `$root.${many ? "querySelectorAll" : "querySelector"}(${selector})`;
+    else lookup = `[...$root.querySelectorAll(${selector})].${many ? "filter" : "find"}($own)`;
+    out.insert(`${indent}const ${lookupName(marker)} = ${lookup};\n`);
   }
 }
 

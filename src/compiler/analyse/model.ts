@@ -19,6 +19,7 @@ export interface ComponentModel {
   id: string;
   nested: boolean;
   root: Range;
+  rootHtml: boolean;
   states: readonly StateVariable[];
   derived: readonly DerivedConstant[];
   clientFunctions: readonly ClientFunction[];
@@ -59,6 +60,7 @@ export interface MarkedElement {
   opening: Range;
   count: "one" | "many";
   index: string | undefined;
+  indexReads: readonly Range[];
   wrapper: boolean;
   html: boolean;
 }
@@ -68,15 +70,24 @@ export type BindingTarget =
   | { kind: "aria"; property: string }
   | { kind: "boolean"; name: string }
   | { kind: "attribute"; name: string }
-  | { kind: "class"; form: "string" | "literal" }
-  | { kind: "style"; form: "string" | "literal" }
+  | { kind: "class"; form: "string" }
+  | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
+  | { kind: "style"; form: "string" }
+  | { kind: "style"; form: "literal"; property: string }
   | { kind: "text" };
+
+export type Shape = "string" | "number" | "boolean" | "general";
+
+export interface ClassEntry {
+  name: string | undefined;
+  value: Range;
+}
 
 export interface Binding {
   element: number;
   target: BindingTarget;
   expression: Range;
-  shape: "string" | "number" | "boolean" | "general";
+  shape: Shape;
   mask: number;
 }
 
@@ -99,6 +110,7 @@ export interface Capture {
   expression: Range;
   reads: readonly Range[];
   offset: number;
+  shape: Shape;
 }
 
 export interface FlushPlan {

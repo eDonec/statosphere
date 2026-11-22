@@ -1,66 +1,180 @@
-import { urlAttributes } from "../html-tables.ts";
+import ss1012 from "../diagnostics/ss1012.ts";
+import { ariaProperties, booleanAttributes, compilerAttributes, reflectedProperties, urlAttributes } from "../html-tables.ts";
+import type { Type } from "../ts/queries.ts";
 import {
+  type Expression,
+  isArrayLiteralExpression,
+  isBinaryExpression,
+  isConditionalExpression,
   isHostTag,
+  isIdentifier,
   isJsxAttribute,
   isJsxElement,
+  isObjectLiteralExpression,
+  isPropertyAssignment,
+  isStringLiteral,
+  type JsxAttribute,
   type JsxTagged,
   jsxAttributeName,
   jsxTagName,
   type Node,
+  type ObjectLiteralExpression,
+  SyntaxKind,
   significant,
+  walk,
 } from "../ts/nodes.ts";
-import type { Type } from "../ts/queries.ts";
 import type { Names } from "./captures.ts";
-import { type HostElement, liveComponents, rangeOf, refuse, refuseLater, type Work } from "./index.ts";
-import type { Binding } from "./model.ts";
+import { callsMask, maskOf, unwrap } from "./classify.ts";
+import { type BindingSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, refuseLater, report, type Work } from "./index.ts";
+import { isHtml } from "./markers.ts";
+import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
 
 const controls: ReadonlySet<string> = new Set(["input", "select", "textarea"]);
+const reserved: ReadonlySet<string> = new Set(compilerAttributes);
 
-export function findBindings(work: Work, _names: Names): readonly Node[] {
+export function checkReserved(work: Work): void {
+  walk(work.input.tree, (node) => {
+    if (!isJsxAttribute(node) || !isHostTag(node.parent.parent as JsxTagged)) return undefined;
+    const name = jsxAttributeName(node);
+    if (!reserved.has(name.toLowerCase())) return undefined;
+    report(work, {
+      code: ss1012.code,
+      severity: ss1012.severity,
+      start: node.name.getStart(),
+      end: node.name.end,
+      message: ss1012.message(name),
+      fix: ss1012.fix(name),
+    });
+    return undefined;
+  });
+}
+
+function refuseClass(work: Work, node: Node): never {
+  return refuse(work, node, "A `class` binding that is not a string or an array or object literal of class names", "none");
+}
+
+function refuseStyle(work: Work, node: Node): never {
+  return refuse(work, node, "A `style` binding that is not a string or an object literal of plain entries", "none");
+}
+
+function isClassArrayEntry(entry: Node): boolean {
+  const inner = unwrap(entry);
+  if (isStringLiteral(inner)) return true;
+  if (isBinaryExpression(inner)) {
+    return inner.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken && isStringLiteral(unwrap(inner.right));
+  }
+  return isConditionalExpression(inner) && isStringLiteral(unwrap(inner.whenTrue)) && isStringLiteral(unwrap(inner.whenFalse));
+}
+
+function keyOf(entry: Node): string | undefined {
+  if (!isPropertyAssignment(entry)) return undefined;
+  if (isIdentifier(entry.name) || isStringLiteral(entry.name)) return entry.name.text;
+  return undefined;
+}
+
+function classEntries(work: Work, value: Node): ClassEntry[] | undefined {
+  if (isArrayLiteralExpression(value)) {
+    return value.elements.map((entry) => {
+      if (!isClassArrayEntry(entry)) refuseClass(work, entry);
+      return { name: undefined, value: rangeOf(entry) };
+    });
+  }
+  if (!isObjectLiteralExpression(value)) return undefined;
+  return value.properties.map((entry) => {
+    const key = keyOf(entry);
+    if (key === undefined || !isPropertyAssignment(entry)) refuseClass(work, entry);
+    return { name: key, value: rangeOf((entry as { initializer: Node }).initializer) };
+  });
+}
+
+function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, target: BindingTarget, value: Node, mask: number): void {
+  const binding: Binding = { element: -1, target, expression: rangeOf(value), shape: "general", mask };
+  component.bindings.push(binding);
+  component.syntax.bindingFor.set(binding, { ...found, value });
+  nodes.push(value);
+}
+
+function styleEntries(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, value: ObjectLiteralExpression): void {
+  for (const entry of value.properties) {
+    const key = keyOf(entry);
+    if (key === undefined || !isPropertyAssignment(entry)) refuseStyle(work, entry);
+    const initialiser = (entry as { initializer: Expression }).initializer;
+    const read = maskOf(component, names, initialiser);
+    const mask = read.reads | callsMask(read.calls, "reads");
+    if (mask !== 0) add(component, nodes, found, { kind: "style", form: "literal", property: key as string }, initialiser, mask);
+  }
+}
+
+export function findBindings(work: Work, names: Names): readonly Node[] {
   const nodes: Node[] = [];
   for (const component of liveComponents(work)) {
     const { syntax } = component;
     for (const found of syntax.bindings) {
       const { expression } = found;
+      const value = expression.expression as Expression;
       const parent = expression.parent;
       if (isJsxAttribute(parent)) {
         const opening = parent.parent.parent as JsxTagged;
-        const name = jsxAttributeName(parent).toLowerCase();
-        if ((name === "value" || name === "checked") && controls.has(jsxTagName(opening))) {
-          refuse(work, parent, `\`${name}\` bound to state on \`<${jsxTagName(opening)}>\``, 4);
+        const name = jsxAttributeName(parent);
+        const lower = name.toLowerCase();
+        const tag = jsxTagName(opening);
+        if ((lower === "value" || lower === "checked") && controls.has(tag)) {
+          refuse(work, parent, `\`${lower}\` bound to state on \`<${tag}>\``, 4);
         }
-        if (urlAttributes.has(name)) refuse(work, parent, `A URL attribute (\`${name}\`) bound to state`, 5);
-        refuseLater(work, parent, "An attribute binding");
+        if (urlAttributes.has(lower)) refuse(work, parent, `A URL attribute (\`${lower}\`) bound to state`, 5);
+        const inner = unwrap(value);
+        if (lower === "class") {
+          const entries = classEntries(work, inner);
+          const target: BindingTarget = entries === undefined ? { kind: "class", form: "string" } : { kind: "class", form: "literal", entries };
+          add(component, nodes, found, target, value, found.reads);
+        } else if (lower === "style" && isObjectLiteralExpression(inner)) {
+          styleEntries(work, component, names, nodes, found, inner);
+        } else if (lower === "style") {
+          add(component, nodes, found, { kind: "style", form: "string" }, value, found.reads);
+        } else {
+          add(component, nodes, found, { kind: "attribute", name }, value, found.reads);
+        }
+        continue;
       }
       if (!isJsxElement(parent) || !isHostTag(parent.openingElement)) {
         refuseLater(work, expression, "A text binding that is not inside a host element");
       }
-      const children = significant(parent.children);
-      if (children.length !== 1) refuseLater(work, expression, "A text binding mixed with other children");
-      const binding: Binding = {
-        element: -1,
-        target: { kind: "text" },
-        expression: rangeOf(expression.expression as Node),
-        shape: "general",
-        mask: found.reads,
-      };
-      component.bindings.push(binding);
-      syntax.bindingFor.set(binding, { ...found, element: parent as HostElement });
-      nodes.push(expression.expression as Node);
+      if (significant(parent.children).length !== 1) refuseLater(work, expression, "A text binding mixed with other children");
+      add(component, nodes, { ...found, element: parent as HostElement }, { kind: "text" }, value, found.reads);
     }
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);
   }
   return nodes;
 }
 
+function attributeTarget(name: string, tag: string, html: boolean, shape: Shape): BindingTarget {
+  const lower = name.toLowerCase();
+  const reflected = reflectedProperties.get(lower);
+  if (reflected !== undefined && html && shape === reflected.shape && (reflected.elements?.has(tag) ?? true)) {
+    return { kind: "property", name: reflected.property };
+  }
+  const aria = ariaProperties.get(lower);
+  if (aria !== undefined) return { kind: "aria", property: aria };
+  if (booleanAttributes.has(lower)) return { kind: "boolean", name };
+  return { kind: "attribute", name };
+}
+
 export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
   for (const component of liveComponents(work)) {
+    const root = component.syntax.rootElement as HostElement;
     for (const [binding, found] of component.syntax.bindingFor) {
-      const node = found.expression.expression as Node;
+      const node = found.value ?? (found.expression.expression as Node);
       const type = types.get(node);
       binding.shape = type === undefined ? "general" : work.input.queries.shape(type);
-      if (binding.target.kind === "text" && binding.shape !== "string" && binding.shape !== "number") {
+      const { target, shape } = binding;
+      if (target.kind === "text" && shape !== "string" && shape !== "number") {
         refuse(work, node, "A text binding whose type is not `string` or `number`", "none");
+      }
+      if (target.kind === "class" && target.form === "string" && shape !== "string") refuseClass(work, node);
+      if (target.kind === "style" && target.form === "string" && shape !== "string") refuseStyle(work, node);
+      if (target.kind === "attribute") {
+        const opening = (found.expression.parent as JsxAttribute).parent.parent as JsxTagged;
+        binding.target = attributeTarget(target.name, jsxTagName(opening), isHtml(found.element, root), shape);
       }
     }
   }

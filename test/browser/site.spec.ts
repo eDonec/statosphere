@@ -81,6 +81,26 @@ for (const host of referenceHosts) {
           await counter.getByRole("button", { name: "Decrease" }).click();
           await expect(counter.locator("output")).toHaveText("4");
         });
+
+        test("the tabs attach: clicking the second tab selects it and shows its panel only", async ({ page }) => {
+          await page.goto(new URL("/", baseUrl(host)).href);
+          const tabs = page.locator(".tabs");
+          await expect(tabs).toHaveAttribute("data-enhanced", "");
+          await tabs.getByRole("tab", { name: "Ship" }).click();
+          const buttons = tabs.getByRole("tab");
+          await expect(buttons).toHaveCount(3);
+          for (const [index, selected] of [false, true, false].entries()) {
+            await expect(buttons.nth(index)).toHaveAttribute("aria-selected", String(selected));
+            await expect(buttons.nth(index)).toHaveAttribute("tabindex", selected ? "0" : "-1");
+          }
+          const panels = tabs.locator("[role=tabpanel]");
+          await expect(panels.nth(0)).toBeHidden();
+          await expect(panels.nth(1)).toBeVisible();
+          await expect(panels.nth(1)).toHaveText("Each interactive component ships one small script.");
+          await expect(panels.nth(2)).toBeHidden();
+          await expect(panels.nth(1)).not.toHaveAttribute("hidden");
+          await expect(panels.nth(0)).toHaveAttribute("hidden", "");
+        });
       } else {
         test("the counter shows its initial state and nothing is enhanced", async ({ page }) => {
           await page.goto(new URL("/", baseUrl(host)).href);
@@ -88,6 +108,17 @@ for (const host of referenceHosts) {
           await expect(page.locator(".counter button")).toHaveCount(2);
           await expect(page.locator(".counter button").first()).toBeHidden();
           await expect(page.locator("[data-enhanced]")).toHaveCount(0);
+        });
+
+        test("the tabs show the first panel and hide the tab list", async ({ page }) => {
+          await page.goto(new URL("/", baseUrl(host)).href);
+          const panels = page.locator(".tabs [role=tabpanel]");
+          await expect(panels).toHaveCount(3);
+          await expect(panels.nth(0)).toBeVisible();
+          await expect(panels.nth(1)).toBeHidden();
+          await expect(panels.nth(2)).toBeHidden();
+          await expect(page.locator(".tabs [role=tablist]")).toBeHidden();
+          await expect(page.locator(".tabs")).not.toHaveAttribute("data-enhanced");
         });
       }
 

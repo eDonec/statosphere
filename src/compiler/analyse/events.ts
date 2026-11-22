@@ -123,3 +123,13 @@ export function findHandlers(work: Work, names: Names): void {
     }
   }
 }
+
+export function delegateLoops(work: Work): void {
+  for (const component of liveComponents(work)) {
+    for (const handler of component.handlers) {
+      if (handler.source.kind === "named") continue;
+      const element = component.elements.find((e) => e.marker === handler.element);
+      if (element?.count === "many") handler.delegated = true;
+    }
+  }
+}
