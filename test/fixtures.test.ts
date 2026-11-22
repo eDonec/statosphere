@@ -53,8 +53,6 @@ const emitter = openEmitter("fixtures-parse", {
     "",
   ].join("\n"),
   "unit/no-head.tsx": "export default function Root() {\n  return <html><body /></html>;\n}\n",
-  "unit/rune.tsx": "export function Counter() {\n  let count = $state(0);\n  return <p>{count}</p>;\n}\n",
-  "unit/handler.tsx": "export function Button() {\n  return <button onClick={() => {}}>Go</button>;\n}\n",
   "unit/key.tsx": "export function List() {\n  return <ul><li key=\"a\">A</li></ul>;\n}\n",
   "unit/ref.tsx": "export function Box() {\n  return <div ref={undefined} />;\n}\n",
   "unit/references.tsx": [
@@ -158,25 +156,39 @@ async function importDefault(path: string): Promise<Component> {
   return ((await import(pathToFileURL(path).href)) as { default: Component }).default;
 }
 
+function unmatchedMarkers(html: string, client: string): string[] {
+  const wrappers = new Set([...html.matchAll(/<span data-r="([^"]+)">/g)].map((match) => match[1]));
+  return [...html.matchAll(/ data-r="([^"]+)"/g)]
+    .map((match) => match[1] as string)
+    .filter((marker) => !wrappers.has(marker) && !client.includes(`"[data-r=${marker}]"`));
+}
+
 describe("feature fixtures", () => {
   for (const name of folders) {
     test(name, async () => {
       const folder = join(fixturesRoot, name);
       const page = emitter.emit(`${name}/input.tsx`, { file: "input.tsx" });
       assert.deepEqual(page.diagnostics, []);
-      expectFile(join(folder, "server.ts"), page.code);
+      expectFile(join(folder, "server.ts"), page.server.code);
+      const clientPath = join(folder, "client.ts");
+      if (page.client === undefined) {
+        assert.ok(!existsSync(clientPath), `${clientPath} exists, but input.tsx has no live component`);
+      } else {
+        assert.ok(update || existsSync(clientPath), `${clientPath} is missing, but input.tsx has a live component`);
+        expectFile(clientPath, page.client.code);
+      }
       const hasLayout = `${name}/layout.tsx` in sources;
       const layout = hasLayout
         ? emitter.emit(`${name}/layout.tsx`, { file: "layout.tsx", rootLayout: true })
         : undefined;
       if (layout !== undefined) {
         assert.deepEqual(layout.diagnostics, []);
-        expectFile(join(folder, "layout.server.ts"), layout.code);
+        expectFile(join(folder, "layout.server.ts"), layout.server.code);
       }
 
       const root = writeSite(`fixture-${name}`, {
-        "server.ts": page.code,
-        ...(layout === undefined ? {} : { "layout.server.ts": layout.code }),
+        "server.ts": page.server.code,
+        ...(layout === undefined ? {} : { "layout.server.ts": layout.server.code }),
       });
       const render = (await import(pathToFileURL(join(repoRoot, "dist", "render", "index.js")).href)) as typeof Render;
       const ctx = render.createContext(site);
@@ -194,11 +206,14 @@ describe("feature fixtures", () => {
           layout: "layout.tsx",
           file: "input.tsx",
           expectedLayout: "layout.tsx",
+          preloads: [],
+          entry: undefined,
         });
         assert.ok(finished.ok, "the page is finalised");
         html = finished.html;
       }
       expectFile(join(folder, "page.html"), `${html}\n`);
+      assert.deepEqual(unmatchedMarkers(html, page.client?.code ?? ""), [], "every data-r of page.html is looked up in client.ts");
     });
   }
 });
@@ -375,7 +390,7 @@ describe("JSX types", () => {
 describe("emit-server", () => {
   test("a module that imports no CSS still records its use in every component", () => {
     assert.equal(
-      emitter.emit("unit/no-css.tsx", { file: "src/chip.tsx", pageModule: false }).code,
+      emitter.emit("unit/no-css.tsx", { file: "src/chip.tsx", pageModule: false }).server.code,
       [
         'import { $a, $h, type RenderContext } from "statosphere/render";',
         'import { tone } from "./tone.ts";',
@@ -389,7 +404,7 @@ describe("emit-server", () => {
 
   test("a module that imports CSS records its use first in every component", () => {
     assert.equal(
-      emitter.emit("unit/css.tsx", { file: "src/box.tsx", pageModule: false }).code,
+      emitter.emit("unit/css.tsx", { file: "src/box.tsx", pageModule: false }).server.code,
       [
         'import { $h, type RenderContext } from "statosphere/render";',
         'import "./box.css";',
@@ -407,17 +422,17 @@ describe("emit-server", () => {
   });
 
   test("the head token follows the opening <head> tag when there is no charset or viewport tag", () => {
-    const { code } = emitter.emit("unit/head-open.tsx", { rootLayout: true });
+    const { code } = emitter.emit("unit/head-open.tsx", { rootLayout: true }).server;
     assert.ok(code.includes('$h("<html><head>\\uE000head\\uE001<title>Plain</title></head><body></body></html>")'), code);
   });
 
   test("a root layout with no <head> gets no head token, and only the root layout gets one", () => {
-    assert.ok(!emitter.emit("unit/no-head.tsx", { rootLayout: true }).code.includes("\\uE000head"));
-    assert.ok(!emitter.emit("unit/head-open.tsx", { rootLayout: false }).code.includes("\\uE000head"));
+    assert.ok(!emitter.emit("unit/no-head.tsx", { rootLayout: true }).server.code.includes("\\uE000head"));
+    assert.ok(!emitter.emit("unit/head-open.tsx", { rootLayout: false }).server.code.includes("\\uE000head"));
   });
 
   test("a string that becomes a JavaScript value decodes references as TypeScript's JSX does", () => {
-    const { code } = emitter.emit("unit/references.tsx");
+    const { code } = emitter.emit("unit/references.tsx").server;
     const c = (point: number): string => String.fromCodePoint(point);
     const value = `${c(0xa9)} 2026 ${c(0x2665)} ${c(0xa9)} ${c(0xa9)} &bogus; &`;
     assert.ok(code.includes(`Note({ text: ${JSON.stringify(value)} }, $ctx)`), code);
@@ -434,17 +449,17 @@ describe("emit-server", () => {
   }
 
   test("an empty <style> outside a component needs no render context and compiles", () => {
-    assert.ok(emitter.emit("unit/outside-empty-style.tsx").code.includes('const css = $h("<style></style>");'));
+    assert.ok(emitter.emit("unit/outside-empty-style.tsx").server.code.includes('const css = $h("<style></style>");'));
   });
 
   test("JSX outside a component that needs no render context compiles, and so does JSX in a function inside one", () => {
-    const { code } = emitter.emit("unit/outside-plain.tsx");
+    const { code } = emitter.emit("unit/outside-plain.tsx").server;
     assert.ok(code.includes('const plain = $h("<p class=\\"x\\">", $t(1), "</p>");'), code);
     assert.ok(code.includes('items.map((href) => $h("<li><a", $u("href", href, $ctx, $file, '), code);
   });
 
   test("a URL attribute on an HTML element goes through $u whatever its case, written in lower case, and so does xlink:href", () => {
-    const { code } = emitter.emit("unit/url-case.tsx", { pageModule: false });
+    const { code } = emitter.emit("unit/url-case.tsx", { pageModule: false }).server;
     assert.ok(code.includes('$u("href", u, $ctx, $file, '), code);
     assert.ok(code.includes('$u("src", "/a.png", $ctx, $file, '), code);
     assert.ok(code.includes('$u("action", u, $ctx, $file, '), code);
@@ -470,13 +485,13 @@ describe("emit-server", () => {
     ["unit/map-return.tsx", "List"],
   ] as const) {
     test(`${file}: a component whose return is not literally JSX is still a component`, () => {
-      const { code } = emitter.emit(file, { pageModule: false });
+      const { code } = emitter.emit(file, { pageModule: false }).server;
       assert.match(code, new RegExp(`export function ${name}\\([^)]*\\$ctx: RenderContext\\) \\{\\n  \\$ctx\\.used\\(\\$file\\);`));
     });
   }
 
   test("a function with no JSX in its body, or with a lower-case name, is not a component", () => {
-    const { code } = emitter.emit("unit/not-component.tsx", { pageModule: false });
+    const { code } = emitter.emit("unit/not-component.tsx", { pageModule: false }).server;
     assert.ok(!code.includes("$ctx"), code);
   });
 
@@ -488,8 +503,6 @@ describe("emit-server", () => {
   });
 
   for (const [file, feature, ending] of [
-    ["unit/rune.tsx", "$state", /a later task of this milestone builds it\.$/],
-    ["unit/handler.tsx", "onClick", /a later task of this milestone builds it\.$/],
     ["unit/key.tsx", "key", /it arrives in Milestone 4\.$/],
     ["unit/ref.tsx", "ref", /it arrives in Milestone 3\.$/],
   ] as const) {

@@ -5,16 +5,19 @@ import { safeUrl } from "../src/client/safe-url.ts";
 import type { Route } from "../src/router/routes.ts";
 import {
   $a,
+  $c,
   $h,
   $head,
   $r,
   $t,
   $u,
+  $v,
   createContext,
   finish,
   Html,
   type Part,
   type RenderContext,
+  serialise,
 } from "../src/render/index.ts";
 import { raw } from "../src/render/raw.ts";
 
@@ -451,5 +454,65 @@ describe("$r, the children of <style> and <script>", () => {
     $r(ctx, "style", "a.tsx", 0, 1, "/* </script> <!-- */");
     $r(ctx, "script", "a.tsx", 0, 1, '"</style>"');
     assert.deepEqual(codes(ctx), []);
+  });
+});
+
+describe("serialise, $c and $v", () => {
+  test("serialise writes strings, finite numbers, booleans, null, arrays and plain objects, dropping undefined in an object", () => {
+    assert.deepEqual(serialise("a\"<b"), { json: '"a\\"<b"' });
+    assert.deepEqual(serialise(1.5), { json: "1.5" });
+    assert.deepEqual(serialise(false), { json: "false" });
+    assert.deepEqual(serialise(null), { json: "null" });
+    assert.deepEqual(serialise([1, "x", [true]]), { json: '[1,"x",[true]]' });
+    assert.deepEqual(serialise({ a: 1, gone: undefined, b: { c: null } }), { json: '{"a":1,"b":{"c":null}}' });
+    assert.deepEqual(serialise(Object.assign(Object.create(null), { n: 2 })), { json: '{"n":2}' });
+  });
+
+  test("serialise refuses NaN, the infinities, -0 and undefined outside an object, and every value JSON cannot hold, with its path", () => {
+    assert.deepEqual(serialise(Number.NaN), { bad: "", found: "NaN" });
+    assert.deepEqual(serialise([1, Number.POSITIVE_INFINITY]), { bad: "[1]", found: "Infinity" });
+    assert.deepEqual(serialise({ a: { b: Number.NEGATIVE_INFINITY } }), { bad: ".a.b", found: "-Infinity" });
+    assert.deepEqual(serialise({ zero: -0 }), { bad: ".zero", found: "-0" });
+    assert.deepEqual(serialise([undefined]), { bad: "[0]", found: "undefined" });
+    assert.deepEqual(serialise(undefined), { bad: "", found: "undefined" });
+    assert.deepEqual(serialise({ when: new Date(0) }), { bad: ".when", found: "a Date" });
+    assert.deepEqual(serialise({ "a b": new Map() }), { bad: '["a b"]', found: "a Map" });
+    assert.deepEqual(serialise([() => 1]), { bad: "[0]", found: "a function" });
+    assert.deepEqual(serialise(1n), { bad: "", found: "1n" });
+  });
+
+  test("$c writes data-c alone with no values, and data-p as attribute-escaped JSON with values", () => {
+    const ctx = createContext(site);
+    assert.equal($c(ctx, "abcd", "src/a.tsx", [], []), ' data-c="abcd"');
+    assert.equal($c(ctx, "wxyz", "src/b.tsx", [5, 'say "hi" & <go>'], [10, 20]), ' data-c="wxyz" data-p="[5,&quot;say \\&quot;hi\\&quot; &amp; &lt;go&gt;&quot;]"');
+  });
+
+  test("$c refuses a value serialise refuses, naming the file, the offset and the path", () => {
+    const ctx = createContext(site);
+    assert.throws(() => $c(ctx, "abcd", "src/a.tsx", [1, { when: new Date(0) }], [10, 42]), /^Error: src\/a\.tsx, offset 42: the captured value is not JSON: found a Date at `\.when`/);
+  });
+
+  test("$v writes the raw text for one string, the decimal form for one number, and a JSON array otherwise", () => {
+    const ctx = createContext(site);
+    assert.equal($v(ctx, "s", "src/a.tsx", ['a "b"'], [1]), ' data-v="a &quot;b&quot;"');
+    assert.equal($v(ctx, "n", "src/a.tsx", [12.5], [1]), ' data-v="12.5"');
+    assert.equal($v(ctx, "j", "src/a.tsx", ["x", 2, true], [1, 2, 3]), ' data-v="[&quot;x&quot;,2,true]"');
+    assert.throws(() => $v(ctx, "n", "src/a.tsx", [Number.NaN], [7]), /offset 7/);
+  });
+
+  test("finish lists each component once, eager, sorted by id, with the bytes of data-p its instances wrote", () => {
+    const ctx = createContext(site);
+    $c(ctx, "wxyz", "src/b.tsx", [1, 2], [0, 1]);
+    $c(ctx, "abcd", "src/a.tsx", [], []);
+    $c(ctx, "wxyz", "src/b.tsx", ["é"], [0]);
+    const { usage } = finish(ctx, "");
+    assert.deepEqual(usage.components, [
+      { id: "abcd", load: "eager" },
+      { id: "wxyz", load: "eager" },
+    ]);
+    assert.deepEqual(usage.captures, [
+      { component: "abcd", fields: [], bytes: 0 },
+      { component: "wxyz", fields: [], bytes: "[1,2]".length + Buffer.byteLength('["é"]') },
+    ]);
   });
 });

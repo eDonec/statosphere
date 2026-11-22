@@ -1,10 +1,13 @@
+import type { ComponentModel, MarkedElement, ModuleModel } from "../analyse/model.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import { urlAttributes } from "../html-tables.ts";
-import { type CopiedRange, createSplice } from "../splice.ts";
+import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
   type ComponentFunction,
   isBlock,
+  isCallExpression,
   isComponentFunction,
+  isIdentifier,
   isHostTag,
   isImportDeclaration,
   isJsxAttribute,
@@ -13,19 +16,23 @@ import {
   isJsxOpeningElement,
   isJsxSelfClosingElement,
   jsxAttributeName,
+  type JsxTagged,
   jsxTagName,
   type Node,
   runeOf,
   type SourceFile,
+  significant,
   walk,
 } from "../ts/nodes.ts";
 import { findHeadTarget, headImportNames } from "./head.ts";
-import { emitJsx, literal, rawTextElements, type ServerEmit, significant } from "./jsx.ts";
+import { emitJsx, type LiveParts, literal, type Piece, rawTextElements, type ServerEmit } from "./jsx.ts";
+import { markerParts, rootPart } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
   sourceText: string;
   tree: SourceFile;
+  model: ModuleModel | undefined;
   pageModule?: boolean;
   rootLayout?: boolean;
 }
@@ -77,6 +84,28 @@ function indentBefore(source: string, offset: number): string | undefined {
   const lineStart = source.lastIndexOf("\n", offset - 1) + 1;
   const lead = source.slice(lineStart, offset);
   return /^[ \t]*$/.test(lead) ? lead : undefined;
+}
+
+function liveParts(model: ModuleModel | undefined, out: Splice, source: string): LiveParts | undefined {
+  const live = model?.components.filter((component) => component.live) ?? [];
+  if (live.length === 0) return undefined;
+  const roots = new Map<number, ComponentModel>(live.map((component) => [component.root.start, component]));
+  const marked = new Map<number, [ComponentModel, MarkedElement]>(
+    live.flatMap((component) => component.elements.map((element): [number, [ComponentModel, MarkedElement]] => [element.opening.start, [component, element]])),
+  );
+  return {
+    after(opening: JsxTagged): readonly Piece[] {
+      const at = opening.getStart();
+      const root = roots.get(at);
+      if (root !== undefined) return [() => rootPart(out, root, source)];
+      const found = marked.get(at);
+      return found === undefined ? [] : markerParts(found[0], found[1]);
+    },
+    skipsHandlers(opening: JsxTagged): boolean {
+      const at = opening.getStart();
+      return live.some((component) => component.root.start <= at && at < component.root.end);
+    },
+  };
 }
 
 export function emitServer(input: EmitServerInput): EmitServerResult {
@@ -134,6 +163,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   else insert(lastImport.end, `\nconst $file = ${literal(file)};`);
 
   const out = createSplice(source);
+  const live = liveParts(input.model, out, source);
   const e: ServerEmit = {
     file,
     out,
@@ -141,12 +171,21 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     diagnostics: [],
     headNames,
     headTarget: input.rootLayout === true ? findHeadTarget(tree) : undefined,
+    live,
     emitNode: (node) => emitNode(node),
   };
+  if (live !== undefined) e.helpers.add("$c");
+  const clientOnly = new Set((input.model?.clientOnlyImports ?? []).map((range) => range.start));
 
   const plain = (node: Node): (() => void) | undefined => {
     if (isJsxElementLike(node)) return () => emitJsx(e, node);
-    if (runeOf(node) === "$id") return () => out.insert("$ctx.id()");
+    const rune = runeOf(node);
+    if (rune === "$id") return () => out.insert("$ctx.id()");
+    if ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression)) {
+      const argument = node.arguments[0];
+      return () => (argument === undefined ? out.insert("undefined") : emitNode(argument));
+    }
+    if (isImportDeclaration(node) && clientOnly.has(node.getStart())) return () => {};
     return undefined;
   };
 

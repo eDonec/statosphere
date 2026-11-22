@@ -10,16 +10,15 @@ import {
 } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
 import {
+  type Child,
   type Expression,
   isHostTag,
   isJsxElement,
   isJsxExpression,
   isJsxFragment,
   isJsxSpreadAttribute,
-  isJsxText,
   isStringLiteral,
   type JsxAttribute,
-  type JsxChild,
   type JsxElement,
   type JsxFragment,
   type JsxSelfClosingElement,
@@ -27,7 +26,7 @@ import {
   jsxAttributeName,
   jsxTagName,
   type Node,
-  type NodeArray,
+  significant,
 } from "../ts/nodes.ts";
 import { type HeadKey, type HeadTarget, headKey, headToken } from "./head.ts";
 
@@ -40,14 +39,15 @@ export interface ServerEmit {
   readonly diagnostics: Diagnostic[];
   readonly headNames: ReadonlySet<string>;
   readonly headTarget: HeadTarget | undefined;
+  readonly live: LiveParts | undefined;
   emitNode(node: Node): void;
 }
 
-type Piece = string | (() => void);
+export type Piece = string | (() => void);
 
-interface Child {
-  node: JsxChild;
-  text?: string;
+export interface LiveParts {
+  after(opening: JsxTagged): readonly Piece[];
+  skipsHandlers(opening: JsxTagged): boolean;
 }
 
 const reference = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g;
@@ -72,41 +72,7 @@ export function literal(text: string): string {
   return JSON.stringify(text).replace(/[\uE000\uE001]/g, (c) => `\\u${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
-const lineBreak = /[\n\r\u2028\u2029]/;
-const blank = /[ \t\v\f\u00a0\u1680\u2000-\u200b\u202f\u205f\u3000\ufeff]/;
-
-function cleanText(raw: string): string {
-  const lines: string[] = [];
-  let first = 0;
-  let last = -1;
-  for (let i = 0; i < raw.length; i += 1) {
-    const c = raw[i] as string;
-    if (lineBreak.test(c)) {
-      if (first !== -1 && last !== -1) lines.push(raw.slice(first, last + 1));
-      first = -1;
-    } else if (!blank.test(c)) {
-      last = i;
-      if (first === -1) first = i;
-    }
-  }
-  if (first !== -1) lines.push(raw.slice(first));
-  return lines.join(" ");
-}
-
 export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"]);
-
-export function significant(children: NodeArray<JsxChild>): Child[] {
-  const kept: Child[] = [];
-  for (const node of children) {
-    if (isJsxText(node)) {
-      const text = cleanText(node.text);
-      if (text !== "") kept.push({ node, text });
-    } else if (!isJsxExpression(node) || node.expression !== undefined) {
-      kept.push({ node });
-    }
-  }
-  return kept;
-}
 
 function merge(pieces: readonly Piece[]): Piece[] {
   const merged: Piece[] = [];
@@ -189,9 +155,13 @@ function hostPieces(
 ): void {
   const tag = jsxTagName(opening);
   pieces.push(`<${tag}`);
+  const skipsHandlers = e.live?.skipsHandlers(opening) === true;
   for (const attribute of opening.attributes.properties) {
-    if (!isJsxSpreadAttribute(attribute)) attributePieces(e, attribute, tag, pieces);
+    if (isJsxSpreadAttribute(attribute)) continue;
+    if (skipsHandlers && /^on/i.test(jsxAttributeName(attribute))) continue;
+    attributePieces(e, attribute, tag, pieces);
   }
+  pieces.push(...(e.live?.after(opening) ?? []));
   pieces.push(">");
   if (voidElements.has(tag)) {
     const first = children[0];

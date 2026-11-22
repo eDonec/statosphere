@@ -27,16 +27,33 @@ import {
   type Node,
 } from "typescript/ast";
 import {
+  type Identifier,
   isArrayLiteralExpression,
+  isBindingElement,
+  isBreakStatement,
+  isClassDeclaration,
+  isContinueStatement,
   isExportDeclaration,
+  isExportSpecifier,
+  isImportClause,
   isImportDeclaration,
+  isImportSpecifier,
+  isJsxExpression,
+  isJsxText,
+  isLabeledStatement,
+  isMethodDeclaration,
   isNamedExports,
+  isNamespaceImport,
   isNoSubstitutionTemplateLiteral,
   isNumericLiteral,
   isObjectLiteralExpression,
+  isParameterDeclaration,
   isPrefixUnaryExpression,
   isPropertyAssignment,
   isStringLiteral,
+  isTypeNode,
+  type JsxChild,
+  type NodeArray,
   type SourceFile,
   SyntaxKind,
   type VariableDeclaration,
@@ -86,6 +103,24 @@ export type {
   TypeNode,
 } from "typescript/ast";
 export {
+  NodeFlags,
+  isAssignmentOperator,
+  isClassLikeDeclaration,
+  isFunctionLikeDeclaration,
+  isClassDeclaration,
+  isConditionalExpression,
+  isDeleteExpression,
+  isExportAssignment,
+  isExpressionStatement,
+  isForInStatement,
+  isForOfStatement,
+  isImportClause,
+  isImportSpecifier,
+  isNamespaceImport,
+  isSourceFile,
+  isSpreadAssignment,
+  isSpreadElement,
+  isTypeNode,
   isArrayBindingPattern,
   isArrayLiteralExpression,
   isArrowFunction,
@@ -320,4 +355,108 @@ export function mapCallbackOf(
   if (callback === undefined || (!isArrowFunction(callback) && !isFunctionExpression(callback))) return undefined;
   const index = callback.parameters[1]?.name;
   return { callback, index: index !== undefined && isIdentifier(index) ? index.text : undefined };
+}
+
+function isNameOnly(id: Identifier): boolean {
+  const parent = id.parent;
+  if (isPropertyAccessExpression(parent) || isPropertyAssignment(parent) || isMethodDeclaration(parent)) {
+    return parent.name === id;
+  }
+  if (
+    isVariableDeclaration(parent) ||
+    isParameterDeclaration(parent) ||
+    isFunctionDeclaration(parent) ||
+    isFunctionExpression(parent) ||
+    isClassDeclaration(parent)
+  ) {
+    return parent.name === id;
+  }
+  if (isBindingElement(parent)) return parent.name === id || parent.propertyName === id;
+  return (
+    isLabeledStatement(parent) ||
+    isBreakStatement(parent) ||
+    isContinueStatement(parent) ||
+    isTsJsxAttribute(parent) ||
+    isImportSpecifier(parent) ||
+    isImportClause(parent) ||
+    isNamespaceImport(parent) ||
+    isExportSpecifier(parent)
+  );
+}
+
+export function identifiersIn(root: Node): Identifier[] {
+  const found: Identifier[] = [];
+  walk(root, (node) => {
+    if (isTypeNode(node)) return false;
+    if (isIdentifier(node) && !isNameOnly(node)) found.push(node);
+    return undefined;
+  });
+  return found;
+}
+
+function isDeclaredName(id: Identifier): boolean {
+  const parent = id.parent;
+  if (
+    isVariableDeclaration(parent) ||
+    isParameterDeclaration(parent) ||
+    isBindingElement(parent) ||
+    isFunctionDeclaration(parent) ||
+    isFunctionExpression(parent) ||
+    isClassDeclaration(parent) ||
+    isImportSpecifier(parent) ||
+    isImportClause(parent) ||
+    isNamespaceImport(parent)
+  ) {
+    return parent.name === id;
+  }
+  return false;
+}
+
+export function declaredNames(root: Node): Identifier[] {
+  const found: Identifier[] = [];
+  walk(root, (node) => {
+    if (isTypeNode(node)) return false;
+    if (isIdentifier(node) && isDeclaredName(node)) found.push(node);
+    return undefined;
+  });
+  return found;
+}
+
+export interface Child {
+  node: JsxChild;
+  text?: string;
+}
+
+const lineBreak = /[\n\r\u2028\u2029]/;
+const blank = /[ \t\v\f\u00a0\u1680\u2000-\u200b\u202f\u205f\u3000\ufeff]/;
+
+function cleanText(raw: string): string {
+  const lines: string[] = [];
+  let first = 0;
+  let last = -1;
+  for (let i = 0; i < raw.length; i += 1) {
+    const c = raw[i] as string;
+    if (lineBreak.test(c)) {
+      if (first !== -1 && last !== -1) lines.push(raw.slice(first, last + 1));
+      first = -1;
+    } else if (!blank.test(c)) {
+      last = i;
+      if (first === -1) first = i;
+    }
+  }
+  if (first !== -1) lines.push(raw.slice(first));
+  return lines.join(" ");
+}
+
+export function significant(children: NodeArray<JsxChild>): Child[] {
+  const kept: Child[] = [];
+  for (const node of children) {
+    if (isJsxText(node)) {
+      const text = cleanText(node.text);
+      if (text !== "") kept.push({ node, text });
+    } else if (!isJsxExpression(node) || node.expression !== undefined) {
+      kept.push({ node });
+    }
+  }
+  return kept;
 }

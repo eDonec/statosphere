@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { after, before, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { pageEntry } from "../src/build/entry.ts";
 import { type BuildResult, build } from "../src/build/index.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
 import { jsonReport, textReport } from "../src/build/report.ts";
@@ -558,5 +560,117 @@ describe("finished pages and the report", () => {
         captures: [],
       })),
     });
+  });
+});
+
+describe("the page entry, preloads and script bytes", () => {
+  const name = "output-live";
+  const liveTsconfig = JSON.stringify({
+    compilerOptions: {
+      jsx: "preserve",
+      jsxImportSource: "statosphere",
+      types: ["statosphere"],
+      noEmit: true,
+      module: "nodenext",
+      moduleResolution: "nodenext",
+      allowImportingTsExtensions: true,
+      strict: true,
+    },
+    include: ["src"],
+  });
+  const component = (component: string, step: number): string =>
+    [
+      'import { twice } from "../lib/twice.ts";',
+      "",
+      `export function ${component}() {`,
+      "  let count = $state(0);",
+      `  return <button onClick={() => (count = twice(count + ${step}))}>{count}</button>;`,
+      "}",
+      "",
+    ].join("\n");
+  let siteRoot = "";
+  let result: BuildResult;
+
+  before(async () => {
+    siteRoot = writeSite(name, {
+      "tsconfig.json": liveTsconfig,
+      "stato.config.ts": 'export default { site: "https://example.com" };\n',
+      "src/pages/_layout.tsx": [
+        'import "./site.css";',
+        "",
+        "export default function Layout({ children }: { children: unknown }) {",
+        '  return <html><head><meta charset="utf-8" /></head><body>{children}</body></html>;',
+        "}",
+        "",
+      ].join("\n"),
+      "src/pages/site.css": "body { margin: 0; }\n",
+      "src/pages/index.tsx": [
+        'import { Ones } from "../components/ones.tsx";',
+        'import { Twos } from "../components/twos.tsx";',
+        "",
+        "export default function Index() {",
+        "  return <main><Twos /><Ones /></main>;",
+        "}",
+        "",
+      ].join("\n"),
+      "src/components/ones.tsx": component("Ones", 1),
+      "src/components/twos.tsx": component("Twos", 2),
+      "src/lib/twice.ts": "export const twice = (n: number): number => n * 2;\n",
+    });
+    result = await build({ root: siteRoot, workers: 2 });
+  });
+
+  after(() => removeSite(name));
+
+  test("the head holds the stylesheets, then one modulepreload per shared chunk, then the entry", () => {
+    assert.deepEqual(result.diagnostics, []);
+    const html = readFileSync(join(siteRoot, "dist", "index.html"), "utf8");
+    assert.match(
+      html,
+      new RegExp(
+        [
+          '<head><meta charset="utf-8">',
+          '<link rel="stylesheet" href="/_stato/site-[A-Z0-9]{8}\\.css">',
+          '<link rel="modulepreload" href="/_stato/chunk-[A-Z0-9]{8}\\.js">',
+          '<script type="module">import a from"/_stato/(ones|twos)-[A-Z0-9]{8}\\.js";import b from"/_stato/(ones|twos)-[A-Z0-9]{8}\\.js";',
+          "const M=\\{[a-z]{4}:a,[a-z]{4}:b\\};",
+          'for\\(const r of document\\.querySelectorAll\\("\\[data-c\\]"\\)\\)try\\{M\\[r\\.dataset\\.c\\]\\(r\\);r\\.dataset\\.enhanced=""\\}catch\\(e\\)\\{reportError\\(e\\)\\}',
+          "</script></head>",
+        ].join(""),
+      ),
+    );
+  });
+
+  test("scriptBytes is the entry plus the chunks the page loads, and the report lists those chunks", () => {
+    const html = readFileSync(join(siteRoot, "dist", "index.html"), "utf8");
+    const entry = /<script type="module">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
+    const page = result.report.pages.find((p) => p.url === "/");
+    assert.ok(page !== undefined);
+    assert.equal(page.chunks.length, 3);
+    const chunks = page.chunks.map((chunk) => readFileSync(join(siteRoot, "dist", chunk)));
+    assert.equal(page.scriptBytes, Buffer.byteLength(entry) + chunks.reduce((sum, bytes) => sum + bytes.byteLength, 0));
+    assert.equal(page.scriptGzipBytes, gzipSync(Buffer.concat([Buffer.from(entry), ...chunks]), { level: 9 }).byteLength);
+    assert.match(textReport(result.report), new RegExp(`index\\.html\\s+\\d+ B HTML\\s+${page.scriptBytes} B script`));
+  });
+
+  test("pageEntry: none for a page with no live component, the fixed template for one, and names in id order for two", () => {
+    assert.equal(pageEntry([], new Map()), undefined);
+    assert.equal(
+      pageEntry([{ id: "uhwz", load: "eager" }], new Map([["uhwz", "/_stato/counter-4F1A2B3C.js"]])),
+      'import a from"/_stato/counter-4F1A2B3C.js";const M={uhwz:a};for(const r of document.querySelectorAll("[data-c]"))try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}',
+    );
+    assert.equal(
+      pageEntry(
+        [
+          { id: "zzzz", load: "eager" },
+          { id: "dyur", load: "eager" },
+        ],
+        new Map([
+          ["dyur", "/_stato/tabs-1.js"],
+          ["zzzz", "/a</script>/z.js"],
+        ]),
+      ),
+      'import a from"/_stato/tabs-1.js";import b from"/a\\u003c/script>/z.js";const M={dyur:a,zzzz:b};for(const r of document.querySelectorAll("[data-c]"))try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}',
+    );
   });
 });

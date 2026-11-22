@@ -32,9 +32,10 @@ Last updated: 2026-11-22.
 | Config | `src/config/` | Bundles `stato.config.ts` with esbuild on its own, validates it and fills the defaults |
 | Router | `src/router/` | Maps files under the pages folder to routes, output files and URLs in both `urls` modes; reports `SS2001` |
 | TypeScript session | `src/compiler/ts/` | Keeps one project open in the TypeScript compiler; returns syntax trees, batched types, the declarations of names and the walks over a type; answers the type questions the rules ask (`queries.ts`); restarts the compiler once if it dies |
-| Analyse | `src/compiler/analyse/` | Runs before emit-server on every site module: refuses by name what Milestone 1 does not compile, finds the components, decides live or static and gives each live component its id. It returns the module model; the stages that fill the rest of the model arrive with the later tasks of Milestone 1 |
+| Analyse | `src/compiler/analyse/` | Runs before the emitters on every site module: refuses what Milestone 1 does not compile, finds the components and decides live or static, reads state and derived declarations, resolves names through the checker, finds bindings, handlers and captures, numbers the marked elements, plans the flush and gives each live component its id. It returns the module model, plain data both emitters read, and the `SS1xxx` diagnostics |
 | Diagnostics | `src/compiler/diagnostics/` | The diagnostic type, the registry of codes, one file per code, and the formatter with its code frame |
 | Emit-server | `src/compiler/emit-server/` | Writes the server variant of a static module by splicing its source: JSX becomes string concatenation with escaping calls, and every component gains the render context; reports `SS1010` and `SS1011` |
+| Emit-client | `src/compiler/emit-client/` | Writes the client variant of a module with a live component by splicing its source: the module-scope code client code reaches, and one attach function `$<Name>(root)` per live component with its captures, state, lookups, flush function and listeners |
 | Splice | `src/compiler/splice.ts` | Builds output text from copied source ranges and generated text, recording each copied range |
 | Types | `src/types/` | The hand-written public type entry, the rune globals, the JSX runtime module and the generated element and attribute types |
 | HTML tables | `src/compiler/html-tables.ts` | The hand-kept HTML lists the compiler and the render helpers share |
@@ -56,13 +57,14 @@ Last updated: 2026-11-22.
 | Build | Entries | Output |
 | ----- | ------- | ------ |
 | Server | The render entry (`stato:render-entry`), and every page, layout and component module | One ESM file per module with a content hash in its name, written to `node_modules/.cache/statosphere/`; imported assets kept in memory |
+| Client | One virtual entry `stato:component/<id>` per live component that some page rendered, re-exporting its attach function as default | Minified ESM chunks under `<assetsDir>/`, named after the source file with esbuild's content hash, held in memory until the write |
 | CSS | One per layout chain and one per component module with CSS, or one for the site | Hashed stylesheets in the site-wide order |
 
-The server build runs first; the CSS build uses the stylesheet imports it recorded per module. Config loading runs one esbuild build of its own before both. There is no client build yet.
+The server build runs first; the CSS build uses the stylesheet imports it recorded per module. Config loading runs one esbuild build of its own before both. The client build runs after render, because its entries are the live components some page rendered.
 
 ## Data flows
 
-`stato build`: load and validate the config; discover the routes; open the TypeScript session on the project; build the server graph into the cache folder; build the CSS; the render workers import the render entry, run every `paths`, render every page and then every non-HTML route; finalise each page (doctype, head tags); check the links; write everything with `public/` into `<outDir>.stato-new` and swap it in for `outDir`; print the report. The cache folder is removed at the end. Any error diagnostic stops the build before anything is written.
+`stato build`: load and validate the config; discover the routes; open the TypeScript session on the project; build the server graph into the cache folder; build the CSS; the render workers import the render entry, run every `paths`, render every page and then every non-HTML route, each page returning the live components it used; build the client chunks for those components; finalise each page (doctype, head tags, `modulepreload` links and the inline page entry that imports the page's chunks and attaches each root); check the links; write everything with `public/` into `<outDir>.stato-new` and swap it in for `outDir`; print the report. The cache folder is removed at the end. Any error diagnostic stops the build before anything is written.
 
 ## Public surface
 

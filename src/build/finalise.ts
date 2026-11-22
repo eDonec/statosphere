@@ -9,6 +9,8 @@ export interface FinaliseOptions {
   layout: string | undefined;
   file: string;
   expectedLayout: string;
+  preloads: readonly string[];
+  entry: string | undefined;
 }
 
 export type FinaliseResult = { ok: true; html: string } | { ok: false; diagnostic: Diagnostic };
@@ -40,6 +42,10 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
       },
     };
   }
-  const links = options.stylesheets.map((href) => `<link rel="stylesheet" href="${escapeAttribute(href)}">`);
+  const links = [
+    ...options.stylesheets.map((href) => `<link rel="stylesheet" href="${escapeAttribute(href)}">`),
+    ...options.preloads.map((href) => `<link rel="modulepreload" href="${escapeAttribute(href)}">`),
+    ...(options.entry === undefined ? [] : [`<script type="module">${options.entry}</script>`]),
+  ];
   return { ok: true, html: doctype + html.slice(0, at) + usage.head + links.join("") + html.slice(at + headToken.length) };
 }

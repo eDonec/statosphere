@@ -2,8 +2,9 @@ import { createRequire } from "node:module";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { build as esbuild, type Loader, type Plugin, type PluginBuild } from "esbuild";
 import type { Route } from "../router/routes.ts";
+import { type Analysis, analyse } from "./analyse/index.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
-import { analyse } from "./analyse/index.ts";
+import { emitClient } from "./emit-client/index.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { runtimeImports } from "./ts/nodes.ts";
 import type { Queries } from "./ts/queries.ts";
@@ -67,6 +68,26 @@ export interface ServerPluginOptions {
   base: string;
   assetsDir: string;
   record: ServerRecord;
+  models: Map<string, Analysis>;
+  ids: ReadonlyMap<string, string>;
+}
+
+export interface LiveComponent {
+  id: string;
+  file: string;
+  name: string;
+  exportName: string | undefined;
+}
+
+export interface ClientPluginOptions {
+  mode: "client";
+  root: string;
+  base: string;
+  assetsDir: string;
+  components: readonly LiveComponent[];
+  models: ReadonlyMap<string, Analysis>;
+  session: Session;
+  diagnostics: Diagnostic[];
 }
 
 export interface CssPluginOptions {
@@ -75,7 +96,7 @@ export interface CssPluginOptions {
   entries: readonly (readonly string[])[];
 }
 
-export type PluginOptions = ServerPluginOptions | CssPluginOptions;
+export type PluginOptions = ServerPluginOptions | CssPluginOptions | ClientPluginOptions;
 
 export function publicPath(base: string): string {
   return base.endsWith("/") ? base : `${base}/`;
@@ -94,11 +115,17 @@ function isSiteModule(path: string): boolean {
 }
 
 interface Compiled {
-  text: string;
+  key: string;
   code: string;
   component: boolean;
   specifiers: readonly string[];
   diagnostics: readonly Diagnostic[];
+  analysis: Analysis;
+}
+
+function idsFor(ids: ReadonlyMap<string, string>, srcDir: string, path: string): string {
+  const prefix = `${toRootPath(srcDir, path)}#`;
+  return JSON.stringify([...ids].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 function renderEntrySource(routes: readonly Route[]): string {
@@ -119,6 +146,31 @@ function cssPath(specifier: string, importer: string): string {
   return createRequire(importer).resolve(specifier);
 }
 
+async function loadAsset(
+  path: string,
+  options: { root: string; assetsDir: string; base: string },
+  keep: (path: string, contents: Uint8Array) => void,
+): Promise<{ contents: string; loader: "js" }> {
+  const result = await esbuild({
+    entryPoints: [path],
+    absWorkingDir: options.root,
+    bundle: true,
+    write: false,
+    format: "esm",
+    outdir: options.root,
+    loader: assetLoaders,
+    assetNames: `${options.assetsDir}/[name]-[hash]`,
+    publicPath: publicPath(options.base),
+    logLevel: "silent",
+  });
+  let contents = "";
+  for (const output of result.outputFiles) {
+    if (output.path.endsWith(".js")) contents = output.text;
+    else keep(toRootPath(options.root, output.path), output.contents);
+  }
+  return { contents, loader: "js" };
+}
+
 function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const { root, srcDir, record, session, queries } = options;
   const pages = new Set(options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
@@ -127,29 +179,33 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const compile = (path: string): Compiled => {
     const file = toRootPath(root, path);
     const tree = session.tree(path);
+    const key = JSON.stringify([tree.text, idsFor(options.ids, srcDir, path)]);
     const previous = cache.get(file);
-    if (previous !== undefined && previous.text === tree.text) return previous;
+    if (previous !== undefined && previous.key === key) return previous;
     const pageModule = pages.has(file);
-    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule });
+    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids });
     const emitted = emitServer({
       file,
       sourceText: tree.text,
       tree,
+      model: analysis.diagnostics.some((d) => d.severity === "error") ? undefined : analysis.model,
       pageModule,
       rootLayout: file === options.rootLayout,
     });
     const compiled: Compiled = {
-      text: tree.text,
+      key,
       code: emitted.code,
       component: analysis.model.components.length > 0,
       specifiers: runtimeImports(tree),
       diagnostics: [...analysis.diagnostics, ...emitted.diagnostics],
+      analysis,
     };
     cache.set(file, compiled);
     return compiled;
   };
 
   build.onStart(() => {
+    options.models.clear();
     record.modules.clear();
     record.assets.clear();
     record.diagnostics.length = 0;
@@ -168,26 +224,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   });
   build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));
 
-  build.onLoad({ filter: assetFilter, namespace: "file" }, async (args) => {
-    const result = await esbuild({
-      entryPoints: [args.path],
-      absWorkingDir: root,
-      bundle: true,
-      write: false,
-      format: "esm",
-      outdir: root,
-      loader: assetLoaders,
-      assetNames: `${options.assetsDir}/[name]-[hash]`,
-      publicPath: publicPath(options.base),
-      logLevel: "silent",
-    });
-    let contents = "";
-    for (const output of result.outputFiles) {
-      if (output.path.endsWith(".js")) contents = output.text;
-      else record.assets.set(toRootPath(root, output.path), output.contents);
-    }
-    return { contents, loader: "js" };
-  });
+  build.onLoad({ filter: assetFilter, namespace: "file" }, (args) =>
+    loadAsset(args.path, options, (path, contents) => record.assets.set(path, contents)),
+  );
 
   build.onLoad({ filter: siteModuleFilter }, async (args) => {
     if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
@@ -208,9 +247,47 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       imports.push({ kind: "module", file: toRootPath(root, resolved.path) });
     }
     const file = toRootPath(root, args.path);
+    options.models.set(file, compiled.analysis);
     record.modules.set(file, { component: compiled.component, imports });
     record.diagnostics.push(...compiled.diagnostics);
     return { contents: compiled.code, loader: "ts", resolveDir: dirname(args.path) };
+  });
+}
+
+export function componentEntryPath(id: string): string {
+  return `stato:component/${id}`;
+}
+
+function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
+  const { root, models, session } = options;
+  const byId = new Map(options.components.map((component) => [component.id, component]));
+
+  build.onResolve({ filter: /^stato:component\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
+  build.onLoad({ filter: /^component\//, namespace: "stato" }, (args) => {
+    const component = byId.get(args.path.slice("component/".length));
+    if (component === undefined) throw new Error(`No live component has the id in ${args.path}.`);
+    const module = resolve(root, component.file).split(sep).join("/");
+    return {
+      contents: `export { $${component.name} as default } from ${JSON.stringify(module)};\n`,
+      resolveDir: root,
+      loader: "js",
+    };
+  });
+
+  build.onResolve({ filter: cssFilter }, (args) => {
+    if (args.namespace !== "file") return undefined;
+    return { path: cssPath(args.path, args.importer), sideEffects: false };
+  });
+  build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));
+  build.onLoad({ filter: assetFilter, namespace: "file" }, (args) => loadAsset(args.path, options, () => {}));
+
+  build.onLoad({ filter: siteModuleFilter }, (args) => {
+    if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
+    const model = models.get(toRootPath(root, args.path))?.model;
+    if (model === undefined || !model.components.some((component) => component.live)) return undefined;
+    const tree = session.tree(args.path);
+    const emitted = emitClient({ file: model.file, sourceText: tree.text, tree, model });
+    return { contents: emitted.code, loader: "ts", resolveDir: dirname(args.path) };
   });
 }
 
@@ -234,6 +311,7 @@ export function statoPlugin(options: PluginOptions): Plugin {
     name: "statosphere",
     setup(build) {
       if (options.mode === "server") setupServer(build, options);
+      else if (options.mode === "client") setupClient(build, options);
       else setupCss(build, options);
     },
   };

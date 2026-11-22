@@ -69,6 +69,28 @@ for (const host of referenceHosts) {
         }
       });
 
+      if (script) {
+        test("the counter attaches: clicking + shows 6 and the root has data-enhanced", async ({ page }) => {
+          await page.goto(new URL("/", baseUrl(host)).href);
+          const counter = page.locator(".counter");
+          await expect(counter).toHaveAttribute("data-enhanced", "");
+          await expect(counter.locator("output")).toHaveText("5");
+          await counter.getByRole("button", { name: "Increase" }).click();
+          await expect(counter.locator("output")).toHaveText("6");
+          await counter.getByRole("button", { name: "Decrease" }).click();
+          await counter.getByRole("button", { name: "Decrease" }).click();
+          await expect(counter.locator("output")).toHaveText("4");
+        });
+      } else {
+        test("the counter shows its initial state and nothing is enhanced", async ({ page }) => {
+          await page.goto(new URL("/", baseUrl(host)).href);
+          await expect(page.locator(".counter output")).toHaveText("5");
+          await expect(page.locator(".counter button")).toHaveCount(2);
+          await expect(page.locator(".counter button").first()).toBeHidden();
+          await expect(page.locator("[data-enhanced]")).toHaveCount(0);
+        });
+      }
+
       test("/sitemap.xml lists every page", async ({ page }) => {
         const base = baseUrl(host);
         const response = await page.request.get(new URL("/sitemap.xml", base).href);

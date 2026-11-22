@@ -142,6 +142,14 @@ describe("diagnostics fixtures", () => {
       const diagnostics = await run(folder, name, shape, "trigger");
       assert.ok(diagnostics.length > 0, "the trigger reports something");
       assert.deepEqual([...new Set(diagnostics.map((d) => d.code))], [code]);
+      if (shape !== "single") return;
+      const length = (singleFiles[`${name}/trigger.tsx`] ?? "").length;
+      for (const diagnostic of diagnostics) {
+        assert.equal(diagnostic.message.split("\n").length, 2, `two-line message: ${diagnostic.message}`);
+        assert.ok((diagnostic.fix ?? "").trim() !== "", "a fix");
+        assert.equal(diagnostic.file, "trigger.tsx");
+        assert.ok(0 <= diagnostic.start && diagnostic.start < diagnostic.end && diagnostic.end <= length, "a range inside the trigger file");
+      }
     });
 
     test(`${code} near miss reports nothing`, async () => {
