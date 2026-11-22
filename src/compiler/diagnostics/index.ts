@@ -1,5 +1,15 @@
+import ss1001 from "./ss1001.ts";
 import ss1010 from "./ss1010.ts";
 import ss1011 from "./ss1011.ts";
+import ss1100 from "./ss1100.ts";
+import ss1101 from "./ss1101.ts";
+import ss1102 from "./ss1102.ts";
+import ss1103 from "./ss1103.ts";
+import ss1104 from "./ss1104.ts";
+import ss1105 from "./ss1105.ts";
+import ss1131 from "./ss1131.ts";
+import ss1133 from "./ss1133.ts";
+import ss1200 from "./ss1200.ts";
 import ss2001 from "./ss2001.ts";
 import ss2002 from "./ss2002.ts";
 import ss2003 from "./ss2003.ts";
@@ -27,7 +37,27 @@ export interface DiagnosticDefinition<Args extends readonly unknown[] = readonly
   fix?(...args: Args): string;
 }
 
-const all: readonly DiagnosticDefinition[] = [ss1010, ss1011, ss2001, ss2002, ss2003, ss2004, ss2005, ss2006, ss2010];
+const all: readonly DiagnosticDefinition[] = [
+  ss1001,
+  ss1010,
+  ss1011,
+  ss1100,
+  ss1101,
+  ss1102,
+  ss1103,
+  ss1104,
+  ss1105,
+  ss1131,
+  ss1133,
+  ss1200,
+  ss2001,
+  ss2002,
+  ss2003,
+  ss2004,
+  ss2005,
+  ss2006,
+  ss2010,
+];
 
 export const definitions: ReadonlyMap<DiagnosticCode, DiagnosticDefinition> = new Map(
   all.map((definition) => [definition.code, definition]),

@@ -1854,6 +1854,50 @@ and `server.ts` of `fixtures/counter/` are read line by line against this
 file, and the model types against what the code filled. Corrections to
 this file are made here.
 
+**Outcome of the task 3 decision point (2026-11-22).** Measured on the
+reference site with the real emitters: the `Counter` chunk is 260 bytes
+with no static import (ceiling 300), and the page entry for one eager
+component is 181 bytes (ceiling 200). `about.html` holds no `<script>`.
+Both figures equal the ones measured before this file was fixed. The 1.0
+design's risk row gives: at or under the ceiling, continue.
+
+**Corrections made in task 4.** The emitted `server.ts` and `client.ts` of
+`fixtures/counter/` match the worked examples of this file line for line.
+What the code needed that this file said otherwise:
+
+*   Request A covers every identifier of a module that holds a live
+    component, in one batch, not only the candidates picked by spelling:
+    module-scope reach needs the names inside reached statements, and a
+    second request would break the count of two per module.
+*   Request B covers the capture expressions, the binding expressions and
+    the props parameter from task 3 on. `Counter` costs 8 requests: A, B,
+    five for its props object type and one for `number | undefined`.
+*   `rootPart(out, component, source)` takes the splice, so the copied
+    capture expressions are recorded. `markerParts` returns constant text
+    only. `idKey` takes the file, the root and `srcDir`. A `Names` entry
+    also says whether the name is the component's own.
+*   `ClientPluginOptions` has no `assets` field: the client plugin runs the
+    same asset build as the server plugin, which gives the same hashed URL.
+*   The server plugin clears the model map at each build start and refills
+    it from its compile cache, whose key holds the `ids` entries.
+*   When analyse reports an error for a module, emit-server compiles it
+    without a model, as in M0, so `SS1010` and `SS1011` are still reported
+    in the same run.
+*   A named handler and a single handler element already compile in task 3,
+    because the near miss of `SS1200` needs them. The collision check and
+    its test on `c1000` and `c1583` were also built in task 3.
+*   When several delegated handlers of one event read `currentTarget`,
+    `$hit` must be the matched element, not `$ev.target` as the `Counter`
+    example writes it. Task 6 assigns `$hit` from each `closest` call in
+    that case; the `Counter` output does not change.
+*   An `async` inline handler is one of the "every other inline handler" of
+    D35: kept as a function and called with the event. State assigned after
+    its `await` is refusal 21.
+*   A use the allow-list rule refuses that has neither a code nor a row
+    (state read in a server-only function of the body, or in another state
+    variable's initialiser) takes the named-refusal text ending "no
+    milestone builds it yet", as D44 says.
+
 **Task 5. `Tabs`.**
 
 *   Source: loops in `markers.ts` and `captures.ts` (`many`, `data-i`,

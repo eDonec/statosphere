@@ -20,6 +20,7 @@ export class PageContext implements RenderContext {
   readonly stylesheets = new Set<string>();
   readonly links: Link[] = [];
   readonly diagnostics: Diagnostic[] = [];
+  readonly components = new Map<string, number>();
 
   constructor(site: SiteInfo) {
     this.site = site;
@@ -76,11 +77,13 @@ export function finish(ctx: RenderContext, html: string): { html: string; usage:
   return {
     html: resolve(html),
     usage: {
-      components: [],
+      components: [...page.components.keys()].sort(compare).map((id) => ({ id, load: "eager" })),
       stylesheets: [...page.stylesheets].sort(compare),
       head: resolve(head),
       links: [...page.links].sort(compareLinks),
-      captures: [],
+      captures: [...page.components]
+        .sort(([a], [b]) => compare(a, b))
+        .map(([component, bytes]) => ({ component, fields: [], bytes })),
       diagnostics: [...page.diagnostics],
     },
   };

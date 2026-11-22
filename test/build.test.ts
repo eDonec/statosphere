@@ -951,3 +951,121 @@ describe("stato build", () => {
     assert.match(text, /\^\^\^\^/);
   });
 });
+
+const liveTsconfig = JSON.stringify({
+  compilerOptions: {
+    jsx: "preserve",
+    jsxImportSource: "statosphere",
+    types: ["statosphere"],
+    noEmit: true,
+    module: "nodenext",
+    moduleResolution: "nodenext",
+    allowImportingTsExtensions: true,
+    strict: true,
+  },
+  include: ["src"],
+});
+
+const liveComponent = (name: string): string =>
+  [
+    `export function ${name}({ start = 0 }: { start?: number }) {`,
+    "  let count = $state(start);",
+    "  return (",
+    "    <div>",
+    "      <output>{count}</output>",
+    "      <button onClick={() => (count += 1)}>+</button>",
+    "    </div>",
+    "  );",
+    "}",
+    "",
+  ].join("\n");
+
+const liveSite = (pages: Readonly<Record<string, string>>, components: Readonly<Record<string, string>>): Record<string, string> => ({
+  "tsconfig.json": liveTsconfig,
+  "stato.config.ts": 'export default { site: "https://example.com" };\n',
+  "src/pages/_layout.tsx": [
+    "export default function Layout({ children }: { children: unknown }) {",
+    '  return <html><head><meta charset="utf-8" /></head><body>{children}</body></html>;',
+    "}",
+    "",
+  ].join("\n"),
+  ...pages,
+  ...components,
+});
+
+describe("live components in a build", () => {
+  test("a site with one live component builds one chunk and one entry, and the root carries data-c", async () => {
+    const name = "build-live-one";
+    sites.push(name);
+    const root = writeSite(
+      name,
+      liveSite(
+        {
+          "src/pages/index.tsx": [
+            'import { Counter } from "../components/Counter.tsx";',
+            "",
+            "export default function Index() {",
+            "  return <main><Counter start={2} /></main>;",
+            "}",
+            "",
+          ].join("\n"),
+          "src/pages/about.tsx": [
+            'import { Unused } from "../components/Unused.tsx";',
+            "",
+            "export const kept = Unused;",
+            "",
+            "export default function About() {",
+            "  return <main>About</main>;",
+            "}",
+            "",
+          ].join("\n"),
+        },
+        { "src/components/Counter.tsx": liveComponent("Counter"), "src/components/Unused.tsx": liveComponent("Unused") },
+      ),
+    );
+    const result = await build({ root, workers: 2 });
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.ok, true);
+    const scripts = listFiles(join(root, "dist")).filter((file) => file.endsWith(".js"));
+    assert.equal(scripts.length, 1);
+    assert.match(scripts[0] ?? "", /^_stato\/counter-[A-Z0-9]{8}\.js$/);
+    const index = readFileSync(join(root, "dist", "index.html"), "utf8");
+    assert.equal(index.match(/<script type="module">/g)?.length, 1);
+    assert.ok(index.includes(`import a from"/${scripts[0]}";`), index);
+    assert.match(index, /<main><div data-c="[a-z]{4}" data-p="\[2\]"><output data-r="[a-z]{4}0">2<\/output><button data-r="[a-z]{4}1">\+<\/button><\/div><\/main>/);
+    assert.doesNotMatch(readFileSync(join(root, "dist", "about", "index.html"), "utf8"), /<script/);
+  });
+
+  test("the colliding pair c1000 and c1583 takes five-letter ids, and each page attaches its own", async () => {
+    const name = "build-live-collision";
+    sites.push(name);
+    const page = (component: string): string =>
+      [
+        `import { ${component} } from "../components/${component.toLowerCase()}.tsx";`,
+        "",
+        `export default function Page() {`,
+        `  return <main><${component} /></main>;`,
+        "}",
+        "",
+      ].join("\n");
+    const root = writeSite(
+      name,
+      liveSite(
+        { "src/pages/index.tsx": page("C1000"), "src/pages/other.tsx": page("C1583") },
+        { "src/components/c1000.tsx": liveComponent("C1000"), "src/components/c1583.tsx": liveComponent("C1583") },
+      ),
+    );
+    const result = await build({ root, workers: 2 });
+    assert.deepEqual(result.diagnostics, []);
+    const index = readFileSync(join(root, "dist", "index.html"), "utf8");
+    const other = readFileSync(join(root, "dist", "other", "index.html"), "utf8");
+    assert.match(index, /data-c="nzprg"/);
+    assert.match(index, /const M=\{nzprg:a\}/);
+    assert.match(other, /data-c="nzprc"/);
+    assert.match(other, /const M=\{nzprc:a\}/);
+    const scripts = listFiles(join(root, "dist")).filter((file) => file.endsWith(".js")).sort();
+    assert.equal(scripts.length, 2);
+    assert.ok(scripts.every((file) => /^_stato\/c1(000|583)-[A-Z0-9]{8}\.js$/.test(file)), scripts.join(", "));
+    assert.ok(readFileSync(join(root, "dist", scripts[0] ?? ""), "utf8").includes("[data-r=nzprg0]"));
+  });
+});

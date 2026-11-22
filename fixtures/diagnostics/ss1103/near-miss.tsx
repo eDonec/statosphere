@@ -1,0 +1,34 @@
+export function Many() {
+  let s0 = $state(0);
+  let s1 = $state(0);
+  let s2 = $state(0);
+  let s3 = $state(0);
+  let s4 = $state(0);
+  let s5 = $state(0);
+  let s6 = $state(0);
+  let s7 = $state(0);
+  let s8 = $state(0);
+  let s9 = $state(0);
+  let s10 = $state(0);
+  let s11 = $state(0);
+  let s12 = $state(0);
+  let s13 = $state(0);
+  let s14 = $state(0);
+  let s15 = $state(0);
+  let s16 = $state(0);
+  let s17 = $state(0);
+  let s18 = $state(0);
+  let s19 = $state(0);
+  let s20 = $state(0);
+  let s21 = $state(0);
+  let s22 = $state(0);
+  let s23 = $state(0);
+  let s24 = $state(0);
+  let s25 = $state(0);
+  let s26 = $state(0);
+  let s27 = $state(0);
+  let s28 = $state(0);
+  let s29 = $state(0);
+  let s30 = $state(0);
+  return <button onClick={() => (s0 += 1)}>+</button>;
+}

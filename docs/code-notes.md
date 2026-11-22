@@ -73,18 +73,46 @@ Terms are defined in `SPEC.md` section 3.
 ## Analyse
 
 - `refuseNamed` in `analyse/index.ts` makes one walk in source order and throws a plain `Error`, with no `SS` code, at the first refused node, so a module with several refused constructs reports the first one.
-  It takes the place of M0's `refuseLaterFeatures` and keeps its detection: a rune by `runeOf`, an attribute matching `on[A-Z]` on any element or starting with `on` in any case on a host element.
-  Until task 3 of M1 it also refuses `$state`, `$derived` and every `on*` handler, so no live component reaches `findComponents` through `analyse`; `test/analyse.test.ts` calls `findComponents` on a `Work` directly.
+  It takes the place of M0's `refuseLaterFeatures` and keeps its rune detection by `runeOf`.
   `$id` and `$dev` are not refused, and neither is a spread attribute on a component.
+- Every named refusal goes through `refuse(work, node, what, milestone)` in `analyse/index.ts`, so the text has one form; a construct a later task of M1 compiles goes through `refuseLater`, whose text ends "is not compiled yet; a later task of this milestone builds it.".
+  `test/analyse.test.ts` holds one case for each, with the exact location.
+- `analyse` returns as soon as a step reports an error, so one mistake does not cascade into other codes; the plugin and `test/helpers/emit.ts` then pass `model: undefined` to `emitServer`, which compiles the module as M0 did and still reports `SS1010` and `SS1011`.
+- Request A (`session.declarations`) is one call over every identifier of the module that `identifiersIn` returns (types, property names and declaration names left out), not only the candidates the milestone lists, because module-scope reach needs the names inside reached module-scope statements and a second request per module is not allowed.
+  A declaration is in the module's own file exactly when its `DeclarationSite.start` is defined; a declaration in a file under `/@types/node/` is the class `node`.
+- `regionOf` in `classify.ts` gives the part of a component a node sits in: an inline handler, a body function, a JSX expression, a `$derived` or `$state` argument, or a top-level statement of the body, and whether a function boundary lies between.
+  A JSX expression is client code only when it is a binding, that is when it reads state or a derived constant, directly or through body functions it calls.
+- A use of state in a position the allow-list rule does not list, and that no `SS` code or named refusal covers (state read in a server-only body function, or in another state's initialiser), is refused with `refuseLater`, "A read of `<name>` in this position".
+- `SS1104` and `SS1105` also cover a derived constant read where state may not be read; `SS1100` also covers a `$state` declared with a destructuring pattern, whose fix names `value`.
+- A body function is a client function when a handler, a binding or another client function calls it by name; its `reads` and `assigns` masks are closed over the functions it calls.
+  A client function called from server code that assigns state is `SS1101` at the call.
+- Instance captures are grouped by the declaration of their base name: any bare read takes the whole value in one slot; otherwise chains that start another chain are dropped and their reads keep the rest of their chain as written.
+  A chain only grows over `.name` or `?.name` written with nothing between, so a comment or whitespace before a link ends the chain there.
+  A non-literal state initialiser is its own capture, whose slot follows the initialiser's position, even when a handler also reads the same name.
+- `clientOnlyImports` is decided by spelling: an import whose bound names are used inside `on*` attributes of live components and nowhere else in the file.
+  Binding expressions and client functions stay in the server variant, so an import they use is never client-only.
+- Request B is one `session.types` call over the capture expressions, the binding expressions and the props parameter of each live component; `typesStep` in `index.ts` repeats it once when the compiler restarted during it, dropping the diagnostics the failed attempt added.
+  For `Counter` analyse makes eight requests: A, B and the six that prime the props type (five for the object, one for `number | undefined`); `test/analyse.test.ts` counts them by wrapping the API client's `apiRequest`.
+- `Counter`'s own id in the fixture is `vdir` (`input.tsx#Counter`) and on the reference site `uhwz` (`components/counter.tsx#Counter`).
 - The error location comes from `location` in `diagnostics/index.ts`, which `emitServer` uses too.
 - `findComponents` finds every component function, nested ones included, and marks it live from its own body only: a component function nested in it is skipped.
 - A component's export name comes from `exportNameOf` in `ts/nodes.ts`: `export` on the declaration or its variable statement, `export default` of the function or of its name, or the first `export { name as alias }` in source order for a top-level declaration.
 - `idKey` resolves `file` against `root` and makes it relative to `srcDir`, so `test/helpers/emit.ts` sets `srcDir` to the folder of `file` and a fixture's key starts with `input.tsx#`.
 - The plugin's `component` flag of a module record is `model.components.length > 0`.
+- `identifiersIn`, `declaredNames`, `significant` and `Child` live in `ts/nodes.ts`, because both analyse and emit-server read JSX children and identifiers and neither may import the other.
 
 ## Emit
 
-- `emitServer({ file, sourceText, tree, pageModule, rootLayout })` in `emit-server/index.ts` returns `{ code, ranges, diagnostics }`; `file` is the root-relative path with `/` separators, written once as `$file`, and `pageModule` makes the default export a component whatever its name.
+- `emitServer({ file, sourceText, tree, model, pageModule, rootLayout })` in `emit-server/index.ts` returns `{ code, ranges, diagnostics }`; `file` is the root-relative path with `/` separators, written once as `$file`, and `pageModule` makes the default export a component whatever its name.
+  `model` is `undefined` when analyse reported an error; the module is then emitted with no live component.
+- In a live component's root, `on*` attributes on host elements are left out, the root gets `$c(...)` after its own attributes (`rootPart` in `emit-server/markers.ts`) and each marked element gets its constant ` data-r="…"` (`markerParts`), merged into the `$h` literal.
+  A capture of a state initialiser is written as the state's name, so the initialiser is not evaluated a second time; a member chain is copied with each `.` or `?.` written as `?.`.
+- `$state(x)` and `$derived(x)` become the copy of `x` in every component, and `$state()` becomes `undefined`.
+- `emitClient` in `emit-client/index.ts` writes the reached imports, then the reached module-scope statements, each on its own line, then one `export function $<Name>($root)` per live component, separated by a blank line; `attach.ts` writes captures, state, client functions, lookups, the flush function and the listeners in that order.
+- A capture's local in the attach function is the author's name for a bare name and `$p<slot>` for a chain or a state initialiser (`captureLocal`); `copyCode` copies a range and replaces each capture read inside it by that local, leaving a read that already reads as its local untouched.
+- The flush function is written only when the component has a binding and some handler assigns state, and a lookup only for an element whose binding the flush writes or whose handler is direct; a delegated handler needs no lookup.
+- `bindingStatement` is split around a placeholder value so the binding expression is copied by range at each place the statement uses it.
+- A delegated listener sets `$hit` to `$ev.target` and tests each handler's selector with `$hit.closest` in source order, as the `Counter` worked example shows; a named handler gets `$e<n>.addEventListener(event, name)` when it needs no flush, and otherwise a wrapper that calls it with the event and then `$flush()`.
   It reads the syntax tree only, which comes from `session.tree`; `typescript/ast` has no parser of its own, because TypeScript 7 parses in its child process.
 - Output is built by one `createSplice` over the source: `emitRange` copies the gaps between rewrite points (outermost JSX, `$id()`, an expression body that gains `$ctx.used`) and insertion points (the `$ctx` parameter, `$ctx.used($file);`, `const $file`), and each rewrite copies its own sub-expressions through `emitNode`, so JSX inside `{...}` is compiled in place.
   An insertion inside a rewritten node is left to that node's own `emitRange`, so it is written once.
@@ -130,6 +158,9 @@ Terms are defined in `SPEC.md` section 3.
 - `SS2003` compares params by their entries sorted by name, and reports one diagnostic per repeated params value; the repeated entries are left out of the output-file check.
   For the output-file case the pool first records the output file of every route with no params, non-HTML routes included, then walks the pages of dynamic routes in route order and `paths` order, so the page reported is always a dynamic route's; both cases are reported at offset 0 of that page file.
 - `SS2004` is reported at offset 0 of the root layout, or of the page when it has no root layout, with an empty range; its message says which of `<html>`, `<head>` and `<body>` is missing, checked in that order.
+- `SS1102` covers the array methods that change their receiver (`mutatingMethods` in `analyse/state.ts`), an assignment or `++` to a member of the state value, and `delete`; its fix is the assignment form for that method (`push` gives `items = [...items, x];`), and for an unlisted case a placeholder `<a new value>`.
+- `SS1131` names the type with `session.typeToString`, one request for each refused capture only.
+- `SS1133` is reported on the assigned name, or on the whole chain for an assignment to a member of a build-time value.
 - `SS2010` is reported on the attribute's name in the file that wrote the link, from `Link.start`; with `links: "warn"` the diagnostic's `severity` is `"warning"`, though its definition says `"error"`.
 
 ## Render
@@ -148,6 +179,8 @@ Terms are defined in `SPEC.md` section 3.
 - `Usage.links` is sorted by file, offset, attribute and `href`, because `async` components call `$u` in the order they resolve and the record must not depend on it.
 - `context.ts` and `head.ts` import each other; neither uses the other's bindings while the module is evaluated, so the cycle is safe.
 - Helpers reach a context's state through `stateOf`, which refuses a context that `createContext` did not make.
+- `$c` records each component it writes in `PageContext.components` with the byte length of its `data-p` JSON, before attribute escaping; `finish` turns that map into `Usage.components` (all `"eager"` in M1) and `Usage.captures`, both sorted by id.
+- `serialise` returns the path of the first value it refuses, `""` for the value itself, `.name` and `[0]` below it, and `["a b"]` for a key that is not an identifier; until `SS2020` exists, `$c` and `$v` throw a plain `Error` naming the file, the offset and that path.
 
 ## Router
 
@@ -210,6 +243,17 @@ Terms are defined in `SPEC.md` section 3.
   The worker checks a `paths` result: a list whose entries each hold a `params` object of strings with every param of the route, each of which `paramProblem` accepts.
 - The worker calls the page's default export with `{ params, props, url }` and a new context, each layout from the innermost out with `{ children, params, url }` and the same context, and passes the root result through `$t` to `finish`; `url` is `new URL(withBase(base, pageUrl(...)), site)`.
 - A non-HTML route's default export receives `{ routes, site }`, where `site` is the config's `site` string and `routes` holds the pages of kind `page` only, so `404.html` is not in it.
+- The server plugin keeps each module's `Analysis` in the graph's `models` map, cleared when a build starts and filled as modules load, cached or not; its compile cache key is the source text plus the five-letter ids of that file's components, so a rebuild after an id collision recompiles only the colliding modules.
+- After the entry list settles, `createServerGraph` builds the registry of live components from `models`; when two share an id it records both keys' five-letter ids and builds once more, and two ids still equal throw a plain error naming both.
+  `ServerBuild.components` is sorted by id, then by hashed key.
+- `build` runs the client build after render and before finalise, with an entry for each live component some page's usage record lists; a live component no page renders gets no chunk.
+  Each entry is `{ in: "stato:component/<id>", out: "<assetsDir>/<file name>" }`, and the client plugin loads that virtual module as one re-export of `$<Name>` from the module's absolute path with `/` separators.
+- The client plugin loads a module whose model holds a live component as its client variant (loader `ts`); any other module is left to esbuild as written.
+  An imported asset goes through the same small esbuild build as in the server plugin (`loadAsset`), which gives the same hashed URL, so the client plugin needs no copy of the server's assets.
+- `ClientBuild.chunks`, `imports` and `sizes` are keyed by URL with `base` in front; `imports` follows static `import-statement` edges of the metafile, transitively.
+  A page's preloads are the chunks its entry chunks import, without the entry chunks themselves, sorted.
+- `pageEntry` names the imports `a` to `z` and then `a1`, `b1`, …, never a keyword, and writes each chunk URL as a JSON string with `<` as `<`, so the entry cannot end its own `<script>`.
+- `pageScript` in `report.ts` counts the entry text and every chunk the page loads (entries and preloads); `scriptGzipBytes` is the same bytes, concatenated, through `gzipSync` at level 9.
 - `paths-store.ts` keeps each route's entries with the page module object that produced them, and gives them back only while that module object is the one asked about; a failed `paths` is not kept.
 
 ## Dev server
@@ -243,17 +287,28 @@ Terms are defined in `SPEC.md` section 3.
 - `test/helpers/emit.ts` copies the files it is given into one `.tmp/` site with a `tsconfig.json`, opens one session on it and gets each tree with `session.tree`; `test/fixtures.test.ts` and the single-file shape of `test/diagnostics.test.ts` both use it, one session per test file.
 - `test/fixtures.test.ts` imports `createContext` and `finish` from `dist/render/index.js`, the module the emitted `statosphere/render` import resolves to through the junction, because `stateOf` refuses a context made by another copy of the module; `npm test` therefore needs `npm run build` first.
 - A feature fixture's `page.html` is the finished HTML with one `\n` added; with a `layout.tsx`, the layout is called with the awaited page result as `children` and the same context, and `finalisePage` is applied after `finish`.
-- `UPDATE_FIXTURES=1` makes `test/fixtures.test.ts` write `server.ts`, `layout.server.ts` and `page.html` instead of comparing them.
+- `UPDATE_FIXTURES=1` makes `test/fixtures.test.ts` write `server.ts`, `client.ts`, `layout.server.ts` and `page.html` instead of comparing them.
+- `emit` in `test/helpers/emit.ts` returns `{ server, client, diagnostics }`: `client` is the client variant when the model holds a live component and analyse reported no error.
+  A feature folder whose `input.tsx` has a live component must hold `client.ts` and one without must not, and every `data-r` in `page.html` must appear as `"[data-r=<marker>]"` in `client.ts` unless it is a wrapper `<span data-r>`.
+- `test/diagnostics.test.ts` checks that each single-file trigger's diagnostics have a two-line message, a fix and a non-empty range inside `trigger.tsx`.
 - `copySite(name, from, skip)` in `test/helpers/site.ts` leaves out the top-level entries named in `skip`; `test/invariants.test.ts` skips `node_modules`, `dist` and `package-lock.json` of `examples/site`, because the copy has its own `node_modules/statosphere` junction.
 
 ### Invariants over all output
 
 - `test/invariants.test.ts` copies `examples/site` to `.tmp/invariants-a/` and `.tmp/invariants-b/` and builds each with `build()`, because `build()` writes to the config's `outDir` under the root and has no output override; the checks below read the first build's `dist/`.
-- No HTML file of the output holds a `<script>` element, matched as `<script` followed by whitespace, `/` or `>`, in any case.
-  Why: M0 has no live component, and a page with no live component ships no script the compiler adds, so any such `<script>` is a leak of client code or a data island onto a static page. The rule allows a `<script>` the author writes in JSX; the check can count every `<script>` only because `examples/site` writes none of its own.
-  Enforced by `scriptElements` over every `.html` file (`test/invariants.test.ts`); guarded by the guard case beside it, which feeds it `<script>` in three forms and `&lt;script&gt;`, `<noscript>` and `<scripts>`.
-  Exceptions: none until M1 adds live components to `examples/site`, when the check becomes "no compiler-added `<script>` on a page with no live component"; an author `<script>` added to the site then has to be told apart from the compiler's.
-  Source: SPEC 23.2.
+- No page of the output with no live component holds a script or preload the compiler adds, and a page with a live component holds exactly one page entry.
+  A page has a live component when some element carries `data-c`; the compiler's additions are the forms it writes, `<script type="module">` and `<link rel="modulepreload"`, so a `<script>` the author writes in JSX with another `type` is allowed.
+  `about.html`, which has no live component, also holds no `<script>` in any form, matched as `<script` followed by whitespace, `/` or `>`, in any case.
+  Why: a page with no live component ships no script (SPEC 17.3), so any such script is a leak of client code onto a static page.
+  Enforced by `staticPageScripts` and `scriptElements` over every `.html` file (`test/invariants.test.ts`); guarded by the guard cases beside them, which feed a static page with an entry and a preload, an author JSON script, a live page with its entry, `<script>` in three forms, and `&lt;script&gt;`, `<noscript>` and `<scripts>`.
+  Exceptions: an author `<script>` whose `type` is not `module`.
+  Source: SPEC 17.3, 23.2 and 25.1.
+- The `Counter` of SPEC 4 on `examples/site`, its entry file plus every chunk that file imports statically, is at most 300 bytes and imports nothing; the page entry for that one eager component is at most 200 bytes; `about.html` holds no `<script>` (SPEC 25.1, "0 bytes" of compiler-added script).
+  Why: the ceilings are the test of the compiler approach (SPEC 26); a miss is a finding for the owner, never an edited number.
+  Enforced by `test/sizes.test.ts`, which builds the site once, finds the chunk from the entry's import, follows its static imports with `staticImports`, and measures `pageEntry` for the component alone with the built URL; guarded by the case beside it that feeds `staticImports` a `from` import, a bare import and a dynamic one.
+  Measured in task 3 of M1: `Counter` 260 bytes, entry 181 bytes.
+  Exceptions: none.
+  Source: SPEC 25.1.
 - No output file contains the text `innerHTML`, read byte for byte as Latin-1 so binary files are scanned too.
   Why: generated code that assigns HTML strings in the browser would bypass escaping and `safeUrl`.
   Enforced by `innerHtmlUses` over every file of the output (`test/invariants.test.ts`); guarded by the guard case beside it, with text and binary input.
@@ -269,11 +324,12 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by `treeDifferences` over the two output trees (`test/invariants.test.ts`); guarded by the guard case beside it, which feeds it a changed byte, a file only in the first tree and a file only in the second.
   Exceptions: none.
   Source: SPEC 16.6 and 23.2.
-- No element in an HTML file of the output carries a reserved attribute of SPEC 7.5; attribute names are read from inside start tags only, ignoring case, so text and attribute values that mention a name do not count.
-  Why: those attributes belong to the compiler and the page entry, and one written by anything else would make the client code attach to the wrong element.
-  Enforced by `reservedAttributes` over every `.html` file (`test/invariants.test.ts`); guarded by the guard case beside it, which feeds every name of the table in lower and upper case, and the names inside text, inside a value and as a prefix of a longer name.
-  Exceptions: none until M1, which writes `data-c`, `data-r` and the others on the elements it marks; the check then accepts a name only on an element its owner marked.
-  Source: SPEC 7.5 and 23.2.
+- Every reserved attribute of SPEC 7.5 in an HTML file of the output sits where its owner puts it: `data-p` and `data-enhanced` only on an element with `data-c`; `data-i` and `data-v` only on an element with `data-r`; every `data-r` value is the `data-c` value of its nearest ancestor with `data-c` followed by digits only; and `data-l`, `data-x`, `data-o`, `data-k`, `data-d` and `data-t`, which M3 to M6 write, appear on no element.
+  Attribute names are read from inside start tags only, ignoring case, and the content of `<script>` and `<style>` is skipped, so text and attribute values that mention a name do not count.
+  Why: those attributes belong to the compiler and the page entry, and one in the wrong place would make client code attach to the wrong element or read another instance's data.
+  Enforced by `markerProblems` (a small tag-stack walk, `elements`) and `reservedAttributes` over every `.html` file (`test/invariants.test.ts`); guarded by the guard cases beside them, which feed each misplaced attribute, a marker of another root, a marker with a suffix, a marker with no root, a tag inside a script, and every later name in lower and upper case, inside text, inside a value and as a prefix of a longer name.
+  Exceptions: none.
+  Source: SPEC 7.5, 16.5 and 23.2.
 - `dependencies` in the root `package.json` holds exactly `esbuild` and `typescript`.
   Why: every other package would be installed into every site that uses StatoSphere.
   Enforced by `dependencyProblems` (`test/invariants.test.ts`); guarded by the guard case beside it, with an extra package, a missing one and no `dependencies` field.

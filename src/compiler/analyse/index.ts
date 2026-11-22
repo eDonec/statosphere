@@ -1,22 +1,54 @@
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import {
+  type CallExpression,
   type ComponentFunction,
+  declaredNames,
+  type Expression,
+  isExportAssignment,
+  isFunctionDeclaration,
   isHostTag,
   isJsxAttribute,
   isJsxSpreadAttribute,
+  isParenthesizedExpression,
+  isVariableDeclaration,
+  type JsxAttribute,
+  type JsxElement,
+  type JsxExpression,
+  type JsxSelfClosingElement,
   type JsxTagged,
   jsxAttributeName,
   type Node,
+  type ReturnStatement,
   type Rune,
   runeOf,
   type SourceFile,
+  type Statement,
   walk,
 } from "../ts/nodes.ts";
-import type { Queries } from "../ts/queries.ts";
+import type { Queries, Type } from "../ts/queries.ts";
 import type { Session } from "../ts/session.ts";
-import { findComponents } from "./components.ts";
+import { findBindings, setShapes } from "./bindings.ts";
+import { buildCaptures, checkCaptureTypes, type Names, resolveNames } from "./captures.ts";
+import { candidates, classify } from "./classify.ts";
+import { findComponents, setNested } from "./components.ts";
+import { findHandlers } from "./events.ts";
+import { planFlush } from "./flush.ts";
 import { setIds } from "./ids.ts";
-import type { ComponentModel, ModuleModel } from "./model.ts";
+import { numberMarkers } from "./markers.ts";
+import type {
+  Binding,
+  Capture,
+  ClientFunction,
+  ComponentModel,
+  DerivedConstant,
+  FlushPlan,
+  Handler,
+  MarkedElement,
+  ModuleModel,
+  Range,
+  StateVariable,
+} from "./model.ts";
+import { checkState, readState } from "./state.ts";
 
 export interface AnalyseInput {
   file: string;
@@ -34,14 +66,117 @@ export interface Analysis {
   diagnostics: readonly Diagnostic[];
 }
 
-export interface ComponentWork extends Omit<ComponentModel, "fn"> {
+export type HostElement = JsxElement | JsxSelfClosingElement;
+
+export interface BodyFunction {
+  name: string;
+  statement: Statement;
+  fn: Node;
+  declaration: Node;
+  client: boolean;
+  reads: number;
+  assigns: number;
+  calls: Set<BodyFunction>;
+}
+
+export type Own =
+  | { kind: "state"; state: StateVariable }
+  | { kind: "derived"; derived: DerivedConstant; initialiser: Node }
+  | { kind: "function"; fn: BodyFunction };
+
+export interface HandlerSyntax {
+  attribute: JsxAttribute;
+  element: HostElement;
+  value: Expression | undefined;
+}
+
+export interface BindingSyntax {
+  expression: JsxExpression;
+  element: HostElement;
+  reads: number;
+}
+
+export interface ComponentSyntax {
+  returns: ReturnStatement[];
+  returned: Node | undefined;
+  rootElement: HostElement | undefined;
+  stateCalls: Map<StateVariable, CallExpression>;
+  derivedCalls: Map<DerivedConstant, CallExpression>;
+  own: Map<number, Own>;
+  bodyFunctions: BodyFunction[];
+  handlers: HandlerSyntax[];
+  bindings: BindingSyntax[];
+  handlerFor: Map<Handler, HandlerSyntax>;
+  bindingFor: Map<Binding, BindingSyntax>;
+  captureNodes: Map<Capture, Node>;
+  marked: Map<HostElement, number>;
+}
+
+export interface ComponentWork {
+  name: string;
+  exportName: string | undefined;
   fn: ComponentFunction;
+  live: boolean;
+  id: string;
+  nested: boolean;
+  root: Range;
+  states: StateVariable[];
+  derived: DerivedConstant[];
+  clientFunctions: ClientFunction[];
+  elements: MarkedElement[];
+  bindings: Binding[];
+  handlers: Handler[];
+  captures: Capture[];
+  flush: FlushPlan;
+  syntax: ComponentSyntax;
+}
+
+export interface ModuleWork {
+  clientImports: Range[];
+  clientScope: Range[];
+  clientOnlyImports: Range[];
 }
 
 export interface Work {
   input: AnalyseInput;
   components: ComponentWork[];
   diagnostics: Diagnostic[];
+  module: ModuleWork;
+}
+
+export function rangeOf(node: Node): Range {
+  return { start: node.getStart(), end: node.end };
+}
+
+export function contains(outer: Node, inner: Node): boolean {
+  return outer.getStart() <= inner.getStart() && inner.end <= outer.end;
+}
+
+export function refuse(work: Work, node: Node | number, what: string, milestone: number | "none"): never {
+  const ending =
+    milestone === "none"
+      ? "is not compiled in Milestone 1; no milestone builds it yet."
+      : `is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`;
+  const at = typeof node === "number" ? node : node.getStart();
+  throw new Error(`${location(work.input.tree.text, work.input.file, at)}: ${what} ${ending}`);
+}
+
+export function refuseLater(work: Work, node: Node, what: string): never {
+  throw new Error(
+    `${location(work.input.tree.text, work.input.file, node.getStart())}: ${what} is not compiled yet; a later task of this milestone builds it.`,
+  );
+}
+
+export function report(work: Work, diagnostic: Omit<Diagnostic, "file">): void {
+  work.diagnostics.push({ ...diagnostic, file: work.input.file });
+}
+
+export function hasErrors(work: Work): boolean {
+  return work.diagnostics.some((d) => d.severity === "error");
+}
+
+export function liveComponents(work: Work): ComponentWork[] {
+  return work.components.filter((component) => component.live);
 }
 
 const runeMilestones: Partial<Record<Rune, number>> = {
@@ -61,46 +196,117 @@ const attributeMilestones: ReadonlyMap<string, number> = new Map([
   ["key", 4],
 ]);
 
-function refuseNamed(tree: SourceFile, file: string): void {
-  const refuse = (node: Node, what: string, ending: string): never => {
-    throw new Error(`${location(tree.text, file, node.getStart())}: ${what} ${ending}`);
-  };
-  const arrives = (milestone: number | undefined): string =>
-    milestone === undefined
-      ? "is not compiled in Milestone 1; no milestone builds it yet."
-      : `is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`;
-  const laterTask = "is not compiled yet; a later task of this milestone builds it.";
-
-  walk(tree, (node) => {
+function refuseNamed(work: Work): void {
+  walk(work.input.tree, (node) => {
     const rune = runeOf(node);
-    if (rune !== undefined) {
-      const milestone = runeMilestones[rune];
-      if (milestone !== undefined) refuse(node, `A call of \`${rune}\``, arrives(milestone));
-      if (rune === "$state" || rune === "$derived") refuse(node, `A call of \`${rune}\``, laterTask);
-    }
+    const milestone = rune === undefined ? undefined : runeMilestones[rune];
+    if (milestone !== undefined) refuse(work, node, `A call of \`${rune}\``, milestone);
     if (isJsxSpreadAttribute(node)) {
-      if (isHostTag(node.parent.parent as JsxTagged)) refuse(node, "A spread attribute on a host element", arrives(undefined));
+      if (isHostTag(node.parent.parent as JsxTagged)) refuse(work, node, "A spread attribute on a host element", "none");
     } else if (isJsxAttribute(node)) {
       const name = jsxAttributeName(node);
-      const milestone = attributeMilestones.get(name);
-      if (milestone !== undefined) refuse(node, `The \`${name}\` attribute`, arrives(milestone));
-      const host = isHostTag(node.parent.parent as JsxTagged);
-      if (/^on[A-Z]/.test(name) || (host && /^on/i.test(name))) refuse(node, `The \`${name}\` handler`, laterTask);
+      const at = attributeMilestones.get(name);
+      if (at !== undefined) refuse(work, node, `The \`${name}\` attribute`, at);
     }
     return undefined;
   });
 }
 
-export function analyse(input: AnalyseInput): Analysis {
-  refuseNamed(input.tree, input.file);
-  const work: Work = { input, components: [], diagnostics: [] };
-  findComponents(work);
-  setIds(work);
-  const components = work.components.map(
-    ({ fn, ...component }): ComponentModel => ({ ...component, fn: { start: fn.getStart(), end: fn.end } }),
-  );
-  return {
-    model: { file: input.file, components, clientImports: [], clientScope: [], clientOnlyImports: [] },
-    diagnostics: work.diagnostics,
-  };
+function isTopLevel(fn: ComponentFunction, tree: SourceFile): boolean {
+  if (isFunctionDeclaration(fn)) return fn.parent === tree;
+  let parent = fn.parent;
+  while (isParenthesizedExpression(parent)) parent = parent.parent;
+  if (isExportAssignment(parent)) return parent.parent === tree;
+  return isVariableDeclaration(parent) && parent.parent.parent.parent === tree;
 }
+
+function refuseLiveShapes(work: Work): void {
+  const live = liveComponents(work);
+  if (live.length === 0) return;
+  for (const component of live) {
+    if (!isTopLevel(component.fn, work.input.tree)) {
+      refuse(work, component.fn, "A live component declared inside another function", "none");
+    }
+    const second = component.syntax.returns[1];
+    if (second !== undefined) refuse(work, second, "A live component with more than one `return`", "none");
+  }
+  for (const name of declaredNames(work.input.tree)) {
+    if (name.text.startsWith("$")) {
+      refuse(work, name, "A declaration whose name starts with `$` in a module with a live component", "none");
+    }
+  }
+}
+
+function strip(component: ComponentWork): ComponentModel {
+  const { fn, syntax: _syntax, ...rest } = component;
+  return { ...rest, fn: { start: fn.getStart(), end: fn.end } };
+}
+
+function typesStep(
+  work: Work,
+  captureNodes: readonly Node[],
+  bindingNodes: readonly Node[],
+  props: ReadonlyMap<ComponentWork, Node>,
+): void {
+  const { session, queries } = work.input;
+  const nodes = [...captureNodes, ...bindingNodes, ...props.values()];
+  const reported = work.diagnostics.length;
+  for (let attempt = 0; ; attempt += 1) {
+    const generation = session.generation();
+    try {
+      const answers = session.types(nodes);
+      const types = new Map<Node, Type>(nodes.map((node, index) => [node, answers[index] as Type]));
+      queries.prime(answers);
+      checkCaptureTypes(work, types);
+      if (hasErrors(work)) return;
+      setShapes(work, types);
+      setNested(work, new Map([...props].map(([component, node]) => [component, types.get(node) as Type])));
+      return;
+    } catch (error) {
+      if (attempt > 0 || session.generation() === generation) throw error;
+      work.diagnostics.length = reported;
+    }
+  }
+}
+
+export function analyse(input: AnalyseInput): Analysis {
+  const work: Work = {
+    input,
+    components: [],
+    diagnostics: [],
+    module: { clientImports: [], clientScope: [], clientOnlyImports: [] },
+  };
+  const finish = (): Analysis => ({
+    model: { file: input.file, components: work.components.map(strip), ...work.module },
+    diagnostics: work.diagnostics,
+  });
+  refuseNamed(work);
+  findComponents(work);
+  refuseLiveShapes(work);
+  readState(work);
+  if (hasErrors(work) || liveComponents(work).length === 0) return finish();
+
+  const nodes = candidates(work);
+  const names: Names = resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName));
+  classify(work, names);
+  checkState(work, names);
+  if (hasErrors(work)) return finish();
+  const bindingNodes = findBindings(work, names);
+  findHandlers(work, names);
+  if (hasErrors(work)) return finish();
+  const captureNodes = buildCaptures(work, names);
+  if (hasErrors(work)) return finish();
+
+  const props = new Map<ComponentWork, Node>();
+  for (const component of liveComponents(work)) {
+    const parameter = component.fn.parameters[0];
+    if (parameter !== undefined) props.set(component, parameter);
+  }
+  typesStep(work, captureNodes, bindingNodes, props);
+  if (hasErrors(work)) return finish();
+  numberMarkers(work);
+  planFlush(work);
+  setIds(work);
+  return finish();
+}
+

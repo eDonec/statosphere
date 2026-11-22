@@ -1,8 +1,10 @@
 import { dirname, join } from "node:path";
 import { analyse } from "../../src/compiler/analyse/index.ts";
+import type { Diagnostic } from "../../src/compiler/diagnostics/index.ts";
+import { type EmitClientResult, emitClient } from "../../src/compiler/emit-client/index.ts";
 import { type EmitServerResult, emitServer } from "../../src/compiler/emit-server/index.ts";
 import { createQueries } from "../../src/compiler/ts/queries.ts";
-import { openSession } from "../../src/compiler/ts/session.ts";
+import { openSession, type Session } from "../../src/compiler/ts/session.ts";
 import { repoRoot, writeSite } from "./site.ts";
 
 export const emitterTsconfig = JSON.stringify({
@@ -19,8 +21,15 @@ export const emitterTsconfig = JSON.stringify({
   include: ["**/*.tsx", join(repoRoot, "src", "types", "*.d.ts")],
 });
 
+export interface Emitted {
+  server: EmitServerResult;
+  client: EmitClientResult | undefined;
+  diagnostics: readonly Diagnostic[];
+}
+
 export interface Emitter {
-  emit(path: string, options?: { file?: string; pageModule?: boolean; rootLayout?: boolean }): EmitServerResult;
+  emit(path: string, options?: { file?: string; pageModule?: boolean; rootLayout?: boolean }): Emitted;
+  readonly session: Session;
   close(): void;
 }
 
@@ -29,18 +38,26 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
   const session = openSession(join(root, "tsconfig.json"));
   const queries = createQueries(session);
   return {
+    session,
     emit(path, options) {
       const tree = session.tree(join(root, path));
       const file = options?.file ?? path;
       const pageModule = options?.pageModule ?? true;
-      analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule });
-      return emitServer({
+      const analysis = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule });
+      const failed = analysis.diagnostics.some((d) => d.severity === "error");
+      const model = failed ? undefined : analysis.model;
+      const server = emitServer({
         file,
         sourceText: tree.text,
         tree,
+        model,
         pageModule,
         rootLayout: options?.rootLayout ?? false,
       });
+      const client = model?.components.some((c) => c.live)
+        ? emitClient({ file, sourceText: tree.text, tree, model })
+        : undefined;
+      return { server, client, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };
     },
     close() {
       session.close();

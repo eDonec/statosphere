@@ -7,17 +7,80 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "../src/build/index.ts";
 import { listFiles } from "../src/build/write.ts";
-import { compilerAttributes } from "../src/compiler/html-tables.ts";
+import { compilerAttributes, voidElements } from "../src/compiler/html-tables.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
 type Tree = ReadonlyMap<string, Buffer>;
 
 const exampleSite = join(repoRoot, "examples", "site");
 
-const reservedNames = compilerAttributes;
+const laterNames = ["data-l", "data-x", "data-o", "data-k", "data-d", "data-t"];
 
 function scriptElements(html: string): number {
   return html.match(/<script[\s/>]/gi)?.length ?? 0;
+}
+
+function compilerScripts(html: string): number {
+  return (html.match(/<script type="module">|<link rel="modulepreload"/g) ?? []).length;
+}
+
+function staticPageScripts(html: string): number {
+  return /\sdata-c=/.test(html) ? 0 : compilerScripts(html);
+}
+
+interface Element {
+  tag: string;
+  attributes: ReadonlyMap<string, string>;
+  ancestors: readonly Element[];
+}
+
+function elements(html: string): Element[] {
+  const found: Element[] = [];
+  const open: Element[] = [];
+  const tags = /<(\/?)([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  for (let match = tags.exec(html); match !== null; match = tags.exec(html)) {
+    const tag = (match[2] ?? "").toLowerCase();
+    if (match[1] === "/") {
+      const at = open.map((element) => element.tag).lastIndexOf(tag);
+      if (at !== -1) open.length = at;
+      continue;
+    }
+    const attributes = new Map<string, string>();
+    for (const attribute of (match[3] ?? "").matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+      attributes.set((attribute[1] ?? "").toLowerCase(), attribute[2] ?? attribute[3] ?? attribute[4] ?? "");
+    }
+    const element = { tag, attributes, ancestors: [...open] };
+    found.push(element);
+    if (tag === "script" || tag === "style") {
+      const end = html.toLowerCase().indexOf(`</${tag}`, tags.lastIndex);
+      tags.lastIndex = end === -1 ? html.length : end;
+    }
+    if (!voidElements.has(tag) && !(match[3] ?? "").trimEnd().endsWith("/")) open.push(element);
+  }
+  return found;
+}
+
+function markerProblems(html: string): string[] {
+  const problems: string[] = [];
+  for (const element of elements(html)) {
+    const has = (name: string): boolean => element.attributes.has(name);
+    for (const name of ["data-p", "data-enhanced"]) {
+      if (has(name) && !has("data-c")) problems.push(`<${element.tag} ${name}> without data-c`);
+    }
+    for (const name of ["data-i", "data-v"]) {
+      if (has(name) && !has("data-r")) problems.push(`<${element.tag} ${name}> without data-r`);
+    }
+    const marker = element.attributes.get("data-r");
+    if (marker !== undefined) {
+      const owner = [...element.ancestors].reverse().find((ancestor) => ancestor.attributes.has("data-c"));
+      const id = owner?.attributes.get("data-c");
+      if (id === undefined || !new RegExp(`^${id}[0-9]+$`).test(marker)) {
+        const of = id === undefined ? "any root" : `"${id}"`;
+        problems.push(`<${element.tag} data-r="${marker}"> is not a marker of ${of}`);
+      }
+    }
+  }
+  return problems;
 }
 
 function rawTextProblems(html: string): string[] {
@@ -71,7 +134,7 @@ function reservedAttributes(html: string): string[] {
   for (const tag of html.matchAll(/<([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
     for (const attribute of (tag[2] ?? "").matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g)) {
       const name = (attribute[1] ?? "").toLowerCase();
-      if (reservedNames.includes(name)) found.push(`<${tag[1]} ${name}>`);
+      if (laterNames.includes(name)) found.push(`<${tag[1]} ${name}>`);
     }
   }
   return found;
@@ -143,10 +206,20 @@ describe("the output of examples/site", () => {
     assert.equal(paths.filter((path) => /^_stato\/site-[A-Z0-9]{8}\.css$/.test(path)).length, 1);
   });
 
-  test("no HTML file has a <script> element", () => {
+  test("no page with no live component has a script or preload the compiler adds, and a page with one has one entry", () => {
     const pages = htmlFiles(first);
-    assert.ok(pages.length > 0);
-    for (const [path, html] of pages) assert.equal(scriptElements(html), 0, path);
+    assert.ok(pages.some(([, html]) => /\sdata-c=/.test(html)), "the site has a page with a live component");
+    for (const [path, html] of pages) {
+      assert.equal(staticPageScripts(html), 0, path);
+      if (/\sdata-c=/.test(html)) assert.equal(html.match(/<script type="module">/g)?.length, 1, path);
+    }
+    assert.equal(scriptElements(first.get("about/index.html")?.toString("utf8") ?? "<script>"), 0);
+  });
+
+  test("the static-page scan finds the compiler's entry and preloads, and passes an author script and a live page", () => {
+    assert.equal(staticPageScripts('<head><link rel="modulepreload" href="/_stato/a.js"><script type="module">x</script></head>'), 2);
+    assert.equal(staticPageScripts('<script type="application/ld+json">{}</script><p>&lt;script type="module"&gt;</p>'), 0);
+    assert.equal(staticPageScripts('<script type="module">x</script><div data-c="abcd"></div>'), 0);
   });
 
   test("the script scan finds a <script> element in any case and form", () => {
@@ -204,17 +277,39 @@ describe("the output of examples/site", () => {
     assert.deepEqual(treeDifferences(a, new Map(a)), []);
   });
 
-  test("no HTML file has a reserved attribute on an element", () => {
-    for (const [path, html] of htmlFiles(first)) assert.deepEqual(reservedAttributes(html), [], path);
+  test("every reserved attribute sits where its owner puts it, and the names of later milestones appear nowhere", () => {
+    const pages = htmlFiles(first);
+    assert.ok(pages.some(([, html]) => / data-r="/.test(html)), "the site has a marked element");
+    for (const [path, html] of pages) {
+      assert.deepEqual(markerProblems(html), [], path);
+      assert.deepEqual(reservedAttributes(html), [], path);
+    }
   });
 
-  test("the reserved attribute scan finds every name of SPEC 7.5 on an element, and not in text or values", () => {
-    for (const name of reservedNames) {
+  test("the marker scan finds data-p, data-enhanced, data-i and data-v without their owner, and a data-r of another root", () => {
+    assert.deepEqual(markerProblems('<div data-c="abcd" data-p="[1]" data-enhanced><b data-r="abcd0" data-i="0" data-v="x">b</b></div>'), []);
+    assert.deepEqual(markerProblems('<div data-c="abcd"><div data-c="wxyz"><i data-r="wxyz12">i</i></div><br><b data-r="abcd1">b</b></div>'), []);
+    assert.deepEqual(markerProblems('<p data-p="[]" data-enhanced>p</p>'), ["<p data-p> without data-c", "<p data-enhanced> without data-c"]);
+    assert.deepEqual(markerProblems('<div data-c="abcd"><b data-i="0" data-v="x">b</b></div>'), [
+      "<b data-i> without data-r",
+      "<b data-v> without data-r",
+    ]);
+    assert.deepEqual(markerProblems('<b data-r="abcd0">b</b>'), ['<b data-r="abcd0"> is not a marker of any root']);
+    assert.deepEqual(markerProblems('<div data-c="abcd"><div data-c="wxyz"></div><b data-r="wxyz0">b</b><i data-r="abcd0x">i</i></div>'), [
+      '<b data-r="wxyz0"> is not a marker of "abcd"',
+      '<i data-r="abcd0x"> is not a marker of "abcd"',
+    ]);
+    assert.deepEqual(markerProblems('<div data-c="abcd"><script>"<b data-r=x>"</script><b data-r="abcd0">b</b></div>'), []);
+  });
+
+  test("the reserved attribute scan finds every name of a later milestone on an element, and not in text or values", () => {
+    for (const name of laterNames) {
       assert.deepEqual(reservedAttributes(`<div class="a" ${name}="1">x</div>`), [`<div ${name}>`]);
       assert.deepEqual(reservedAttributes(`<p ${name.toUpperCase()}>x</p>`), [`<p ${name}>`]);
       assert.deepEqual(reservedAttributes(`<p title="${name}=1">${name}="2"</p>`), []);
     }
-    assert.deepEqual(reservedAttributes('<a data-cc="1" data-count href="/">x</a>'), []);
+    assert.deepEqual(reservedAttributes('<a data-cc="1" data-count href="/">x</a><b data-c="x" data-r="x0">b</b>'), []);
+    assert.deepEqual([...laterNames, "data-c", "data-p", "data-r", "data-i", "data-v", "data-enhanced"].sort(), [...compilerAttributes].sort());
     assert.deepEqual(reservedAttributes("<input data-k disabled>"), ["<input data-k>"]);
   });
 });
