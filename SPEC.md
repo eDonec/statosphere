@@ -144,22 +144,27 @@ This chunk (shown unminified):
 ```js
 export default (r) => {
   const [a, s] = JSON.parse(r.dataset.p);
-  const q = (n) => r.querySelector(`[data-r=c${n}]`), o = q(1);
   let c = a;
+  const o = r.querySelector("[data-r=c1]");
   const u = () => { o.textContent = c; };
-  q(0).addEventListener("click", () => { c -= s; u(); });
-  q(2).addEventListener("click", () => { c += s; u(); });
+  r.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t.closest("[data-r=c0]")) { c -= s; u(); }
+    else if (t.closest("[data-r=c2]")) { c += s; u(); }
+  });
 };
 ```
+
+The two buttons handle the same event, so they share one listener on the root ([9.2](#92-what-the-compiler-does-for-you)).
 
 And this page entry in `<head>`:
 
 ```html
 <script type="module">
-import c from "/_stato/counter-4F1A2B3C.js";
-const m = (f, r) => { try { f(r); r.dataset.enhanced = ""; } catch (e) { reportError(e); } };
-const M = { c };
-for (const r of document.querySelectorAll("[data-c]")) m(M[r.dataset.c], r);
+import a from "/_stato/counter-4F1A2B3C.js";
+const M = { c: a };
+for (const r of document.querySelectorAll("[data-c]"))
+  try { M[r.dataset.c](r); r.dataset.enhanced = ""; } catch (e) { reportError(e); }
 </script>
 ```
 
@@ -353,13 +358,14 @@ Version 1 has no built-in internationalisation. The supported pattern is a `[loc
 
 A component is a function from props to JSX. It may be `async`. Components are used only through JSX; calling one as a plain function is unsupported, because the compiler threads a hidden render context through JSX calls.
 
-A component is **live** when its body uses a rune that produces client code, or an `on*` handler, or when it declares a live prop ([8.12](#812-live-props)). `use` does not make a component live: the element it is written on becomes a root of its own ([section 14](#14-behaviours-the-escape-hatch)). Otherwise it is **static** and leaves no trace in the browser.
+A component is **live** when its body declares `$state` or uses another rune that produces client code, or writes an `on*` handler on a host element, or when it declares a live prop ([8.12](#812-live-props)). `$derived` alone does not make a component live: a derived constant that no client code reads compiles to nothing ([8.3](#83-derived-constants)). `use` does not make a component live: the element it is written on becomes a root of its own ([section 14](#14-behaviours-the-escape-hatch)). Otherwise it is **static** and leaves no trace in the browser.
 
 A live component:
 
 - **must** return exactly one host element as its root, on every return path (`SS1001`). Fragments, arrays, strings and another component as the root are refused, because the root is where the instance lives.
-- **must not** be `async` if client code reads a value computed after an `await` that the compiler cannot capture (`SS1002`). Awaiting and then capturing a plain value is fine.
-- may accept `children` and other JSX-valued props. These are rendered at build time and placed as opaque HTML. Client code cannot read them (`SS1003`).
+- **must** be declared at the top level of its module, have one `return`, and write its handlers and bindings in the JSX of that `return`. A live component declared inside another function, one with several `return` statements, and a handler or binding on JSX outside the `return` are refused until a milestone builds them ([section 26](#26-milestones)).
+- **must not** be `async` if client code reads a value computed after an `await` that the compiler cannot capture (`SS1002`). Awaiting and then capturing a plain value is fine. The rule is decided by type: `SS1002` is client code reading a build-time value whose static type has a `then` property.
+- may accept `children` and other JSX-valued props. These are rendered at build time and placed as opaque HTML. Client code cannot read them (`SS1003`). The rule is decided by type: `SS1003` is a capture whose type holds `Html`, the type of rendered JSX.
 
 ### 7.2 Attribute names
 
@@ -443,11 +449,11 @@ let rows = $state<Row[]>([]);
 ```
 
 - Declared with `let`, at the top level of a component body. Anywhere else is `SS1100`.
-- The initialiser runs at build time. If it is not a compile-time literal, its value is captured ([section 8.8](#88-captures)).
+- The initialiser runs at build time. If it is not a compile-time literal, its value is captured ([section 8.8](#88-captures)). A literal is a number, a negative number, a string, a template with no substitution, a boolean, `null`, or an array or object literal of those; it is written into the chunk and not captured.
 - Each instance has its own state.
 - Assigning with `=`, `+=`, `++` and the other assignment operators triggers a flush. Assignment is allowed only in client code (`SS1101`).
 - State is **replaced, never mutated**. `rows.push(x)` and `user.name = "x"` are `SS1102` with the fix in the message (`rows = [...rows, x]`). The check sees mutations written on the state variable itself. One made through an alias, or inside a function the value is passed to, is not caught at compile time; in dev, state values are frozen, so it throws there.
-- Assigning a value that is `Object.is`-equal to the current one does nothing.
+- Assigning a value that is `Object.is`-equal to the current one does nothing. The compiler emits the check only where an effect could observe the difference: a binding writes the same value to the DOM again, which cannot be seen.
 - A component may declare at most 31 state variables (`SS1103`). The flush uses one bit per variable.
 - State cannot be exported, returned or passed to a non-JSX function as a reference. Reading it passes its current value.
 
@@ -461,8 +467,8 @@ const label = $derived(open ? "Hide" : "Show");
 const { first, rest } = $derived(split(items));
 ```
 
-- Declared with `const`, at the top level of a component body (`SS1100`). Destructuring is allowed.
-- It is evaluated at build time for the HTML, and re-evaluated in the browser before any binding that reads it. A derived constant that nothing in client code reads compiles to nothing.
+- Declared with `const`, at the top level of a component body (`SS1100`). Destructuring is allowed for an object pattern of plain property names and an array pattern with no rest element. A pattern with defaults, nesting or a rest element is refused until a milestone builds it ([section 26](#26-milestones)).
+- It is evaluated at build time for the HTML, and recomputed in the browser at each read. A derived constant read once, in a binding, is inlined there; any other derived constant that client code reads is a function, called at each read. A derived constant that nothing in client code reads compiles to nothing.
 - **A plain declaration must not read state.** A top-level `const` or `let` whose initialiser, when it is evaluated, reads state, a derived constant, a live prop, a live context, a store or a resource is `SS1105`, with the `$derived` form in the message. Reads inside a function body do not count, so a client function is a plain declaration, and so is a declaration whose initialiser is itself a rune call such as `$use` or `$resource`. Everything live in a component body therefore carries a `$`, and making a value state never turns the code downstream of it into client code silently.
 - JSX expressions and client functions need no keyword. They are live by position.
 
@@ -487,6 +493,31 @@ Any JSX attribute value or child expression that reads state, a derived constant
 
 Bindings write the DOM directly and do not compare against the previous value.
 
+The statement is fixed by the attribute, the element and the shape of the expression's static type. `el` is the element and `v` the expression. The type never decides whether an attribute binding compiles; it only allows a shorter statement. `ariaProperties`, `booleanAttributes` and `urlAttributes` are tables in `src/compiler/html-tables.ts`.
+
+| Attribute | Element | Shape | Statement |
+| --------- | ------- | ----- | --------- |
+| `hidden` | HTML | `boolean` | `el.hidden = v` |
+| `disabled` | `button`, `input`, `select`, `textarea`, `fieldset`, `optgroup`, `option` | `boolean` | `el.disabled = v` |
+| `tabindex` | HTML | `number` | `el.tabIndex = v` |
+| An `aria-*` name in `ariaProperties` | any | `boolean`, `string`, `number` | `el.ariaPressed = v` |
+| An `aria-*` name in `ariaProperties` | any | general | `el.ariaPressed = v ?? null` |
+| A name in `booleanAttributes` not matched above | any | `boolean` | `el.toggleAttribute(name, v)` |
+| A name in `booleanAttributes` not matched above | any | other | `el.toggleAttribute(name, !!v)` |
+| `class` | HTML | `string` | `el.className = v` |
+| `class` | SVG or MathML | `string` | `el.setAttribute("class", v)` |
+| `class`, an array literal or object literal | any | any | The same statement with `v` replaced by `[<entries>].filter(Boolean).join(" ")`. An array entry is a string literal, `<expression> && <string literal>` or `<expression> ? <string literal> : <string literal>`. An object entry `name: <expression>` becomes `<expression> && "name"` |
+| `style` | any | `string` | `el.style.cssText = v` |
+| `style`, an object literal | any | per entry | One statement per entry that reads state: `el.style.setProperty(key, value)` for a `string` or `number` value, otherwise `value == null \|\| value === false ? el.style.removeProperty(key) : el.style.setProperty(key, value)` |
+| `data-*` or any other name | any | `boolean` | `el.toggleAttribute(name, v)` |
+| `data-*` or any other name | any | `string`, `number` | `el.setAttribute(name, v)` |
+| `data-*`, an `aria-*` name not in `ariaProperties`, or any other name | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? "" : v)` |
+| Text | any | `string`, `number` | `el.textContent = v` |
+
+A property row applies only where assigning the property gives the attribute the table of [7.3](#73-attribute-values) gives: `el.tabIndex = undefined` sets `0`, and `div.disabled = true` sets no attribute, so neither is emitted. The `aria-*` property rows need a browser with ARIA reflection, a floor that `target` does not express.
+
+Refused until a milestone builds them ([section 26](#26-milestones)): a `class` binding that is neither a string nor an array or object literal of the entries above, a `style` binding that is neither a string nor an object literal, and a URL attribute bound to state, which waits for `safeUrl` in the browser ([section 21](#21-security)).
+
 ### 8.5 Refs
 
 ```tsx
@@ -510,7 +541,9 @@ const tabs = $ref.all<HTMLButtonElement>();
 
 This is the one place the compiler wraps your content in an element. Comment anchors were rejected because proxies and HTML minifiers strip comments, which breaks principle 1. An author who needs exact markup writes the element themselves and gets the only-child case.
 
-Text bindings set text only. There is no way to set HTML from client code.
+The wrapper is `<span data-r>` with no other attribute.
+
+Text bindings set text only. There is no way to set HTML from client code. A text binding's static type is `string` or `number`; any other type is refused until a milestone builds it ([section 26](#26-milestones)).
 
 ### 8.7 Conditional rendering
 
@@ -603,11 +636,16 @@ A captured value is serialised into the HTML at build time and read back at atta
 
 `data-v` holds the raw text when the capture is one `string`, the decimal form when it is one `number`, and a JSON array otherwise. The compiler reads the static type to choose.
 
+- **Capture order** is the source order of the first read in client code. Two reads of the same chain share one slot. A state initialiser that is not a literal ([8.2](#82-state)) is one capture of its whole value.
+- **Before Milestone 4** every instance capture goes to `data-p`, whatever its size; the data island arrives with M4.
+- **Loops.** A marked element inside a `.map()` callback gets `data-i` when client code on that element reads the callback's index, and `data-v` when it reads another name of the callback. The index is always read from `data-i`, never from the element's position in a match list, which is wrong for a nested loop and for a result passed through `.filter()` or `.reverse()`. Client code that reads a name of an outer loop's callback is refused until a milestone builds it ([section 26](#26-milestones)).
+- **Zero or several.** A marked element is looked up with `querySelector` when the component's `return` reaches it through host elements only. Any other marked element (in a loop, under a build-time condition, inside a component's children) is looked up with `querySelectorAll` and every statement about it runs for each match, so an element the build did not render does not break attach.
+
 Rules:
 
-- **Only what is read is captured.** For `p.name` and `p.team`, only `name` and `team` are serialised. For a computed key such as `p[sortBy]`, the key's type must be a finite union of string literals; the compiler captures those fields. Anything wider is `SS1130`.
-- **Values must be JSON-serialisable**: strings, finite numbers, booleans, `null`, arrays and plain objects. The compiler checks the static type (`SS1131`) and the build checks the actual value (`SS2020`). `undefined` in an object is dropped; `Date`, `Map`, class instances, functions and JSX are refused.
-- **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. `stato build --report` and `stato explain` list every captured field. The build warns when one instance captures more than 10 KB (`SS3020`).
+- **Only what is read is captured.** For `p.name` and `p.team`, only `name` and `team` are serialised. A capture is the longest chain of plain property reads, and it stops before a call: `user.name.toUpperCase()` captures `user.name`, and a bare name or `items.map(f)` captures the whole value. The build evaluates the chain with `?.` at each step, so a chain under a build-time condition that is false yields `null` and does not stop the render. For a computed key such as `p[sortBy]`, the key's type must be a finite union of string literals; the compiler captures those fields. Anything wider is `SS1130`.
+- **Values must be JSON-serialisable**: strings, finite numbers, booleans, `null`, arrays and plain objects. The compiler checks the static type (`SS1131`) and the build checks the actual value (`SS2020`). `undefined` in an object is dropped; `Date`, `Map`, class instances, functions and JSX are refused. The accepted static types are `string`, `number`, `boolean`, `null`, literal and enum types and unions of those; arrays and tuples of accepted types; and plain object types whose properties are accepted or `undefined`, to three levels. Everything else is `SS1131`, including `any`, `unknown`, an error type, `undefined` outside an object property, a type parameter and a fourth level. At build time `NaN`, `Infinity`, `-Infinity`, `-0` and `undefined` outside an object property are `SS2020`, because `JSON.stringify` would write another value in their place.
+- **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. The check follows the value through direct `const` and `let` initialisers in the component body and through a destructuring of `process.env`; it does not follow a value passed in as a prop or held at module scope. `stato build --report` and `stato explain` list every captured field. The build warns when one instance captures more than 10 KB (`SS3020`).
 - Assigning to a captured value from client code is `SS1133`. Make it state.
 - Client code that references `process`, a `node:` module or a module that imports one fails with `SS1134`.
 - **Module-scope names are bundled as code, not captured as values.** The declaration goes into the chunk and its initialiser runs again in the browser. An initialiser that only the build can run, because it uses `await`, reads a file or reaches anything the previous rule refuses, is `SS1134` when client code reads the name. To use such a value in client code, read it into a local in the component body: it is then a capture, narrowed and checked like any other.
@@ -658,7 +696,9 @@ Three rules cover what happens inside a run:
 - **A run that throws still flushes.** The DOM then matches the state assigned before the error, and the error propagates as it would in plain code.
 - **Runs nest, flushes do not.** A run started inside another run, such as a handler triggered by `focus()`, `click()` or `dispatchEvent`, flushes when it returns, and the outer run flushes again at its own end. A component's flush never re-enters itself: assignments made while it is flushing are handled by a further pass ([8.10](#810-effect)).
 
-Order inside a flush: derived constants, then bindings in document order, then effects in source order.
+Order inside a flush: bindings in document order, each derived constant computed where a binding reads it ([8.3](#83-derived-constants)), then effects in source order. Adjacent bindings that read the same state share one guarded block.
+
+A binding expression and the initialiser of a derived constant also run once at build time, so a state assignment written in one is `SS1101`.
 
 At attach, bindings are **not** run, because the HTML already shows the initial state. The exceptions are control bindings ([8.9](#89-form-controls)), persisted stores and live contexts, whose browser value may differ from the build-time one. A live prop the parent has already pushed is another ([8.12](#812-live-props)).
 
@@ -767,9 +807,11 @@ A handler is an inline function, the name of a client function, or a resource's 
 
 `onClickCapture` (any event name plus `Capture`) listens in the capture phase.
 
+An inline arrow function whose body is an expression, or a block with no `return`, `var` or function declaration, is spliced into the listener. Any other inline handler is kept as a function and called with the event.
+
 ### 9.2 What the compiler does for you
 
-**Delegation.** When several elements of a component handle the same bubbling event, or the element is inside a loop, the compiler attaches one listener to the root and matches with `closest`. A single element gets a direct listener. Delegation must be unobservable: `e.currentTarget` is rewritten to the matched element, and a handler that calls `stopPropagation` or passes the event object elsewhere is attached directly.
+**Delegation.** When several elements of a component handle the same bubbling event, or the element is inside a loop, the compiler attaches one listener to the root and matches with `closest`. A single element gets a direct listener. Delegation must be unobservable: `e.currentTarget` is rewritten to the matched element, and a handler that calls `stopPropagation` or passes the event object elsewhere is attached directly. So is a handler that names a client function, because rewriting `currentTarget` inside a function other code also calls would be wrong for one of its callers. Elements that handle the same event and nest in the component's JSX all get direct listeners, so the bubbling order is the browser's own.
 
 **Events that do not bubble** are always attached directly: `focus`, `blur`, `mouseenter`, `mouseleave`, `pointerenter`, `pointerleave`, `load`, `error`, `scroll`, `scrollend`, `toggle`, `beforetoggle`, `invalid`, `cancel`, `close` and all media events.
 
@@ -1040,8 +1082,8 @@ export function Tabs({ items }: { items: Tab[] }) {
     <button role="tab" aria-selected="true" tabindex="0" data-r="t0" data-i="0">One</button>
     <button role="tab" aria-selected="false" tabindex="-1" data-r="t0" data-i="1">Two</button>
   </div>
-  <section role="tabpanel" data-r="t1">…</section>
-  <section role="tabpanel" hidden data-r="t1">…</section>
+  <section role="tabpanel" data-r="t1" data-i="0">…</section>
+  <section role="tabpanel" hidden data-r="t1" data-i="1">…</section>
 </div>
 ```
 
@@ -1050,8 +1092,8 @@ export default (r) => {
   let s = 0;
   const a = r.querySelectorAll("[data-r=t0]"), b = r.querySelectorAll("[data-r=t1]");
   const u = () => {
-    a.forEach((e, i) => { e.ariaSelected = s === i; e.tabIndex = s === i ? 0 : -1; });
-    b.forEach((e, i) => { e.hidden = s !== i; });
+    a.forEach((e) => { const i = +e.dataset.i; e.ariaSelected = s === i; e.tabIndex = s === i ? 0 : -1; });
+    b.forEach((e) => { const i = +e.dataset.i; e.hidden = s !== i; });
   };
   r.addEventListener("click", (e) => {
     const t = e.target.closest("[data-r=t0]");
@@ -1060,7 +1102,7 @@ export default (r) => {
 };
 ```
 
-`items` is never read by client code, so nothing is captured.
+`items` is never read by client code, so nothing is captured. Every looped element whose client code reads the index carries `data-i`, the panels included ([8.8](#88-captures)).
 
 ## 12. Fetching data
 
@@ -1347,18 +1389,22 @@ For each component module:
 ### 16.4 Client variant
 
 - The component function is replaced by an attach function with the signature `(root) => void`. In dev it returns a dispose function.
-- Module-scope declarations and imports are kept; esbuild removes what the attach functions do not use. Imports used only by server code are pruned first. A side-effect import (`import "./x"`) in a component module is server-only.
+- Only the module-scope declarations and imports that client code reaches are kept, each with the declarations its own initialiser reads. A bare top-level statement is never kept, because esbuild keeps any declaration whose initialiser is a call, and a module-scope `fetch` or file read would otherwise ship and run in the browser. A side-effect import (`import "./x"`) in a component module is server-only.
+- A reached declaration whose initialiser uses `await`, reads `process` or calls into a Node module is `SS1134` at the read in client code ([8.8](#88-captures)).
+- A site module that client code imports is bundled as it is written, and its own module-scope code runs in the browser. `SS1134` covers a Node import anywhere in that graph and nothing else.
+- Generated names start with `$`. A declaration whose name starts with `$` in a module that holds a live component is refused.
 - State variables become locals. Assignments set the dirty bit; run boundaries call the flush.
 - Element lookups use `querySelector` on the root with the marker, and on the content of a branch template for elements inside an inactive branch ([8.7](#87-conditional-rendering)).
-- **Ownership.** A lookup must match only elements this instance rendered. When a component has `children` or JSX-valued props, a nested instance of the same component can sit inside its root. In that case the emitted lookup also checks that the element's nearest `[data-c]` ancestor is this root. Components without slots skip the check. An element inside a branch template belongs to whichever instance owns the template, since a branch cannot contain a live root. The same test guards delegated listeners: a delegated handler ignores an event whose matched element belongs to a nested instance.
+- **Ownership.** A lookup must match only elements this instance rendered. When a component has `children` or JSX-valued props, or renders another component, a nested instance of the same component can sit inside its root. In that case the emitted lookup also checks that the element's nearest `[data-c]` ancestor is this root. The check is skipped only when the component's own JSX holds host elements only and its props type holds no `Html`. An element inside a branch template belongs to whichever instance owns the template, since a branch cannot contain a live root. The same test guards delegated listeners: a delegated handler ignores an event whose matched element belongs to a nested instance.
 - Framework helpers are imported from internal modules only where used ([section 25](#25-size-and-speed-budgets)).
 
 ### 16.5 Component ids and markers
 
-- In a build, each live component gets an id of four letters, taken from a hash of its module path relative to `srcDir` (or its package name and path inside the package) and its export name (its function name when it is not exported). An id therefore depends only on the component itself: adding or removing another component changes no existing id, chunk or page. If two components collide, both take a fifth letter from their hashes. A marker is the id followed by a decimal number, so ids and markers cannot be confused.
+- In a build, each live component gets an id of four letters, taken from a hash of its module path relative to `srcDir` (or its package name and path inside the package) and its export name (its function name when it is not exported). An id therefore depends only on the component itself: adding or removing another component changes no existing id, chunk or page. If two components collide, both take a fifth letter from their hashes; two ids still equal at five letters stop the build with an error that names both components. A marker is the id followed by a decimal number, so ids and markers cannot be confused.
 - The examples in this document use one-letter ids for readability.
 - In dev, the id is the component name and a short path hash, and markers read `Counter.1`.
-- An element has at most one marker. All of its bindings, handlers and refs share it.
+- An element has at most one marker. All of its bindings, handlers and refs share it. The root has no marker: its bindings and handlers use the attach function's parameter.
+- The compiler's attributes follow the author's: `data-c` then `data-p` on a root; `data-r`, `data-i`, `data-v` on a marked element.
 - Marker numbers follow source order.
 
 ### 16.6 Determinism
@@ -1411,7 +1457,7 @@ Everything under `_stato/` has a content hash in its name and never changes once
 The entry is generated per page from what that page rendered.
 
 - **No live component, no behaviour:** no entry and no `<script>` added by the compiler. A `<script>` the author writes in JSX, such as `<script type="application/ld+json">`, is the author's own markup and is written as it stands ([7.4](#74-children-and-escaping)).
-- **Eager components:** static imports and one pass over `[data-c]:not([data-l])` in document order ([section 4](#4-at-a-glance)).
+- **Eager components:** static imports and one pass over `[data-c]:not([data-l])` in document order ([section 4](#4-at-a-glance)). When every component of the page is eager, the pass is over `[data-c]` with the `try` inside the loop and no `m` function; the `m` function below arrives with the first lazy strategy on the page.
 - **Lazy strategies:** only the code for the strategies present. For example, with one `visible` component:
 
 ```html
@@ -1599,8 +1645,8 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | Code     | Meaning                                                                                           |
 | -------- | ------------------------------------------------------------------------------------------------- |
 | `SS1001` | A live component does not return exactly one host element on every path                           |
-| `SS1002` | Client code reads a value computed after `await` that cannot be captured                          |
-| `SS1003` | Client code reads `children` or a JSX-valued prop                                                 |
+| `SS1002` | Client code reads a value computed after `await` that cannot be captured: its static type has a `then` property |
+| `SS1003` | Client code reads `children` or a JSX-valued prop: a capture whose type holds `Html`              |
 | `SS1010` | React attribute name (`className`, `htmlFor`, [7.2](#72-attribute-names)) on a host element; use the HTML name |
 | `SS1011` | Children on a void element                                                                        |
 | `SS1012` | A reserved `data-*` attribute written by hand                                                     |
@@ -1781,6 +1827,8 @@ These are tests in the framework's repository. Sizes are minified, before compre
 | Store helper, without and with `persist`                      | 250, 500 bytes |
 | `$resource`, inline cost per use                              | 350 bytes      |
 
+A component's size is the byte length of its entry file plus every chunk that file imports statically. An entry's size is the byte length of the text inside its `<script>` element.
+
 These figures are design targets. Milestone 1 measures the first three and corrects the rest of the table.
 
 ### 25.2 Site budgets
@@ -1824,6 +1872,28 @@ Estimates are for one person and are rough. Each milestone ends with its exit te
 | M8  | Test helpers, docs, error-message review, performance pass                                                                                                                                                | 3     | A new user builds the tutorial site from the docs alone and uploads it by hand                                                                             |
 
 Each diagnostic code is built in the milestone that builds its feature.
+
+**Refused before their milestones.** A construct the current milestone does not compile is refused with a plain error, with no `SS` code, that gives the location and the milestone that builds it. From Milestone 1 the refusal is by position, not by a list of constructs. State, derived constants and client functions may be used only here:
+
+| Name | Allowed position |
+| ---- | ---------------- |
+| State or derived constant, read | In a binding: the whole value of an attribute on a host element, or a child expression of a host element or of a component, where the expression holds no JSX. In the body of an inline handler. In the body of a client function. In the initialiser of a derived constant |
+| State, assigned | Directly in the body of an inline handler or a client function: not inside a function nested in it, and not after an `await` |
+| Client function, named | As the callee of a call in client code, or as the whole value of an `on*` attribute on a host element |
+
+A use in any other position is refused, with the `SS` code that covers it where one exists. Milestone 1 refuses these by name:
+
+| Refused in Milestone 1 | Built by |
+| ---------------------- | -------- |
+| A call of `$effect`, `$client`, `$ref` or `$use`; a `ref`, `use` or `load` attribute | M3 |
+| A JSX expression that reads state and holds JSX (a branch) | M3 |
+| State assigned inside a function nested in client code, or after an `await`; a client function named anywhere but as a callee or as an `on*` value. Of [8.11](#811-flush-timing), M1 flushes when a handler returns | M3 |
+| A handler for `load` or `error` on `img`, or for `loadedmetadata`, `loadeddata` or `canplay` on `video` or `audio`; a handler for `scroll`, `wheel`, `touchstart` or `touchmove`. Of [9.2](#92-what-the-compiler-does-for-you), M1 builds delegation, non-bubbling events and the `Capture` suffix | M3 |
+| A `key` attribute; a `.map()` whose source reads state; `value` or `checked` bound to state on a form control; a computed key on a captured value | M4 |
+| A call of `$resource`; a URL attribute bound to state | M5 |
+| A call of `$context` or `$store`; state read in an attribute passed to a component | M6 |
+| A spread attribute on a host element; a live component declared inside another function, or with more than one `return`, or with a handler or binding on JSX outside its `return`; a `class`, `style` or text binding outside the forms of [8.4](#84-bindings) and [8.6](#86-text-bindings); a derived constant with a pattern outside [8.3](#83-derived-constants); client code that reads a name of an outer loop's callback; a marked element inside a nested function that is not the inline callback of a `.map()` call | not assigned |
+| A declaration whose name starts with `$` in a module with a live component | never: the names are reserved |
 
 1.0 is M0 to M6, about 31 weeks. M7 and M8 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
@@ -1913,3 +1983,26 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Route edge cases.** An empty catch-all value is refused. Only the top-level `404.tsx` is the not-found page; a nested one is an ordinary page. A non-HTML route has no params, and `404.html` is not in its `routes` ([6.1](#61-files-to-routes), [6.2](#62-page-modules), [6.5](#65-non-html-routes)).
 - **Character references.** A string that becomes a JavaScript value decodes numeric references and the XHTML table of 253 names, as TypeScript's JSX does; constant HTML text keeps them as written ([7.4](#74-children-and-escaping)).
 - **Before their milestones.** A spread attribute on a host element, a custom element and the type of `use` arrive with the milestones that build them; until then a spread on a host element is refused, a custom element is a type error and `use` is typed `unknown` ([26](#26-milestones)).
+- **Refusal by position.** From M1 a construct the milestone does not compile is a plain error with no `SS` code, found by position: state, derived constants and client functions are used only in the allowed positions of [section 26](#26-milestones), which also lists what M1 refuses by name.
+- **Sections 9 and 8.11 across M1 and M3.** M1 builds handlers, delegation, non-bubbling events, the `Capture` suffix and the flush when a handler returns. M3 builds already-fired events, passive listeners and the other runs of 8.11 ([26](#26-milestones)).
+- **One delegated listener.** Two fixed elements that handle the same event share one listener on the root, and the chunk of section 4 is drawn that way: 260 bytes against 291 for two direct listeners ([4](#4-at-a-glance), [9.2](#92-what-the-compiler-does-for-you)).
+- **Named and nested handlers.** A handler that names a client function gets a direct listener. Elements that handle the same event and nest in the JSX all get direct listeners. An inline arrow with an expression body or a simple block is spliced into the listener ([9.1](#91-handlers), [9.2](#92-what-the-compiler-does-for-you)).
+- **Shape of a live component.** Declared at the top level of its module, with one `return` that holds its handlers and bindings ([7.1](#71-components)).
+- **What makes a component live.** Declaring `$state`, or an `on*` handler on a host element. `$derived` alone does not ([7.1](#71-components)).
+- **`SS1002` and `SS1003` by type.** `SS1002` is a build-time value whose static type has a `then` property; `SS1003` is a capture whose type holds `Html` ([7.1](#71-components), [20](#20-diagnostics)).
+- **Literal initialisers.** A number, string, boolean, `null`, or an array or object literal of those is inlined and not captured ([8.2](#82-state)).
+- **The `Object.is` check.** Emitted only where an effect could observe the difference ([8.2](#82-state)).
+- **Derived constants in the browser.** Recomputed at each read: inlined when read once in a binding, otherwise a function. Object patterns of plain names and array patterns with no rest element are supported ([8.3](#83-derived-constants)).
+- **Binding statements.** One statement per attribute kind, element and type shape, with the forms of `class`, `style` and text that are refused ([8.4](#84-bindings), [8.6](#86-text-bindings)).
+- **Capture order and chains.** Slots follow the source order of the first read. A state initialiser that is not a literal is one capture. A chain stops before a call and is evaluated with `?.` ([8.8](#88-captures)).
+- **Capture types and values.** The accepted static types, to three levels, and the values `SS2020` refuses: `NaN`, the infinities, `-0` and `undefined` outside an object property ([8.8](#88-captures)).
+- **Captures before M4.** Every instance capture goes to `data-p` ([8.8](#88-captures)).
+- **The loop index.** `data-i` is written on every looped element whose client code reads the index, so the panels of 11.3 carry it, and the index is never taken from a position. A name of an outer loop is refused ([8.8](#88-captures), [11.3](#113-tabs-loops-markers-and-delegation)).
+- **Reach of `SS1132`.** Direct initialisers in the component body and a destructuring of `process.env` only ([8.8](#88-captures)).
+- **Lookups that may match zero or several.** `querySelectorAll`, with each statement run per match ([8.8](#88-captures), [16.4](#164-client-variant)).
+- **Flush order.** Bindings in document order; a state assignment in a binding or a derived initialiser is `SS1101` ([8.11](#811-flush-timing)).
+- **Module scope in the client variant.** Only what client code reaches is kept; an initialiser only the build can run is `SS1134`; an imported site module is bundled as written; names that start with `$` are reserved in a module with a live component ([16.4](#164-client-variant)).
+- **The ownership check.** On unless the component's JSX holds host elements only and its props hold no `Html` ([16.4](#164-client-variant)).
+- **Ids and markers.** The root has no marker. A colliding pair takes a fifth letter; a pair still equal is a build error ([16.5](#165-component-ids-and-markers)).
+- **The eager entry.** With eager components only, the `try` sits in the loop and there is no `m` function: 181 bytes against 199 ([17.3](#173-page-entry)).
+- **What a size measures.** A component's size is its entry file plus every chunk it imports statically; an entry's size is the text inside its `<script>` element ([25.1](#251-framework-ceilings)).
