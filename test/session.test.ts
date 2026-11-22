@@ -8,13 +8,19 @@ import {
   isComponentFunction,
   isJsxAttribute,
   isJsxElementLike,
+  isLiteralInitialiser,
+  isVariableDeclaration,
+  mapCallbackOf,
   type Node,
   runeOf,
+  SyntaxKind,
+  stateInitialiser,
   type SourceFile,
   walk,
 } from "../src/compiler/ts/nodes.ts";
+import { createQueries, type Type } from "../src/compiler/ts/queries.ts";
 import { openSession, type Session, startApi } from "../src/compiler/ts/session.ts";
-import { writeSite } from "./helpers/site.ts";
+import { repoRoot, writeSite } from "./helpers/site.ts";
 
 type CreateApi = NonNullable<NonNullable<Parameters<typeof openSession>[1]>["createApi"]>;
 type Api = ReturnType<CreateApi>;
@@ -280,6 +286,339 @@ describe("syntax helpers", () => {
       );
     } finally {
       session.close();
+    }
+  });
+});
+
+describe("TypeScript session, names and type walks", () => {
+  const source = [
+    'import { readFileSync } from "node:fs";',
+    'import type { Children } from "statosphere";',
+    "const top = 1;",
+    "enum Colour { Red, Green }",
+    "class Box { x = 1 }",
+    "interface Deep { a: { b: { c: { d: string } } } }",
+    "interface Shapes {",
+    "  user: { name: string } | null;",
+    "  items: string[];",
+    "  pair: [string, number];",
+    "  date: Date;",
+    "  anything: any;",
+    "  unknown: unknown;",
+    "  colour: Colour;",
+    "  box: Box;",
+    "  fn: () => void;",
+    "  promise: Promise<number>;",
+    "  optional: { note?: string };",
+    "  kids: Children;",
+    '  literal: "a" | "b";',
+    "  count: number;",
+    "  flag: boolean;",
+    "  maybe: number | null;",
+    "  big: bigint;",
+    "  deep: Deep;",
+    "  missing: string | undefined;",
+    "}",
+    "export function f(p: Shapes, param: number) {",
+    "  const local = param;",
+    "  const wrong: string = 5;",
+    "  return [p, local, top, readFileSync, document, undeclared, wrong];",
+    "}",
+    "",
+  ].join("\n");
+
+  const namesConfig = JSON.stringify({
+    compilerOptions: {
+      strict: true,
+      target: "es2022",
+      lib: ["es2022", "dom"],
+      module: "nodenext",
+      moduleResolution: "nodenext",
+      jsx: "preserve",
+      noEmit: true,
+      types: ["node"],
+      typeRoots: [join(repoRoot, "node_modules", "@types")],
+    },
+    include: ["src"],
+  });
+
+  function names(name: string): { config: string; file: string } {
+    const root = writeSite(`session-${name}`, { "tsconfig.json": namesConfig, "src/a.tsx": source });
+    return { config: join(root, "tsconfig.json"), file: join(root, "src", "a.tsx") };
+  }
+
+  function returned(session: Session, file: string): Node[] {
+    const tree = session.tree(file);
+    return ["p", "local", "top", "readFileSync", "document", "undeclared"].map((text) => {
+      const found = nodesWithText(tree, new RegExp(`^${text}$`)).at(-1);
+      assert.ok(found, text);
+      return found;
+    });
+  }
+
+  function fields(session: Session, file: string): Map<string, Type> {
+    const [p] = returned(session, file);
+    assert.ok(p);
+    const [type] = session.types([p]);
+    assert.ok(type);
+    return new Map(session.properties(type).members.map((member) => [member.name, member.type]));
+  }
+
+  const field = (all: Map<string, Type>, name: string): Type => {
+    const type = all.get(name);
+    assert.ok(type, name);
+    return type;
+  };
+
+  test("declarations names the declaring file and kind, with offsets for the own file only", () => {
+    const p = names("declarations");
+    withSession(p.config, (session) => {
+      const sites = session.declarations(returned(session, p.file), p.file);
+      const text = session.tree(p.file).text;
+      const own = (index: number): string => {
+        const site = sites[index]?.[0];
+        assert.ok(site?.start !== undefined && site.end !== undefined, `offsets of ${index}`);
+        return text.slice(site.start, site.end);
+      };
+      assert.equal(own(0), "p: Shapes");
+      assert.equal(own(1), "local = param");
+      assert.equal(own(2), "top = 1");
+      assert.equal(own(3), "readFileSync");
+      const [dom] = sites[4] ?? [];
+      assert.ok(dom?.file.endsWith("lib.dom.d.ts"));
+      assert.equal(dom.start, undefined);
+      assert.equal(dom.end, undefined);
+      assert.deepEqual(sites[5], []);
+    });
+  });
+
+  test("unionMembers, properties and elementTypes", () => {
+    const p = names("walks");
+    withSession(p.config, (session) => {
+      const all = fields(session, p.file);
+      const text = (types: readonly Type[] | undefined): string[] | undefined =>
+        types?.map((type) => session.typeToString(type)).sort();
+      assert.deepEqual(text(session.unionMembers(field(all, "user"))), ["null", "{ name: string; }"]);
+      assert.equal(session.unionMembers(field(all, "items")), undefined);
+      assert.deepEqual(text(session.elementTypes(field(all, "items"))), ["string"]);
+      assert.deepEqual(text(session.elementTypes(field(all, "pair"))), ["number", "string"]);
+      assert.equal(session.elementTypes(field(all, "box")), undefined);
+      const box = session.properties(field(all, "box"));
+      assert.deepEqual(
+        box.members.map((member) => member.name),
+        ["x"],
+      );
+      assert.equal(box.signatures, 0);
+      assert.ok(box.declaredIn?.endsWith("/src/a.tsx"));
+      assert.equal(session.properties(field(all, "fn")).signatures, 1);
+      assert.ok(session.properties(field(all, "date")).declaredIn?.endsWith("lib.es5.d.ts"));
+    });
+  });
+
+  test("diagnostics lists TypeScript's errors with file, range and code", () => {
+    const p = names("diagnostics");
+    withSession(p.config, (session) => {
+      const text = session.tree(p.file).text;
+      const found = session
+        .diagnostics()
+        .map((d) => [d.code, text.slice(d.start, d.end), d.file.endsWith("src/a.tsx")]);
+      assert.deepEqual(found, [
+        [2322, "wrong", true],
+        [2304, "undeclared", true],
+      ]);
+    });
+  });
+
+  test("each call answers the same after the compiler exits once, and generation rises by one", () => {
+    const p = names("restart");
+    const plain = withSession(p.config, (session) => ({
+      sites: session.declarations(returned(session, p.file), p.file),
+      diagnostics: session.diagnostics(),
+    }));
+    let calls = 0;
+    const createApi: CreateApi = (cwd) => (++calls === 1 ? deadApi() : startApi(cwd));
+    withSession(
+      p.config,
+      (session) => {
+        assert.equal(session.generation(), 0);
+        assert.deepEqual(session.diagnostics(), plain.diagnostics);
+        assert.equal(session.generation(), 1);
+        assert.deepEqual(session.declarations(returned(session, p.file), p.file), plain.sites);
+        assert.equal(session.generation(), 1);
+      },
+      createApi,
+    );
+  });
+
+  test("a type walk after the compiler exits asks for the types again", () => {
+    const p = names("stale");
+    let live: Api | undefined;
+    const createApi: CreateApi = (cwd) => {
+      live = startApi(cwd);
+      return live;
+    };
+    withSession(
+      p.config,
+      (session) => {
+        const all = fields(session, p.file);
+        assert.ok(live);
+        const client = (live as unknown as { client: { apiRequest: unknown } }).client;
+        client.apiRequest = () => {
+          throw epipe();
+        };
+        assert.throws(() => session.properties(field(all, "deep")), /ask for the types again/);
+        assert.equal(session.generation(), 1);
+        assert.equal(fields(session, p.file).size, all.size);
+      },
+      createApi,
+    );
+  });
+
+  test("queries: the capture verdicts, the shapes and Html", () => {
+    const p = names("queries");
+    withSession(p.config, (session) => {
+      const queries = createQueries(session);
+      const all = fields(session, p.file);
+      assert.throws(() => queries.serialisable(field(all, "user")), /prime/);
+      queries.prime([...all.values()]);
+      const verdicts = Object.fromEntries([...all].map(([name, type]) => [name, queries.serialisable(type)]));
+      assert.deepEqual(verdicts, {
+        user: "yes",
+        items: "yes",
+        pair: "yes",
+        date: "no",
+        anything: "unknown",
+        unknown: "unknown",
+        colour: "yes",
+        box: "no",
+        fn: "no",
+        promise: "promise",
+        optional: "yes",
+        kids: "html",
+        literal: "yes",
+        count: "yes",
+        flag: "yes",
+        maybe: "yes",
+        big: "no",
+        deep: "no",
+        missing: "no",
+      });
+      assert.equal(queries.shape(field(all, "literal")), "string");
+      assert.equal(queries.shape(field(all, "count")), "number");
+      assert.equal(queries.shape(field(all, "flag")), "boolean");
+      assert.equal(queries.shape(field(all, "maybe")), "general");
+      assert.equal(queries.shape(field(all, "anything")), "general");
+      assert.equal(queries.holdsHtml(field(all, "kids")), true);
+      assert.equal(queries.holdsHtml(field(all, "anything")), true);
+      assert.equal(queries.holdsHtml(field(all, "user")), false);
+    });
+  });
+
+  test("queries drop what they know when the compiler restarts", () => {
+    const p = names("queries-restart");
+    let live: Api | undefined;
+    const createApi: CreateApi = (cwd) => {
+      live = startApi(cwd);
+      return live;
+    };
+    withSession(
+      p.config,
+      (session) => {
+        const queries = createQueries(session);
+        const before = fields(session, p.file);
+        queries.prime([field(before, "user")]);
+        assert.equal(queries.serialisable(field(before, "user")), "yes");
+        assert.ok(live);
+        const client = (live as unknown as { client: { apiRequest: unknown } }).client;
+        client.apiRequest = () => {
+          throw epipe();
+        };
+        assert.throws(() => session.properties(field(before, "deep")), /ask for the types again/);
+        const after = fields(session, p.file);
+        assert.throws(() => queries.serialisable(field(after, "user")), /prime/);
+        queries.prime([field(after, "user")]);
+        assert.equal(queries.serialisable(field(after, "user")), "yes");
+      },
+      createApi,
+    );
+  });
+});
+
+describe("syntax helpers for state and loops", () => {
+  const source = [
+    "export function C(props: { items: string[] }) {",
+    "  let a = $state(0);",
+    "  let b = $state<string[]>([]);",
+    "  const c = $derived(a * 2);",
+    "  const d = format(a);",
+    "  let e = $state(props.items);",
+    '  const literals = [1, -2, "s", `t`, true, null, [1, [2]], { k: 1, "q": [false] }];',
+    "  const others = [a, -a, `t$" + "{a}`, [a], { k: a }, { ...props }, undefined, (1)];",
+    "  return <ul>{props.items.map((item, i) => <li>{item}{i}</li>)}{props.items.map(format)}{props.items.filter((x) => x)}</ul>;",
+    "}",
+    "",
+  ].join("\n");
+
+  function stateTree(): { session: Session; tree: SourceFile } {
+    const root = writeSite("session-state-nodes", { "tsconfig.json": tsconfig, "src/c.tsx": source });
+    const session = openSession(join(root, "tsconfig.json"));
+    return { session, tree: session.tree(join(root, "src", "c.tsx")) };
+  }
+
+  test("stateInitialiser names the rune and its argument", () => {
+    const opened = stateTree();
+    try {
+      const found: (string | undefined)[] = [];
+      walk(opened.tree, (node) => {
+        if (!isVariableDeclaration(node)) return;
+        const state = stateInitialiser(node);
+        found.push(state === undefined ? undefined : `${state.rune} ${state.argument?.getText(opened.tree)}`);
+      });
+      assert.deepEqual(found.slice(0, 5), ["$state 0", "$state []", "$derived a * 2", undefined, "$state props.items"]);
+    } finally {
+      opened.session.close();
+    }
+  });
+
+  test("isLiteralInitialiser accepts the literals of the spec and nothing else", () => {
+    const opened = stateTree();
+    try {
+      const elements = (name: string): Node[] => {
+        const list = nodesWithText(opened.tree, new RegExp(`^${name} = `)).find(isVariableDeclaration);
+        assert.ok(list?.initializer);
+        const found: Node[] = [];
+        list.initializer.forEachChild((child) => {
+          found.push(child);
+          return undefined;
+        });
+        return found;
+      };
+      assert.deepEqual(
+        elements("literals").map(isLiteralInitialiser),
+        Array.from({ length: 8 }, () => true),
+      );
+      assert.deepEqual(
+        elements("others").map(isLiteralInitialiser),
+        Array.from({ length: 8 }, () => false),
+      );
+    } finally {
+      opened.session.close();
+    }
+  });
+
+  test("mapCallbackOf finds an inline map callback and its index parameter", () => {
+    const opened = stateTree();
+    try {
+      const found: (string | undefined)[] = [];
+      walk(opened.tree, (node) => {
+        if (node.kind !== SyntaxKind.CallExpression) return;
+        if (!node.getText(opened.tree).startsWith("props.items.")) return;
+        const map = mapCallbackOf(node as Parameters<typeof mapCallbackOf>[0]);
+        found.push(map === undefined ? undefined : `${map.callback.parameters.length} ${map.index}`);
+      });
+      assert.deepEqual(found, ["2 i", undefined, undefined]);
+    } finally {
+      opened.session.close();
     }
   });
 });

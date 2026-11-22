@@ -26,13 +26,46 @@ import {
   ModifierFlags,
   type Node,
 } from "typescript/ast";
-import { isExportDeclaration, isImportDeclaration, isStringLiteral, type SourceFile, SyntaxKind } from "typescript/ast";
+import {
+  isArrayLiteralExpression,
+  isExportDeclaration,
+  isImportDeclaration,
+  isNoSubstitutionTemplateLiteral,
+  isNumericLiteral,
+  isObjectLiteralExpression,
+  isPrefixUnaryExpression,
+  isPropertyAssignment,
+  isStringLiteral,
+  type SourceFile,
+  SyntaxKind,
+  type VariableDeclaration,
+} from "typescript/ast";
 
 export type {
+  ArrayBindingPattern,
+  ArrayLiteralExpression,
   ArrowFunction,
+  AwaitExpression,
+  BinaryExpression,
+  BindingElement,
   Block,
   CallExpression,
+  ElementAccessExpression,
   Expression,
+  Identifier,
+  ObjectBindingPattern,
+  ObjectLiteralExpression,
+  ParameterDeclaration,
+  PostfixUnaryExpression,
+  PrefixUnaryExpression,
+  PropertyAccessExpression,
+  PropertyAssignment,
+  ReturnStatement,
+  ShorthandPropertyAssignment,
+  Statement,
+  VariableDeclaration,
+  VariableDeclarationList,
+  VariableStatement,
   FunctionDeclaration,
   FunctionExpression,
   ImportDeclaration,
@@ -52,8 +85,30 @@ export type {
   TypeNode,
 } from "typescript/ast";
 export {
+  isArrayBindingPattern,
+  isArrayLiteralExpression,
   isArrowFunction,
+  isAwaitExpression,
+  isBinaryExpression,
+  isBindingElement,
   isBlock,
+  isCallExpression,
+  isElementAccessExpression,
+  isFunctionDeclaration,
+  isFunctionExpression,
+  isObjectBindingPattern,
+  isObjectLiteralExpression,
+  isParameterDeclaration,
+  isParenthesizedExpression,
+  isPostfixUnaryExpression,
+  isPrefixUnaryExpression,
+  isPropertyAccessExpression,
+  isPropertyAssignment,
+  isReturnStatement,
+  isShorthandPropertyAssignment,
+  isVariableDeclaration,
+  isVariableDeclarationList,
+  isVariableStatement,
   isIdentifier,
   isImportDeclaration,
   isInterfaceDeclaration,
@@ -196,4 +251,49 @@ export function runtimeImports(tree: SourceFile): readonly string[] {
     }
   }
   return specifiers;
+}
+
+export function stateInitialiser(
+  declaration: VariableDeclaration,
+): { rune: "$state" | "$derived"; argument: Node | undefined } | undefined {
+  const call = declaration.initializer;
+  if (call === undefined || !isCallExpression(call) || !isIdentifier(call.expression)) return undefined;
+  const rune = call.expression.text;
+  if (rune !== "$state" && rune !== "$derived") return undefined;
+  return { rune, argument: call.arguments[0] };
+}
+
+export function isLiteralInitialiser(node: Node): boolean {
+  if (isNumericLiteral(node) || isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) return true;
+  if (
+    node.kind === SyntaxKind.TrueKeyword ||
+    node.kind === SyntaxKind.FalseKeyword ||
+    node.kind === SyntaxKind.NullKeyword
+  ) {
+    return true;
+  }
+  if (isPrefixUnaryExpression(node)) {
+    return node.operator === SyntaxKind.MinusToken && isNumericLiteral(node.operand);
+  }
+  if (isArrayLiteralExpression(node)) return node.elements.every(isLiteralInitialiser);
+  if (isObjectLiteralExpression(node)) {
+    return node.properties.every(
+      (property) =>
+        isPropertyAssignment(property) &&
+        (isIdentifier(property.name) || isStringLiteral(property.name) || isNumericLiteral(property.name)) &&
+        isLiteralInitialiser(property.initializer),
+    );
+  }
+  return false;
+}
+
+export function mapCallbackOf(
+  call: CallExpression,
+): { callback: ArrowFunction | FunctionExpression; index: string | undefined } | undefined {
+  const callee = call.expression;
+  if (!isPropertyAccessExpression(callee) || callee.name.text !== "map") return undefined;
+  const callback = call.arguments[0];
+  if (callback === undefined || (!isArrowFunction(callback) && !isFunctionExpression(callback))) return undefined;
+  const index = callback.parameters[1]?.name;
+  return { callback, index: index !== undefined && isIdentifier(index) ? index.text : undefined };
 }

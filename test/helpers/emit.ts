@@ -1,11 +1,20 @@
 import { join } from "node:path";
 import { type EmitServerResult, emitServer } from "../../src/compiler/emit-server/index.ts";
 import { openSession } from "../../src/compiler/ts/session.ts";
-import { writeSite } from "./site.ts";
+import { repoRoot, writeSite } from "./site.ts";
 
 const tsconfig = JSON.stringify({
-  compilerOptions: { jsx: "preserve", noEmit: true, module: "nodenext", moduleResolution: "nodenext", types: [] },
-  include: ["**/*.tsx"],
+  compilerOptions: {
+    strict: true,
+    jsx: "preserve",
+    noEmit: true,
+    module: "nodenext",
+    moduleResolution: "nodenext",
+    lib: ["es2022", "dom"],
+    types: ["node"],
+    typeRoots: [join(repoRoot, "node_modules", "@types")],
+  },
+  include: ["**/*.tsx", join(repoRoot, "src", "types", "*.d.ts")],
 });
 
 export interface Emitter {

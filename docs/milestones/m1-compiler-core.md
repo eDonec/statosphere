@@ -781,11 +781,11 @@ export interface DeclarationSite {
 }
 /** The declarations of each node's symbol, in one request, in the same order. Empty for a name with no symbol. */
 declarations(nodes: readonly Node[], ownFile: string): readonly (readonly DeclarationSite[])[];
-/** The members of a union type, or undefined when the type is not a union. No request. */
+/** The members of a union type, or undefined when the type is not a union. One request for a union (measured in task 1). */
 unionMembers(type: Type): readonly Type[] | undefined;
-/** The properties of an object type with their types, the count of its call and construct signatures, and the file that declares it. Three requests. */
+/** The properties of an object type with their types, the count of its call and construct signatures, and the file that declares it. Five requests (measured in task 1). */
 properties(type: Type): { members: readonly { name: string; type: Type }[]; signatures: number; declaredIn: string | undefined };
-/** The element types of an array or tuple type, or undefined for any other type. One request. */
+/** The element types of an array or tuple type, or undefined for any other type. Two requests for an array, one for a tuple (measured in task 1). */
 elementTypes(type: Type): readonly Type[] | undefined;
 /** Goes up by one each time the compiler process restarts. A Type from an earlier generation cannot be used. */
 generation(): number;
@@ -806,7 +806,9 @@ export interface Queries {
 export function createQueries(session: Session): Queries;
 ```
 
-Each new session call goes through the existing `run` wrapper.
+`declarations` and `diagnostics` go through the existing `run` wrapper. The
+calls that take a `Type` cannot be repeated in a new process, so they
+restart it and throw, as `typeToString` does.
 `declarations` is `checker.getSymbolAtLocation(nodes)` and each symbol's
 `declarations` handles; a handle is resolved only when its path is
 `ownFile`. `properties` is `getPropertiesOfType`, `getTypeOfSymbol` on the
@@ -821,8 +823,9 @@ plain object is an object type with `signatures === 0` whose `declaredIn` is
 not a TypeScript library file. The verdict methods read only what `prime`
 fetched and throw if asked about a type that was not primed.
 
-Cost: two batched requests per module (A and B), plus three per distinct
-object type and one per distinct array type among the primed types. `test/analyse.test.ts` counts
+Cost: two batched requests per module (A and B), plus, among the primed
+types, five per distinct object type, two per distinct array type and one
+per distinct union (measured in task 1; the first draft said three and one). `test/analyse.test.ts` counts
 the requests for the `Counter` and `Tabs` fixtures through
 `SessionOptions.createApi` and asserts the number.
 

@@ -1,12 +1,39 @@
 import { dirname, resolve } from "node:path";
-import type { Node, SourceFile } from "typescript/ast";
-import { API, type Project, type Snapshot, type Type } from "typescript/sync";
+import type { Node, SourceFile, SyntaxKind } from "typescript/ast";
+import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
+
+export interface DeclarationSite {
+  file: string;
+  kind: SyntaxKind;
+  start: number | undefined;
+  end: number | undefined;
+}
+
+export interface TypeProperties {
+  members: readonly { name: string; type: Type }[];
+  signatures: number;
+  declaredIn: string | undefined;
+}
+
+export interface CompilerDiagnostic {
+  file: string;
+  start: number;
+  end: number;
+  code: number;
+  message: string;
+}
 
 export interface Session {
   files(): readonly string[];
   tree(file: string): SourceFile;
   types(nodes: readonly Node[]): readonly Type[];
   typeToString(type: Type): string;
+  declarations(nodes: readonly Node[], ownFile: string): readonly (readonly DeclarationSite[])[];
+  unionMembers(type: Type): readonly Type[] | undefined;
+  properties(type: Type): TypeProperties;
+  elementTypes(type: Type): readonly Type[] | undefined;
+  generation(): number;
+  diagnostics(): readonly CompilerDiagnostic[];
   changed(files: readonly string[]): void;
   close(): void;
 }
@@ -91,6 +118,18 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     }
   };
 
+  const aboutType = <T>(request: (current: Open) => T): T => {
+    try {
+      return request(open());
+    } catch (error) {
+      if (!isProcessExit(error)) throw error;
+      restart();
+      throw new Error("The TypeScript compiler exited after this type was fetched; ask for the types again.", {
+        cause: error,
+      });
+    }
+  };
+
   const sourceFile = (current: Open, file: string): SourceFile => {
     const tree = current.project.program.getSourceFile(file);
     if (tree === undefined) throw new Error(`${file} is not part of the project ${config}.`);
@@ -135,16 +174,64 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       return run([file], (current) => current.project.checker.getTypeAtLocation(currentNodes(current, nodes, file)));
     },
     typeToString(type) {
-      const current = open();
-      try {
-        return current.project.checker.typeToString(type);
-      } catch (error) {
-        if (!isProcessExit(error)) throw error;
-        restart();
-        throw new Error("The TypeScript compiler exited after this type was fetched; ask for the types again.", {
-          cause: error,
-        });
-      }
+      return aboutType((current) => current.project.checker.typeToString(type));
+    },
+    declarations(nodes, ownFile) {
+      const first = nodes[0];
+      if (first === undefined) return [];
+      const file = first.getSourceFile().fileName;
+      return run([file], (current) => {
+        const own = sourceFile(current, ownFile).path;
+        const symbols = current.project.checker.getSymbolAtLocation(currentNodes(current, nodes, file));
+        return symbols.map((symbol) =>
+          (symbol?.declarations ?? []).map((handle): DeclarationSite => {
+            const node = handle.path === own ? handle.resolve() : undefined;
+            return { file: handle.path, kind: handle.kind, start: node?.getStart(), end: node?.end };
+          }),
+        );
+      });
+    },
+    unionMembers(type) {
+      if (!type.isUnionType()) return undefined;
+      return aboutType(() => type.getTypes());
+    },
+    properties(type) {
+      return aboutType((current) => {
+        const checker = current.project.checker;
+        const symbols = checker.getPropertiesOfType(type);
+        const types = symbols.length === 0 ? [] : checker.getTypeOfSymbol(symbols);
+        const signatures =
+          checker.getSignaturesOfType(type, SignatureKind.Call).length +
+          checker.getSignaturesOfType(type, SignatureKind.Construct).length;
+        return {
+          members: symbols.map((symbol, index) => ({ name: symbol.name, type: types[index] as Type })),
+          signatures,
+          declaredIn: type.getSymbol()?.declarations[0]?.path,
+        };
+      });
+    },
+    elementTypes(type) {
+      if (!type.isTypeReference()) return undefined;
+      return aboutType((current) => {
+        const checker = current.project.checker;
+        if (!type.isTupleType() && !checker.isArrayType(type)) return undefined;
+        return checker.getTypeArguments(type as TypeReference);
+      });
+    },
+    generation() {
+      return generation;
+    },
+    diagnostics() {
+      return run([config], (current) => {
+        const program = current.project.program;
+        return [...program.getSyntacticDiagnostics(), ...program.getSemanticDiagnostics()].map((found) => ({
+          file: found.fileName ?? config,
+          start: found.pos,
+          end: found.end,
+          code: found.code,
+          message: found.text,
+        }));
+      });
     },
     changed(files) {
       if (files.length === 0) return;
