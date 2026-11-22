@@ -1914,6 +1914,39 @@ What the code needed that this file said otherwise:
 *   **Decision point.** The `Tabs` chunk is measured and recorded as in
     task 3, with the 423-byte ownership variant beside it.
 
+**Outcome of the task 5 decision point (2026-11-22).** Measured on the
+reference site: the `Tabs` chunk is 356 bytes with no static import
+(ceiling 450), and 423 bytes with the ownership filter on (`Tab.body`
+typed `Children`, not on the reference site). `Counter` stays at 260 and
+the one-component entry at 181. Both `Tabs` figures equal the ones measured
+before this file was fixed: continue. `Tabs` costs 15 requests to the
+compiler process. ARIA reflection ships in Firefox 119 (MDN
+browser-compat-data, `api/Element.json`, `ariaSelected`), which confirms
+the floor recorded under D16.
+
+**Corrections made after task 5.**
+
+*   The model gained `Capture.shape`, `MarkedElement.indexReads`,
+    `ComponentModel.rootHtml`, the `entries` of a `class` literal and the
+    `property` of a `style` literal in `BindingTarget`. `dataVForm` derives
+    the form of `data-v` from the capture shapes, which therefore sit in
+    the model. A `style` object literal is one binding per entry that reads
+    state.
+*   `SS1012` is checked on every module, static ones included, because
+    `SPEC.md` 7.5 does not limit it to live components.
+*   A captured chain is written `a?.b ?? null` in the server variant:
+    `?.` alone yields `undefined`, which `serialise` refuses, and D47
+    promises `null`.
+*   `test/sizes.test.ts` finds each chunk through the entry's id map,
+    because the entry imports components in id order.
+*   The owner decided on 2026-11-22: refusal 9 has its own text ("names
+    that start with `$` are reserved for the compiler in a module with a
+    live component"); a destructuring pattern on `$state` is `SS1100`;
+    `SS1104` also covers a statement that reads a derived constant; JSX in
+    a module-scope declaration that client code reads is left to M3 and
+    fails the client build with esbuild's own error until then. `SPEC.md`
+    8.2, 8.3, 20, 26 and 28.2 record them.
+
 **Task 6. Breadth.**
 
 *   Source: derived constants (functions, inlining, D52), the text wrapper,

@@ -1,20 +1,50 @@
+import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import type { ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
-import { literal } from "./jsx.ts";
-
-export function markerParts(component: ComponentModel, element: MarkedElement): readonly string[] {
-  return [` data-r="${component.id}${element.marker}"`];
-}
+import { literal, type Piece } from "./jsx.ts";
 
 function copyChain(out: Splice, source: string, range: Range): void {
   const text = source.slice(range.start, range.end);
   let cursor = 0;
+  let links = 0;
   for (const dot of text.matchAll(/\??\./g)) {
     out.copy(range.start + cursor, range.start + dot.index);
     out.insert("?.");
     cursor = dot.index + dot[0].length;
+    links += 1;
   }
   out.copy(range.start + cursor, range.end);
+  if (links > 0) out.insert(" ?? null");
+}
+
+export function markerParts(
+  out: Splice,
+  helpers: Set<string>,
+  component: ComponentModel,
+  element: MarkedElement,
+  source: string,
+): readonly Piece[] {
+  const parts: Piece[] = [` data-r="${component.id}${element.marker}"`];
+  const index = element.index;
+  if (index !== undefined) {
+    parts.push(() => {
+      helpers.add("$a");
+      out.insert(`$a("data-i", ${index})`);
+    });
+  }
+  const captures = iterationCaptures(component, element.marker);
+  if (captures.length > 0) {
+    parts.push(() => {
+      helpers.add("$v");
+      out.insert(`$v($ctx, ${literal(dataVForm(captures.map((c) => c.shape)))}, $file, [`);
+      captures.forEach((capture, at) => {
+        if (at > 0) out.insert(", ");
+        copyChain(out, source, capture.expression);
+      });
+      out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}])`);
+    });
+  }
+  return parts;
 }
 
 export function rootPart(out: Splice, component: ComponentModel, source: string): void {

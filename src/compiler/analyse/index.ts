@@ -27,11 +27,11 @@ import {
 } from "../ts/nodes.ts";
 import type { Queries, Type } from "../ts/queries.ts";
 import type { Session } from "../ts/session.ts";
-import { findBindings, setShapes } from "./bindings.ts";
+import { checkReserved, findBindings, setShapes } from "./bindings.ts";
 import { buildCaptures, checkCaptureTypes, type Names, resolveNames } from "./captures.ts";
 import { candidates, classify } from "./classify.ts";
 import { findComponents, setNested } from "./components.ts";
-import { findHandlers } from "./events.ts";
+import { delegateLoops, findHandlers } from "./events.ts";
 import { planFlush } from "./flush.ts";
 import { setIds } from "./ids.ts";
 import { numberMarkers } from "./markers.ts";
@@ -94,6 +94,7 @@ export interface BindingSyntax {
   expression: JsxExpression;
   element: HostElement;
   reads: number;
+  value?: Node;
 }
 
 export interface ComponentSyntax {
@@ -109,6 +110,8 @@ export interface ComponentSyntax {
   handlerFor: Map<Handler, HandlerSyntax>;
   bindingFor: Map<Binding, BindingSyntax>;
   captureNodes: Map<Capture, Node>;
+  captureElements: Map<Capture, HostElement>;
+  loopIndex: Map<HostElement, { name: string; reads: Range[] }>;
   marked: Map<HostElement, number>;
 }
 
@@ -120,6 +123,7 @@ export interface ComponentWork {
   id: string;
   nested: boolean;
   root: Range;
+  rootHtml: boolean;
   states: StateVariable[];
   derived: DerivedConstant[];
   clientFunctions: ClientFunction[];
@@ -284,6 +288,7 @@ export function analyse(input: AnalyseInput): Analysis {
   findComponents(work);
   refuseLiveShapes(work);
   readState(work);
+  checkReserved(work);
   if (hasErrors(work) || liveComponents(work).length === 0) return finish();
 
   const nodes = candidates(work);
@@ -305,6 +310,7 @@ export function analyse(input: AnalyseInput): Analysis {
   typesStep(work, captureNodes, bindingNodes, props);
   if (hasErrors(work)) return finish();
   numberMarkers(work);
+  delegateLoops(work);
   planFlush(work);
   setIds(work);
   return finish();

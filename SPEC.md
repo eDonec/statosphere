@@ -448,7 +448,7 @@ let open = $state(props.startOpen);
 let rows = $state<Row[]>([]);
 ```
 
-- Declared with `let`, at the top level of a component body. Anywhere else is `SS1100`.
+- Declared with `let`, at the top level of a component body. Anywhere else is `SS1100`. A state variable is one name: a destructuring pattern on the left of `$state` is `SS1100` too.
 - The initialiser runs at build time. If it is not a compile-time literal, its value is captured ([section 8.8](#88-captures)). A literal is a number, a negative number, a string, a template with no substitution, a boolean, `null`, or an array or object literal of those; it is written into the chunk and not captured.
 - Each instance has its own state.
 - Assigning with `=`, `+=`, `++` and the other assignment operators triggers a flush. Assignment is allowed only in client code (`SS1101`).
@@ -474,7 +474,7 @@ const { first, rest } = $derived(split(items));
 
 Functions declared in the body that client code calls are **client functions**, whether or not they read state. They may be called from bindings, handlers, effects and other client functions, and the build-time values they read are captured like those of any client code ([8.8](#88-captures)). A function that only the build calls stays server code.
 
-Top-level statements that are not declarations must not read state (`SS1104`): an `if (count > 3)` in the body would run once at build time and never again, which is never what the author means. Put the logic in a derived constant or an effect.
+Top-level statements that are not declarations must not read state or a derived constant (`SS1104`): an `if (count > 3)` in the body would run once at build time and never again, which is never what the author means. Put the logic in a derived constant or an effect.
 
 ### 8.4 Bindings
 
@@ -1656,7 +1656,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1101` | State assigned in server code                                                                     |
 | `SS1102` | State mutated in place                                                                            |
 | `SS1103` | More than 31 state variables in one component                                                     |
-| `SS1104` | A top-level statement reads state                                                                 |
+| `SS1104` | A top-level statement reads state or a derived constant                                           |
 | `SS1105` | A plain top-level declaration reads state; use `$derived`                                         |
 | `SS1110` | `$ref` used inside a loop; use `$ref.all`                                                         |
 | `SS1111` | A ref read in server code                                                                         |
@@ -1893,7 +1893,8 @@ A use in any other position is refused, with the `SS` code that covers it where 
 | A call of `$resource`; a URL attribute bound to state | M5 |
 | A call of `$context` or `$store`; state read in an attribute passed to a component | M6 |
 | A spread attribute on a host element; a live component declared inside another function, or with more than one `return`, or with a handler or binding on JSX outside its `return`; a `class`, `style` or text binding outside the forms of [8.4](#84-bindings) and [8.6](#86-text-bindings); a derived constant with a pattern outside [8.3](#83-derived-constants); client code that reads a name of an outer loop's callback; a marked element inside a nested function that is not the inline callback of a `.map()` call | not assigned |
-| A declaration whose name starts with `$` in a module with a live component | never: the names are reserved |
+| A declaration whose name starts with `$` in a module with a live component. Its error says the names are reserved for the compiler, since no milestone lifts it | never: the names are reserved |
+| JSX in a module-scope declaration that client code reads. Until then the client build fails with esbuild's own error, a known limit of M1 | M3 |
 
 1.0 is M0 to M6, about 31 weeks. M7 and M8 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
@@ -2005,4 +2006,8 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **The ownership check.** On unless the component's JSX holds host elements only and its props hold no `Html` ([16.4](#164-client-variant)).
 - **Ids and markers.** The root has no marker. A colliding pair takes a fifth letter; a pair still equal is a build error ([16.5](#165-component-ids-and-markers)).
 - **The eager entry.** With eager components only, the `try` sits in the loop and there is no `m` function: 181 bytes against 199 ([17.3](#173-page-entry)).
+- **A pattern on `$state`.** `let { a, b } = $state(...)` is `SS1100`; a state variable is one name ([8.2](#82-state)).
+- **`SS1104` and derived constants.** A top-level statement that reads a derived constant is `SS1104`, like one that reads state ([8.3](#83-derived-constants), [20](#20-diagnostics)).
+- **Reserved `$` names.** The refusal of a `$`-prefixed declaration in a module with a live component has its own text, because no milestone lifts it ([26](#26-milestones)).
+- **Module-scope JSX read by client code.** Left to M3; until then the client build fails with esbuild's own error ([26](#26-milestones)).
 - **What a size measures.** A component's size is its entry file plus every chunk it imports statically; an entry's size is the text inside its `<script>` element ([25.1](#251-framework-ceilings)).

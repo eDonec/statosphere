@@ -6,7 +6,7 @@ import { pageEntry } from "../src/build/entry.ts";
 import { build } from "../src/build/index.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
-const ceilings = { counter: 300, entry: 200 };
+const ceilings = { counter: 300, tabs: 450, entry: 200 };
 
 function staticImports(source: string): string[] {
   return [...source.matchAll(/(?:\bfrom|\bimport)\s*"([^"]+)"/g)].map((match) => match[1] as string);
@@ -42,26 +42,33 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
 
   after(() => removeSite(name));
 
-  const counter = (): { id: string; url: string } => {
-    const id = /<div class="counter" data-c="([a-z]+)"/.exec(index)?.[1];
-    const url = /import a from"([^"]+)"/.exec(index)?.[1];
-    assert.ok(id !== undefined && url !== undefined, "index.html hosts the counter and imports its chunk");
+  const hosted = (root: string): { id: string; url: string } => {
+    const id = new RegExp(`<div class="${root}" data-c="([a-z]+)"`).exec(index)?.[1];
+    const local = id === undefined ? undefined : new RegExp(`[{,]${id}:([a-z0-9]+)[,}]`).exec(index)?.[1];
+    const url = local === undefined ? undefined : new RegExp(`import ${local} from"([^"]+)"`).exec(index)?.[1];
+    assert.ok(id !== undefined && url !== undefined, `index.html hosts .${root} and its entry imports the chunk`);
     return { id, url };
   };
 
   test(`Counter: its entry file plus its static imports is at most ${ceilings.counter} bytes, and it imports nothing`, () => {
-    const { url } = counter();
+    const { url } = hosted("counter");
     assert.match(url, /^\/_stato\/counter-[A-Z0-9]{8}\.js$/);
     const { bytes, imports } = componentBytes(dist, url.slice(1));
     assert.deepEqual(imports, []);
     assert.ok(bytes <= ceilings.counter, `Counter is ${bytes} bytes`);
   });
 
+  test(`Tabs: its entry file plus its static imports is at most ${ceilings.tabs} bytes`, () => {
+    const { url } = hosted("tabs");
+    assert.match(url, /^\/_stato\/tabs-[A-Z0-9]{8}\.js$/);
+    const { bytes } = componentBytes(dist, url.slice(1));
+    assert.ok(bytes <= ceilings.tabs, `Tabs is ${bytes} bytes`);
+  });
+
   test(`the page entry for one eager component is at most ${ceilings.entry} bytes`, () => {
-    const { id, url } = counter();
+    const { id, url } = hosted("counter");
     const entry = pageEntry([{ id, load: "eager" }], new Map([[id, url]]));
     assert.ok(entry !== undefined);
-    assert.ok(index.includes(`<script type="module">${entry}</script>`), "index.html holds that entry");
     assert.ok(Buffer.byteLength(entry) <= ceilings.entry, `the entry is ${Buffer.byteLength(entry)} bytes`);
   });
 

@@ -86,7 +86,7 @@ function indentBefore(source: string, offset: number): string | undefined {
   return /^[ \t]*$/.test(lead) ? lead : undefined;
 }
 
-function liveParts(model: ModuleModel | undefined, out: Splice, source: string): LiveParts | undefined {
+function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<string>, source: string): LiveParts | undefined {
   const live = model?.components.filter((component) => component.live) ?? [];
   if (live.length === 0) return undefined;
   const roots = new Map<number, ComponentModel>(live.map((component) => [component.root.start, component]));
@@ -99,7 +99,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, source: string):
       const root = roots.get(at);
       if (root !== undefined) return [() => rootPart(out, root, source)];
       const found = marked.get(at);
-      return found === undefined ? [] : markerParts(found[0], found[1]);
+      return found === undefined ? [] : markerParts(out, helpers, found[0], found[1], source);
     },
     skipsHandlers(opening: JsxTagged): boolean {
       const at = opening.getStart();
@@ -163,11 +163,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   else insert(lastImport.end, `\nconst $file = ${literal(file)};`);
 
   const out = createSplice(source);
-  const live = liveParts(input.model, out, source);
+  const helpers = new Set<string>();
+  const live = liveParts(input.model, out, helpers, source);
   const e: ServerEmit = {
     file,
     out,
-    helpers: new Set(),
+    helpers,
     diagnostics: [],
     headNames,
     headTarget: input.rootLayout === true ? findHeadTarget(tree) : undefined,

@@ -1,6 +1,6 @@
-import type { ComponentModel } from "../analyse/model.ts";
+import type { Binding, ComponentModel } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, indent, lookupName } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, writeLoopLocals } from "./attach.ts";
 import { bindingStatement } from "./bindings.ts";
 
 const valueSlot = "\u0000";
@@ -9,23 +9,66 @@ export function needsFlush(component: ComponentModel): boolean {
   return component.bindings.length > 0 && component.handlers.some((handler) => handler.assignsMask !== 0);
 }
 
+function writeValue(out: Splice, component: ComponentModel, source: string, binding: Binding): void {
+  const { target } = binding;
+  if (target.kind !== "class" || target.form !== "literal") {
+    copyCode(out, component, source, binding.expression);
+    return;
+  }
+  out.insert("[");
+  target.entries.forEach((entry, at) => {
+    if (at > 0) out.insert(", ");
+    if (entry.name === undefined) {
+      copyCode(out, component, source, entry.value);
+      return;
+    }
+    out.insert("(");
+    copyCode(out, component, source, entry.value);
+    out.insert(`) && ${JSON.stringify(entry.name)}`);
+  });
+  out.insert('].filter(Boolean).join(" ")');
+}
+
+function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string): void {
+  const html = binding.element === -1 ? component.rootHtml : (elementOf(component, binding.element)?.html ?? true);
+  const parts = bindingStatement(binding.target, binding.shape, html, el, valueSlot).split(valueSlot);
+  out.insert(depth);
+  parts.forEach((part, at) => {
+    if (at > 0) writeValue(out, component, source, binding);
+    out.insert(part);
+  });
+  out.insert(";\n");
+}
+
+function groups(component: ComponentModel, indices: readonly number[]): Binding[][] {
+  const found: Binding[][] = [];
+  for (const index of indices) {
+    const binding = component.bindings[index];
+    if (binding === undefined) continue;
+    const last = found.at(-1);
+    if (last !== undefined && last[0]?.element === binding.element) last.push(binding);
+    else found.push([binding]);
+  }
+  return found;
+}
+
 export function writeFlush(out: Splice, component: ComponentModel, source: string): void {
   out.insert(`${indent}const $flush = () => {\n`);
   for (const block of component.flush.blocks) {
     if (block.mask !== undefined) {
       throw new Error(`${component.name} has a flush plan with masks, which the emitter does not write yet.`);
     }
-    for (const index of block.bindings) {
-      const binding = component.bindings[index];
-      if (binding === undefined) continue;
-      const html = component.elements.find((e) => e.marker === binding.element)?.html ?? true;
-      const parts = bindingStatement(binding.target, binding.shape, html, lookupName(binding.element), valueSlot).split(valueSlot);
-      out.insert(indent.repeat(2));
-      parts.forEach((part, at) => {
-        if (at > 0) copyCode(out, component, source, binding.expression);
-        out.insert(part);
-      });
-      out.insert(";\n");
+    for (const group of groups(component, block.bindings)) {
+      const marker = group[0]?.element ?? -1;
+      if (elementOf(component, marker)?.count !== "many") {
+        for (const binding of group) writeStatement(out, component, source, binding, lookupName(marker), indent.repeat(2));
+        continue;
+      }
+      out.insert(`${indent.repeat(2)}${lookupName(marker)}.forEach(($el) => {\n`);
+      const ranges = group.map((binding) => binding.expression);
+      writeLoopLocals(out, component, source, marker, "$el", ranges, indent.repeat(3));
+      for (const binding of group) writeStatement(out, component, source, binding, "$el", indent.repeat(3));
+      out.insert(`${indent.repeat(2)}});\n`);
     }
   }
   out.insert(`${indent}};\n`);

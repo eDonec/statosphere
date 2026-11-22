@@ -1,7 +1,10 @@
 import { isBuiltin } from "node:module";
+import ss1003 from "../diagnostics/ss1003.ts";
 import ss1131 from "../diagnostics/ss1131.ts";
 import ss1133 from "../diagnostics/ss1133.ts";
 import {
+  type ArrowFunction,
+  type FunctionExpression,
   type Identifier,
   identifiersIn,
   isAwaitExpression,
@@ -28,6 +31,7 @@ import { isFunctionLike, ownNodes } from "./components.ts";
 import {
   type ComponentWork,
   contains,
+  type HostElement,
   liveComponents,
   type Own,
   rangeOf,
@@ -36,7 +40,18 @@ import {
   report,
   type Work,
 } from "./index.ts";
-import type { Capture, Range } from "./model.ts";
+import { innerLoop } from "./markers.ts";
+import type { Capture, ComponentModel, Range, Shape } from "./model.ts";
+
+export function iterationCaptures(component: ComponentModel, marker: number): Capture[] {
+  return component.captures.filter((c) => c.scope === "iteration" && c.element === marker).sort((a, b) => a.slot - b.slot);
+}
+
+export function dataVForm(shapes: readonly Shape[]): "s" | "n" | "j" {
+  if (shapes.length === 1 && shapes[0] === "string") return "s";
+  if (shapes.length === 1 && shapes[0] === "number") return "n";
+  return "j";
+}
 
 export type NameClass = "own" | "local" | "bundled" | "global" | "instance" | "iteration" | "node";
 
@@ -185,46 +200,42 @@ function reportAssignment(work: Work, id: Identifier, at: Node): void {
   });
 }
 
-function instanceCaptures(work: Work, component: ComponentWork, names: Names, bundled: Identifier[]): void {
-  const groups = new Map<number, Read[]>();
-  for (const id of clientIdentifiers(work, component)) {
-    const name = names.get(id);
-    if (name === undefined) continue;
-    if (name.class === "iteration") refuseLater(work, id, "Client code that reads a name of a `.map()` callback");
-    if (name.class === "node") refuseLater(work, id, "Client code that reaches `process` or a Node module");
-    if (name.class === "bundled") bundled.push(id);
-    if (name.class !== "instance") continue;
-    if (assignmentOf(id) !== undefined) {
-      reportAssignment(work, id, id);
-      continue;
-    }
-    const { chain, path } = chainOf(work, id);
-    if (chain !== id && assignmentOf(chain) !== undefined) {
-      reportAssignment(work, id, chain);
-      continue;
-    }
-    const key = name.declaration?.start ?? id.getStart();
-    if (followsEnv(work, component, names, key, new Set())) {
-      refuseLater(work, id, "A capture whose value may come from `process.env`");
-    }
-    const list = groups.get(key) ?? [];
-    list.push({ id, chain, path });
-    groups.set(key, list);
-  }
+interface Found {
+  first: number;
+  capture: Omit<Capture, "slot">;
+  node: Node;
+}
 
-  const found: { first: number; capture: Omit<Capture, "slot">; node: Node }[] = [];
-  for (const reads of groups.values()) {
+function elementOfRead(component: ComponentWork, node: Node): HostElement | undefined {
+  const region = regionOf(component, node);
+  if (region.kind === "handler") return region.handler.element;
+  if (region.kind === "jsx") return component.syntax.bindings.find((b) => b.expression === region.expression)?.element;
+  return undefined;
+}
+
+function declaringLoop(id: Identifier, start: number): ArrowFunction | FunctionExpression | undefined {
+  for (let current = id.parent; current.kind !== SyntaxKind.SourceFile; current = current.parent) {
+    const call = current.parent;
+    const loop = isCallExpression(call) ? mapCallbackOf(call)?.callback : undefined;
+    if (loop === current && current.getStart() <= start && start < current.end) return loop;
+  }
+  return undefined;
+}
+
+function isIndexOf(loop: ArrowFunction | FunctionExpression, start: number): boolean {
+  const index = loop.parameters[1]?.name;
+  return index !== undefined && isIdentifier(index) && index.getStart() === start;
+}
+
+function chainCaptures(groups: Iterable<Read[]>, scope: Capture["scope"]): Found[] {
+  const found: Found[] = [];
+  const base = { scope, element: undefined, shape: "general" as const };
+  for (const reads of groups) {
     const first = reads[0] as Read;
     if (reads.some((read) => read.path.length === 0)) {
       found.push({
         first: first.id.getStart(),
-        capture: {
-          scope: "instance",
-          element: undefined,
-          expression: rangeOf(first.id),
-          reads: reads.map((read) => rangeOf(read.id)),
-          offset: first.id.getStart(),
-        },
+        capture: { ...base, expression: rangeOf(first.id), reads: reads.map((read) => rangeOf(read.id)), offset: first.id.getStart() },
         node: first.id,
       });
       continue;
@@ -245,34 +256,89 @@ function instanceCaptures(work: Work, component: ComponentWork, names: Names, bu
       };
       found.push({
         first: firstRead.id.getStart(),
-        capture: {
-          scope: "instance",
-          element: undefined,
-          expression: rangeOf(kept.chain),
-          reads: mine.map(prefix),
-          offset: firstRead.id.getStart(),
-        },
+        capture: { ...base, expression: rangeOf(kept.chain), reads: mine.map(prefix), offset: firstRead.id.getStart() },
         node: kept.chain,
       });
     }
   }
-  for (const [state, call] of component.syntax.stateCalls) {
+  return found;
+}
+
+function addGrouped<K>(groups: Map<K, Read[]>, key: K, read: Read): void {
+  const list = groups.get(key) ?? [];
+  list.push(read);
+  groups.set(key, list);
+}
+
+function componentCaptures(work: Work, component: ComponentWork, names: Names, bundled: Identifier[]): void {
+  const { syntax } = component;
+  const root = syntax.rootElement as HostElement;
+  const instance = new Map<number, Read[]>();
+  const iteration = new Map<HostElement, Map<number, Read[]>>();
+  for (const id of clientIdentifiers(work, component)) {
+    const name = names.get(id);
+    if (name === undefined) continue;
+    if (name.class === "node") refuseLater(work, id, "Client code that reaches `process` or a Node module");
+    if (name.class === "bundled") bundled.push(id);
+    if (name.class !== "instance" && name.class !== "iteration") continue;
+    if (assignmentOf(id) !== undefined) {
+      reportAssignment(work, id, id);
+      continue;
+    }
+    const { chain, path } = chainOf(work, id);
+    if (chain !== id && assignmentOf(chain) !== undefined) {
+      reportAssignment(work, id, chain);
+      continue;
+    }
+    const key = name.declaration?.start ?? id.getStart();
+    if (followsEnv(work, component, names, key, new Set())) {
+      refuseLater(work, id, "A capture whose value may come from `process.env`");
+    }
+    if (name.class === "instance") {
+      addGrouped(instance, key, { id, chain, path });
+      continue;
+    }
+    const element = elementOfRead(component, id);
+    const loop = declaringLoop(id, key);
+    if (element === undefined || loop === undefined || innerLoop(element, root) !== loop) {
+      refuse(work, id, "Client code that reads a name of an outer loop's callback", "none");
+    }
+    if (isIndexOf(loop, key)) {
+      const index = syntax.loopIndex.get(element) ?? { name: id.text, reads: [] };
+      index.reads.push(rangeOf(id));
+      syntax.loopIndex.set(element, index);
+      continue;
+    }
+    const groups = iteration.get(element) ?? new Map<number, Read[]>();
+    addGrouped(groups, key, { id, chain, path });
+    iteration.set(element, groups);
+  }
+
+  const found = chainCaptures(instance.values(), "instance");
+  for (const [state, call] of syntax.stateCalls) {
     const argument = call.arguments[0];
     if (argument === undefined || isLiteralInitialiser(argument)) continue;
     found.push({
       first: argument.getStart(),
-      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart() },
+      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general" },
       node: argument,
     });
   }
-  found.sort((a, b) => a.first - b.first);
-  found.forEach((entry, slot) => {
-    const capture: Capture = { ...entry.capture, slot };
-    component.captures.push(capture);
-    component.syntax.captureNodes.set(capture, entry.node);
-    const state = component.states.find((s) => s.initialiser.start === capture.expression.start && capture.reads.length === 0);
-    if (state !== undefined) state.capture = slot;
-  });
+  const keep = (entries: Found[], element: HostElement | undefined): void => {
+    entries.sort((a, b) => a.first - b.first);
+    entries.forEach((entry, slot) => {
+      const capture: Capture = { ...entry.capture, slot };
+      component.captures.push(capture);
+      syntax.captureNodes.set(capture, entry.node);
+      if (element !== undefined) syntax.captureElements.set(capture, element);
+      if (element !== undefined) return;
+      const state = component.states.find((s) => s.initialiser.start === capture.expression.start && capture.reads.length === 0);
+      if (state !== undefined) state.capture = slot;
+    });
+  };
+  keep(found, undefined);
+  const elements = [...iteration.keys()].sort((a, b) => a.getStart() - b.getStart());
+  for (const element of elements) keep(chainCaptures((iteration.get(element) as Map<number, Read[]>).values(), "iteration"), element);
 }
 
 function holdsAwait(statement: Node): boolean {
@@ -351,7 +417,7 @@ function identifiersBound(statement: Node): string[] {
 
 export function buildCaptures(work: Work, names: Names): readonly Node[] {
   const bundled: Identifier[] = [];
-  for (const component of liveComponents(work)) instanceCaptures(work, component, names, bundled);
+  for (const component of liveComponents(work)) componentCaptures(work, component, names, bundled);
   reach(work, names, bundled);
   clientOnlyImports(work);
   return liveComponents(work).flatMap((component) => [...component.syntax.captureNodes.values()]);
@@ -364,10 +430,21 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>): v
       const type = types.get(node);
       if (type === undefined) continue;
       const verdict = queries.serialisable(type);
+      capture.shape = queries.shape(type);
       if (verdict === "yes") continue;
-      if (verdict === "html") refuseLater(work, node, "Client code that reads a value holding rendered JSX");
       if (verdict === "promise") refuseLater(work, node, "Client code that reads a promise");
       const chain = tree.text.slice(capture.expression.start, capture.expression.end);
+      if (verdict === "html") {
+        report(work, {
+          code: ss1003.code,
+          severity: ss1003.severity,
+          start: node.getStart(),
+          end: node.end,
+          message: ss1003.message(chain),
+          fix: ss1003.fix(chain),
+        });
+        continue;
+      }
       const shown = session.typeToString(type);
       report(work, {
         code: ss1131.code,
