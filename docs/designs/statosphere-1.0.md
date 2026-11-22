@@ -324,7 +324,10 @@ Analyse needs a few facts about other modules: whether an imported component
 is live, which of its props are declared `Live`, whether an imported name is a
 store or a context. Each module therefore also produces a small **facts**
 record holding those answers. This is what lets a parent compile knowing only
-the child's declaration.
+the child's declaration. M1 reads no fact across modules, so the facts record
+is built by the milestone that first needs one (M3 or M6). In M1 the models of
+a build sit in one map that the server graph creates and returns, and the
+client build reads it, so no module is analysed twice.
 
 The model is cached by file path. It is recomputed when the file's own text
 changes or when any module it imports, directly or through other modules,
@@ -356,14 +359,17 @@ One plugin serves three esbuild builds. It is created per build with a mode.
 | Build  | Entries                                                                    | Plugin returns for a `.tsx` file | Output                          |
 | ------ | -------------------------------------------------------------------------- | -------------------------------- | ------------------------------- |
 | Server | The render entry, plus every page, layout and component module on its own  | The server variant               | One hashed ESM file per module, in the cache folder |
-| Client | One per live component, behaviour and store found by the server build      | The client variant               | Hashed chunks, held in memory   |
+| Client | One per live component, behaviour and store that some page rendered        | The client variant               | Hashed chunks, held in memory   |
 | CSS    | One per component stylesheet and one per layout chain, or one for the site | Nothing; CSS only                | Hashed stylesheets              |
 
 The server build runs first. While it runs, analyse registers every live
-component, behaviour and store it meets. That registry is the entry list of the
-client build, so the client build cannot start before the server build ends.
-The CSS build uses the list of stylesheet imports recorded per module and can
-run alongside the client build.
+component, behaviour and store it meets. The client build's entries are the
+registered components that some page rendered, taken from the usage records,
+so it runs after render and before finalise: a component no page renders could
+otherwise move a helper into a shared chunk that a rendered page then loads.
+`stato check`, which does not render, builds an entry for every registered
+component. The CSS build uses the list of stylesheet imports recorded per
+module and runs before render.
 
 The plugin also defines virtual modules: one entry module per live component
 that re-exports its attach function, the render entry that maps routes to page
@@ -609,7 +615,7 @@ SPEC.md is edited to match in M0.
 | Milestone | Parts built                                                                                         |
 | --------- | --------------------------------------------------------------------------------------------------- |
 | M0        | CLI, config, router, TypeScript session, emit-server for static JSX, server and CSS builds, render pool, page finaliser, writer |
-| M1        | Analyse, the module model and facts, emit-client, the client build, the page entry                  |
+| M1        | Analyse, the module model, emit-client, the client build, the page entry, `stato check`             |
 | M2        | Dev server, watcher, change classifier, dev client, source maps                                     |
 | M3        | Branches, refs, effects, `$client`, load strategies, behaviours, `stato explain`                    |
 | M4        | Projections, data islands, type-based capture narrowing, control bindings                           |
@@ -1080,7 +1086,7 @@ and M2 contracts are written into their milestone plans.
 | Render helpers and emitted code | `src/render/index.ts`      | M0 step 5 | The helpers emitted server code calls and their signatures; the import specifier; the hidden parameter; what `$id()` and `<Head>` compile to; the token format; one worked example |
 | Plugin                 | `src/compiler/plugin.ts`            | M0 step 6 | Virtual module names and esbuild namespaces |
 | Worker protocol        | `src/build/protocol.ts`             | M0 step 5, because the render helpers use its `SiteInfo` and `Usage` types | Request and response types for `load`, `paths`, `render` and `renderFile`; the site values and the page list a worker is sent; the usage record; how an error crosses the thread boundary |
-| Module model and facts | `src/compiler/analyse/model.ts`     | M1        | Field names, the source-range type, the binding kinds, the flush plan, the capture shape, the facts fields |
+| Module model           | `src/compiler/analyse/model.ts`     | M1        | Field names, the source-range type, the binding kinds, the flush plan, the capture shape. The types are in `docs/milestones/m1-compiler-core.md`, "The module model". The facts record is written by the milestone that first reads facts across modules |
 | Dev events             | `src/dev/events.ts`                 | M2        | Payloads of `html`, `component`, `css`, `reload` and `error` |
 
 ```ts
@@ -1100,6 +1106,29 @@ export interface Session {
   /** Tells the compiler these files changed on disk. Trees and types fetched before are stale. */
   changed(files: readonly string[]): void;
   close(): void;
+}
+// Added in M1. Each goes through the same restart-and-repeat wrapper.
+export interface DeclarationSite {
+  /** Absolute path of the declaring file. */
+  file: string;
+  kind: SyntaxKind;
+  /** Offsets, present only when the declaration is in `ownFile`. */
+  start: number | undefined;
+  end: number | undefined;
+}
+export interface Session {
+  /** The declarations of each node's symbol, in one request, in the same order. Names are resolved by the checker, not by a scope walk. */
+  declarations(nodes: readonly Node[], ownFile: string): readonly (readonly DeclarationSite[])[];
+  /** The members of a union type, or undefined. No request. */
+  unionMembers(type: Type): readonly Type[] | undefined;
+  /** The properties of an object type with their types, its signature count and its declaring file. */
+  properties(type: Type): { members: readonly { name: string; type: Type }[]; signatures: number; declaredIn: string | undefined };
+  /** The element types of an array or tuple type, or undefined. */
+  elementTypes(type: Type): readonly Type[] | undefined;
+  /** Goes up by one each time the compiler process restarts. */
+  generation(): number;
+  /** TypeScript's own diagnostics for every project file, for `stato check`. */
+  diagnostics(): readonly { file: string; start: number; end: number; code: number; message: string }[];
 }
 /** `createApi` replaces `new API({ cwd })`. Tests pass one whose calls throw an EPIPE error, once or always. */
 export function openSession(tsconfigPath: string, options?: { createApi?: (cwd: string) => API }): Session;
@@ -1158,7 +1187,7 @@ export function format(diagnostic: Diagnostic, sourceText: string): string;
 
 // src/compiler/plugin.ts: virtual modules, all in the esbuild namespace "stato"
 //   stato:render-entry              maps each route to its page module
-//   stato:component/<component id>  re-exports one live component's attach function (from M1)
+//   stato:component/<component id>  re-exports one live component's attach function (from M1): the client variant exports it as `$<Name>` and the entry re-exports that as default
 //   stato:helper/<name>             resolves to dist/client/<name>.js (from M5)
 
 // src/build/protocol.ts: messages between the main process and a render worker
@@ -1661,7 +1690,7 @@ context. It passes the root layout's result to `finish`.
 | `src/cli/main.ts`             | M0 | Entry for both binaries. Reads the command name and calls its command function. Exit code 0 on success and 1 on any error, an unknown command included. A command a later milestone builds prints one line naming that milestone and exits with code 1 |
 | `src/cli/args.ts`             | M0 | Parses flags (`--config`, `--port`, `--host`, `--report`, `--level`, from M2 `--sourcemap`, and from M7 `--emit`) with `parseArgs` from `node:util` |
 | `src/cli/commands/build.ts`   | M0 | Runs the build and prints the report                                                                   |
-| `src/cli/commands/check.ts`   | M1 | Runs TypeScript's diagnostics and the compiler's, writing no output                                    |
+| `src/cli/commands/check.ts`   | M1 | Runs TypeScript's diagnostics and the server and client builds with no render, so it reports no render-time code; writes nothing to `outDir` |
 | `src/cli/commands/dev.ts`     | M2 | Starts the dev server                                                                                  |
 | `src/cli/commands/preview.ts` | M0 | Serves the output folder at host level 0, 1 or 2 (SPEC.md 19.1)                                                       |
 | `src/cli/commands/explain.ts` | M3 | Prints one component's two variants, markers and captures                                              |
@@ -1677,7 +1706,7 @@ context. It passes the root layout's result to `finish`.
 | `src/compiler/ts/session.ts`        | M0 | The TypeScript session: open project, get tree, batched types, notify change, close; after the child process exits, one restart and one repeat of the request; a second exit on the same request is an error that names the file   |
 | `src/compiler/ts/queries.ts`        | M1 | Type questions the rules need: members of a literal union, fields of a type, whether a type is serialisable, whether it is `any`, `unknown` or an error type |
 | `src/compiler/ts/nodes.ts`          | M0 | Syntax helpers: walk a tree, recognise JSX forms, rune calls and component functions                         |
-| `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the media elements whose `src` admits `data:image/` and `blob:` (`img`, `video`, `audio`, `source`, `track`; 21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), and from M1 the non-bubbling, already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
+| `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the media elements whose `src` admits `data:image/` and `blob:` (`img`, `video`, `audio`, `source`, `track`; 21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), from M1 the non-bubbling events (9.2), the reflected properties and ARIA properties of the binding statements (8.4) and the compiler's own attributes (7.5), and from M3 the already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
 | `src/compiler/splice.ts`            | M0 | Builds output text by copying source ranges and inserting generated text, recording each copied range        |
 | `src/compiler/sourcemap.ts`         | M2 | Turns the recorded ranges into a source map                                                                  |
 | `src/compiler/plugin.ts`            | M0 | The esbuild plugin: picks the variant by build mode, defines the virtual modules, strips CSS imports from the server and client graphs and records them; resolves imported assets to hashed URLs (SPEC.md 15.2) with esbuild's `file` loader for `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, `.mp4`, `.webm`, `.mp3` and `.pdf`, other types being the job of `esbuildPlugins`; keeps packages external in the server build (SPEC.md 17.1); sets `$dev` to `false` in builds so esbuild removes its branches (SPEC.md 18.2); from M7 compiles source packages marked `"statosphere": true` |
@@ -1687,19 +1716,19 @@ context. It passes the root layout's result to `finish`.
 
 | File                                   | M  | Purpose                                                                                                 |
 | -------------------------------------- | -- | ------------------------------------------------------------------------------------------------------- |
-| `src/compiler/analyse/model.ts`        | M1 | The types of the module model and the facts record. The emitters and the fixture tests read these                  |
-| `src/compiler/analyse/index.ts`        | M1 | Runs the stages below in order for one module and returns its model, facts and diagnostics              |
+| `src/compiler/analyse/model.ts`        | M1 | The types of the module model; the facts record joins it with `facts.ts`. The emitters and the fixture tests read these |
+| `src/compiler/analyse/index.ts`        | M1 | Runs the stages below in order for one module and returns its model and diagnostics, and its facts once `facts.ts` exists; throws the refusals by position of SPEC.md 26 |
 | `src/compiler/analyse/cache.ts`        | M2 | Holds models by file; recomputes one when its text or any module in its transitive imports changes; drops everything when `tsconfig.json` or an ambient declaration file changes                 |
-| `src/compiler/analyse/facts.ts`        | M1 | Builds a module's facts: which exports are components, which are live, their `Live` props, stores and contexts |
+| `src/compiler/analyse/facts.ts`        | M3 or M6, whichever first reads facts across modules | Builds a module's facts: which exports are components, which are live, their `Live` props, stores and contexts |
 | `src/compiler/analyse/components.ts`   | M1 | Finds components, decides live or static, checks the single-root rule                                   |
 | `src/compiler/analyse/classify.ts`     | M1 | Marks each statement and expression of a component body as server or client code                        |
 | `src/compiler/analyse/state.ts`        | M1 | `$state` and `$derived` declarations and their rules (`SS1100` to `SS1105`)                             |
 | `src/compiler/analyse/bindings.ts`     | M1 | Finds bindings in JSX, decides what each one writes, applies the attribute and text rules               |
-| `src/compiler/analyse/events.ts`       | M1 | Handlers: direct or delegated, capture phase, passive, already-fired checks (SPEC.md 9.2)                             |
+| `src/compiler/analyse/events.ts`       | M1 | Handlers: direct or delegated, capture phase, non-bubbling events (SPEC.md 9.2); from M3 passive and already-fired checks |
 | `src/compiler/analyse/captures.ts`     | M1 | Which build-time values client code reads, which fields, and where each is written; type narrowing arrives in M4 |
 | `src/compiler/analyse/markers.ts`      | M1 | Gives each marked element its number in source order                                                    |
 | `src/compiler/analyse/flush.ts`        | M1 | The flush plan: bits, dependency masks, merged groups, read-time recomputation of derived values        |
-| `src/compiler/analyse/ids.ts`          | M1 | Component ids from a hash of path and name, with the collision rule (SPEC.md 16.5). The hash input is the module's path relative to the project root, with forward slashes on every platform, then `#`, then the export name. The hash is SHA-256. Letter n of the id is byte n of the hash modulo 26, as `a` to `z`; a colliding pair takes byte 4 as a fifth letter                                     |
+| `src/compiler/analyse/ids.ts`          | M1 | Component ids from a hash of path and name, with the collision rule (SPEC.md 16.5). The hash input is the module's path relative to `srcDir` (SPEC.md 16.5), with forward slashes on every platform, then `#`, then the export name, or the function name when the component is not exported. The hash is SHA-256. Letter n of the id is byte n of the hash modulo 26, as `a` to `z`; a colliding pair takes byte 4 as a fifth letter                                     |
 | `src/compiler/analyse/branches.ts`     | M3 | Conditionals on state: branch elements, nesting, which bindings each branch guards                      |
 | `src/compiler/analyse/refs.ts`         | M3 | `$ref` and `$ref.all` and their rules                                                                   |
 | `src/compiler/analyse/effects.ts`      | M3 | `$effect` and `$client`: dependencies, order, cleanup                                                   |
@@ -1715,7 +1744,7 @@ context. It passes the root layout's result to `finish`.
 
 | File                                      | M  | Purpose                                                                                            |
 | ----------------------------------------- | -- | -------------------------------------------------------------------------------------------------- |
-| `src/compiler/emit-server/index.ts`       | M0 | Writes a module's server variant from its model, or from the syntax tree alone for a static module. In M0 a module with a call to any rune other than `$id`, or with an `on*` attribute, is refused with a plain error saying live components arrive in M1; M1 removes that error. `$id` is the one rune M0 compiles (SPEC.md 7.6) |
+| `src/compiler/emit-server/index.ts`       | M0 | Writes a module's server variant from its model, or from the syntax tree alone for a static module. In M0 a module with a call to any rune other than `$id`, or with an `on*` attribute, is refused with a plain error saying live components arrive in M1; M1 replaces that error with the refusals by position of SPEC.md 26, thrown by `analyse/index.ts`. `$id` is the one rune M0 compiles (SPEC.md 7.6) |
 | `src/compiler/emit-server/jsx.ts`         | M0 | JSX to string concatenation with escaping calls; component calls with the render context; reports `SS1010` and `SS1011`, which need only the syntax tree           |
 | `src/compiler/emit-server/head.ts`        | M0 | The head placeholder in the root layout and the hoisting of `<Head>` content                       |
 | `src/compiler/emit-server/markers.ts`     | M1 | Writes `data-c`, `data-r`, `data-i`, `data-v` and the capture attributes into the output; from M3 `data-l` and the attributes for `use` and behaviours; from M4 `data-o`, `data-x` and control bindings; from M6 build-time context providers           |
@@ -1723,9 +1752,9 @@ context. It passes the root layout's result to `finish`.
 | `src/compiler/emit-server/lists.ts`       | M4 | Projection rows in order with their data island; client-list rows with keys and the row template   |
 | `src/compiler/emit-client/index.ts`       | M1 | Writes a module's client variant: kept module-scope code plus one attach function per live component |
 | `src/compiler/emit-client/attach.ts`      | M1 | The attach function: reading captures, element lookups, the ownership check, the attach order (SPEC.md 10.2)      |
-| `src/compiler/emit-client/flush.ts`       | M1 | The flush function and the calls to it at the end of each run                                      |
+| `src/compiler/emit-client/flush.ts`       | M1 | The flush function and the call to it at the end of a handler; from M3 the other runs of SPEC.md 8.11 |
 | `src/compiler/emit-client/bindings.ts`    | M1 | One statement per binding, by kind; from M4 control bindings                                                                 |
-| `src/compiler/emit-client/events.ts`      | M1 | Listener registration, delegation, already-fired calls (SPEC.md 9.2)                                             |
+| `src/compiler/emit-client/events.ts`      | M1 | Listener registration and delegation (SPEC.md 9.2); from M3 already-fired calls and passive listeners |
 | `src/compiler/emit-client/branches.ts`    | M3 | Moving a branch in and out, the placeholder, guarded bindings                                      |
 | `src/compiler/emit-client/effects.ts`     | M3 | Effects, `$client` bodies, dev-only cleanup                                                        |
 | `src/compiler/emit-client/lists.ts`       | M4 | Projection recomputation; in M5 the fill function and the call to `reconcile`                      |
@@ -1792,7 +1821,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/render/head.ts`       | M0 | The `Head` export, `$head`, and the replace-by-identity rule (SPEC.md 6.4), applied in document order when the page is finished |
 | `src/render/raw.ts`        | M0 | `raw()`                                                                                                   |
 | `src/render/keys.ts`       | M4 | Called by the list code emit-server writes: checks row keys are unique and valid (`SS2040`) and warns over 2000 rows (`SS3030`) |
-| `src/render/serialize.ts`  | M1 | Checks a captured value is JSON-serialisable (`SS2020`) and writes it for an attribute or a data island   |
+| `src/render/serialize.ts`  | M1 | Checks a captured value is JSON-serialisable (`SS2020`) and writes it for an attribute or a data island; holds `$c` and `$v`, the helpers that write a root's and a marked element's capture attributes |
 
 #### 9. `src/router/`
 
@@ -1818,7 +1847,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/links.ts`        | M0 | Checks recorded internal links against pages, the other files the build writes, public files and redirects |
 | `src/build/write.ts`        | M0 | Writes pages, stylesheets and assets to a fresh folder, copies `public/`, swaps it in for `outDir` on success. Reports `SS2005` |
 | `src/build/report.ts`       | M0 | The per-page size report, as text and as JSON                                                              |
-| `src/build/client-graph.ts` | M1 | The client esbuild build: entries from the registry of live components, behaviours and stores. Output names are `_stato/[name]-[hash]` for entries, chunks and assets, where `[name]` is the source file's base name in lower case with every character outside `a-z0-9` replaced by `_`, and `[hash]` is esbuild's content hash              |
+| `src/build/client-graph.ts` | M1 | The client esbuild build, run after render: entries from the registry of live components, behaviours and stores, limited to those a page rendered. When a module holds more than one live component, each entry's name is followed by `_` and the component name in lower case. Output names are `_stato/[name]-[hash]` for entries, chunks and assets, where `[name]` is the source file's base name in lower case with every character outside `a-z0-9` replaced by `_`, and `[hash]` is esbuild's content hash              |
 | `src/build/entry.ts`        | M1 | Generates a page's entry script from its usage record; lazy strategies arrive in M3; `entry: "file"` arrives in M7                        |
 | `src/build/csp.ts`          | M7 | Builds the policy, hashes inline scripts and styles, merges config                                         |
 | `src/build/manifest.ts`     | M7 | Writes `stato-manifest.json`                                                                               |
@@ -1873,6 +1902,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/fixtures.test.ts`            | M0 | Compiles every fixture folder and compares with its expected files; `UPDATE_FIXTURES=1` rewrites them  |
 | `test/diagnostics.test.ts`         | M0 | Every code has a trigger that produces it and a near miss that does not                                |
 | `test/sizes.test.ts`               | M1 | The byte ceilings of SPEC.md 25.1                                                                      |
+| `test/analyse.test.ts`             | M1 | Analyse by name: component discovery, bits, masks, markers, capture slots, module-scope reach, ids, the refusals by position and the request counts, so a wrong mask is not only a fixture diff |
 | `test/dev.test.ts`                 | M2 | The change classifier; `paths` results reused while the page module is unchanged and rerun when it or one of its imports changes; a class instance in a stored result passes `instanceof` after an edit elsewhere; a content file change recycles the worker |
 | `test/lint-rule.test.ts`           | M5 | The custom lint rule reports a side effect and module-level state, and accepts the two allowed `WeakMap`s |
 | `test/config.test.ts`              | M0 | Defaults, unknown keys, wrong types; flag parsing                                                      |
@@ -1882,6 +1912,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/hosts.ts`            | M0 | Builds `examples/site`, then starts and stops `python3 -m http.server`, `busybox httpd -f -p <port>` and `stato preview --level 2` on the build output, each on a free port. When a host program is missing, as on Windows, its tests are skipped with a message that names the program. When the `CI` environment variable is set, a missing program is an error and not a skip                    |
 | `test/browser/site.spec.ts`        | M0 | Drives the reference site in real browsers on both hosts, with and without script                        |
 | `test/browser/helpers.spec.ts`     | M5 | The client helpers in a real browser: list reconciling with focus, URL checking, stores across tabs    |
+| `test/browser/bindings.spec.ts`    | M1 | Runs each binding statement of SPEC.md 8.4 in a blank page and compares the attribute with what `$a` writes for the same value |
 | `test/browser/parity.spec.ts`      | M2 | The parity test: the same pages from `stato dev` and from `stato preview` give the same DOM and the same behaviour |
 | `test/browser/dev-checks.spec.ts`  | M2 | Runs the browser-shaped diagnostics fixtures against `stato dev`                                       |
 | `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
@@ -1906,7 +1937,7 @@ A diagnostics folder has one of three shapes:
 | Milestone | Folders under `fixtures/`                                                                                   |
 | --------- | ----------------------------------------------------------------------------------------------------------- |
 | M0        | `static-jsx`, `attributes`, `head`, `async-children`, `raw-text`                                            |
-| M1        | `counter`, `tabs`, `text-binding`, `derived`, `captures`, `delegation`                                      |
+| M1        | `counter`, `tabs`, `text-binding`, `derived`, `captures`, `delegation`, `bindings`, `ownership`             |
 | M2        | none; M2 adds no compiler feature                                                                           |
 | M3        | `branch-signup`, `branch-nested`, `refs`, `effect`, `ambient-video`, `load-strategies`, `behaviour`         |
 | M4        | `projection`, `data-island`, `capture-narrowing`, `control-binding`                                         |
