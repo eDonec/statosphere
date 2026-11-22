@@ -345,3 +345,120 @@ export const jsxCharacterReferences: ReadonlyMap<string, number> = new Map([
   ["hearts", 0x2665],
   ["diams", 0x2666],
 ]);
+
+// SPEC.md section 9.2, events that do not bubble; the media events of the HTML Living Standard, "Media elements, event summary".
+export const nonBubblingEvents: ReadonlySet<string> = new Set([
+  "focus",
+  "blur",
+  "mouseenter",
+  "mouseleave",
+  "pointerenter",
+  "pointerleave",
+  "load",
+  "error",
+  "scroll",
+  "scrollend",
+  "toggle",
+  "beforetoggle",
+  "invalid",
+  "cancel",
+  "close",
+  "abort",
+  "canplay",
+  "canplaythrough",
+  "durationchange",
+  "emptied",
+  "ended",
+  "loadeddata",
+  "loadedmetadata",
+  "loadstart",
+  "pause",
+  "play",
+  "playing",
+  "progress",
+  "ratechange",
+  "seeked",
+  "seeking",
+  "stalled",
+  "suspend",
+  "timeupdate",
+  "volumechange",
+  "waiting",
+]);
+
+export interface ReflectedProperty {
+  property: string;
+  shape: "boolean" | "number";
+  elements: ReadonlySet<string> | undefined;
+}
+
+// SPEC.md section 8.4: the attributes whose property gives the attribute of section 7.3 for every value of the shape.
+export const reflectedProperties: ReadonlyMap<string, ReflectedProperty> = new Map([
+  ["hidden", { property: "hidden", shape: "boolean", elements: undefined }],
+  ["tabindex", { property: "tabIndex", shape: "number", elements: undefined }],
+  [
+    "disabled",
+    {
+      property: "disabled",
+      shape: "boolean",
+      elements: new Set(["button", "input", "select", "textarea", "fieldset", "optgroup", "option"]),
+    },
+  ],
+]);
+
+// WAI-ARIA 1.2, the ARIAMixin interface: each attribute with the property that reflects it.
+export const ariaProperties: ReadonlyMap<string, string> = new Map([
+  ["aria-atomic", "ariaAtomic"],
+  ["aria-autocomplete", "ariaAutoComplete"],
+  ["aria-busy", "ariaBusy"],
+  ["aria-checked", "ariaChecked"],
+  ["aria-colcount", "ariaColCount"],
+  ["aria-colindex", "ariaColIndex"],
+  ["aria-colspan", "ariaColSpan"],
+  ["aria-current", "ariaCurrent"],
+  ["aria-disabled", "ariaDisabled"],
+  ["aria-expanded", "ariaExpanded"],
+  ["aria-haspopup", "ariaHasPopup"],
+  ["aria-hidden", "ariaHidden"],
+  ["aria-invalid", "ariaInvalid"],
+  ["aria-keyshortcuts", "ariaKeyShortcuts"],
+  ["aria-label", "ariaLabel"],
+  ["aria-level", "ariaLevel"],
+  ["aria-live", "ariaLive"],
+  ["aria-modal", "ariaModal"],
+  ["aria-multiline", "ariaMultiLine"],
+  ["aria-multiselectable", "ariaMultiSelectable"],
+  ["aria-orientation", "ariaOrientation"],
+  ["aria-placeholder", "ariaPlaceholder"],
+  ["aria-posinset", "ariaPosInSet"],
+  ["aria-pressed", "ariaPressed"],
+  ["aria-readonly", "ariaReadOnly"],
+  ["aria-required", "ariaRequired"],
+  ["aria-roledescription", "ariaRoleDescription"],
+  ["aria-rowcount", "ariaRowCount"],
+  ["aria-rowindex", "ariaRowIndex"],
+  ["aria-rowspan", "ariaRowSpan"],
+  ["aria-selected", "ariaSelected"],
+  ["aria-setsize", "ariaSetSize"],
+  ["aria-sort", "ariaSort"],
+  ["aria-valuemax", "ariaValueMax"],
+  ["aria-valuemin", "ariaValueMin"],
+  ["aria-valuenow", "ariaValueNow"],
+  ["aria-valuetext", "ariaValueText"],
+]);
+
+// SPEC.md section 7.5, reserved attributes.
+export const compilerAttributes: readonly string[] = [
+  "data-c",
+  "data-p",
+  "data-l",
+  "data-x",
+  "data-o",
+  "data-r",
+  "data-i",
+  "data-v",
+  "data-k",
+  "data-d",
+  "data-t",
+  "data-enhanced",
+];

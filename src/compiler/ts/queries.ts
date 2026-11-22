@@ -1,0 +1,125 @@
+import { fileURLToPath } from "node:url";
+import { ObjectFlags, type Type, TypeFlags } from "typescript/sync";
+import type { Session, TypeProperties } from "./session.ts";
+
+export type { Type } from "typescript/sync";
+
+export type Verdict = "yes" | "html" | "promise" | "no" | "unknown";
+export type Shape = "string" | "number" | "boolean" | "general";
+
+export interface Queries {
+  prime(types: readonly Type[]): void;
+  serialisable(type: Type): Verdict;
+  shape(type: Type): Shape;
+  holdsHtml(type: Type): boolean;
+}
+
+interface Known {
+  members: readonly Type[] | undefined;
+  elements: readonly Type[] | undefined;
+  object: TypeProperties | undefined;
+}
+
+const maxDepth = 3;
+const accepted =
+  TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.EnumLike;
+const rank: readonly Verdict[] = ["unknown", "html", "promise", "no", "yes"];
+const htmlFile = fileURLToPath(new URL("../../../dist/render/html.d.ts", import.meta.url));
+
+function pathKey(path: string): string {
+  return path.replaceAll("\\", "/").toLowerCase();
+}
+
+function isLibraryFile(path: string): boolean {
+  return /(^|\/)lib\.[^/]*\.d\.ts$/.test(pathKey(path));
+}
+
+function worst(verdicts: readonly Verdict[]): Verdict {
+  return rank.find((verdict) => verdicts.includes(verdict)) ?? "yes";
+}
+
+export function createQueries(session: Session): Queries {
+  const known = new Map<number, Known>();
+  let generation = session.generation();
+  let fetching = false;
+
+  const current = (): void => {
+    if (session.generation() === generation) return;
+    generation = session.generation();
+    known.clear();
+  };
+
+  const about = (type: Type): Known => {
+    const found = known.get(type.id);
+    if (found !== undefined) return found;
+    if (!fetching) throw new Error("A type was asked about before Queries.prime fetched it.");
+    const members = session.unionMembers(type);
+    const structured = members === undefined && (type.flags & TypeFlags.Object) !== 0;
+    const elements = structured ? session.elementTypes(type) : undefined;
+    const object = structured && elements === undefined ? session.properties(type) : undefined;
+    const fetched = { members, elements, object };
+    known.set(type.id, fetched);
+    return fetched;
+  };
+
+  const verdict = (type: Type, depth: number, property: boolean): Verdict => {
+    if ((type.flags & TypeFlags.AnyOrUnknown) !== 0 || type.isErrorType()) return "unknown";
+    if ((type.flags & TypeFlags.Undefined) !== 0) return property ? "yes" : "no";
+    if ((type.flags & TypeFlags.Union) !== 0) {
+      return worst((about(type).members ?? []).map((member) => verdict(member, depth, property)));
+    }
+    if ((type.flags & accepted) !== 0) return "yes";
+    if (!type.isObjectType()) return "no";
+    const { elements, object } = about(type);
+    if (elements !== undefined) {
+      if (depth === maxDepth) return "no";
+      return worst(elements.map((element) => verdict(element, depth + 1, false)));
+    }
+    if (object === undefined) return "no";
+    const declaredIn = object.declaredIn === undefined ? undefined : pathKey(object.declaredIn);
+    if (declaredIn === pathKey(htmlFile)) return "html";
+    if (object.members.some((member) => member.name === "then")) return "promise";
+    if (object.signatures !== 0 || (type.objectFlags & ObjectFlags.Class) !== 0) return "no";
+    if (declaredIn !== undefined && isLibraryFile(declaredIn)) return "no";
+    if (depth === maxDepth) return "no";
+    return worst(object.members.map((member) => verdict(member.type, depth + 1, true)));
+  };
+
+  const shapeOf = (type: Type): Shape => {
+    if ((type.flags & TypeFlags.AnyOrUnknown) !== 0) return "general";
+    if ((type.flags & TypeFlags.Union) !== 0) {
+      const shapes = new Set((about(type).members ?? []).map(shapeOf));
+      const [only] = shapes;
+      return shapes.size === 1 && only !== undefined ? only : "general";
+    }
+    if ((type.flags & TypeFlags.StringLike) !== 0) return "string";
+    if ((type.flags & TypeFlags.NumberLike) !== 0) return "number";
+    if ((type.flags & TypeFlags.BooleanLike) !== 0) return "boolean";
+    return "general";
+  };
+
+  return {
+    prime(types) {
+      current();
+      fetching = true;
+      try {
+        for (const type of types) verdict(type, 0, false);
+      } finally {
+        fetching = false;
+      }
+    },
+    serialisable(type) {
+      current();
+      return verdict(type, 0, false);
+    },
+    shape(type) {
+      current();
+      return shapeOf(type);
+    },
+    holdsHtml(type) {
+      current();
+      const found = verdict(type, 0, false);
+      return found === "unknown" || found === "html";
+    },
+  };
+}

@@ -7,26 +7,14 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "../src/build/index.ts";
 import { listFiles } from "../src/build/write.ts";
+import { compilerAttributes } from "../src/compiler/html-tables.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
 type Tree = ReadonlyMap<string, Buffer>;
 
 const exampleSite = join(repoRoot, "examples", "site");
 
-const reservedNames: readonly string[] = [
-  "data-c",
-  "data-p",
-  "data-l",
-  "data-x",
-  "data-o",
-  "data-r",
-  "data-i",
-  "data-v",
-  "data-k",
-  "data-d",
-  "data-t",
-  "data-enhanced",
-];
+const reservedNames = compilerAttributes;
 
 function scriptElements(html: string): number {
   return html.match(/<script[\s/>]/gi)?.length ?? 0;
