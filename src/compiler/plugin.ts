@@ -3,8 +3,10 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { build as esbuild, type Loader, type Plugin, type PluginBuild } from "esbuild";
 import type { Route } from "../router/routes.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
+import { analyse } from "./analyse/index.ts";
 import { emitServer } from "./emit-server/index.ts";
-import { isComponentFunction, runtimeImports, type SourceFile, walk } from "./ts/nodes.ts";
+import { runtimeImports } from "./ts/nodes.ts";
+import type { Queries } from "./ts/queries.ts";
 import type { Session } from "./ts/session.ts";
 
 export const assetExtensions: readonly string[] = [
@@ -57,9 +59,11 @@ export interface ServerRecord {
 export interface ServerPluginOptions {
   mode: "server";
   root: string;
+  srcDir: string;
   routes: readonly Route[];
   rootLayout: string | undefined;
   session: Session;
+  queries: Queries;
   base: string;
   assetsDir: string;
   record: ServerRecord;
@@ -97,16 +101,6 @@ interface Compiled {
   diagnostics: readonly Diagnostic[];
 }
 
-function hasComponent(tree: SourceFile, pageModule: boolean): boolean {
-  let found = false;
-  walk(tree, (node) => {
-    if (found) return false;
-    if (isComponentFunction(node, { pageModule })) found = true;
-    return undefined;
-  });
-  return found;
-}
-
 function renderEntrySource(routes: readonly Route[]): string {
   const files = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort((a, b) =>
     a < b ? -1 : a > b ? 1 : 0,
@@ -126,7 +120,7 @@ function cssPath(specifier: string, importer: string): string {
 }
 
 function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
-  const { root, record, session } = options;
+  const { root, srcDir, record, session, queries } = options;
   const pages = new Set(options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = new Map<string, Compiled>();
 
@@ -136,6 +130,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const previous = cache.get(file);
     if (previous !== undefined && previous.text === tree.text) return previous;
     const pageModule = pages.has(file);
+    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule });
     const emitted = emitServer({
       file,
       sourceText: tree.text,
@@ -146,9 +141,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const compiled: Compiled = {
       text: tree.text,
       code: emitted.code,
-      component: hasComponent(tree, pageModule),
+      component: analysis.model.components.length > 0,
       specifiers: runtimeImports(tree),
-      diagnostics: emitted.diagnostics,
+      diagnostics: [...analysis.diagnostics, ...emitted.diagnostics],
     };
     cache.set(file, compiled);
     return compiled;

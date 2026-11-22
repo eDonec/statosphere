@@ -10,7 +10,7 @@ StatoSphere is one npm package, `statosphere`, that will compile JSX and TypeScr
 - `typescript`: `>=7.1.0-beta <7.1.0-c || >=7.1.0-rc <7.1.0-s || >=7.1.0`, the native compiler.
 - `esbuild`: `^0.28.2`.
 
-Last updated: 2026-11-21.
+Last updated: 2026-11-22.
 
 ## Repository layout
 
@@ -31,7 +31,8 @@ Last updated: 2026-11-21.
 | CLI | `src/cli/` | Parses the command and flags and runs `build` or `preview`; `dev`, `check` and `explain` answer with the milestone that builds them |
 | Config | `src/config/` | Bundles `stato.config.ts` with esbuild on its own, validates it and fills the defaults |
 | Router | `src/router/` | Maps files under the pages folder to routes, output files and URLs in both `urls` modes; reports `SS2001` |
-| TypeScript session | `src/compiler/ts/` | Keeps one project open in the TypeScript compiler; returns syntax trees and batched types; restarts the compiler once if it dies |
+| TypeScript session | `src/compiler/ts/` | Keeps one project open in the TypeScript compiler; returns syntax trees, batched types, the declarations of names and the walks over a type; answers the type questions the rules ask (`queries.ts`); restarts the compiler once if it dies |
+| Analyse | `src/compiler/analyse/` | Runs before emit-server on every site module: refuses by name what Milestone 1 does not compile, finds the components, decides live or static and gives each live component its id. It returns the module model; the stages that fill the rest of the model arrive with the later tasks of Milestone 1 |
 | Diagnostics | `src/compiler/diagnostics/` | The diagnostic type, the registry of codes, one file per code, and the formatter with its code frame |
 | Emit-server | `src/compiler/emit-server/` | Writes the server variant of a static module by splicing its source: JSX becomes string concatenation with escaping calls, and every component gains the render context; reports `SS1010` and `SS1011` |
 | Splice | `src/compiler/splice.ts` | Builds output text from copied source ranges and generated text, recording each copied range |
