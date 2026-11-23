@@ -6,7 +6,7 @@ StatoSphere is a compiler and build tool that turns JSX and TypeScript into plai
 
 ## Status
 
-Milestone 0, the static build, is under way. A static multi-page site builds with `stato build` and is served with `stato preview`. The output has no `<script>` element. Interactive components arrive in Milestone 1 and the dev server in Milestone 2; `stato dev`, `stato check` and `stato explain` print the milestone that builds them.
+Milestone 1, the compiler core, is under way. A multi-page site builds with `stato build` and is served with `stato preview`. A component that declares `$state` or handles an event gets one small script: state, derived constants, bindings, text bindings, handlers with delegation, loops and captures compile, and a page with no such component has no `<script>` added. `stato check` reports TypeScript's errors and the compiler's without writing output. What Milestone 1 does not compile yet (branches on state, `$effect`, `$ref`, `$client`, lists on state, live props, stores) is refused with an error that names its milestone. The dev server arrives in Milestone 2; `stato dev` and `stato explain` print the milestone that builds them.
 
 ## Using it
 
@@ -15,6 +15,7 @@ A site holds `stato.config.ts`, a `tsconfig.json` as in `SPEC.md` 5.2, and its p
 ```sh
 npx statosphere build             # writes dist/ and prints the size report
 npx statosphere build --report json
+npx statosphere check             # TypeScript's errors and the compiler's, no output written
 npx statosphere preview           # serves dist/ on http://localhost:4173
 npx statosphere preview --level 2 # emulates a host that serves 404.html and gzip
 ```

@@ -10,6 +10,7 @@ const staticPageCount = 19;
 const dynamicPageCount = 480;
 const componentsPerPage = 10;
 const componentsPerPost = 5;
+const liveEvery = 4;
 
 const pad = (n: number): string => String(n).padStart(3, "0");
 const pad2 = (n: number): string => String(n).padStart(2, "0");
@@ -25,6 +26,20 @@ const componentSource = (i: number): string => {
   const inner = i >= 10 ? i - 10 : -1;
   const importLine = inner >= 0 ? `import { C${pad(inner)} } from "./c${pad(inner)}";\n\n` : "";
   const nested = inner >= 0 ? `\n      <C${pad(inner)} label="Nested ${pad(inner)}" />` : "";
+  if (i % liveEvery === 0) {
+    return `${importLine}export function ${name}({ label, step = 1 }: { label: string; step?: number }) {
+  let n = $state(0);
+
+  return (
+    <section class="c${pad(i)}">
+      <h2>{label}</h2>
+      <output>{n}</output>
+      <button onClick={() => (n += step)}>Add</button>${nested}
+    </section>
+  );
+}
+`;
+  }
   return `${importLine}export function ${name}({ label }: { label: string }) {
   return (
     <section class="c${pad(i)}">

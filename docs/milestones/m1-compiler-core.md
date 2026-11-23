@@ -977,7 +977,9 @@ refusal (rows 13 to 16 of "Named refusals").
 | `style`, an object literal | any | per entry | One statement per entry that reads state: `el.style.setProperty(key, value)` for a `string` or `number` value, otherwise `value == null \|\| value === false ? el.style.removeProperty(key) : el.style.setProperty(key, value)` |
 | `data-*` or any other name | any | `boolean` | `el.toggleAttribute(name, v)` |
 | `data-*` or any other name | any | `string`, `number` | `el.setAttribute(name, v)` |
-| `data-*`, an `aria-*` name not in `ariaProperties`, or any other name | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? "" : v)` |
+| An `aria-*` name not in `ariaProperties` | any | `string`, `number` | `el.setAttribute(name, v)` |
+| An `aria-*` name not in `ariaProperties` | any | `boolean`, general | `v == null ? el.removeAttribute(name) : el.setAttribute(name, v)`, which writes `"true"` and `"false"` as `SPEC.md` 7.3 says (owner, 2026-11-23) |
+| `data-*` or any other name | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? "" : v)` |
 | Text | any | `string`, `number` | `el.textContent = v` |
 
 The property rows are limited to the attribute, element and shape for which
@@ -1968,6 +1970,28 @@ build time, recorded in this file; `Architecture.md` through
 and "Emit"; `docs/reference/diagnostics.md` regenerated. The measured sizes
 are entered in the table of `SPEC.md` 25.1, and any correction to its other
 rows is put to the owner, as that section asks of M1.
+
+**Bench, task 8 (2026-11-23).** One `stato build` of the generated site
+(200 components of which 50 are live, 500 pages, 50 chunks): 3.6 s (3583,
+3531 and 3578 ms over three runs), on the owner's Windows 11 desktop (the
+machine of the M0 figure, 3.5 s), Node 24.22.2. The target of `SPEC.md`
+25.3 is under 20 s. Not the laptop the gate row names.
+
+**Also found in tasks 7 and 8.**
+
+*   `stato check` on the reference site printed TS2882 for
+    `import "./site.css"`, because the package's types declared no CSS or
+    asset module. `src/types/imports.d.ts` now declares `*.css` and one
+    module per asset extension of `SPEC.md` 15.2, and the 1.0 design lists
+    the file. This adds ambient declarations to the public types, which
+    "Release and rollback" above said M1 would not change.
+*   `docs/reference/diagnostics.md` is not regenerated: its generator,
+    `scripts/gen-diagnostics-doc.ts`, is an M8 file and does not exist yet.
+*   The binding statement of an `aria-*` name with no reflecting property
+    follows `SPEC.md` 7.3 (owner, 2026-11-23); see "Binding statements".
+*   `SS2020` names the value's path and shows the chain in its code frame,
+    not in the message: `$c` and `$v` receive values and offsets, not
+    source text.
 
 ## Gate
 

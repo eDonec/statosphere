@@ -40,8 +40,11 @@ export function bindingStatement(
     }
     case "attribute": {
       const name = JSON.stringify(target.name);
-      if (shape === "boolean") return `${element}.toggleAttribute(${name}, ${value})`;
       if (shape === "string" || shape === "number") return `${element}.setAttribute(${name}, ${value})`;
+      if (target.name.startsWith("aria-")) {
+        return `(${value}) == null ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${value})`;
+      }
+      if (shape === "boolean") return `${element}.toggleAttribute(${name}, ${value})`;
       return absentOrSet(value, `${element}.removeAttribute(${name})`, `${element}.setAttribute(${name}, (${value}) === true ? "" : ${value})`);
     }
   }
