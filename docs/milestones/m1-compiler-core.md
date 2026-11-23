@@ -2026,6 +2026,22 @@ the filter on is 428 bytes (was 423); the reference-site `Tabs` stays at
 JSX, is left out of the client variant with no diagnostic, so a client
 import of it fails the build with esbuild's "No matching export".
 
+**Final review (2026-11-23).** One `reviewer` pass over the whole diff
+reproduced ten more defects, all fixed: a text wrapper inside a loop had
+no `data-i` or `data-v`; an asset imported only by client code was never
+written; `$state` outside a component function (`SS1100`) and an `on*`
+handler outside one (a named refusal) compiled silently; `process` was not
+`SS1134` without `@types/node`; a client function named as a value in
+server code (refusal 22); style entries captured though no statement read
+them; `SS1201` from a static component; a delegated handler under the
+ownership filter missed a click that bubbled out of a nested instance (the
+lookup now walks `composedPath()`); the marker invariant required the
+nearest `[data-c]`. With that lookup the `Tabs` variant with the filter on
+is 449 bytes, one under the ceiling that applies to the reference-site
+`Tabs` (356, filter off). The owner decided: an exported declaration is
+kept only when inert, and a stylesheet reached only through client code is
+still recorded and linked. `SPEC.md` 17.1 now states D53.
+
 Known limits of M1, left as they are: a component function declared
 inside a live component is not checked for state reads; the text wrapper
 is written inside `textarea`, `option`, `select`, `title` and SVG text,
