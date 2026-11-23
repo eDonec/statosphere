@@ -157,8 +157,8 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
       if (!isJsxElement(parent)) {
         refuse(work, expression, "A text binding that is not a child of a host element or of a component", "none");
       }
-      const only = isHostTag(parent.openingElement) && significant(parent.children).length === 1;
-      add(component, nodes, { ...found, element: only ? parent : expression }, { kind: "text" }, value, found.reads);
+      if (!isHostTag(parent.openingElement) || significant(parent.children).length !== 1) found.element = expression;
+      add(component, nodes, found, { kind: "text" }, value, found.reads);
     }
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);
   }

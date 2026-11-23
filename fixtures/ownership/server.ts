@@ -1,4 +1,4 @@
-import { $a, $c, $h, $t, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $t, $v, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -34,9 +34,29 @@ export function Tally($props: unknown, $ctx: RenderContext) {
   );
 }
 
+export function Menu({ items, children }: { items: string[]; children?: Children }, $ctx: RenderContext) {
+  $ctx.used($file);
+  let last = "none";
+
+  return (
+    $h("<div class=\"menu\"", $c($ctx, "ubpt", $file, [], []), "><ul>", $t(items.map((item, i) => (
+          $h("<li data-r=\"ubpt0\"", $v($ctx, "s", $file, [item], [1130]), ">", $t(item), $t(i === 0 && children), "</li>")
+        ))), "</ul><output data-r=\"ubpt1\">", $t(last), "</output></div>")
+  );
+}
+
+export function Tree({ label, children }: { label: string; children?: Children }, $ctx: RenderContext) {
+  $ctx.used($file);
+  let hits = 0;
+
+  return (
+    $h("<div class=\"tree\"", $c($ctx, "cdkn", $file, [], []), "><section data-r=\"cdkn0\">", $t(label), $t(children), "</section><output data-r=\"cdkn1\">", $t(hits), "</output><button data-r=\"cdkn2\">Clear</button></div>")
+  );
+}
+
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Panel({ title: "Outer", children: $h($t(Panel({ title: "Inner", children: $h("Inner text") }, $ctx))) }, $ctx)), $t(Badge({}, $ctx)), $t(Tally({}, $ctx)), "</main>")
+    $h("<main>", $t(Panel({ title: "Outer", children: $h($t(Panel({ title: "Inner", children: $h("Inner text") }, $ctx))) }, $ctx)), $t(Badge({}, $ctx)), $t(Tally({}, $ctx)), $t(Menu({ items: ["a", "b"], children: $h($t(Menu({ items: ["c"] }, $ctx))) }, $ctx)), $t(Tree({ label: "outer", children: $h($t(Tree({ label: "inner" }, $ctx))) }, $ctx)), "</main>")
   );
 }

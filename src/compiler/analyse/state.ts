@@ -27,11 +27,12 @@ import {
   runeOf,
   SyntaxKind,
   type VariableDeclaration,
+  walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
 import { assignmentOf, isCallee, isPureWrite, type Region, regionOf } from "./classify.ts";
 import { ownNodes } from "./components.ts";
-import { type ComponentWork, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import { type ComponentWork, contains, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { DerivedConstant } from "./model.ts";
 
 function declarationOf(call: CallExpression): VariableDeclaration | undefined {
@@ -92,20 +93,34 @@ function derivedNames(work: Work, declaration: VariableDeclaration): { names: st
   return { names, accessors, at };
 }
 
+function isRuneCall(node: Node): node is CallExpression {
+  const rune = runeOf(node);
+  return (rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression);
+}
+
 function runeCalls(component: ComponentWork): CallExpression[] {
   const calls: CallExpression[] = [];
   ownNodes(component.fn, (node) => {
-    const rune = runeOf(node);
-    if ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression)) {
-      calls.push(node);
-    }
+    if (isRuneCall(node)) calls.push(node);
     return undefined;
   });
   return calls;
 }
 
+function reportMisplaced(work: Work, call: CallExpression): void {
+  const rune = (call.expression as Identifier).text as "$state" | "$derived";
+  const declaration = declarationOf(call);
+  const argument = call.arguments[0];
+  const name = declaration !== undefined && isIdentifier(declaration.name) ? declaration.name.text : "value";
+  const value = argument === undefined ? "" : work.input.tree.text.slice(argument.getStart(), argument.end);
+  reportAt(work, ss1100, call, rune, name, value);
+}
+
 export function readState(work: Work): void {
-  const { text } = work.input.tree;
+  walk(work.input.tree, (node) => {
+    if (isRuneCall(node) && !work.components.some((component) => contains(component.fn, node))) reportMisplaced(work, node);
+    return undefined;
+  });
   for (const component of work.components) {
     for (const call of runeCalls(component)) {
       const rune = (call.expression as Identifier).text as "$state" | "$derived";
@@ -114,9 +129,7 @@ export function readState(work: Work): void {
       const wanted = rune === "$state" ? "let" : "const";
       const named = declaration !== undefined && (rune === "$derived" || isIdentifier(declaration.name));
       if (declaration === undefined || !named || keyword(declaration) !== wanted || !atTopLevel(component, declaration)) {
-        const name = declaration !== undefined && isIdentifier(declaration.name) ? declaration.name.text : "value";
-        const value = argument === undefined ? "" : text.slice(argument.getStart(), argument.end);
-        reportAt(work, ss1100, call, rune, name, value);
+        reportMisplaced(work, call);
         continue;
       }
       if (!component.live) continue;

@@ -96,6 +96,7 @@ export interface BindingSyntax {
   element: Node;
   reads: number;
   value?: Node;
+  parts?: readonly Node[] | undefined;
 }
 
 export interface ComponentSyntax {
@@ -221,6 +222,15 @@ function refuseNamed(work: Work): void {
   });
 }
 
+function refuseOutsideHandlers(work: Work): void {
+  walk(work.input.tree, (node) => {
+    if (!isJsxAttribute(node) || !isHostTag(node.parent.parent as JsxTagged)) return undefined;
+    const name = jsxAttributeName(node);
+    if (!/^on/i.test(name) || work.components.some((component) => contains(component.fn, node))) return undefined;
+    return refuse(work, node, `An \`${name}\` handler outside a component function`, "none");
+  });
+}
+
 function isTopLevel(fn: ComponentFunction, tree: SourceFile): boolean {
   if (isFunctionDeclaration(fn)) return fn.parent === tree;
   let parent = fn.parent;
@@ -293,14 +303,14 @@ export function analyse(input: AnalyseInput): Analysis {
   });
   refuseNamed(work);
   findComponents(work);
+  refuseOutsideHandlers(work);
   refuseLiveShapes(work);
   readState(work);
   checkReserved(work);
+  handlerProps(work);
   if (hasErrors(work) || liveComponents(work).length === 0) return finish();
 
   const nodes = candidates(work);
-  handlerProps(work);
-  if (hasErrors(work)) return finish();
   const names: Names = resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName));
   classify(work, names);
   checkState(work, names);

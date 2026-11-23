@@ -93,7 +93,7 @@ function componentAttributes(component: ComponentWork): { attribute: JsxAttribut
 }
 
 export function handlerProps(work: Work): void {
-  for (const component of liveComponents(work)) {
+  for (const component of work.components) {
     for (const { attribute, value } of componentAttributes(component)) {
       if (/^on/i.test(jsxAttributeName(attribute)) && (isArrowFunction(value) || isFunctionExpression(value))) {
         passedHandler(work, attribute);

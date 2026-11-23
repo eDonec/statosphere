@@ -92,7 +92,9 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         : await buildClient({ config, root, session, components: live, models: server.models });
     if (client !== undefined && hasError(client.diagnostics)) return failed(client.diagnostics);
     const prefix = publicPath(config.base);
-    const chunkFiles = new Map((client?.files ?? []).map((file) => [prefix + file.path, file]));
+    const serverAssets = new Set(server.assets.map((file) => file.path));
+    const clientFiles = (client?.files ?? []).filter((file) => !serverAssets.has(file.path));
+    const chunkFiles = new Map(clientFiles.map((file) => [prefix + file.path, file]));
 
     const rootLayout = rootLayoutOf(config, root, routes);
     const expectedLayout = `${toRootPath(root, join(root, config.srcDir, "pages"))}/_layout.tsx`;
@@ -127,13 +129,13 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       ...files.map((file) => ({ path: file.file, contents: file.body })),
       ...writtenCss,
       ...server.assets,
-      ...(client?.files ?? []),
+      ...clientFiles,
     ];
     const publicDir = resolve(root, config.publicDir);
     const publicFiles = listFiles(publicDir);
     const builtBy = new Map<string, string>([
       ...server.assets.map((file): [string, string] => [file.path, "the build of an imported asset"]),
-      ...(client?.files ?? []).map((file): [string, string] => [file.path, "the client build"]),
+      ...clientFiles.map((file): [string, string] => [file.path, "the client build"]),
       ...writtenCss.map((file): [string, string] => [file.path, "the CSS build"]),
       ...files.map((file): [string, string] => [file.file, `\`${file.route.file}\``]),
       ...rendered.map((page): [string, string] => [page.file, `\`${page.route.file}\``]),

@@ -994,6 +994,57 @@ const liveSite = (pages: Readonly<Record<string, string>>, components: Readonly<
 });
 
 describe("live components in a build", () => {
+  test("an asset imported only by client code is written once, beside one the server build also writes", async () => {
+    const name = "build-live-client-asset";
+    sites.push(name);
+    const root = writeSite(
+      name,
+      liveSite(
+        {
+          "src/pages/index.tsx": [
+            'import { Toggle } from "../components/Toggle.tsx";',
+            "",
+            "export default function Index() {",
+            "  return <main><Toggle /></main>;",
+            "}",
+            "",
+          ].join("\n"),
+        },
+        {
+          "src/components/Toggle.tsx": [
+            'import on from "./on.svg";',
+            'import both from "./both.svg";',
+            "",
+            "export function Toggle() {",
+            '  let src = $state("");',
+            "  return (",
+            "    <div>",
+            '      <img src={both} alt="" />',
+            "      <button onClick={() => (src = on + both)}>{src}</button>",
+            "    </div>",
+            "  );",
+            "}",
+            "",
+          ].join("\n"),
+          "src/components/on.svg": '<svg xmlns="http://www.w3.org/2000/svg" id="on"/>\n',
+          "src/components/both.svg": '<svg xmlns="http://www.w3.org/2000/svg" id="both"/>\n',
+          "src/components/svg.d.ts": 'declare module "*.svg" { const url: string; export default url; }\n',
+        },
+      ),
+    );
+    const result = await build({ root, workers: 2 });
+    assert.deepEqual(result.diagnostics, []);
+    const written = listFiles(join(root, "dist")).sort();
+    const svgs = written.filter((file) => file.endsWith(".svg"));
+    assert.deepEqual(
+      svgs.map((file) => file.replace(/-[A-Z0-9]{8}\./, "-#.")),
+      ["_stato/both-#.svg", "_stato/on-#.svg"],
+    );
+    const chunk = readFileSync(join(root, "dist", written.find((file) => file.endsWith(".js")) as string), "utf8");
+    for (const file of svgs) assert.ok(chunk.includes(`"/${file}"`), `the chunk names /${file}`);
+    assert.match(readFileSync(join(root, "dist", svgs[1] as string), "utf8"), /id="on"/);
+  });
+
   test("a site with one live component builds one chunk and one entry, and the root carries data-c", async () => {
     const name = "build-live-one";
     sites.push(name);
