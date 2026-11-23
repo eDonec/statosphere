@@ -1,4 +1,4 @@
-import { createRequire } from "node:module";
+import { createRequire, isBuiltin } from "node:module";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { build as esbuild, type Loader, type Plugin, type PluginBuild } from "esbuild";
 import type { Route } from "../router/routes.ts";
@@ -281,12 +281,20 @@ export function componentEntryPath(id: string): string {
   return `stato:component/${id}`;
 }
 
+const builtinProbe = Symbol("builtin probe");
+
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, models, session } = options;
   const byId = new Map(options.components.map((component) => [component.id, component]));
 
-  build.onResolve({ filter: /.*/ }, (args) => {
-    if (args.namespace !== "file" || args.importer === "" || !isNodeModule(args.path)) return undefined;
+  build.onResolve({ filter: /.*/ }, async (args) => {
+    if (args.namespace !== "file" || args.importer === "" || args.pluginData === builtinProbe) return undefined;
+    if (!isNodeModule(args.path)) {
+      if (!isBuiltin(args.path)) return undefined;
+      const { resolveDir, kind, importer } = args;
+      const found = await build.resolve(args.path, { resolveDir, kind, importer, pluginData: builtinProbe });
+      if (found.errors.length === 0) return found;
+    }
     const statement = isSiteModule(args.importer) ? importStatementOf(session.tree(args.importer), args.path) : undefined;
     const file = toRootPath(root, args.importer);
     options.diagnostics.push(nodeImport(file, statement?.getStart() ?? 0, statement?.end ?? 0, args.path));
