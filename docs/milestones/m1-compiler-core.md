@@ -2070,22 +2070,30 @@ destructured derived constant emits one function per name.
 
 The gate:
 
-| Check | Expected |
-| ----- | -------- |
-| `npm run verify` on CI, Node 22.18.0 and Node 24 | passes |
-| `Counter` on the reference site, entry file plus static imports | at most 300 bytes |
-| `Tabs` on the reference site, entry file plus static imports | at most 450 bytes |
-| Page entry, one eager component | at most 200 bytes |
-| `about.html` on the reference site | holds no `<script>` |
-| Browser tests for `Counter` and `Tabs`, script on, both reference hosts, three browsers | pass, none skipped |
-| The same page, script off | initial state shown, no `data-enhanced` |
-| Parity test, every row of "Binding statements" | passes in three browsers |
-| Diagnostics with a trigger and a near miss | 19 of 19 |
-| Feature fixtures | 14 of 14 (5 from M0, 8 planned, and `exports` from the review round) |
-| Named-refusal cases | 38 of 38 |
-| Two builds of the reference site | byte-identical |
-| Outcome of the 1.0 design's risk row after tasks 3 and 5: continue, ceiling raised by the owner, or redesign | written in this file with the measured sizes |
-| Full build of the bench site with 50 live components, on the owner's laptop | time written in this file; the target of `SPEC.md` 25.3 is under 20 s. A recorded figure, not a CI test |
+| Check | Expected | Observed |
+| ----- | -------- | -------- |
+| `npm run verify` on CI, Node 22.18.0 and Node 24 | passes | passed on both, run 45163774030 of pull request 4: 582 unit tests, 138 browser tests, none skipped |
+| `Counter` on the reference site, entry file plus static imports | at most 300 bytes | 260 bytes |
+| `Tabs` on the reference site, entry file plus static imports | at most 450 bytes | 356 bytes |
+| Page entry, one eager component | at most 200 bytes | 181 bytes |
+| `about.html` on the reference site | holds no `<script>` | none |
+| Browser tests for `Counter` and `Tabs`, script on, both reference hosts, three browsers | pass, none skipped | passed on CI, on `python3 -m http.server` and `busybox httpd`, none skipped |
+| The same page, script off | initial state shown, no `data-enhanced` | passed on CI |
+| Parity test, every row of "Binding statements" | passes in three browsers | passed on CI in three browsers (`test/browser/bindings.spec.ts`) |
+| Diagnostics with a trigger and a near miss | 19 of 19 | 19 of 19 |
+| Feature fixtures | 14 of 14 (5 from M0, 8 planned, and `exports` from the review round) | 14 of 14 |
+| Named-refusal cases | 38 of 38 | 38 of 38 |
+| Two builds of the reference site | byte-identical | byte-identical (`test/invariants.test.ts`) |
+| Outcome of the 1.0 design's risk row after tasks 3 and 5: continue, ceiling raised by the owner, or redesign | written in this file with the measured sizes | continue, at both points; see the two "Outcome" blocks under "Tasks" |
+| Full build of the bench site with 50 live components, on the owner's laptop | time written in this file; the target of `SPEC.md` 25.3 is under 20 s. A recorded figure, not a CI test | 3.6 s, on the owner's Windows 11 desktop, not the laptop; to be repeated there |
+
+## Walked
+
+Filled when every check of the gate table has been run and its result recorded. After that this file is not edited.
+
+| Date | Commit | Walked by | Notes |
+| ---- | ------ | --------- | ----- |
+| 2026-11-23 | `d797475` | Claude Code, in the owner's session, for the owner to confirm at merge | CI green on Node 22.18.0 and Node 24. The bench figure is from the desktop of the M0 figure, not the laptop the row names. `docs/reference/diagnostics.md` is not regenerated: its generator is an M8 file. The known limits are listed above "Gate" |
 
 ## Additional Resources
 
