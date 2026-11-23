@@ -1406,6 +1406,17 @@ describe("bare names of Node built-ins in client code", () => {
     );
   });
 
+  test("a package whose browser field disables fs builds clean, with esbuild's empty module in its place", async () => {
+    const disabling = {
+      "node_modules/fs-user/package.json": JSON.stringify({ name: "fs-user", type: "module", exports: "./index.js", browser: { fs: false } }),
+      "node_modules/fs-user/index.js": 'import * as fs from "fs";\nexport const kind = () => "fs-user:" + Object.keys(fs).length;\n',
+    };
+    const root = busSite("build-builtin-browser-disabled", 'import { kind } from "fs-user";', "kind()", disabling);
+    const result = await build({ root, workers: 1 });
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(chunksOf(root), /fs-user:/);
+  });
+
   test("node:events is SS1134 even when an events package is installed", async () => {
     const root = busSite("build-builtin-node-scheme", 'import { EventEmitter } from "node:events";', "new EventEmitter()", userlandEvents);
     const result = await build({ root, workers: 1 });

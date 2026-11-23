@@ -230,7 +230,9 @@ Terms are defined in `SPEC.md` section 3.
   `export { a, b as c }` keeps the specifiers whose declarations are kept; `export … from` is always left out; a component is never kept, since it holds JSX.
   The client build reports the Node import of a bundled site module through `nodeImport`, at the statement `importStatementOf` in `ts/nodes.ts` finds, and resolves it as external so the build finishes and reports it; `buildClient` sorts these by file and offset.
   A `node:` specifier is always reported; a bare name `isBuiltin` accepts is first passed to `build.resolve` with `pluginData` set to `builtinProbe` (`plugin.ts`), so the catch-all `onResolve` skips its own probe, and is reported only when that resolve has errors.
-  Under `platform: "browser"` esbuild 0.28 answers an uninstalled `events` with the error `Could not resolve "events"`, not a `(disabled)` path, so the errors alone decide.
+  Under `platform: "browser"` esbuild 0.28 answers an uninstalled `events` with the error `Could not resolve "events"`, not a `(disabled)` path.
+  A probe with no errors is never returned: for a dependency with `"browser": { "fs": false }` it holds the non-absolute path `fs`, which esbuild refuses from a plugin, so the hook returns `undefined` and esbuild resolves the import itself, bundling an installed package and giving a disabled module its empty module, as a plain browser build does.
+  Because the client build finds it, `stato build` reports an unsatisfied bare built-in only for a live component some page renders; `stato check` passes every live component to `buildClient`, so it covers them all.
 - `SS1201` is reported on the whole attribute, with the component's tag and the prop name.
 
 ## Render

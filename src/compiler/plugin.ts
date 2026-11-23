@@ -293,7 +293,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       if (!isBuiltin(args.path)) return undefined;
       const { resolveDir, kind, importer } = args;
       const found = await build.resolve(args.path, { resolveDir, kind, importer, pluginData: builtinProbe });
-      if (found.errors.length === 0) return found;
+      if (found.errors.length === 0) return undefined;
     }
     const statement = isSiteModule(args.importer) ? importStatementOf(session.tree(args.importer), args.path) : undefined;
     const file = toRootPath(root, args.importer);
