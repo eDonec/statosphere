@@ -543,7 +543,7 @@ const tabs = $ref.all<HTMLButtonElement>();
 
 This is the one place the compiler wraps your content in an element. Comment anchors were rejected because proxies and HTML minifiers strip comments, which breaks principle 1. An author who needs exact markup writes the element themselves and gets the only-child case.
 
-The wrapper is `<span data-r>` with no other attribute.
+The wrapper is `<span data-r>` with no other attribute, except `data-i` and `data-v` when it sits in a loop ([8.8](#88-captures)).
 
 Text bindings set text only. There is no way to set HTML from client code. A text binding's static type is `string` or `number`; any other type is refused until a milestone builds it ([section 26](#26-milestones)).
 
@@ -1386,12 +1386,12 @@ For each component module:
 - `$state(x)` and `$derived(x)` become `x`. Handlers, `$client` and `$effect` are removed. `$ref` becomes nothing.
 - Bindings evaluate once with initial state. Those inside an inactive branch are left out ([8.7](#87-conditional-rendering)).
 - Captures are validated and serialised here. JSON placed in an attribute is attribute-escaped; JSON in a data island has `<` written as `<`.
-- Imports used only by removed client code are pruned.
+- Imports used only by removed client code are pruned. The stylesheets those imports reach are still recorded, so the page links them ([15.1](#151-css)).
 
 ### 16.4 Client variant
 
 - The component function is replaced by an attach function with the signature `(root) => void`. In dev it returns a dispose function.
-- Only the module-scope declarations and imports that client code reaches are kept, each with the declarations its own initialiser reads. Exported module-scope declarations are kept too, under the same rules, so client code of another module can import a value from a module that holds a live component; esbuild drops the ones nothing imports. A bare top-level statement is never kept, because esbuild keeps any declaration whose initialiser is a call, and a module-scope `fetch` or file read would otherwise ship and run in the browser. A side-effect import (`import "./x"`) in a component module is server-only.
+- Only the module-scope declarations and imports that client code reaches are kept, each with the declarations its own initialiser reads. An exported module-scope declaration is kept too when it is inert: its reach meets no import and no call, `new` or tagged template evaluated when the module loads. So client code of another module can import a constant or a function from a module that holds a live component, and esbuild drops the ones nothing imports. An export that is not inert, and a re-export (`export … from`), is left out, and a client import of it fails the build. A bare top-level statement is never kept, because esbuild keeps any declaration whose initialiser is a call, and a module-scope `fetch` or file read would otherwise ship and run in the browser. A side-effect import (`import "./x"`) in a component module is server-only.
 - A reached declaration whose initialiser uses `await`, reads `process` or calls into a Node module is `SS1134` at the read in client code ([8.8](#88-captures)).
 - A site module that client code imports is bundled as it is written, and its own module-scope code runs in the browser. `SS1134` covers a Node import anywhere in that graph and nothing else.
 - Generated names start with `$`. A declaration whose name starts with `$` in a module that holds a live component is refused.
@@ -1424,8 +1424,8 @@ Dev serves source maps for client chunks. Handler, effect and `$client` bodies k
 1. Load config. Discover routes.
 2. Start the TypeScript compiler and load the project.
 3. Build the **server graph** with esbuild (platform `node`, packages external except source packages, [16.1](#161-shape)) through the compiler plugin. It is written as one file per module, with a content hash in each file name, so an edit reloads only the modules that changed.
-4. Bundle the **client graph** with esbuild (ESM, splitting, minified, platform `browser`). There is one entry per live component, behaviour and store reachable from any page. Step 4 starts after step 3, because its entry list comes from the server build. The **CSS build** runs alongside it, from the stylesheet imports the server build recorded ([15.1](#151-css)).
-5. Run every `paths` function. Render every page with the server modules. Each render returns the HTML plus what the page used.
+4. Run the **CSS build**, from the stylesheet imports the server build recorded ([15.1](#151-css)).
+5. Run every `paths` function. Render every page with the server modules. Each render returns the HTML plus what the page used. Then bundle the **client graph** with esbuild (ESM, splitting, minified, platform `browser`), with one entry per live component, behaviour and store that some page rendered. It runs after render because a component no page renders could otherwise move a helper into a shared chunk that a rendered page then loads; its entry list still comes from the server build.
 6. For each page, write the entry, preloads, stylesheet links and CSP into the head.
 7. Check links, budgets and reserved names.
 8. Write `outDir`: pages, the chunks and CSS that at least one page references, assets, `public/`, redirect stubs and the manifest. The build writes to a fresh directory and replaces `outDir` only on success, so no file from an earlier build survives.
@@ -1819,7 +1819,7 @@ These are tests in the framework's repository. Sizes are minified, before compre
 | `Counter` chunk ([section 4](#4-at-a-glance))                 | 300 bytes      |
 | `Tabs` chunk ([11.3](#113-tabs-loops-markers-and-delegation)) | 450 bytes      |
 
-Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 428 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. The rows below are still design targets:
+Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 449 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. The rows below are still design targets:
 
 | Artefact                                                      | Ceiling        |
 | ------------------------------------------------------------- | -------------- |
@@ -1899,7 +1899,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 | A `key` attribute; a `.map()` whose source reads state; `value` or `checked` bound to state on a form control; a computed key on a captured value | M4 |
 | A call of `$resource`; a URL attribute bound to state, `data` on `<object>` included | M5 |
 | A call of `$context` or `$store`; state read in an attribute passed to a component | M6 |
-| A spread attribute on a host element; a live component declared inside another function, or with more than one `return`, or with a handler or binding on JSX outside its `return`; a `class`, `style` or text binding outside the forms of [8.4](#84-bindings) and [8.6](#86-text-bindings); a derived constant with a pattern outside [8.3](#83-derived-constants); client code that reads a name of an outer loop's callback; a marked element inside a nested function that is not the inline callback of a `.map()` call; `srcdoc` bound to state | not assigned |
+| A spread attribute on a host element; a live component declared inside another function, or with more than one `return`, or with a handler or binding on JSX outside its `return`; a `class`, `style` or text binding outside the forms of [8.4](#84-bindings) and [8.6](#86-text-bindings); a derived constant with a pattern outside [8.3](#83-derived-constants); client code that reads a name of an outer loop's callback; a marked element inside a nested function that is not the inline callback of a `.map()` call; `srcdoc` bound to state; an `on*` handler on a host element outside every component function | not assigned |
 | A declaration whose name starts with `$` in a module with a live component. Its error says the names are reserved for the compiler, since no milestone lifts it | never: the names are reserved |
 | JSX in a module-scope declaration that client code reads. Until then the client build fails with esbuild's own error, a known limit of M1 | M3 |
 
@@ -2020,5 +2020,8 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **`aria-*` without a reflecting property.** Its binding writes `"true"` and `"false"` and removes the attribute only for `null` and `undefined`, as the table of 7.3 says ([8.4](#84-bindings)).
 - **The ownership test.** It is `closest("[data-c=<id>]") === root`, the nearest root of the same component, so elements passed as children into another live component still belong to the instance that rendered them ([16.4](#164-client-variant)).
 - **`srcdoc` and `object data`.** `srcdoc` bound to state is refused, because it is HTML from a string. `data` on `<object>` is a URL attribute ([21](#21-security)).
-- **Exports of a module with a live component.** The client variant keeps exported module-scope declarations under the reach rules, so another module's client code can import them ([16.4](#164-client-variant)).
+- **Exports of a module with a live component.** The client variant keeps an exported module-scope declaration only when it is inert: no import and no call evaluated at module load in its reach. Re-exports are left out ([16.4](#164-client-variant)).
+- **Stylesheets reached through client code.** A stylesheet imported by a module that only client code imports is still recorded by the server build, so the page that renders the component links it ([15.1](#151-css), [16.3](#163-server-variant)).
+- **When the client build runs.** After render, with one entry per live component some page rendered ([17.1](#171-steps)).
+- **Runes and handlers outside a component.** `$state` or `$derived` called inside no component function is `SS1100`; an `on*` handler on a host element inside no component function is refused ([8.2](#82-state), [26](#26-milestones)).
 - **What a size measures.** A component's size is its entry file plus every chunk it imports statically; an entry's size is the text inside its `<script>` element ([25.1](#251-framework-ceilings)).
