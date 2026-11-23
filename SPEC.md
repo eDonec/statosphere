@@ -545,6 +545,8 @@ This is the one place the compiler wraps your content in an element. Comment anc
 
 The wrapper is `<span data-r>` with no other attribute, except `data-i` and `data-v` when it sits in a loop ([8.8](#88-captures)).
 
+A wrapper is refused where the HTML parser would not keep a `<span>`: anywhere inside `<svg>` or `<math>`, and as a child of `<option>`, `<textarea>` or `<title>`. There the author writes the element (a `<tspan>` in SVG text) or builds the whole text in one expression, such as ``<option>{`Item ${n}`}</option>``, and gets the only-child case.
+
 Text bindings set text only. There is no way to set HTML from client code. A text binding's static type is `string` or `number`; any other type is refused until a milestone builds it ([section 26](#26-milestones)).
 
 ### 8.7 Conditional rendering
@@ -649,7 +651,7 @@ Rules:
 - **Values must be JSON-serialisable**: strings, finite numbers, booleans, `null`, arrays and plain objects. The compiler checks the static type (`SS1131`) and the build checks the actual value (`SS2020`). `undefined` in an object is dropped; `Date`, `Map`, class instances, functions and JSX are refused. The accepted static types are `string`, `number`, `boolean`, `null`, literal and enum types and unions of those; arrays and tuples of accepted types; and plain object types whose properties are accepted or `undefined`, to three levels. Everything else is `SS1131`, including `any`, `unknown`, an error type, `undefined` outside an object property, a type parameter and a fourth level. At build time `NaN`, `Infinity`, `-Infinity`, `-0` and `undefined` outside an object property are `SS2020`, because `JSON.stringify` would write another value in their place.
 - **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. The check follows the value through direct `const` and `let` initialisers in the component body and through a destructuring of `process.env`; it does not follow a value passed in as a prop or held at module scope. `stato build --report` and `stato explain` list every captured field. The build warns when one instance captures more than 10 KB (`SS3020`).
 - Assigning to a captured value from client code is `SS1133`. Make it state.
-- Client code that references `process`, a `node:` module or a module that imports one fails with `SS1134`.
+- Client code that references `process`, a `node:` module or a module that imports one fails with `SS1134`. A bare specifier that is also the name of a Node built-in, such as `events` or `buffer`, is resolved like any other package first: when a package of that name is installed it is bundled, and the import is a Node module only when none is.
 - **Module-scope names are bundled as code, not captured as values.** The declaration goes into the chunk and its initialiser runs again in the browser. An initialiser that only the build can run, because it uses `await`, reads a file or reaches anything the previous rule refuses, is `SS1134` when client code reads the name. To use such a value in client code, read it into a local in the component body: it is then a capture, narrowed and checked like any other.
 - Bundled module-scope data is not narrowed. An imported JSON file read by client code ships whole and counts towards the chunk budget ([25.2](#252-site-budgets)).
 - The build and the browser each have their own copy of a module. A module-scope variable assigned in client code is plain shared JavaScript: it is not state and triggers no flush.
@@ -809,7 +811,7 @@ A handler is an inline function, the name of a client function, or a resource's 
 
 `onClickCapture` (any event name plus `Capture`) listens in the capture phase.
 
-An inline arrow function whose body is an expression, or a block with no `return`, `var` or function declaration, is spliced into the listener. Any other inline handler is kept as a function and called with the event.
+An inline arrow function whose body is an expression, or a block with no `return`, `var` or function declaration, is spliced into the listener. Any other inline handler is kept as a function and called with the event. A kept `function` expression is called with its element as `this`, as a listener is, whether its listener is direct or delegated.
 
 ### 9.2 What the compiler does for you
 
@@ -2025,3 +2027,6 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **When the client build runs.** After render, with one entry per live component some page rendered ([17.1](#171-steps)).
 - **Runes and handlers outside a component.** `$state` or `$derived` called inside no component function is `SS1100`; an `on*` handler on a host element inside no component function is refused ([8.2](#82-state), [26](#26-milestones)).
 - **What a size measures.** A component's size is its entry file plus every chunk it imports statically; an entry's size is the text inside its `<script>` element ([25.1](#251-framework-ceilings)).
+- **Where the text wrapper is refused.** A text binding that needs the `<span>` wrapper inside `<svg>` or `<math>`, or as a child of `<option>`, `<textarea>` or `<title>`, is refused, because the HTML parser would not keep the span ([8.6](#86-text-bindings)).
+- **Bare names of Node built-ins.** `events`, `buffer` and the like are resolved as packages first; `SS1134` is for a `node:` specifier and for a bare built-in name no installed package satisfies ([8.8](#88-captures)).
+- **`this` in a kept handler.** A kept `function` expression handler is called with its element as `this`, direct or delegated ([9.1](#91-handlers)).
