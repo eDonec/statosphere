@@ -1,7 +1,7 @@
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type BuildContext, context, type Metafile } from "esbuild";
-import { idKey, idOf } from "../compiler/analyse/ids.ts";
+import { fiveLetterIds, idKey } from "../compiler/analyse/ids.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import {
@@ -106,11 +106,6 @@ export function createServerGraph(
       )
       .sort((a, b) => byCodeUnit(a.id, b.id) || byCodeUnit(a.key, b.key));
 
-  const collisions = (components: readonly Registered[]): Registered[][] => {
-    const byId = new Map<string, Registered[]>();
-    for (const component of components) byId.set(component.id, [...(byId.get(component.id) ?? []), component]);
-    return [...byId.values()].filter((group) => group.length > 1);
-  };
   let entries = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort(byCodeUnit);
   let current: BuildContext<{ metafile: true; write: false }> | undefined;
 
@@ -152,16 +147,11 @@ export function createServerGraph(
 
   const build = async () => {
     const result = await settle();
-    const groups = collisions(registry());
-    if (groups.length === 0 || record.diagnostics.some((d) => d.severity === "error")) return result;
-    for (const component of groups.flat()) ids.set(component.key, idOf(component.key, 5));
-    const again = await settle();
-    const still = collisions(registry())[0];
-    if (still !== undefined) {
-      const names = still.map((component) => `${component.name} in ${component.file}`).join(" and ");
-      throw new Error(`The components ${names} have the same id, ${still[0]?.id}, even at five letters. Rename one of them.`);
-    }
-    return again;
+    if (record.diagnostics.some((d) => d.severity === "error")) return result;
+    const five = fiveLetterIds(registry());
+    if (five.size === 0) return result;
+    for (const [key, id] of five) ids.set(key, id);
+    return settle();
   };
 
   return {

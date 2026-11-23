@@ -1,3 +1,4 @@
+import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { type RenderContext, stateOf } from "./context.ts";
 import { escapeAttribute } from "./html.ts";
 
@@ -45,16 +46,24 @@ export function serialise(value: unknown): Serialised {
   return found ?? { json: JSON.stringify(value) };
 }
 
-function serialiseAll(values: readonly unknown[], file: string, offsets: readonly number[]): string {
+function serialiseAll(ctx: RenderContext, values: readonly unknown[], file: string, offsets: readonly number[]): string | undefined {
+  let ok = true;
   values.forEach((value, index) => {
     const found = serialise(value);
-    if ("bad" in found) {
-      throw new Error(
-        `${file}, offset ${offsets[index]}: the captured value is not JSON: found ${found.found} at \`${found.bad || "the value itself"}\`. SS2020 reports this from a later task of this milestone.`,
-      );
-    }
+    if (!("bad" in found)) return;
+    ok = false;
+    const at = offsets[index] ?? 0;
+    stateOf(ctx).diagnostics.push({
+      code: ss2020.code,
+      severity: ss2020.severity,
+      file,
+      start: at,
+      end: at,
+      message: ss2020.message(found.found, found.bad),
+      fix: ss2020.fix(found.found, found.bad),
+    });
   });
-  return JSON.stringify(values);
+  return ok ? JSON.stringify(values) : undefined;
 }
 
 export function $c(
@@ -65,23 +74,24 @@ export function $c(
   offsets: readonly number[],
 ): string {
   const page = stateOf(ctx);
-  if (values.length === 0) {
+  const json = values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets);
+  if (json === undefined) {
     page.components.set(id, page.components.get(id) ?? 0);
     return ` data-c="${escapeAttribute(id)}"`;
   }
-  const json = serialiseAll(values, file, offsets);
   page.components.set(id, (page.components.get(id) ?? 0) + Buffer.byteLength(json));
   return ` data-c="${escapeAttribute(id)}" data-p="${escapeAttribute(json)}"`;
 }
 
 export function $v(
-  _ctx: RenderContext,
+  ctx: RenderContext,
   form: "s" | "n" | "j",
   file: string,
   values: readonly unknown[],
   offsets: readonly number[],
 ): string {
-  const json = serialiseAll(values, file, offsets);
+  const json = serialiseAll(ctx, values, file, offsets);
+  if (json === undefined) return "";
   const text = form === "j" ? json : String(values[0]);
   return ` data-v="${escapeAttribute(text)}"`;
 }

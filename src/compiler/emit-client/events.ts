@@ -1,9 +1,14 @@
 import type { ComponentModel, Handler, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, readsLoop, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
 
 function bodyRanges(handler: Handler): readonly Range[] {
   return handler.source.kind === "inline" ? [handler.source.fn] : [];
+}
+
+function hitRewrites(handler: Handler): Rewrite[] {
+  if (!handler.delegated) return [];
+  return handler.currentTargets.map((range) => ({ ...range, write: (out: Splice) => out.insert("$hit", range.start) }));
 }
 
 function writeBody(
@@ -17,22 +22,30 @@ function writeBody(
 ): void {
   writeLoopLocals(out, component, source, handler.element, el, bodyRanges(handler), depth);
   const from = handler.source;
+  const extra = hitRewrites(handler);
   if (from.kind === "named") {
     out.insert(`${depth}${from.name}($ev);\n`);
-  } else if (source[from.body.start] === "{") {
-    let start = from.body.start + 1;
-    let end = from.body.end - 1;
-    while (start < end && /\s/.test(source[start] as string)) start += 1;
-    while (end > start && /\s/.test(source[end - 1] as string)) end -= 1;
-    if (start < end) {
-      out.insert(depth);
-      copyCode(out, component, source, { start, end });
-      out.insert("\n");
-    }
+  } else if (!from.spliced) {
+    out.insert(`${depth}(`);
+    copyCode(out, component, source, from.fn, extra);
+    out.insert(")($ev);\n");
   } else {
-    out.insert(depth);
-    copyCode(out, component, source, from.body);
-    out.insert(";\n");
+    if (handler.delegated && from.parameter !== undefined) out.insert(`${depth}const ${from.parameter} = $ev;\n`);
+    if (source[from.body.start] === "{") {
+      let start = from.body.start + 1;
+      let end = from.body.end - 1;
+      while (start < end && /\s/.test(source[start] as string)) start += 1;
+      while (end > start && /\s/.test(source[end - 1] as string)) end -= 1;
+      if (start < end) {
+        out.insert(depth);
+        copyCode(out, component, source, { start, end }, extra);
+        out.insert("\n");
+      }
+    } else {
+      out.insert(depth);
+      copyCode(out, component, source, from.body, extra);
+      out.insert(";\n");
+    }
   }
   if (flush && handler.assignsMask !== 0) out.insert(`${depth}$flush();\n`);
 }
@@ -42,7 +55,7 @@ function selector(component: ComponentModel, handler: Handler): string {
 }
 
 function needsMatch(component: ComponentModel, handler: Handler): boolean {
-  return component.nested || readsLoop(component, handler.element, bodyRanges(handler));
+  return component.nested || handler.currentTargets.length > 0 || readsLoop(component, handler.element, bodyRanges(handler));
 }
 
 function writeDelegated(out: Splice, component: ComponentModel, source: string, event: string, flush: boolean): void {
@@ -71,14 +84,23 @@ function writeDelegated(out: Splice, component: ComponentModel, source: string, 
 
 function writeListener(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, target: string, depth: string, close: string): void {
   const event = JSON.stringify(handler.event);
-  if (handler.source.kind === "named" && !(flush && handler.assignsMask !== 0)) {
-    out.insert(`${target}.addEventListener(${event}, ${handler.source.name})${close}`);
+  const phase = handler.capture ? ", true" : "";
+  const from = handler.source;
+  const wrapped = flush && handler.assignsMask !== 0;
+  if (from.kind === "named" && !wrapped) {
+    out.insert(`${target}.addEventListener(${event}, ${from.name}${phase})${close}`);
     return;
   }
-  const parameter = handler.source.kind === "named" ? "$ev" : "";
+  if (from.kind === "inline" && !from.spliced && !wrapped && !readsLoop(component, handler.element, bodyRanges(handler))) {
+    out.insert(`${target}.addEventListener(${event}, `);
+    copyCode(out, component, source, from.fn);
+    out.insert(`${phase})${close}`);
+    return;
+  }
+  const parameter = from.kind === "inline" && from.spliced ? (from.parameter ?? "") : "$ev";
   out.insert(`${target}.addEventListener(${event}, (${parameter}) => {\n`);
   writeBody(out, component, source, handler, `${depth}${indent}`, flush, target);
-  out.insert(`${depth}})${close}`);
+  out.insert(`${depth}}${phase})${close}`);
 }
 
 function writeDirect(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean): void {

@@ -1,12 +1,22 @@
 import ss1200 from "../diagnostics/ss1200.ts";
+import ss1201 from "../diagnostics/ss1201.ts";
 import { nonBubblingEvents } from "../html-tables.ts";
 import {
+  type ArrowFunction,
+  type FunctionExpression,
   isArrowFunction,
   isBlock,
+  isCallExpression,
   isFunctionDeclaration,
+  isFunctionExpression,
+  isHostTag,
   isIdentifier,
+  isJsxAttribute,
+  isJsxExpression,
+  isPropertyAccessExpression,
   isReturnStatement,
   isVariableStatement,
+  type JsxAttribute,
   type JsxTagged,
   jsxAttributeName,
   jsxTagName,
@@ -17,11 +27,12 @@ import {
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
 import { assignsIn, callsMask, maskOf, unwrap } from "./classify.ts";
-import { isFunctionLike } from "./components.ts";
-import { contains, type HandlerSyntax, liveComponents, rangeOf, refuse, refuseLater, report, type Work } from "./index.ts";
-import type { Handler } from "./model.ts";
+import { isFunctionLike, ownNodes } from "./components.ts";
+import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, refuse, report, type Work } from "./index.ts";
+import type { Handler, Range } from "./model.ts";
 
 const passiveEvents: ReadonlySet<string> = new Set(["scroll", "wheel", "touchstart", "touchmove"]);
+const pointerCaptureEvents: ReadonlySet<string> = new Set(["gotpointercapture", "lostpointercapture"]);
 
 function alreadyFired(event: string, tag: string): boolean {
   if (tag === "img") return event === "load" || event === "error";
@@ -29,7 +40,10 @@ function alreadyFired(event: string, tag: string): boolean {
   return false;
 }
 
-function spliceable(body: Node): boolean {
+function spliceable(fn: ArrowFunction | FunctionExpression): boolean {
+  if (!isArrowFunction(fn)) return false;
+  if (fn.modifiers?.some((modifier) => modifier.kind === SyntaxKind.AsyncKeyword)) return false;
+  const body = fn.body;
   if (!isBlock(body)) return true;
   let found = false;
   walk(body, (node) => {
@@ -40,6 +54,37 @@ function spliceable(body: Node): boolean {
     return undefined;
   });
   return !found;
+}
+
+function eventOf(attribute: string): { event: string; capture: boolean } {
+  const lower = attribute.slice(2).toLowerCase();
+  if (lower.endsWith("capture") && !pointerCaptureEvents.has(lower)) return { event: lower.slice(0, -"capture".length), capture: true };
+  return { event: lower, capture: false };
+}
+
+function eventUse(fn: ArrowFunction | FunctionExpression, parameter: string): { escapes: boolean; currentTargets: Range[] } {
+  let escapes = false;
+  const currentTargets: Range[] = [];
+  walk(fn.body, (node) => {
+    if (isCallExpression(node)) {
+      const callee = node.expression;
+      if (isPropertyAccessExpression(callee) && isIdentifier(callee.expression) && callee.expression.text === parameter) {
+        const method = callee.name.text;
+        if (method === "stopPropagation" || method === "stopImmediatePropagation") escapes = true;
+      }
+      if (node.arguments.some((argument) => {
+        const inner = unwrap(argument);
+        return isIdentifier(inner) && inner.text === parameter;
+      })) {
+        escapes = true;
+      }
+    }
+    if (isPropertyAccessExpression(node) && isIdentifier(node.expression) && node.expression.text === parameter && node.name.text === "currentTarget") {
+      currentTargets.push(rangeOf(node));
+    }
+    return undefined;
+  });
+  return { escapes, currentTargets };
 }
 
 function unsupported(work: Work, found: HandlerSyntax): void {
@@ -55,71 +100,114 @@ function unsupported(work: Work, found: HandlerSyntax): void {
   });
 }
 
+function passedHandler(work: Work, attribute: JsxAttribute): void {
+  const opening = attribute.parent.parent as JsxTagged;
+  const prop = jsxAttributeName(attribute);
+  const name = jsxTagName(opening);
+  report(work, {
+    code: ss1201.code,
+    severity: ss1201.severity,
+    start: attribute.getStart(),
+    end: attribute.end,
+    message: ss1201.message(name, prop),
+    fix: ss1201.fix(name, prop),
+  });
+}
+
+function componentAttributes(component: ComponentWork): { attribute: JsxAttribute; value: Node }[] {
+  const found: { attribute: JsxAttribute; value: Node }[] = [];
+  ownNodes(component.fn, (node) => {
+    if (!isJsxAttribute(node) || isHostTag(node.parent.parent as JsxTagged)) return undefined;
+    const initialiser = node.initializer;
+    if (initialiser === undefined || !isJsxExpression(initialiser) || initialiser.expression === undefined) return undefined;
+    found.push({ attribute: node, value: unwrap(initialiser.expression) });
+    return undefined;
+  });
+  return found;
+}
+
+export function handlerProps(work: Work): void {
+  for (const component of liveComponents(work)) {
+    for (const { attribute, value } of componentAttributes(component)) {
+      if (/^on/i.test(jsxAttributeName(attribute)) && (isArrowFunction(value) || isFunctionExpression(value))) {
+        passedHandler(work, attribute);
+      }
+    }
+  }
+}
+
+function inlineHandler(
+  component: ComponentWork,
+  names: Names,
+  fn: ArrowFunction | FunctionExpression,
+  event: { event: string; capture: boolean },
+  direct: Set<Handler>,
+): Handler {
+  const first = fn.parameters[0]?.name;
+  const parameter = first?.getText();
+  const use = first !== undefined && isIdentifier(first) ? eventUse(fn, first.text) : { escapes: first !== undefined, currentTargets: [] };
+  const called = maskOf(component, names, fn.body).calls;
+  const handler: Handler = {
+    element: -1,
+    event: event.event,
+    capture: event.capture,
+    delegated: false,
+    source: { kind: "inline", fn: rangeOf(fn), body: rangeOf(fn.body), parameter, spliced: spliceable(fn) },
+    currentTargets: use.currentTargets,
+    assignsMask: assignsIn(names, fn.body) | callsMask(called, "assigns"),
+  };
+  if (use.escapes) direct.add(handler);
+  return handler;
+}
+
 export function findHandlers(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
+    for (const { attribute, value } of componentAttributes(component)) {
+      const own = isIdentifier(value) ? names.get(value)?.own : undefined;
+      if (own?.kind === "function" && own.fn.client) passedHandler(work, attribute);
+    }
     for (const found of syntax.handlers) {
       const attribute = jsxAttributeName(found.attribute);
-      if (/Capture$/.test(attribute)) refuseLater(work, found.attribute, "The `Capture` suffix on a handler");
-      const event = attribute.slice(2).toLowerCase();
+      const event = eventOf(attribute);
       const tag = jsxTagName(found.attribute.parent.parent as JsxTagged);
-      if (alreadyFired(event, tag)) refuse(work, found.attribute, `A handler for \`${event}\` on \`<${tag}>\``, 3);
-      if (passiveEvents.has(event)) refuse(work, found.attribute, `A handler for \`${event}\``, 3);
-      if (nonBubblingEvents.has(event)) refuseLater(work, found.attribute, "A handler for an event that does not bubble");
+      if (alreadyFired(event.event, tag)) refuse(work, found.attribute, `A handler for \`${event.event}\` on \`<${tag}>\``, 3);
+      if (passiveEvents.has(event.event)) refuse(work, found.attribute, `A handler for \`${event.event}\``, 3);
       const value = found.value === undefined ? undefined : unwrap(found.value);
       let handler: Handler | undefined;
-      if (value !== undefined && isArrowFunction(value)) {
-        if (value.parameters.length > 0) refuseLater(work, value, "A handler that takes the event as a parameter");
-        if (value.modifiers?.some((modifier) => modifier.kind === SyntaxKind.AsyncKeyword)) {
-          refuseLater(work, value, "An `async` handler");
-        }
-        if (!spliceable(value.body)) {
-          refuseLater(work, value, "A handler whose body has a `return`, `var` or function declaration");
-        }
-        const called = maskOf(component, names, value.body).calls;
-        handler = {
-          element: -1,
-          event,
-          capture: false,
-          delegated: false,
-          source: { kind: "inline", fn: rangeOf(value), body: rangeOf(value.body), parameter: undefined, spliced: true },
-          currentTargets: [],
-          assignsMask: assignsIn(names, value.body) | callsMask(called, "assigns"),
-        };
+      if (value !== undefined && (isArrowFunction(value) || isFunctionExpression(value))) {
+        handler = inlineHandler(component, names, value, event, syntax.direct);
       } else if (value !== undefined && isIdentifier(value)) {
         const own = names.get(value)?.own;
         if (own?.kind === "function") {
           handler = {
             element: -1,
-            event,
-            capture: false,
+            event: event.event,
+            capture: event.capture,
             delegated: false,
             source: { kind: "named", name: value.text },
             currentTargets: [],
             assignsMask: own.fn.assigns,
           };
+          syntax.direct.add(handler);
         }
-      } else if (value !== undefined && isFunctionLike(value)) {
-        refuseLater(work, value, "A handler written as a function expression");
       }
       if (handler === undefined) {
         unsupported(work, found);
         continue;
       }
+      if (handler.capture || nonBubblingEvents.has(handler.event)) syntax.direct.add(handler);
       component.handlers.push(handler);
       syntax.handlerFor.set(handler, found);
     }
     for (const handler of component.handlers) {
-      if (handler.source.kind === "named") continue;
       const mine = syntax.handlerFor.get(handler) as HandlerSyntax;
       const others = component.handlers.filter((other) => other !== handler && other.event === handler.event);
       for (const other of others) {
         const theirs = syntax.handlerFor.get(other) as HandlerSyntax;
-        if (contains(mine.element, theirs.element) || contains(theirs.element, mine.element)) {
-          refuseLater(work, mine.attribute, "Nested elements that handle the same event");
-        }
+        if (contains(mine.element, theirs.element) || contains(theirs.element, mine.element)) syntax.direct.add(handler);
       }
-      handler.delegated = others.length > 0;
+      handler.delegated = !syntax.direct.has(handler) && others.length > 0;
     }
   }
 }
@@ -127,7 +215,7 @@ export function findHandlers(work: Work, names: Names): void {
 export function delegateLoops(work: Work): void {
   for (const component of liveComponents(work)) {
     for (const handler of component.handlers) {
-      if (handler.source.kind === "named") continue;
+      if (component.syntax.direct.has(handler)) continue;
       const element = component.elements.find((e) => e.marker === handler.element);
       if (element?.count === "many") handler.delegated = true;
     }

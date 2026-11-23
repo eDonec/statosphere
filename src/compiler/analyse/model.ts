@@ -27,7 +27,14 @@ export interface ComponentModel {
   bindings: readonly Binding[];
   handlers: readonly Handler[];
   captures: readonly Capture[];
+  assignments: readonly Assignment[];
   flush: FlushPlan;
+}
+
+export interface Assignment {
+  range: Range;
+  mask: number;
+  statement: boolean;
 }
 
 export interface StateVariable {
@@ -46,11 +53,19 @@ export interface DerivedConstant {
   mask: number;
   readCount: number;
   inlined: boolean;
+  reads: readonly DerivedRead[];
+}
+
+export interface DerivedRead {
+  range: Range;
+  name: number;
+  shorthand: boolean;
 }
 
 export interface ClientFunction {
   name: string;
   declaration: Range;
+  keyword: string | undefined;
   assignsMask: number;
   readsMask: number;
 }

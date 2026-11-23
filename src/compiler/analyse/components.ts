@@ -91,6 +91,7 @@ function emptySyntax(): ComponentSyntax {
     captureElements: new Map(),
     loopIndex: new Map(),
     marked: new Map(),
+    direct: new Set(),
   };
 }
 
@@ -140,6 +141,7 @@ export function findComponents(work: Work): void {
       bindings: [],
       handlers: [],
       captures: [],
+      assignments: [],
       flush: { blocks: [] },
       syntax: emptySyntax(),
     };

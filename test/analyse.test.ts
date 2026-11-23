@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { findComponents } from "../src/compiler/analyse/components.ts";
-import { idOf, setIds } from "../src/compiler/analyse/ids.ts";
+import { fiveLetterIds, idOf, setIds } from "../src/compiler/analyse/ids.ts";
 import { type AnalyseInput, analyse, type Work } from "../src/compiler/analyse/index.ts";
 import { createQueries } from "../src/compiler/ts/queries.ts";
 import { openSession, startApi } from "../src/compiler/ts/session.ts";
@@ -67,7 +67,7 @@ const box = (body: readonly string[], params = "", before: readonly string[] = [
   [...before, `export function Box(${params}) {`, ...body.map((line) => `  ${line}`), "}", ""].join("\n");
 const card = ["function Card(props: { onPick?: () => void; children?: unknown }) {", "  return <p>{String(props)}</p>;", "}", ""];
 
-const laterNamed: readonly (readonly [string, string, string, string, number | "none"])[] = [
+const laterNamed: readonly (readonly [string, string, string, string, number | "none" | "reserved"])[] = [
   [
     "inside-function",
     ["export function Outer() {", "  function Inner() {", "    let n = $state(0);", "    return <p>{n}</p>;", "  }", "  return <div>{String(Inner)}</div>;", "}", ""].join("\n"),
@@ -93,8 +93,8 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "dollar-name",
     box(["let n = $state($x);", "return <p>{n}</p>;"], "", ["const $x = 1;"]),
     "$x = 1",
-    "A declaration whose name starts with `$` in a module with a live component",
-    "none",
+    "A declaration named `$x`",
+    "reserved",
   ],
   [
     "branch",
@@ -239,95 +239,83 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
   ),
 ];
 
-const laterTask: readonly (readonly [string, string, string, string])[] = [
-  ["mixed-text", box(["let n = $state(0);", "return <p>Count: {n}</p>;"]), "{n}", "A text binding mixed with other children"],
-  ["component-child", box(["let n = $state(0);", "return <div><Card>{n}</Card></div>;"], "", card), "{n}", "A text binding that is not inside a host element"],
+const compiled: readonly (readonly [string, string])[] = [
+  ["mixed text, with the wrapper", box(["let n = $state(0);", "return <p>Count: {n}</p>;"])],
+  ["text as a direct child of a component, with the wrapper", box(["let n = $state(0);", "return <div onClick={() => (n += 1)}><Card>{n}</Card></div>;"], "", card)],
+  ["a derived constant read in client code", box(["let n = $state(0);", "const d = $derived(n * 2);", "return <button onClick={() => console.log(d)}>+</button>;"])],
+  ["bindings that read different state", box(["let a = $state(0);", "let b = $state(0);", "return <p onClick={() => (a += 1)}><b>{a}</b><i>{b}</i></p>;"])],
+  ["the Capture suffix", box(["let n = $state(0);", "return <button onClickCapture={() => (n += 1)}>+</button>;"])],
+  ["an event that does not bubble", box(["let n = $state(0);", "return <button onFocus={() => (n += 1)}>+</button>;"])],
+  ["a handler that takes the event as a parameter", box(["let n = $state(0);", "return <button onClick={(e) => (n += e.detail)}>+</button>;"])],
+  ["an async handler", box(["let n = $state(0);", "return <button onClick={async () => { n += 1; }}>+</button>;"])],
+  ["a block body with a return", box(["let n = $state(0);", "return <button onClick={() => { if (n > 3) return; n += 1; }}>+</button>;"])],
+  ["a function expression as a handler", box(["let n = $state(0);", "return <button onClick={function () { n += 1; }}>+</button>;"])],
+  ["nested elements that handle the same event", box(["let n = $state(0);", "return <div onClick={() => (n += 1)}><button onClick={() => (n -= 1)}>-</button></div>;"])],
+  ["a shorthand property in client code", box(["let n = $state(0);", "const d = $derived(n + 1);", "return <button onClick={() => console.log({ n, d })}>+</button>;"])],
+  ["a client function declared beside other names", box(["let n = $state(0);", "const inc = () => (n += 1), dec = () => (n -= 1);", "return <button onClick={() => { inc(); dec(); }}>{n}</button>;"])],
+];
+
+const coded: readonly (readonly [string, string, string, string])[] = [
+  ["prop-handler", box(["let n = $state(0);", "return <div><Card onPick={() => (n += 1)} /></div>;"], "", card), "SS1201", "onPick={"],
+  ["process", box(["let n = $state(0);", "return <button onClick={() => (n = process.pid)}>{n}</button>;"]), "SS1134", "process"],
+  ["raw", box(["let n = $state(\"\");", 'return <button onClick={() => (n = String(raw("x")))}>{n}</button>;'], "", ['import { raw } from "statosphere";', ""]), "SS1031", "raw("],
+  ["await-scope", box(["let n = $state(0);", "return <button onClick={() => (n = data)}>{n}</button>;"], "", ["const data = await Promise.resolve(1);", ""]), "SS1134", "data)"],
+  ["env", box(['const key = process.env.KEY ?? "";', "let n = $state(\"\");", "return <button onClick={() => (n = key)}>{n}</button>;"]), "SS1132", "key)"],
+  ["env-destructured", box(["const { SECRET } = process.env;", "let n = $state(\"\");", 'return <button onClick={() => (n = SECRET ?? "")}>{n}</button>;']), "SS1132", "SECRET ??"],
+  ["env-object", box(["const env = process.env;", "let n = $state(\"\");", 'return <button onClick={() => (n = env.TOKEN ?? "")}>{n}</button>;']), "SS1132", "env.TOKEN"],
+  ["promise-capture", box(["let n = $state(\"\");", "return <button onClick={() => (n = String(later))}>{n}</button>;"], "{ later }: { later: Promise<string> }"), "SS1002", "later))"],
+  ["head", box(["let n = $state(0);", "return <div onClick={() => (n += 1)}><Head><title>{n}</title></Head></div>;"], "", ['import { Head } from "statosphere";', ""]), "SS1030", "{n}"],
+];
+
+const unlisted: readonly (readonly [string, string, string, string])[] = [
   [
-    "derived-read",
-    box(["let n = $state(0);", "const d = $derived(n * 2);", "return <button onClick={() => console.log(d)}>+</button>;"]),
-    "d)",
-    "A read of a derived constant in client code",
-  ],
-  [
-    "two-masks",
-    box(["let a = $state(0);", "let b = $state(0);", "return <p onClick={() => (a += 1)}><b>{a}</b><i>{b}</i></p>;"]),
-    "{a}",
-    "Bindings that read different state, which need a dirty mask,",
-  ],
-  ["capture-suffix", box(["let n = $state(0);", "return <button onClickCapture={() => (n += 1)}>+</button>;"]), "onClickCapture", "The `Capture` suffix on a handler"],
-  ["non-bubbling", box(["let n = $state(0);", "return <button onFocus={() => (n += 1)}>+</button>;"]), "onFocus", "A handler for an event that does not bubble"],
-  ["parameter", box(["let n = $state(0);", "return <button onClick={(e) => (n += e.detail)}>+</button>;"]), "(e)", "A handler that takes the event as a parameter"],
-  ["async", box(["let n = $state(0);", "return <button onClick={async () => { n += 1; }}>+</button>;"]), "async", "An `async` handler"],
-  [
-    "block-return",
-    box(["let n = $state(0);", "return <button onClick={() => { if (n > 3) return; n += 1; }}>+</button>;"]),
-    "() => {",
-    "A handler whose body has a `return`, `var` or function declaration",
-  ],
-  ["function-expression", box(["let n = $state(0);", "return <button onClick={function () { n += 1; }}>+</button>;"]), "function ()", "A handler written as a function expression"],
-  [
-    "nested-same-event",
-    box(["let n = $state(0);", "return <div onClick={() => (n += 1)}><button onClick={() => (n -= 1)}>-</button></div>;"]),
-    "onClick",
-    "Nested elements that handle the same event",
-  ],
-  ["prop-handler", box(["let n = $state(0);", "return <div><Card onPick={() => (n += 1)} /></div>;"], "", card), "onPick={", "A handler passed as a prop to a component"],
-  ["process", box(["let n = $state(0);", "return <button onClick={() => (n = process.pid)}>{n}</button>;"]), "process", "Client code that reaches `process` or a Node module"],
-  [
-    "statosphere",
-    box(["let n = $state(\"\");", 'return <button onClick={() => (n = String(raw("x")))}>{n}</button>;'], "", ['import { raw } from "statosphere";', ""]),
-    "raw(",
-    "Client code that calls into `statosphere`",
-  ],
-  [
-    "await-scope",
-    box(["let n = $state(0);", "return <button onClick={() => (n = data)}>{n}</button>;"], "", ["const data = await Promise.resolve(1);", ""]),
-    "data)",
-    "Client code that reaches a module-scope value computed with `await`",
-  ],
-  ["shorthand", box(["let n = $state(0);", "return <button onClick={() => console.log({ n })}>+</button>;"]), "n })", "A shorthand property in client code"],
-  [
-    "env",
-    box(['const key = process.env.KEY ?? "";', "let n = $state(\"\");", "return <button onClick={() => (n = key)}>{n}</button>;"]),
-    "key)",
-    "A capture whose value may come from `process.env`",
-  ],
-  [
-    "promise-capture",
-    box(["let n = $state(\"\");", "return <button onClick={() => (n = String(later))}>{n}</button>;"], "{ later }: { later: Promise<string> }"),
-    "later))",
-    "Client code that reads a promise",
-  ],
-  [
-    "multi-declarator",
-    box(["let n = $state(0);", "const inc = () => (n += 1), dec = () => (n -= 1);", "return <button onClick={() => inc()}>{n}</button>;"]),
-    "inc = ",
-    "A client function declared beside other names in one statement",
-  ],
-  [
-    "position",
+    "server-function",
     box(["let n = $state(0);", "function show() {", "  return n;", "}", "const label = show();", "return <button onClick={() => (n += 1)}>{label}</button>;"]),
     "n;",
     "A read of `n` in this position",
+  ],
+  ["state-initialiser", box(["let n = $state(0);", "let m = $state(n);", "return <button onClick={() => (m += 1)}>{m}</button>;"]), "n);", "A read of `n` in this position"],
+  [
+    "fragment-text",
+    box(["let n = $state(0);", "return <div onClick={() => (n += 1)}><>{n}</></div>;"]),
+    "{n}",
+    "A text binding that is not a child of a host element or of a component",
+  ],
+  [
+    "statosphere",
+    box(["let n = $state(\"\");", "return <button onClick={() => (n = String(Head))}>{n}</button>;"], "", ['import { Head } from "statosphere";', ""]),
+    "Head))",
+    "Client code that reads a name imported from `statosphere`",
   ],
 ];
 
 const allowed: readonly (readonly [string, string])[] = [
   ["state read in a binding", box(["let n = $state(0);", "return <p>{n}</p>;"])],
+  ["state read as the whole value of an attribute", box(["let n = $state(0);", "return <p onClick={() => (n += 1)}><b title={String(n)}>b</b></p>;"])],
+  ["state read as a child expression of a component", box(["let n = $state(0);", "return <p onClick={() => (n += 1)}><Card>{n}</Card></p>;"], "", card)],
   ["state read in an inline handler", box(["let n = $state(0);", "return <button onClick={() => console.log(n)}>+</button>;"])],
   ["state read in a client function", box(["let n = $state(0);", "const log = () => console.log(n);", "return <button onClick={() => log()}>+</button>;"])],
   ["state read in a derived initialiser", box(["let n = $state(0);", "const d = $derived(n * 2);", "return <button onClick={() => (n += 1)}>{n}</button>;"])],
+  ["state read as the whole of a derived initialiser", box(["let n = $state(0);", "const d = $derived(n);", "return <button onClick={() => (n += 1)}>{d}</button>;"])],
+  ["a derived constant read in a binding", box(["let n = $state(0);", "const d = $derived(n * 2);", "return <button onClick={() => (n += 1)}>{d}</button>;"])],
+  ["a derived constant read in an inline handler", box(["let n = $state(0);", "const d = $derived(n * 2);", "return <button onClick={() => (n = d)}>+</button>;"])],
+  ["a derived constant read in a client function", box(["let n = $state(0);", "const d = $derived(n * 2);", "const twice = () => (n = d);", "return <button onClick={() => twice()}>+</button>;"])],
+  ["a derived constant read in another derived initialiser", box(["let n = $state(0);", "const d = $derived(n * 2);", "const e = $derived(d + 1);", "return <button onClick={() => (n += 1)}>{e}</button>;"])],
   ["state assigned in an inline handler", box(["let n = $state(0);", "return <button onClick={() => (n = 1)}>{n}</button>;"])],
   ["state assigned in a client function", box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={() => inc()}>{n}</button>;"])],
   ["a client function as the callee in a binding", box(["let n = $state(0);", "const show = () => String(n);", "return <button onClick={() => (n += 1)}>{show()}</button>;"])],
   ["a client function as an on* value", box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={inc}>{n}</button>;"])],
 ];
 
-for (const name of ["counter", "tabs", "captures"]) {
+for (const name of ["counter", "tabs", "captures", "derived"]) {
   files[`${name}/input.tsx`] = readFileSync(join(repoRoot, "fixtures", name, "input.tsx"), "utf8");
 }
 for (const [name, source] of laterNamed) files[`named/${name}.tsx`] = source;
-for (const [name, source] of laterTask) files[`later/${name}.tsx`] = source;
+compiled.forEach(([, source], index) => {
+  files[`compiled/${index}.tsx`] = source;
+});
+for (const [name, source] of coded) files[`coded/${name}.tsx`] = source;
+for (const [name, source] of unlisted) files[`unlisted/${name}.tsx`] = source;
 allowed.forEach(([, source], index) => {
   files[`allowed/${index}.tsx`] = source;
 });
@@ -475,26 +463,51 @@ function at(file: string, marker: string): string {
   return `${file}:${before.length}:${(before.at(-1) ?? "").length + 1}`;
 }
 
-describe("named refusals 7 to 24 that task 3 builds", () => {
+const endings: Readonly<Record<string, string>> = {
+  none: "is not compiled in Milestone 1; no milestone builds it yet.",
+  reserved: "is not compiled: names that start with `$` are reserved for the compiler in a module with a live component.",
+};
+
+describe("named refusals 7 to 24", () => {
   for (const [name, , marker, what, milestone] of laterNamed) {
     test(`refuses ${name}`, () => {
       const file = `named/${name}.tsx`;
-      const ending =
-        milestone === "none"
-          ? "is not compiled in Milestone 1; no milestone builds it yet."
-          : `is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`;
+      const ending = endings[milestone] ?? `is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`;
       assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
+    });
+  }
+
+  test("the 24 rows hold 38 cases, with refusals 1 to 6", () => {
+    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 38);
+  });
+});
+
+describe("a use the allow-list rule refuses with no code and no row", () => {
+  for (const [name, , marker, what] of unlisted) {
+    test(`refuses ${name}, and no milestone builds it yet`, () => {
+      const file = `unlisted/${name}.tsx`;
+      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
     });
   }
 });
 
-describe("constructs a later task of this milestone compiles", () => {
-  for (const [name, , marker, what] of laterTask) {
-    test(`refuses ${name} until then`, () => {
-      const file = `later/${name}.tsx`;
-      assert.throws(() => analyse(inputOf(file)), {
-        message: `${at(file, marker)}: ${what} is not compiled yet; a later task of this milestone builds it.`,
-      });
+describe("constructs task 6 compiles", () => {
+  compiled.forEach(([name], index) => {
+    test(`compiles ${name}`, () => {
+      const analysis = analyse(inputOf(`compiled/${index}.tsx`));
+      assert.deepEqual(analysis.diagnostics, []);
+      assert.equal(analysis.model.components.find((c) => c.name === "Box")?.live, true);
+    });
+  });
+});
+
+describe("uses an SS code covers", () => {
+  for (const [name, , code, marker] of coded) {
+    test(`${name} is ${code} at its read`, () => {
+      const file = `coded/${name}.tsx`;
+      const { diagnostics } = analyse(inputOf(file));
+      assert.deepEqual(diagnostics.map((d) => d.code), [code]);
+      assert.equal(diagnostics[0]?.start, (files[file] as string).indexOf(marker));
     });
   }
 });
@@ -504,7 +517,7 @@ describe("the allow-list rule", () => {
     test(`allows ${name}`, () => {
       const analysis = analyse(inputOf(`allowed/${index}.tsx`));
       assert.deepEqual(analysis.diagnostics, []);
-      assert.equal(analysis.model.components[0]?.live, true);
+      assert.equal(analysis.model.components.find((c) => c.name === "Box")?.live, true);
     });
   });
 });
@@ -737,5 +750,88 @@ describe("state bits, capture slots and module-scope reach", () => {
       ['const labels = ["a", "b"];'],
     );
     assert.deepEqual(model.clientImports, []);
+  });
+});
+
+describe("the flush plan of fixtures/derived", () => {
+  const text = files["derived/input.tsx"] as string;
+  const slice = (range: { start: number; end: number }): string => text.slice(range.start, range.end);
+  const { model, diagnostics } = analyse({ ...inputOf("derived/input.tsx", true), srcDir: join(root, "derived") });
+  const derived = model.components[0];
+
+  test("three state variables give each binding the mask of what it reads, through derived constants and a client function", () => {
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(
+      derived?.bindings.map((b) => [slice(b.expression), b.mask]),
+      [
+        ["sum", 3],
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the expected text is source code that holds a template literal
+        ["`${sum} ${c}`", 7],
+        ["left", 1],
+        ["first", 4],
+        ["size", 4],
+        ["shout()", 4],
+      ],
+    );
+  });
+
+  test("adjacent bindings with the same mask share one block, in document order", () => {
+    assert.deepEqual(derived?.flush.blocks, [
+      { mask: 3, bindings: [0] },
+      { mask: 7, bindings: [1] },
+      { mask: 1, bindings: [2] },
+      { mask: 4, bindings: [3, 4, 5] },
+    ]);
+  });
+
+  test("a derived constant read once in a binding is inlined; one read more often, or never, is not", () => {
+    assert.deepEqual(
+      derived?.derived.map((d) => [d.names.join(","), d.mask, d.readCount, d.inlined]),
+      [
+        ["sum", 3, 3, false],
+        ["left", 1, 1, true],
+        ["unused", 2, 0, false],
+        ["first,size", 4, 2, false],
+      ],
+    );
+  });
+
+  test("each state assignment in client code carries the bits it sets", () => {
+    assert.deepEqual(
+      derived?.assignments.map((a) => [slice(a.range), a.mask]),
+      [
+        ["a += 1", 1],
+        ["b += 1", 2],
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the expected text is source code that holds a template literal
+        ["c = `${c}${sum}`", 4],
+      ],
+    );
+  });
+
+  test("a component whose bindings all read one mask has one block with no mask", () => {
+    const [counter] = analyse({ ...inputOf("counter/input.tsx", true), srcDir: join(root, "counter") }).model.components;
+    assert.deepEqual(counter?.flush, { blocks: [{ mask: undefined, bindings: [0] }] });
+  });
+});
+
+describe("ids after a collision", () => {
+  const entry = (key: string, name: string) => ({ key, id: idOf(key, 4), name, file: `${name}.tsx` });
+
+  test("the colliding pair takes five letters and every other component keeps its four", () => {
+    const ids = fiveLetterIds([
+      entry("components/c1000.tsx#C1000", "C1000"),
+      entry("components/c1583.tsx#C1583", "C1583"),
+      entry("components/counter.tsx#Counter", "Counter"),
+    ]);
+    assert.deepEqual([...ids], [
+      ["components/c1000.tsx#C1000", "nzprg"],
+      ["components/c1583.tsx#C1583", "nzprc"],
+    ]);
+  });
+
+  test("two keys forced equal stop with an error that names both components", () => {
+    assert.throws(() => fiveLetterIds([entry("same.tsx#A", "A"), entry("same.tsx#A", "B")]), {
+      message: `The components A in A.tsx and B in B.tsx have the same id, ${idOf("same.tsx#A", 5)}, even at five letters. Rename one of them.`,
+    });
   });
 });

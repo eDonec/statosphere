@@ -22,3 +22,31 @@ export function setIds(work: Work): void {
     component.id = work.input.ids?.get(key) ?? idOf(key, 4);
   }
 }
+
+export interface Registered {
+  key: string;
+  id: string;
+  name: string;
+  file: string;
+}
+
+export function fiveLetterIds(components: readonly Registered[]): Map<string, string> {
+  const byId = new Map<string, Registered[]>();
+  for (const component of components) byId.set(component.id, [...(byId.get(component.id) ?? []), component]);
+  const ids = new Map<string, string>();
+  const byFive = new Map<string, Registered[]>();
+  for (const group of byId.values()) {
+    if (group.length < 2) continue;
+    for (const component of group) {
+      const id = idOf(component.key, 5);
+      ids.set(component.key, id);
+      byFive.set(id, [...(byFive.get(id) ?? []), component]);
+    }
+  }
+  for (const [id, group] of byFive) {
+    if (group.length < 2) continue;
+    const names = group.map((component) => `${component.name} in ${component.file}`).join(" and ");
+    throw new Error(`The components ${names} have the same id, ${id}, even at five letters. Rename one of them.`);
+  }
+  return ids;
+}

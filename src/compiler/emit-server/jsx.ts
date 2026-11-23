@@ -48,6 +48,7 @@ export type Piece = string | (() => void);
 export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
   skipsHandlers(opening: JsxTagged): boolean;
+  wrapper(expression: Node): readonly Piece[] | undefined;
 }
 
 const reference = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g;
@@ -127,12 +128,15 @@ function childPieces(e: ServerEmit, child: Child, pieces: Piece[]): void {
     pieces.push(escapeConstant(child.text, false));
   } else if (isJsxExpression(node)) {
     const expression = node.expression as Expression;
+    const wrapper = e.live?.wrapper(node);
+    if (wrapper !== undefined) pieces.push("<span", ...wrapper, ">");
     pieces.push(() => {
       e.helpers.add("$t");
       e.out.insert("$t(");
       e.emitNode(expression);
       e.out.insert(")");
     });
+    if (wrapper !== undefined) pieces.push("</span>");
   } else {
     nodePieces(e, node as JsxNode, pieces);
   }

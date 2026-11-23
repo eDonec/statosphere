@@ -2,11 +2,12 @@ import { createRequire } from "node:module";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { build as esbuild, type Loader, type Plugin, type PluginBuild } from "esbuild";
 import type { Route } from "../router/routes.ts";
+import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { type Analysis, analyse } from "./analyse/index.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { emitClient } from "./emit-client/index.ts";
 import { emitServer } from "./emit-server/index.ts";
-import { runtimeImports } from "./ts/nodes.ts";
+import { importStatementOf, runtimeImports } from "./ts/nodes.ts";
 import type { Queries } from "./ts/queries.ts";
 import type { Session } from "./ts/session.ts";
 
@@ -261,6 +262,14 @@ export function componentEntryPath(id: string): string {
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, models, session } = options;
   const byId = new Map(options.components.map((component) => [component.id, component]));
+
+  build.onResolve({ filter: /.*/ }, (args) => {
+    if (args.namespace !== "file" || args.importer === "" || !isNodeModule(args.path)) return undefined;
+    const statement = isSiteModule(args.importer) ? importStatementOf(session.tree(args.importer), args.path) : undefined;
+    const file = toRootPath(root, args.importer);
+    options.diagnostics.push(nodeImport(file, statement?.getStart() ?? 0, statement?.end ?? 0, args.path));
+    return { path: args.path, external: true };
+  });
 
   build.onResolve({ filter: /^stato:component\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
   build.onLoad({ filter: /^component\//, namespace: "stato" }, (args) => {

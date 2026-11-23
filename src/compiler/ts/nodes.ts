@@ -43,6 +43,7 @@ import {
   isLabeledStatement,
   isMethodDeclaration,
   isNamedExports,
+  isNamedImports,
   isNamespaceImport,
   isNoSubstitutionTemplateLiteral,
   isNumericLiteral,
@@ -55,6 +56,7 @@ import {
   type JsxChild,
   type NodeArray,
   type SourceFile,
+  type Statement,
   SyntaxKind,
   type VariableDeclaration,
 } from "typescript/ast";
@@ -310,6 +312,31 @@ export function runtimeImports(tree: SourceFile): readonly string[] {
     }
   }
   return specifiers;
+}
+
+export function importStatementOf(tree: SourceFile, specifier: string): Statement | undefined {
+  return tree.statements.find(
+    (statement) =>
+      (isImportDeclaration(statement) || isExportDeclaration(statement)) &&
+      statement.moduleSpecifier !== undefined &&
+      isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text === specifier,
+  );
+}
+
+export function headImportNames(tree: SourceFile): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const statement of tree.statements) {
+    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) continue;
+    if (statement.moduleSpecifier.text !== "statosphere") continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings === undefined || !isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) {
+      if (element.isTypeOnly) continue;
+      if ((element.propertyName ?? element.name).getText() === "Head") names.add(element.name.text);
+    }
+  }
+  return names;
 }
 
 export function stateInitialiser(

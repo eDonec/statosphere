@@ -1,10 +1,8 @@
 import {
   findJsxAttribute,
   isHostTag,
-  isImportDeclaration,
   isJsxElement,
   isJsxSelfClosingElement,
-  isNamedImports,
   isStringLiteral,
   type JsxAttribute,
   type JsxChild,
@@ -23,21 +21,6 @@ export interface HeadTarget {
 }
 
 export type HeadKey = string | null | { prefix: string; attribute: JsxAttribute };
-
-export function headImportNames(tree: SourceFile): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const statement of tree.statements) {
-    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) continue;
-    if (statement.moduleSpecifier.text !== "statosphere") continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings === undefined || !isNamedImports(bindings)) continue;
-    for (const element of bindings.elements) {
-      if (element.isTypeOnly) continue;
-      if ((element.propertyName ?? element.name).getText() === "Head") names.add(element.name.text);
-    }
-  }
-  return names;
-}
 
 function constantText(attribute: JsxAttribute | undefined): string | undefined {
   const value = attribute?.initializer;

@@ -30,7 +30,7 @@ import {
 import type { Names } from "./captures.ts";
 import { assignmentOf, isCallee, isPureWrite, type Region, regionOf } from "./classify.ts";
 import { ownNodes } from "./components.ts";
-import { type ComponentWork, liveComponents, rangeOf, refuse, refuseLater, report, type Work } from "./index.ts";
+import { type ComponentWork, liveComponents, rangeOf, refuse, report, type Work } from "./index.ts";
 import type { DerivedConstant } from "./model.ts";
 
 function declarationOf(call: CallExpression): VariableDeclaration | undefined {
@@ -149,6 +149,7 @@ export function readState(work: Work): void {
         mask: 0,
         readCount: 0,
         inlined: false,
+        reads: [],
       };
       component.derived.push(derived);
       component.syntax.derivedCalls.set(derived, call);
@@ -335,7 +336,7 @@ export function checkState(work: Work, names: Names): void {
         }
         return undefined;
       }
-      refuseLater(work, node, `A read of \`${node.text}\` in this position`);
+      refuse(work, node, `A read of \`${node.text}\` in this position`, "none");
     });
   }
 }

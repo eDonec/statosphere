@@ -1,3 +1,4 @@
+import ss1031 from "../diagnostics/ss1031.ts";
 import {
   type ComponentFunction,
   type Identifier,
@@ -15,10 +16,12 @@ import {
   isFunctionExpression,
   isHostTag,
   isIdentifier,
+  isImportDeclaration,
   isJsxAttribute,
   isJsxElementLike,
   isJsxExpression,
   isJsxSelfClosingElement,
+  isNamedImports,
   isObjectLiteralExpression,
   isParenthesizedExpression,
   isPostfixUnaryExpression,
@@ -27,16 +30,19 @@ import {
   isShorthandPropertyAssignment,
   isSpreadAssignment,
   isSpreadElement,
+  isStringLiteral,
   isVariableStatement,
   type JsxExpression,
   type JsxTagged,
   jsxAttributeName,
   mapCallbackOf,
   type Node,
+  NodeFlags,
   type Statement,
   SyntaxKind,
   walk,
 } from "../ts/nodes.ts";
+import type { DeclarationSite } from "../ts/session.ts";
 import type { Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import {
@@ -48,7 +54,7 @@ import {
   liveComponents,
   rangeOf,
   refuse,
-  refuseLater,
+  report,
   type Work,
 } from "./index.ts";
 import type { DerivedConstant, StateVariable } from "./model.ts";
@@ -172,13 +178,7 @@ function findHandlerSyntax(work: Work, component: ComponentWork): HandlerSyntax[
   ownNodes(component.fn, (node) => {
     if (!isJsxAttribute(node) || !/^on/i.test(jsxAttributeName(node))) return undefined;
     const opening = node.parent.parent as JsxTagged;
-    if (!isHostTag(opening)) {
-      const value = node.initializer !== undefined && isJsxExpression(node.initializer) ? node.initializer.expression : undefined;
-      if (value !== undefined && (isArrowFunction(unwrap(value)) || isFunctionExpression(unwrap(value)))) {
-        refuseLater(work, node, "A handler passed as a prop to a component");
-      }
-      return undefined;
-    }
+    if (!isHostTag(opening)) return undefined;
     if (returned === undefined || !contains(returned, node)) {
       refuse(work, node, "A handler or binding on JSX outside the `return` of a live component", "none");
     }
@@ -203,7 +203,7 @@ export function candidates(work: Work): readonly Node[] {
 export function regionOf(component: ComponentWork, node: Node): Region {
   const { syntax, fn } = component;
   let nested = false;
-  for (let current = node.parent; current !== fn; current = current.parent) {
+  for (let current: Node = node; current !== fn; current = current.parent) {
     const handler = syntax.handlers.find((h) => h.value !== undefined && unwrap(h.value) === current);
     if (handler !== undefined && isFunctionLike(current)) return { kind: "handler", handler, node: current, nested };
     const own = syntax.bodyFunctions.find((f) => f.fn === current);
@@ -228,6 +228,7 @@ export function regionOf(component: ComponentWork, node: Node): Region {
 export function isClientRegion(component: ComponentWork, region: Region): boolean {
   if (region.kind === "handler" || region.kind === "handler-value") return true;
   if (region.kind === "function") return region.fn.client;
+  if (region.kind === "derived") return region.derived.readCount > 0;
   return region.kind === "jsx" && component.syntax.bindings.some((binding) => binding.expression === region.expression);
 }
 
@@ -293,10 +294,29 @@ export function callsMask(calls: ReadonlySet<BodyFunction>, field: "reads" | "as
   return mask;
 }
 
-function markClient(fn: BodyFunction): void {
-  if (fn.client) return;
-  fn.client = true;
-  for (const called of fn.calls) markClient(called);
+
+function settleMasks(component: ComponentWork, names: Names): void {
+  const { syntax } = component;
+  for (const fn of syntax.bodyFunctions) fn.assigns = assignsIn(names, fn.fn);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const fn of syntax.bodyFunctions) {
+      const found = maskOf(component, names, fn.fn);
+      fn.reads |= found.reads;
+      fn.calls = found.calls;
+    }
+    closeFunctions(syntax.bodyFunctions);
+    for (const derived of component.derived) {
+      const argument = syntax.derivedCalls.get(derived)?.arguments[0];
+      if (argument === undefined) continue;
+      const found = maskOf(component, names, argument);
+      const mask = found.reads | callsMask(found.calls, "reads");
+      if (mask !== derived.mask) {
+        derived.mask = mask;
+        changed = true;
+      }
+    }
+  }
 }
 
 function jsxPlace(expression: JsxExpression): "child" | "host-attribute" | "component-attribute" {
@@ -312,13 +332,13 @@ function mapSourceReads(expression: JsxExpression, id: Identifier): boolean {
   return contains(callee, id) && !contains(inner.arguments[0] as Node, id);
 }
 
-function hostOf(expression: JsxExpression): HostElement {
+function hostOf(expression: JsxExpression): Node {
   const parent = expression.parent;
   if (isJsxAttribute(parent)) {
     const opening = parent.parent.parent as JsxTagged;
-    return (isJsxSelfClosingElement(opening) ? opening : opening.parent) as HostElement;
+    return isJsxSelfClosingElement(opening) ? opening : opening.parent;
   }
-  return parent as HostElement;
+  return parent;
 }
 
 function checkBindingRegion(work: Work, component: ComponentWork, expression: JsxExpression, id: Identifier): void {
@@ -345,9 +365,6 @@ function checkPositions(work: Work, component: ComponentWork, names: Names, read
       }
       continue;
     }
-    if (target.kind === "derived" && client && !isPureWrite(id)) {
-      refuseLater(work, id, "A read of a derived constant in client code");
-    }
     if (target.kind !== "state") continue;
     const assignment = assignmentOf(id);
     if (region.kind === "handler" || (region.kind === "function" && region.fn.client)) {
@@ -361,34 +378,116 @@ function checkPositions(work: Work, component: ComponentWork, names: Names, read
   }
 }
 
+function markClientCode(component: ComponentWork, names: Names): Node[] {
+  const { syntax } = component;
+  const queue: Node[] = [];
+  const roots: Node[] = [];
+  const markFunction = (fn: BodyFunction): void => {
+    if (fn.client) return;
+    fn.client = true;
+    queue.push(fn.fn);
+  };
+  for (const handler of syntax.handlers) {
+    if (handler.value === undefined) continue;
+    const value = unwrap(handler.value);
+    const own = isIdentifier(value) ? names.get(value)?.own : undefined;
+    if (own?.kind === "function") markFunction(own.fn);
+    else queue.push(value);
+  }
+  for (const binding of syntax.bindings) queue.push(binding.expression);
+  const seen = new Set<Node>();
+  for (let node = queue.shift(); node !== undefined; node = queue.shift()) {
+    if (seen.has(node)) continue;
+    seen.add(node);
+    roots.push(node);
+    for (const id of identifiersIn(node)) {
+      const own = names.get(id)?.own;
+      if (own === undefined || !contains(component.fn, id)) continue;
+      if (own.kind === "function" && isCallee(id)) {
+        markFunction(own.fn);
+      } else if (own.kind === "derived" && !isPureWrite(id)) {
+        const { derived } = own;
+        const read = { range: rangeOf(id), name: derived.names.indexOf(id.text), shorthand: isShorthandPropertyAssignment(id.parent) };
+        derived.reads = [...derived.reads, read];
+        derived.readCount = derived.reads.length;
+        const argument = syntax.derivedCalls.get(derived)?.arguments[0];
+        if (argument !== undefined) queue.push(argument);
+      }
+    }
+  }
+  return roots;
+}
+
+function setInlined(component: ComponentWork): void {
+  const expressions = component.syntax.bindings.map((binding) => binding.expression);
+  for (const derived of component.derived) {
+    const [read] = derived.reads;
+    derived.inlined =
+      derived.readCount === 1 &&
+      read !== undefined &&
+      expressions.some((expression) => expression.getStart() <= read.range.start && read.range.end <= expression.end);
+  }
+}
+
+function statosphereImport(work: Work, site: DeclarationSite | undefined): string | undefined {
+  const start = site?.start;
+  if (start === undefined || site?.kind !== SyntaxKind.ImportSpecifier) return undefined;
+  for (const statement of work.input.tree.statements) {
+    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) continue;
+    if (statement.moduleSpecifier.text !== "statosphere") continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings === undefined || !isNamedImports(bindings)) continue;
+    const element = bindings.elements.find((e) => e.getStart() <= start && start < e.end);
+    if (element !== undefined) return (element.propertyName ?? element.name).getText();
+  }
+  return undefined;
+}
+
+function reportRaw(work: Work, names: Names, roots: readonly Node[]): void {
+  for (const root of roots) {
+    for (const id of identifiersIn(root)) {
+      if (!isCallee(id) || statosphereImport(work, names.get(id)?.declaration) !== "raw") continue;
+      let call: Node = id;
+      while (!isCallExpression(call)) call = call.parent;
+      report(work, {
+        code: ss1031.code,
+        severity: ss1031.severity,
+        start: call.getStart(),
+        end: call.end,
+        message: ss1031.message(),
+        fix: ss1031.fix(),
+      });
+    }
+  }
+}
+
+function keywordOf(statement: Statement): string | undefined {
+  if (!isVariableStatement(statement) || statement.declarationList.declarations.length === 1) return undefined;
+  const flags = statement.declarationList.flags;
+  if ((flags & NodeFlags.Const) !== 0) return "const";
+  return (flags & NodeFlags.Let) !== 0 ? "let" : "var";
+}
+
+function collectAssignments(component: ComponentWork, names: Names, roots: readonly Node[]): void {
+  const masks = new Map<Node, number>();
+  for (const root of roots) {
+    for (const id of identifiersIn(root)) {
+      const own = names.get(id)?.own;
+      if (own?.kind !== "state") continue;
+      const assignment = assignmentOf(id);
+      if (assignment !== undefined) masks.set(assignment, (masks.get(assignment) ?? 0) | (1 << own.state.bit));
+    }
+  }
+  component.assignments = [...masks]
+    .map(([node, mask]) => ({ range: rangeOf(node), mask, statement: isForOfStatement(node) || isForInStatement(node) }))
+    .sort((a, b) => a.range.start - b.range.start);
+}
+
 export function classify(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
     const reads = ownReads(component, names);
-    for (const derived of component.derived) {
-      const call = syntax.derivedCalls.get(derived);
-      const argument = call?.arguments[0];
-      if (argument !== undefined) derived.mask = maskOf(component, names, argument).reads;
-    }
-    for (const fn of syntax.bodyFunctions) {
-      const found = maskOf(component, names, fn.fn);
-      fn.reads = found.reads;
-      fn.calls = found.calls;
-      fn.assigns = assignsIn(names, fn.fn);
-    }
-    closeFunctions(syntax.bodyFunctions);
-
-    const roots = new Set<BodyFunction>();
-    for (const handler of syntax.handlers) {
-      if (handler.value === undefined) continue;
-      const value = unwrap(handler.value);
-      if (isIdentifier(value)) {
-        const own = names.get(value)?.own;
-        if (own?.kind === "function") roots.add(own.fn);
-        continue;
-      }
-      for (const fn of maskOf(component, names, value).calls) roots.add(fn);
-    }
+    settleMasks(component, names);
     const expressions = new Set<JsxExpression>();
     for (const { region } of reads) if (region.kind === "jsx") expressions.add(region.expression);
     for (const expression of expressions) {
@@ -397,22 +496,22 @@ export function classify(work: Work, names: Names): void {
       const mask = found.reads | callsMask(found.calls, "reads");
       if (mask === 0) continue;
       syntax.bindings.push({ expression, element: hostOf(expression), reads: mask });
-      for (const fn of found.calls) roots.add(fn);
     }
-    for (const fn of roots) markClient(fn);
+    const roots = markClientCode(component, names);
     checkPositions(work, component, names, reads);
+    reportRaw(work, names, roots);
+    setInlined(component);
+    collectAssignments(component, names, roots);
     for (const fn of syntax.bodyFunctions) {
       if (!fn.client) continue;
-      if (isVariableStatement(fn.statement) && fn.statement.declarationList.declarations.length > 1) {
-        refuseLater(work, fn.declaration, "A client function declared beside other names in one statement");
-      }
+      const keyword = keywordOf(fn.statement);
       component.clientFunctions.push({
         name: fn.name,
-        declaration: rangeOf(fn.statement),
+        declaration: rangeOf(keyword === undefined ? fn.statement : fn.declaration),
+        keyword,
         assignsMask: fn.assigns,
         readsMask: fn.reads,
       });
     }
   }
 }
-

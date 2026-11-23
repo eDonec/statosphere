@@ -487,9 +487,22 @@ describe("serialise, $c and $v", () => {
     assert.equal($c(ctx, "wxyz", "src/b.tsx", [5, 'say "hi" & <go>'], [10, 20]), ' data-c="wxyz" data-p="[5,&quot;say \\&quot;hi\\&quot; &amp; &lt;go&gt;&quot;]"');
   });
 
-  test("$c refuses a value serialise refuses, naming the file, the offset and the path", () => {
+  test("$c reports SS2020 into the page for a value serialise refuses, at its offset, and writes no data-p", () => {
     const ctx = createContext(site);
-    assert.throws(() => $c(ctx, "abcd", "src/a.tsx", [1, { when: new Date(0) }], [10, 42]), /^Error: src\/a\.tsx, offset 42: the captured value is not JSON: found a Date at `\.when`/);
+    assert.equal($c(ctx, "abcd", "src/a.tsx", [1, { when: new Date(0) }], [10, 42]), ' data-c="abcd"');
+    const { usage } = finish(ctx, "");
+    assert.deepEqual(usage.diagnostics, [
+      {
+        code: "SS2020",
+        severity: "error",
+        file: "src/a.tsx",
+        start: 42,
+        end: 42,
+        message:
+          "The value captured here is not JSON: found a Date at `.when`.\nIts type allowed it, but the value at build time cannot be written into the page.",
+        fix: "Convert it in the component body before client code reads it.",
+      },
+    ]);
   });
 
   test("$v writes the raw text for one string, the decimal form for one number, and a JSON array otherwise", () => {
@@ -497,7 +510,20 @@ describe("serialise, $c and $v", () => {
     assert.equal($v(ctx, "s", "src/a.tsx", ['a "b"'], [1]), ' data-v="a &quot;b&quot;"');
     assert.equal($v(ctx, "n", "src/a.tsx", [12.5], [1]), ' data-v="12.5"');
     assert.equal($v(ctx, "j", "src/a.tsx", ["x", 2, true], [1, 2, 3]), ' data-v="[&quot;x&quot;,2,true]"');
-    assert.throws(() => $v(ctx, "n", "src/a.tsx", [Number.NaN], [7]), /offset 7/);
+  });
+
+  test("$v reports SS2020 for NaN and for undefined outside an object, each at its own offset, and writes no data-v", () => {
+    const ctx = createContext(site);
+    assert.equal($v(ctx, "n", "src/a.tsx", [Number.NaN], [7]), "");
+    assert.equal($v(ctx, "j", "src/a.tsx", ["x", undefined], [8, 9]), "");
+    const { usage } = finish(ctx, "");
+    assert.deepEqual(
+      usage.diagnostics.map((d) => [d.code, d.start, d.message.split("\n")[0]]),
+      [
+        ["SS2020", 7, "The value captured here is not JSON: found NaN."],
+        ["SS2020", 9, "The value captured here is not JSON: found undefined."],
+      ],
+    );
   });
 
   test("finish lists each component once, eager, sorted by id, with the bytes of data-p its instances wrote", () => {
