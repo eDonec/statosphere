@@ -37,6 +37,7 @@ import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
 
 const controls: ReadonlySet<string> = new Set(["input", "select", "textarea"]);
 const reserved: ReadonlySet<string> = new Set(compilerAttributes);
+const unwrappable: ReadonlySet<string> = new Set(["option", "textarea", "title"]);
 
 export function checkReserved(work: Work): void {
   walk(work.input.tree, (node) => {
@@ -157,7 +158,13 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
       if (!isJsxElement(parent)) {
         refuse(work, expression, "A text binding that is not a child of a host element or of a component", "none");
       }
-      if (!isHostTag(parent.openingElement) || significant(parent.children).length !== 1) found.element = expression;
+      if (!isHostTag(parent.openingElement) || significant(parent.children).length !== 1) {
+        const tag = jsxTagName(parent.openingElement);
+        if (!isHtml(expression, component.syntax.rootElement as HostElement) || unwrappable.has(tag)) {
+          refuse(work, expression, `A text binding that needs a \`<span>\` wrapper in \`<${tag}>\``, "none");
+        }
+        found.element = expression;
+      }
       add(component, nodes, found, { kind: "text" }, value, found.reads);
     }
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);
