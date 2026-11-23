@@ -118,7 +118,7 @@ function inlineHandler(
     event: event.event,
     capture: event.capture,
     delegated: false,
-    source: { kind: "inline", fn: rangeOf(fn), body: rangeOf(fn.body), parameter, spliced: spliceable(fn) },
+    source: { kind: "inline", fn: rangeOf(fn), body: rangeOf(fn.body), parameter, spliced: spliceable(fn), functionExpression: isFunctionExpression(fn) },
     currentTargets: use.currentTargets,
     assignsMask: assignsIn(names, fn.body) | callsMask(called, "assigns"),
   };

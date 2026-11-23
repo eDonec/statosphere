@@ -110,7 +110,7 @@ export interface Handler {
   capture: boolean;
   delegated: boolean;
   source:
-    | { kind: "inline"; fn: Range; body: Range; parameter: string | undefined; spliced: boolean }
+    | { kind: "inline"; fn: Range; body: Range; parameter: string | undefined; spliced: boolean; functionExpression: boolean }
     | { kind: "named"; name: string };
   currentTargets: readonly Range[];
   assignsMask: number;
