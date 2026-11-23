@@ -34,6 +34,10 @@ import {
   isBreakStatement,
   isClassDeclaration,
   isContinueStatement,
+  isDecorator,
+  isFunctionLikeDeclaration,
+  isNewExpression,
+  isTaggedTemplateExpression,
   isExportDeclaration,
   isExportSpecifier,
   isImportClause,
@@ -306,10 +310,26 @@ export function runtimeImports(tree: SourceFile): readonly string[] {
   return specifiers;
 }
 
+export function importSpecifierAt(tree: SourceFile, start: number): string | undefined {
+  const statement = tree.statements.find((s) => s.getStart() === start);
+  return statement !== undefined && isImportDeclaration(statement) && isStringLiteral(statement.moduleSpecifier)
+    ? statement.moduleSpecifier.text
+    : undefined;
+}
+
+export function holdsComponent(tree: SourceFile): boolean {
+  let found = false;
+  walk(tree, (node) => {
+    if (found) return false;
+    if (isComponentFunction(node)) found = true;
+    return undefined;
+  });
+  return found;
+}
+
 export interface ModuleExports {
   declarations: Statement[];
   lists: { statement: Statement; specifiers: { local: string; node: Node }[] }[];
-  reexports: { statement: Statement; specifier: string }[];
 }
 
 function exportedValue(statement: Statement): boolean {
@@ -319,17 +339,24 @@ function exportedValue(statement: Statement): boolean {
   return kinds.includes(SyntaxKind.ExportKeyword) && !kinds.includes(SyntaxKind.DeclareKeyword);
 }
 
+export function callsAtLoad(statement: Node): boolean {
+  let found = false;
+  walk(statement, (node) => {
+    if (found || isFunctionLikeDeclaration(node)) return false;
+    if (isCallExpression(node) || isNewExpression(node) || isTaggedTemplateExpression(node) || isDecorator(node)) found = true;
+    return undefined;
+  });
+  return found;
+}
+
 export function moduleExports(tree: SourceFile): ModuleExports {
-  const found: ModuleExports = { declarations: [], lists: [], reexports: [] };
+  const found: ModuleExports = { declarations: [], lists: [] };
   for (const statement of tree.statements) {
     if (exportedValue(statement)) found.declarations.push(statement);
-    if (!isExportDeclaration(statement) || statement.isTypeOnly) continue;
+    if (!isExportDeclaration(statement) || statement.isTypeOnly || statement.moduleSpecifier !== undefined) continue;
     const clause = statement.exportClause;
     const named = clause !== undefined && isNamedExports(clause) ? clause.elements.filter((s) => !s.isTypeOnly) : undefined;
-    if (named?.length === 0) continue;
-    if (statement.moduleSpecifier !== undefined) {
-      if (isStringLiteral(statement.moduleSpecifier)) found.reexports.push({ statement, specifier: statement.moduleSpecifier.text });
-    } else if (named !== undefined) {
+    if (named !== undefined && named.length > 0) {
       found.lists.push({ statement, specifiers: named.map((s) => ({ local: (s.propertyName ?? s.name).text, node: s })) });
     }
   }

@@ -7,7 +7,7 @@ import { type Analysis, analyse } from "./analyse/index.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { emitClient } from "./emit-client/index.ts";
 import { emitServer } from "./emit-server/index.ts";
-import { importStatementOf, runtimeImports } from "./ts/nodes.ts";
+import { holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
 import type { Queries } from "./ts/queries.ts";
 import type { Session } from "./ts/session.ts";
 
@@ -120,6 +120,7 @@ interface Compiled {
   code: string;
   component: boolean;
   specifiers: readonly string[];
+  clientOnly: ReadonlySet<string>;
   diagnostics: readonly Diagnostic[];
   analysis: Analysis;
 }
@@ -198,6 +199,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       code: emitted.code,
       component: analysis.model.components.length > 0,
       specifiers: runtimeImports(tree),
+      clientOnly: new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? [])),
       diagnostics: [...analysis.diagnostics, ...emitted.diagnostics],
       analysis,
     };
@@ -229,23 +231,43 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     loadAsset(args.path, options, (path, contents) => record.assets.set(path, contents)),
   );
 
+  const resolveSite = async (specifier: string, importer: string): Promise<string | undefined> => {
+    const resolved = await build.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
+    if (resolved.errors.length > 0 || resolved.external || resolved.namespace !== "file") return undefined;
+    return isSiteModule(resolved.path) ? resolved.path : undefined;
+  };
+
+  const clientCss = async (path: string, seen: Set<string>): Promise<ModuleImport[]> => {
+    if (seen.has(path)) return [];
+    seen.add(path);
+    const tree = session.tree(path);
+    if (holdsComponent(tree)) return [];
+    const found: ModuleImport[] = [];
+    for (const specifier of runtimeImports(tree)) {
+      if (cssFilter.test(specifier)) {
+        found.push({ kind: "css", file: toRootPath(root, cssPath(specifier, path)) });
+        continue;
+      }
+      const resolved = await resolveSite(specifier, path);
+      if (resolved !== undefined) found.push(...(await clientCss(resolved, seen)));
+    }
+    return found;
+  };
+
   build.onLoad({ filter: siteModuleFilter }, async (args) => {
     if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
     const compiled = compile(args.path);
     const imports: ModuleImport[] = [];
+    const seen = new Set<string>([args.path]);
     for (const specifier of compiled.specifiers) {
       if (cssFilter.test(specifier)) {
         imports.push({ kind: "css", file: toRootPath(root, cssPath(specifier, args.path)) });
         continue;
       }
-      const resolved = await build.resolve(specifier, {
-        kind: "import-statement",
-        importer: args.path,
-        resolveDir: dirname(args.path),
-      });
-      if (resolved.errors.length > 0 || resolved.external || resolved.namespace !== "file") continue;
-      if (!isSiteModule(resolved.path)) continue;
-      imports.push({ kind: "module", file: toRootPath(root, resolved.path) });
+      const resolved = await resolveSite(specifier, args.path);
+      if (resolved === undefined) continue;
+      imports.push({ kind: "module", file: toRootPath(root, resolved) });
+      if (compiled.clientOnly.has(specifier)) imports.push(...(await clientCss(resolved, seen)));
     }
     const file = toRootPath(root, args.path);
     options.models.set(file, compiled.analysis);

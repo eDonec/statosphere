@@ -1185,6 +1185,115 @@ describe("live components in a build", () => {
     assert.match(readFileSync(join(root, "dist", stepper), "utf8"), /\+=5\b/);
   });
 
+  for (const [label, helper] of [
+    ["a site helper", 'export function loadPosts(): string[] {\n  return ["posts-from-the-build"];\n}\n'],
+    [
+      "a site helper that imports node:fs",
+      'import { readFileSync } from "node:fs";\n\nexport function loadPosts(): string[] {\n  return ["posts-from-the-build", String(readFileSync.length)];\n}\n',
+    ],
+  ] as const) {
+    test(`an export computed by ${label} at module load stays out of the chunk`, async () => {
+      const name = `build-live-export-load-${label.length}`;
+      sites.push(name);
+      const root = writeSite(
+        name,
+        liveSite(
+          {
+            "src/pages/index.tsx": [
+              'import { Counter, posts } from "../components/counter.tsx";',
+              "",
+              "export default function Index() {",
+              "  return <main><p>{posts.join()}</p><Counter /></main>;",
+              "}",
+              "",
+            ].join("\n"),
+          },
+          {
+            "src/lib/posts.ts": helper,
+            "src/components/counter.tsx": [
+              'import { loadPosts } from "../lib/posts.ts";',
+              "",
+              "export const posts = loadPosts();",
+              "export const stamp = Date.now();",
+              "",
+              liveComponent("Counter"),
+            ].join("\n"),
+          },
+        ),
+      );
+      const result = await build({ root, workers: 2 });
+      assert.deepEqual(result.diagnostics, []);
+      assert.equal(result.ok, true);
+      assert.match(readFileSync(join(root, "dist", "index.html"), "utf8"), /<p>posts-from-the-build/);
+      const scripts = listFiles(join(root, "dist")).filter((file) => file.endsWith(".js"));
+      assert.ok(scripts.length > 0);
+      for (const file of scripts) {
+        const code = readFileSync(join(root, "dist", file), "utf8");
+        assert.doesNotMatch(code, /posts-from-the-build|Date\.now/, file);
+      }
+    });
+  }
+
+  for (const css of ["split", "site"] as const) {
+    test(`with css: "${css}", a stylesheet reached only through a handler's import is linked on the page that renders the component`, async () => {
+      const name = `build-live-client-css-${css}`;
+      sites.push(name);
+      const root = writeSite(name, {
+        ...liveSite(
+          {
+            "src/pages/index.tsx": [
+              'import { Opener } from "../components/opener.tsx";',
+              "",
+              "export default function Index() {",
+              "  return <main><Opener /></main>;",
+              "}",
+              "",
+            ].join("\n"),
+            "src/pages/plain.tsx": "export default function Plain() {\n  return <main>plain</main>;\n}\n",
+          },
+          {
+            "src/components/opener.tsx": [
+              'import { open } from "./dialog.ts";',
+              "",
+              "export function Opener() {",
+              '  let label = $state("");',
+              "  return <button onClick={() => (label = open())}>{label}</button>;",
+              "}",
+              "",
+            ].join("\n"),
+            "src/components/dialog.ts": [
+              'import { frame } from "./frame.ts";',
+              'import "./dialog.css";',
+              "",
+              "export function open(): string {",
+              "  return frame();",
+              "}",
+              "",
+            ].join("\n"),
+            "src/components/frame.ts": 'import "./frame.css";\n\nexport function frame(): string {\n  return "open";\n}\n',
+            "src/components/dialog.css": ".dialog-rule { color: blue; }\n",
+            "src/components/frame.css": ".frame-rule { color: red; }\n",
+          },
+        ),
+        "stato.config.ts": `export default { site: "https://example.com", css: "${css}" };\n`,
+      });
+      const result = await build({ root, workers: 2 });
+      assert.deepEqual(result.diagnostics, []);
+      assert.equal(result.ok, true);
+      const linked = (page: string): string =>
+        [...readFileSync(join(root, "dist", page), "utf8").matchAll(/<link rel="stylesheet" href="\/([^"]+)"/g)]
+          .map((match) => readFileSync(join(root, "dist", match[1] as string), "utf8"))
+          .join("\n");
+      const index = linked("index.html");
+      assert.match(index, /\.dialog-rule/);
+      assert.ok(index.indexOf(".frame-rule") >= 0 && index.indexOf(".frame-rule") < index.indexOf(".dialog-rule"), index);
+      if (css === "split") assert.doesNotMatch(linked("plain/index.html"), /dialog-rule|frame-rule/);
+      for (const file of listFiles(join(root, "dist")).filter((f) => f.endsWith(".js"))) {
+        assert.doesNotMatch(readFileSync(join(root, "dist", file), "utf8"), /dialog-rule/);
+      }
+    });
+  }
+
   test("SS1134 for a .ts helper that imports node:fs and is imported by a handler, found by the client build", async () => {
     const name = "build-live-node-helper";
     sites.push(name);
