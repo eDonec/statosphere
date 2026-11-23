@@ -40,6 +40,39 @@ export function Tally() {
   );
 }
 
+export function Menu({ items, children }: { items: string[]; children?: Children }) {
+  let last = $state("none");
+
+  return (
+    <div class="menu">
+      <ul>
+        {items.map((item, i) => (
+          <li onClick={() => (last = item)}>
+            {item}
+            {i === 0 && children}
+          </li>
+        ))}
+      </ul>
+      <output>{last}</output>
+    </div>
+  );
+}
+
+export function Tree({ label, children }: { label: string; children?: Children }) {
+  let hits = $state(0);
+
+  return (
+    <div class="tree">
+      <section onClick={() => (hits += 1)}>
+        {label}
+        {children}
+      </section>
+      <output>{hits}</output>
+      <button onClick={() => (hits = 0)}>Clear</button>
+    </div>
+  );
+}
+
 export default function Page() {
   return (
     <main>
@@ -48,6 +81,12 @@ export default function Page() {
       </Panel>
       <Badge />
       <Tally />
+      <Menu items={["a", "b"]}>
+        <Menu items={["c"]} />
+      </Menu>
+      <Tree label="outer">
+        <Tree label="inner" />
+      </Tree>
     </main>
   );
 }

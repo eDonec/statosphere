@@ -72,9 +72,9 @@ function markerProblems(html: string): string[] {
     }
     const marker = element.attributes.get("data-r");
     if (marker !== undefined) {
-      const owner = [...element.ancestors].reverse().find((ancestor) => ancestor.attributes.has("data-c"));
-      const id = owner?.attributes.get("data-c");
-      if (id === undefined || !new RegExp(`^${id}[0-9]+$`).test(marker)) {
+      const roots = element.ancestors.flatMap((ancestor) => ancestor.attributes.get("data-c") ?? []).reverse();
+      const id = roots[0];
+      if (!roots.some((root) => new RegExp(`^${root}[0-9]+$`).test(marker))) {
         const of = id === undefined ? "any root" : `"${id}"`;
         problems.push(`<${element.tag} data-r="${marker}"> is not a marker of ${of}`);
       }
@@ -286,9 +286,10 @@ describe("the output of examples/site", () => {
     }
   });
 
-  test("the marker scan finds data-p, data-enhanced, data-i and data-v without their owner, and a data-r of another root", () => {
+  test("the marker scan finds data-p, data-enhanced, data-i and data-v without their owner, and a data-r of no root it sits in", () => {
     assert.deepEqual(markerProblems('<div data-c="abcd" data-p="[1]" data-enhanced><b data-r="abcd0" data-i="0" data-v="x">b</b></div>'), []);
     assert.deepEqual(markerProblems('<div data-c="abcd"><div data-c="wxyz"><i data-r="wxyz12">i</i></div><br><b data-r="abcd1">b</b></div>'), []);
+    assert.deepEqual(markerProblems('<div data-c="abcd"><div data-c="wxyz"><i data-r="abcd2">i</i></div></div>'), []);
     assert.deepEqual(markerProblems('<p data-p="[]" data-enhanced>p</p>'), ["<p data-p> without data-c", "<p data-enhanced> without data-c"]);
     assert.deepEqual(markerProblems('<div data-c="abcd"><b data-i="0" data-v="x">b</b></div>'), [
       "<b data-i> without data-r",

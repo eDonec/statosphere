@@ -109,7 +109,9 @@ function readsGlobalProcess(node: Node): boolean {
 }
 
 function classOf(work: Work, node: Node, site: DeclarationSite | undefined): { class: NameClass; own: Own | undefined } {
-  if (site?.start === undefined && readsGlobalProcess(node)) return { class: "node", own: undefined };
+  if (site?.start === undefined && (readsGlobalProcess(node) || (isIdentifier(node) && node.text === "process"))) {
+    return { class: "node", own: undefined };
+  }
   if (site === undefined) return { class: "global", own: undefined };
   if (site.start === undefined) {
     return { class: site.file.toLowerCase().includes("/@types/node/") ? "node" : "global", own: undefined };
@@ -282,7 +284,7 @@ function clientIdentifiers(component: ComponentWork): Identifier[] {
   const found: Identifier[] = [];
   ownNodes(component.fn, (node) => {
     if (!isIdentifier(node)) return undefined;
-    if (isClientRegion(component, regionOf(component, node))) found.push(node);
+    if (isClientRegion(component, regionOf(component, node), node)) found.push(node);
     return undefined;
   });
   return found;

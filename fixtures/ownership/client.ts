@@ -37,11 +37,47 @@ export function $Tally($root) {
   };
   $root.addEventListener("click", ($ev) => {
     let $hit;
-    if (($hit = $ev.target.closest("[data-r=jwke0]")) && $own($hit)) {
+    if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=jwke0]") && $own($el)))) {
       (count += 1);
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=jwke1]")) && $own($hit)) {
+    } else if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=jwke1]") && $own($el)))) {
       (count = 0);
+      $flush();
+    }
+  });
+}
+
+export function $Menu($root) {
+  let last = "none";
+  const $own = ($el) => $el.closest("[data-c=ubpt]") === $root;
+  const $e1 = [...$root.querySelectorAll("[data-r=ubpt1]")].find($own);
+  const $flush = () => {
+    $e1.textContent = last;
+  };
+  $root.addEventListener("click", ($ev) => {
+    const $hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=ubpt0]") && $own($el));
+    if ($hit) {
+      const item = $hit.dataset.v;
+      (last = item);
+      $flush();
+    }
+  });
+}
+
+export function $Tree($root) {
+  let hits = 0;
+  const $own = ($el) => $el.closest("[data-c=cdkn]") === $root;
+  const $e1 = [...$root.querySelectorAll("[data-r=cdkn1]")].find($own);
+  const $flush = () => {
+    $e1.textContent = hits;
+  };
+  $root.addEventListener("click", ($ev) => {
+    let $hit;
+    if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=cdkn0]") && $own($el)))) {
+      (hits += 1);
+      $flush();
+    } else if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=cdkn2]") && $own($el)))) {
+      (hits = 0);
       $flush();
     }
   });

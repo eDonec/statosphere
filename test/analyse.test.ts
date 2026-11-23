@@ -531,6 +531,58 @@ files["model/reach.tsx"] = box(
   ['const labels = ["a", "b"];', "const unused = 1;", 'console.log("loaded", unused);', ""],
 );
 
+const final = {
+  loopWrapper: box(
+    [
+      "let sel = $state(0);",
+      'return <ul>{items.map((item, i) => (<li><button onClick={() => (sel = i)}>pick</button> Row {sel === i ? "on" : "off"} of {item.id}: {sel + item.id.length}</li>))}</ul>;',
+    ],
+    "{ items }: { items: { id: string }[] }",
+  ),
+  outsideState: [
+    "let shared = $state(1);",
+    "function useCount() {",
+    "  let c = $state(2);",
+    "  return c;",
+    "}",
+    "const twice = $derived(2);",
+    "export default function Page() {",
+    "  return <p>{shared + useCount() + twice}</p>;",
+    "}",
+    "",
+  ].join("\n"),
+  outsideHandler: [
+    "function renderButton() {",
+    "  return <button onClick={() => alert(1)}>x</button>;",
+    "}",
+    "export default function Page() {",
+    "  return <main>{renderButton()}</main>;",
+    "}",
+    "",
+  ].join("\n"),
+  outsideHandlerScope: "const go = <a onClick={() => alert(1)}>x</a>;\nexport default function Page() {\n  return <main>{go}</main>;\n}\n",
+  serverValue: box(["let n = $state(0);", "const inc = () => {", "  n += 1;", "};", "items.forEach(inc);", "return <button onClick={inc}>{n}</button>;"], "{ items }: { items: number[] }"),
+  serverFunctionValue: box(
+    ["let n = $state(0);", "const show = (x: number) => String(x);", "const labels = items.map(show);", "return <button onClick={() => (n += 1)}>{labels.join()}{n}</button>;"],
+    "{ items }: { items: number[] }",
+  ),
+  componentValue: box(["let n = $state(0);", "const inc = () => (n += 1);", "return <div><button onClick={inc}>+</button><Card onPick={inc} />{n}</div>;"], "", card),
+  styleEntries: box(
+    ["let pct = $state(10);", 'return <p onClick={() => (pct += 1)} style={{ color: colour, "--t": token, width: pct + "%" }}>x</p>;'],
+    "{ colour, token }: { colour: string; token: string }",
+  ),
+  staticPassed: [
+    "function Button(props: { onClick?: () => void }) {",
+    "  return <button>{String(props)}</button>;",
+    "}",
+    "export default function Page() {",
+    "  return <main><Button onClick={() => alert(1)} /></main>;",
+    "}",
+    "",
+  ].join("\n"),
+};
+for (const [name, source] of Object.entries(final)) files[`final/${name}.tsx`] = source;
+
 const root = writeSite("analyse-unit", files);
 const session = openSession(join(root, "tsconfig.json"));
 const queries = createQueries(session);
@@ -1153,5 +1205,115 @@ describe("the owner decisions of 2026-11-23", () => {
       'export { other } from "./other.ts";',
     ]);
     assert.deepEqual(model.clientExports.map((list) => list.map(slice)), [["hidden as shown"]]);
+  });
+});
+
+describe("the final review of Milestone 1", () => {
+  const modelOf = (name: string, pageModule = false) => {
+    const file = `final/${name}.tsx`;
+    const text = files[file] as string;
+    const analysis = analyse(inputOf(file, pageModule));
+    const box = analysis.model.components.find((c) => c.name === "Box");
+    return { ...analysis, box, text, slice: (range: { start: number; end: number }) => text.slice(range.start, range.end) };
+  };
+
+  test("a text wrapper inside a loop is the marked element its reads of the index and its captures belong to", () => {
+    const { box, diagnostics, slice } = modelOf("loopWrapper");
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(
+      box?.elements.map((e) => [e.marker, e.wrapper, e.count, e.index ?? null, e.indexReads.length]),
+      [
+        [0, false, "many", "i", 1],
+        [1, true, "many", "i", 1],
+        [2, true, "many", null, 0],
+      ],
+    );
+    assert.deepEqual(
+      box?.captures.map((c) => [c.scope, c.element, slice(c.expression)]),
+      [["iteration", 2, "item.id.length"]],
+    );
+    assert.deepEqual(box?.bindings.map((b) => b.element), [1, 2]);
+  });
+
+  test("$state and $derived inside no component function are SS1100", () => {
+    const { diagnostics, text } = modelOf("outsideState", true);
+    assert.deepEqual(
+      diagnostics.map((d) => [d.code, text.slice(d.start, d.end)]),
+      [
+        ["SS1100", "$state(1)"],
+        ["SS1100", "$state(2)"],
+        ["SS1100", "$derived(2)"],
+      ],
+    );
+  });
+
+  test("an on* attribute on a host element inside no component function is refused", () => {
+    for (const name of ["outsideHandler", "outsideHandlerScope"]) {
+      const file = `final/${name}.tsx`;
+      assert.throws(() => analyse(inputOf(file, true)), {
+        message: `${at(file, "onClick")}: An \`onClick\` handler outside a component function ${endings.none}`,
+      });
+    }
+  });
+
+  test("a client function named as a value in server code is refused, and a server function is not", () => {
+    const file = "final/serverValue.tsx";
+    assert.throws(() => analyse(inputOf(file)), {
+      message: `${at(file, "inc);")}: A client function named anywhere but as a callee or as an \`on*\` value is not compiled in Milestone 1; it arrives in Milestone 3.`,
+    });
+    assert.deepEqual(modelOf("serverFunctionValue").diagnostics, []);
+  });
+
+  test("a client function passed to a component attribute stays SS1201", () => {
+    assert.deepEqual(modelOf("componentValue").diagnostics.map((d) => d.code), ["SS1201"]);
+  });
+
+  test("only the style entries that became bindings are client code, so only their reads are captured", () => {
+    const { box, diagnostics, slice } = modelOf("styleEntries");
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(box?.bindings.map((b) => slice(b.expression)), ['pct + "%"']);
+    assert.deepEqual(box?.captures, []);
+  });
+
+  test("a function passed to an on* attribute of a component in a static module is SS1201", () => {
+    const { diagnostics, model } = modelOf("staticPassed", true);
+    assert.equal(model.components.some((c) => c.live), false);
+    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1201"]);
+  });
+});
+
+describe("process under the tsconfig of SPEC 5.2, with no Node types loaded", () => {
+  const sources: Record<string, string> = {
+    "handler.tsx": box(["let n = $state(\"\");", 'return <button onClick={() => (n = process.env.X ?? "")}>{n}</button>;']),
+    "scope.tsx": box(["let n = $state(\"\");", "return <button onClick={() => (n = KEY)}>{n}</button>;"], "", ['const KEY = process.env.API_KEY ?? "";', ""]),
+    "local.tsx": box(["let n = $state(0);", "return <button onClick={() => (n = process.length)}>{n}</button>;"], "", ['const process = "abc";', ""]),
+  };
+  const site = writeSite("analyse-no-node", {
+    ...sources,
+    "tsconfig.json": JSON.stringify({
+      compilerOptions: { jsx: "preserve", jsxImportSource: "statosphere", types: ["statosphere"], module: "esnext", moduleResolution: "bundler", strict: true },
+      include: ["*.tsx"],
+    }),
+  });
+  const plain = openSession(join(site, "tsconfig.json"));
+  const plainQueries = createQueries(plain);
+  after(() => plain.close());
+  const run = (file: string) =>
+    analyse({ file, root: site, srcDir: site, tree: plain.tree(join(site, file)), session: plain, queries: plainQueries, pageModule: false });
+
+  test("a handler that reads process.env.X is SS1134 at process", () => {
+    const { diagnostics } = run("handler.tsx");
+    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1134"]);
+    assert.equal(diagnostics[0]?.start, (sources["handler.tsx"] as string).indexOf("process"));
+  });
+
+  test("a module-scope value that reads process, read by a handler, is SS1134 at the read", () => {
+    const { diagnostics } = run("scope.tsx");
+    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1134"]);
+    assert.equal(diagnostics[0]?.start, (sources["scope.tsx"] as string).indexOf("KEY)"));
+  });
+
+  test("a name process declared in the module's own file is not Node", () => {
+    assert.deepEqual(run("local.tsx").diagnostics, []);
   });
 });

@@ -88,6 +88,7 @@ export interface ClientPluginOptions {
   models: ReadonlyMap<string, Analysis>;
   session: Session;
   diagnostics: Diagnostic[];
+  assets: Map<string, Uint8Array>;
 }
 
 export interface CssPluginOptions {
@@ -287,7 +288,9 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return { path: cssPath(args.path, args.importer), sideEffects: false };
   });
   build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));
-  build.onLoad({ filter: assetFilter, namespace: "file" }, (args) => loadAsset(args.path, options, () => {}));
+  build.onLoad({ filter: assetFilter, namespace: "file" }, (args) =>
+    loadAsset(args.path, options, (path, contents) => options.assets.set(path, contents)),
+  );
 
   build.onLoad({ filter: siteModuleFilter }, (args) => {
     if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;

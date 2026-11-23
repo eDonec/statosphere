@@ -54,6 +54,7 @@ export async function buildClient(options: {
   const { config, components } = options;
   const root = resolve(options.root);
   const diagnostics: Diagnostic[] = [];
+  const assets = new Map<string, Uint8Array>();
   const result = await esbuild({
     absWorkingDir: root,
     entryPoints: components.map((component) => ({
@@ -83,15 +84,17 @@ export async function buildClient(options: {
         models: options.models,
         session: options.session,
         diagnostics,
+        assets,
       }),
       ...config.esbuildPlugins,
     ],
   });
   const prefix = publicPath(config.base);
   const url = (output: string): string => prefix + output;
-  const files = result.outputFiles
-    .map((output) => ({ path: toRootPath(root, output.path), contents: output.contents }))
-    .sort((a, b) => byCodeUnit(a.path, b.path));
+  const files = [
+    ...result.outputFiles.map((output) => ({ path: toRootPath(root, output.path), contents: output.contents })),
+    ...[...assets].map(([path, contents]) => ({ path, contents })),
+  ].sort((a, b) => byCodeUnit(a.path, b.path));
   const chunks = new Map<string, string>();
   const imports = new Map<string, readonly string[]>();
   for (const [output, meta] of Object.entries(result.metafile.outputs).sort(([a], [b]) => byCodeUnit(a, b))) {

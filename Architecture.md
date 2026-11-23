@@ -19,7 +19,7 @@ Last updated: 2026-11-23.
 | `src/` | The package source, compiled by `tsc` to `dist/` |
 | `test/` | `node:test` files, `test/helpers/` for writing test sites under `.tmp/`, and `test/browser/` for the Playwright tests |
 | `scripts/` | Repository scripts run with Node, such as the generator of `src/types/jsx.d.ts` |
-| `examples/site/` | The reference site: a root layout with a stylesheet, static pages, a blog route with `paths`, a sitemap route and a 404 page. The browser tests and the invariants build it |
+| `examples/site/` | The reference site: a root layout with a stylesheet, static pages, a blog route with `paths`, a sitemap route, a 404 page, and the live `Counter` and `Tabs` on the home page. The browser tests, the invariants and the size ceilings build it |
 | `fixtures/` | Compiler feature fixtures (input and expected output) and one folder per diagnostic code |
 | `docs/` | The design, the milestone files and the code notes |
 | `.github/workflows/` | CI |
@@ -34,14 +34,14 @@ Last updated: 2026-11-23.
 | TypeScript session | `src/compiler/ts/` | Keeps one project open in the TypeScript compiler; returns syntax trees, batched types, the declarations of names and the walks over a type; answers the type questions the rules ask (`queries.ts`); restarts the compiler once if it dies |
 | Analyse | `src/compiler/analyse/` | Runs before the emitters on every site module: refuses what Milestone 1 does not compile, finds the components and decides live or static, reads state and derived declarations, resolves names through the checker, finds bindings, handlers and captures, numbers the marked elements, plans the flush and gives each live component its id. It returns the module model, plain data both emitters read, and the `SS1xxx` diagnostics |
 | Diagnostics | `src/compiler/diagnostics/` | The diagnostic type, the registry of codes, one file per code, and the formatter with its code frame |
-| Emit-server | `src/compiler/emit-server/` | Writes the server variant of a static module by splicing its source: JSX becomes string concatenation with escaping calls, and every component gains the render context; reports `SS1010` and `SS1011` |
+| Emit-server | `src/compiler/emit-server/` | Writes the server variant of every site module by splicing its source: JSX becomes string concatenation with escaping calls, and every component gains the render context; in a live component the root gets `data-c` and its captures, each marked element its `data-r` (with `data-i` and `data-v` in a loop), and a text binding mixed with other children its `<span>` wrapper; reports `SS1010` and `SS1011` |
 | Emit-client | `src/compiler/emit-client/` | Writes the client variant of a module with a live component by splicing its source: the module-scope code client code reaches, and one attach function `$<Name>(root)` per live component with its captures, state, lookups, flush function and listeners |
 | Splice | `src/compiler/splice.ts` | Builds output text from copied source ranges and generated text, recording each copied range |
 | Types | `src/types/` | The hand-written public type entry, the rune globals, the JSX runtime module and the generated element and attribute types |
 | HTML tables | `src/compiler/html-tables.ts` | The hand-kept HTML lists the compiler and the render helpers share |
-| Render helpers | `src/render/` | The code emitted server modules call: escaping, attributes, URLs, `<Head>`, ids, and `finish`, which resolves a page's tokens into its HTML and usage record |
+| Render helpers | `src/render/` | The code emitted server modules call: escaping, attributes, URLs, `<Head>`, ids, the capture attributes `$c` (`data-c` and `data-p` on a live root) and `$v` (`data-v` in a loop) with `serialise`, which checks and writes a captured value, and `finish`, which resolves a page's tokens into its HTML and usage record |
 | Browser helpers | `src/client/` | Helpers that also reach the browser, in their own TypeScript project: `safeUrl` |
-| Build | `src/build/` | Drives a build: the server graph and its module store, the CSS build, the render pool and its workers, the page finaliser, the link check, the writer and the report |
+| Build | `src/build/` | Drives a build: the server graph and its module store, the CSS build, the render pool and its workers, the client graph (one chunk per live component a page rendered, and the assets its code imports), the page entry, the page finaliser, the link check, the writer and the report |
 
 ## Processes
 
@@ -50,14 +50,14 @@ Last updated: 2026-11-23.
 | Main process | The `stato` or `statosphere` binary | |
 | TypeScript compiler | The TypeScript session, through `typescript/sync` | The project's `tsconfig.json`, file change notices, node handles in and types out |
 | Render workers | The render pool, as many as the machine allows less one, at most one per route | The render entry's file URL and the site values in; `paths` params, page HTML with its usage record, and non-HTML route bodies out; errors as plain data |
-| esbuild | Config loading, the server graph and the CSS build | Source in through the plugin (`src/compiler/plugin.ts`), which hands esbuild the server variant of each module; bundled code, CSS and assets out |
+| esbuild | Config loading, the server graph, the client graph and the CSS build | Source in through the plugin (`src/compiler/plugin.ts`), which hands esbuild the server variant of each module, or in the client build the client variant of each module with a live component; bundled code, CSS and assets out |
 
 ## Build graphs
 
 | Build | Entries | Output |
 | ----- | ------- | ------ |
 | Server | The render entry (`stato:render-entry`), and every page, layout and component module | One ESM file per module with a content hash in its name, written to `node_modules/.cache/statosphere/`; imported assets kept in memory |
-| Client | One virtual entry `stato:component/<id>` per live component that some page rendered, re-exporting its attach function as default | Minified ESM chunks under `<assetsDir>/`, named after the source file with esbuild's content hash, held in memory until the write |
+| Client | One virtual entry `stato:component/<id>` per live component that some page rendered, re-exporting its attach function as default | Minified ESM chunks under `<assetsDir>/`, named after the source file with esbuild's content hash, and the assets client code imports, held in memory until the write |
 | CSS | One per layout chain and one per component module with CSS, or one for the site | Hashed stylesheets in the site-wide order |
 
 The server build runs first; the CSS build uses the stylesheet imports it recorded per module. Config loading runs one esbuild build of its own before both. The client build runs after render, because its entries are the live components some page rendered.

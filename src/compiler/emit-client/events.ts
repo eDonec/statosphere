@@ -60,12 +60,13 @@ function needsMatch(component: ComponentModel, handler: Handler): boolean {
 
 function writeDelegated(out: Splice, component: ComponentModel, source: string, event: string, flush: boolean): void {
   const group = component.handlers.filter((handler) => handler.delegated && handler.event === event);
-  const own = component.nested ? " && $own($hit)" : "";
+  const find = (sel: string): string => `$ev.composedPath().find(($el) => $el.matches?.(${sel}) && $own($el))`;
   out.insert(`${indent}$root.addEventListener(${JSON.stringify(event)}, ($ev) => {\n`);
   const [only] = group;
   if (group.length === 1 && only !== undefined) {
-    out.insert(`${indent.repeat(2)}const $hit = $ev.target.closest(${selector(component, only)});\n`);
-    out.insert(`${indent.repeat(2)}if ($hit${own}) {\n`);
+    const hit = component.nested ? find(selector(component, only)) : `$ev.target.closest(${selector(component, only)})`;
+    out.insert(`${indent.repeat(2)}const $hit = ${hit};\n`);
+    out.insert(`${indent.repeat(2)}if ($hit) {\n`);
     writeBody(out, component, source, only, indent.repeat(3), flush, "$hit");
     out.insert(`${indent.repeat(2)}}\n${indent}});\n`);
     return;
@@ -74,7 +75,8 @@ function writeDelegated(out: Splice, component: ComponentModel, source: string, 
   out.insert(`${indent.repeat(2)}${matched ? "let $hit;" : "const $hit = $ev.target;"}\n`);
   group.forEach((handler, index) => {
     out.insert(index === 0 ? `${indent.repeat(2)}if` : " else if");
-    if (matched) out.insert(` (($hit = $ev.target.closest(${selector(component, handler)}))${own}) {\n`);
+    if (component.nested) out.insert(` (($hit = ${find(selector(component, handler))})) {\n`);
+    else if (matched) out.insert(` (($hit = $ev.target.closest(${selector(component, handler)}))) {\n`);
     else out.insert(` ($hit.closest(${selector(component, handler)})) {\n`);
     writeBody(out, component, source, handler, indent.repeat(3), flush, "$hit");
     out.insert(`${indent.repeat(2)}}`);

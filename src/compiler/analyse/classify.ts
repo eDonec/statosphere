@@ -219,11 +219,13 @@ export function regionOf(component: ComponentWork, node: Node): Region {
   return { kind: "body", statement: undefined, nested };
 }
 
-export function isClientRegion(component: ComponentWork, region: Region): boolean {
+export function isClientRegion(component: ComponentWork, region: Region, node: Node): boolean {
   if (region.kind === "handler" || region.kind === "handler-value") return true;
   if (region.kind === "function") return region.fn.client;
   if (region.kind === "derived") return region.derived.reads.length > 0;
-  return region.kind === "jsx" && component.syntax.bindings.some((binding) => binding.expression === region.expression);
+  if (region.kind !== "jsx") return false;
+  const binding = component.syntax.bindings.find((b) => b.expression === region.expression);
+  return binding !== undefined && (binding.parts?.some((part) => contains(part, node)) ?? true);
 }
 
 interface Read {
@@ -326,6 +328,21 @@ function mapSourceReads(expression: JsxExpression, id: Identifier): boolean {
   return contains(callee, id) && !contains(inner.arguments[0] as Node, id);
 }
 
+function styleParts(component: ComponentWork, names: Names, expression: JsxExpression): Node[] | undefined {
+  const parent = expression.parent;
+  const value = expression.expression === undefined ? undefined : unwrap(expression.expression);
+  if (!isJsxAttribute(parent) || jsxAttributeName(parent).toLowerCase() !== "style" || value === undefined) return undefined;
+  if (!isObjectLiteralExpression(value)) return undefined;
+  const entries = value.properties.filter(isPropertyAssignment);
+  if (entries.length !== value.properties.length) return undefined;
+  return entries
+    .map((entry) => entry.initializer)
+    .filter((initialiser) => {
+      const read = maskOf(component, names, initialiser);
+      return (read.reads | callsMask(read.calls, "reads")) !== 0;
+    });
+}
+
 function hostOf(expression: JsxExpression): Node {
   const parent = expression.parent;
   if (isJsxAttribute(parent)) {
@@ -354,14 +371,19 @@ function checkAssignmentTiming(work: Work, region: Region, id: Identifier): void
   if (afterAwait(fn, id)) refuse(work, id, "State assigned after an `await`", 3);
 }
 
+function isComponentAttributeValue(region: Region, id: Identifier): boolean {
+  if (region.kind !== "jsx" || jsxPlace(region.expression) !== "component-attribute") return false;
+  return region.expression.expression !== undefined && unwrap(region.expression.expression) === id;
+}
+
 function checkPositions(work: Work, component: ComponentWork, names: Names, reads: readonly Read[]): void {
   for (const { id, region } of reads) {
     const target = names.get(id)?.own;
     if (target === undefined) continue;
-    const client = isClientRegion(component, region);
+    const client = isClientRegion(component, region, id);
     if (target.kind === "function") {
-      if (region.kind === "handler-value") continue;
-      if (!isCallee(id) && (client || region.kind === "derived")) {
+      if (region.kind === "handler-value" || isComponentAttributeValue(region, id)) continue;
+      if (!isCallee(id) && (client || region.kind === "derived" || target.fn.client)) {
         refuse(work, id, "A client function named anywhere but as a callee or as an `on*` value", 3);
       }
       if (target.fn.assigns !== 0) checkAssignmentTiming(work, region, id);
@@ -393,7 +415,7 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
     if (own?.kind === "function") markFunction(own.fn);
     else queue.push(value);
   }
-  for (const binding of syntax.bindings) queue.push(binding.expression);
+  for (const binding of syntax.bindings) queue.push(...(binding.parts ?? [binding.expression]));
   const seen = new Set<Node>();
   for (let node = queue.shift(); node !== undefined; node = queue.shift()) {
     if (seen.has(node)) continue;
@@ -487,7 +509,7 @@ export function classify(work: Work, names: Names): void {
       const found = maskOf(component, names, expression.expression);
       const mask = found.reads | callsMask(found.calls, "reads");
       if (mask === 0) continue;
-      syntax.bindings.push({ expression, element: hostOf(expression), reads: mask });
+      syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });
     }
     const roots = markClientCode(component, names);
     checkPositions(work, component, names, reads);

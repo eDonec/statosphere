@@ -17,6 +17,25 @@ export function Clicks({ who }: { who: string }) {
   );
 }
 
+export function Picks({ items }: { items: { id: string }[] }) {
+  let sel = $state(0);
+
+  return (
+    <ul>
+      {items.map((item, i) => (
+        <li>
+          <button onClick={() => (sel = i)}>pick</button> Row {sel === i ? "on" : "off"} of {item.id}: {sel + item.id.length}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function Page() {
-  return <Clicks who="you" />;
+  return (
+    <main>
+      <Clicks who="you" />
+      <Picks items={[{ id: "a" }, { id: "bc" }]} />
+    </main>
+  );
 }

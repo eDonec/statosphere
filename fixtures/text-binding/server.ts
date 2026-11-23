@@ -1,4 +1,4 @@
-import { $c, $h, $t, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $t, $v, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -16,7 +16,20 @@ export function Clicks({ who }: { who: string }, $ctx: RenderContext) {
   );
 }
 
+export function Picks({ items }: { items: { id: string }[] }, $ctx: RenderContext) {
+  $ctx.used($file);
+  let sel = 0;
+
+  return (
+    $h("<ul", $c($ctx, "zoql", $file, [], []), ">", $t(items.map((item, i) => (
+        $h("<li><button data-r=\"zoql0\"", $a("data-i", i), ">pick</button> Row <span data-r=\"zoql1\"", $a("data-i", i), ">", $t(sel === i ? "on" : "off"), "</span> of ", $t(item.id), ": <span data-r=\"zoql2\"", $v($ctx, "n", $file, [item?.id?.length ?? null], [701]), ">", $t(sel + item.id.length), "</span></li>")
+      ))), "</ul>")
+  );
+}
+
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
-  return $h($t(Clicks({ who: "you" }, $ctx)));
+  return (
+    $h("<main>", $t(Clicks({ who: "you" }, $ctx)), $t(Picks({ items: [{ id: "a" }, { id: "bc" }] }, $ctx)), "</main>")
+  );
 }
