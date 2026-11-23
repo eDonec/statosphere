@@ -134,6 +134,7 @@ Terms are defined in `SPEC.md` section 3.
 - `idKey` resolves `file` against `root` and makes it relative to `srcDir`, so `test/helpers/emit.ts` sets `srcDir` to the folder of `file` and a fixture's key starts with `input.tsx#`.
 - The plugin's `component` flag of a module record is `model.components.length > 0`.
 - `identifiersIn`, `declaredNames`, `significant` and `Child` live in `ts/nodes.ts`, because both analyse and emit-server read JSX children and identifiers and neither may import the other.
+  Both skip type nodes, and `isTypeNode` in `typescript/ast` also accepts `ExpressionWithTypeArguments`, which is the syntax of a class's `extends` expression; `classExtendsExpression` walks that expression (not its type arguments), so `class Store extends Base` reaches the import of `Base`, while `implements` and an interface's `extends` stay skipped.
 
 ## Emit
 

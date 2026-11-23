@@ -33,6 +33,7 @@ import {
   isBindingElement,
   isBreakStatement,
   isClassDeclaration,
+  isClassLikeDeclaration,
   isContinueStatement,
   isDecorator,
   isFunctionLikeDeclaration,
@@ -40,6 +41,8 @@ import {
   isTaggedTemplateExpression,
   isExportDeclaration,
   isExportSpecifier,
+  isExpressionWithTypeArguments,
+  isHeritageClause,
   isImportClause,
   isImportDeclaration,
   isImportSpecifier,
@@ -471,9 +474,17 @@ function isNameOnly(id: Identifier): boolean {
   );
 }
 
+function classExtendsExpression(node: Node): Node | undefined {
+  const clause = node.parent;
+  if (!isExpressionWithTypeArguments(node) || !isHeritageClause(clause)) return undefined;
+  return clause.token === SyntaxKind.ExtendsKeyword && isClassLikeDeclaration(clause.parent) ? node.expression : undefined;
+}
+
 export function identifiersIn(root: Node): Identifier[] {
   const found: Identifier[] = [];
   walk(root, (node) => {
+    const base = classExtendsExpression(node);
+    if (base !== undefined) found.push(...identifiersIn(base));
     if (isTypeNode(node)) return false;
     if (isIdentifier(node) && !isNameOnly(node)) found.push(node);
     return undefined;
@@ -502,6 +513,8 @@ function isDeclaredName(id: Identifier): boolean {
 export function declaredNames(root: Node): Identifier[] {
   const found: Identifier[] = [];
   walk(root, (node) => {
+    const base = classExtendsExpression(node);
+    if (base !== undefined) found.push(...declaredNames(base));
     if (isTypeNode(node)) return false;
     if (isIdentifier(node) && isDeclaredName(node)) found.push(node);
     return undefined;
