@@ -1,4 +1,3 @@
-import { isBuiltin } from "node:module";
 import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1002 from "../diagnostics/ss1002.ts";
 import ss1003 from "../diagnostics/ss1003.ts";
@@ -77,7 +76,7 @@ const importKinds: ReadonlySet<SyntaxKind> = new Set([
 ]);
 
 export function isNodeModule(specifier: string): boolean {
-  return specifier.startsWith("node:") || isBuiltin(specifier);
+  return specifier.startsWith("node:");
 }
 
 function topStatementAt(work: Work, offset: number): Statement | undefined {

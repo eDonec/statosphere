@@ -1334,6 +1334,89 @@ describe("live components in a build", () => {
   });
 });
 
+describe("bare names of Node built-ins in client code", () => {
+  const userlandEvents = {
+    "node_modules/events/package.json": JSON.stringify({ name: "events", type: "module", exports: "./index.js" }),
+    "node_modules/events/index.js": 'export class EventEmitter {\n  label() {\n    return "userland-events";\n  }\n}\nexport default EventEmitter;\n',
+  };
+  const helperPackage = {
+    "node_modules/emitter-helper/package.json": JSON.stringify({ name: "emitter-helper", type: "module", exports: "./index.js" }),
+    "node_modules/emitter-helper/index.js": 'import EventEmitter from "events";\nexport const make = () => new EventEmitter();\n',
+  };
+  const busSite = (name: string, importLine: string, call: string, extra: Readonly<Record<string, string>>): string => {
+    sites.push(name);
+    return writeSite(
+      name,
+      liveSite(
+        { "src/pages/index.tsx": 'import { Bus } from "../components/Bus.tsx";\n\nexport default function Index() {\n  return <main><Bus /></main>;\n}\n' },
+        {
+          "src/components/Bus.tsx": [
+            importLine,
+            "",
+            "export function Bus() {",
+            '  let text = $state("");',
+            `  return <button onClick={() => (text = String(${call}))}>{text}</button>;`,
+            "}",
+            "",
+          ].join("\n"),
+          ...extra,
+        },
+      ),
+    );
+  };
+  const chunksOf = (root: string): string =>
+    listFiles(join(root, "dist"))
+      .filter((file) => file.endsWith(".js"))
+      .map((file) => readFileSync(join(root, "dist", file), "utf8"))
+      .join("\n");
+  const helperImport = 'import { make } from "emitter-helper";';
+  const directImport = 'import { EventEmitter } from "events";';
+
+  test("a package that imports events builds clean when an events package is installed, and the chunk holds its code", async () => {
+    const root = busSite("build-builtin-helper-installed", helperImport, "make().label()", { ...helperPackage, ...userlandEvents });
+    const result = await build({ root, workers: 1 });
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(chunksOf(root), /userland-events/);
+  });
+
+  test("a package that imports events is SS1134 when no events package is installed", async () => {
+    const root = busSite("build-builtin-helper-missing", helperImport, "make()", helperPackage);
+    const result = await build({ root, workers: 1 });
+    assert.equal(result.ok, false);
+    assert.deepEqual(
+      result.diagnostics.map((d) => [d.code, d.file, d.message.split("\n")[0]]),
+      [["SS1134", "node_modules/emitter-helper/index.js", "Client code reaches `events`, which exists only at build time."]],
+    );
+  });
+
+  test("a live module that imports events builds clean when an events package is installed", async () => {
+    const root = busSite("build-builtin-direct-installed", directImport, "new EventEmitter().label()", userlandEvents);
+    const result = await build({ root, workers: 1 });
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(chunksOf(root), /userland-events/);
+  });
+
+  test("a live module that imports events is SS1134 at the import when no events package is installed", async () => {
+    const root = busSite("build-builtin-direct-missing", directImport, "new EventEmitter()", {});
+    const result = await build({ root, workers: 1 });
+    assert.equal(result.ok, false);
+    assert.deepEqual(
+      result.diagnostics.map((d) => [d.code, d.file, d.start, d.end]),
+      [["SS1134", "src/components/Bus.tsx", 0, directImport.length]],
+    );
+  });
+
+  test("node:events is SS1134 even when an events package is installed", async () => {
+    const root = busSite("build-builtin-node-scheme", 'import { EventEmitter } from "node:events";', "new EventEmitter()", userlandEvents);
+    const result = await build({ root, workers: 1 });
+    assert.equal(result.ok, false);
+    assert.deepEqual(
+      result.diagnostics.map((d) => [d.code, d.file]),
+      [["SS1134", "src/components/Bus.tsx"]],
+    );
+  });
+});
+
 describe("stato check", () => {
   const sites: string[] = [];
   after(() => {

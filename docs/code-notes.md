@@ -82,7 +82,8 @@ Terms are defined in `SPEC.md` section 3.
   `test/analyse.test.ts` holds one case for each, with the exact location.
 - `analyse` returns as soon as a step reports an error, so one mistake does not cascade into other codes; the plugin and `test/helpers/emit.ts` then pass `model: undefined` to `emitServer`, which compiles the module as M0 did and still reports `SS1010` and `SS1011`.
 - Request A (`session.declarations`) is one call over every identifier of the module that `identifiersIn` returns (types, property names and declaration names left out), not only the candidates the milestone lists, because module-scope reach needs the names inside reached module-scope statements and a second request per module is not allowed.
-  A declaration is in the module's own file exactly when its `DeclarationSite.start` is defined; a declaration in a file under `/@types/node/` is the class `node`.
+  A declaration is in the module's own file exactly when its `DeclarationSite.start` is defined; a declaration in a file under `/@types/node/` is the class `node`, and so is a name imported from a `node:` specifier (`isNodeModule` in `captures.ts`).
+  A name imported from a bare built-in name such as `events` is `bundled`, because an installed package of that name may satisfy it (SPEC 8.8); the client build decides.
 - `regionOf` in `classify.ts` gives the part of a component a node sits in: an inline handler, a body function, a JSX expression, a `$derived` or `$state` argument, or a top-level statement of the body, and whether a function boundary lies between.
   A JSX expression is client code only when it is a binding, that is when it reads state or a derived constant, directly or through body functions it calls.
   A `style` object literal of plain entries is client code only in the entries that read state (`BindingSyntax.parts`, set by `styleParts` in `classify.ts`), because only those get a statement; `isClientRegion` takes the node so a read in another entry is server code and is not captured.
@@ -224,6 +225,8 @@ Terms are defined in `SPEC.md` section 3.
   A class field initialiser counts as load time, which leaves out a class whose field calls something though it would run only on construction.
   `export { a, b as c }` keeps the specifiers whose declarations are kept; `export … from` is always left out; a component is never kept, since it holds JSX.
   The client build reports the Node import of a bundled site module through `nodeImport`, at the statement `importStatementOf` in `ts/nodes.ts` finds, and resolves it as external so the build finishes and reports it; `buildClient` sorts these by file and offset.
+  A `node:` specifier is always reported; a bare name `isBuiltin` accepts is first passed to `build.resolve` with `pluginData` set to `builtinProbe` (`plugin.ts`), so the catch-all `onResolve` skips its own probe, and is reported only when that resolve has errors.
+  Under `platform: "browser"` esbuild 0.28 answers an uninstalled `events` with the error `Could not resolve "events"`, not a `(disabled)` path, so the errors alone decide.
 - `SS1201` is reported on the whole attribute, with the component's tag and the prop name.
 
 ## Render
