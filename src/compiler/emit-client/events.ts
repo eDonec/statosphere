@@ -11,6 +11,8 @@ function hitRewrites(handler: Handler): Rewrite[] {
   return handler.currentTargets.map((range) => ({ ...range, write: (out: Splice) => out.insert("$hit", range.start) }));
 }
 
+const functionExpression = /^(async\s+)?function\b/;
+
 function writeBody(
   out: Splice,
   component: ComponentModel,
@@ -28,7 +30,7 @@ function writeBody(
   } else if (!from.spliced) {
     out.insert(`${depth}(`);
     copyCode(out, component, source, from.fn, extra);
-    out.insert(")($ev);\n");
+    out.insert(functionExpression.test(source.slice(from.fn.start, from.fn.end)) ? `).call(${el}, $ev);\n` : ")($ev);\n");
   } else {
     if (handler.delegated && from.parameter !== undefined) out.insert(`${depth}const ${from.parameter} = $ev;\n`);
     if (source[from.body.start] === "{") {

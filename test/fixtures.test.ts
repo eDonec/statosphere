@@ -180,6 +180,34 @@ const emitter = openEmitter("fixtures-parse", {
     "}",
     "",
   ].join("\n"),
+  "unit/review-this-root.tsx": [
+    "export function Box() {",
+    "  let n = $state(0);",
+    '  return <button onClick={function () { this.classList.toggle("on"); n += 1; }}>{n}</button>;',
+    "}",
+    "",
+  ].join("\n"),
+  "unit/review-this-direct.tsx": [
+    "export function Box() {",
+    "  let n = $state(0);",
+    '  return <div><button onClick={async function () { this.classList.toggle("on"); n += 1; }}>+</button><output>{n}</output></div>;',
+    "}",
+    "",
+  ].join("\n"),
+  "unit/review-this-loop.tsx": [
+    "export function Box({ items }: { items: string[] }) {",
+    "  let n = $state(0);",
+    '  return <div><ul>{items.map((item) => <li onClick={function () { this.classList.toggle("on"); n += 1; }}>{item}</li>)}</ul><output>{n}</output></div>;',
+    "}",
+    "",
+  ].join("\n"),
+  "unit/review-this-arrow.tsx": [
+    "export function Box() {",
+    "  let n = $state(0);",
+    "  return <div><button onClick={async () => { n += 1; }}>+</button><output>{n}</output></div>;",
+    "}",
+    "",
+  ].join("\n"),
   "unit/not-component.tsx": [
     "export function Helper() {",
     "  return 1;",
@@ -625,6 +653,17 @@ describe("emit-client after the review", () => {
     assert.ok(code.startsWith('import { Base } from "./base.ts";\n'), code);
     assert.ok(code.includes("class Store extends Base implements Saved {}"), code);
     assert.ok(!code.includes("Shape"), code);
+  });
+
+  test("a kept function expression is called with its element as this, direct or delegated, and a kept arrow is not", () => {
+    const toggle = 'this.classList.toggle("on"); n += 1; }';
+    assert.ok(clientOf("unit/review-this-root.tsx").includes(`(function () { ${toggle}).call($root, $ev);`));
+    const direct = clientOf("unit/review-this-direct.tsx");
+    assert.match(direct, /\(async function \(\) \{ [^\n]*\}\)\.call\(\$e0, \$ev\);/, direct);
+    const loop = clientOf("unit/review-this-loop.tsx");
+    assert.match(loop, /\(function \(\) \{ [^\n]*\}\)\.call\(\$hit, \$ev\);/, loop);
+    const arrow = clientOf("unit/review-this-arrow.tsx");
+    assert.ok(arrow.includes("})($ev);") && !arrow.includes(".call("), arrow);
   });
 
   test("a kept class that extends a Node class is SS1134", () => {
