@@ -232,6 +232,7 @@ Terms are defined in `SPEC.md` section 3.
   A `node:` specifier is always reported; a bare name `isBuiltin` accepts is first passed to `build.resolve` with `pluginData` set to `builtinProbe` (`plugin.ts`), so the catch-all `onResolve` skips its own probe, and is reported only when that resolve has errors.
   Under `platform: "browser"` esbuild 0.28 answers an uninstalled `events` with the error `Could not resolve "events"`, not a `(disabled)` path.
   A probe with no errors is never returned: for a dependency with `"browser": { "fs": false }` it holds the non-absolute path `fs`, which esbuild refuses from a plugin, so the hook returns `undefined` and esbuild resolves the import itself, bundling an installed package and giving a disabled module its empty module, as a plain browser build does.
+  `nodeImport` passes a bare specifier as the second argument of `ss1134.fix`, whose fix then says to install a browser package of that name or remove the import; every other `SS1134` keeps the fix that says to read the value into a local.
   Because the client build finds it, `stato build` reports an unsatisfied bare built-in only for a live component some page renders; `stato check` passes every live component to `buildClient`, so it covers them all.
 - `SS1201` is reported on the whole attribute, with the component's tag and the prop name.
 

@@ -1371,6 +1371,7 @@ describe("bare names of Node built-ins in client code", () => {
       .join("\n");
   const helperImport = 'import { make } from "emitter-helper";';
   const directImport = 'import { EventEmitter } from "events";';
+  const bareFix = "Install a package named `events` that runs in the browser (`npm install events`), or remove the import from client code.";
 
   test("a package that imports events builds clean when an events package is installed, and the chunk holds its code", async () => {
     const root = busSite("build-builtin-helper-installed", helperImport, "make().label()", { ...helperPackage, ...userlandEvents });
@@ -1384,8 +1385,8 @@ describe("bare names of Node built-ins in client code", () => {
     const result = await build({ root, workers: 1 });
     assert.equal(result.ok, false);
     assert.deepEqual(
-      result.diagnostics.map((d) => [d.code, d.file, d.message.split("\n")[0]]),
-      [["SS1134", "node_modules/emitter-helper/index.js", "Client code reaches `events`, which exists only at build time."]],
+      result.diagnostics.map((d) => [d.code, d.file, d.message.split("\n")[0], d.fix]),
+      [["SS1134", "node_modules/emitter-helper/index.js", "Client code reaches `events`, which exists only at build time.", bareFix]],
     );
   });
 
@@ -1401,8 +1402,8 @@ describe("bare names of Node built-ins in client code", () => {
     const result = await build({ root, workers: 1 });
     assert.equal(result.ok, false);
     assert.deepEqual(
-      result.diagnostics.map((d) => [d.code, d.file, d.start, d.end]),
-      [["SS1134", "src/components/Bus.tsx", 0, directImport.length]],
+      result.diagnostics.map((d) => [d.code, d.file, d.start, d.end, d.fix]),
+      [["SS1134", "src/components/Bus.tsx", 0, directImport.length, bareFix]],
     );
   });
 
@@ -1422,8 +1423,8 @@ describe("bare names of Node built-ins in client code", () => {
     const result = await build({ root, workers: 1 });
     assert.equal(result.ok, false);
     assert.deepEqual(
-      result.diagnostics.map((d) => [d.code, d.file]),
-      [["SS1134", "src/components/Bus.tsx"]],
+      result.diagnostics.map((d) => [d.code, d.file, d.fix]),
+      [["SS1134", "src/components/Bus.tsx", "Read the value into a local in the component body; it is then captured into the page."]],
     );
   });
 });

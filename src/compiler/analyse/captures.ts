@@ -277,7 +277,7 @@ function nodeName(work: Work, id: Identifier, name: NameInfo): string {
 
 export function nodeImport(file: string, start: number, end: number, specifier: string): Diagnostic {
   const what = `\`${specifier}\``;
-  return { code: ss1134.code, severity: ss1134.severity, file, start, end, message: ss1134.message(what), fix: ss1134.fix(what) };
+  return { code: ss1134.code, severity: ss1134.severity, file, start, end, message: ss1134.message(what), fix: ss1134.fix(what, isNodeModule(specifier) ? undefined : specifier) };
 }
 
 function clientIdentifiers(component: ComponentWork): Identifier[] {
