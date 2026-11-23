@@ -461,8 +461,33 @@ for (const [name, source] of reviewCoded) files[`review/coded-${name}.tsx`] = so
 const decisionRefusals: readonly (readonly [string, string, string, string, number | "none"])[] = [
   ["srcdoc", box(['let html = $state("");', "return <div><iframe srcdoc={html} /></div>;"]), "srcdoc=", "An `srcdoc` attribute bound to state", "none"],
   ["object-data", box(['let url = $state("/a.pdf");', "return <div><object data={url} /></div>;"]), "data=", "A URL attribute (`data`) bound to state", 5],
+  ...(
+    [
+      ["wrapper-svg", "<svg><text>Clicked {n} times</text></svg>", "text"],
+      ["wrapper-math", "<math><mi>x {n}</mi></math>", "mi"],
+      ["wrapper-svg-component", "<svg><Card>{n}</Card></svg>", "Card"],
+      ["wrapper-option", "<select><option>Item {n}</option></select>", "option"],
+      ["wrapper-textarea", "<textarea>Text {n}</textarea>", "textarea"],
+      ["wrapper-title", "<title>Count {n}</title>", "title"],
+    ] as const
+  ).map(([name, jsx, parent]): readonly [string, string, string, string, "none"] => [
+    name,
+    box(["let n = $state(0);", `return <div onClick={() => (n += 1)}>${jsx}</div>;`], "", card),
+    "{n}",
+    `A text binding that needs a \`<span>\` wrapper in \`<${parent}>\``,
+    "none",
+  ]),
 ];
 for (const [name, source] of decisionRefusals) files[`decisions/${name}.tsx`] = source;
+const wrapperKept: readonly (readonly [string, string, boolean])[] = [
+  ["the only child of <text> inside <svg>", "<svg><text>{n}</text></svg>", false],
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the source under test holds a template literal
+  ["one expression that builds the whole text of an <option>", "<select><option>{`Item ${n}`}</option></select>", false],
+  ["mixed text in a <p>", "<p>Clicked {n} times</p>", true],
+];
+wrapperKept.forEach(([, jsx], index) => {
+  files[`decisions/wrapper-kept-${index}.tsx`] = box(["let n = $state(0);", `return <div onClick={() => (n += 1)}>${jsx}</div>;`]);
+});
 files["decisions/div-data.tsx"] = box(['let x = $state("a");', "return <div><p data={x}>p</p></div>;"]);
 files["decisions/exports.tsx"] = box(
   ["let n = $state(0);", "return <button onClick={() => (n += 1)}>{n}</button>;"],
@@ -1231,6 +1256,14 @@ describe("the owner decisions of 2026-11-23", () => {
       assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
     });
   }
+
+  wrapperKept.forEach(([name, , wrapper], index) => {
+    test(`compiles ${name}, ${wrapper ? "with" : "without"} the wrapper`, () => {
+      const { model, diagnostics } = analyse(inputOf(`decisions/wrapper-kept-${index}.tsx`));
+      assert.deepEqual(diagnostics, []);
+      assert.deepEqual(model.components[0]?.elements.map((e) => e.wrapper), [wrapper]);
+    });
+  });
 
   test("data on an element other than object is an ordinary attribute binding", () => {
     const { model, diagnostics } = analyse(inputOf("decisions/div-data.tsx"));
