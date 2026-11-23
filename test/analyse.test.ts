@@ -644,6 +644,7 @@ const prReviewRefusals: readonly (readonly [string, string, string, string, numb
     "none",
   ],
   ["derived-map", box(["let n = $state(0);", "const d = $derived([n]);", "return <ul onClick={() => n++}>{d.map((x) => <li>{x}</li>)}</ul>;"]), "d.map", "A `.map()` whose source reads state", 4],
+  ["call-map", box(["let n = $state(0);", "const rows = () => [n];", "return <ul onClick={() => n++}>{rows().map((x) => <li>{x}</li>)}</ul>;"]), "rows().map", "A `.map()` whose source reads state", 4],
   ["derived-branch", box([...derivedBody, "return <div onClick={() => n++}>{d > 0 && <b>yes</b>}</div>;"]), "d > 0", "A JSX expression that reads state and holds JSX", 3],
   ["call-branch", box([...callBody, "return <div onClick={() => n++}>{total() > 0 && <b>yes</b>}</div>;"]), "total() > 0", "A JSX expression that reads state and holds JSX", 3],
 ];
