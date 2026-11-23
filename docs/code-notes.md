@@ -33,6 +33,8 @@ Terms are defined in `SPEC.md` section 3.
 ## Types
 
 - `src/types/` is excluded from `tsconfig.json`: `index.d.ts` re-exports `dist/index.d.ts`, and as a build input it would make `tsc --build` refuse to overwrite its own output (TS5055).
+- `src/types/imports.d.ts` is a global script too, referenced by `index.d.ts`: it declares `*.css` and one module per asset extension the plugin loads (`assetExtensions` in `plugin.ts`), and the two lists must change together.
+  Without it TypeScript 7 reports TS2882 for a side-effect CSS import, which `stato check` would print for every site.
 - `src/types/jsx.d.ts` and `runes.d.ts` are global scripts, so `declare namespace JSX` is the one namespace in the repository; TypeScript finds the JSX types there because `statosphere/jsx-runtime` (`jsx-runtime.d.ts`) only references `jsx.d.ts` and exports nothing.
 - Regenerate `src/types/jsx.d.ts` with `node scripts/gen-jsx-types.ts` (an output path may be given) whenever the `typescript` version changes; `test/fixtures.test.ts` compares the checked-in file with a fresh run byte for byte.
   The generator opens a session on a throwaway project in the OS temp folder with `lib: ["esnext", "dom"]` and reads `lib.dom.d.ts` from `session.files()`, because `scripts/` may not import `typescript`.

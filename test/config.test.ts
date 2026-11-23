@@ -254,7 +254,6 @@ test("an unknown flag exits with code 1", async () => {
 test("commands of later milestones name their milestone and exit with code 1", async () => {
   const expected: [string, RegExp][] = [
     ["dev", /^stato dev arrives in M2\.$/],
-    ["check", /^stato check arrives in M1\.$/],
     ["explain", /^stato explain arrives in M3\.$/],
   ];
   for (const [command, message] of expected) {

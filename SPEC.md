@@ -511,7 +511,9 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | `style`, an object literal | any | per entry | One statement per entry that reads state: `el.style.setProperty(key, value)` for a `string` or `number` value, otherwise `value == null \|\| value === false ? el.style.removeProperty(key) : el.style.setProperty(key, value)` |
 | `data-*` or any other name | any | `boolean` | `el.toggleAttribute(name, v)` |
 | `data-*` or any other name | any | `string`, `number` | `el.setAttribute(name, v)` |
-| `data-*`, an `aria-*` name not in `ariaProperties`, or any other name | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? "" : v)` |
+| An `aria-*` name not in `ariaProperties` | any | `string`, `number` | `el.setAttribute(name, v)` |
+| An `aria-*` name not in `ariaProperties` | any | `boolean`, general | `v == null ? el.removeAttribute(name) : el.setAttribute(name, v)`, which writes `"true"` and `"false"` as [7.3](#73-attribute-values) says |
+| `data-*` or any other name | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? "" : v)` |
 | Text | any | `string`, `number` | `el.textContent = v` |
 
 A property row applies only where assigning the property gives the attribute the table of [7.3](#73-attribute-values) gives: `el.tabIndex = undefined` sets `0`, and `div.disabled = true` sets no attribute, so neither is emitted. The `aria-*` property rows need a browser with ARIA reflection, a floor that `target` does not express.
@@ -1816,6 +1818,11 @@ These are tests in the framework's repository. Sizes are minified, before compre
 | Page entry, all five strategies in use                        | 900 bytes      |
 | `Counter` chunk ([section 4](#4-at-a-glance))                 | 300 bytes      |
 | `Tabs` chunk ([11.3](#113-tabs-loops-markers-and-delegation)) | 450 bytes      |
+
+Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 423 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. The rows below are still design targets:
+
+| Artefact                                                      | Ceiling        |
+| ------------------------------------------------------------- | -------------- |
 | `AmbientVideo` chunk ([10.5](#105-worked-example))            | 350 bytes      |
 | `Signup` chunk ([8.7](#87-conditional-rendering))             | 450 bytes      |
 | `Stepper` and `Badge` chunks ([8.12](#812-live-props))        | 300, 150 bytes |
@@ -1829,7 +1836,7 @@ These are tests in the framework's repository. Sizes are minified, before compre
 
 A component's size is the byte length of its entry file plus every chunk that file imports statically. An entry's size is the byte length of the text inside its `<script>` element.
 
-These figures are design targets. Milestone 1 measures the first three and corrects the rest of the table.
+Milestone 1 measured the rows of the first table; each later row is measured, and corrected if need be, by the milestone that builds its artefact.
 
 ### 25.2 Site budgets
 
@@ -2010,4 +2017,5 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **`SS1104` and derived constants.** A top-level statement that reads a derived constant is `SS1104`, like one that reads state ([8.3](#83-derived-constants), [20](#20-diagnostics)).
 - **Reserved `$` names.** The refusal of a `$`-prefixed declaration in a module with a live component has its own text, because no milestone lifts it ([26](#26-milestones)).
 - **Module-scope JSX read by client code.** Left to M3; until then the client build fails with esbuild's own error ([26](#26-milestones)).
+- **`aria-*` without a reflecting property.** Its binding writes `"true"` and `"false"` and removes the attribute only for `null` and `undefined`, as the table of 7.3 says ([8.4](#84-bindings)).
 - **What a size measures.** A component's size is its entry file plus every chunk it imports statically; an entry's size is the text inside its `<script>` element ([25.1](#251-framework-ceilings)).

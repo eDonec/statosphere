@@ -15,7 +15,7 @@ import type { ResolvedConfig } from "../src/config/define.ts";
 import { validateConfig } from "../src/config/validate.ts";
 import { discoverRoutes } from "../src/router/discover.ts";
 import type { Route } from "../src/router/routes.ts";
-import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
+import { copySite, removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
 const tsconfig = JSON.stringify({
   compilerOptions: {
@@ -1131,5 +1131,76 @@ describe("live components in a build", () => {
       [["SS1134", "src/helpers.ts", 0, 'import { readFileSync } from "node:fs";'.length, "Client code reaches `node:fs`, which exists only at build time."]],
     );
     assert.ok(!existsSync(join(root, "dist")), "nothing is written");
+  });
+});
+
+describe("stato check", () => {
+  const sites: string[] = [];
+  after(() => {
+    for (const name of sites) removeSite(name);
+  });
+
+  const reference = (name: string): string => {
+    sites.push(name);
+    return copySite(name, join(repoRoot, "examples", "site"), ["node_modules", "dist", "package-lock.json"]);
+  };
+
+  const check = async (root: string, ...flags: string[]): Promise<{ code: number; text: string }> => {
+    const err: string[] = [];
+    const code = await main(["check", "--config", join(root, "stato.config.ts"), ...flags], {
+      out: (line) => err.push(line),
+      err: (line) => err.push(line),
+    });
+    return { code, text: err.join("\n") };
+  };
+
+  test("exits 0 on the reference site, prints nothing and leaves outDir and the cache folder alone", async () => {
+    const root = reference("check-clean");
+    const { code, text } = await check(root);
+    assert.equal(code, 0, text);
+    assert.equal(text, "");
+    assert.ok(!existsSync(join(root, "dist")));
+    assert.ok(!existsSync(join(root, "node_modules", ".cache", "statosphere")));
+  });
+
+  test("exits 1 with SS1102, its code frame and its fix, and writes no output", async () => {
+    const root = reference("check-ss1102");
+    writeFileSync(
+      join(root, "src", "components", "counter.tsx"),
+      [
+        "export function Counter() {",
+        "  let items = $state<string[]>([]);",
+        "  return (",
+        '    <div class="counter">',
+        '      <button onClick={() => items.push("x")}>+</button>',
+        "      <output>{items.length}</output>",
+        "    </div>",
+        "  );",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const { code, text } = await check(root);
+    assert.equal(code, 1);
+    assert.match(text, /^SS1102 {2}src\/components\/counter\.tsx:5:\d+$/m);
+    assert.match(text, /items = \[\.\.\.items, "x"\]/);
+    assert.ok(!existsSync(join(root, "dist")));
+  });
+
+  test("exits 1 with a type error, printed as file, line, column and TS code", async () => {
+    const root = reference("check-types");
+    const about = join(root, "src", "pages", "about.tsx");
+    writeFileSync(about, `const wrong: string = 5;\n${readFileSync(about, "utf8")}`);
+    const { code, text } = await check(root);
+    assert.equal(code, 1);
+    assert.match(text, /^src\/pages\/about\.tsx:1:7: TS2322: /m);
+    assert.ok(!existsSync(join(root, "dist")));
+  });
+
+  test("refuses a flag other than --config", async () => {
+    const root = reference("check-flag");
+    const { code, text } = await check(root, "--report", "json");
+    assert.equal(code, 1);
+    assert.match(text, /--report/);
   });
 });

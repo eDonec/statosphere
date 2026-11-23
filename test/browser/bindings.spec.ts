@@ -81,6 +81,7 @@ const rows: readonly Row[] = [
   { name: "data-*, boolean", target: { kind: "attribute", name: "data-x" }, shapes: ["boolean"], tag: "p", html: true, attribute: "data-x", compare: "attribute" },
   { name: "data-*, string or number", target: { kind: "attribute", name: "data-x" }, shapes: ["string", "number"], tag: "p", html: true, attribute: "data-x", compare: "attribute" },
   { name: "data-*, general", target: { kind: "attribute", name: "data-x" }, shapes: ["general"], tag: "p", html: true, attribute: "data-x", compare: "attribute" },
+  { name: "aria-* not in ariaProperties", target: { kind: "attribute", name: "aria-controls" }, shapes: ["boolean", "string", "number", "general"], tag: "p", html: true, attribute: "aria-controls", compare: "attribute" },
   { name: "any other name, general", target: { kind: "attribute", name: "title" }, shapes: ["general"], tag: "p", html: true, attribute: "title", compare: "attribute" },
   { name: "text", target: { kind: "text" }, shapes: ["string", "number"], tag: "p", html: true, attribute: "", compare: "text" },
 ];
