@@ -155,6 +155,31 @@ const emitter = openEmitter("fixtures-parse", {
     "}",
     "",
   ].join("\n"),
+  "unit/base.ts": "export interface Shape {}\n\nexport class Base {\n  save() {\n    return 1;\n  }\n}\n",
+  "unit/review-extends.tsx": [
+    'import { Base } from "./base.ts";',
+    'import type { Shape } from "./base.ts";',
+    "",
+    "interface Saved extends Shape {}",
+    "class Store extends Base implements Saved {}",
+    "",
+    "export function Box() {",
+    "  let n = $state(0);",
+    "  return <button onClick={() => (n = new Store().save())}>{n}</button>;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/review-extends-node.tsx": [
+    'import { EventEmitter } from "node:events";',
+    "",
+    "class Bus extends EventEmitter {}",
+    "",
+    "export function Box() {",
+    "  let n = $state(0);",
+    "  return <button onClick={() => (n = new Bus().listenerCount(\"x\"))}>{n}</button>;",
+    "}",
+    "",
+  ].join("\n"),
   "unit/not-component.tsx": [
     "export function Helper() {",
     "  return 1;",
@@ -593,5 +618,17 @@ describe("emit-client after the review", () => {
   test("an assignment through ! flushes", () => {
     const code = clientOf("unit/review-non-null.tsx");
     assert.ok(code.includes("$flush();"), code);
+  });
+
+  test("a kept class keeps the import its extends clause reads, and not what implements names", () => {
+    const code = clientOf("unit/review-extends.tsx");
+    assert.ok(code.startsWith('import { Base } from "./base.ts";\n'), code);
+    assert.ok(code.includes("class Store extends Base implements Saved {}"), code);
+    assert.ok(!code.includes("Shape"), code);
+  });
+
+  test("a kept class that extends a Node class is SS1134", () => {
+    const { diagnostics } = emitter.emit("unit/review-extends-node.tsx", { pageModule: false });
+    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1134"]);
   });
 });
