@@ -598,6 +598,40 @@ const final = {
 };
 for (const [name, source] of Object.entries(final)) files[`final/${name}.tsx`] = source;
 
+const derivedBody = ["let n = $state(0);", "const d = $derived(n * 2);"];
+const callBody = ["let n = $state(0);", "const total = () => n + 1;"];
+const prReviewRefusals: readonly (readonly [string, string, string, string, number | "none"])[] = [
+  ["derived-prop", box([...derivedBody, "return <div onClick={() => n++}><Card v={d} /></div>;"], "", card), "d} />", "State read in an attribute passed to a component", 6],
+  ["call-prop", box([...callBody, "return <div onClick={() => n++}><Card v={total()} /></div>;"], "", card), "total()} />", "State read in an attribute passed to a component", 6],
+  [
+    "derived-outside-return",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the source under test holds a template literal
+    box([...derivedBody, "const el = <b title={`${d}`}>x</b>;", "return <div onClick={() => n++}>{el}</div>;"]),
+    "d}`}",
+    "A handler or binding on JSX outside the `return` of a live component",
+    "none",
+  ],
+  [
+    "call-outside-return",
+    box([...callBody, "const el = <b title={String(total())}>x</b>;", "return <div onClick={() => n++}>{el}</div>;"]),
+    "total())}",
+    "A handler or binding on JSX outside the `return` of a live component",
+    "none",
+  ],
+  ["derived-map", box(["let n = $state(0);", "const d = $derived([n]);", "return <ul onClick={() => n++}>{d.map((x) => <li>{x}</li>)}</ul>;"]), "d.map", "A `.map()` whose source reads state", 4],
+  ["derived-branch", box([...derivedBody, "return <div onClick={() => n++}>{d > 0 && <b>yes</b>}</div>;"]), "d > 0", "A JSX expression that reads state and holds JSX", 3],
+  ["call-branch", box([...callBody, "return <div onClick={() => n++}>{total() > 0 && <b>yes</b>}</div>;"]), "total() > 0", "A JSX expression that reads state and holds JSX", 3],
+];
+const prReviewCompiled: readonly (readonly [string, string])[] = [
+  ["a derived constant in a host attribute", box([...derivedBody, "const total = () => n + 1;", "return <div onClick={() => n++}><b title={String(d)}>{total()}</b></div>;"])],
+  ["a derived constant in a child expression", box([...derivedBody, "const total = () => n + 1;", "return <div onClick={() => n++}><b>{d}</b><i>{String(total())}</i></div>;"])],
+  ["a body function that reads no state, passed a call to a component", box(["let n = $state(0);", "const two = () => 2;", "return <div onClick={() => n++}><Card v={two()} />{n}</div>;"], "", card)],
+];
+for (const [name, source] of prReviewRefusals) files[`pr4/refuse-${name}.tsx`] = source;
+prReviewCompiled.forEach(([, source], index) => {
+  files[`pr4/compiled-${index}.tsx`] = source;
+});
+
 const root = writeSite("analyse-unit", files);
 const session = openSession(join(root, "tsconfig.json"));
 const queries = createQueries(session);
@@ -1295,6 +1329,24 @@ describe("the final review of Milestone 1", () => {
     const { diagnostics, model } = modelOf("staticPassed", true);
     assert.equal(model.components.some((c) => c.live), false);
     assert.deepEqual(diagnostics.map((d) => d.code), ["SS1201"]);
+  });
+});
+
+describe("the code review of PR 4", () => {
+  for (const [name, , marker, what, milestone] of prReviewRefusals) {
+    test(`refuses ${name}`, () => {
+      const file = `pr4/refuse-${name}.tsx`;
+      const ending = endings[milestone] ?? `is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`;
+      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
+    });
+  }
+
+  prReviewCompiled.forEach(([name], index) => {
+    test(`compiles ${name}`, () => {
+      const analysis = analyse(inputOf(`pr4/compiled-${index}.tsx`));
+      assert.deepEqual(analysis.diagnostics, []);
+      assert.equal(analysis.model.components.find((c) => c.name === "Box")?.live, true);
+    });
   });
 });
 

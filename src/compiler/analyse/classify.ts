@@ -387,6 +387,11 @@ function checkPositions(work: Work, component: ComponentWork, names: Names, read
         refuse(work, id, "A client function named anywhere but as a callee or as an `on*` value", 3);
       }
       if (target.fn.assigns !== 0) checkAssignmentTiming(work, region, id);
+      if (region.kind === "jsx" && isCallee(id) && target.fn.reads !== 0) checkBindingRegion(work, component, region.expression, id);
+      continue;
+    }
+    if (target.kind === "derived") {
+      if (region.kind === "jsx" && target.derived.mask !== 0) checkBindingRegion(work, component, region.expression, id);
       continue;
     }
     if (target.kind !== "state") continue;
