@@ -16,30 +16,30 @@ import {
   isFunctionExpression,
   isHostTag,
   isIdentifier,
-  isImportDeclaration,
   isJsxAttribute,
   isJsxElementLike,
   isJsxExpression,
   isJsxSelfClosingElement,
-  isNamedImports,
   isObjectLiteralExpression,
-  isParenthesizedExpression,
   isPostfixUnaryExpression,
   isPrefixUnaryExpression,
   isPropertyAssignment,
   isShorthandPropertyAssignment,
   isSpreadAssignment,
   isSpreadElement,
-  isStringLiteral,
   isVariableStatement,
+  isWrapper,
   type JsxExpression,
   type JsxTagged,
   jsxAttributeName,
+  importedName,
   mapCallbackOf,
   type Node,
   NodeFlags,
   type Statement,
   SyntaxKind,
+  statosphereImports,
+  unwrap,
   walk,
 } from "../ts/nodes.ts";
 import type { DeclarationSite } from "../ts/session.ts";
@@ -54,7 +54,7 @@ import {
   liveComponents,
   rangeOf,
   refuse,
-  report,
+  reportAt,
   type Work,
 } from "./index.ts";
 import type { DerivedConstant, StateVariable } from "./model.ts";
@@ -68,17 +68,11 @@ export type Region =
   | { kind: "state"; state: StateVariable }
   | { kind: "body"; statement: Statement | undefined; nested: boolean };
 
-export function unwrap(node: Node): Node {
-  let inner = node;
-  while (isParenthesizedExpression(inner)) inner = inner.expression;
-  return inner;
-}
-
 function destructuringTarget(node: Node): Node | undefined {
   let current = node;
   let parent = current.parent;
   while (
-    isParenthesizedExpression(parent) ||
+    isWrapper(parent) ||
     isArrayLiteralExpression(parent) ||
     isObjectLiteralExpression(parent) ||
     isShorthandPropertyAssignment(parent) ||
@@ -100,7 +94,7 @@ function destructuringTarget(node: Node): Node | undefined {
 export function assignmentOf(target: Node): Node | undefined {
   let node = target;
   let parent = node.parent;
-  while (isParenthesizedExpression(parent)) {
+  while (isWrapper(parent)) {
     node = parent;
     parent = parent.parent;
   }
@@ -124,7 +118,7 @@ export function isPureWrite(target: Node): boolean {
 
 export function isCallee(node: Node): boolean {
   let current = node;
-  while (isParenthesizedExpression(current.parent)) current = current.parent;
+  while (isWrapper(current.parent)) current = current.parent;
   return isCallExpression(current.parent) && current.parent.expression === current;
 }
 
@@ -228,7 +222,7 @@ export function regionOf(component: ComponentWork, node: Node): Region {
 export function isClientRegion(component: ComponentWork, region: Region): boolean {
   if (region.kind === "handler" || region.kind === "handler-value") return true;
   if (region.kind === "function") return region.fn.client;
-  if (region.kind === "derived") return region.derived.readCount > 0;
+  if (region.kind === "derived") return region.derived.reads.length > 0;
   return region.kind === "jsx" && component.syntax.bindings.some((binding) => binding.expression === region.expression);
 }
 
@@ -353,6 +347,13 @@ function checkBindingRegion(work: Work, component: ComponentWork, expression: Js
   if (jsxPlace(expression) === "component-attribute") refuse(work, id, "State read in an attribute passed to a component", 6);
 }
 
+function checkAssignmentTiming(work: Work, region: Region, id: Identifier): void {
+  if (region.kind !== "handler" && !(region.kind === "function" && region.fn.client)) return;
+  const fn = region.kind === "handler" ? region.node : region.fn.fn;
+  if (region.nested) refuse(work, id, "State assigned inside a function nested in client code", 3);
+  if (afterAwait(fn, id)) refuse(work, id, "State assigned after an `await`", 3);
+}
+
 function checkPositions(work: Work, component: ComponentWork, names: Names, reads: readonly Read[]): void {
   for (const { id, region } of reads) {
     const target = names.get(id)?.own;
@@ -363,15 +364,13 @@ function checkPositions(work: Work, component: ComponentWork, names: Names, read
       if (!isCallee(id) && (client || region.kind === "derived")) {
         refuse(work, id, "A client function named anywhere but as a callee or as an `on*` value", 3);
       }
+      if (target.fn.assigns !== 0) checkAssignmentTiming(work, region, id);
       continue;
     }
     if (target.kind !== "state") continue;
     const assignment = assignmentOf(id);
     if (region.kind === "handler" || (region.kind === "function" && region.fn.client)) {
-      if (assignment === undefined) continue;
-      const fn = region.kind === "handler" ? region.node : region.fn.fn;
-      if (region.nested) refuse(work, id, "State assigned inside a function nested in client code", 3);
-      if (afterAwait(fn, id)) refuse(work, id, "State assigned after an `await`", 3);
+      if (assignment !== undefined) checkAssignmentTiming(work, region, id);
     } else if (region.kind === "jsx" && assignment === undefined) {
       checkBindingRegion(work, component, region.expression, id);
     }
@@ -409,7 +408,6 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
         const { derived } = own;
         const read = { range: rangeOf(id), name: derived.names.indexOf(id.text), shorthand: isShorthandPropertyAssignment(id.parent) };
         derived.reads = [...derived.reads, read];
-        derived.readCount = derived.reads.length;
         const argument = syntax.derivedCalls.get(derived)?.arguments[0];
         if (argument !== undefined) queue.push(argument);
       }
@@ -418,29 +416,30 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
   return roots;
 }
 
-function setInlined(component: ComponentWork): void {
-  const expressions = component.syntax.bindings.map((binding) => binding.expression);
-  for (const derived of component.derived) {
-    const [read] = derived.reads;
-    derived.inlined =
-      derived.readCount === 1 &&
-      read !== undefined &&
-      expressions.some((expression) => expression.getStart() <= read.range.start && read.range.end <= expression.end);
+function hasLoopLocals(component: ComponentWork, marker: number): boolean {
+  const element = component.elements.find((e) => e.marker === marker);
+  if (element?.count !== "many") return false;
+  return element.index !== undefined || component.captures.some((c) => c.scope === "iteration" && c.element === marker);
+}
+
+export function setInlined(work: Work): void {
+  for (const component of liveComponents(work)) {
+    for (const derived of component.derived) {
+      const [read] = derived.reads;
+      const binding =
+        derived.reads.length === 1 && read !== undefined
+          ? component.bindings.find(({ expression }) => expression.start <= read.range.start && read.range.end <= expression.end)
+          : undefined;
+      derived.inlined = binding !== undefined && !hasLoopLocals(component, binding.element);
+    }
   }
 }
 
 function statosphereImport(work: Work, site: DeclarationSite | undefined): string | undefined {
   const start = site?.start;
   if (start === undefined || site?.kind !== SyntaxKind.ImportSpecifier) return undefined;
-  for (const statement of work.input.tree.statements) {
-    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) continue;
-    if (statement.moduleSpecifier.text !== "statosphere") continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings === undefined || !isNamedImports(bindings)) continue;
-    const element = bindings.elements.find((e) => e.getStart() <= start && start < e.end);
-    if (element !== undefined) return (element.propertyName ?? element.name).getText();
-  }
-  return undefined;
+  const element = statosphereImports(work.input.tree).find((e) => e.getStart() <= start && start < e.end);
+  return element === undefined ? undefined : importedName(element);
 }
 
 function reportRaw(work: Work, names: Names, roots: readonly Node[]): void {
@@ -449,14 +448,7 @@ function reportRaw(work: Work, names: Names, roots: readonly Node[]): void {
       if (!isCallee(id) || statosphereImport(work, names.get(id)?.declaration) !== "raw") continue;
       let call: Node = id;
       while (!isCallExpression(call)) call = call.parent;
-      report(work, {
-        code: ss1031.code,
-        severity: ss1031.severity,
-        start: call.getStart(),
-        end: call.end,
-        message: ss1031.message(),
-        fix: ss1031.fix(),
-      });
+      reportAt(work, ss1031, call);
     }
   }
 }
@@ -500,7 +492,6 @@ export function classify(work: Work, names: Names): void {
     const roots = markClientCode(component, names);
     checkPositions(work, component, names, reads);
     reportRaw(work, names, roots);
-    setInlined(component);
     collectAssignments(component, names, roots);
     for (const fn of syntax.bodyFunctions) {
       if (!fn.client) continue;
@@ -509,8 +500,6 @@ export function classify(work: Work, names: Names): void {
         name: fn.name,
         declaration: rangeOf(keyword === undefined ? fn.statement : fn.declaration),
         keyword,
-        assignsMask: fn.assigns,
-        readsMask: fn.reads,
       });
     }
   }

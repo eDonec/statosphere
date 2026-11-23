@@ -1,4 +1,4 @@
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+import { byCodeUnit } from "../router/routes.ts";
 
 function importName(index: number): string {
   const letter = String.fromCharCode(97 + (index % 26));

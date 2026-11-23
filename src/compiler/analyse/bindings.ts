@@ -26,11 +26,12 @@ import {
   type ObjectLiteralExpression,
   SyntaxKind,
   significant,
+  unwrap,
   walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
-import { callsMask, maskOf, unwrap } from "./classify.ts";
-import { type BindingSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, report, type Work } from "./index.ts";
+import { callsMask, maskOf } from "./classify.ts";
+import { type BindingSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { isHtml } from "./markers.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
 
@@ -42,14 +43,7 @@ export function checkReserved(work: Work): void {
     if (!isJsxAttribute(node) || !isHostTag(node.parent.parent as JsxTagged)) return undefined;
     const name = jsxAttributeName(node);
     if (!reserved.has(name.toLowerCase())) return undefined;
-    report(work, {
-      code: ss1012.code,
-      severity: ss1012.severity,
-      start: node.name.getStart(),
-      end: node.name.end,
-      message: ss1012.message(name),
-      fix: ss1012.fix(name),
-    });
+    reportAt(work, ss1012, node.name, name);
     return undefined;
   });
 }
@@ -120,14 +114,7 @@ function insideHead(expression: Node, heads: ReadonlySet<string>): boolean {
 function reportHead(work: Work, names: Names, expression: JsxExpression): void {
   const read = identifiersIn(expression).find((id) => names.get(id)?.own !== undefined) ?? expression;
   const name = isIdentifier(read) ? read.text : "";
-  report(work, {
-    code: ss1030.code,
-    severity: ss1030.severity,
-    start: expression.getStart(),
-    end: expression.end,
-    message: ss1030.message(name),
-    fix: ss1030.fix(name),
-  });
+  reportAt(work, ss1030, expression, name);
 }
 
 export function findBindings(work: Work, names: Names): readonly Node[] {

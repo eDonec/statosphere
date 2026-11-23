@@ -118,8 +118,7 @@ export function createQueries(session: Session): Queries {
     },
     holdsHtml(type) {
       current();
-      const found = verdict(type, 0, false);
-      return found === "unknown" || found === "html";
+      return verdict(type, 0, false) !== "yes";
     },
   };
 }

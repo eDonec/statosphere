@@ -512,6 +512,13 @@ describe("serialise, $c and $v", () => {
     assert.equal($v(ctx, "j", "src/a.tsx", ["x", 2, true], [1, 2, 3]), ' data-v="[&quot;x&quot;,2,true]"');
   });
 
+  test("a carriage return in data-v is a character reference, so the parser does not turn it into a line feed", () => {
+    const ctx = createContext(site);
+    assert.equal($v(ctx, "s", "src/a.tsx", ["a\r\nb\rc"], [1]), ' data-v="a&#13;\nb&#13;c"');
+    assert.equal($v(ctx, "j", "src/a.tsx", ["a\r", 1], [1, 2]), ' data-v="[&quot;a\\r&quot;,1]"');
+    assert.equal($c(ctx, "abcd", "src/a.tsx", ["a\r"], [1]), ' data-c="abcd" data-p="[&quot;a\\r&quot;]"');
+  });
+
   test("$v reports SS2020 for NaN and for undefined outside an object, each at its own offset, and writes no data-v", () => {
     const ctx = createContext(site);
     assert.equal($v(ctx, "n", "src/a.tsx", [Number.NaN], [7]), "");

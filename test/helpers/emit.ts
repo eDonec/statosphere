@@ -57,7 +57,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
         rootLayout: options?.rootLayout ?? false,
       });
       const client = model?.components.some((c) => c.live)
-        ? emitClient({ file, sourceText: tree.text, tree, model })
+        ? emitClient({ sourceText: tree.text, model })
         : undefined;
       return { server, client, model, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };
     },

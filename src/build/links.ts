@@ -1,6 +1,6 @@
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2010 from "../compiler/diagnostics/ss2010.ts";
-import { matchRoute, outputFile, type Route } from "../router/routes.ts";
+import { byCodeUnit, matchRoute, outputFile, type Route } from "../router/routes.ts";
 import type { Link } from "./protocol.ts";
 
 export interface LinkedPage {
@@ -41,8 +41,6 @@ export function linkResolves(href: string, targets: LinkTargets): boolean {
   const page = matchRoute(targets.routes, path);
   return page !== undefined && targets.written.has(outputFile(page.route, page.params, targets.urls));
 }
-
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export function checkLinks(
   pages: readonly LinkedPage[],

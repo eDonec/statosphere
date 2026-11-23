@@ -1,4 +1,4 @@
-import { type Diagnostic, location } from "../diagnostics/index.ts";
+import { type Diagnostic, type DiagnosticDefinition, location } from "../diagnostics/index.ts";
 import {
   type CallExpression,
   type ComponentFunction,
@@ -29,7 +29,7 @@ import type { Queries, Type } from "../ts/queries.ts";
 import type { Session } from "../ts/session.ts";
 import { checkReserved, findBindings, setShapes } from "./bindings.ts";
 import { buildCaptures, checkCaptureTypes, type Names, resolveNames } from "./captures.ts";
-import { candidates, classify } from "./classify.ts";
+import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, setNested } from "./components.ts";
 import { delegateLoops, findHandlers, handlerProps } from "./events.ts";
 import { planFlush } from "./flush.ts";
@@ -168,8 +168,15 @@ export function refuse(work: Work, node: Node | number, what: string, milestone:
   throw new Error(`${location(work.input.tree.text, work.input.file, at)}: ${what} ${ending}`);
 }
 
-export function report(work: Work, diagnostic: Omit<Diagnostic, "file">): void {
-  work.diagnostics.push({ ...diagnostic, file: work.input.file });
+export function reportAt<Args extends readonly unknown[]>(
+  work: Work,
+  definition: Required<DiagnosticDefinition<Args>>,
+  at: Node | Range,
+  ...args: Args
+): void {
+  const { start, end } = "kind" in at ? rangeOf(at) : at;
+  const { code, severity } = definition;
+  work.diagnostics.push({ code, severity, file: work.input.file, start, end, message: definition.message(...args), fix: definition.fix(...args) });
 }
 
 export function hasErrors(work: Work): boolean {
@@ -242,7 +249,7 @@ function refuseLiveShapes(work: Work): void {
 
 function strip(component: ComponentWork): ComponentModel {
   const { fn, syntax: _syntax, ...rest } = component;
-  return { ...rest, fn: { start: fn.getStart(), end: fn.end } };
+  return { ...rest, fn: rangeOf(fn) };
 }
 
 function typesStep(
@@ -311,6 +318,7 @@ export function analyse(input: AnalyseInput): Analysis {
   typesStep(work, captureNodes, bindingNodes, props);
   if (hasErrors(work)) return finish();
   numberMarkers(work);
+  setInlined(work);
   delegateLoops(work);
   planFlush(work);
   setIds(work);

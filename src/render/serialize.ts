@@ -2,7 +2,8 @@ import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { type RenderContext, stateOf } from "./context.ts";
 import { escapeAttribute } from "./html.ts";
 
-export type Serialised = { json: string } | { bad: string; found: string };
+type Refused = { bad: string; found: string };
+export type Serialised = { json: string } | Refused;
 
 function nameOf(value: unknown): string {
   if (value === undefined) return "undefined";
@@ -19,7 +20,7 @@ function isPlainObject(value: object): boolean {
   return prototype === Object.prototype || prototype === null;
 }
 
-function walkValue(value: unknown, path: string, property: boolean): Serialised | undefined {
+function walkValue(value: unknown, path: string, property: boolean): Refused | undefined {
   if (value === null || typeof value === "string" || typeof value === "boolean") return undefined;
   if (typeof value === "number") {
     return Number.isFinite(value) && !Object.is(value, -0) ? undefined : { bad: path, found: nameOf(value) };
@@ -49,8 +50,8 @@ export function serialise(value: unknown): Serialised {
 function serialiseAll(ctx: RenderContext, values: readonly unknown[], file: string, offsets: readonly number[]): string | undefined {
   let ok = true;
   values.forEach((value, index) => {
-    const found = serialise(value);
-    if (!("bad" in found)) return;
+    const found = walkValue(value, "", false);
+    if (found === undefined) return;
     ok = false;
     const at = offsets[index] ?? 0;
     stateOf(ctx).diagnostics.push({
@@ -93,5 +94,5 @@ export function $v(
   const json = serialiseAll(ctx, values, file, offsets);
   if (json === undefined) return "";
   const text = form === "j" ? json : String(values[0]);
-  return ` data-v="${escapeAttribute(text)}"`;
+  return ` data-v="${escapeAttribute(text).replaceAll("\r", "&#13;")}"`;
 }

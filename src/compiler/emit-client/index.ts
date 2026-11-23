@@ -1,12 +1,9 @@
 import type { ModuleModel } from "../analyse/model.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
-import type { SourceFile } from "../ts/nodes.ts";
 import { writeAttach } from "./attach.ts";
 
 export interface EmitClientInput {
-  file: string;
   sourceText: string;
-  tree: SourceFile;
   model: ModuleModel;
 }
 

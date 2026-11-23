@@ -12,7 +12,6 @@ import {
   type Identifier,
   identifiersIn,
   isAwaitExpression,
-  isCallExpression,
   isElementAccessExpression,
   isIdentifier,
   isImportDeclaration,
@@ -21,16 +20,18 @@ import {
   isPropertyAccessExpression,
   isStringLiteral,
   isVariableDeclaration,
-  mapCallbackOf,
+  isMapCallback,
   type Node,
   type PropertyAccessExpression,
   SyntaxKind,
   type Statement,
+  unwrap,
+  type VariableDeclaration,
   walk,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
-import { assignmentOf, isCallee, isClientRegion, regionOf, unwrap } from "./classify.ts";
+import { assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import {
   type ComponentWork,
@@ -40,7 +41,7 @@ import {
   type Own,
   rangeOf,
   refuse,
-  report,
+  reportAt,
   type Work,
 } from "./index.ts";
 import { innerLoop } from "./markers.ts";
@@ -89,12 +90,24 @@ function functionAncestors(node: Node, stop: Node | undefined): Node[] {
   return found;
 }
 
-function isMapCallback(fn: Node): boolean {
-  const parent = fn.parent;
-  return isCallExpression(parent) && mapCallbackOf(parent)?.callback === fn;
+function isLoopCallback(component: ComponentWork, fn: Node): boolean {
+  return isMapCallback(fn) && regionOf(component, fn).kind === "jsx" && holdsJsx(fn);
+}
+
+function readsGlobalProcess(node: Node): boolean {
+  const parent = node.parent;
+  if (!isIdentifier(node) || node.text !== "globalThis") return false;
+  if (isPropertyAccessExpression(parent)) return parent.expression === node && parent.name.text === "process";
+  return (
+    isElementAccessExpression(parent) &&
+    parent.expression === node &&
+    isStringLiteral(parent.argumentExpression) &&
+    parent.argumentExpression.text === "process"
+  );
 }
 
 function classOf(work: Work, node: Node, site: DeclarationSite | undefined): { class: NameClass; own: Own | undefined } {
+  if (site?.start === undefined && readsGlobalProcess(node)) return { class: "node", own: undefined };
   if (site === undefined) return { class: "global", own: undefined };
   if (site.start === undefined) {
     return { class: site.file.toLowerCase().includes("/@types/node/") ? "node" : "global", own: undefined };
@@ -107,7 +120,7 @@ function classOf(work: Work, node: Node, site: DeclarationSite | undefined): { c
     if (own !== undefined) return { class: "own", own };
     const owner = functionAncestors(node, component.fn).find(within);
     if (owner === undefined) return { class: "instance", own: undefined };
-    return { class: isMapCallback(owner) ? "iteration" : "local", own: undefined };
+    return { class: isLoopCallback(component, owner) ? "iteration" : "local", own: undefined };
   }
   if (functionAncestors(node, undefined).some(within)) return { class: "local", own: undefined };
   if (importKinds.has(site.kind)) {
@@ -170,6 +183,64 @@ function isProcessEnv(node: Node): boolean {
   );
 }
 
+interface Declared {
+  declaration: VariableDeclaration;
+  initialiser: Node;
+  key: string | undefined;
+}
+
+function declaredAt(component: ComponentWork, start: number): Declared | undefined {
+  let found: VariableDeclaration | undefined;
+  ownNodes(component.fn, (node) => {
+    if (found !== undefined) return false;
+    if (isVariableDeclaration(node) && node.name.getStart() <= start && start < node.name.end) found = node;
+    return undefined;
+  });
+  if (found?.initializer === undefined) return undefined;
+  const pattern = found.name;
+  if (!isObjectBindingPattern(pattern)) return { declaration: found, initialiser: found.initializer, key: undefined };
+  const element = pattern.elements.find((e) => e.getStart() <= start && start < e.end);
+  const key = element?.propertyName ?? element?.name;
+  return { declaration: found, initialiser: found.initializer, key: key !== undefined && isIdentifier(key) ? key.text : undefined };
+}
+
+function isEnvObject(component: ComponentWork, names: Names, node: Node): boolean {
+  const inner = unwrap(node);
+  if (isProcessEnv(inner)) return true;
+  const name = isIdentifier(inner) ? names.get(inner) : undefined;
+  const start = name?.declaration?.start;
+  if (name?.class !== "instance" || start === undefined) return false;
+  const declared = declaredAt(component, start);
+  if (declared === undefined) return false;
+  const value = unwrap(declared.initialiser);
+  if (isIdentifier(declared.declaration.name)) return isProcessEnv(value);
+  return declared.key === "env" && isIdentifier(value) && value.text === "process";
+}
+
+function publicOr(variable: string): string | undefined {
+  return variable.startsWith("PUBLIC_") ? undefined : variable;
+}
+
+function envIn(component: ComponentWork, names: Names, root: Node, seen: Set<number>): string | undefined {
+  let found: string | undefined;
+  walk(root, (node) => {
+    if (found !== undefined) return false;
+    if (isEnvObject(component, names, node)) {
+      const parent = node.parent;
+      if (isPropertyAccessExpression(parent) && parent.expression === node) found = publicOr(parent.name.text);
+      else if (isElementAccessExpression(parent) && parent.expression === node && isStringLiteral(parent.argumentExpression)) {
+        found = publicOr(parent.argumentExpression.text);
+      } else found = "";
+      return false;
+    }
+    const name = isIdentifier(node) ? names.get(node) : undefined;
+    const next = name?.declaration?.start;
+    if (name?.class === "instance" && next !== undefined) found = envVariable(component, names, next, seen);
+    return undefined;
+  });
+  return found;
+}
+
 function envVariable(
   component: ComponentWork,
   names: Names,
@@ -179,53 +250,19 @@ function envVariable(
 ): string | undefined {
   if (seen.has(start)) return undefined;
   seen.add(start);
-  let declaration: Node | undefined;
-  ownNodes(component.fn, (node) => {
-    if (declaration !== undefined) return false;
-    if (isVariableDeclaration(node) && node.name.getStart() <= start && start < node.name.end) declaration = node;
-    return undefined;
-  });
-  if (declaration === undefined || !isVariableDeclaration(declaration) || declaration.initializer === undefined) return undefined;
-  if (isObjectBindingPattern(declaration.name) && isProcessEnv(declaration.initializer)) {
-    const element = declaration.name.elements.find((e) => e.name !== undefined && e.name.getStart() <= start && start < e.name.end);
-    const key = element?.propertyName ?? element?.name;
-    const variable = key !== undefined && isIdentifier(key) ? key.text : undefined;
-    return variable === undefined || variable.startsWith("PUBLIC_") ? undefined : variable;
-  }
-  if (isIdentifier(declaration.name) && isProcessEnv(declaration.initializer)) {
-    const variable = path[0] ?? "*";
-    return variable.startsWith("PUBLIC_") ? undefined : variable;
-  }
-  let found: string | undefined;
-  walk(declaration.initializer, (node) => {
-    if (found !== undefined) return false;
-    if (isPropertyAccessExpression(node) && isProcessEnv(node.expression) && !node.name.text.startsWith("PUBLIC_")) {
-      found = node.name.text;
-    }
-    return undefined;
-  });
-  if (found !== undefined) return found;
-  for (const id of identifiersIn(declaration.initializer)) {
-    const name = names.get(id);
-    const next = name?.declaration?.start;
-    const variable = name?.class === "instance" && next !== undefined ? envVariable(component, names, next, seen) : undefined;
-    if (variable !== undefined) return variable;
-  }
-  return undefined;
-}
-
-function reachesNode(work: Work, at: Node, what: string): void {
-  report(work, {
-    code: ss1134.code,
-    severity: ss1134.severity,
-    start: at.getStart(),
-    end: at.end,
-    message: ss1134.message(what),
-    fix: ss1134.fix(what),
-  });
+  const declared = declaredAt(component, start);
+  if (declared === undefined) return undefined;
+  const { declaration, initialiser, key } = declared;
+  const value = unwrap(initialiser);
+  const objectPattern = isObjectBindingPattern(declaration.name);
+  if (objectPattern && key !== undefined && isEnvObject(component, names, initialiser)) return publicOr(key);
+  const alias = objectPattern ? key === "env" && isIdentifier(value) && value.text === "process" : isEnvObject(component, names, initialiser);
+  if (alias) return publicOr(path[0] ?? "");
+  return envIn(component, names, initialiser, seen);
 }
 
 function nodeName(work: Work, id: Identifier, name: NameInfo): string {
+  if (readsGlobalProcess(id)) return "`globalThis.process`";
   const start = name.declaration?.start;
   const statement = start === undefined ? undefined : topStatementAt(work, start);
   if (statement !== undefined && isImportDeclaration(statement) && isStringLiteral(statement.moduleSpecifier)) {
@@ -249,17 +286,6 @@ function clientIdentifiers(component: ComponentWork): Identifier[] {
   return found;
 }
 
-function reportAssignment(work: Work, id: Identifier, at: Node): void {
-  report(work, {
-    code: ss1133.code,
-    severity: ss1133.severity,
-    start: at.getStart(),
-    end: at.end,
-    message: ss1133.message(id.text),
-    fix: ss1133.fix(id.text),
-  });
-}
-
 interface Found {
   first: number;
   capture: Omit<Capture, "slot">;
@@ -275,9 +301,7 @@ function elementOfRead(component: ComponentWork, node: Node): Node | undefined {
 
 function declaringLoop(id: Identifier, start: number): ArrowFunction | FunctionExpression | undefined {
   for (let current = id.parent; current.kind !== SyntaxKind.SourceFile; current = current.parent) {
-    const call = current.parent;
-    const loop = isCallExpression(call) ? mapCallbackOf(call)?.callback : undefined;
-    if (loop === current && current.getStart() <= start && start < current.end) return loop;
+    if (isMapCallback(current) && current.getStart() <= start && start < current.end) return current;
   }
   return undefined;
 }
@@ -340,18 +364,18 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const name = names.get(id);
     if (name === undefined) continue;
     if (name.class === "node") {
-      reachesNode(work, id, nodeName(work, id, name));
+      reportAt(work, ss1134, id, nodeName(work, id, name));
       continue;
     }
     if (name.class === "bundled") bundled.push(id);
     if (name.class !== "instance" && name.class !== "iteration") continue;
     if (assignmentOf(id) !== undefined) {
-      reportAssignment(work, id, id);
+      reportAt(work, ss1133, id, id.text);
       continue;
     }
     const { chain, path } = chainOf(work, id);
     if (chain !== id && assignmentOf(chain) !== undefined) {
-      reportAssignment(work, id, chain);
+      reportAt(work, ss1133, chain, id.text);
       continue;
     }
     const key = name.declaration?.start ?? id.getStart();
@@ -359,14 +383,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     if (variable !== undefined) {
       if (!secrets.has(key)) {
         secrets.add(key);
-        report(work, {
-          code: ss1132.code,
-          severity: ss1132.severity,
-          start: id.getStart(),
-          end: id.end,
-          message: ss1132.message(id.text, variable),
-          fix: ss1132.fix(id.text, variable),
-        });
+        reportAt(work, ss1132, id, id.text, variable);
       }
       continue;
     }
@@ -394,6 +411,11 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
   for (const [state, call] of syntax.stateCalls) {
     const argument = call.arguments[0];
     if (argument === undefined || isLiteralInitialiser(argument)) continue;
+    const variable = envIn(component, names, argument, new Set());
+    if (variable !== undefined) {
+      reportAt(work, ss1132, argument, state.name, variable);
+      continue;
+    }
     found.push({
       first: argument.getStart(),
       capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general" },
@@ -445,14 +467,14 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
       continue;
     }
     if (holdsAwait(statement)) {
-      reachesNode(work, origin, `\`${id.text}\`, a module-scope value computed with \`await\`,`);
+      reportAt(work, ss1134, origin, `\`${id.text}\`, a module-scope value computed with \`await\`,`);
       continue;
     }
     for (const inner of identifiersIn(statement)) {
       const name = names.get(inner);
       const site = name?.declaration?.start;
       if (name?.class === "node") {
-        reachesNode(work, origin, `\`${id.text}\`, a module-scope value that reads ${nodeName(work, inner, name)},`);
+        reportAt(work, ss1134, origin, `\`${id.text}\`, a module-scope value that reads ${nodeName(work, inner, name)},`);
         break;
       }
       if (name?.class !== "bundled" || site === undefined) continue;
@@ -516,37 +538,9 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>): v
       capture.shape = queries.shape(type);
       if (verdict === "yes") continue;
       const chain = tree.text.slice(capture.expression.start, capture.expression.end);
-      if (verdict === "promise") {
-        report(work, {
-          code: ss1002.code,
-          severity: ss1002.severity,
-          start: node.getStart(),
-          end: node.end,
-          message: ss1002.message(chain),
-          fix: ss1002.fix(chain),
-        });
-        continue;
-      }
-      if (verdict === "html") {
-        report(work, {
-          code: ss1003.code,
-          severity: ss1003.severity,
-          start: node.getStart(),
-          end: node.end,
-          message: ss1003.message(chain),
-          fix: ss1003.fix(chain),
-        });
-        continue;
-      }
-      const shown = session.typeToString(type);
-      report(work, {
-        code: ss1131.code,
-        severity: ss1131.severity,
-        start: node.getStart(),
-        end: node.end,
-        message: ss1131.message(chain, shown),
-        fix: ss1131.fix(chain, shown),
-      });
+      if (verdict === "promise") reportAt(work, ss1002, node, chain);
+      else if (verdict === "html") reportAt(work, ss1003, node, chain);
+      else reportAt(work, ss1131, node, chain, session.typeToString(type));
     }
   }
 }

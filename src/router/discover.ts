@@ -2,11 +2,9 @@ import { readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2001 from "../compiler/diagnostics/ss2001.ts";
-import { paramOf, type Route } from "./routes.ts";
+import { byCodeUnit, paramOf, type Route } from "./routes.ts";
 
 const layoutName = "_layout.tsx";
-
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 function walk(dir: string, prefix: string, out: string[]): void {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

@@ -6,6 +6,8 @@ export interface Route {
   params: readonly string[];
 }
 
+export const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 type Urls = "directory" | "file";
 type Params = Readonly<Record<string, string>>;
 

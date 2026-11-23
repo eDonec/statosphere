@@ -307,6 +307,157 @@ const allowed: readonly (readonly [string, string])[] = [
   ["a client function as an on* value", box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={inc}>{n}</button>;"])],
 ];
 
+const twoClicks = (form: string): string =>
+  box(["let n = $state(0);", `return <div><button onClick={(e) => { ${form}; n += 1; }}>a</button><button onClick={() => (n -= 1)}>b</button></div>;`]);
+
+const review = {
+  shorthandCapture: box(["let n = $state(0);", "return <button onClick={() => console.log({ step, n })}>{n}</button>;"], "{ step }: { step: number }"),
+  shorthandAssign: box(["let n = $state(0);", "return <button onClick={() => ({ n } = { n: 2 })}>{n}</button>;"]),
+  shorthandBinding: box(["let n = $state(0);", "return <button onClick={() => (n += 1)}>{JSON.stringify({ n })}</button>;"]),
+  shorthandReach: box(["let n = $state(0);", "return <button onClick={() => (n = wrap.load())}>{n}</button>;"], "", [
+    "function load() {",
+    "  return 1;",
+    "}",
+    "const wrap = { load };",
+    "",
+  ]),
+  nonNullAssign: box(["let n = $state(0);", "return <button onClick={() => { n! += 1; }}>{n}</button>;"]),
+  asIncrement: box(["let n = $state(0);", "return <button onClick={() => { (n as number)++; }}>{n}</button>;"]),
+  satisfiesAssign: box(["let n = $state(0);", "return <button onClick={() => { (n satisfies number) = 2; }}>{n}</button>;"]),
+  intersection: box(["let n = $state(0);", "return <button onClick={() => (n += 1)}>{n}</button>;"], "props: { a: number } & { b: string }"),
+  typeParameter: [
+    "export function Box<P>(props: P) {",
+    "  let n = $state(0);",
+    "  return <button onClick={() => (n += 1)}>{n}{String(props)}</button>;",
+    "}",
+    "",
+  ].join("\n"),
+  loopDerived: box(
+    ["let count = $state(0);", "const big = $derived(count > step);", "return <ul onClick={() => (count += 1)}>{rows.map((step) => <li hidden={big && step > 0}>x</li>)}</ul>;"],
+    "{ rows, step }: { rows: number[]; step: number }",
+  ),
+  deepPush: box(["let data = $state({ list: [1] });", "return <button onClick={() => data.list.push(2)}>{data.list.length}</button>;"]),
+  wholeEnv: box(["const all = JSON.stringify(process.env);", 'let n = $state("");', "return <button onClick={() => (n = all)}>{n}</button>;"]),
+};
+
+const escapes: readonly (readonly [string, string, boolean])[] = [
+  ["a destructuring of the event", "const { currentTarget } = e; console.log(currentTarget)", false],
+  ["an alias of the event", "const ev = e; console.log(ev)", false],
+  ["the event given to new", "console.log(new WeakRef(e))", false],
+  ["the event in an array", "console.log([e])", false],
+  ["a computed member of the event", 'console.log(e["currentTarget"])', false],
+  ["the event in a shorthand property", "console.log({ e })", false],
+  ["a plain member read of the event", "console.log(e.currentTarget, e.type)", true],
+];
+
+const reviewRefusals: readonly (readonly [string, string, string, string, number])[] = [
+  [
+    "non-null-nested",
+    box(["let n = $state(0);", "return <button onClick={() => setTimeout(() => { n!++; }, 10)}>+</button>;"]),
+    "n!++",
+    "State assigned inside a function nested in client code",
+    3,
+  ],
+  [
+    "call-nested",
+    box(["let n = $state(0);", "const inc = () => (n += 1);", "return <button onClick={() => setTimeout(() => inc(), 1000)}>{n}</button>;"]),
+    "inc(), 1000",
+    "State assigned inside a function nested in client code",
+    3,
+  ],
+  [
+    "call-then",
+    box(["let n = $state(\"\");", "const done = (t: string) => (n = t);", "return <button onClick={() => fetch(\"/\").then((r) => r.text()).then((t) => done(t))}>{n}</button>;"]),
+    "done(t)",
+    "State assigned inside a function nested in client code",
+    3,
+  ],
+  [
+    "call-await",
+    box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={async () => { await Promise.resolve(); inc(); }}>{n}</button>;"]),
+    "inc(); }",
+    "State assigned after an `await`",
+    3,
+  ],
+  [
+    "call-transitive",
+    box(["let n = $state(0);", "const inc = () => (n += 1);", "const twice = () => { inc(); inc(); };", "return <button onClick={() => setTimeout(() => twice(), 10)}>{n}</button>;"]),
+    "twice(), 10",
+    "State assigned inside a function nested in client code",
+    3,
+  ],
+];
+
+const reviewCompiled: readonly (readonly [string, string])[] = [
+  ["a .map() in an inline handler", box(["let items = $state([1]);", "return <button onClick={() => (items = items.map((x) => x + 1))}>{items.length}</button>;"])],
+  [
+    "a .map() in a client function",
+    box(["let items = $state([1]);", "const bump = () => (items = items.map((x) => x + 1));", "return <button onClick={() => bump()}>{items.length}</button>;"]),
+  ],
+  [
+    "a .map() in a binding expression",
+    box(["let n = $state(0);", 'return <button onClick={() => (n += 1)}>{tags.map((t) => t + n).join(",")}</button>;'], "{ tags }: { tags: string[] }"),
+  ],
+  ["a .map() in a derived initialiser", box(["let n = $state(0);", "const all = $derived([1, 2].map((x) => x + n).join());", "return <button onClick={() => (n += 1)}>{all}</button>;"])],
+  ["a public variable by a computed key", box(['const key = process.env["PUBLIC_KEY"] ?? "";', 'let n = $state("");', "return <button onClick={() => (n = key)}>{n}</button>;"])],
+  ["a public variable through an alias of process", box(["const { env } = process;", 'const key = env.PUBLIC_KEY ?? "";', 'let n = $state("");', "return <button onClick={() => (n = key)}>{n}</button>;"])],
+  ["a public variable in a state initialiser", box(['let n = $state(process.env.PUBLIC_KEY ?? "");', 'return <button onClick={() => (n = "")}>{n}</button>;'])],
+];
+
+const reviewCoded: readonly (readonly [string, string, string, string])[] = [
+  [
+    "shorthand-node",
+    box(["let n = $state(0);", "return <button onClick={() => (n = wrap.load())}>{n}</button>;"], "", [
+      'import { readFileSync } from "node:fs";',
+      "function load() {",
+      '  return readFileSync("x", "utf8").length;',
+      "}",
+      "const wrap = { load };",
+      "",
+    ]),
+    "SS1134",
+    "wrap.load",
+  ],
+  ["non-null-push", box(["let rows = $state([1]);", "return <button onClick={() => rows!.push(2)}>{rows.length}</button>;"]), "SS1102", "rows!.push"],
+  ["deep-push", review.deepPush, "SS1102", "data.list.push"],
+  [
+    "derived-assigns",
+    box(["let n = $state(0);", "const inc = () => (n += 1);", "const d = $derived(inc());", "return <button onClick={() => inc()}>{d}</button>;"]),
+    "SS1101",
+    "inc());",
+  ],
+  ["state-env", box(['let t = $state(process.env.API_TOKEN ?? "");', 'return <button onClick={() => (t = "")}>{t}</button>;']), "SS1132", "process.env.API_TOKEN"],
+  ["state-env-local", box(['const tok = process.env.X ?? "";', "let s = $state(tok);", 'return <button onClick={() => (s = "")}>{s}</button>;']), "SS1132", "tok);"],
+  ["state-env-object", box(['let s = $state({ token: process.env.X ?? "" });', 'return <button onClick={() => (s = { token: "" })}>{s.token}</button>;']), "SS1132", "{ token: process"],
+  ["env-computed", box(['const key = process.env["API_TOKEN"] ?? "";', 'let n = $state("");', "return <button onClick={() => (n = key)}>{n}</button>;"]), "SS1132", "key)"],
+  [
+    "env-shorthand",
+    box(['const k = process.env.K ?? "";', "const cfg = { k };", 'let n = $state("");', "return <button onClick={() => (n = cfg.k)}>{n}</button>;"]),
+    "SS1132",
+    "cfg.k",
+  ],
+  [
+    "env-of-process",
+    box(["const { env } = process;", 'const k = env.API_TOKEN ?? "";', 'let n = $state("");', "return <button onClick={() => (n = k)}>{n}</button>;"]),
+    "SS1132",
+    "k)",
+  ],
+  ["env-whole", review.wholeEnv, "SS1132", "all)"],
+  ["env-spread", box(["const copy = { ...process.env };", 'let n = $state("");', 'return <button onClick={() => (n = copy.HOME ?? "")}>{n}</button>;']), "SS1132", "copy.HOME"],
+  ["env-alias-whole", box(["const e = process.env;", 'let n = $state("");', "return <button onClick={() => (n = String(e))}>{n}</button>;"]), "SS1132", "e))"],
+  ["global-process", box(["let n = $state(\"\");", 'return <button onClick={() => (n = K ?? "")}>{n}</button>;'], "", ["const K = globalThis.process.env.SECRET;", ""]), "SS1134", "K ??"],
+];
+
+for (const [name, source] of Object.entries(review)) files[`review/${name}.tsx`] = source;
+escapes.forEach(([, form], index) => {
+  files[`review/escape-${index}.tsx`] = twoClicks(form);
+});
+for (const [name, source] of reviewRefusals) files[`review/refuse-${name}.tsx`] = source;
+reviewCompiled.forEach(([, source], index) => {
+  files[`review/compiled-${index}.tsx`] = source;
+});
+for (const [name, source] of reviewCoded) files[`review/coded-${name}.tsx`] = source;
+
 for (const name of ["counter", "tabs", "captures", "derived"]) {
   files[`${name}/input.tsx`] = readFileSync(join(repoRoot, "fixtures", name, "input.tsx"), "utf8");
 }
@@ -786,7 +937,7 @@ describe("the flush plan of fixtures/derived", () => {
 
   test("a derived constant read once in a binding is inlined; one read more often, or never, is not", () => {
     assert.deepEqual(
-      derived?.derived.map((d) => [d.names.join(","), d.mask, d.readCount, d.inlined]),
+      derived?.derived.map((d) => [d.names.join(","), d.mask, d.reads.length, d.inlined]),
       [
         ["sum", 3, 3, false],
         ["left", 1, 1, true],
@@ -834,4 +985,99 @@ describe("ids after a collision", () => {
       message: `The components A in A.tsx and B in B.tsx have the same id, ${idOf("same.tsx#A", 5)}, even at five letters. Rename one of them.`,
     });
   });
+});
+
+describe("review fixes", () => {
+  const modelOf = (name: string) => {
+    const file = `review/${name}.tsx`;
+    const text = files[file] as string;
+    const analysis = analyse(inputOf(file));
+    const box = analysis.model.components.find((c) => c.name === "Box");
+    return { ...analysis, box, slice: (range: { start: number; end: number }) => text.slice(range.start, range.end) };
+  };
+
+  test("a shorthand property in client code reads the name it holds", () => {
+    const capture = modelOf("shorthandCapture");
+    assert.deepEqual(capture.diagnostics, []);
+    assert.deepEqual(capture.box?.captures.map((c) => capture.slice(c.expression)), ["step"]);
+
+    const assign = modelOf("shorthandAssign");
+    assert.deepEqual(assign.diagnostics, []);
+    assert.deepEqual(assign.box?.assignments.map((a) => assign.slice(a.range)), ["{ n } = { n: 2 }"]);
+    assert.deepEqual(assign.box?.handlers.map((h) => h.assignsMask), [1]);
+
+    const binding = modelOf("shorthandBinding");
+    assert.deepEqual(binding.box?.bindings.map((b) => [binding.slice(b.expression), b.mask]), [["JSON.stringify({ n })", 1]]);
+
+    const reach = modelOf("shorthandReach");
+    assert.deepEqual(reach.diagnostics, []);
+    assert.deepEqual(reach.model.clientScope.map(reach.slice), ["function load() {\n  return 1;\n}", "const wrap = { load };"]);
+  });
+
+  test("!, as and satisfies around a state name still assign it", () => {
+    for (const [name, written] of [
+      ["nonNullAssign", "n! += 1"],
+      ["asIncrement", "(n as number)++"],
+      ["satisfiesAssign", "(n satisfies number) = 2"],
+    ] as const) {
+      const { box, slice } = modelOf(name);
+      assert.deepEqual(box?.assignments.map((a) => slice(a.range)), [written], name);
+      assert.deepEqual(box?.handlers.map((h) => h.assignsMask), [1], name);
+    }
+  });
+
+  escapes.forEach(([name, , delegated], index) => {
+    test(`${name} ${delegated ? "keeps the handler delegated" : "makes the handler direct"}`, () => {
+      const { box, diagnostics } = modelOf(`escape-${index}`);
+      assert.deepEqual(diagnostics, []);
+      assert.deepEqual(box?.handlers.map((h) => h.delegated), [delegated, true]);
+    });
+  });
+
+  test("a props type the walk cannot look inside may hold Html, so the ownership filter is on", () => {
+    assert.equal(modelOf("intersection").box?.nested, true);
+    assert.equal(modelOf("typeParameter").box?.nested, true);
+  });
+
+  test("a derived constant read once on a many element with loop locals is not inlined", () => {
+    const { box, diagnostics } = modelOf("loopDerived");
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(box?.derived.map((d) => [d.names.join(), d.reads.length, d.inlined]), [["big", 1, false]]);
+  });
+
+  test("SS1102 below the state name gives the generic assignment as its fix", () => {
+    const { diagnostics } = modelOf("deepPush");
+    assert.deepEqual(diagnostics.map((d) => [d.code, d.fix]), [["SS1102", "data = <a new value>;"]]);
+  });
+
+  test("SS1132 for process.env used whole names process.env itself", () => {
+    const { diagnostics } = modelOf("wholeEnv");
+    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1132"]);
+    assert.match(diagnostics[0]?.message ?? "", /comes from `process\.env`\./);
+  });
+
+  for (const [name, , marker, what, milestone] of reviewRefusals) {
+    test(`refuses ${name}`, () => {
+      const file = `review/refuse-${name}.tsx`;
+      assert.throws(() => analyse(inputOf(file)), {
+        message: `${at(file, marker)}: ${what} is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`,
+      });
+    });
+  }
+
+  reviewCompiled.forEach(([name], index) => {
+    test(`compiles ${name}`, () => {
+      const analysis = analyse(inputOf(`review/compiled-${index}.tsx`));
+      assert.deepEqual(analysis.diagnostics, []);
+    });
+  });
+
+  for (const [name, , code, marker] of reviewCoded) {
+    test(`${name} is ${code} at its read`, () => {
+      const file = `review/coded-${name}.tsx`;
+      const { diagnostics } = analyse(inputOf(file));
+      assert.deepEqual(diagnostics.map((d) => d.code), [code]);
+      assert.equal(diagnostics[0]?.start, (files[file] as string).indexOf(marker));
+    });
+  }
 });

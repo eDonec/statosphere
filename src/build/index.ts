@@ -29,7 +29,7 @@ export interface BuildResult {
   report: Report;
 }
 
-const hasError = (diagnostics: readonly Diagnostic[]): boolean => diagnostics.some((d) => d.severity === "error");
+export const hasError = (diagnostics: readonly Diagnostic[]): boolean => diagnostics.some((d) => d.severity === "error");
 
 function unique(diagnostics: readonly Diagnostic[]): Diagnostic[] {
   const seen = new Set<string>();
@@ -43,14 +43,12 @@ function unique(diagnostics: readonly Diagnostic[]): Diagnostic[] {
 
 const failed = (diagnostics: readonly Diagnostic[]): BuildResult => ({ ok: false, diagnostics, report: { pages: [] } });
 
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 function pageChunks(client: ClientBuild | undefined, ids: readonly string[]): { entries: string[]; preloads: string[] } {
   if (client === undefined) return { entries: [], preloads: [] };
-  const entries = [...new Set(ids.flatMap((id) => client.chunks.get(id) ?? []))].sort(byCodeUnit);
+  const entries = [...new Set(ids.flatMap((id) => client.chunks.get(id) ?? []))].sort();
   const preloads = [...new Set(entries.flatMap((url) => client.imports.get(url) ?? []))]
     .filter((url) => !entries.includes(url))
-    .sort(byCodeUnit);
+    .sort();
   return { entries, preloads };
 }
 

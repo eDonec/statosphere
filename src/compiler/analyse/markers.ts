@@ -1,4 +1,4 @@
-import { isCallExpression, isJsxElement, isJsxExpression, isJsxSelfClosingElement, jsxTagName, mapCallbackOf, type Node } from "../ts/nodes.ts";
+import { isJsxElement, isJsxExpression, isJsxSelfClosingElement, isMapCallback, jsxTagName, type Node } from "../ts/nodes.ts";
 import { hostElementOf, isFunctionLike } from "./components.ts";
 import { type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
 import type { MarkedElement } from "./model.ts";
@@ -20,9 +20,7 @@ export function isHtml(element: Node, root: HostElement): boolean {
 
 export function innerLoop(element: Node, root: HostElement): Node | undefined {
   for (let current = element.parent; current !== root; current = current.parent) {
-    if (isFunctionLike(current) && isCallExpression(current.parent) && mapCallbackOf(current.parent)?.callback === current) {
-      return current;
-    }
+    if (isMapCallback(current)) return current;
   }
   return undefined;
 }
@@ -31,11 +29,8 @@ function countOf(work: Work, component: ComponentWork, element: Node): "one" | "
   const root = component.syntax.rootElement as HostElement;
   let count: "one" | "many" = "one";
   for (let current = element.parent; current !== root; current = current.parent) {
-    if (isFunctionLike(current)) {
-      const call = current.parent;
-      if (!isCallExpression(call) || mapCallbackOf(call)?.callback !== current) {
-        refuse(work, element, "A marked element inside a nested function that is not the inline callback of a `.map()` call", "none");
-      }
+    if (isFunctionLike(current) && !isMapCallback(current)) {
+      refuse(work, element, "A marked element inside a nested function that is not the inline callback of a `.map()` call", "none");
     }
     if (hostElementOf(current) === undefined) count = "many";
   }

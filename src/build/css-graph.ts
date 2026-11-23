@@ -10,7 +10,7 @@ import {
   toRootPath,
 } from "../compiler/plugin.ts";
 import type { ResolvedConfig } from "../config/define.ts";
-import type { Route } from "../router/routes.ts";
+import { byCodeUnit, type Route } from "../router/routes.ts";
 import { rootLayoutOf } from "./server-graph.ts";
 
 export type ModuleRecords = ReadonlyMap<string, ModuleRecord>;
@@ -26,8 +26,6 @@ export interface CssBuild {
   files: readonly OutputAsset[];
   stylesheets(route: Route, used: readonly string[]): readonly string[];
 }
-
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export function cssOrder(modules: ModuleRecords, routes: readonly Route[], rootLayout: string | undefined): string[] {
   const order: string[] = [];
@@ -46,7 +44,7 @@ export function cssOrder(modules: ModuleRecords, routes: readonly Route[], rootL
   };
   if (rootLayout !== undefined) visit(rootLayout);
   const starts = new Set(routes.flatMap((route) => [route.file, ...route.layouts]));
-  for (const file of [...starts].sort(byCodeUnit)) visit(file);
+  for (const file of [...starts].sort()) visit(file);
   return order;
 }
 

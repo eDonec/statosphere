@@ -51,7 +51,6 @@ export interface DerivedConstant {
   declaration: Range;
   expression: Range;
   mask: number;
-  readCount: number;
   inlined: boolean;
   reads: readonly DerivedRead[];
 }
@@ -66,8 +65,6 @@ export interface ClientFunction {
   name: string;
   declaration: Range;
   keyword: string | undefined;
-  assignsMask: number;
-  readsMask: number;
 }
 
 export interface MarkedElement {

@@ -1993,6 +1993,35 @@ machine of the M0 figure, 3.5 s), Node 24.22.2. The target of `SPEC.md`
     not in the message: `$c` and `$v` receive values and offsets, not
     source text.
 
+**Review round (2026-11-23).** Three read-only reviews of the finished
+diff (over-engineering, correctness, security) found 14 correctness
+defects, 5 security gaps and about 200 removable lines. Fixed without a
+decision: names hidden by shorthand properties and by `!`, `as` and
+`satisfies`; an assigning client function called from a nested callback or
+after `await` (refusal 21); `.map()` inside client code wrongly refused;
+uses of the event parameter that must make a handler direct; `nested` for
+an intersection or type-parameter props type; an inlined derived
+expression captured by a loop local; `SS1101` for a derived initialiser
+that calls an assigning client function; `SS1102` for a mutating method
+below the state name; `SS1132` for `$state(process.env.X)`, for
+`process.env["X"]`, shorthand, `{ env } = process` and `process.env` used
+whole; `SS1134` for `globalThis.process`; a carriage return in a
+single-string `data-v`.
+
+The owner decided on 2026-11-23, recorded in `SPEC.md` 16.4, 21, 26 and
+28.2: the ownership test is `closest("[data-c=<id>]") === root`; `srcdoc`
+bound to state is refused and `data` on `<object>` is a URL attribute;
+the client variant keeps exported module-scope declarations.
+
+Known limits of M1, left as they are: a component function declared
+inside a live component is not checked for state reads; the text wrapper
+is written inside `textarea`, `option`, `select`, `title` and SVG text,
+where a `<span>` cannot exist; a live component whose root is an SVG child
+element such as `<g>` gets HTML property statements. Each compiles with no
+error and misbehaves in the browser. A general attribute or style
+statement pastes the author's expression two to four times, and a
+destructured derived constant emits one function per name.
+
 ## Gate
 
 *   **Compilation/Build**: `npm run build`.

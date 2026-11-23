@@ -12,16 +12,14 @@ import {
 } from "../compiler/plugin.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
+import { byCodeUnit } from "../router/routes.ts";
 
 export interface ClientBuild {
   chunks: ReadonlyMap<string, string>;
   imports: ReadonlyMap<string, readonly string[]>;
-  sizes: ReadonlyMap<string, number>;
   files: readonly OutputAsset[];
   diagnostics: readonly Diagnostic[];
 }
-
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 function chunkName(file: string): string {
   return basename(file, extname(file))
@@ -97,14 +95,13 @@ export async function buildClient(options: {
   const chunks = new Map<string, string>();
   const imports = new Map<string, readonly string[]>();
   for (const [output, meta] of Object.entries(result.metafile.outputs).sort(([a], [b]) => byCodeUnit(a, b))) {
-    imports.set(url(output), staticImports(result.metafile, output).map(url).sort(byCodeUnit));
+    imports.set(url(output), staticImports(result.metafile, output).map(url).sort());
     const id = meta.entryPoint?.startsWith("stato:component/") ? meta.entryPoint.slice("stato:component/".length) : undefined;
     if (id !== undefined) chunks.set(id, url(output));
   }
   return {
     chunks,
     imports,
-    sizes: new Map(files.map((file) => [url(file.path), file.contents.byteLength])),
     files,
     diagnostics: diagnostics.sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.message, b.message)),
   };

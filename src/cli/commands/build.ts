@@ -6,7 +6,7 @@ import { format } from "../../compiler/diagnostics/index.ts";
 import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
 
-function sourceOf(root: string, file: string): string {
+export function sourceOf(root: string, file: string): string {
   try {
     return readFileSync(join(root, file), "utf8");
   } catch {

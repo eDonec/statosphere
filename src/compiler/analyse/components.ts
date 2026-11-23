@@ -13,7 +13,6 @@ import {
   isJsxElement,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
-  isParenthesizedExpression,
   isReturnStatement,
   type JsxTagged,
   jsxAttributeName,
@@ -21,10 +20,11 @@ import {
   type Node,
   type ReturnStatement,
   runeOf,
+  unwrap,
   walk,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
-import { type ComponentSyntax, type ComponentWork, type HostElement, report, type Work } from "./index.ts";
+import { type ComponentSyntax, type ComponentWork, type HostElement, rangeOf, reportAt, type Work } from "./index.ts";
 
 export function isFunctionLike(node: Node): boolean {
   return isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node);
@@ -48,12 +48,6 @@ function isLive(fn: ComponentFunction): boolean {
     return undefined;
   });
   return live;
-}
-
-function unwrap(node: Node): Node {
-  let inner = node;
-  while (isParenthesizedExpression(inner)) inner = inner.expression;
-  return inner;
 }
 
 export function hostElementOf(node: Node): HostElement | undefined {
@@ -106,19 +100,12 @@ function checkRoot(work: Work, component: ComponentWork): void {
   if (syntax.rootElement !== undefined) {
     const root = syntax.rootElement;
     const tag = jsxTagName(isJsxElement(root) ? root.openingElement : root);
-    component.root = { start: root.getStart(), end: root.end };
+    component.root = rangeOf(root);
     component.rootHtml = tag !== "svg" && tag !== "math";
     return;
   }
   const at = syntax.returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn);
-  report(work, {
-    code: ss1001.code,
-    severity: ss1001.severity,
-    start: at.getStart(),
-    end: at.end,
-    message: ss1001.message(component.name),
-    fix: ss1001.fix(component.name),
-  });
+  reportAt(work, ss1001, at, component.name);
 }
 
 export function findComponents(work: Work): void {

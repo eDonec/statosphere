@@ -4,9 +4,9 @@ import { nonBubblingEvents } from "../html-tables.ts";
 import {
   type ArrowFunction,
   type FunctionExpression,
+  identifiersIn,
   isArrowFunction,
   isBlock,
-  isCallExpression,
   isFunctionDeclaration,
   isFunctionExpression,
   isHostTag,
@@ -23,15 +23,17 @@ import {
   type Node,
   NodeFlags,
   SyntaxKind,
+  unwrap,
   walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
-import { assignsIn, callsMask, maskOf, unwrap } from "./classify.ts";
+import { assignsIn, callsMask, maskOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
-import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, refuse, report, type Work } from "./index.ts";
+import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Handler, Range } from "./model.ts";
 
 const passiveEvents: ReadonlySet<string> = new Set(["scroll", "wheel", "touchstart", "touchmove"]);
+const stopping: ReadonlySet<string> = new Set(["stopPropagation", "stopImmediatePropagation"]);
 const pointerCaptureEvents: ReadonlySet<string> = new Set(["gotpointercapture", "lostpointercapture"]);
 
 function alreadyFired(event: string, tag: string): boolean {
@@ -65,53 +67,17 @@ function eventOf(attribute: string): { event: string; capture: boolean } {
 function eventUse(fn: ArrowFunction | FunctionExpression, parameter: string): { escapes: boolean; currentTargets: Range[] } {
   let escapes = false;
   const currentTargets: Range[] = [];
-  walk(fn.body, (node) => {
-    if (isCallExpression(node)) {
-      const callee = node.expression;
-      if (isPropertyAccessExpression(callee) && isIdentifier(callee.expression) && callee.expression.text === parameter) {
-        const method = callee.name.text;
-        if (method === "stopPropagation" || method === "stopImmediatePropagation") escapes = true;
-      }
-      if (node.arguments.some((argument) => {
-        const inner = unwrap(argument);
-        return isIdentifier(inner) && inner.text === parameter;
-      })) {
-        escapes = true;
-      }
-    }
-    if (isPropertyAccessExpression(node) && isIdentifier(node.expression) && node.expression.text === parameter && node.name.text === "currentTarget") {
-      currentTargets.push(rangeOf(node));
-    }
-    return undefined;
-  });
+  for (const id of identifiersIn(fn.body)) {
+    if (id.text !== parameter) continue;
+    const member = id.parent;
+    if (!isPropertyAccessExpression(member) || member.expression !== id || stopping.has(member.name.text)) escapes = true;
+    else if (member.name.text === "currentTarget") currentTargets.push(rangeOf(member));
+  }
   return { escapes, currentTargets };
 }
 
-function unsupported(work: Work, found: HandlerSyntax): void {
-  const at = found.value ?? found.attribute;
-  const name = jsxAttributeName(found.attribute);
-  report(work, {
-    code: ss1200.code,
-    severity: ss1200.severity,
-    start: at.getStart(),
-    end: at.end,
-    message: ss1200.message(name),
-    fix: ss1200.fix(name),
-  });
-}
-
 function passedHandler(work: Work, attribute: JsxAttribute): void {
-  const opening = attribute.parent.parent as JsxTagged;
-  const prop = jsxAttributeName(attribute);
-  const name = jsxTagName(opening);
-  report(work, {
-    code: ss1201.code,
-    severity: ss1201.severity,
-    start: attribute.getStart(),
-    end: attribute.end,
-    message: ss1201.message(name, prop),
-    fix: ss1201.fix(name, prop),
-  });
+  reportAt(work, ss1201, attribute, jsxTagName(attribute.parent.parent as JsxTagged), jsxAttributeName(attribute));
 }
 
 function componentAttributes(component: ComponentWork): { attribute: JsxAttribute; value: Node }[] {
@@ -193,7 +159,7 @@ export function findHandlers(work: Work, names: Names): void {
         }
       }
       if (handler === undefined) {
-        unsupported(work, found);
+        reportAt(work, ss1200, found.value ?? found.attribute, attribute);
         continue;
       }
       if (handler.capture || nonBubblingEvents.has(handler.event)) syntax.direct.add(handler);
