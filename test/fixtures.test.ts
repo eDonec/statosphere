@@ -19,9 +19,13 @@ const folders = readdirSync(fixturesRoot)
   .filter((name) => name !== "diagnostics" && statSync(join(fixturesRoot, name)).isDirectory())
   .sort();
 
+const expectedFiles = new Set(["server.ts", "client.ts", "layout.server.ts"]);
+const helpersOf = (name: string): string[] =>
+  readdirSync(join(fixturesRoot, name)).filter((file) => file.endsWith(".ts") && !expectedFiles.has(file)).sort();
+
 const sources: Record<string, string> = {};
 for (const name of folders) {
-  for (const file of ["input.tsx", "layout.tsx"]) {
+  for (const file of ["input.tsx", "layout.tsx", ...helpersOf(name)]) {
     const path = join(fixturesRoot, name, file);
     if (existsSync(path)) sources[`${name}/${file}`] = readFileSync(path, "utf8");
   }
@@ -240,6 +244,7 @@ describe("feature fixtures", () => {
       const root = writeSite(`fixture-${name}`, {
         "server.ts": page.server.code,
         ...(layout === undefined ? {} : { "layout.server.ts": layout.server.code }),
+        ...Object.fromEntries(helpersOf(name).map((file) => [file, sources[`${name}/${file}`] as string])),
       });
       const render = (await import(pathToFileURL(join(repoRoot, "dist", "render", "index.js")).href)) as typeof Render;
       const ctx = render.createContext(site);

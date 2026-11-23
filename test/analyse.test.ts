@@ -469,9 +469,24 @@ files["decisions/exports.tsx"] = box(
   "",
   [
     'import { readFileSync } from "node:fs";',
+    'import { loadPosts } from "../lib/posts.ts";',
     "const base = 2;",
     "const unused = 9;",
     "export const STEP = base + 3;",
+    'export const PAIR = [1, { a: "b" }];',
+    "export const posts = loadPosts();",
+    "export const stamp = Date.now();",
+    "function inner(n: number) {",
+    "  return n + base;",
+    "}",
+    "export function clamp(n: number) {",
+    "  return Math.max(0, inner(n));",
+    "}",
+    "export function fresh() {",
+    "  return loadPosts();",
+    "}",
+    "export const made = new Map();",
+    "export const tagged = String.raw`a`;",
     'export const RAW = readFileSync("x", "utf8");',
     "const size = RAW.length;",
     "export function twice(n: number) {",
@@ -1189,7 +1204,7 @@ describe("the owner decisions of 2026-11-23", () => {
     assert.deepEqual(model.components[0]?.bindings.map((b) => b.target), [{ kind: "attribute", name: "data" }]);
   });
 
-  test("the client variant keeps exported declarations and what they read, and leaves out what only the build can run", () => {
+  test("the client variant keeps only inert exported declarations and what they read, and leaves out re-exports", () => {
     const text = files["decisions/exports.tsx"] as string;
     const slice = (range: { start: number; end: number }): string => text.slice(range.start, range.end);
     const { model, diagnostics } = analyse(inputOf("decisions/exports.tsx"));
@@ -1198,11 +1213,12 @@ describe("the owner decisions of 2026-11-23", () => {
     assert.deepEqual(model.clientScope.map(slice), [
       "const base = 2;",
       "export const STEP = base + 3;",
+      'export const PAIR = [1, { a: "b" }];',
+      "function inner(n: number) {\n  return n + base;\n}",
+      "export function clamp(n: number) {\n  return Math.max(0, inner(n));\n}",
       "export function twice(n: number) {\n  return n * STEP;\n}",
       "export class Tally {}",
       "function hidden() {\n  return base;\n}",
-      'export * from "./other.ts";',
-      'export { other } from "./other.ts";',
     ]);
     assert.deepEqual(model.clientExports.map((list) => list.map(slice)), [["hidden as shown"]]);
   });

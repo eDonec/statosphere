@@ -8,6 +8,7 @@ import ss1133 from "../diagnostics/ss1133.ts";
 import ss1134 from "../diagnostics/ss1134.ts";
 import {
   type ArrowFunction,
+  callsAtLoad,
   type FunctionExpression,
   type Identifier,
   identifiersIn,
@@ -468,12 +469,9 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
     if (marked.has(statement)) continue;
     marked.add(statement);
     if (isImportDeclaration(statement)) {
+      if (read === undefined) return false;
       const specifier = isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : "";
-      if (read === undefined) {
-        if (isStatosphere(specifier) || isNodeModule(specifier)) return false;
-      } else if (isStatosphere(specifier)) {
-        refuse(work, read.origin, "Client code that reads a name imported from `statosphere`", "none");
-      }
+      if (isStatosphere(specifier)) refuse(work, read.origin, "Client code that reads a name imported from `statosphere`", "none");
       continue;
     }
     if (holdsAwait(statement)) {
@@ -481,7 +479,7 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
       reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value computed with \`await\`,`);
       continue;
     }
-    if (read === undefined && holdsJsx(statement)) return false;
+    if (read === undefined && (holdsJsx(statement) || callsAtLoad(statement))) return false;
     for (const inner of identifiersIn(statement)) {
       const name = names.get(inner);
       const site = name?.declaration?.start;
@@ -500,7 +498,8 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
 }
 
 function markExport(work: Work, names: Names, marked: Set<Statement>, statement: Statement): boolean {
-  const trial = new Set(marked);
+  if (marked.has(statement)) return true;
+  const trial = new Set<Statement>();
   if (!mark(work, names, trial, [{ statement, read: undefined }])) return false;
   for (const kept of trial) marked.add(kept);
   return true;
@@ -510,9 +509,6 @@ function reachExports(work: Work, names: Names, marked: Set<Statement>): void {
   const { tree } = work.input;
   const exports = moduleExports(tree);
   for (const statement of exports.declarations) markExport(work, names, marked, statement);
-  for (const { statement, specifier } of exports.reexports) {
-    if (!isNodeModule(specifier) && !isStatosphere(specifier)) marked.add(statement);
-  }
   for (const { statement, specifiers } of exports.lists) {
     const kept = specifiers.filter(({ local }) => {
       const declaration = tree.statements.find((s) => topLevelNames(s).includes(local));
