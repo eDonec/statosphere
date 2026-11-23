@@ -458,6 +458,46 @@ reviewCompiled.forEach(([, source], index) => {
 });
 for (const [name, source] of reviewCoded) files[`review/coded-${name}.tsx`] = source;
 
+const decisionRefusals: readonly (readonly [string, string, string, string, number | "none"])[] = [
+  ["srcdoc", box(['let html = $state("");', "return <div><iframe srcdoc={html} /></div>;"]), "srcdoc=", "An `srcdoc` attribute bound to state", "none"],
+  ["object-data", box(['let url = $state("/a.pdf");', "return <div><object data={url} /></div>;"]), "data=", "A URL attribute (`data`) bound to state", 5],
+];
+for (const [name, source] of decisionRefusals) files[`decisions/${name}.tsx`] = source;
+files["decisions/div-data.tsx"] = box(['let x = $state("a");', "return <div><p data={x}>p</p></div>;"]);
+files["decisions/exports.tsx"] = box(
+  ["let n = $state(0);", "return <button onClick={() => (n += 1)}>{n}</button>;"],
+  "",
+  [
+    'import { readFileSync } from "node:fs";',
+    "const base = 2;",
+    "const unused = 9;",
+    "export const STEP = base + 3;",
+    'export const RAW = readFileSync("x", "utf8");',
+    "const size = RAW.length;",
+    "export function twice(n: number) {",
+    "  return n * STEP;",
+    "}",
+    "export class Tally {}",
+    "function hidden() {",
+    "  return base;",
+    "}",
+    "export { hidden as shown, size };",
+    'export type Kind = "a";',
+    "export { type Kind as K };",
+    "export const later = await Promise.resolve(unused);",
+    "export const icon = <i>x</i>;",
+    "export function Static() {",
+    "  return <p>s</p>;",
+    "}",
+    'export * from "./other.ts";',
+    'export { other } from "./other.ts";',
+    'export type { Other } from "./other.ts";',
+    'export { readFileSync as read } from "node:fs";',
+    "export { Static as Plain, Box as Live };",
+    "",
+  ],
+);
+
 for (const name of ["counter", "tabs", "captures", "derived"]) {
   files[`${name}/input.tsx`] = readFileSync(join(repoRoot, "fixtures", name, "input.tsx"), "utf8");
 }
@@ -505,7 +545,7 @@ function workOf(file: string, pageModule = false): Work {
     input: inputOf(file, pageModule),
     components: [],
     diagnostics: [],
-    module: { clientImports: [], clientScope: [], clientOnlyImports: [] },
+    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [] },
   };
 }
 
@@ -1080,4 +1120,38 @@ describe("review fixes", () => {
       assert.equal(diagnostics[0]?.start, (files[file] as string).indexOf(marker));
     });
   }
+});
+
+describe("the owner decisions of 2026-11-23", () => {
+  for (const [name, , marker, what, milestone] of decisionRefusals) {
+    test(`refuses ${name}`, () => {
+      const file = `decisions/${name}.tsx`;
+      const ending = endings[milestone] ?? `is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`;
+      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
+    });
+  }
+
+  test("data on an element other than object is an ordinary attribute binding", () => {
+    const { model, diagnostics } = analyse(inputOf("decisions/div-data.tsx"));
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(model.components[0]?.bindings.map((b) => b.target), [{ kind: "attribute", name: "data" }]);
+  });
+
+  test("the client variant keeps exported declarations and what they read, and leaves out what only the build can run", () => {
+    const text = files["decisions/exports.tsx"] as string;
+    const slice = (range: { start: number; end: number }): string => text.slice(range.start, range.end);
+    const { model, diagnostics } = analyse(inputOf("decisions/exports.tsx"));
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(model.clientImports, []);
+    assert.deepEqual(model.clientScope.map(slice), [
+      "const base = 2;",
+      "export const STEP = base + 3;",
+      "export function twice(n: number) {\n  return n * STEP;\n}",
+      "export class Tally {}",
+      "function hidden() {\n  return base;\n}",
+      'export * from "./other.ts";',
+      'export { other } from "./other.ts";',
+    ]);
+    assert.deepEqual(model.clientExports.map((list) => list.map(slice)), [["hidden as shown"]]);
+  });
 });

@@ -141,6 +141,7 @@ export interface ComponentWork {
 export interface ModuleWork {
   clientImports: Range[];
   clientScope: Range[];
+  clientExports: Range[][];
   clientOnlyImports: Range[];
 }
 
@@ -284,7 +285,7 @@ export function analyse(input: AnalyseInput): Analysis {
     input,
     components: [],
     diagnostics: [],
-    module: { clientImports: [], clientScope: [], clientOnlyImports: [] },
+    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [] },
   };
   const finish = (): Analysis => ({
     model: { file: input.file, components: work.components.map(strip), ...work.module },

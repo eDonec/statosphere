@@ -1819,7 +1819,7 @@ These are tests in the framework's repository. Sizes are minified, before compre
 | `Counter` chunk ([section 4](#4-at-a-glance))                 | 300 bytes      |
 | `Tabs` chunk ([11.3](#113-tabs-loops-markers-and-delegation)) | 450 bytes      |
 
-Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 423 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. The rows below are still design targets:
+Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 428 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. The rows below are still design targets:
 
 | Artefact                                                      | Ceiling        |
 | ------------------------------------------------------------- | -------------- |

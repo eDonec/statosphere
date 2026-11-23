@@ -49,8 +49,12 @@ export const booleanAttributes: ReadonlySet<string> = new Set([
   "shadowrootserializable",
 ]);
 
-// SPEC.md section 21, URL attributes, with xlink:href, the SVG form of href.
-export const urlAttributes: ReadonlySet<string> = new Set(["href", "src", "action", "formaction", "poster", "xlink:href"]);
+// SPEC.md section 21, URL attributes, with xlink:href, the SVG form of href; isUrlAttribute adds data on <object>.
+const urlAttributes: ReadonlySet<string> = new Set(["href", "src", "action", "formaction", "poster", "xlink:href"]);
+
+export function isUrlAttribute(lowerName: string, tag: string): boolean {
+  return urlAttributes.has(lowerName) || (lowerName === "data" && tag === "object");
+}
 
 // SPEC.md section 21, media src.
 export const mediaElements: ReadonlySet<string> = new Set(["img", "video", "audio", "source", "track"]);

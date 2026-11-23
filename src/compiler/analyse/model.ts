@@ -8,6 +8,7 @@ export interface ModuleModel {
   components: readonly ComponentModel[];
   clientImports: readonly Range[];
   clientScope: readonly Range[];
+  clientExports: readonly (readonly Range[])[];
   clientOnlyImports: readonly Range[];
 }
 

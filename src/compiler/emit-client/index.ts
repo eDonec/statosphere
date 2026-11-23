@@ -20,10 +20,19 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
     out.copy(range.start, range.end);
     out.insert("\n");
   }
+  for (const specifiers of model.clientExports) {
+    out.insert("export { ");
+    specifiers.forEach((range, index) => {
+      if (index > 0) out.insert(", ");
+      out.copy(range.start, range.end);
+    });
+    out.insert(" };\n");
+  }
+  const before = kept.length + model.clientExports.length;
   model.components
     .filter((component) => component.live)
     .forEach((component, index) => {
-      if (index > 0 || kept.length > 0) out.insert("\n");
+      if (index > 0 || before > 0) out.insert("\n");
       writeAttach(out, component, source);
     });
   const { text, ranges } = out.finish();

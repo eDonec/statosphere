@@ -174,7 +174,7 @@ function lookups(component: ComponentModel, flush: boolean): number[] {
 function writeLookups(out: Splice, component: ComponentModel, flush: boolean): void {
   const markers = lookups(component, flush);
   const owned = component.nested && (markers.length > 0 || component.handlers.some((handler) => handler.delegated));
-  if (owned) out.insert(`${indent}const $own = ($el) => $el.closest("[data-c]") === $root;\n`);
+  if (owned) out.insert(`${indent}const $own = ($el) => $el.closest("[data-c=${component.id}]") === $root;\n`);
   for (const marker of markers) {
     const many = elementOf(component, marker)?.count === "many";
     const selector = JSON.stringify(`[data-r=${component.id}${marker}]`);

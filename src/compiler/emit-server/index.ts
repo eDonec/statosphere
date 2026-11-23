@@ -1,6 +1,6 @@
 import type { ComponentModel, MarkedElement, ModuleModel } from "../analyse/model.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
-import { urlAttributes } from "../html-tables.ts";
+import { isUrlAttribute } from "../html-tables.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
   type ComponentFunction,
@@ -54,7 +54,7 @@ function contextUse(node: Node, headNames: ReadonlySet<string>): string | undefi
   const tag = jsxTagName(node);
   if (!isHostTag(node)) return headNames.has(tag) ? `\`<${tag}>\`` : `The component call \`<${tag}>\``;
   for (const property of node.attributes.properties) {
-    if (isJsxAttribute(property) && urlAttributes.has(jsxAttributeName(property).toLowerCase())) {
+    if (isJsxAttribute(property) && isUrlAttribute(jsxAttributeName(property).toLowerCase(), tag)) {
       return `The URL attribute \`${jsxAttributeName(property)}\` on \`<${tag}>\``;
     }
   }
