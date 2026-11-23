@@ -77,7 +77,6 @@ export interface LiveComponent {
   id: string;
   file: string;
   name: string;
-  exportName: string | undefined;
 }
 
 export interface ClientPluginOptions {
@@ -294,8 +293,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
     const model = models.get(toRootPath(root, args.path))?.model;
     if (model === undefined || !model.components.some((component) => component.live)) return undefined;
-    const tree = session.tree(args.path);
-    const emitted = emitClient({ file: model.file, sourceText: tree.text, tree, model });
+    const emitted = emitClient({ sourceText: session.tree(args.path).text, model });
     return { contents: emitted.code, loader: "ts", resolveDir: dirname(args.path) };
   });
 }

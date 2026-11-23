@@ -21,6 +21,7 @@ import {
   isVariableDeclaration,
   isVariableDeclarationList,
   isVariableStatement,
+  isWrapper,
   type Node,
   NodeFlags,
   runeOf,
@@ -30,7 +31,7 @@ import {
 import type { Names } from "./captures.ts";
 import { assignmentOf, isCallee, isPureWrite, type Region, regionOf } from "./classify.ts";
 import { ownNodes } from "./components.ts";
-import { type ComponentWork, liveComponents, rangeOf, refuse, report, type Work } from "./index.ts";
+import { type ComponentWork, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { DerivedConstant } from "./model.ts";
 
 function declarationOf(call: CallExpression): VariableDeclaration | undefined {
@@ -115,14 +116,7 @@ export function readState(work: Work): void {
       if (declaration === undefined || !named || keyword(declaration) !== wanted || !atTopLevel(component, declaration)) {
         const name = declaration !== undefined && isIdentifier(declaration.name) ? declaration.name.text : "value";
         const value = argument === undefined ? "" : text.slice(argument.getStart(), argument.end);
-        report(work, {
-          code: ss1100.code,
-          severity: ss1100.severity,
-          start: call.getStart(),
-          end: call.end,
-          message: ss1100.message(rune, name, value),
-          fix: ss1100.fix(rune, name, value),
-        });
+        reportAt(work, ss1100, call, rune, name, value);
         continue;
       }
       if (!component.live) continue;
@@ -147,7 +141,6 @@ export function readState(work: Work): void {
         declaration: rangeOf(declaration),
         expression: initialiser,
         mask: 0,
-        readCount: 0,
         inlined: false,
         reads: [],
       };
@@ -157,14 +150,7 @@ export function readState(work: Work): void {
     }
     const over = component.states[31];
     if (over !== undefined) {
-      report(work, {
-        code: ss1103.code,
-        severity: ss1103.severity,
-        start: over.declaration.start,
-        end: over.declaration.end,
-        message: ss1103.message(component.name, component.states.length),
-        fix: ss1103.fix(component.name, component.states.length),
-      });
+      reportAt(work, ss1103, over.declaration, component.name, component.states.length);
     }
   }
 }
@@ -213,19 +199,20 @@ function methodFix(work: Work, name: string, method: string, call: CallExpressio
 
 function mutation(work: Work, id: Identifier): { range: Node; method: string; fix: string } | undefined {
   let node: Node = id;
-  while (
-    (isPropertyAccessExpression(node.parent) || isElementAccessExpression(node.parent)) &&
-    node.parent.expression === node
-  ) {
-    node = node.parent;
+  let depth = 0;
+  for (let parent = node.parent; ; parent = node.parent) {
+    if ((isPropertyAccessExpression(parent) || isElementAccessExpression(parent)) && parent.expression === node) depth += 1;
+    else if (!isWrapper(parent)) break;
+    node = parent;
   }
-  if (node === id) return undefined;
+  if (depth === 0) return undefined;
   const name = id.text;
   const call = node.parent;
   if (isPropertyAccessExpression(node) && isCallExpression(call) && call.expression === node) {
     const method = node.name.text;
-    if (node.expression !== id || !mutatingMethods.has(method)) return undefined;
-    return { range: call, method: `\`${method}\``, fix: methodFix(work, name, method, call) };
+    if (!mutatingMethods.has(method)) return undefined;
+    const fix = depth === 1 ? methodFix(work, name, method, call) : `${name} = <a new value>;`;
+    return { range: call, method: `\`${method}\``, fix };
   }
   if (isDeleteExpression(node.parent)) {
     return { range: node.parent, method: `\`delete ${source(work, node)}\``, fix: `${name} = <a new value>;` };
@@ -241,17 +228,6 @@ function mutation(work: Work, id: Identifier): { range: Node; method: string; fi
     }
   }
   return { range: assignment, method: `an assignment to \`${source(work, node)}\``, fix };
-}
-
-function assigned(work: Work, at: Node, name: string): void {
-  report(work, {
-    code: ss1101.code,
-    severity: ss1101.severity,
-    start: at.getStart(),
-    end: at.end,
-    message: ss1101.message(name),
-    fix: ss1101.fix(name),
-  });
 }
 
 function isServer(region: Region): boolean {
@@ -276,9 +252,9 @@ export function checkState(work: Work, names: Names): void {
       if (own === undefined) return undefined;
       const region = regionOf(component, node);
       if (own.kind === "function") {
-        if (isCallee(node) && isServer(region) && own.fn.assigns !== 0 && region.kind !== "derived") {
+        if (isCallee(node) && isServer(region) && own.fn.assigns !== 0) {
           const state = component.states.find((s) => (own.fn.assigns & (1 << s.bit)) !== 0);
-          assigned(work, node.parent, state?.name ?? node.text);
+          reportAt(work, ss1101, node.parent, state?.name ?? node.text);
         }
         return undefined;
       }
@@ -286,19 +262,12 @@ export function checkState(work: Work, names: Names): void {
       if (own.kind === "state") {
         const changed = mutation(work, node);
         if (changed !== undefined) {
-          report(work, {
-            code: ss1102.code,
-            severity: ss1102.severity,
-            start: changed.range.getStart(),
-            end: changed.range.end,
-            message: ss1102.message(name, changed.method, changed.fix),
-            fix: ss1102.fix(name, changed.method, changed.fix),
-          });
+          reportAt(work, ss1102, changed.range, name, changed.method, changed.fix);
           return undefined;
         }
         const assignment = assignmentOf(node);
         if (assignment !== undefined && isServer(region)) {
-          assigned(work, assignment, name);
+          reportAt(work, ss1101, assignment, name);
           return undefined;
         }
         if (assignment !== undefined && isPureWrite(node)) return undefined;
@@ -310,14 +279,7 @@ export function checkState(work: Work, names: Names): void {
           reported.add(declaration);
           const declared = source(work, declaration.name);
           const initialiser = source(work, declaration.initializer);
-          report(work, {
-            code: ss1105.code,
-            severity: ss1105.severity,
-            start: declaration.getStart(),
-            end: declaration.end,
-            message: ss1105.message(declared, name, initialiser),
-            fix: ss1105.fix(declared, name, initialiser),
-          });
+          reportAt(work, ss1105, declaration, declared, name, initialiser);
         }
         return undefined;
       }
@@ -325,14 +287,7 @@ export function checkState(work: Work, names: Names): void {
       if (statement !== undefined && !isVariableStatement(statement)) {
         if (!reported.has(statement)) {
           reported.add(statement);
-          report(work, {
-            code: ss1104.code,
-            severity: ss1104.severity,
-            start: statement.getStart(),
-            end: statement.end,
-            message: ss1104.message(name),
-            fix: ss1104.fix(name),
-          });
+          reportAt(work, ss1104, statement, name);
         }
         return undefined;
       }

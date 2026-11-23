@@ -128,6 +128,29 @@ const emitter = openEmitter("fixtures-parse", {
     "}",
     "",
   ].join("\n"),
+  "unit/review-shorthand.tsx": [
+    "export function Box({ step }: { step: number }) {",
+    "  let n = $state(0);",
+    "  const d = $derived(n + 1);",
+    "  return <button onClick={() => console.log({ step, n, d })}>{n}</button>;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/review-loop-derived.tsx": [
+    "export function Box({ rows, step }: { rows: number[]; step: number }) {",
+    "  let count = $state(0);",
+    "  const big = $derived(count > step);",
+    "  return <ul onClick={() => (count += 1)}>{rows.map((step) => <li hidden={big && step > 0}>x</li>)}</ul>;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/review-non-null.tsx": [
+    "export function Box() {",
+    "  let n = $state(0);",
+    "  return <button onClick={() => { n! += 1; }}>{n}</button>;",
+    "}",
+    "",
+  ].join("\n"),
   "unit/not-component.tsx": [
     "export function Helper() {",
     "  return 1;",
@@ -541,4 +564,29 @@ describe("emit-server", () => {
       );
     });
   }
+});
+
+describe("emit-client after the review", () => {
+  const clientOf = (file: string): string => {
+    const { client, diagnostics } = emitter.emit(file, { pageModule: false });
+    assert.deepEqual(diagnostics, []);
+    return client?.code ?? "";
+  };
+
+  test("a shorthand property keeps a capture and a state local, and names a derived read", () => {
+    const code = clientOf("unit/review-shorthand.tsx");
+    assert.ok(code.includes("const [step] = JSON.parse($root.dataset.p);"), code);
+    assert.ok(code.includes("console.log({ step, n, d: $d_d() })"), code);
+  });
+
+  test("a derived read on a many element with loop locals calls its function instead of pasting the initialiser", () => {
+    const code = clientOf("unit/review-loop-derived.tsx");
+    assert.ok(code.includes("const $d_big = () => (count > step);"), code);
+    assert.ok(code.includes("$el.hidden = $d_big() && step > 0;"), code);
+  });
+
+  test("an assignment through ! flushes", () => {
+    const code = clientOf("unit/review-non-null.tsx");
+    assert.ok(code.includes("$flush();"), code);
+  });
 });

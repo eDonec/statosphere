@@ -145,7 +145,7 @@ function writeState(out: Splice, component: ComponentModel): void {
 
 function writeDerived(out: Splice, component: ComponentModel, source: string): void {
   for (const derived of component.derived) {
-    if (derived.readCount === 0 || derived.inlined) continue;
+    if (derived.reads.length === 0 || derived.inlined) continue;
     derived.names.forEach((name, index) => {
       if (!derived.reads.some((read) => read.name === index)) return;
       out.insert(`${indent}const $d_${name} = () => (`, derived.declaration.start);

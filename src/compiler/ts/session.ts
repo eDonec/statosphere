@@ -1,5 +1,5 @@
 import { dirname, resolve } from "node:path";
-import type { Node, SourceFile, SyntaxKind } from "typescript/ast";
+import { isShorthandPropertyAssignment, type Node, type SourceFile, type SyntaxKind } from "typescript/ast";
 import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
 
 export interface DeclarationSite {
@@ -55,6 +55,8 @@ export function startApi(cwd: string): API {
 function isProcessExit(error: unknown): boolean {
   return error instanceof Error && (error as NodeJS.ErrnoException).code === "EPIPE";
 }
+
+type Found = ReturnType<Project["checker"]["getShorthandAssignmentValueSymbol"]>;
 
 function nodeKey(node: Node): string {
   return `${node.kind}:${node.pos}:${node.end}`;
@@ -182,7 +184,19 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       const file = first.getSourceFile().fileName;
       return run([file], (current) => {
         const own = sourceFile(current, ownFile).path;
-        const symbols = current.project.checker.getSymbolAtLocation(currentNodes(current, nodes, file));
+        const checker = current.project.checker;
+        const asked = currentNodes(current, nodes, file);
+        const shorthands = asked.flatMap((node, index) =>
+          isShorthandPropertyAssignment(node.parent) && node.parent.name === node ? [index] : [],
+        );
+        const [located, ...values] = current.api.batch(
+          checker.getSymbolAtLocation.gen(asked),
+          ...shorthands.map((index) => checker.getShorthandAssignmentValueSymbol.gen((asked[index] as Node).parent)),
+        ) as [Found[], ...Found[]];
+        const symbols = [...located];
+        shorthands.forEach((index, at) => {
+          symbols[index] = values[at];
+        });
         return symbols.map((symbol) =>
           (symbol?.declarations ?? []).map((handle): DeclarationSite => {
             const node = handle.path === own ? handle.resolve() : undefined;

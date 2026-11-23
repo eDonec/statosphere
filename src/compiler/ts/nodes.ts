@@ -29,6 +29,7 @@ import {
 import {
   type Identifier,
   isArrayLiteralExpression,
+  isAsExpression,
   isBindingElement,
   isBreakStatement,
   isClassDeclaration,
@@ -38,6 +39,7 @@ import {
   isImportClause,
   isImportDeclaration,
   isImportSpecifier,
+  type ImportSpecifier,
   isJsxExpression,
   isJsxText,
   isLabeledStatement,
@@ -45,13 +47,16 @@ import {
   isNamedExports,
   isNamedImports,
   isNamespaceImport,
+  isNonNullExpression,
   isNoSubstitutionTemplateLiteral,
   isNumericLiteral,
   isObjectLiteralExpression,
   isParameterDeclaration,
   isPrefixUnaryExpression,
   isPropertyAssignment,
+  isSatisfiesExpression,
   isStringLiteral,
+  isTypeAssertion,
   isTypeNode,
   type JsxChild,
   type NodeArray,
@@ -62,45 +67,24 @@ import {
 } from "typescript/ast";
 
 export type {
-  ArrayBindingPattern,
-  ArrayLiteralExpression,
   ArrowFunction,
-  AwaitExpression,
-  BinaryExpression,
-  BindingElement,
-  Block,
   CallExpression,
-  ElementAccessExpression,
   Expression,
   Identifier,
-  ObjectBindingPattern,
   ObjectLiteralExpression,
-  ParameterDeclaration,
-  PostfixUnaryExpression,
-  PrefixUnaryExpression,
   PropertyAccessExpression,
-  PropertyAssignment,
   ReturnStatement,
-  ShorthandPropertyAssignment,
   Statement,
   VariableDeclaration,
-  VariableDeclarationList,
-  VariableStatement,
-  FunctionDeclaration,
   FunctionExpression,
-  ImportDeclaration,
   InterfaceDeclaration,
   JsxAttribute,
-  JsxAttributeLike,
   JsxChild,
   JsxElement,
   JsxExpression,
   JsxFragment,
   JsxSelfClosingElement,
-  JsxTagNameExpression,
-  JsxText,
   Node,
-  NodeArray,
   SourceFile,
   TypeNode,
 } from "typescript/ast";
@@ -109,20 +93,14 @@ export {
   isAssignmentOperator,
   isClassLikeDeclaration,
   isFunctionLikeDeclaration,
-  isClassDeclaration,
   isConditionalExpression,
   isDeleteExpression,
   isExportAssignment,
-  isExpressionStatement,
   isForInStatement,
   isForOfStatement,
-  isImportClause,
-  isImportSpecifier,
-  isNamespaceImport,
   isSourceFile,
   isSpreadAssignment,
   isSpreadElement,
-  isTypeNode,
   isArrayBindingPattern,
   isArrayLiteralExpression,
   isArrowFunction,
@@ -136,7 +114,6 @@ export {
   isFunctionExpression,
   isObjectBindingPattern,
   isObjectLiteralExpression,
-  isParameterDeclaration,
   isParenthesizedExpression,
   isPostfixUnaryExpression,
   isPrefixUnaryExpression,
@@ -162,11 +139,9 @@ export {
   isJsxElement,
   isJsxExpression,
   isJsxFragment,
-  isJsxNamespacedName,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
   isJsxSpreadAttribute,
-  isJsxText,
   isNamedImports,
   isStringLiteral,
 } from "typescript/ast";
@@ -197,6 +172,22 @@ export function walk(root: Node, visit: (node: Node) => boolean | undefined): vo
     return undefined;
   };
   step(root);
+}
+
+export function isWrapper(node: Node): boolean {
+  return (
+    isParenthesizedExpression(node) ||
+    isNonNullExpression(node) ||
+    isAsExpression(node) ||
+    isSatisfiesExpression(node) ||
+    isTypeAssertion(node)
+  );
+}
+
+export function unwrap(node: Node): Node {
+  let inner = node;
+  while (isParenthesizedExpression(inner)) inner = inner.expression;
+  return inner;
 }
 
 export function isJsxElementLike(node: Node): node is JsxElement | JsxSelfClosingElement | JsxFragment {
@@ -324,19 +315,23 @@ export function importStatementOf(tree: SourceFile, specifier: string): Statemen
   );
 }
 
-export function headImportNames(tree: SourceFile): ReadonlySet<string> {
-  const names = new Set<string>();
+export function statosphereImports(tree: SourceFile): ImportSpecifier[] {
+  const found: ImportSpecifier[] = [];
   for (const statement of tree.statements) {
     if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) continue;
     if (statement.moduleSpecifier.text !== "statosphere") continue;
     const bindings = statement.importClause?.namedBindings;
-    if (bindings === undefined || !isNamedImports(bindings)) continue;
-    for (const element of bindings.elements) {
-      if (element.isTypeOnly) continue;
-      if ((element.propertyName ?? element.name).getText() === "Head") names.add(element.name.text);
-    }
+    if (bindings !== undefined && isNamedImports(bindings)) found.push(...bindings.elements.filter((element) => !element.isTypeOnly));
   }
-  return names;
+  return found;
+}
+
+export function importedName(specifier: ImportSpecifier): string {
+  return (specifier.propertyName ?? specifier.name).getText();
+}
+
+export function headImportNames(tree: SourceFile): ReadonlySet<string> {
+  return new Set(statosphereImports(tree).filter((element) => importedName(element) === "Head").map((element) => element.name.text));
 }
 
 export function stateInitialiser(
@@ -373,15 +368,15 @@ export function isLiteralInitialiser(node: Node): boolean {
   return false;
 }
 
-export function mapCallbackOf(
-  call: CallExpression,
-): { callback: ArrowFunction | FunctionExpression; index: string | undefined } | undefined {
+export function mapCallbackOf(call: CallExpression): ArrowFunction | FunctionExpression | undefined {
   const callee = call.expression;
   if (!isPropertyAccessExpression(callee) || callee.name.text !== "map") return undefined;
   const callback = call.arguments[0];
-  if (callback === undefined || (!isArrowFunction(callback) && !isFunctionExpression(callback))) return undefined;
-  const index = callback.parameters[1]?.name;
-  return { callback, index: index !== undefined && isIdentifier(index) ? index.text : undefined };
+  return callback !== undefined && (isArrowFunction(callback) || isFunctionExpression(callback)) ? callback : undefined;
+}
+
+export function isMapCallback(node: Node): node is ArrowFunction | FunctionExpression {
+  return isCallExpression(node.parent) && mapCallbackOf(node.parent) === node;
 }
 
 function isNameOnly(id: Identifier): boolean {

@@ -606,7 +606,7 @@ describe("syntax helpers for state and loops", () => {
     }
   });
 
-  test("mapCallbackOf finds an inline map callback and its index parameter", () => {
+  test("mapCallbackOf finds an inline map callback", () => {
     const opened = stateTree();
     try {
       const found: (string | undefined)[] = [];
@@ -614,9 +614,9 @@ describe("syntax helpers for state and loops", () => {
         if (node.kind !== SyntaxKind.CallExpression) return;
         if (!node.getText(opened.tree).startsWith("props.items.")) return;
         const map = mapCallbackOf(node as Parameters<typeof mapCallbackOf>[0]);
-        found.push(map === undefined ? undefined : `${map.callback.parameters.length} ${map.index}`);
+        found.push(map === undefined ? undefined : map.parameters.map((parameter) => parameter.name.getText()).join());
       });
-      assert.deepEqual(found, ["2 i", undefined, undefined]);
+      assert.deepEqual(found, ["item,i", undefined, undefined]);
     } finally {
       opened.session.close();
     }

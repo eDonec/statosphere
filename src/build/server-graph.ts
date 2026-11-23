@@ -16,7 +16,7 @@ import {
 import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
-import type { Route } from "../router/routes.ts";
+import { byCodeUnit, type Route } from "../router/routes.ts";
 import { createModuleStore } from "./module-store.ts";
 
 export interface ServerBuild {
@@ -37,8 +37,6 @@ export interface ServerGraph {
   rebuild(): Promise<ServerBuild>;
   close(): Promise<void>;
 }
-
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export function cacheDir(root: string): string {
   return join(resolve(root), "node_modules", ".cache", "statosphere");
@@ -100,13 +98,12 @@ export function createServerGraph(
             id: component.id,
             file: model.file,
             name: component.name,
-            exportName: component.exportName,
             key: idKey({ file: model.file, root: absRoot, srcDir }, component),
           })),
       )
       .sort((a, b) => byCodeUnit(a.id, b.id) || byCodeUnit(a.key, b.key));
 
-  let entries = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort(byCodeUnit);
+  let entries = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort();
   let current: BuildContext<{ metafile: true; write: false }> | undefined;
 
   const open = (): Promise<BuildContext<{ metafile: true; write: false }>> =>
@@ -139,7 +136,7 @@ export function createServerGraph(
       const known = new Set(entries);
       const found = [...record.modules.keys()].filter((file) => !known.has(file));
       if (found.length === 0) return result;
-      entries = [...entries, ...found].sort(byCodeUnit);
+      entries = [...entries, ...found].sort();
       await current.dispose();
       current = undefined;
     }
