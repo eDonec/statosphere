@@ -58,6 +58,7 @@ import {
   isStringLiteral,
   isTypeAssertion,
   isTypeNode,
+  isVariableStatement,
   type JsxChild,
   type NodeArray,
   type SourceFile,
@@ -303,6 +304,43 @@ export function runtimeImports(tree: SourceFile): readonly string[] {
     }
   }
   return specifiers;
+}
+
+export interface ModuleExports {
+  declarations: Statement[];
+  lists: { statement: Statement; specifiers: { local: string; node: Node }[] }[];
+  reexports: { statement: Statement; specifier: string }[];
+}
+
+function exportedValue(statement: Statement): boolean {
+  if (!isVariableStatement(statement) && !isFunctionDeclaration(statement) && !isClassDeclaration(statement)) return false;
+  if (isFunctionDeclaration(statement) && statement.body === undefined) return false;
+  const kinds = (statement.modifiers ?? []).map((modifier) => modifier.kind);
+  return kinds.includes(SyntaxKind.ExportKeyword) && !kinds.includes(SyntaxKind.DeclareKeyword);
+}
+
+export function moduleExports(tree: SourceFile): ModuleExports {
+  const found: ModuleExports = { declarations: [], lists: [], reexports: [] };
+  for (const statement of tree.statements) {
+    if (exportedValue(statement)) found.declarations.push(statement);
+    if (!isExportDeclaration(statement) || statement.isTypeOnly) continue;
+    const clause = statement.exportClause;
+    const named = clause !== undefined && isNamedExports(clause) ? clause.elements.filter((s) => !s.isTypeOnly) : undefined;
+    if (named?.length === 0) continue;
+    if (statement.moduleSpecifier !== undefined) {
+      if (isStringLiteral(statement.moduleSpecifier)) found.reexports.push({ statement, specifier: statement.moduleSpecifier.text });
+    } else if (named !== undefined) {
+      found.lists.push({ statement, specifiers: named.map((s) => ({ local: (s.propertyName ?? s.name).text, node: s })) });
+    }
+  }
+  return found;
+}
+
+export function topLevelNames(statement: Statement): string[] {
+  if (isVariableStatement(statement)) return statement.declarationList.declarations.flatMap((d) => declaredNames(d.name)).map((id) => id.text);
+  if ((isFunctionDeclaration(statement) || isClassDeclaration(statement)) && statement.name !== undefined) return [statement.name.text];
+  if (isImportDeclaration(statement) && statement.importClause !== undefined) return declaredNames(statement.importClause).map((id) => id.text);
+  return [];
 }
 
 export function importStatementOf(tree: SourceFile, specifier: string): Statement | undefined {

@@ -1094,6 +1094,46 @@ describe("live components in a build", () => {
     assert.ok(readFileSync(join(root, "dist", scripts[0] ?? ""), "utf8").includes("[data-r=nzprg0]"));
   });
 
+  test("client code imports an exported constant from a module that holds a live component", async () => {
+    const name = "build-live-export";
+    sites.push(name);
+    const root = writeSite(
+      name,
+      liveSite(
+        {
+          "src/pages/index.tsx": [
+            'import { Counter } from "../components/counter.tsx";',
+            'import { Stepper } from "../components/stepper.tsx";',
+            "",
+            "export default function Index() {",
+            "  return <main><Counter /><Stepper /></main>;",
+            "}",
+            "",
+          ].join("\n"),
+        },
+        {
+          "src/components/counter.tsx": `export const STEP = 5;\n\n${liveComponent("Counter")}`,
+          "src/components/stepper.tsx": [
+            'import { STEP } from "./counter.tsx";',
+            "",
+            "export function Stepper() {",
+            "  let total = $state(0);",
+            "  return <button onClick={() => (total += STEP)}>{total}</button>;",
+            "}",
+            "",
+          ].join("\n"),
+        },
+      ),
+    );
+    const result = await build({ root, workers: 2 });
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.ok, true);
+    const scripts = listFiles(join(root, "dist")).filter((file) => file.endsWith(".js"));
+    const stepper = scripts.find((file) => file.startsWith("_stato/stepper-"));
+    assert.ok(stepper !== undefined, scripts.join(", "));
+    assert.match(readFileSync(join(root, "dist", stepper), "utf8"), /\+=5\b/);
+  });
+
   test("SS1134 for a .ts helper that imports node:fs and is imported by a handler, found by the client build", async () => {
     const name = "build-live-node-helper";
     sites.push(name);

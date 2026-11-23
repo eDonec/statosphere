@@ -25,9 +25,18 @@ export function Badge($props: unknown, $ctx: RenderContext) {
   );
 }
 
+export function Tally($props: unknown, $ctx: RenderContext) {
+  $ctx.used($file);
+  let count = 0;
+
+  return (
+    $h("<div class=\"tally\"", $c($ctx, "jwke", $file, [], []), ">", $t(Panel({ title: "Tally", children: $h("<button data-r=\"jwke0\">Add</button><button data-r=\"jwke1\">Reset</button><output data-r=\"jwke2\">", $t(count), "</output>") }, $ctx)), "</div>")
+  );
+}
+
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Panel({ title: "Outer", children: $h($t(Panel({ title: "Inner", children: $h("Inner text") }, $ctx))) }, $ctx)), $t(Badge({}, $ctx)), "</main>")
+    $h("<main>", $t(Panel({ title: "Outer", children: $h($t(Panel({ title: "Inner", children: $h("Inner text") }, $ctx))) }, $ctx)), $t(Badge({}, $ctx)), $t(Tally({}, $ctx)), "</main>")
   );
 }

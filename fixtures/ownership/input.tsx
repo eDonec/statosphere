@@ -26,6 +26,20 @@ export function Badge() {
   );
 }
 
+export function Tally() {
+  let count = $state(0);
+
+  return (
+    <div class="tally">
+      <Panel title="Tally">
+        <button onClick={() => (count += 1)}>Add</button>
+        <button onClick={() => (count = 0)}>Reset</button>
+        <output>{count}</output>
+      </Panel>
+    </div>
+  );
+}
+
 export default function Page() {
   return (
     <main>
@@ -33,6 +47,7 @@ export default function Page() {
         <Panel title="Inner">Inner text</Panel>
       </Panel>
       <Badge />
+      <Tally />
     </main>
   );
 }

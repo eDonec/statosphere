@@ -2013,6 +2013,19 @@ The owner decided on 2026-11-23, recorded in `SPEC.md` 16.4, 21, 26 and
 bound to state is refused and `data` on `<object>` is a URL attribute;
 the client variant keeps exported module-scope declarations.
 
+After the round the model no longer holds `DerivedConstant.readCount`
+(it is `reads.length`), `ClientFunction.assignsMask` and `readsMask`,
+`LiveComponent.exportName` or `ClientBuild.sizes`, which nothing read, and
+it gained `clientExports` for a partly kept `export { … }` list; the type
+listings above show the first draft. `urlAttributes` is read through
+`isUrlAttribute(name, tag)`. The work added `fixtures/exports/` (14 feature
+folders in all) and `test/browser/ownership.spec.ts`, both listed in the
+1.0 design. With the same-component ownership test the `Tabs` variant with
+the filter on is 428 bytes (was 423); the reference-site `Tabs` stays at
+356. An exported declaration only the build can run, or one that holds
+JSX, is left out of the client variant with no diagnostic, so a client
+import of it fails the build with esbuild's "No matching export".
+
 Known limits of M1, left as they are: a component function declared
 inside a live component is not checked for state reads; the text wrapper
 is written inside `textarea`, `option`, `select`, `title` and SVG text,
@@ -2052,7 +2065,7 @@ The gate:
 | The same page, script off | initial state shown, no `data-enhanced` |
 | Parity test, every row of "Binding statements" | passes in three browsers |
 | Diagnostics with a trigger and a near miss | 19 of 19 |
-| Feature fixtures | 13 of 13 (5 from M0, 8 new) |
+| Feature fixtures | 14 of 14 (5 from M0, 8 planned, and `exports` from the review round) |
 | Named-refusal cases | 38 of 38 |
 | Two builds of the reference site | byte-identical |
 | Outcome of the 1.0 design's risk row after tasks 3 and 5: continue, ceiling raised by the owner, or redesign | written in this file with the measured sizes |

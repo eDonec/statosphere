@@ -21,10 +21,12 @@ import {
   isStringLiteral,
   isVariableDeclaration,
   isMapCallback,
+  moduleExports,
   type Node,
   type PropertyAccessExpression,
   SyntaxKind,
   type Statement,
+  topLevelNames,
   unwrap,
   type VariableDeclaration,
   walk,
@@ -449,39 +451,86 @@ function holdsAwait(statement: Node): boolean {
   return found;
 }
 
-function reach(work: Work, names: Names, start: readonly Identifier[]): void {
-  const marked = new Set<Statement>();
-  const queue = start.map((id) => ({ id, origin: id }));
+interface Step {
+  statement: Statement;
+  read: { id: Identifier; origin: Identifier } | undefined;
+}
+
+function isStatosphere(specifier: string): boolean {
+  return specifier === "statosphere" || specifier.startsWith("statosphere/");
+}
+
+function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): boolean {
   for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
-    const { id, origin } = next;
-    const at = names.get(id)?.declaration?.start;
-    if (at === undefined) continue;
-    const statement = topStatementAt(work, at);
-    if (statement === undefined || marked.has(statement)) continue;
+    const { statement, read } = next;
+    if (marked.has(statement)) continue;
     marked.add(statement);
     if (isImportDeclaration(statement)) {
       const specifier = isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : "";
-      if (specifier === "statosphere" || specifier.startsWith("statosphere/")) {
-        refuse(work, origin, "Client code that reads a name imported from `statosphere`", "none");
+      if (read === undefined) {
+        if (isStatosphere(specifier) || isNodeModule(specifier)) return false;
+      } else if (isStatosphere(specifier)) {
+        refuse(work, read.origin, "Client code that reads a name imported from `statosphere`", "none");
       }
       continue;
     }
     if (holdsAwait(statement)) {
-      reportAt(work, ss1134, origin, `\`${id.text}\`, a module-scope value computed with \`await\`,`);
+      if (read === undefined) return false;
+      reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value computed with \`await\`,`);
       continue;
     }
+    if (read === undefined && holdsJsx(statement)) return false;
     for (const inner of identifiersIn(statement)) {
       const name = names.get(inner);
       const site = name?.declaration?.start;
       if (name?.class === "node") {
-        reportAt(work, ss1134, origin, `\`${id.text}\`, a module-scope value that reads ${nodeName(work, inner, name)},`);
+        if (read === undefined) return false;
+        reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value that reads ${nodeName(work, inner, name)},`);
         break;
       }
       if (name?.class !== "bundled" || site === undefined) continue;
       if (statement.getStart() <= site && site < statement.end) continue;
-      queue.push({ id: inner, origin });
+      const target = topStatementAt(work, site);
+      if (target !== undefined) queue.push({ statement: target, read: read && { id: inner, origin: read.origin } });
     }
   }
+  return true;
+}
+
+function markExport(work: Work, names: Names, marked: Set<Statement>, statement: Statement): boolean {
+  const trial = new Set(marked);
+  if (!mark(work, names, trial, [{ statement, read: undefined }])) return false;
+  for (const kept of trial) marked.add(kept);
+  return true;
+}
+
+function reachExports(work: Work, names: Names, marked: Set<Statement>): void {
+  const { tree } = work.input;
+  const exports = moduleExports(tree);
+  for (const statement of exports.declarations) markExport(work, names, marked, statement);
+  for (const { statement, specifier } of exports.reexports) {
+    if (!isNodeModule(specifier) && !isStatosphere(specifier)) marked.add(statement);
+  }
+  for (const { statement, specifiers } of exports.lists) {
+    const kept = specifiers.filter(({ local }) => {
+      const declaration = tree.statements.find((s) => topLevelNames(s).includes(local));
+      return declaration !== undefined && markExport(work, names, marked, declaration);
+    });
+    if (kept.length === specifiers.length) marked.add(statement);
+    else if (kept.length > 0) work.module.clientExports.push(kept.map(({ node }) => rangeOf(node)));
+  }
+}
+
+function reach(work: Work, names: Names, start: readonly Identifier[]): void {
+  const marked = new Set<Statement>();
+  const queue: Step[] = [];
+  for (const id of start) {
+    const at = names.get(id)?.declaration?.start;
+    const statement = at === undefined ? undefined : topStatementAt(work, at);
+    if (statement !== undefined) queue.push({ statement, read: { id, origin: id } });
+  }
+  mark(work, names, marked, queue);
+  reachExports(work, names, marked);
   const sorted = [...marked].sort((a, b) => a.getStart() - b.getStart());
   work.module.clientImports = sorted.filter(isImportDeclaration).map(rangeOf);
   work.module.clientScope = sorted.filter((statement) => !isImportDeclaration(statement)).map(rangeOf);

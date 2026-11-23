@@ -1,6 +1,6 @@
 export function $Clicks($root) {
   let count = 0;
-  const $own = ($el) => $el.closest("[data-c]") === $root;
+  const $own = ($el) => $el.closest("[data-c=oqol]") === $root;
   const $e0 = [...$root.querySelectorAll("[data-r=oqol0]")].find($own);
   const $e1 = [...$root.querySelectorAll("[data-r=oqol1]")].find($own);
   const $e2 = [...$root.querySelectorAll("[data-r=oqol2]")].filter($own);

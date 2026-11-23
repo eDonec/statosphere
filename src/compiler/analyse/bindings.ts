@@ -1,6 +1,6 @@
 import ss1012 from "../diagnostics/ss1012.ts";
 import ss1030 from "../diagnostics/ss1030.ts";
-import { ariaProperties, booleanAttributes, compilerAttributes, reflectedProperties, urlAttributes } from "../html-tables.ts";
+import { ariaProperties, booleanAttributes, compilerAttributes, isUrlAttribute, reflectedProperties } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import {
   type Expression,
@@ -138,7 +138,8 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         if ((lower === "value" || lower === "checked") && controls.has(tag)) {
           refuse(work, parent, `\`${lower}\` bound to state on \`<${tag}>\``, 4);
         }
-        if (urlAttributes.has(lower)) refuse(work, parent, `A URL attribute (\`${lower}\`) bound to state`, 5);
+        if (isUrlAttribute(lower, tag)) refuse(work, parent, `A URL attribute (\`${lower}\`) bound to state`, 5);
+        if (lower === "srcdoc") refuse(work, parent, "An `srcdoc` attribute bound to state", "none");
         const inner = unwrap(value);
         if (lower === "class") {
           const entries = classEntries(work, inner);

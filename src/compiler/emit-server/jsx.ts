@@ -4,8 +4,8 @@ import ss1011 from "../diagnostics/ss1011.ts";
 import {
   booleanAttributes,
   jsxCharacterReferences,
+  isUrlAttribute,
   reactAttributeNames,
-  urlAttributes,
   voidElements,
 } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
@@ -228,7 +228,7 @@ function attributePieces(e: ServerEmit, attribute: JsxAttribute, tag: string, pi
   }
   const value = attribute.initializer;
   const lower = name.toLowerCase();
-  if (urlAttributes.has(lower)) {
+  if (isUrlAttribute(lower, tag)) {
     pieces.push(() => {
       e.helpers.add("$u");
       e.out.insert(`$u(${literal(lower)}, `);

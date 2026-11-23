@@ -1914,6 +1914,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/site.spec.ts`        | M0 | Drives the reference site in real browsers on both hosts, with and without script                        |
 | `test/browser/helpers.spec.ts`     | M5 | The client helpers in a real browser: list reconciling with focus, URL checking, stores across tabs    |
 | `test/browser/bindings.spec.ts`    | M1 | Runs each binding statement of SPEC.md 8.4 in a blank page and compares the attribute with what `$a` writes for the same value |
+| `test/browser/ownership.spec.ts`   | M1 | Attaches the roots of `fixtures/ownership/page.html` with its `client.ts` and checks that elements passed as children into another live component still answer to the instance that rendered them |
 | `test/browser/parity.spec.ts`      | M2 | The parity test: the same pages from `stato dev` and from `stato preview` give the same DOM and the same behaviour |
 | `test/browser/dev-checks.spec.ts`  | M2 | Runs the browser-shaped diagnostics fixtures against `stato dev`                                       |
 | `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
@@ -1938,7 +1939,7 @@ A diagnostics folder has one of three shapes:
 | Milestone | Folders under `fixtures/`                                                                                   |
 | --------- | ----------------------------------------------------------------------------------------------------------- |
 | M0        | `static-jsx`, `attributes`, `head`, `async-children`, `raw-text`                                            |
-| M1        | `counter`, `tabs`, `text-binding`, `derived`, `captures`, `delegation`, `bindings`, `ownership`             |
+| M1        | `counter`, `tabs`, `text-binding`, `derived`, `captures`, `delegation`, `bindings`, `ownership`, `exports`  |
 | M2        | none; M2 adds no compiler feature                                                                           |
 | M3        | `branch-signup`, `branch-nested`, `refs`, `effect`, `ambient-video`, `load-strategies`, `behaviour`         |
 | M4        | `projection`, `data-island`, `capture-narrowing`, `control-binding`                                         |

@@ -6,6 +6,7 @@ export default function Page() {
   const text = "yes";
   const zero = 0;
   const unsafe = "javascript:alert(1)";
+  const guide = "https://example.org/guide.pdf";
   return (
     <form>
       <input disabled />
@@ -26,6 +27,9 @@ export default function Page() {
       <a href="https://example.org/?a=1&amp;b=2" title='Fish &amp; "chips"'>External</a>
       <a href={unsafe}>Unsafe</a>
       <img src="data:image/png;base64,AAAA" alt="Pixel" />
+      <object data={unsafe}></object>
+      <object data={guide}></object>
+      <div data={unsafe}></div>
     </form>
   );
 }

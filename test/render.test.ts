@@ -205,6 +205,13 @@ describe("$u", () => {
     assert.deepEqual(finish(ctx, "").usage.links, []);
   });
 
+  test("data on <object> gets safeUrl and base but records no link", () => {
+    const ctx = createContext({ ...site, base: "/docs/" });
+    assert.equal($u("data", "javascript:alert(1)", ctx, "a.tsx", 1, "object"), ` data="#"`);
+    assert.equal($u("data", "/guide.pdf", ctx, "a.tsx", 2, "object"), ` data="/docs/guide.pdf"`);
+    assert.deepEqual(finish(ctx, "").usage.links, []);
+  });
+
   test("applies safeUrl and the attribute table", () => {
     const ctx = createContext(site);
     assert.equal($u("href", "javascript:alert(1)", ctx, "a.tsx", 1, "a"), ` href="#"`);
