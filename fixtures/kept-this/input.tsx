@@ -22,11 +22,23 @@ export function Rows({ items }: { items: string[] }) {
   );
 }
 
+export function Pair() {
+  let n = $state(0);
+  return (
+    <div class="pair">
+      <button onClick={function () { this.classList.toggle("on"); n += 1; }}><b>Plus</b></button>
+      <button onClick={() => (n -= 1)}>Minus</button>
+      <output>{n}</output>
+    </div>
+  );
+}
+
 export default function Page() {
   return (
     <main>
       <Switch />
       <Rows items={["a", "b"]} />
+      <Pair />
     </main>
   );
 }

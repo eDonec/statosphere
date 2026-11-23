@@ -11,8 +11,6 @@ function hitRewrites(handler: Handler): Rewrite[] {
   return handler.currentTargets.map((range) => ({ ...range, write: (out: Splice) => out.insert("$hit", range.start) }));
 }
 
-const functionExpression = /^(async\s+)?function\b/;
-
 function writeBody(
   out: Splice,
   component: ComponentModel,
@@ -30,7 +28,7 @@ function writeBody(
   } else if (!from.spliced) {
     out.insert(`${depth}(`);
     copyCode(out, component, source, from.fn, extra);
-    out.insert(functionExpression.test(source.slice(from.fn.start, from.fn.end)) ? `).call(${el}, $ev);\n` : ")($ev);\n");
+    out.insert(from.functionExpression ? `).call(${el}, $ev);\n` : ")($ev);\n");
   } else {
     if (handler.delegated && from.parameter !== undefined) out.insert(`${depth}const ${from.parameter} = $ev;\n`);
     if (source[from.body.start] === "{") {
@@ -57,7 +55,8 @@ function selector(component: ComponentModel, handler: Handler): string {
 }
 
 function needsMatch(component: ComponentModel, handler: Handler): boolean {
-  return component.nested || handler.currentTargets.length > 0 || readsLoop(component, handler.element, bodyRanges(handler));
+  const bound = handler.source.kind === "inline" && handler.source.functionExpression;
+  return bound || component.nested || handler.currentTargets.length > 0 || readsLoop(component, handler.element, bodyRanges(handler));
 }
 
 function writeDelegated(out: Splice, component: ComponentModel, source: string, event: string, flush: boolean): void {

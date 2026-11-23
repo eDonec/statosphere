@@ -25,3 +25,21 @@ export function $Rows($root) {
     }
   });
 }
+
+export function $Pair($root) {
+  let n = 0;
+  const $e2 = $root.querySelector("[data-r=oogn2]");
+  const $flush = () => {
+    $e2.textContent = n;
+  };
+  $root.addEventListener("click", ($ev) => {
+    let $hit;
+    if (($hit = $ev.target.closest("[data-r=oogn0]"))) {
+      (function () { this.classList.toggle("on"); n += 1; }).call($hit, $ev);
+      $flush();
+    } else if (($hit = $ev.target.closest("[data-r=oogn1]"))) {
+      (n -= 1);
+      $flush();
+    }
+  });
+}

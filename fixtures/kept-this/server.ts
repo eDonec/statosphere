@@ -18,9 +18,17 @@ export function Rows({ items }: { items: string[] }, $ctx: RenderContext) {
   );
 }
 
+export function Pair($props: unknown, $ctx: RenderContext) {
+  $ctx.used($file);
+  let n = 0;
+  return (
+    $h("<div class=\"pair\"", $c($ctx, "oogn", $file, [], []), "><button data-r=\"oogn0\"><b>Plus</b></button><button data-r=\"oogn1\">Minus</button><output data-r=\"oogn2\">", $t(n), "</output></div>")
+  );
+}
+
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Switch({}, $ctx)), $t(Rows({ items: ["a", "b"] }, $ctx)), "</main>")
+    $h("<main>", $t(Switch({}, $ctx)), $t(Rows({ items: ["a", "b"] }, $ctx)), $t(Pair({}, $ctx)), "</main>")
   );
 }

@@ -208,6 +208,26 @@ const emitter = openEmitter("fixtures-parse", {
     "}",
     "",
   ].join("\n"),
+  "unit/review-this-group.tsx": [
+    "export function Box() {",
+    "  let n = $state(0);",
+    '  return <div><button onClick={function () { this.classList.toggle("on"); n += 1; }}><b>+</b></button><button onClick={() => (n -= 1)}>-</button><output>{n}</output></div>;',
+    "}",
+    "",
+  ].join("\n"),
+  "unit/review-this-comment.tsx": [
+    "export function Box() {",
+    "  let n = $state(0);",
+    '  return <div><button onClick={async /* c */ function () { this.classList.toggle("on"); n += 1; }}>+</button><output>{n}</output></div>;',
+    "}",
+    "",
+  ].join("\n"),
+  "unit/review-this-plain.tsx": [
+    "export function Box() {",
+    '  return <button onClick={function () { this.classList.toggle("on"); }}>x</button>;',
+    "}",
+    "",
+  ].join("\n"),
   "unit/not-component.tsx": [
     "export function Helper() {",
     "  return 1;",
@@ -664,6 +684,25 @@ describe("emit-client after the review", () => {
     assert.match(loop, /\(function \(\) \{ [^\n]*\}\)\.call\(\$hit, \$ev\);/, loop);
     const arrow = clientOf("unit/review-this-arrow.tsx");
     assert.ok(arrow.includes("})($ev);") && !arrow.includes(".call("), arrow);
+  });
+
+  test("a kept function expression in a delegated group finds its own element, so this is never the click target", () => {
+    const code = clientOf("unit/review-this-group.tsx");
+    assert.ok(code.includes("    let $hit;\n"), code);
+    assert.ok(!code.includes("const $hit = $ev.target;"), code);
+    assert.match(code, /if \(\(\$hit = \$ev\.target\.closest\("\[data-r=\w+0\]"\)\)\) \{\n\s+\(function \(\) \{ [^\n]*\}\)\.call\(\$hit, \$ev\);/, code);
+  });
+
+  test("a kept async function with a comment before function is called with its element as this", () => {
+    const code = clientOf("unit/review-this-comment.tsx");
+    assert.ok(code.includes("(async /* c */ function () {"), code);
+    assert.match(code, /\}\)\.call\(\$e0, \$ev\);/, code);
+  });
+
+  test("a kept function expression with no flush is passed straight to addEventListener, with no .call", () => {
+    const code = clientOf("unit/review-this-plain.tsx");
+    assert.ok(code.includes('$root.addEventListener("click", function () { this.classList.toggle("on"); });'), code);
+    assert.ok(!code.includes(".call("), code);
   });
 
   test("a kept class that extends a Node class is SS1134", () => {
