@@ -1,8 +1,11 @@
 import ss1001 from "./ss1001.ts";
+import ss1002 from "./ss1002.ts";
 import ss1003 from "./ss1003.ts";
 import ss1010 from "./ss1010.ts";
 import ss1011 from "./ss1011.ts";
 import ss1012 from "./ss1012.ts";
+import ss1030 from "./ss1030.ts";
+import ss1031 from "./ss1031.ts";
 import ss1100 from "./ss1100.ts";
 import ss1101 from "./ss1101.ts";
 import ss1102 from "./ss1102.ts";
@@ -10,8 +13,11 @@ import ss1103 from "./ss1103.ts";
 import ss1104 from "./ss1104.ts";
 import ss1105 from "./ss1105.ts";
 import ss1131 from "./ss1131.ts";
+import ss1132 from "./ss1132.ts";
 import ss1133 from "./ss1133.ts";
+import ss1134 from "./ss1134.ts";
 import ss1200 from "./ss1200.ts";
+import ss1201 from "./ss1201.ts";
 import ss2001 from "./ss2001.ts";
 import ss2002 from "./ss2002.ts";
 import ss2003 from "./ss2003.ts";
@@ -19,6 +25,7 @@ import ss2004 from "./ss2004.ts";
 import ss2005 from "./ss2005.ts";
 import ss2006 from "./ss2006.ts";
 import ss2010 from "./ss2010.ts";
+import ss2020 from "./ss2020.ts";
 
 export type DiagnosticCode = `SS${number}`;
 
@@ -41,10 +48,13 @@ export interface DiagnosticDefinition<Args extends readonly unknown[] = readonly
 
 const all: readonly DiagnosticDefinition[] = [
   ss1001,
+  ss1002,
   ss1003,
   ss1010,
   ss1011,
   ss1012,
+  ss1030,
+  ss1031,
   ss1100,
   ss1101,
   ss1102,
@@ -52,8 +62,11 @@ const all: readonly DiagnosticDefinition[] = [
   ss1104,
   ss1105,
   ss1131,
+  ss1132,
   ss1133,
+  ss1134,
   ss1200,
+  ss1201,
   ss2001,
   ss2002,
   ss2003,
@@ -61,6 +74,7 @@ const all: readonly DiagnosticDefinition[] = [
   ss2005,
   ss2006,
   ss2010,
+  ss2020,
 ];
 
 export const definitions: ReadonlyMap<DiagnosticCode, DiagnosticDefinition> = new Map(

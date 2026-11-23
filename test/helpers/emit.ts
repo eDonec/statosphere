@@ -1,5 +1,6 @@
 import { dirname, join } from "node:path";
 import { analyse } from "../../src/compiler/analyse/index.ts";
+import type { ModuleModel } from "../../src/compiler/analyse/model.ts";
 import type { Diagnostic } from "../../src/compiler/diagnostics/index.ts";
 import { type EmitClientResult, emitClient } from "../../src/compiler/emit-client/index.ts";
 import { type EmitServerResult, emitServer } from "../../src/compiler/emit-server/index.ts";
@@ -24,6 +25,7 @@ export const emitterTsconfig = JSON.stringify({
 export interface Emitted {
   server: EmitServerResult;
   client: EmitClientResult | undefined;
+  model: ModuleModel | undefined;
   diagnostics: readonly Diagnostic[];
 }
 
@@ -57,7 +59,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       const client = model?.components.some((c) => c.live)
         ? emitClient({ file, sourceText: tree.text, tree, model })
         : undefined;
-      return { server, client, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };
+      return { server, client, model, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };
     },
     close() {
       session.close();

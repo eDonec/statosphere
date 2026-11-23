@@ -1,8 +1,11 @@
 import ss1012 from "../diagnostics/ss1012.ts";
+import ss1030 from "../diagnostics/ss1030.ts";
 import { ariaProperties, booleanAttributes, compilerAttributes, reflectedProperties, urlAttributes } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import {
   type Expression,
+  headImportNames,
+  identifiersIn,
   isArrayLiteralExpression,
   isBinaryExpression,
   isConditionalExpression,
@@ -12,8 +15,10 @@ import {
   isJsxElement,
   isObjectLiteralExpression,
   isPropertyAssignment,
+  isSourceFile,
   isStringLiteral,
   type JsxAttribute,
+  type JsxExpression,
   type JsxTagged,
   jsxAttributeName,
   jsxTagName,
@@ -25,7 +30,7 @@ import {
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
 import { callsMask, maskOf, unwrap } from "./classify.ts";
-import { type BindingSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, refuseLater, report, type Work } from "./index.ts";
+import { type BindingSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, report, type Work } from "./index.ts";
 import { isHtml } from "./markers.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
 
@@ -105,12 +110,37 @@ function styleEntries(work: Work, component: ComponentWork, names: Names, nodes:
   }
 }
 
+function insideHead(expression: Node, heads: ReadonlySet<string>): boolean {
+  for (let current = expression.parent; current !== undefined && !isSourceFile(current); current = current.parent) {
+    if (isJsxElement(current) && !isHostTag(current.openingElement) && heads.has(jsxTagName(current.openingElement))) return true;
+  }
+  return false;
+}
+
+function reportHead(work: Work, names: Names, expression: JsxExpression): void {
+  const read = identifiersIn(expression).find((id) => names.get(id)?.own !== undefined) ?? expression;
+  const name = isIdentifier(read) ? read.text : "";
+  report(work, {
+    code: ss1030.code,
+    severity: ss1030.severity,
+    start: expression.getStart(),
+    end: expression.end,
+    message: ss1030.message(name),
+    fix: ss1030.fix(name),
+  });
+}
+
 export function findBindings(work: Work, names: Names): readonly Node[] {
   const nodes: Node[] = [];
+  const heads = headImportNames(work.input.tree);
   for (const component of liveComponents(work)) {
     const { syntax } = component;
     for (const found of syntax.bindings) {
       const { expression } = found;
+      if (heads.size > 0 && insideHead(expression, heads)) {
+        reportHead(work, names, expression);
+        continue;
+      }
       const value = expression.expression as Expression;
       const parent = expression.parent;
       if (isJsxAttribute(parent)) {
@@ -136,11 +166,11 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         }
         continue;
       }
-      if (!isJsxElement(parent) || !isHostTag(parent.openingElement)) {
-        refuseLater(work, expression, "A text binding that is not inside a host element");
+      if (!isJsxElement(parent)) {
+        refuse(work, expression, "A text binding that is not a child of a host element or of a component", "none");
       }
-      if (significant(parent.children).length !== 1) refuseLater(work, expression, "A text binding mixed with other children");
-      add(component, nodes, { ...found, element: parent as HostElement }, { kind: "text" }, value, found.reads);
+      const only = isHostTag(parent.openingElement) && significant(parent.children).length === 1;
+      add(component, nodes, { ...found, element: only ? parent : expression }, { kind: "text" }, value, found.reads);
     }
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);
   }

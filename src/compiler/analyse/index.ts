@@ -31,11 +31,12 @@ import { checkReserved, findBindings, setShapes } from "./bindings.ts";
 import { buildCaptures, checkCaptureTypes, type Names, resolveNames } from "./captures.ts";
 import { candidates, classify } from "./classify.ts";
 import { findComponents, setNested } from "./components.ts";
-import { delegateLoops, findHandlers } from "./events.ts";
+import { delegateLoops, findHandlers, handlerProps } from "./events.ts";
 import { planFlush } from "./flush.ts";
 import { setIds } from "./ids.ts";
 import { numberMarkers } from "./markers.ts";
 import type {
+  Assignment,
   Binding,
   Capture,
   ClientFunction,
@@ -92,7 +93,7 @@ export interface HandlerSyntax {
 
 export interface BindingSyntax {
   expression: JsxExpression;
-  element: HostElement;
+  element: Node;
   reads: number;
   value?: Node;
 }
@@ -110,9 +111,10 @@ export interface ComponentSyntax {
   handlerFor: Map<Handler, HandlerSyntax>;
   bindingFor: Map<Binding, BindingSyntax>;
   captureNodes: Map<Capture, Node>;
-  captureElements: Map<Capture, HostElement>;
-  loopIndex: Map<HostElement, { name: string; reads: Range[] }>;
-  marked: Map<HostElement, number>;
+  captureElements: Map<Capture, Node>;
+  loopIndex: Map<Node, { name: string; reads: Range[] }>;
+  marked: Map<Node, number>;
+  direct: Set<Handler>;
 }
 
 export interface ComponentWork {
@@ -131,6 +133,7 @@ export interface ComponentWork {
   bindings: Binding[];
   handlers: Handler[];
   captures: Capture[];
+  assignments: Assignment[];
   flush: FlushPlan;
   syntax: ComponentSyntax;
 }
@@ -163,12 +166,6 @@ export function refuse(work: Work, node: Node | number, what: string, milestone:
       : `is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`;
   const at = typeof node === "number" ? node : node.getStart();
   throw new Error(`${location(work.input.tree.text, work.input.file, at)}: ${what} ${ending}`);
-}
-
-export function refuseLater(work: Work, node: Node, what: string): never {
-  throw new Error(
-    `${location(work.input.tree.text, work.input.file, node.getStart())}: ${what} is not compiled yet; a later task of this milestone builds it.`,
-  );
 }
 
 export function report(work: Work, diagnostic: Omit<Diagnostic, "file">): void {
@@ -236,7 +233,9 @@ function refuseLiveShapes(work: Work): void {
   }
   for (const name of declaredNames(work.input.tree)) {
     if (name.text.startsWith("$")) {
-      refuse(work, name, "A declaration whose name starts with `$` in a module with a live component", "none");
+      throw new Error(
+        `${location(work.input.tree.text, work.input.file, name.getStart())}: A declaration named \`${name.text}\` is not compiled: names that start with \`$\` are reserved for the compiler in a module with a live component.`,
+      );
     }
   }
 }
@@ -292,6 +291,8 @@ export function analyse(input: AnalyseInput): Analysis {
   if (hasErrors(work) || liveComponents(work).length === 0) return finish();
 
   const nodes = candidates(work);
+  handlerProps(work);
+  if (hasErrors(work)) return finish();
   const names: Names = resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName));
   classify(work, names);
   checkState(work, names);

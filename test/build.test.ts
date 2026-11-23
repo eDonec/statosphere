@@ -1052,11 +1052,36 @@ describe("live components in a build", () => {
       name,
       liveSite(
         { "src/pages/index.tsx": page("C1000"), "src/pages/other.tsx": page("C1583") },
-        { "src/components/c1000.tsx": liveComponent("C1000"), "src/components/c1583.tsx": liveComponent("C1583") },
+        {
+          "src/components/c1000.tsx": liveComponent("C1000"),
+          "src/components/c1583.tsx": liveComponent("C1583"),
+          "stato.config.ts": [
+            "const starts: number[] = [];",
+            "(globalThis as Record<string, unknown>).__statoServerStarts = starts;",
+            "export default {",
+            '  site: "https://example.com",',
+            "  esbuildPlugins: [",
+            "    {",
+            '      name: "count-server-builds",',
+            "      setup(build: { initialOptions: { platform?: string }; onStart(callback: () => void): void }) {",
+            '        if (build.initialOptions.platform !== "node") return;',
+            "        const at = starts.push(0) - 1;",
+            "        build.onStart(() => {",
+            "          starts[at] = (starts[at] ?? 0) + 1;",
+            "        });",
+            "      },",
+            "    },",
+            "  ],",
+            "};",
+            "",
+          ].join("\n"),
+        },
       ),
     );
     const result = await build({ root, workers: 2 });
     assert.deepEqual(result.diagnostics, []);
+    const starts = (globalThis as Record<string, unknown>).__statoServerStarts as number[];
+    assert.equal(starts.at(-1), 2, "the settled server build ran once with four-letter ids and once more after the collision");
     const index = readFileSync(join(root, "dist", "index.html"), "utf8");
     const other = readFileSync(join(root, "dist", "other", "index.html"), "utf8");
     assert.match(index, /data-c="nzprg"/);
@@ -1067,5 +1092,44 @@ describe("live components in a build", () => {
     assert.equal(scripts.length, 2);
     assert.ok(scripts.every((file) => /^_stato\/c1(000|583)-[A-Z0-9]{8}\.js$/.test(file)), scripts.join(", "));
     assert.ok(readFileSync(join(root, "dist", scripts[0] ?? ""), "utf8").includes("[data-r=nzprg0]"));
+  });
+
+  test("SS1134 for a .ts helper that imports node:fs and is imported by a handler, found by the client build", async () => {
+    const name = "build-live-node-helper";
+    sites.push(name);
+    const root = writeSite(
+      name,
+      liveSite(
+        {
+          "src/pages/index.tsx": [
+            'import { Stamp } from "../components/stamp.tsx";',
+            "",
+            "export default function Index() {",
+            "  return <main><Stamp /></main>;",
+            "}",
+            "",
+          ].join("\n"),
+        },
+        {
+          "src/helpers.ts": 'import { readFileSync } from "node:fs";\n\nexport function stamp(): string {\n  return String(readFileSync.length);\n}\n',
+          "src/components/stamp.tsx": [
+            'import { stamp } from "../helpers.ts";',
+            "",
+            "export function Stamp() {",
+            '  let text = $state("");',
+            "  return <button onClick={() => (text = stamp())}>{text}</button>;",
+            "}",
+            "",
+          ].join("\n"),
+        },
+      ),
+    );
+    const result = await build({ root, workers: 2 });
+    assert.equal(result.ok, false);
+    assert.deepEqual(
+      result.diagnostics.map((d) => [d.code, d.file, d.start, d.end, d.message.split("\n")[0]]),
+      [["SS1134", "src/helpers.ts", 0, 'import { readFileSync } from "node:fs";'.length, "Client code reaches `node:fs`, which exists only at build time."]],
+    );
+    assert.ok(!existsSync(join(root, "dist")), "nothing is written");
   });
 });

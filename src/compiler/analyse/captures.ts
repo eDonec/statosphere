@@ -1,7 +1,11 @@
 import { isBuiltin } from "node:module";
+import type { Diagnostic } from "../diagnostics/index.ts";
+import ss1002 from "../diagnostics/ss1002.ts";
 import ss1003 from "../diagnostics/ss1003.ts";
 import ss1131 from "../diagnostics/ss1131.ts";
+import ss1132 from "../diagnostics/ss1132.ts";
 import ss1133 from "../diagnostics/ss1133.ts";
+import ss1134 from "../diagnostics/ss1134.ts";
 import {
   type ArrowFunction,
   type FunctionExpression,
@@ -12,9 +16,9 @@ import {
   isElementAccessExpression,
   isIdentifier,
   isImportDeclaration,
+  isObjectBindingPattern,
   isLiteralInitialiser,
   isPropertyAccessExpression,
-  isShorthandPropertyAssignment,
   isStringLiteral,
   isVariableDeclaration,
   mapCallbackOf,
@@ -26,7 +30,7 @@ import {
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
-import { assignmentOf, isCallee, isClientRegion, regionOf } from "./classify.ts";
+import { assignmentOf, isCallee, isClientRegion, regionOf, unwrap } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import {
   type ComponentWork,
@@ -36,7 +40,6 @@ import {
   type Own,
   rangeOf,
   refuse,
-  refuseLater,
   report,
   type Work,
 } from "./index.ts";
@@ -69,7 +72,7 @@ const importKinds: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.NamespaceImport,
 ]);
 
-function isNodeModule(specifier: string): boolean {
+export function isNodeModule(specifier: string): boolean {
   return specifier.startsWith("node:") || isBuiltin(specifier);
 }
 
@@ -157,8 +160,24 @@ function chainOf(work: Work, id: Identifier): { chain: Node; path: string[] } {
   return { chain, path };
 }
 
-function followsEnv(work: Work, component: ComponentWork, names: Names, start: number, seen: Set<number>): boolean {
-  if (seen.has(start)) return false;
+function isProcessEnv(node: Node): boolean {
+  const inner = unwrap(node);
+  return (
+    isPropertyAccessExpression(inner) &&
+    inner.name.text === "env" &&
+    isIdentifier(inner.expression) &&
+    inner.expression.text === "process"
+  );
+}
+
+function envVariable(
+  component: ComponentWork,
+  names: Names,
+  start: number,
+  seen: Set<number>,
+  path: readonly string[] = [],
+): string | undefined {
+  if (seen.has(start)) return undefined;
   seen.add(start);
   let declaration: Node | undefined;
   ownNodes(component.fn, (node) => {
@@ -166,24 +185,65 @@ function followsEnv(work: Work, component: ComponentWork, names: Names, start: n
     if (isVariableDeclaration(node) && node.name.getStart() <= start && start < node.name.end) declaration = node;
     return undefined;
   });
-  if (declaration === undefined || !isVariableDeclaration(declaration) || declaration.initializer === undefined) return false;
+  if (declaration === undefined || !isVariableDeclaration(declaration) || declaration.initializer === undefined) return undefined;
+  if (isObjectBindingPattern(declaration.name) && isProcessEnv(declaration.initializer)) {
+    const element = declaration.name.elements.find((e) => e.name !== undefined && e.name.getStart() <= start && start < e.name.end);
+    const key = element?.propertyName ?? element?.name;
+    const variable = key !== undefined && isIdentifier(key) ? key.text : undefined;
+    return variable === undefined || variable.startsWith("PUBLIC_") ? undefined : variable;
+  }
+  if (isIdentifier(declaration.name) && isProcessEnv(declaration.initializer)) {
+    const variable = path[0] ?? "*";
+    return variable.startsWith("PUBLIC_") ? undefined : variable;
+  }
+  let found: string | undefined;
+  walk(declaration.initializer, (node) => {
+    if (found !== undefined) return false;
+    if (isPropertyAccessExpression(node) && isProcessEnv(node.expression) && !node.name.text.startsWith("PUBLIC_")) {
+      found = node.name.text;
+    }
+    return undefined;
+  });
+  if (found !== undefined) return found;
   for (const id of identifiersIn(declaration.initializer)) {
-    if (id.text === "process") return true;
     const name = names.get(id);
     const next = name?.declaration?.start;
-    if (name?.class === "instance" && next !== undefined && followsEnv(work, component, names, next, seen)) return true;
+    const variable = name?.class === "instance" && next !== undefined ? envVariable(component, names, next, seen) : undefined;
+    if (variable !== undefined) return variable;
   }
-  return false;
+  return undefined;
 }
 
-function clientIdentifiers(work: Work, component: ComponentWork): Identifier[] {
+function reachesNode(work: Work, at: Node, what: string): void {
+  report(work, {
+    code: ss1134.code,
+    severity: ss1134.severity,
+    start: at.getStart(),
+    end: at.end,
+    message: ss1134.message(what),
+    fix: ss1134.fix(what),
+  });
+}
+
+function nodeName(work: Work, id: Identifier, name: NameInfo): string {
+  const start = name.declaration?.start;
+  const statement = start === undefined ? undefined : topStatementAt(work, start);
+  if (statement !== undefined && isImportDeclaration(statement) && isStringLiteral(statement.moduleSpecifier)) {
+    return `\`${id.text}\` from \`${statement.moduleSpecifier.text}\``;
+  }
+  return `\`${id.text}\``;
+}
+
+export function nodeImport(file: string, start: number, end: number, specifier: string): Diagnostic {
+  const what = `\`${specifier}\``;
+  return { code: ss1134.code, severity: ss1134.severity, file, start, end, message: ss1134.message(what), fix: ss1134.fix(what) };
+}
+
+function clientIdentifiers(component: ComponentWork): Identifier[] {
   const found: Identifier[] = [];
   ownNodes(component.fn, (node) => {
     if (!isIdentifier(node)) return undefined;
-    if (isClientRegion(component, regionOf(component, node))) {
-      if (isShorthandPropertyAssignment(node.parent)) refuseLater(work, node, "A shorthand property in client code");
-      found.push(node);
-    }
+    if (isClientRegion(component, regionOf(component, node))) found.push(node);
     return undefined;
   });
   return found;
@@ -206,7 +266,7 @@ interface Found {
   node: Node;
 }
 
-function elementOfRead(component: ComponentWork, node: Node): HostElement | undefined {
+function elementOfRead(component: ComponentWork, node: Node): Node | undefined {
   const region = regionOf(component, node);
   if (region.kind === "handler") return region.handler.element;
   if (region.kind === "jsx") return component.syntax.bindings.find((b) => b.expression === region.expression)?.element;
@@ -274,11 +334,15 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
   const { syntax } = component;
   const root = syntax.rootElement as HostElement;
   const instance = new Map<number, Read[]>();
-  const iteration = new Map<HostElement, Map<number, Read[]>>();
-  for (const id of clientIdentifiers(work, component)) {
+  const iteration = new Map<Node, Map<number, Read[]>>();
+  const secrets = new Set<number>();
+  for (const id of clientIdentifiers(component)) {
     const name = names.get(id);
     if (name === undefined) continue;
-    if (name.class === "node") refuseLater(work, id, "Client code that reaches `process` or a Node module");
+    if (name.class === "node") {
+      reachesNode(work, id, nodeName(work, id, name));
+      continue;
+    }
     if (name.class === "bundled") bundled.push(id);
     if (name.class !== "instance" && name.class !== "iteration") continue;
     if (assignmentOf(id) !== undefined) {
@@ -291,8 +355,20 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       continue;
     }
     const key = name.declaration?.start ?? id.getStart();
-    if (followsEnv(work, component, names, key, new Set())) {
-      refuseLater(work, id, "A capture whose value may come from `process.env`");
+    const variable = envVariable(component, names, key, new Set(), path);
+    if (variable !== undefined) {
+      if (!secrets.has(key)) {
+        secrets.add(key);
+        report(work, {
+          code: ss1132.code,
+          severity: ss1132.severity,
+          start: id.getStart(),
+          end: id.end,
+          message: ss1132.message(id.text, variable),
+          fix: ss1132.fix(id.text, variable),
+        });
+      }
+      continue;
     }
     if (name.class === "instance") {
       addGrouped(instance, key, { id, chain, path });
@@ -324,7 +400,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       node: argument,
     });
   }
-  const keep = (entries: Found[], element: HostElement | undefined): void => {
+  const keep = (entries: Found[], element: Node | undefined): void => {
     entries.sort((a, b) => a.first - b.first);
     entries.forEach((entry, slot) => {
       const capture: Capture = { ...entry.capture, slot };
@@ -353,8 +429,9 @@ function holdsAwait(statement: Node): boolean {
 
 function reach(work: Work, names: Names, start: readonly Identifier[]): void {
   const marked = new Set<Statement>();
-  const queue = [...start];
-  for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
+  const queue = start.map((id) => ({ id, origin: id }));
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+    const { id, origin } = next;
     const at = names.get(id)?.declaration?.start;
     if (at === undefined) continue;
     const statement = topStatementAt(work, at);
@@ -363,18 +440,24 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
     if (isImportDeclaration(statement)) {
       const specifier = isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : "";
       if (specifier === "statosphere" || specifier.startsWith("statosphere/")) {
-        refuseLater(work, id, "Client code that calls into `statosphere`");
+        refuse(work, origin, "Client code that reads a name imported from `statosphere`", "none");
       }
       continue;
     }
-    if (holdsAwait(statement)) refuseLater(work, id, "Client code that reaches a module-scope value computed with `await`");
+    if (holdsAwait(statement)) {
+      reachesNode(work, origin, `\`${id.text}\`, a module-scope value computed with \`await\`,`);
+      continue;
+    }
     for (const inner of identifiersIn(statement)) {
       const name = names.get(inner);
       const site = name?.declaration?.start;
-      if (name?.class === "node") refuseLater(work, id, "Client code that reaches `process` or a Node module");
+      if (name?.class === "node") {
+        reachesNode(work, origin, `\`${id.text}\`, a module-scope value that reads ${nodeName(work, inner, name)},`);
+        break;
+      }
       if (name?.class !== "bundled" || site === undefined) continue;
       if (statement.getStart() <= site && site < statement.end) continue;
-      queue.push(inner);
+      queue.push({ id: inner, origin });
     }
   }
   const sorted = [...marked].sort((a, b) => a.getStart() - b.getStart());
@@ -432,8 +515,18 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>): v
       const verdict = queries.serialisable(type);
       capture.shape = queries.shape(type);
       if (verdict === "yes") continue;
-      if (verdict === "promise") refuseLater(work, node, "Client code that reads a promise");
       const chain = tree.text.slice(capture.expression.start, capture.expression.end);
+      if (verdict === "promise") {
+        report(work, {
+          code: ss1002.code,
+          severity: ss1002.severity,
+          start: node.getStart(),
+          end: node.end,
+          message: ss1002.message(chain),
+          fix: ss1002.fix(chain),
+        });
+        continue;
+      }
       if (verdict === "html") {
         report(work, {
           code: ss1003.code,

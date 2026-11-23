@@ -106,6 +106,6 @@ export async function buildClient(options: {
     imports,
     sizes: new Map(files.map((file) => [url(file.path), file.contents.byteLength])),
     files,
-    diagnostics,
+    diagnostics: diagnostics.sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.message, b.message)),
   };
 }

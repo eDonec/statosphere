@@ -1,17 +1,19 @@
-import { liveComponents, refuseLater, type Work } from "./index.ts";
+import { liveComponents, type Work } from "./index.ts";
 
 export function planFlush(work: Work): void {
   for (const component of liveComponents(work)) {
     const { bindings } = component;
-    if (bindings.length === 0) {
-      component.flush = { blocks: [] };
+    const masks = new Set(bindings.map((binding) => binding.mask));
+    if (masks.size <= 1) {
+      component.flush = { blocks: bindings.length === 0 ? [] : [{ mask: undefined, bindings: bindings.map((_, index) => index) }] };
       continue;
     }
-    const masks = new Set(bindings.map((binding) => binding.mask));
-    if (masks.size > 1) {
-      const found = [...component.syntax.bindingFor.values()][0];
-      refuseLater(work, found?.expression ?? component.fn, "Bindings that read different state, which need a dirty mask,");
-    }
-    component.flush = { blocks: [{ mask: undefined, bindings: bindings.map((_, index) => index) }] };
+    const blocks: { mask: number; bindings: number[] }[] = [];
+    bindings.forEach((binding, index) => {
+      const last = blocks.at(-1);
+      if (last !== undefined && last.mask === binding.mask) last.bindings.push(index);
+      else blocks.push({ mask: binding.mask, bindings: [index] });
+    });
+    component.flush = { blocks };
   }
 }

@@ -1,10 +1,16 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
-import type { Capture, ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
+import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { writeListeners } from "./events.ts";
-import { needsFlush, writeFlush } from "./flush.ts";
+import { hasDirty, needsFlush, writeFlush } from "./flush.ts";
 
 export const indent = "  ";
+
+export interface Rewrite {
+  start: number;
+  end: number;
+  write(out: Splice, copy: (range: Range) => void): void;
+}
 
 export function captureLocal(component: ComponentModel, capture: Capture, source: string): string {
   const text = source.slice(capture.expression.start, capture.expression.end);
@@ -13,23 +19,66 @@ export function captureLocal(component: ComponentModel, capture: Capture, source
   return fromState || text.includes(".") ? `$p${capture.slot}` : text;
 }
 
-export function copyCode(out: Splice, component: ComponentModel, source: string, range: Range): void {
-  const rewrites = component.captures
-    .flatMap((capture) => {
-      const local = captureLocal(component, capture, source);
-      return capture.reads
-        .filter((read) => range.start <= read.start && read.end <= range.end)
-        .filter((read) => source.slice(read.start, read.end) !== local)
-        .map((read) => ({ ...read, text: local }));
-    })
-    .sort((a, b) => a.start - b.start);
-  let cursor = range.start;
-  for (const rewrite of rewrites) {
-    out.copy(cursor, rewrite.start);
-    out.insert(rewrite.text, rewrite.start);
-    cursor = rewrite.end;
+function replace(range: Range, text: string): Rewrite {
+  return { ...range, write: (out) => out.insert(text, range.start) };
+}
+
+function derivedRewrites(derived: DerivedConstant, source: string): Rewrite[] {
+  return derived.reads.map((read) => {
+    const name = derived.names[read.name] ?? source.slice(read.range.start, read.range.end);
+    const accessor = derived.accessors[read.name] ?? "";
+    const label = read.shorthand ? `${name}: ` : "";
+    if (!derived.inlined) return replace(read.range, `${label}$d_${name}()`);
+    return {
+      ...read.range,
+      write(out, copy) {
+        out.insert(`${label}(`, read.range.start);
+        copy(derived.expression);
+        out.insert(`)${accessor}`);
+      },
+    };
+  });
+}
+
+function componentRewrites(component: ComponentModel, source: string): Rewrite[] {
+  const rewrites: Rewrite[] = [];
+  for (const capture of component.captures) {
+    const local = captureLocal(component, capture, source);
+    for (const read of capture.reads) if (source.slice(read.start, read.end) !== local) rewrites.push(replace(read, local));
   }
-  out.copy(cursor, range.end);
+  for (const derived of component.derived) rewrites.push(...derivedRewrites(derived, source));
+  if (hasDirty(component)) {
+    for (const assignment of component.assignments) {
+      const [open, close] = assignment.statement ? [`{ $dirty |= ${assignment.mask}; `, " }"] : [`($dirty |= ${assignment.mask}, `, ")"];
+      rewrites.push({
+        ...assignment.range,
+        write(out, copy) {
+          out.insert(open, assignment.range.start);
+          copy(assignment.range);
+          out.insert(close);
+        },
+      });
+    }
+  }
+  return rewrites;
+}
+
+export function copyCode(out: Splice, component: ComponentModel, source: string, range: Range, extra: readonly Rewrite[] = []): void {
+  const all = [...componentRewrites(component, source), ...extra];
+  const copy = (outer: Range, skip: Rewrite | undefined): void => {
+    const inside = all
+      .filter((rewrite) => rewrite !== skip && outer.start <= rewrite.start && rewrite.end <= outer.end)
+      .sort((a, b) => a.start - b.start || b.end - a.end);
+    let cursor = outer.start;
+    for (const rewrite of inside) {
+      if (rewrite.start < cursor) continue;
+      out.copy(cursor, rewrite.start);
+      rewrite.write(out, (inner) => copy(inner, inner.start === rewrite.start && inner.end === rewrite.end ? rewrite : undefined));
+      cursor = rewrite.end;
+    }
+    out.copy(cursor, outer.end);
+  };
+  copy(range, undefined);
 }
 
 export function lookupName(marker: number): string {
@@ -94,11 +143,23 @@ function writeState(out: Splice, component: ComponentModel): void {
   }
 }
 
+function writeDerived(out: Splice, component: ComponentModel, source: string): void {
+  for (const derived of component.derived) {
+    if (derived.readCount === 0 || derived.inlined) continue;
+    derived.names.forEach((name, index) => {
+      if (!derived.reads.some((read) => read.name === index)) return;
+      out.insert(`${indent}const $d_${name} = () => (`, derived.declaration.start);
+      copyCode(out, component, source, derived.expression);
+      out.insert(`)${derived.accessors[index] ?? ""};\n`);
+    });
+  }
+}
+
 function writeClientFunctions(out: Splice, component: ComponentModel, source: string): void {
   for (const fn of component.clientFunctions) {
-    out.insert(indent);
+    out.insert(fn.keyword === undefined ? indent : `${indent}${fn.keyword} `);
     copyCode(out, component, source, fn.declaration);
-    out.insert("\n");
+    out.insert(fn.keyword === undefined ? "\n" : ";\n");
   }
 }
 
@@ -128,8 +189,10 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   out.insert(`export function $${component.name}($root) {\n`, component.fn.start);
   writeCaptures(out, component, source);
   writeState(out, component);
-  writeClientFunctions(out, component, source);
   const flush = needsFlush(component);
+  if (flush && hasDirty(component)) out.insert(`${indent}let $dirty = 0;\n`);
+  writeDerived(out, component, source);
+  writeClientFunctions(out, component, source);
   writeLookups(out, component, flush);
   if (flush) writeFlush(out, component, source);
   writeListeners(out, component, source, flush);

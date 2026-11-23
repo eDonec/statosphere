@@ -75,16 +75,30 @@ Terms are defined in `SPEC.md` section 3.
 - `refuseNamed` in `analyse/index.ts` makes one walk in source order and throws a plain `Error`, with no `SS` code, at the first refused node, so a module with several refused constructs reports the first one.
   It takes the place of M0's `refuseLaterFeatures` and keeps its rune detection by `runeOf`.
   `$id` and `$dev` are not refused, and neither is a spread attribute on a component.
-- Every named refusal goes through `refuse(work, node, what, milestone)` in `analyse/index.ts`, so the text has one form; a construct a later task of M1 compiles goes through `refuseLater`, whose text ends "is not compiled yet; a later task of this milestone builds it.".
+- Every named refusal goes through `refuse(work, node, what, milestone)` in `analyse/index.ts`, so the text has one form; refusal 9 alone throws its own text, "A declaration named `$x` is not compiled: names that start with `$` are reserved for the compiler in a module with a live component.", because no milestone lifts it.
   `test/analyse.test.ts` holds one case for each, with the exact location.
 - `analyse` returns as soon as a step reports an error, so one mistake does not cascade into other codes; the plugin and `test/helpers/emit.ts` then pass `model: undefined` to `emitServer`, which compiles the module as M0 did and still reports `SS1010` and `SS1011`.
 - Request A (`session.declarations`) is one call over every identifier of the module that `identifiersIn` returns (types, property names and declaration names left out), not only the candidates the milestone lists, because module-scope reach needs the names inside reached module-scope statements and a second request per module is not allowed.
   A declaration is in the module's own file exactly when its `DeclarationSite.start` is defined; a declaration in a file under `/@types/node/` is the class `node`.
 - `regionOf` in `classify.ts` gives the part of a component a node sits in: an inline handler, a body function, a JSX expression, a `$derived` or `$state` argument, or a top-level statement of the body, and whether a function boundary lies between.
   A JSX expression is client code only when it is a binding, that is when it reads state or a derived constant, directly or through body functions it calls.
-- A use of state in a position the allow-list rule does not list, and that no `SS` code or named refusal covers (state read in a server-only body function, or in another state's initialiser), is refused with `refuseLater`, "A read of `<name>` in this position".
+- A use of state in a position the allow-list rule does not list, and that no `SS` code or named refusal covers (state read in a server-only body function, or in another state's initialiser), is refused with `refuse(..., "none")`, "A read of `<name>` in this position", ending "no milestone builds it yet." (D44).
+  The same ending covers a text binding whose parent is neither a host element nor a component (a fragment), and client code that reads a name imported from `statosphere` other than through `raw()`, which is `SS1031`.
 - `SS1104` and `SS1105` also cover a derived constant read where state may not be read; `SS1100` also covers a `$state` declared with a destructuring pattern, whose fix names `value`.
-- A body function is a client function when a handler, a binding or another client function calls it by name; its `reads` and `assigns` masks are closed over the functions it calls.
+- A body function is a client function when a handler, a binding, a derived constant client code reads or another client function calls it by name; `markClientCode` in `classify.ts` walks outwards from the handlers and bindings, marks each function it reaches and records every read of a derived constant it meets, then walks that constant's initialiser in turn.
+  Its `reads` and `assigns` masks are closed over the functions it calls; `settleMasks` repeats the function and derived masks until neither changes, because a derived constant may call a client function and a client function may read a derived constant.
+- `regionOf` starts at the node itself, so a bare name as the whole argument of `$state(n)` or `$derived(n)` is in that rune's region, not in the body statement around it.
+- A derived constant's `reads` lists each read in client code with the index of the name it reads and whether it is a shorthand property; `readCount` is their number, and `inlined` is set when that one read lies inside a binding expression.
+  A derived constant nothing in client code reads has no reads, so its initialiser is server code only and captures nothing.
+- `ComponentModel.assignments` lists each state assignment in client code (handlers and client functions) with the bits it sets; a `for…of` or `for…in` whose head assigns state is marked `statement`, because it cannot be wrapped as an expression.
+- A client function declared in a statement with several declarators gets `keyword` (`const`, `let` or `var`) and the declarator's own range as `declaration`; with one declarator `keyword` is `undefined` and the range is the whole statement, as before.
+- `planFlush` merges adjacent bindings of equal mask into one block; when every binding has the same mask the plan is one block with mask `undefined`, which means no dirty variable.
+- A text binding that is the only child of a host element binds that element. One mixed with other children, or a direct child of a component, binds a wrapper: its `MarkedElement` has `wrapper: true` and the `{…}` expression's range as `opening`, and its syntax element in the work record is the `JsxExpression`.
+- `SS1030` is checked in `findBindings`: a binding inside an element whose tag is a local name of `Head` imported from `statosphere`. `headImportNames` moved to `ts/nodes.ts` so analyse and emit-server share it.
+- `SS1201` is found in two places of `events.ts`: `handlerProps`, run on syntax right after the candidates, for an inline function given to an `on*` attribute of a component, so the state it assigns is not first reported as `SS1101`; and `findHandlers`, for any attribute of a component whose value names a client function.
+- A handler is direct when its event is in `nonBubblingEvents`; when it has the `Capture` suffix (not `onGotPointerCapture` or `onLostPointerCapture`, which are events); when its body calls `stopPropagation` or `stopImmediatePropagation` on the event parameter or passes that parameter to a call; when it names a client function; when its event parameter is a destructuring pattern; or when its element contains, or is contained by, another element handling the same event.
+  `ComponentSyntax.direct` holds those, and `delegateLoops` never delegates one. `parameter` is the parameter as written, without its type; `currentTargets` are the ranges of `<parameter>.currentTarget`.
+- An inline handler is spliced unless it is a function expression, an `async` arrow, or a block with a `return`, a `var` or a function declaration (`spliceable` in `events.ts`).
   A client function called from server code that assigns state is `SS1101` at the call.
 - Instance captures are grouped by the declaration of their base name: any bare read takes the whole value in one slot; otherwise chains that start another chain are dropped and their reads keep the rest of their chain as written.
   A chain only grows over `.name` or `?.name` written with nothing between, so a comment or whitespace before a link ends the chain there.
@@ -123,7 +137,14 @@ Terms are defined in `SPEC.md` section 3.
   It wraps the value in parentheses wherever an operator follows or precedes it (`(v) ?? null`, `!!(v)`, the `== null` test), and the general rows copy the expression three times, so a binding expression is evaluated more than once in those rows.
 - A `many` element's flush statements run in one `forEach` per run of adjacent bindings on that element; the callback starts with `const <index> = +$el.dataset.i;` only when one of those statements reads the index, and with the `data-v` locals only when one reads an iteration capture.
   An iteration capture's local is the author's name for a bare name and `$p<marker>_<slot>` for a chain, so it never shadows an instance capture's `$p<slot>`.
-- A delegated listener with one handler is written as `const $hit = $ev.target.closest(selector); if ($hit) �`, as the `Tabs` example shows; with several handlers it keeps the `Counter` form unless a handler reads the loop or the ownership filter is on, in which case each branch assigns `$hit` from its own `closest` call.
+- A delegated listener with one handler is written as `const $hit = $ev.target.closest(selector); if ($hit) …`, as the `Tabs` example shows; with several handlers it keeps the `Counter` form unless a handler reads the loop or `currentTarget`, or the ownership filter is on, in which case each branch assigns `$hit` from its own `closest` call.
+- Copied code goes through one rewrite list (`copyCode` in `emit-client/attach.ts`): capture reads, derived reads, state assignments when the plan has masks, and a delegated handler's `currentTarget` reads.
+  A rewrite may hold others: an assignment is written `($dirty |= <bits>, <assignment>)` (a `for…of` head `{ $dirty |= <bits>; <statement> }`) and an inlined derived read `(<initialiser>)<accessor>`, each with its inside copied through the same list.
+- A derived constant that is read and not inlined becomes `const $d_<name> = () => (<initialiser>)<accessor>;` for each name it binds, after the dirty variable and before the client functions; a read becomes `$d_<name>()`, and a shorthand property `{ d }` becomes `{ d: $d_d() }`.
+- With masks, `let $dirty = 0;` follows the state, and the flush starts `const $mask = $dirty; $dirty = 0;` and writes one `if ($mask & <mask>) { … }` per block (`hasDirty` in `emit-client/flush.ts`).
+- A direct listener passes `true` as the third argument for the `Capture` suffix. A spliced inline handler keeps its parameter as the listener's parameter when direct, and gets `const <parameter> = $ev;` in its branch when delegated.
+  A handler that is not spliced is copied whole and called as `(<function>)($ev);`, or passed to `addEventListener` as it is when no flush follows and it reads no loop value.
+- Emit-server writes a text wrapper as `<span`, the marker parts, `>`, the `$t(…)` of the expression, then `</span>`; `LiveParts.wrapper` finds the wrapper by the expression's start.
 - With `nested` set, `$own` (`$el.closest("[data-c]") === $root`) is declared before the lookups; a `one` lookup becomes `[...querySelectorAll(selector)].find($own)`, a `many` one `.filter($own)`, and a delegated branch adds `&& $own($hit)`.
 - A captured member chain in the server variant is written `a?.b ?? null`, so a chain under a false build-time condition gives `null`, which `serialise` accepts, rather than `undefined`, which it refuses.
 - A delegated listener sets `$hit` to `$ev.target` and tests each handler's selector with `$hit.closest` in source order, as the `Counter` worked example shows; a named handler gets `$e<n>.addEventListener(event, name)` when it needs no flush, and otherwise a wrapper that calls it with the event and then `$flush()`.
@@ -176,6 +197,13 @@ Terms are defined in `SPEC.md` section 3.
 - `SS1131` names the type with `session.typeToString`, one request for each refused capture only.
 - `SS1133` is reported on the assigned name, or on the whole chain for an assignment to a member of a build-time value.
 - `SS2010` is reported on the attribute's name in the file that wrote the link, from `Link.start`; with `links: "warn"` the diagnostic's `severity` is `"warning"`, though its definition says `"error"`.
+- `SS1002`, `SS1003` and `SS1131` are the capture type verdicts `promise`, `html` and the rest, reported by `checkCaptureTypes` on the capture expression.
+- `SS1031` is a call, in client code, of a name whose declaration is an import specifier of `raw` from `statosphere`, reported on the whole call.
+- `SS1132` follows the capture's name to its `const` or `let` declaration in the body: an initialiser that holds `process.env.<NAME>`, or a destructuring of `process.env`, gives the variable, and instance names in the initialiser are followed in turn.
+  A `PUBLIC_` variable is not reported, and each declaration is reported once, at its first read.
+- `SS1134` in analyse is reported at the client-code read: a name of class `node`, a reached module-scope statement that holds `await`, or one that reads a `node` name; reach carries the client read that started it, so a statement reached through another is still reported there.
+  The client build reports the Node import of a bundled site module through `nodeImport`, at the statement `importStatementOf` in `ts/nodes.ts` finds, and resolves it as external so the build finishes and reports it; `buildClient` sorts these by file and offset.
+- `SS1201` is reported on the whole attribute, with the component's tag and the prop name.
 
 ## Render
 
@@ -194,7 +222,8 @@ Terms are defined in `SPEC.md` section 3.
 - `context.ts` and `head.ts` import each other; neither uses the other's bindings while the module is evaluated, so the cycle is safe.
 - Helpers reach a context's state through `stateOf`, which refuses a context that `createContext` did not make.
 - `$c` records each component it writes in `PageContext.components` with the byte length of its `data-p` JSON, before attribute escaping; `finish` turns that map into `Usage.components` (all `"eager"` in M1) and `Usage.captures`, both sorted by id.
-- `serialise` returns the path of the first value it refuses, `""` for the value itself, `.name` and `[0]` below it, and `["a b"]` for a key that is not an identifier; until `SS2020` exists, `$c` and `$v` throw a plain `Error` naming the file, the offset and that path.
+- `serialise` returns the path of the first value it refuses, `""` for the value itself, `.name` and `[0]` below it, and `["a b"]` for a key that is not an identifier; for a refused value `$c` and `$v` add `SS2020` to the page's diagnostics at the capture's offset, with an empty range, and write no `data-p` (only `data-c`) or no `data-v`.
+  Its message says "The value captured here" instead of naming the chain, because `$c` and `$v` receive only values and offsets; the code frame at the offset shows the chain.
 
 ## Router
 
@@ -258,7 +287,7 @@ Terms are defined in `SPEC.md` section 3.
 - The worker calls the page's default export with `{ params, props, url }` and a new context, each layout from the innermost out with `{ children, params, url }` and the same context, and passes the root result through `$t` to `finish`; `url` is `new URL(withBase(base, pageUrl(...)), site)`.
 - A non-HTML route's default export receives `{ routes, site }`, where `site` is the config's `site` string and `routes` holds the pages of kind `page` only, so `404.html` is not in it.
 - The server plugin keeps each module's `Analysis` in the graph's `models` map, cleared when a build starts and filled as modules load, cached or not; its compile cache key is the source text plus the five-letter ids of that file's components, so a rebuild after an id collision recompiles only the colliding modules.
-- After the entry list settles, `createServerGraph` builds the registry of live components from `models`; when two share an id it records both keys' five-letter ids and builds once more, and two ids still equal throw a plain error naming both.
+- After the entry list settles, `createServerGraph` builds the registry of live components from `models`; `fiveLetterIds` in `analyse/ids.ts` gives each component of a colliding group its five-letter id, and throws a plain error naming both components when two are still equal, before the server build runs once more with those ids.
   `ServerBuild.components` is sorted by id, then by hashed key.
 - `build` runs the client build after render and before finalise, with an entry for each live component some page's usage record lists; a live component no page renders gets no chunk.
   Each entry is `{ in: "stato:component/<id>", out: "<assetsDir>/<file name>" }`, and the client plugin loads that virtual module as one re-export of `$<Name>` from the module's absolute path with `/` separators.
@@ -307,6 +336,9 @@ Terms are defined in `SPEC.md` section 3.
 - `test/browser/bindings.spec.ts` runs each row of "Binding statements" on a fresh element and compares the attribute with the same tag parsed from `$a`'s output; a `style` row compares `style.cssText`, because the browser normalises the declaration text, and uses `width`, where `0` is valid and `1`, `"x"` and `true` are not on both sides.
   The page-side code is typed structurally, because `tsconfig.check.json` has no DOM library.
 - `test/diagnostics.test.ts` checks that each single-file trigger's diagnostics have a two-line message, a fix and a non-empty range inside `trigger.tsx`.
+- `test/fixtures.test.ts` also checks that capture slots agree between `server.ts` and `client.ts`: the offsets each `$c` and `$v` writes are the model's slots in order, and the `data-p` and `data-v` destructurings in `client.ts` read as many values. `emit` returns the `model` for this.
+- `test/analyse.test.ts` holds the 38 named-refusal cases and asserts the count, one case per allowed position, the uses an `SS` code covers, and the uses the allow-list rule refuses with no code and no row.
+- The collision test of `test/build.test.ts` counts the server build's runs with a site plugin in `stato.config.ts` that records each `onStart` per esbuild context on `globalThis`, since the config is imported in the test's own process.
 - `copySite(name, from, skip)` in `test/helpers/site.ts` leaves out the top-level entries named in `skip`; `test/invariants.test.ts` skips `node_modules`, `dist` and `package-lock.json` of `examples/site`, because the copy has its own `node_modules/statosphere` junction.
 
 ### Invariants over all output

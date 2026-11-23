@@ -6,6 +6,7 @@ import { after, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { finalisePage } from "../src/build/finalise.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
+import type { ModuleModel } from "../src/compiler/analyse/model.ts";
 import { createSplice } from "../src/compiler/splice.ts";
 import type * as Render from "../src/render/index.ts";
 import { openEmitter } from "./helpers/emit.ts";
@@ -163,6 +164,32 @@ function unmatchedMarkers(html: string, client: string): string[] {
     .filter((marker) => !wrappers.has(marker) && !client.includes(`"[data-r=${marker}]"`));
 }
 
+function slotDisagreements(model: ModuleModel, server: string, client: string): string[] {
+  const found: string[] = [];
+  for (const component of model.components.filter((c) => c.live)) {
+    const instance = component.captures.filter((c) => c.scope === "instance").sort((a, b) => a.slot - b.slot);
+    const call = new RegExp(`\\$c\\(\\$ctx, "${component.id}", \\$file, \\[[\\s\\S]*?\\], \\[([0-9, ]*)\\]\\)`).exec(server);
+    const written = call?.[1] === undefined || call[1] === "" ? [] : call[1].split(", ").map(Number);
+    if (written.join() !== instance.map((c) => c.offset).join()) found.push(`${component.name}: $c writes offsets [${written}]`);
+    const read = new RegExp(`export function \\$${component.name}\\(\\$root\\) \\{\\n  const \\[([^\\]]*)\\] = JSON\\.parse\\(\\$root\\.dataset\\.p\\);`).exec(client);
+    const locals = read?.[1] === undefined ? 0 : read[1].split(", ").length;
+    if (locals !== instance.length) found.push(`${component.name}: client.ts reads ${locals} of ${instance.length} data-p slots`);
+    const perElement = component.elements
+      .map((element) => component.captures.filter((c) => c.scope === "iteration" && c.element === element.marker).sort((a, b) => a.slot - b.slot))
+      .filter((captures) => captures.length > 0);
+    const vOffsets = [...server.matchAll(/\$v\(\$ctx, "[snj]", \$file, \[[\s\S]*?\], \[([0-9, ]*)\]\)/g)].map((m) => m[1]);
+    for (const captures of perElement) {
+      if (!vOffsets.includes(captures.map((c) => c.offset).join(", "))) found.push(`${component.name}: no $v writes the slots at ${captures[0]?.offset}`);
+    }
+    const arities = perElement.filter((captures) => captures.length > 1 || captures[0]?.shape !== "string" && captures[0]?.shape !== "number").map((c) => c.length);
+    for (const match of client.matchAll(/const \[([^\]]*)\] = JSON\.parse\(\$\w+\.dataset\.v\);/g)) {
+      const arity = (match[1] ?? "").split(", ").length;
+      if (!arities.includes(arity)) found.push(`${component.name}: client.ts reads ${arity} data-v slots where no element writes that many`);
+    }
+  }
+  return found;
+}
+
 describe("feature fixtures", () => {
   for (const name of folders) {
     test(name, async () => {
@@ -176,6 +203,7 @@ describe("feature fixtures", () => {
       } else {
         assert.ok(update || existsSync(clientPath), `${clientPath} is missing, but input.tsx has a live component`);
         expectFile(clientPath, page.client.code);
+        assert.deepEqual(slotDisagreements(page.model as ModuleModel, page.server.code, page.client.code), [], "capture slots agree between server.ts and client.ts");
       }
       const hasLayout = `${name}/layout.tsx` in sources;
       const layout = hasLayout

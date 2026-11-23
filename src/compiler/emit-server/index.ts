@@ -22,9 +22,10 @@ import {
   runeOf,
   type SourceFile,
   significant,
+  headImportNames,
   walk,
 } from "../ts/nodes.ts";
-import { findHeadTarget, headImportNames } from "./head.ts";
+import { findHeadTarget } from "./head.ts";
 import { emitJsx, type LiveParts, literal, type Piece, rawTextElements, type ServerEmit } from "./jsx.ts";
 import { markerParts, rootPart } from "./markers.ts";
 
@@ -104,6 +105,10 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     skipsHandlers(opening: JsxTagged): boolean {
       const at = opening.getStart();
       return live.some((component) => component.root.start <= at && at < component.root.end);
+    },
+    wrapper(expression: Node): readonly Piece[] | undefined {
+      const found = marked.get(expression.getStart());
+      return found?.[1].wrapper === true ? markerParts(out, helpers, found[0], found[1], source) : undefined;
     },
   };
 }
