@@ -119,15 +119,21 @@ export function cssEntryPath(index: number): string {
   return `stato:${cssEntryPrefix}${index}`;
 }
 
+const upperDrive = (path: string): string => path.replace(/^[a-z]:/, (drive) => drive.toUpperCase());
+
 export function siblingFile(specifier: string, importer: string): string | undefined {
   if (!/^\.\.?\//.test(specifier) || /(^|\/)\.{0,2}$/.test(specifier)) return undefined;
   const base = resolve(dirname(importer), specifier);
   const file = [base, `${base}.tsx`, `${base}.ts`].find((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
-  return file !== undefined && realpathSync.native(file) === file ? file : undefined;
+  return file !== undefined && upperDrive(realpathSync.native(file)) === upperDrive(file) ? file : undefined;
 }
 
 export function isSiteModule(path: string): boolean {
   return siteModuleFilter.test(path) && !/\.d\.[cm]?ts$/.test(path) && !path.split(/[\\/]/).includes("node_modules");
+}
+
+export function isTyped(path: string): boolean {
+  return isSiteModule(path) || (/\.([cm]?jsx?|json)$/.test(path) && !path.split(/[\\/]/).includes("node_modules"));
 }
 
 export interface Compiled {
@@ -202,6 +208,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const { root, srcDir, record, session, queries } = options;
   const pages = new Set(options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
+  const direct = new Map<string, Promise<(string | undefined)[]>>();
 
   const compile = async (path: string): Promise<Compiled | PartialMessage[]> => {
     const file = toRootPath(root, path);
@@ -239,6 +246,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   };
 
   build.onStart(() => {
+    direct.clear();
     options.models.clear();
     record.modules.clear();
     record.assets.clear();
@@ -262,12 +270,16 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     loadAsset(args.path, options, (path, contents) => record.assets.set(path, contents)),
   );
 
-  const resolveSite = async (specifier: string, importer: string): Promise<string | undefined> => {
+  const resolveFile = async (specifier: string, importer: string): Promise<string | undefined> => {
     const sibling = options.resolveDirectly ? siblingFile(specifier, importer) : undefined;
-    if (sibling !== undefined) return isSiteModule(sibling) ? sibling : undefined;
+    if (sibling !== undefined) return sibling;
     const resolved = await build.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
-    if (resolved.errors.length > 0 || resolved.external || resolved.namespace !== "file") return undefined;
-    return isSiteModule(resolved.path) ? resolved.path : undefined;
+    return resolved.errors.length > 0 || resolved.external || resolved.namespace !== "file" ? undefined : resolved.path;
+  };
+
+  const resolveSite = async (specifier: string, importer: string): Promise<string | undefined> => {
+    const path = await resolveFile(specifier, importer);
+    return path !== undefined && isSiteModule(path) ? path : undefined;
   };
 
   const clientCss = async (path: string, seen: Set<string>): Promise<ModuleImport[]> => {
@@ -287,13 +299,21 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     return found;
   };
 
+  const typedImports = (importer: string): Promise<(string | undefined)[]> => {
+    const known = direct.get(importer);
+    if (known !== undefined) return known;
+    const specifiers = isSiteModule(importer) ? allImports(session.tree(importer)).filter((specifier) => !cssFilter.test(specifier)) : [];
+    const found = Promise.all(specifiers.map((specifier) => resolveFile(specifier, importer)));
+    direct.set(importer, found);
+    return found;
+  };
+
   const importedFiles = async (path: string, deep: boolean): Promise<string[]> => {
     if (options.cache === undefined) return [];
     const seen = new Set([path]);
     for (const importer of seen) {
       if (importer !== path && !deep) break;
-      const found = await Promise.all(allImports(session.tree(importer)).map((specifier) => resolveSite(specifier, importer)));
-      for (const file of found) if (file !== undefined) seen.add(file);
+      for (const file of await typedImports(importer)) if (file !== undefined && isTyped(file)) seen.add(file);
     }
     seen.delete(path);
     return [...seen].map((file) => toRootPath(root, file));

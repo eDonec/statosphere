@@ -3,12 +3,14 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { build } from "../src/build/index.ts";
 import { createModelCache } from "../src/compiler/analyse/cache.ts";
 import { startApi } from "../src/compiler/ts/session.ts";
 import { defaults } from "../src/config/defaults.ts";
 import { type BuildState, classify } from "../src/dev/classify.ts";
 import { createEventStream } from "../src/dev/events.ts";
+import { createRenderer } from "../src/dev/renderer.ts";
 import { findTarget, startDevServer } from "../src/dev/server.ts";
 import { ignored, watchProject } from "../src/dev/watch.ts";
 import type { Route } from "../src/router/routes.ts";
@@ -78,7 +80,7 @@ test("a request path finds its page in every form", () => {
 const files: Readonly<Record<string, string>> = {
   "stato.config.ts": 'export default { site: "https://example.com" };\n',
   "tsconfig.json": JSON.stringify({
-    compilerOptions: { jsx: "preserve", jsxImportSource: "statosphere", types: ["statosphere"], module: "esnext", moduleResolution: "bundler", strict: true },
+    compilerOptions: { jsx: "preserve", jsxImportSource: "statosphere", types: ["statosphere"], module: "esnext", moduleResolution: "bundler", resolveJsonModule: true, strict: true },
   }),
   "public/robots.txt": "User-agent: *\n",
   "content/note.md": "A note\n",
@@ -461,6 +463,60 @@ describe("the dev server after a failure or an unusual edit", () => {
     assert.deepEqual(types(events), ["reload"]);
   });
 
+  test("a .json file nothing imports recycles the worker and rebuilds nothing", async () => {
+    await project.after(() => project.write("content/data.json", "{}\n"));
+    const versions = project.log.length;
+    assert.deepEqual(types(await project.after(() => project.write("content/data.json", '{ "a": 1 }\n'))), ["reload"]);
+    assert.ok(Number(/in (\d+) ms/.exec(project.log.slice(versions).join())?.[1]) < 60, project.log.slice(versions).join());
+  });
+
+  test("a .json file read for its type recompiles the live component", async () => {
+    const chunk = async (): Promise<string> => {
+      const entry = /src="([^"]*entry[^"]*)"/.exec((await text(project, "/numbers/")).body)?.[1] ?? "";
+      const url = /from "([^"]*numbers[^"]*)"/.exec((await text(project, entry)).body)?.[1] ?? "";
+      return (await text(project, url)).body;
+    };
+    await project.after(() => {
+      project.write("src/numbers.json", '[{ "v": 1 }]\n');
+      project.write("src/components/numbers.tsx", 'import type list from "../numbers.json";\nexport function Numbers({ items }: { items: typeof list }) {\n  let last = $state<string | number>(0);\n  return <div>{items.map((item) => <button onClick={() => (last = item.v)}>x</button>)}<output>{String(last)}</output></div>;\n}\n');
+      project.write("src/pages/numbers.tsx", 'import { Numbers } from "../components/numbers.tsx";\nimport list from "../numbers.json";\nexport default function Page() {\n  return <main><Numbers items={list} /></main>;\n}\n');
+    });
+    assert.match(await chunk(), /\+\$(el|hit)\.dataset\.v/);
+    await project.after(() => project.write("src/numbers.json", '[{ "v": "one" }]\n'));
+    assert.doesNotMatch(await chunk(), /\+\$(el|hit)\.dataset\.v/);
+  });
+
+  test("a chunk's source map is served with the source", async () => {
+    const entry = /src="([^"]*entry[^"]*)"/.exec((await text(project, "/")).body)?.[1] ?? "";
+    const url = /from "([^"]*picker[^"]*)"/.exec((await text(project, entry)).body)?.[1] ?? "";
+    const map = JSON.parse((await text(project, `${url}.map`)).body) as { sources: string[] };
+    assert.ok(map.sources.some((source) => source.endsWith("src/components/picker.tsx")));
+  });
+
+  test("a page the server no longer remembers reloads itself", async () => {
+    assert.equal((await text(project, "/_stato/entry.js?t=999999")).body, "location.reload();\n");
+  });
+
+  test("paths runs again when a module the page imports changes, and is named in the log when slow", async () => {
+    const calls = async (): Promise<string> => byId((await text(project, "/posts/one/")).body, "calls");
+    const first = Number(await calls());
+    await project.after(() => project.write("src/data.ts", `${files["src/data.ts"]}export const more = 1;\n`));
+    assert.equal(await calls(), "1");
+    assert.ok(first >= 1);
+    await project.after(() => project.edit("src/pages/posts/[id].tsx", "export function paths() {", "export async function paths() {\n  await new Promise((done) => setTimeout(done, 150));"));
+    await calls();
+    assert.match(project.log.join("\n"), /`paths` in src\/pages\/posts\/\[id\]\.tsx took \d+ ms/);
+    await restore("src/data.ts");
+  });
+
+  test("an edit to the config or to tsconfig.json reopens the site", async () => {
+    assert.deepEqual(types(await project.after(() => project.write("stato.config.ts", 'export default { site: "https://example.com", assetsDir: "_other" };\n'))), ["reload"]);
+    assert.match((await text(project, "/")).body, /src="\/_other\/entry\.js/);
+    assert.deepEqual(types(await project.after(() => project.write("stato.config.ts", files["stato.config.ts"] ?? ""))), ["reload"]);
+    assert.deepEqual(types(await project.after(() => project.write("tsconfig.json", `${files["tsconfig.json"]}\n`))), ["reload"]);
+    assert.equal((await text(project, "/")).status, 200);
+  });
+
   test("a page asked for while it is being built is served, not a 404", async () => {
     let early: Promise<{ status: number }> | undefined;
     await project.after(() => {
@@ -493,6 +549,22 @@ describe("the dev server after a failure or an unusual edit", () => {
     assert.ok([...logged].every((char) => char === "\n" || (char >= " " && !(char >= "\u007f" && char <= "\u009f"))), JSON.stringify(logged));
     assert.doesNotMatch(logged, /^Built in 3 ms/m);
   });
+});
+
+test("the render worker is restarted after 50 loads", async () => {
+  const root = writeSite("dev-recycle", { "entry.mjs": "export const routes = {};\n" });
+  const log: string[] = [];
+  const renderer = createRenderer((line) => log.push(line));
+  try {
+    const site = { site: "https://x.test", base: "/", urls: "directory", assetsDir: "_stato", routes: [] } as const;
+    for (let load = 0; load < 50; load += 1) await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site);
+    assert.deepEqual(log, []);
+    await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site);
+    assert.match(log.join(), /Restarting the render worker after 50 rebuilds/);
+  } finally {
+    await renderer.recycle();
+    removeSite("dev-recycle");
+  }
 });
 
 test("an event stream closed before it is added is not kept", () => {

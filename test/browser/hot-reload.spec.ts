@@ -188,3 +188,12 @@ test("a dev check's warning leaves the panel when its component is fixed", async
   project.edit("src/components/counter.tsx", "<output>{n + navigator.userAgent.length}</output>", "<output>{n}</output>");
   await expect(warnings).toHaveCount(0);
 });
+
+test("an edit inside a template reaches the page", async ({ page }) => {
+  project.edit("src/pages/index.tsx", '<p class="last">Last</p>', '<p class="last">Last</p><template id="t"><p>one</p></template>');
+  const inside = (): Promise<unknown> => page.evaluate('document.querySelector("#t")?.innerHTML');
+  await expect.poll(inside).toBe("<p>one</p>");
+  project.edit("src/pages/index.tsx", "<p>one</p>", "<p>two</p>");
+  await expect.poll(inside).toBe("<p>two</p>");
+  expect(await isKept(page)).toBe(true);
+});

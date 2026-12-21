@@ -257,6 +257,10 @@ describe("how a module's imports are found", () => {
     assert.equal(siblingFile("../lib/exact.ts", importer), lib("exact.ts"));
     assert.equal(siblingFile("../lib/exact", importer), lib("exact.ts"));
     assert.equal(siblingFile("../lib/both", importer), lib("both.tsx"));
+    if (process.platform === "win32") {
+      const lower = (path: string): string => `${path.charAt(0).toLowerCase()}${path.slice(1)}`;
+      assert.equal(siblingFile("../lib/exact.ts", lower(importer)), lower(lib("exact.ts")));
+    }
     for (const specifier of ["../lib/folder", "../lib/rewritten.js", "../lib/EXACT.ts", "../lib/missing", "#lib/aliased", "exact.ts", "..", "../lib/"]) {
       assert.equal(siblingFile(specifier, importer), undefined, specifier);
     }

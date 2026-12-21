@@ -1458,6 +1458,20 @@ describe("bare names of Node built-ins in client code", () => {
 });
 
 describe("stato check", () => {
+  test("a syntax error is told once, at its place in the source, by build and by check", async () => {
+    const root = siteOf("syntax", { "src/pages/about.tsx": "export default function About() {\n  return <h1>About</h2>;\n}\n" });
+    for (const command of ["build", "check"]) {
+      const child = await run(process.execPath, [join(repoRoot, "dist", "cli", "main.js"), command], { cwd: root }).then(
+        () => assert.fail(`${command} passed`),
+        (error: { code: number; stderr: string }) => error,
+      );
+      assert.equal(child.code, 1);
+      assert.equal(child.stderr.match(/closing tag for 'h1'/g)?.length, 1, child.stderr);
+      assert.match(child.stderr, /src\/pages\/about\.tsx:2:21/);
+      assert.doesNotMatch(child.stderr, /esbuild|^\s+at /m);
+    }
+  });
+
   const sites: string[] = [];
   after(() => {
     for (const name of sites) removeSite(name);

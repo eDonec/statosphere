@@ -14,7 +14,7 @@ import ss4001 from "../compiler/diagnostics/ss4001.ts";
 import ss4003 from "../compiler/diagnostics/ss4003.ts";
 import ss4004 from "../compiler/diagnostics/ss4004.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
-import { type Compiled, isSiteModule, publicPath, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
+import { type Compiled, isSiteModule, isTyped, publicPath, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
 import { openSession, type Session, type SessionOptions } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { configFileName, readConfig } from "../config/load.ts";
@@ -234,16 +234,16 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       opened = await open();
       return { current: opened, outside: true, rebuild: true };
     }
-    const typed = (path: string): boolean => /\.([cm]?tsx?|json)$/.test(path);
+    const typed = (path: string): boolean => isTyped(path) || /\.d\.[cm]?ts$/.test(path);
     const moved = [...added, ...removed].some(isSiteModule);
-    opened.session.changed(changed.filter(typed), [...added, ...removed].filter(typed));
     const files = all.map((path) => toRootPath(root, path));
     const imported = (file: string): boolean => known.has(file) || opened?.cache.imported(file) === true;
-    const ambient = files.some((file) => /\.d\.[cm]?ts$|\.json$/.test(file) || (typed(file) && !imported(file)));
+    const ambient = files.some((file) => /\.d\.[cm]?ts$/.test(file) || (isSiteModule(file) && !imported(file)));
     const inside = files.some(imported);
     const outside = all.some((path, index) => !imported(files[index] ?? "") && !(isSiteModule(path) && !changed.includes(path)));
     if (moved || ambient) opened.cache.clear();
     else opened.cache.invalidate(files);
+    opened.session.changed(changed.filter(typed), [...added, ...removed].filter(typed));
     if (moved) {
       const { server, ...graphs } = opened;
       await server.close();

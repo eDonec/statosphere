@@ -32,7 +32,8 @@ let failed = false;
 const parse = (html: string): Document => new DOMParser().parseFromString(html, "text/html");
 const elementOf = (node: Node): Element | undefined => (node.nodeType === Node.ELEMENT_NODE ? (node as Element) : undefined);
 const isRoot = (node: Node): boolean => elementOf(node)?.hasAttribute("data-c") === true;
-const holdsScript = (node: Node): boolean => node.nodeName === "SCRIPT" || (elementOf(node)?.querySelector("script") ?? null) !== null;
+const holds = (node: Node, tag: string): boolean => node.nodeName === tag || (elementOf(node)?.querySelector(tag) ?? null) !== null;
+const same = (a: Node, b: Node): boolean => a.isEqualNode(b) && (!holds(a, "TEMPLATE") || elementOf(a)?.outerHTML === elementOf(b)?.outerHTML);
 
 function liveOf(node: Node): Node {
   const live = pairs.get(node);
@@ -93,7 +94,7 @@ function attachAll(within: Element | Document): void {
 }
 
 function insert(node: Node, parent: Node, before: Node | null): void {
-  if (holdsScript(node)) throw new Lost();
+  if (holds(node, "SCRIPT")) throw new Lost();
   const live = document.importNode(node, true);
   parent.insertBefore(live, before);
   pair(node, live);
@@ -110,7 +111,7 @@ function remove(node: Node): void {
 function replace(from: Node, to: Node): void {
   const live = liveOf(from);
   const parent = live.parentNode;
-  if (parent === null || holdsScript(from)) throw new Lost();
+  if (parent === null || holds(from, "SCRIPT")) throw new Lost();
   const after = live.nextSibling;
   dispose(live);
   parent.removeChild(live);
@@ -123,14 +124,14 @@ function syncAttributes(from: Element, to: Element, live: Element): void {
 }
 
 function patch(from: Node, to: Node): void {
-  if (from.isEqualNode(to)) {
+  if (same(from, to)) {
     carry(from, to);
     return;
   }
   if (from.nodeName === "SCRIPT" || to.nodeName === "SCRIPT") throw new Lost();
   const a = elementOf(from);
   const b = elementOf(to);
-  if (from.nodeName !== to.nodeName || isRoot(from) || isRoot(to) || from.nodeName === "NOSCRIPT") {
+  if (from.nodeName !== to.nodeName || isRoot(from) || isRoot(to) || ["NOSCRIPT", "TEMPLATE"].includes(from.nodeName)) {
     replace(from, to);
     return;
   }
@@ -143,9 +144,9 @@ function patch(from: Node, to: Node): void {
   syncAttributes(a, b, live as Element);
   const old = [...from.childNodes];
   const next = [...to.childNodes];
-  while (old.length > 0 && next.length > 0 && (old[0] as Node).isEqualNode(next[0] as Node)) carry(old.shift() as Node, next.shift() as Node);
+  while (old.length > 0 && next.length > 0 && same(old[0] as Node, next[0] as Node)) carry(old.shift() as Node, next.shift() as Node);
   let end: Node | undefined;
-  while (old.length > 0 && next.length > 0 && (old.at(-1) as Node).isEqualNode(next.at(-1) as Node)) {
+  while (old.length > 0 && next.length > 0 && same(old.at(-1) as Node, next.at(-1) as Node)) {
     end = old.pop() as Node;
     carry(end, next.pop() as Node);
   }
