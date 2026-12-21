@@ -229,7 +229,7 @@ test("flags are parsed", () => {
 });
 
 test("an unknown or malformed flag is refused", () => {
-  assert.throws(() => parseCommandLine(["build", "--sourcemap"]), /--sourcemap/);
+  assert.throws(() => parseCommandLine(["build", "--emit"]), /--emit/);
   assert.throws(() => parseCommandLine(["build", "--nope"]), /--nope/);
   assert.throws(() => parseCommandLine(["build", "--report", "text"]), /--report/);
   assert.throws(() => parseCommandLine(["preview", "--level", "3"]), /--level/);
@@ -253,7 +253,6 @@ test("an unknown flag exits with code 1", async () => {
 
 test("commands of later milestones name their milestone and exit with code 1", async () => {
   const expected: [string, RegExp][] = [
-    ["dev", /^stato dev arrives in M2\.$/],
     ["explain", /^stato explain arrives in M3\.$/],
   ];
   for (const [command, message] of expected) {

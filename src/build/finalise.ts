@@ -10,7 +10,7 @@ export interface FinaliseOptions {
   file: string;
   expectedLayout: string;
   preloads: readonly string[];
-  entry: string | undefined;
+  entry: string | { src: string } | undefined;
 }
 
 export type FinaliseResult = { ok: true; html: string } | { ok: false; diagnostic: Diagnostic };
@@ -22,6 +22,11 @@ function missingPart(html: string, at: number): Exclude<MissingPart, "layout"> |
   if (at === -1) return "head";
   if (!html.includes("<body", at + headToken.length)) return "body";
   return undefined;
+}
+
+function entryScript(entry: string | { src: string }): string {
+  if (typeof entry === "string") return `<script type="module">${entry}</script>`;
+  return `<script type="module" src="${escapeAttribute(entry.src)}"></script>`;
 }
 
 export function finalisePage(html: string, usage: Usage, options: FinaliseOptions): FinaliseResult {
@@ -45,7 +50,7 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
   const links = [
     ...options.stylesheets.map((href) => `<link rel="stylesheet" href="${escapeAttribute(href)}">`),
     ...options.preloads.map((href) => `<link rel="modulepreload" href="${escapeAttribute(href)}">`),
-    ...(options.entry === undefined ? [] : [`<script type="module">${options.entry}</script>`]),
+    ...(options.entry === undefined ? [] : [entryScript(options.entry)]),
   ];
   return { ok: true, html: doctype + html.slice(0, at) + usage.head + links.join("") + html.slice(at + headToken.length) };
 }
