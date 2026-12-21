@@ -29,6 +29,7 @@
     "lint": "biome lint .",
     "test": "node --test \"test/*.test.ts\"",
     "test:browser": "playwright test",
+    "bench": "node scripts/gen-bench-site.ts && node --test test/bench.test.ts",
     "verify": "npm run build && npm run check && npm run lint && npm test && npm run test:browser"
   },
   "dependencies": {
