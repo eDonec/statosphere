@@ -1909,6 +1909,8 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/analyse.test.ts`             | M1 | Analyse by name: component discovery, bits, masks, markers, capture slots, module-scope reach, ids, the refusals by position and the request counts, so a wrong mask is not only a fixture diff |
 | `test/dev-emit.test.ts`            | M2 | The dev form of the client variant and its source map                                                  |
 | `test/helpers/dev.ts`              | M2 | Starts `stato dev` on a test site and waits for its address                                            |
+| `test/helpers/dev-site.ts`, `edit-time.ts`, `utility-css.ts` | M2 | The sites the dev tests use, the edit timer, and a stand-in for a utility CSS plugin |
+| `docs/tailwind.md`                 | M2 | A recipe for Tailwind CSS through `esbuildPlugins`                                                     |
 | `test/browser/hot-reload.spec.ts`  | M2 | Each row of SPEC.md 18.3 in a browser: what changes, and which state survives                          |
 | `test/browser/edit-time.spec.ts`   | M2 | The time from a saved file to an updated browser on the reference site, run alone after the others     |
 | `test/dev.test.ts`                 | M2 | The change classifier; `paths` results reused while the page module is unchanged and rerun when it or one of its imports changes; a class instance in a stored result passes `instanceof` after an edit elsewhere; a content file change recycles the worker |

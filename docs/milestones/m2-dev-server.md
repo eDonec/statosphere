@@ -77,7 +77,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 
 ### Open: a scanned file outside the graphs
 
-A watched file that no build reads recycles the worker and sends `reload`; the CSS is not rebuilt. A plugin may scan such a file, a Markdown file for example, and its stylesheet then stays stale until the next edit of a module. The code follows this text until the owner decides. The cost of rebuilding the CSS there too is under "Gate".
+A watched file that no build reads recycles the worker and sends `reload`; the CSS is not rebuilt. A plugin may scan such a file, a Markdown file for example, and its stylesheet then stays stale until the next edit of a module. The code follows this text until the owner decides. Rebuilding the CSS there too costs, with Tailwind 4.3.5, about 25 ms on a site of 3 modules and 55 ms on one of 203 (95th percentile 37 and 58). Such an edit now takes about 85 ms to its event and 35 ms to render the page again, so it would stay well under 300 ms; every module edit pays the same CSS cost already. The change would touch `SPEC.md` 18.1 and the `reload` row of 18.3, the classifier table and the watcher's row in the design, and the table above.
 
 ## Design
 
@@ -138,14 +138,14 @@ Without the flag the output is byte for byte what M1 wrote; the feature fixtures
 
 ## Target files
 
-The rows marked M2 in the design, plus `src/dev/site.ts`, `src/dev/renderer.ts`, `src/dev/page.ts` and `test/browser/hot-reload.spec.ts`, `test/browser/edit-time.spec.ts` and `test/helpers/dev.ts`, which this milestone adds to it.
+The rows marked M2 in the design, plus `src/dev/site.ts`, `src/dev/renderer.ts`, `src/dev/page.ts` and `test/browser/hot-reload.spec.ts`, `test/browser/edit-time.spec.ts` and `test/helpers/dev.ts`, `test/helpers/dev-site.ts`, `test/helpers/edit-time.ts`, `test/helpers/utility-css.ts` and `docs/tailwind.md`, which this milestone adds to it.
 
 ## Diagnostics and fixtures
 
 | Code | Trigger | Near miss |
 | ---- | ------- | --------- |
-| `SS4001` | A binding that reads `navigator.userAgent` | The same text from a capture |
-| `SS4003` | A `hidden` binding on an element with an author `display` rule | The same with `[hidden] { display: none }` |
+| `SS4001` | A binding that reads `navigator.userAgent` | The same text from a capture, with `style`, `class` and attribute bindings whose server text the browser writes differently |
+| `SS4003` | A `hidden` binding on an element with an author `display` | The same binding with the `display` on its parent |
 | `SS4004` | A marked `<div>` inside a `<p>` root, which the browser's parser moves out | The same inside a `<div>` root |
 
 No feature fixture folder is added, as the design says.

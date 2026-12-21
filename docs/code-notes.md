@@ -57,6 +57,7 @@ Terms are defined in `SPEC.md` section 3.
 - A `Type` cannot be moved to a new process the same way, so `typeToString` on a type fetched before a restart restarts the compiler and throws an error that asks for the types again.
 - `changed` calls `snapshot.update({ fileNotifications: { changed }, ensurePrograms: true })` and then disposes the old snapshot, because the child process keeps every snapshot that is not disposed.
   Trees and types fetched before `changed` are stale; ask for them again.
+  Its second argument lists added and removed files: with any, the session sends `invalidateAll`, because TypeScript 7.1's `created` and `deleted` lists leave a new file out of the project.
   A change to one file updates the types of the files that import it, because the update rebuilds the whole program.
 - `session.declarations(nodes, ownFile)` is one `api.batch` of `checker.getSymbolAtLocation(nodes)` and one `getShorthandAssignmentValueSymbol` per shorthand property name among the nodes, sent as one request; a shorthand `{ count }` gets the symbol of the value it reads, not of the property it declares. Each declaration handle carries its file and node kind with no further request, and only a handle in `ownFile` is resolved to offsets (`getStart` and `end`), because resolving one in `lib.dom.d.ts` fetches that whole file.
   `DeclarationSite.file` and `TypeProperties.declaredIn` are the compiler's path keys: forward slashes, and lower case on a file system that ignores case, so compare them with `SourceFile.path` or after lower-casing, never with a path built by `node:path`.
@@ -337,6 +338,35 @@ Terms are defined in `SPEC.md` section 3.
 - `paths-store.ts` keeps each route's entries with the page module object that produced them, and gives them back only while that module object is the one asked about; a failed `paths` is not kept.
 
 ## Dev server
+
+### `stato dev`
+
+- `src/dev/site.ts` runs updates, page renders and closing one after another (`serial`), so a render never meets a half-loaded build: a render is two worker messages, `paths` then `render`, and a `load` between them would lose the page index.
+- The render worker loads a new entry only after the server, client and CSS builds have all succeeded, and a server build with an error writes nothing to the module store.
+  Pages therefore come from the last good build for as long as there are errors.
+- Dev keeps its server modules in `node_modules/.cache/statosphere-dev/<port>/`, because `stato build` and `stato check` remove `node_modules/.cache/statosphere/` when they end.
+- The model cache (`src/compiler/analyse/cache.ts`) is told what changed and never compares text; `imports` holds type imports too, which esbuild's own graph does not.
+  A `.ts` file nothing imports may declare global types, and a `.json` file may be imported for its type, so both clear the whole cache.
+  Without a `cache` option the plugin compares source text, as a build does.
+- The CSS graph rebuilds on every edit to a module, whatever changed, and `classify.ts` compares the built URLs, which hold a content hash: a plugin in `esbuildPlugins` may generate rules from class names in any module.
+- A component's `code` (`src/build/client-graph.ts`) is a hash of its chunk and the chunks it imports, without the source map comment and without the hash in each imported file name; esbuild hashes the source map into the name, so names change when a component only moves down a line.
+- On Windows each top folder is watched recursively and the root on its own; on Linux every folder is watched on its own, because Node's recursive mode there misses a file replaced by a rename.
+  `watch.ts` never trusts the event's kind: it compares each touched path's times, size and inode with what it saw last.
+- `entry.js?t=<n>` answers `location.reload()` for a page the server no longer remembers, such as a tab restored after a restart.
+- Browsers open at most six connections to one host over HTTP 1.1 and each open page holds one for events, so a seventh tab of the same dev server waits.
+
+### The dev client
+
+- The client pairs each node of the served HTML, parsed again, with the node in the document (`pairs`), and afterwards compares server HTML with server HTML only.
+  A node it cannot find, or that a script removed, throws `Lost`, and the page reloads.
+- `DOMParser` marks scripts as already run, so an inserted script would never execute; any difference that adds, removes or changes a `<script>` throws `Lost` for that reason.
+- `DOMParser` parses `<noscript>` as elements and a document with script parses it as text, so its children are never paired and it is replaced whole.
+- `$same` runs the binding on a shallow copy of the element and compares parsed styles, not the attribute, because the server writes `--a:1` where the browser writes `--a: 1;`.
+  A comment put into the copy tells a text binding from the rest: writing `textContent` removes it.
+  An expression that throws is left alone, because a build evaluates it only at the first flush.
+- In dev a component whose handlers assign state has a `$flush` even with no binding, so state is always frozen at the end of a run.
+
+### The static server
 
 - `src/dev/static.ts` splits the request path on `/` and percent-decodes each segment on its own, so `%2F` and `%5C` can never join two segments; a segment that is `.` or `..`, or holds `/`, `\` or a NUL (and on Windows a `:`), makes the request a 404, and empty segments are dropped.
   The file found is then passed through `realpath` and must still be inside the `realpath` of the root, so a link inside the folder cannot serve a file outside it.
