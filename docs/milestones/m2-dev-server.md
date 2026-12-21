@@ -176,9 +176,9 @@ They use a small stand-in plugin defined in the tests, not Tailwind. It loads a 
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| `npm run verify` on CI, Node 22.18.0 and Node 24 | passes | |
+| `npm run verify` on CI, Node 22.18.0 and Node 24 | passes | passed on both, run 50911868764 of pull request 5: 682 unit tests, 211 browser tests, none skipped but the bench, which `npm test` leaves out |
 | Parity test, `stato dev` against `stato preview`, three browsers | same DOM | same DOM |
-| Edit to updated browser on `examples/site`, 95th percentile | under 300 ms | markup 134 ms, component 116 ms, stylesheet 107 ms, on the owner's Windows 11 desktop |
+| Edit to updated browser on `examples/site`, 95th percentile | under 300 ms | markup 134 ms, component 116 ms, stylesheet 107 ms, on the owner's Windows 11 desktop; at most 80 ms on CI |
 | Edit to updated browser on the bench site, 95th percentile (25.3) | under 300 ms | 211 to 248 ms in four runs, same machine, no plugin |
 | Dev server cold start to first page on the bench site (25.3) | under 3 s | 1.3 to 1.6 s, same machine, no plugin. An earlier run, on files written moments before, took 8.0 s; it could not be repeated |
 | `Counter`, `Tabs` and page entry in a build | 260, 356 and 181 bytes, as in M1 | 260, 356 and 181 bytes |
@@ -224,3 +224,4 @@ One final review of the whole diff followed. It confirmed the fixes above and ga
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
+| 2026-12-21 | `bcff325` | Claude Code, in the owner's session, for the owner to confirm at merge | CI green on Node 22.18.0 and Node 24. The bench figures are from the owner's desktop. The question under "Open" and the first known limit wait for the owner |
