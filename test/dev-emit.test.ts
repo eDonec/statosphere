@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { findSourceMap, SourceMap } from "node:module";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+import { sourceMap } from "../src/compiler/sourcemap.ts";
+import { openEmitter } from "./helpers/emit.ts";
+import { removeSite, repoRoot } from "./helpers/site.ts";
+
+const counter = readFileSync(join(repoRoot, "fixtures", "counter", "input.tsx"), "utf8");
+const tabs = readFileSync(join(repoRoot, "fixtures", "tabs", "input.tsx"), "utf8");
+const panel = `export function Panel() {
+  let open = $state(false);
+  let rows = $state<string[]>([]);
+  return (
+    <div>
+      <button onClickCapture={() => { open = !open; rows = [...rows, "x"]; }}>Toggle</button>
+      <p hidden={!open}>Text</p>
+      <output>{rows.length}</output>
+    </div>
+  );
+}
+`;
+
+const emitter = openEmitter("dev-emit", { "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
+after(() => {
+  emitter.close();
+  removeSite("dev-emit");
+});
+
+const code = (file: string): string => emitter.emit(file, { dev: true }).client?.code ?? "";
+
+describe("the dev form of the client variant", () => {
+  test("ids are the component name and the build id, and markers have a dot", () => {
+    const build = emitter.emit("counter.tsx").model?.components[0]?.id;
+    const { model, server } = emitter.emit("counter.tsx", { dev: true });
+    const id = model?.components[0]?.id;
+    assert.equal(id, `Counter_${build}`);
+    assert.ok(server.code.includes(` data-r=\\"${id}.0\\"`));
+    assert.ok(code("counter.tsx").includes(JSON.stringify(`[data-r="${id}.0"]`)));
+  });
+
+  test("every listener has the signal, and the function returns a dispose function", () => {
+    const text = code("panel.tsx");
+    assert.match(text, /addEventListener\("click", \(\) => \{[\s\S]*?\}, \{ capture: true, signal: \$stop\.signal \}\)/);
+    assert.match(text, /\n {2}return \(\) => \$stop\.abort\(\);\n\}\n$/);
+    for (const file of ["counter.tsx", "tabs.tsx"]) {
+      const all = code(file).split("addEventListener(").length - 1;
+      assert.equal(code(file).split("signal: $stop.signal }").length - 1, all, file);
+    }
+  });
+
+  test("state is frozen after it is declared and at the start of the flush", () => {
+    const text = code("panel.tsx");
+    assert.equal(text.split("$freeze([open, rows]);").length - 1, 2);
+    assert.ok(text.indexOf("$freeze([open, rows]);") < text.indexOf("const $flush"));
+    assert.match(text, /const \$flush = \(\) => \{\n {4}\$freeze/);
+  });
+
+  test("each binding is compared, each hidden binding is watched, and each single element is looked for", () => {
+    const text = code("panel.tsx");
+    assert.match(text, /\$find\("Panel_[a-z]{4}", \[\[0, \$e0\], \[1, \$e1\], \[2, \$e2\]\]\);/);
+    assert.match(text, /\$same\(\$e1, "Panel_[a-z]{4}", 0, \(\$copy\) => \{\n\s+\$copy\.hidden = !open;/);
+    assert.match(text, /\$same\(\$e2, "Panel_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\$copy\.textContent = rows\.length;/);
+    assert.equal(text.split("$shown($e1, ").length - 1, 2);
+    assert.match(code("tabs.tsx"), /\.forEach\(\(\$el\) => \{\n\s+const i = \+\$el\.dataset\.i;\n\s+\$same\(\$el, /);
+  });
+
+  test("a build has none of it", () => {
+    const text = emitter.emit("panel.tsx").client?.code ?? "";
+    assert.doesNotMatch(text, /\$stop|\$freeze|\$same|\$shown|\$find|stato:dev/);
+  });
+});
+
+describe("the source map of a client variant", () => {
+  const at = (text: string, needle: string): { line: number; column: number } => {
+    const before = text.slice(0, text.indexOf(needle)).split("\n");
+    return { line: before.length - 1, column: before.at(-1)?.length ?? 0 };
+  };
+
+  test("copied code maps to its own line and column, generated code to the component", () => {
+    assert.equal(findSourceMap("none"), undefined);
+    const client = emitter.emit("panel.tsx", { dev: true }).client;
+    assert.ok(client !== undefined);
+    const map = new SourceMap(JSON.parse(sourceMap("panel.tsx", panel, client.code, client.ranges)));
+    const original = (needle: string): unknown => {
+      const { line, column } = at(client.code, needle);
+      const found = map.findEntry(line, column) as { originalLine: number; originalColumn: number };
+      return { line: found.originalLine, column: found.originalColumn };
+    };
+    assert.deepEqual(original("open = !open"), at(panel, "open = !open"));
+    assert.deepEqual(original('[...rows, "x"]'), at(panel, '[...rows, "x"]'));
+    const declaration = at(panel, "function Panel");
+    assert.equal((original("const $flush") as { line: number }).line, declaration.line);
+    assert.equal((original("return () => $stop") as { line: number }).line, declaration.line);
+  });
+});

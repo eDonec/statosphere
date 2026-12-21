@@ -49,6 +49,20 @@ export function findHeadTarget(tree: SourceFile): HeadTarget | undefined {
   return target;
 }
 
+export function layoutShell(tree: SourceFile): string {
+  const parts: string[] = [];
+  walk(tree, (node) => {
+    if (!isJsxElement(node) && !isJsxSelfClosingElement(node)) return undefined;
+    const opening = isJsxElement(node) ? node.openingElement : node;
+    if (!isHostTag(opening)) return undefined;
+    const tag = jsxTagName(opening);
+    if (tag === "html" || tag === "body") parts.push(opening.getText());
+    else if (tag === "head") parts.push(node.getText());
+    return undefined;
+  });
+  return parts.join("\n");
+}
+
 export function headKey(child: JsxChild): HeadKey {
   if (!isJsxSelfClosingElement(child) && !isJsxElement(child)) return null;
   const opening = isJsxElement(child) ? child.openingElement : child;

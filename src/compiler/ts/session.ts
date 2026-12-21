@@ -34,7 +34,7 @@ export interface Session {
   elementTypes(type: Type): readonly Type[] | undefined;
   generation(): number;
   diagnostics(): readonly CompilerDiagnostic[];
-  changed(files: readonly string[]): void;
+  changed(files: readonly string[], moved?: readonly string[]): void;
   close(): void;
 }
 
@@ -247,11 +247,11 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
         }));
       });
     },
-    changed(files) {
-      if (files.length === 0) return;
-      run(files, (current) => {
+    changed(files, moved = []) {
+      if (files.length + moved.length === 0) return;
+      run([...files, ...moved], (current) => {
         const snapshot = current.snapshot.update({
-          fileNotifications: { changed: [...files] },
+          fileNotifications: moved.length > 0 ? { invalidateAll: true } : { changed: [...files] },
           ensurePrograms: true,
         });
         current.snapshot.dispose();

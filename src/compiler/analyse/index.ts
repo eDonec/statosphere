@@ -60,9 +60,11 @@ export interface AnalyseInput {
   queries: Queries;
   pageModule: boolean;
   ids?: ReadonlyMap<string, string>;
+  dev?: boolean;
 }
 
 export interface Analysis {
+  source: string;
   model: ModuleModel;
   diagnostics: readonly Diagnostic[];
 }
@@ -124,6 +126,7 @@ export interface ComponentWork {
   fn: ComponentFunction;
   live: boolean;
   id: string;
+  dev: boolean;
   nested: boolean;
   root: Range;
   rootHtml: boolean;
@@ -298,6 +301,7 @@ export function analyse(input: AnalyseInput): Analysis {
     module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [] },
   };
   const finish = (): Analysis => ({
+    source: input.tree.text,
     model: { file: input.file, components: work.components.map(strip), ...work.module },
     diagnostics: work.diagnostics,
   });
