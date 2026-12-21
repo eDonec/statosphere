@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { parseCommandLine } from "./args.ts";
 import { build } from "./commands/build.ts";
 import { check } from "./commands/check.ts";
+import { dev } from "./commands/dev.ts";
 import { preview } from "./commands/preview.ts";
 
 export interface Io {
@@ -17,7 +18,6 @@ const processIo: Io = {
 };
 
 const later: Readonly<Record<string, string>> = {
-  dev: "M2",
   explain: "M3",
 };
 
@@ -30,6 +30,7 @@ export async function main(argv: readonly string[], io: Io = processIo): Promise
       io.err(`Usage: stato <command> [flags]. Commands: ${names}.`);
       return 1;
     }
+    if (command === "dev") return await dev(process.cwd(), flags, io);
     if (command === "build") return await build(process.cwd(), flags, io);
     if (command === "check") return await check(process.cwd(), flags, io);
     if (command === "preview") return await preview(process.cwd(), flags, io);

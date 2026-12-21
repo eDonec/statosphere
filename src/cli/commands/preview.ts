@@ -6,7 +6,7 @@ import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
 import { projectOf } from "./build.ts";
 
-function interrupted(): Promise<void> {
+export function interrupted(): Promise<void> {
   return new Promise((done) => {
     const stop = (): void => {
       process.off("SIGINT", stop);

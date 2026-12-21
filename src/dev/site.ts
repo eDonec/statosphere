@@ -1,0 +1,402 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { BuildFailure, Message } from "esbuild";
+import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
+import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
+import type { SiteInfo } from "../build/protocol.ts";
+import { createServerGraph, rootLayoutOf, type ServerBuild, type ServerGraph } from "../build/server-graph.ts";
+import { createModelCache, type ModelCache } from "../compiler/analyse/cache.ts";
+import { type Diagnostic, format } from "../compiler/diagnostics/index.ts";
+import ss4001 from "../compiler/diagnostics/ss4001.ts";
+import ss4003 from "../compiler/diagnostics/ss4003.ts";
+import ss4004 from "../compiler/diagnostics/ss4004.ts";
+import { layoutShell } from "../compiler/emit-server/head.ts";
+import { type Compiled, isSiteModule, publicPath, toRootPath } from "../compiler/plugin.ts";
+import { openSession, type Session, type SessionOptions } from "../compiler/ts/session.ts";
+import type { ResolvedConfig } from "../config/define.ts";
+import { configFileName, readConfig } from "../config/load.ts";
+import { discoverRoutes } from "../router/discover.ts";
+import type { Route } from "../router/routes.ts";
+import { classify } from "./classify.ts";
+import type { DevChange, ShownError } from "./events.ts";
+import { buildForm, captureNames, type Explained, finaliseDevPage, findComponent, type PageInfo, pageComponents } from "./page.ts";
+import { createRenderer, PageProblem } from "./renderer.ts";
+import type { FileChanges } from "./watch.ts";
+
+export interface DevSiteOptions {
+  root: string;
+  configPath?: string;
+  cacheDir: string;
+  session?: SessionOptions;
+  log(line: string): void;
+}
+
+export interface GoodBuild {
+  config: ResolvedConfig;
+  routes: readonly Route[];
+  shell: string;
+  server: ServerBuild;
+  client: ClientBuild;
+  css: CssBuild;
+  files: ReadonlyMap<string, Uint8Array>;
+}
+
+export type RenderedPage = { ok: true; page: string; info: PageInfo } | { ok: false; errors: readonly ShownError[] };
+
+export interface CheckReport {
+  code: string;
+  component: string;
+  index: number;
+  values: readonly string[];
+}
+
+export interface DevSite {
+  readonly id: string;
+  version(): number;
+  errors(): readonly ShownError[];
+  build(): GoodBuild | undefined;
+  asset(path: string): Uint8Array | undefined;
+  outDir(): string;
+  update(changes: FileChanges): Promise<readonly DevChange[]>;
+  render(route: Route, params: Readonly<Record<string, string>>, options?: { entry?: string; explain?: boolean }): Promise<RenderedPage | undefined>;
+  file(route: Route): Promise<{ ok: true; body: string | Uint8Array } | { ok: false; errors: readonly ShownError[] }>;
+  check(report: CheckReport): string | undefined;
+  close(): Promise<void>;
+}
+
+interface Graphs {
+  config: ResolvedConfig;
+  configInputs: ReadonlySet<string>;
+  session: Session;
+  cache: ModelCache<Compiled>;
+  client: ClientGraph;
+  css: CssGraph;
+}
+
+interface Opened extends Graphs {
+  routes: readonly Route[];
+  server: ServerGraph;
+}
+
+class Refused extends Error {
+  readonly shown: readonly ShownError[];
+  constructor(shown: readonly ShownError[]) {
+    super(shown.map((error) => error.title).join("\n"));
+    this.shown = shown;
+  }
+}
+
+export function devPrefix(config: Pick<ResolvedConfig, "base" | "assetsDir">): string {
+  return `${publicPath(config.base)}${config.assetsDir}/`;
+}
+
+export function createDevSite(options: DevSiteOptions): DevSite {
+  const root = resolve(options.root);
+  const renderer = createRenderer({ log: options.log });
+  const id = randomUUID();
+  let opened: Opened | undefined;
+  let good: GoodBuild | undefined;
+  let older: ReadonlyMap<string, Uint8Array> = new Map();
+  let known: ReadonlySet<string> = new Set();
+  let errors: readonly ShownError[] = [];
+  let version = 0;
+  let reload = false;
+  let queue: Promise<unknown> = Promise.resolve();
+  const explained = new WeakMap<GoodBuild, Map<string, Promise<number>>>();
+
+  const serial = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = queue.then(work, work);
+    queue = next.catch(() => undefined);
+    return next;
+  };
+
+  const show = (diagnostic: Diagnostic): ShownError => {
+    let source = "";
+    try {
+      source = readFileSync(join(root, diagnostic.file), "utf8");
+    } catch {}
+    return { title: `${diagnostic.code}  ${diagnostic.file}`, text: format(diagnostic, source) };
+  };
+
+  const showMessage = (message: Message): ShownError => {
+    const { location } = message;
+    if (location === null || message.pluginName === "statosphere") {
+      const [title = ""] = message.text.split("\n");
+      return { title: title === "" ? "The build failed" : title, text: message.text };
+    }
+    const at = `${location.file}:${location.line}:${location.column + 1}`;
+    return { title: at, text: `${at}\n\n  ${location.line} | ${location.lineText}\n\n${message.text}` };
+  };
+
+  const shownOf = (error: unknown): readonly ShownError[] => {
+    if (error instanceof Refused) return error.shown;
+    if (error instanceof PageProblem) return [show(error.diagnostic)];
+    const messages = (error as Partial<BuildFailure> | null)?.errors;
+    if (Array.isArray(messages) && messages.length > 0) return messages.map(showMessage);
+    if (!(error instanceof Error)) return [{ title: "Error", text: String(error) }];
+    return [{ title: error.message.split("\n")[0] ?? "Error", text: error.stack ?? error.message }];
+  };
+
+  const report = (diagnostics: readonly Diagnostic[]): void => {
+    const failed = diagnostics.filter((d) => d.severity === "error");
+    if (failed.length > 0) throw new Refused(failed.map(show));
+    for (const warning of diagnostics) options.log(show(warning).text);
+  };
+
+  const closeOpened = async (): Promise<void> => {
+    const old = opened;
+    opened = undefined;
+    if (old === undefined) return;
+    await Promise.all([old.server.close(), old.client.close(), old.css.close()]);
+    old.session.close();
+  };
+
+  const withServer = (graphs: Graphs): Opened => {
+    const { config, session, cache } = graphs;
+    const { routes, diagnostics } = discoverRoutes(join(root, config.srcDir, "pages"), root);
+    report(diagnostics);
+    return { ...graphs, routes, server: createServerGraph(config, routes, session, root, { dir: options.cacheDir, cache }) };
+  };
+
+  const open = async (): Promise<Opened> => {
+    await closeOpened();
+    const { config, inputs } = await readConfig(root, options.configPath);
+    const session = openSession(join(root, "tsconfig.json"), options.session);
+    const client = createClientGraph({ config, root, session, sourceMaps: true, devUrl: `${devPrefix(config)}dev.js` });
+    const css = createCssGraph(config, root);
+    try {
+      return withServer({ config, configInputs: new Set(inputs), session, cache: createModelCache<Compiled>(), client, css });
+    } catch (error) {
+      session.close();
+      throw error;
+    }
+  };
+
+  const siteInfo = ({ config, routes }: Pick<Opened, "config" | "routes">): SiteInfo => ({
+    site: config.site,
+    base: config.base,
+    urls: config.urls,
+    assetsDir: config.assetsDir,
+    routes,
+  });
+
+  const shellOf = ({ config, routes, session }: Opened): string => {
+    const layout = rootLayoutOf(config, root, routes);
+    return layout === undefined ? "" : layoutShell(session.tree(join(root, layout)));
+  };
+
+  const compile = async (current: Opened): Promise<GoodBuild> => {
+    const { config, routes } = current;
+    const server = await current.server.rebuild();
+    known = new Set([...known, ...server.inputs]);
+    report(server.diagnostics);
+    const settled = await Promise.allSettled([
+      current.client.rebuild({ components: server.components, models: server.models }),
+      current.css.rebuild(routes, server.modules),
+    ]);
+    const [client, css] = settled;
+    if (client.status === "rejected") throw client.reason;
+    if (css.status === "rejected") throw css.reason;
+    known = new Set([...server.inputs, ...client.value.inputs, ...css.value.inputs]);
+    report(client.value.diagnostics);
+    if (server.entryUrl !== good?.server.entryUrl || good.routes !== routes) await renderer.load(server.entryUrl, siteInfo(current));
+    const files = new Map([...server.assets, ...css.value.files, ...client.value.files].map((file) => [file.path, file.contents]));
+    return { config, routes, shell: shellOf(current), server, client: client.value, css: css.value, files };
+  };
+
+  const stateOf = (build: GoodBuild) => ({
+    routes: build.routes,
+    shell: build.shell,
+    server: build.server.entryUrl,
+    chunks: build.client.chunks,
+    codes: build.client.codes,
+    stylesheets: build.css.urls,
+  });
+
+  const isConfig = (path: string): boolean =>
+    opened?.configInputs.has(path) === true ||
+    path === resolve(root, options.configPath ?? configFileName) ||
+    /(^|\/)tsconfig[^/]*\.json$/.test(toRootPath(root, path));
+
+  const prepare = async ({ added, changed, removed }: FileChanges): Promise<{ current: Opened; outside: boolean; reopened: boolean; rebuild: boolean }> => {
+    const all = [...added, ...changed, ...removed];
+    if (opened === undefined || all.some(isConfig)) {
+      opened = await open();
+      return { current: opened, outside: true, reopened: true, rebuild: true };
+    }
+    const typed = (path: string): boolean => /\.([cm]?tsx?|json)$/.test(path);
+    const moved = [...added, ...removed].some(isSiteModule);
+    opened.session.changed(changed.filter(typed), [...added, ...removed].filter(typed));
+    const files = all.map((path) => toRootPath(root, path));
+    const imported = (file: string): boolean => known.has(file) || opened?.cache.imported(file) === true;
+    const ambient = files.some((file) => /\.d\.[cm]?ts$|\.json$/.test(file) || (typed(file) && !imported(file)));
+    const inside = files.filter(imported).length;
+    if (moved || ambient) opened.cache.clear();
+    else opened.cache.invalidate(files);
+    if (moved) {
+      const { server, ...graphs } = opened;
+      await server.close();
+      try {
+        opened = withServer(graphs);
+      } catch (error) {
+        await closeOpened();
+        throw error;
+      }
+    }
+    return { current: opened, outside: inside < files.length && !moved, reopened: false, rebuild: moved || ambient || inside > 0 };
+  };
+
+  const update = async (changes: FileChanges): Promise<readonly DevChange[]> => {
+    const before = good;
+    try {
+      const { current, outside, reopened, rebuild } = await prepare(changes);
+      reload ||= outside || reopened || before === undefined;
+      if (outside) await renderer.recycle();
+      if (!rebuild && before !== undefined && errors.length === 0) {
+        reload = false;
+        version += 1;
+        return [{ type: "reload" }];
+      }
+      const after = await compile(current);
+      if (before !== undefined) older = before.files;
+      good = after;
+      version += 1;
+      const cleared: DevChange = { type: "error", errors: [] };
+      const hadErrors = errors.length > 0;
+      errors = [];
+      if (reload || before === undefined) {
+        reload = false;
+        return [{ type: "reload" }];
+      }
+      const found = classify(stateOf(before), stateOf(after));
+      return hadErrors ? [cleared, ...found] : found;
+    } catch (error) {
+      errors = shownOf(error);
+      return [{ type: "error", errors }];
+    }
+  };
+
+  const componentBytes = (build: GoodBuild, component: string): Promise<number> => {
+    const sizes = explained.get(build) ?? new Map<string, Promise<number>>();
+    explained.set(build, sizes);
+    const measure = async (): Promise<number> => {
+      if (opened === undefined) return 0;
+      const live = build.server.components.filter((candidate) => candidate.id === component);
+      const form = buildForm(live, build.server.models);
+      const { files } = await buildClient({ config: build.config, root, session: opened.session, ...form });
+      return files.filter((file) => file.path.endsWith(".js")).reduce((sum, file) => sum + file.contents.byteLength, 0);
+    };
+    const size = sizes.get(component) ?? measure();
+    sizes.set(component, size);
+    return size;
+  };
+
+  const explain = async (build: GoodBuild, live: readonly { id: string; load: string }[]): Promise<Record<string, Explained>> => {
+    const out: Record<string, Explained> = {};
+    for (const { id: component, load } of live) {
+      const found = findComponent(build.server.models, component);
+      if (found === undefined) continue;
+      out[component] = {
+        name: found.component.name,
+        file: found.analysis.model.file,
+        bytes: await componentBytes(build, component),
+        load,
+        captures: captureNames(found),
+      };
+    }
+    return out;
+  };
+
+  return {
+    id,
+    version: () => version,
+    errors: () => errors,
+    build: () => good,
+    asset: (path) => good?.files.get(path) ?? older.get(path),
+    outDir: () => resolve(root, opened?.config.outDir ?? good?.config.outDir ?? "dist"),
+    update: (changes) => serial(() => update(changes)),
+
+    render: (route, params, wants = {}) =>
+      serial(async (): Promise<RenderedPage | undefined> => {
+        const { entry, explain: wanted } = wants;
+        const build = good;
+        if (build === undefined) return { ok: false, errors };
+        try {
+          const rendered = await renderer.page(route, params);
+          if (rendered === undefined) return undefined;
+          const { usage } = rendered;
+          report(usage.diagnostics);
+          const layout = rootLayoutOf(build.config, root, build.routes);
+          const finalise = (src?: string): string => {
+            const result = finaliseDevPage(rendered.html, usage, {
+              route,
+              css: build.css,
+              layout: route.layouts[0] === layout ? layout : undefined,
+              expectedLayout: `${toRootPath(root, join(root, build.config.srcDir, "pages"))}/_layout.tsx`,
+              ...(src === undefined ? {} : { entry: src }),
+            });
+            if (!result.ok) throw new PageProblem(result.diagnostic);
+            return result.html;
+          };
+          const html = finalise();
+          const info: PageInfo = {
+            server: id,
+            version,
+            html,
+            components: pageComponents(usage, build.client),
+            errors,
+            ...(wanted === true ? { explain: await explain(build, usage.components) } : {}),
+          };
+          return { ok: true, page: entry === undefined ? html : finalise(entry), info };
+        } catch (error) {
+          return { ok: false, errors: shownOf(error) };
+        }
+      }),
+
+    file: (route) =>
+      serial(async () => {
+        try {
+          return { ok: true, body: await renderer.file(route) };
+        } catch (error) {
+          return { ok: false, errors: shownOf(error) };
+        }
+      }),
+
+    check({ code, component: name, index, values }) {
+      const found = good === undefined ? undefined : findComponent(good.server.models, name);
+      if (found === undefined) return undefined;
+      const { analysis, component } = found;
+      const range = code === "SS4004" ? component.elements.find((e) => e.marker === index)?.opening : component.bindings[index]?.expression;
+      if (range === undefined) return undefined;
+      const [first = "", second = ""] = values;
+      const [message, fix] =
+        code === "SS4001"
+          ? [ss4001.message(first, second), ss4001.fix(first, second)]
+          : code === "SS4003"
+            ? [ss4003.message(first), ss4003.fix(first)]
+            : code === "SS4004"
+              ? [ss4004.message(component.name), ss4004.fix(component.name)]
+              : [];
+      if (message === undefined || fix === undefined) return undefined;
+      const diagnostic: Diagnostic = {
+        code: code as Diagnostic["code"],
+        severity: "warning",
+        file: analysis.model.file,
+        start: range.start,
+        end: range.end,
+        message,
+        fix,
+      };
+      const text = format(diagnostic, analysis.source);
+      options.log(text);
+      return text;
+    },
+
+    close: () =>
+      serial(async () => {
+        await renderer.close();
+        await closeOpened();
+      }),
+  };
+}
