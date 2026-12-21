@@ -887,7 +887,7 @@ unless an entry says it is open.
     only requests whose `Host` header is `localhost`, `127.0.0.1` or `[::1]`,
     which stops another site from reading source through DNS rebinding. It
     sends no cross-origin headers and resolves every served path inside the
-    project folder. With `--host` the `Host` check is off and the server
+    project folder. With `--host` the header must name that host, and the server
     prints a warning that source is exposed to the network. No config option
     is added for this.
 
@@ -1719,7 +1719,7 @@ context. It passes the root layout's result to `finish`.
 | -------------------------------------- | -- | ------------------------------------------------------------------------------------------------------- |
 | `src/compiler/analyse/model.ts`        | M1 | The types of the module model; the facts record joins it with `facts.ts`. The emitters and the fixture tests read these |
 | `src/compiler/analyse/index.ts`        | M1 | Runs the stages below in order for one module and returns its model and diagnostics, and its facts once `facts.ts` exists; throws the refusals by position of SPEC.md 26 |
-| `src/compiler/analyse/cache.ts`        | M2 | Holds models by file; recomputes one when its text or any module in its transitive imports changes; drops everything when `tsconfig.json` or an ambient declaration file changes                 |
+| `src/compiler/analyse/cache.ts`        | M2 | Holds compiled modules by file; recomputes one when its text changes or, when it holds a live component, when any module in its transitive imports does; drops everything when `tsconfig.json` or an ambient declaration file changes                 |
 | `src/compiler/analyse/facts.ts`        | M3 or M6, whichever first reads facts across modules | Builds a module's facts: which exports are components, which are live, their `Live` props, stores and contexts |
 | `src/compiler/analyse/components.ts`   | M1 | Finds components, decides live or static, checks the single-root rule                                   |
 | `src/compiler/analyse/classify.ts`     | M1 | Marks each statement and expression of a component body as server or client code                        |
@@ -1774,8 +1774,8 @@ milestone that implements the rule.
 | --------- | -------------------------------------------------------------------------------------------------------- |
 | M0        | 1010, 1011, 2001, 2002, 2003, 2004, 2010                                                                 |
 | M1        | 1001, 1002, 1003, 1012, 1030, 1031, 1100, 1101, 1102, 1103, 1104, 1105, 1131, 1132, 1133, 1134, 1200, 1201, 2020 |
-| M2        | 4001, 4002, 4003, 4004                                                                                   |
-| M3        | 1110, 1111, 1112, 1120, 1210, 1320, 1410                                                                 |
+| M2        | 4001, 4003, 4004                                                                                         |
+| M3        | 4002, 1110, 1111, 1112, 1120, 1210, 1320, 1410                                                                 |
 | M4        | 1130, 1142, 1300, 1301, 2040, 3020, 3030                                                                 |
 | M5        | 1310, 1311, 1312, 4005, 4006                                                                             |
 | M6        | 1140, 1141, 1400, 1420, 2030, 2050                                                                       |
@@ -1842,7 +1842,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/css-graph.ts`    | M0 | The CSS build, the site-wide order, and each page's subset                                                 |
 | `src/build/protocol.ts`     | M0 | The message types between the main process and a render worker, including the usage record                 |
 | `src/build/worker.ts`       | M0 | The worker's entry: imports the newest render entry by its file URL, reports `SS2002`, answers `paths`, `render` and `renderFile` |
-| `src/build/render-pool.ts`  | M0 | Starts and ends workers. A build uses `os.availableParallelism() - 1` workers, at least one; dev uses one. Routes go to workers in turn, in route order, and all pages of a route go to the worker that ran its `paths`. Recycles the dev worker after 50 rebuilds, above 512 MB of heap, or when a request has had no answer for 30 seconds. Turns a worker crash or a 30-second timeout in a build into a build error naming the route. Reports `SS2003`. (The recycle limits rest on the spike's memory figures; the 30 seconds is a starting value.) |
+| `src/build/render-pool.ts`  | M0 | Starts and ends workers. A build uses `os.availableParallelism() - 1` workers, at least one; dev uses one, through `src/dev/renderer.ts`, which holds the recycle rules. Routes go to workers in turn, in route order, and all pages of a route go to the worker that ran its `paths`. Turns a worker crash or a 30-second timeout in a build into a build error naming the route. Reports `SS2003`. (The recycle limits rest on the spike's memory figures; the 30 seconds is a starting value.) |
 | `src/build/paths-store.ts`  | M0 | Runs inside the worker: keeps each route's `paths` result by reference together with the page module that produced it, and reuses it while that module is still the one the render entry exports; reports the time of a `paths` call over 100 ms |
 | `src/build/finalise.ts`     | M0 | Replaces the head placeholder with the tags a page needs, in the order of SPEC.md 6.3; writes `modulepreload` links (SPEC.md 17.3); from M6 the blocking inline script for store `reflect` (SPEC.md 13.3); from M7 the `speculation` rules (SPEC.md 5.3)                      |
 | `src/build/links.ts`        | M0 | Checks recorded internal links against pages, the other files the build writes, public files and redirects |
@@ -1861,8 +1861,11 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | File                   | M  | Purpose                                                                                                     |
 | ---------------------- | -- | ----------------------------------------------------------------------------------------------------------- |
 | `src/dev/static.ts`    | M0 | A file server with host levels 0, 1 and 2 (SPEC.md 19.1), used by `stato preview`, with the defaults `--port` 4173, `--host` `localhost` and `--level` 1. In M0 level 2 adds the custom 404 page and gzip; headers and redirects arrive in M7 with the manifest                                          |
-| `src/dev/server.ts`    | M2 | The HTTP server: renders the requested page, serves chunks and stylesheets from memory, handles `?nojs` and `?explain`; checks the `Host` header when bound to loopback, sends no cross-origin headers, confines served paths to the project, warns when `--host` is used |
-| `src/dev/watch.ts`     | M2 | Recursive file watching. Changes are collected for 50 ms after the first event and handled as one batch, with duplicates removed (starting value). A change to a project file outside the import graph, the output folder and `node_modules` recycles the worker and sends `reload`                                                                |
+| `src/dev/server.ts`    | M2 | The HTTP server: renders the requested page, serves chunks and stylesheets from memory, handles `?nojs` and `?explain`; checks the `Host` header of every request, sends no cross-origin headers, confines served paths to the project, warns when `--host` is not `localhost` |
+| `src/dev/site.ts`      | M2 | The warm site: config, routes, session, the three graphs and the renderer, and one rebuild from a batch of changes to a list of events |
+| `src/dev/renderer.ts`  | M2 | The one long-lived render worker: loads each new render entry, renders one page or file on request, is recycled after 50 rebuilds, above 512 MB of heap, after 30 seconds with no answer, or on an outside change |
+| `src/dev/page.ts`      | M2 | Finishes one page for dev and generates its entry module                                                    |
+| `src/dev/watch.ts`     | M2 | File watching, recursive on Windows and macOS and folder by folder on Linux, where Node's recursive mode misses files replaced by a rename. Changes are collected for 50 ms after the first event and handled as one batch, with duplicates removed (starting value). A change to a project file outside the import graph, the output folder and `node_modules` recycles the worker and sends `reload`                                                                |
 | `src/dev/classify.ts`  | M2 | The change classifier: compares hashes before and after a rebuild and picks the events                      |
 | `src/dev/events.ts`    | M2 | The Server-Sent Events endpoint                                                                             |
 | `src/dev/browser/tsconfig.json` | M2 | Compiles this folder for the browser with the DOM library. The dev server bundles `client.ts` with esbuild at start and serves it at `/_stato/dev.js` (SPEC.md 18.1) |
@@ -1904,11 +1907,15 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/diagnostics.test.ts`         | M0 | Every code has a trigger that produces it and a near miss that does not                                |
 | `test/sizes.test.ts`               | M1 | The byte ceilings of SPEC.md 25.1                                                                      |
 | `test/analyse.test.ts`             | M1 | Analyse by name: component discovery, bits, masks, markers, capture slots, module-scope reach, ids, the refusals by position and the request counts, so a wrong mask is not only a fixture diff |
+| `test/dev-emit.test.ts`            | M2 | The dev form of the client variant and its source map                                                  |
+| `test/helpers/dev.ts`              | M2 | Starts `stato dev` on a test site and waits for its address                                            |
+| `test/browser/hot-reload.spec.ts`  | M2 | Each row of SPEC.md 18.3 in a browser: what changes, and which state survives                          |
+| `test/browser/edit-time.spec.ts`   | M2 | The time from a saved file to an updated browser on the reference site, run alone after the others     |
 | `test/dev.test.ts`                 | M2 | The change classifier; `paths` results reused while the page module is unchanged and rerun when it or one of its imports changes; a class instance in a stored result passes `instanceof` after an edit elsewhere; a content file change recycles the worker |
 | `test/lint-rule.test.ts`           | M5 | The custom lint rule reports a side effect and module-level state, and accepts the two allowed `WeakMap`s |
 | `test/config.test.ts`              | M0 | Defaults, unknown keys, wrong types; flag parsing                                                      |
 | `test/output.test.ts`              | M0 | Head tag order, CSS order and per-page subset, the report; from M2 source maps; from M7 the policy tag, the manifest, budgets, inline-scripts mode, redirect stubs and `--emit` files |
-| `test/bench.test.ts`               | M2 | Runs the edit loop and a full build on the generated site and compares with SPEC.md 25.3; not part of `npm test` |
+| `test/bench.test.ts`               | M2 | Runs the edit loop and a full build on the generated site and compares with SPEC.md 25.3; run by `npm run bench`, skipped by `npm test` |
 | `scripts/gen-bench-site.ts`        | M0 | Writes a StatoSphere site to `.tmp/bench-site`: 200 components, 20 static pages and one dynamic route of 480 pages, the sizes the worker spike used. Static components in M0; M1 makes some of them live |
 | `test/browser/hosts.ts`            | M0 | Builds `examples/site`, then starts and stops `python3 -m http.server`, `busybox httpd -f -p <port>` and `stato preview --level 2` on the build output, each on a free port. When a host program is missing, as on Windows, its tests are skipped with a message that names the program. When the `CI` environment variable is set, a missing program is an error and not a skip                    |
 | `test/browser/site.spec.ts`        | M0 | Drives the reference site in real browsers on both hosts, with and without script                        |
