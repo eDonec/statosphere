@@ -177,13 +177,13 @@ They use a small stand-in plugin defined in the tests, not Tailwind. It loads a 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
 | `npm run verify` on CI, Node 22.18.0 and Node 24 | passes | |
-| Parity test, `stato dev` against `stato preview`, three browsers | same DOM | |
-| Edit to updated browser on `examples/site`, 95th percentile | under 300 ms | |
-| Edit to updated browser on the bench site, 95th percentile (25.3) | under 300 ms | |
-| Dev server cold start to first page on the bench site (25.3) | under 3 s | |
-| `Counter`, `Tabs` and page entry in a build | 260, 356 and 181 bytes, as in M1 | |
-| Codes with a trigger and a near miss | 3 of 3 | |
-| The compiler process is killed between two edits | the next edit is applied | |
+| Parity test, `stato dev` against `stato preview`, three browsers | same DOM | same DOM |
+| Edit to updated browser on `examples/site`, 95th percentile | under 300 ms | markup 134 ms, component 116 ms, stylesheet 107 ms, on the owner's Windows 11 desktop |
+| Edit to updated browser on the bench site, 95th percentile (25.3) | under 300 ms | 221 to 248 ms in three runs, same machine, no plugin |
+| Dev server cold start to first page on the bench site (25.3) | under 3 s | 1.5 to 1.6 s, same machine, no plugin. An earlier run, on files written moments before, took 8.0 s; it could not be repeated |
+| `Counter`, `Tabs` and page entry in a build | 260, 356 and 181 bytes, as in M1 | 260, 356 and 181 bytes |
+| Codes with a trigger and a near miss | 3 of 3 | 3 of 3, in three browsers |
+| The compiler process is killed between two edits | the next edit is applied | applied in 177 ms, by a new process |
 
 ## Review
 
@@ -202,6 +202,20 @@ A fresh-context readiness review of this file ran on 2026-12-21, before the buil
 | State is not frozen without a flush | In dev every component whose handlers assign state has a flush |
 | `?explain` has no source for captures | Names come from the module model, values from `data-p` |
 | Smaller gaps: `?nojs` origin, logging, non-HTML routes | `allow-same-origin`; the `paths` and recycle log lines; a non-HTML route runs every `paths` |
+
+The finished diff was reviewed on 2026-12-21 through three separate lenses. Every finding was reproduced before it was fixed, and each fix has a test:
+
+| Lens | Outcome |
+| ---- | ------- |
+| Correctness | 12 findings, all fixed: the error of a module no longer imported; a crash of the render worker; a folder replaced on Linux; the last good build's files deleted; two stylesheet imports swapped; changes behind type-only and client-only modules; page names that need encoding; a data file saved with a new module; a page asked for during a rebuild; the place of a syntax error; an element beside one a script inserted; a fixed check's warning left in the panel |
+| Security | 4 findings, all low, all fixed: control characters from `/_stato/report` in the terminal; an event connection closed during start-up; the encoded page names above; `?nojs` on an error page |
+| Over-engineering | 11 items; 8 applied. Kept: the wire types written on both sides of the browser project, the `SS4xxx` messages picked by name, which keeps their arguments typed, and two assertions in `test/dev-emit.test.ts` |
+
+### Known limits
+
+- With any plugin in `esbuildPlugins`, relative imports are resolved by esbuild and not from disk, because a plugin may redirect them. On the bench site a cold start then takes about 8.0 s and a page edit about 305 ms, over the targets of 25.3; without a plugin they take 1.6 s and 175 ms. The example site and a small Tailwind site stay near 100 ms. Whether to do better is the owner's decision.
+- Each open page holds one connection for events, and a browser opens at most six to one host, so a seventh tab waits.
+- `SS4002` is built in M3, with `$effect`.
 
 ## Walked
 

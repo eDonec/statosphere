@@ -344,13 +344,18 @@ Terms are defined in `SPEC.md` section 3.
 - `src/dev/site.ts` runs updates, page renders and closing one after another (`serial`), so a render never meets a half-loaded build: a render is two worker messages, `paths` then `render`, and a `load` between them would lose the page index.
 - The render worker loads a new entry only after the server, client and CSS builds have all succeeded, and a server build with an error writes nothing to the module store.
   Pages therefore come from the last good build for as long as there are errors.
+  The module store belongs to the dev site and outlives a reopened server graph; `pin` keeps the files of the last good build past the three versions kept, because a new worker loads them again.
+- `server.ts` waits for `settled` before it matches a route, so a page asked for during a rebuild is looked up in the build that results from it.
+- The server graph's entry list only grows while it settles.
+  Before the next build of a warm graph, `settleAgain` drops modules the render entry no longer reaches, and after a failure starts again from the route files: otherwise the error of a module nothing imports any more would never clear.
 - Dev keeps its server modules in `node_modules/.cache/statosphere-dev/<port>/`, because `stato build` and `stato check` remove `node_modules/.cache/statosphere/` when they end.
-- The model cache (`src/compiler/analyse/cache.ts`) is told what changed and never compares text; `imports` holds type imports too, which esbuild's own graph does not.
+- The model cache (`src/compiler/analyse/cache.ts`) is told what changed and never compares text; `imports` holds type imports too, which esbuild's own graph does not, and for a live module every module below it, because a type-only or client-only module has no entry of its own in the cache.
   A `.ts` file nothing imports may declare global types, and a `.json` file may be imported for its type, so both clear the whole cache.
   Without a `cache` option the plugin compares source text, as a build does.
 - The CSS graph rebuilds on every edit to a module, whatever changed, and `classify.ts` compares the built URLs, which hold a content hash: a plugin in `esbuildPlugins` may generate rules from class names in any module.
 - A component's `code` (`src/build/client-graph.ts`) is a hash of its chunk and the chunks it imports, without the source map comment and without the hash in each imported file name; esbuild hashes the source map into the name, so names change when a component only moves down a line.
 - On Windows each top folder is watched recursively and the root on its own; on Linux every folder is watched on its own, because Node's recursive mode there misses a file replaced by a rename.
+  A folder that is itself touched gets a new watcher there: the old one stays with the deleted folder when it was replaced.
   `watch.ts` never trusts the event's kind: it compares each touched path's times, size and inode with what it saw last.
 - `entry.js?t=<n>` answers `location.reload()` for a page the server no longer remembers, such as a tab restored after a restart.
 - Browsers open at most six connections to one host over HTTP 1.1 and each open page holds one for events, so a seventh tab of the same dev server waits.
@@ -358,6 +363,7 @@ Terms are defined in `SPEC.md` section 3.
 ### The dev client
 
 - The client pairs each node of the served HTML, parsed again, with the node in the document (`pairs`), and afterwards compares server HTML with server HTML only.
+  A node is paired with the first one that has the same name and attributes, or by position when both sides have as many of that name; otherwise it stays unpaired, because a script may have put another beside it.
   A node it cannot find, or that a script removed, throws `Lost`, and the page reloads.
 - `DOMParser` marks scripts as already run, so an inserted script would never execute; any difference that adds, removes or changes a `<script>` throws `Lost` for that reason.
 - `DOMParser` parses `<noscript>` as elements and a document with script parses it as text, so its children are never paired and it is replaced whole.

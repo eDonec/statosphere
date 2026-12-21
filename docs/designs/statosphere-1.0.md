@@ -380,7 +380,9 @@ context, store), which resolve to files inside the package.
 Every server-variant module is an entry point, and esbuild's code splitting
 writes each module's code to its own file, named with a hash of its content
 and of the files it imports. The files go to a cache folder inside the
-project, `node_modules/.cache/statosphere/`. A render worker imports the
+project, `node_modules/.cache/statosphere/`, or in dev
+`node_modules/.cache/statosphere-dev/<port>/`, because a build removes the
+first when it ends. A render worker imports the
 render entry from there by file URL. Node loads the files as it loads any file
 in the project, so package imports resolve with no custom loader and stack
 traces show real paths.

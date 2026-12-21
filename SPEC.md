@@ -1658,7 +1658,7 @@ StatoSphere does not upload the output. Any tool that does should follow this or
 
 ## 20. Diagnostics
 
-Every diagnostic has a code, a one-line message, the source location and a suggested fix. Codes are stable. `1xxx` are compile errors, `2xxx` build errors found while rendering, `3xxx` warnings and `4xxx` dev run-time checks ([18.4](#184-dev-checks)). Two `1xxx` codes, `SS1120` and `SS1320`, are reported at build render, because they depend on what a component outputs.
+Every diagnostic has a code, a one-line message, the source location and a suggested fix. Codes are stable. `1xxx` are compile errors, `2xxx` build errors found while rendering, `3xxx` warnings and `4xxx` dev run-time checks ([18.4](#184-dev-checks)). Two `1xxx` codes, `SS1120` and `SS1320`, are reported at build render, because they depend on what a component outputs. A syntax error is TypeScript's own: it stops the build with TypeScript's message at its place in the source, and has no `SS` code.
 
 | Code     | Meaning                                                                                           |
 | -------- | ------------------------------------------------------------------------------------------------- |
@@ -2051,4 +2051,5 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Freezing state.** Deeply, at initialisation and at the end of each run ([8.2](#82-state)).
 - **Reload from the root layout.** Only for its `<html>`, `<head>` or `<body>` tag ([18.3](#183-hot-reload)).
 - **Errors in dev.** Pages come from the last good build, under the overlay ([18.3](#183-hot-reload)).
+- **Syntax errors.** TypeScript's message, at its place in the source, in a build and in dev; the parser's recovered tree is never compiled ([20](#20-diagnostics)).
 - **`SS4002`.** Built in M3 with `$effect`, by the rule that each code is built with its feature ([26](#26-milestones)).
