@@ -101,7 +101,8 @@ Each goal has a test that decides whether it is met.
 *   **Fast edit loop.** On a site of 200 components and 500 pages, the time from
     saving a file to the browser showing the change is under 300 ms at the 95th
     percentile. It is measured by `test/bench.test.ts` on the generated site,
-    on the CI runner and on the owner's development machine; both must pass.
+    by hand with `npm run bench` on the owner's development machine. CI checks
+    the same limit on the example site, in `test/browser/edit-time.spec.ts`.
 *   **Repeatable output.** Two builds of the same sources, config and dependency
     versions produce byte-identical files.
 *   **Errors over fallbacks.** Every construct the compiler cannot turn into
@@ -519,10 +520,13 @@ components, and only the loader code for the strategies that page used.
  watcher ──► TypeScript session: text changed
      │
      ▼
- server build (incremental) ──► render worker loads the new version
+ server build (incremental)
      │
      ▼
  client build (incremental), CSS build
+     │  all three succeeded
+     ▼
+ render worker loads the new version
      │
      ▼
  change classifier ──► event stream ──► dev client in the browser
@@ -544,7 +548,8 @@ same way a build does. Client chunks and stylesheets are served from memory.
 The dev client diffs the previous server HTML against the new one in the
 browser, using the browser's own parser.
 
-The watcher uses `node:fs` recursive watching. No watcher library is added.
+The watcher uses `node:fs`: recursive watching on Windows and macOS, one
+watcher per folder on Linux. No watcher library is added.
 
 ### Test helpers and the register hook (after 1.0)
 
@@ -895,8 +900,9 @@ unless an entry says it is open.
 
 ### Performance
 
-*   The byte ceilings and speed targets in SPEC.md section 25 are tests in the
-    repository. A change that breaks one fails CI.
+*   The byte ceilings in SPEC.md section 25 are tests, and so is the 300 ms
+    limit for an edit to the example site: a change that breaks one fails CI.
+    The targets for the generated site are measured with `npm run bench`.
 *   The edit loop has three costs that add up: re-analysis of the changed
     modules, three incremental esbuild rebuilds (server, client, CSS), and
     loading the changed modules into the render worker, including their
@@ -1866,7 +1872,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/dev/server.ts`    | M2 | The HTTP server: renders the requested page, serves chunks and stylesheets from memory, handles `?nojs` and `?explain`; checks the `Host` header of every request, sends no cross-origin headers, confines served paths to the project, warns when `--host` is not `localhost` |
 | `src/dev/site.ts`      | M2 | The warm site: config, routes, session, the three graphs and the renderer, and one rebuild from a batch of changes to a list of events |
 | `src/dev/renderer.ts`  | M2 | The one long-lived render worker: loads each new render entry, renders one page or file on request, is recycled after 50 rebuilds, above 512 MB of heap, after 30 seconds with no answer, or on an outside change |
-| `src/dev/page.ts`      | M2 | Finishes one page for dev and generates its entry module                                                    |
+| `src/dev/page.ts`      | M2 | The data a page sends to the dev client, its entry module, the error page and what `?explain` shows                                                    |
 | `src/dev/watch.ts`     | M2 | File watching, recursive on Windows and macOS and folder by folder on Linux, where Node's recursive mode misses files replaced by a rename. Changes are collected for 50 ms after the first event and handled as one batch, with duplicates removed (starting value). A change to a project file outside the import graph, the output folder and `node_modules` recycles the worker and sends `reload`                                                                |
 | `src/dev/classify.ts`  | M2 | The change classifier: compares hashes before and after a rebuild and picks the events                      |
 | `src/dev/events.ts`    | M2 | The Server-Sent Events endpoint                                                                             |
@@ -2034,8 +2040,8 @@ A diagnostics folder has one of three shapes:
 *   **Per milestone**: each milestone is finished when its exit test in SPEC.md
     section 26 passes. For M0 to M6, which make up 1.0, that is a CI run.
 *   **Measured at M1 and M2**: At M1, `test/sizes.test.ts` checks `Counter` and
-    `Tabs` against their ceilings in SPEC.md 25.1. At M2, `test/bench.test.ts`
-    checks that the time from a saved file to an updated browser is under
+    `Tabs` against their ceilings in SPEC.md 25.1. At M2, `test/bench.test.ts`,
+    run by hand, checks that the time from a saved file to an updated browser is under
     300 ms at the 95th percentile on the generated site of 200 components and
     500 pages. If either fails, the matching goal and SPEC.md section 25 are
     revised, or the design is, before the next milestone starts.

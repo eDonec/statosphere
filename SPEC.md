@@ -1334,7 +1334,7 @@ import "./tabs.css";
 - **Order is global and deterministic.** All CSS files have one site-wide order (import order from the root layout down, ties broken by path). Inside every stylesheet the files keep that order. With `css: "site"` the same two files never swap between pages. With `css: "split"` the layout chain's CSS always comes before the components' CSS, so a component file can come after a layout file that follows it in the site-wide order. Use `@layer` for anything order-sensitive.
 - esbuild bundles and minifies CSS and resolves `@import` and `url()`.
 - Class names are not scoped. Scoping is the author's convention, or native `@scope`.
-- Preprocessors and utility frameworks plug in through `esbuildPlugins`.
+- Preprocessors and utility frameworks plug in through `esbuildPlugins`. In dev the CSS build and those plugins run again after an edit to any module of the site, because a plugin may write rules for class names it finds there.
 
 ### 15.2 Assets
 
@@ -1526,7 +1526,7 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 - It compiles every live component, whether or not a page renders it. It does not run the checks that need the whole site: `SS2005`, `SS2010`, and `SS2003` between two dynamic routes.
 - A page asked for by another form of its URL (`/about`, `/about/index.html`) is redirected to its own URL. An unknown path gets the 404 page.
 - The watcher ignores `node_modules`, `outDir`, and names that start with a dot, except `.env` files.
-- The dev client, about 200 lines, is served at `/_stato/dev.js` and loaded only in dev.
+- The dev client, about 500 lines with its overlay and checks, is served at `/_stato/dev.js` and loaded only in dev.
 
 ### 18.2 What differs from a build
 
@@ -1555,7 +1555,7 @@ The dev client keeps the last server HTML it received for the page. Updates are 
 | Client code of a component          | `component` | Disposes each instance, restores its root to the server HTML, imports the new chunk, attaches again |
 | Both, in one component              | both        | Applies `html` first, then `component`                                                              |
 | CSS                                 | `css`       | Swaps the stylesheet's URL                                                                          |
-| Config, routes, the `<html>`, `<head>` or `<body>` tag of the root layout, any watched file no build reads | `reload`    | Reloads the page |
+| Config, routes, the `<html>` or `<body>` tag or the `<head>` element of the root layout, any watched file no build reads | `reload`    | Reloads the page |
 | Compile or render error             | `error`     | Shows an overlay with the code, message, code frame and fix. Cleared by the next good build         |
 
 Rules for the `html` diff:
@@ -2049,7 +2049,15 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **When a component has changed.** When the code of its chunks has, not its source map or file name ([18.3](#183-hot-reload)).
 - **What dev compiles and leaves out.** Every live component; not the whole-site checks ([18.1](#181-architecture)).
 - **Freezing state.** Deeply, at initialisation and at the end of each run ([8.2](#82-state)).
-- **Reload from the root layout.** Only for its `<html>`, `<head>` or `<body>` tag ([18.3](#183-hot-reload)).
+- **Reload from the root layout.** Only for its `<html>` or `<body>` tag or its `<head>` element ([18.3](#183-hot-reload)).
+- **The dev server's own paths.** Under `base` and `assetsDir`, `/_stato/` by default ([18.1](#181-architecture)).
+- **Other forms of a page's URL in dev.** Redirected to its own URL ([18.1](#181-architecture)).
+- **What the watcher ignores.** `node_modules`, `outDir` and names that start with a dot, except `.env` files ([18.1](#181-architecture)).
+- **A component inside another's root.** Swapping it restores the enclosing root too, when that one rendered elements inside it ([18.3](#183-hot-reload)).
+- **Author scripts in dev.** A new or changed one reloads the page, and so does a part of the page the client can no longer match ([18.3](#183-hot-reload)).
+- **`?nojs` and `?explain`.** `?nojs` forbids every script; `?explain` measures bytes as a build does ([18.5](#185-debugging)).
+- **Dev checks.** Warnings, in the console and in a panel that does not cover the page ([18.4](#184-dev-checks)).
+- **Utility CSS frameworks.** Through `esbuildPlugins` only, in a build and in dev; the CSS build runs again on every module edit, and `css` is sent when its output changed ([15.1](#151-css), [18.3](#183-hot-reload)).
 - **Errors in dev.** Pages come from the last good build, under the overlay ([18.3](#183-hot-reload)).
 - **Syntax errors.** TypeScript's message, at its place in the source, in a build and in dev; the parser's recovered tree is never compiled ([20](#20-diagnostics)).
 - **`SS4002`.** Built in M3 with `$effect`, by the rule that each code is built with its feature ([26](#26-milestones)).

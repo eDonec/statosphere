@@ -77,7 +77,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 
 ### Open: a scanned file outside the graphs
 
-A watched file that no build reads recycles the worker and sends `reload`; the CSS is not rebuilt. A plugin may scan such a file, a Markdown file for example, and its stylesheet then stays stale until the next edit of a module. The code follows this text until the owner decides. Rebuilding the CSS there too costs, with Tailwind 4.3.5, about 25 ms on a site of 3 modules and 55 ms on one of 203 (95th percentile 37 and 58). Such an edit now takes about 85 ms to its event and 35 ms to render the page again, so it would stay well under 300 ms; every module edit pays the same CSS cost already. The change would touch `SPEC.md` 18.1 and the `reload` row of 18.3, the classifier table and the watcher's row in the design, and the table above.
+A watched file that no build reads recycles the worker and sends `reload`; the CSS is not rebuilt. A plugin may scan such a file, a Markdown file for example, and its stylesheet then stays stale until the next edit of a module. The code follows this text until the owner decides. Rebuilding the CSS there too costs, with Tailwind 4.3.5, about 25 ms on a site of 3 modules and 55 ms on one of 203 (95th percentile 37 and 58). On the small site such an edit takes about 85 ms to its event and 35 ms to render the page again, so it would stay well under 300 ms. On the bench site it takes about 80 ms to its event and 295 ms for the first page, because the new worker imports every module again: about 375 ms already, over the target before any CSS is built. The CSS could be built while the new worker loads, so its cost need not add to that. The change would touch `SPEC.md` 18.1 and the `reload` row of 18.3, the classifier table and the watcher's row in the design, and the table above.
 
 ## Design
 
@@ -91,7 +91,7 @@ A watched file that no build reads recycles the worker and sends `reload`; the C
    | The config, a file it imports, or `tsconfig.json` | Everything is opened again; `reload` |
    | A site module added or removed | The server graph is opened again with the new routes; `reload` when the route list changed |
    | A file in one of the three graphs | Incremental rebuild; the classifier picks the events |
-   | A `.ts` or `.d.ts` file no module imports | Every cached model is dropped, all is rebuilt and the worker is recycled; `reload` |
+   | A `.d.ts` file, or a `.ts` file no module imports | Every cached model is dropped, all is rebuilt and the worker is recycled; `reload` |
    | Any other watched file | The worker is recycled; `reload`. Nothing is rebuilt |
 
 3. The TypeScript session is told, the model cache drops what is stale, and the server graph rebuilds.
@@ -179,8 +179,8 @@ They use a small stand-in plugin defined in the tests, not Tailwind. It loads a 
 | `npm run verify` on CI, Node 22.18.0 and Node 24 | passes | |
 | Parity test, `stato dev` against `stato preview`, three browsers | same DOM | same DOM |
 | Edit to updated browser on `examples/site`, 95th percentile | under 300 ms | markup 134 ms, component 116 ms, stylesheet 107 ms, on the owner's Windows 11 desktop |
-| Edit to updated browser on the bench site, 95th percentile (25.3) | under 300 ms | 221 to 248 ms in three runs, same machine, no plugin |
-| Dev server cold start to first page on the bench site (25.3) | under 3 s | 1.5 to 1.6 s, same machine, no plugin. An earlier run, on files written moments before, took 8.0 s; it could not be repeated |
+| Edit to updated browser on the bench site, 95th percentile (25.3) | under 300 ms | 211 to 248 ms in four runs, same machine, no plugin |
+| Dev server cold start to first page on the bench site (25.3) | under 3 s | 1.3 to 1.6 s, same machine, no plugin. An earlier run, on files written moments before, took 8.0 s; it could not be repeated |
 | `Counter`, `Tabs` and page entry in a build | 260, 356 and 181 bytes, as in M1 | 260, 356 and 181 bytes |
 | Codes with a trigger and a near miss | 3 of 3 | 3 of 3, in three browsers |
 | The compiler process is killed between two edits | the next edit is applied | applied in 177 ms, by a new process |
@@ -211,9 +211,12 @@ The finished diff was reviewed on 2026-12-21 through three separate lenses. Ever
 | Security | 4 findings, all low, all fixed: control characters from `/_stato/report` in the terminal; an event connection closed during start-up; the encoded page names above; `?nojs` on an error page |
 | Over-engineering | 11 items; 8 applied. Kept: the wire types written on both sides of the browser project, the `SS4xxx` messages picked by name, which keeps their arguments typed, and two assertions in `test/dev-emit.test.ts` |
 
+One final review of the whole diff followed. It confirmed the fixes above and gave 11 findings, all fixed: the direct lookup of imports never used from a lower-case drive letter; every `.json` edit rebuilding the site; an edit inside a `<template>` lost; a syntax error printed badly by `stato build` and twice by `stato check`; decisions missing from `SPEC.md` 28.2; figures for the open question measured only on a small site; documents that did not match the code; JavaScript modules not tracked; the cache invalidated after the session instead of before; the import walk repeated per module; and behaviour without a test.
+
 ### Known limits
 
-- With any plugin in `esbuildPlugins`, relative imports are resolved by esbuild and not from disk, because a plugin may redirect them. On the bench site a cold start then takes about 8.0 s and a page edit about 305 ms, over the targets of 25.3; without a plugin they take 1.6 s and 175 ms. The example site and a small Tailwind site stay near 100 ms. Whether to do better is the owner's decision.
+- With any plugin in `esbuildPlugins`, relative imports are resolved by esbuild and not from disk, because a plugin may redirect them. On the bench site a cold start then takes 7 to 8 s and the rebuild after a page edit about 310 ms, over the targets of 25.3; without a plugin they take about 1.3 s and 185 ms. The example site and a small Tailwind site stay near 100 ms. Whether to do better is the owner's decision.
+- A project opened through a link, such as a junction, takes the slower import path of the first limit too.
 - Each open page holds one connection for events, and a browser opens at most six to one host, so a seventh tab waits.
 - `SS4002` is built in M3, with `$effect`.
 

@@ -304,7 +304,7 @@ Terms are defined in `SPEC.md` section 3.
 - A CSS import in a server module resolves to its real path with `sideEffects: false` and loads as an empty module, so esbuild drops the import; a bare CSS specifier resolves with `createRequire`, because `packages: "external"` would make `build.resolve` return it as external.
 - The plugin records each site module's runtime imports (`runtimeImports` in `nodes.ts`: imports and `export ... from`, type-only ones left out) in source order, resolving module imports with `resolveSite`, and records whether the module has a component function.
   `resolveSite` first tries `siblingFile`: a relative specifier that names a regular file as written, or with `.tsx` and then `.ts` added (the start of esbuild's own order), is taken from disk, because each `build.resolve` call cost about 6 ms on the 200-component benchmark site.
-  Everything else goes to `build.resolve`: packages, `paths` aliases, folders, `.js` written for `.ts`, and any file whose real path differs from the one asked for (a link, or another letter case on Windows).
+  Everything else goes to `build.resolve`: packages, `paths` aliases, folders, `.js` written for `.ts`, and any file whose real path differs from the one asked for (a link, or another letter case on Windows, the drive letter aside, because a shell may give it in lower case).
   `resolveDirectly` is off when the site has `esbuildPlugins`, because a site plugin may redirect a relative import or change esbuild's resolve options.
   Records, assets and diagnostics are sorted by path before `rebuild` returns them, because esbuild loads modules in parallel.
 - A client-only import (`clientOnlyImports`) never loads in the server build, so the importer's record carries, right after that import, the CSS imports the plugin finds by reading the import graph below it (`clientCss`: `session.tree`, `runtimeImports`, `resolveSite`) in source order, stopping at a module that holds a component function (`holdsComponent` in `nodes.ts`); the helpers get no record of their own, since every record is a server entry.
@@ -350,7 +350,7 @@ Terms are defined in `SPEC.md` section 3.
   Before the next build of a warm graph, `settleAgain` drops modules the render entry no longer reaches, and after a failure starts again from the route files: otherwise the error of a module nothing imports any more would never clear.
 - Dev keeps its server modules in `node_modules/.cache/statosphere-dev/<port>/`, because `stato build` and `stato check` remove `node_modules/.cache/statosphere/` when they end.
 - The model cache (`src/compiler/analyse/cache.ts`) is told what changed and never compares text; `imports` holds type imports too, which esbuild's own graph does not, and for a live module every module below it, because a type-only or client-only module has no entry of its own in the cache.
-  A `.ts` file nothing imports may declare global types, and a `.json` file may be imported for its type, so both clear the whole cache.
+  A `.ts` file nothing imports may declare global types, so it clears the whole cache; `imports` also lists `.json` and JavaScript files, which may be imported for their types.
   Without a `cache` option the plugin compares source text, as a build does.
 - The CSS graph rebuilds on every edit to a module, whatever changed, and `classify.ts` compares the built URLs, which hold a content hash: a plugin in `esbuildPlugins` may generate rules from class names in any module.
 - A component's `code` (`src/build/client-graph.ts`) is a hash of its chunk and the chunks it imports, without the source map comment and without the hash in each imported file name; esbuild hashes the source map into the name, so names change when a component only moves down a line.
@@ -367,6 +367,7 @@ Terms are defined in `SPEC.md` section 3.
   A node it cannot find, or that a script removed, throws `Lost`, and the page reloads.
 - `DOMParser` marks scripts as already run, so an inserted script would never execute; any difference that adds, removes or changes a `<script>` throws `Lost` for that reason.
 - `DOMParser` parses `<noscript>` as elements and a document with script parses it as text, so its children are never paired and it is replaced whole.
+  A `<template>` is replaced whole too, and compared by `outerHTML`, because `isEqualNode` does not look at its content.
 - `$same` runs the binding on a shallow copy of the element and compares parsed styles, not the attribute, because the server writes `--a:1` where the browser writes `--a: 1;`.
   A comment put into the copy tells a text binding from the rest: writing `textContent` removes it.
   An expression that throws is left alone, because a build evaluates it only at the first flush.
