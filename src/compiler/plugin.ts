@@ -1,3 +1,4 @@
+import { realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { build as esbuild, type Loader, type Plugin, type PluginBuild } from "esbuild";
@@ -68,6 +69,7 @@ export interface ServerPluginOptions {
   queries: Queries;
   base: string;
   assetsDir: string;
+  resolveDirectly: boolean;
   record: ServerRecord;
   models: Map<string, Analysis>;
   ids: ReadonlyMap<string, string>;
@@ -109,6 +111,13 @@ export function toRootPath(root: string, path: string): string {
 
 export function cssEntryPath(index: number): string {
   return `stato:${cssEntryPrefix}${index}`;
+}
+
+export function siblingFile(specifier: string, importer: string): string | undefined {
+  if (!/^\.\.?\//.test(specifier) || /(^|\/)\.{0,2}$/.test(specifier)) return undefined;
+  const base = resolve(dirname(importer), specifier);
+  const file = [base, `${base}.tsx`, `${base}.ts`].find((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
+  return file !== undefined && realpathSync.native(file) === file ? file : undefined;
 }
 
 function isSiteModule(path: string): boolean {
@@ -232,6 +241,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   );
 
   const resolveSite = async (specifier: string, importer: string): Promise<string | undefined> => {
+    const sibling = options.resolveDirectly ? siblingFile(specifier, importer) : undefined;
+    if (sibling !== undefined) return isSiteModule(sibling) ? sibling : undefined;
     const resolved = await build.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
     if (resolved.errors.length > 0 || resolved.external || resolved.namespace !== "file") return undefined;
     return isSiteModule(resolved.path) ? resolved.path : undefined;

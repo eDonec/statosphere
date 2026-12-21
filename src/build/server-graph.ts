@@ -84,6 +84,7 @@ export function createServerGraph(
     queries: createQueries(session),
     base: config.base,
     assetsDir: config.assetsDir,
+    resolveDirectly: config.esbuildPlugins.length === 0,
     record,
     models,
     ids,
