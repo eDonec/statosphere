@@ -11,21 +11,21 @@ import { emitterTsconfig } from "./helpers/emit.ts";
 import { repoRoot, writeSite } from "./helpers/site.ts";
 
 const refusals: readonly (readonly [string, string, string])[] = [
-  ["effect", "  $effect(() => {});", "2:3: A call of `$effect` is not compiled in Milestone 1; it arrives in Milestone 3."],
-  ["client", "  $client(() => {});", "2:3: A call of `$client` is not compiled in Milestone 1; it arrives in Milestone 3."],
-  ["ref-rune", "  const r = $ref();", "2:13: A call of `$ref` is not compiled in Milestone 1; it arrives in Milestone 3."],
-  ["use-rune", "  $use(() => {});", "2:3: A call of `$use` is not compiled in Milestone 1; it arrives in Milestone 3."],
-  ["resource", "  const r = $resource(() => 1);", "2:13: A call of `$resource` is not compiled in Milestone 1; it arrives in Milestone 5."],
-  ["context", "  const c = $context();", "2:13: A call of `$context` is not compiled in Milestone 1; it arrives in Milestone 6."],
-  ["store", "  const s = $store(0);", "2:13: A call of `$store` is not compiled in Milestone 1; it arrives in Milestone 6."],
+  ["effect", "  $effect(() => {});", "2:3: A call of `$effect` is not compiled yet; it arrives in Milestone 3."],
+  ["client", "  $client(() => {});", "2:3: A call of `$client` is not compiled yet; it arrives in Milestone 3."],
+  ["ref-rune", "  const r = $ref();", "2:13: A call of `$ref` is not compiled yet; it arrives in Milestone 3."],
+  ["use-rune", "  $use(() => {});", "2:3: A call of `$use` is not compiled yet; it arrives in Milestone 3."],
+  ["resource", "  const r = $resource(() => 1);", "2:13: A call of `$resource` is not compiled yet; it arrives in Milestone 5."],
+  ["context", "  const c = $context();", "2:13: A call of `$context` is not compiled yet; it arrives in Milestone 6."],
+  ["store", "  const s = $store(0);", "2:13: A call of `$store` is not compiled yet; it arrives in Milestone 6."],
 ];
 
 const attributeRefusals: readonly (readonly [string, string, string])[] = [
-  ["ref", "<div ref={undefined} />", "3:15: The `ref` attribute is not compiled in Milestone 1; it arrives in Milestone 3."],
-  ["use", "<div use={undefined} />", "3:15: The `use` attribute is not compiled in Milestone 1; it arrives in Milestone 3."],
-  ["load", '<div load="idle" />', "3:15: The `load` attribute is not compiled in Milestone 1; it arrives in Milestone 3."],
-  ["key", '<ul><li key="a">A</li></ul>', "3:18: The `key` attribute is not compiled in Milestone 1; it arrives in Milestone 4."],
-  ["spread", "<div {...props} />", "3:15: A spread attribute on a host element is not compiled in Milestone 1; no milestone builds it yet."],
+  ["ref", "<div ref={undefined} />", "3:15: The `ref` attribute is not compiled yet; it arrives in Milestone 3."],
+  ["use", "<div use={undefined} />", "3:15: The `use` attribute is not compiled yet; it arrives in Milestone 3."],
+  ["load", '<div load="idle" />', "3:15: The `load` attribute is not compiled yet; it arrives in Milestone 3."],
+  ["key", '<ul><li key="a">A</li></ul>', "3:18: The `key` attribute is not compiled yet; it arrives in Milestone 4."],
+  ["spread", "<div {...props} />", "3:15: A spread attribute on a host element is not compiled yet; no milestone builds it yet."],
 ];
 
 const files: Record<string, string> = { "tsconfig.json": emitterTsconfig };
@@ -782,7 +782,7 @@ function at(file: string, marker: string): string {
 }
 
 const endings: Readonly<Record<string, string>> = {
-  none: "is not compiled in Milestone 1; no milestone builds it yet.",
+  none: "is not compiled yet; no milestone builds it yet.",
   reserved: "is not compiled: names that start with `$` are reserved for the compiler in a module with a live component.",
 };
 
@@ -790,7 +790,7 @@ describe("named refusals 7 to 24", () => {
   for (const [name, , marker, what, milestone] of laterNamed) {
     test(`refuses ${name}`, () => {
       const file = `named/${name}.tsx`;
-      const ending = endings[milestone] ?? `is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`;
+      const ending = endings[milestone] ?? `is not compiled yet; it arrives in Milestone ${milestone}.`;
       assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
     });
   }
@@ -1227,7 +1227,7 @@ describe("review fixes", () => {
     test(`refuses ${name}`, () => {
       const file = `review/refuse-${name}.tsx`;
       assert.throws(() => analyse(inputOf(file)), {
-        message: `${at(file, marker)}: ${what} is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`,
+        message: `${at(file, marker)}: ${what} is not compiled yet; it arrives in Milestone ${milestone}.`,
       });
     });
   }
@@ -1253,7 +1253,7 @@ describe("the owner decisions of 2026-11-23", () => {
   for (const [name, , marker, what, milestone] of decisionRefusals) {
     test(`refuses ${name}`, () => {
       const file = `decisions/${name}.tsx`;
-      const ending = endings[milestone] ?? `is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`;
+      const ending = endings[milestone] ?? `is not compiled yet; it arrives in Milestone ${milestone}.`;
       assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
     });
   }
@@ -1343,7 +1343,7 @@ describe("the final review of Milestone 1", () => {
   test("a client function named as a value in server code is refused, and a server function is not", () => {
     const file = "final/serverValue.tsx";
     assert.throws(() => analyse(inputOf(file)), {
-      message: `${at(file, "inc);")}: A client function named anywhere but as a callee or as an \`on*\` value is not compiled in Milestone 1; it arrives in Milestone 3.`,
+      message: `${at(file, "inc);")}: A client function named anywhere but as a callee or as an \`on*\` value is not compiled yet; it arrives in Milestone 3.`,
     });
     assert.deepEqual(modelOf("serverFunctionValue").diagnostics, []);
   });
@@ -1370,7 +1370,7 @@ describe("the code review of PR 4", () => {
   for (const [name, , marker, what, milestone] of prReviewRefusals) {
     test(`refuses ${name}`, () => {
       const file = `pr4/refuse-${name}.tsx`;
-      const ending = endings[milestone] ?? `is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`;
+      const ending = endings[milestone] ?? `is not compiled yet; it arrives in Milestone ${milestone}.`;
       assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
     });
   }

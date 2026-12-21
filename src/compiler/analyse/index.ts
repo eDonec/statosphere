@@ -167,8 +167,8 @@ export function contains(outer: Node, inner: Node): boolean {
 export function refuse(work: Work, node: Node | number, what: string, milestone: number | "none"): never {
   const ending =
     milestone === "none"
-      ? "is not compiled in Milestone 1; no milestone builds it yet."
-      : `is not compiled in Milestone 1; it arrives in Milestone ${milestone}.`;
+      ? "is not compiled yet; no milestone builds it yet."
+      : `is not compiled yet; it arrives in Milestone ${milestone}.`;
   const at = typeof node === "number" ? node : node.getStart();
   throw new Error(`${location(work.input.tree.text, work.input.file, at)}: ${what} ${ending}`);
 }
