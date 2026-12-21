@@ -105,18 +105,18 @@ export function watchProject(options: WatchOptions): Watcher {
     const files = new Set<string>();
     for (const path of paths) {
       const stamp = stampOf(path);
-      if (stamp === "folder") scan(path, (file) => files.add(file));
       if (stamp !== undefined && stamp !== "folder") files.add(path);
       if (stamp === undefined || stamp === "folder") {
         for (const file of stamps.keys()) if (file === path || file.startsWith(path + sep)) files.add(file);
       }
-      if (stamp === undefined) {
+      if (stamp === undefined || (stamp === "folder" && !recursive)) {
         for (const [dir, watcher] of watchers) {
           if (dir !== path && !dir.startsWith(path + sep)) continue;
           watcher.close();
           watchers.delete(dir);
         }
       }
+      if (stamp === "folder") scan(path, (file) => files.add(file));
     }
     const added: string[] = [];
     const changed: string[] = [];

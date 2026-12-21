@@ -16,7 +16,7 @@ button { float: right; font: inherit; color: inherit; background: #3f3f46; borde
 `;
 
 let shadow: ShadowRoot | undefined;
-const warnings: string[] = [];
+let warnings: readonly { component: string; text: string }[] = [];
 
 function root(): ShadowRoot {
   if (shadow === undefined) {
@@ -58,11 +58,20 @@ export function showErrors(errors: readonly ShownError[]): void {
   );
 }
 
-export function addWarning(text: string): void {
-  warnings.push(text);
-  panel("warnings", [make("h2", "Dev checks"), ...warnings.map((warning) => make("pre", warning))], () => {
-    warnings.length = 0;
+function showWarnings(shown: typeof warnings): void {
+  warnings = shown;
+  const title = shown.length === 0 ? [] : [make("h2", "Dev checks")];
+  panel("warnings", [...title, ...shown.map(({ text }) => make("pre", text))], () => {
+    warnings = [];
   });
+}
+
+export function addWarning(component: string, text: string): void {
+  showWarnings([...warnings, { component, text }]);
+}
+
+export function dropWarnings(component: string): void {
+  showWarnings(warnings.filter((warning) => warning.component !== component));
 }
 
 export function showLabels(labels: readonly { element: Element; text: string }[]): void {

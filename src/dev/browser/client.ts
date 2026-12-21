@@ -24,7 +24,7 @@ class Lost extends Error {}
 
 const attachers = new Map<string, { code: string; attach: Attach }>();
 const instances = new Map<Element, Instance>();
-let pairs = new WeakMap<Node, Node>();
+const pairs = new WeakMap<Node, Node>();
 let server = document;
 let version = 0;
 let failed = false;
@@ -43,13 +43,16 @@ function liveOf(node: Node): Node {
 function pair(from: Node, to: Node): void {
   pairs.set(from, to);
   if (from.nodeName === "NOSCRIPT") return;
-  const candidates = [...to.childNodes];
-  let at = 0;
-  for (const child of from.childNodes) {
-    const found = candidates.findIndex((node, index) => index >= at && node.nodeName === child.nodeName);
+  const children = [...from.childNodes];
+  let candidates = [...to.childNodes];
+  for (const [index, child] of children.entries()) {
+    const alone = child.cloneNode(false);
+    const alike = (node: Node): boolean => node.nodeName === child.nodeName;
+    let found = candidates.findIndex((node) => alike(node) && node.cloneNode(false).isEqualNode(alone));
+    if (found === -1 && candidates.filter(alike).length === children.slice(index).filter(alike).length) found = candidates.findIndex(alike);
     if (found === -1) continue;
     pair(child, candidates[found] as Node);
-    at = found + 1;
+    candidates = candidates.slice(found + 1);
   }
 }
 
@@ -285,7 +288,6 @@ export function start(page: PageInfo, attach: Readonly<Record<string, Attach>>):
   version = page.version;
   if (page.html !== "") {
     server = parse(page.html);
-    pairs = new WeakMap();
     pair(server.documentElement, document.documentElement);
     for (const [id, fn] of Object.entries(attach)) attachers.set(id, { code: page.components[id]?.code ?? "", attach: fn });
     attachAll(document);

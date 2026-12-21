@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -8,8 +8,9 @@ import { createModelCache } from "../src/compiler/analyse/cache.ts";
 import { startApi } from "../src/compiler/ts/session.ts";
 import { defaults } from "../src/config/defaults.ts";
 import { type BuildState, classify } from "../src/dev/classify.ts";
+import { createEventStream } from "../src/dev/events.ts";
 import { findTarget, startDevServer } from "../src/dev/server.ts";
-import { ignored } from "../src/dev/watch.ts";
+import { ignored, watchProject } from "../src/dev/watch.ts";
 import type { Route } from "../src/router/routes.ts";
 import { type DevProject, openDev } from "./helpers/dev.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
@@ -334,5 +335,203 @@ describe("a CSS plugin that reads class names in other files, in dev", () => {
       assert.deepEqual(fixed[0]?.data.errors, []);
       assert.equal(await css(), good);
     });
+  }
+});
+
+describe("the dev server after a failure or an unusual edit", () => {
+  let project: DevProject;
+  const extra = {
+    ...files,
+    "src/one.css": "p { color: red; }\n",
+    "src/two.css": "p { color: blue; }\n",
+    "src/price.ts": "export type Price = number;\nexport const free: Price = 0;\n",
+    "src/entry.ts": 'import type { Price } from "./price.ts";\nexport interface Entry { price: Price }\n',
+    "src/deep.ts": "export const deep = (): number => 1;\n",
+    "src/mid.ts": 'import { deep } from "./deep.ts";\nexport const mid = (): number => deep();\n',
+    "src/components/tag.tsx": [
+      'import type { Entry } from "../entry.ts";',
+      'import { mid } from "../mid.ts";',
+      "export function Tag({ entries }: { entries: Entry[] }) {",
+      "  let last = $state<string | number>(0);",
+      "  return <div class=\"tag\">{entries.map((entry) => <button onClick={() => (last = entry.price)}>x</button>)}<i onClick={() => (last = mid())}>m</i><output>{String(last)}</output></div>;",
+      "}",
+      "",
+    ].join("\n"),
+    "src/pages/tag.tsx": 'import { Tag } from "../components/tag.tsx";\nimport { free } from "../price.ts";\nexport default function Page() {\n  return <main><Tag entries={[{ price: free }]} /></main>;\n}\n',
+    "src/pages/my page.tsx": "export default function Page() {\n  return <main>spaced</main>;\n}\n",
+    "src/pages/\u65e5\u672c.tsx": "export default function Page() {\n  return <main>named</main>;\n}\n",
+    "src/pages/404.tsx": "export default function Lost() {\n  return <main>lost</main>;\n}\n",
+  };
+  before(async () => {
+    project = await openDev(writeSite("dev-failures", extra));
+  });
+  after(async () => {
+    await project.close();
+    removeSite("dev-failures");
+  });
+  const restore = (file: keyof typeof extra | string): Promise<unknown> => project.after(() => project.write(file, (extra as Record<string, string>)[file] ?? ""));
+  const side = "src/components/side.tsx";
+
+  for (const [what, broken] of [
+    ["a compile error", "export function Side() {\n  let n = $state([0]);\n  return <aside onClick={() => n.push(1)}>{n.length}</aside>;\n}\n"],
+    ["a syntax error", "export function Side() {\n  return <aside>side</aside;\n}\n"],
+  ] as const) {
+    test(`${what} in a module nothing imports any more is gone with the import`, async () => {
+      assert.deepEqual(types(await project.after(() => project.write(side, broken))), ["error"]);
+      const events = await project.after(() => project.write("src/pages/index.tsx", "export default function Index() {\n  return <main>alone</main>;\n}\n"));
+      assert.deepEqual(events[0]?.data.errors, []);
+      assert.match((await text(project, "/")).body, /alone/);
+      await restore(side);
+      await restore("src/pages/index.tsx");
+    });
+  }
+
+  test("a syntax error is shown at its own line of the source", async () => {
+    const events = await project.after(() => project.write(side, "\n\nexport function Side() {\n  let shut = $state(false);\n  return <aside onClick={() => (shut = = !shut)}>{String(shut)}</aside>;\n}\n"));
+    assert.match(JSON.stringify(events[0]?.data.errors), /src\/components\/side\.tsx:5:40.*shut = = !shut/);
+    await restore(side);
+  });
+
+  test("the edit that fixes a crash of the render worker is applied at once", async () => {
+    await project.after(() => project.edit(side, "return", 'Promise.reject(new Error("late"));\n  return'));
+    await text(project, "/");
+    await new Promise((done) => setTimeout(done, 100));
+    assert.deepEqual(types(await project.after(() => project.edit(side, 'Promise.reject(new Error("late"));\n  ', ""))), ["html"]);
+    assert.equal((await text(project, "/")).status, 200);
+  });
+
+  test("the last good build outlives a new worker while a new page does not compile", async () => {
+    await project.after(() => project.write("src/pages/broken.tsx", "export default function Page() {\n  return <main className=\"a\">x</main>;\n}\n"));
+    await project.after(() => project.write("content/note.md", "Changed\n"));
+    assert.equal((await text(project, "/")).status, 200);
+    await project.after(() => project.remove("src/pages/broken.tsx"));
+  });
+
+  test("the last good build outlives many server builds whose CSS fails", async () => {
+    await project.after(() => project.write("src/site.css", '@import "./missing.css";\n'));
+    for (const word of ["a", "b", "c", "d"]) await project.after(() => project.write(side, (files[side] ?? "").replace("side<", `${word}<`)));
+    await project.after(() => project.write("content/note.md", "Changed again\n"));
+    assert.equal((await text(project, "/")).status, 200);
+    await restore("src/site.css");
+    await restore(side);
+  });
+
+  test("swapping two stylesheet imports sends html", async () => {
+    const layout = "src/pages/_layout.tsx";
+    await project.after(() => project.edit(layout, 'import "../site.css";', 'import "../one.css";\nimport "../two.css";'));
+    assert.deepEqual(types(await project.after(() => project.edit(layout, 'import "../one.css";\nimport "../two.css";', 'import "../two.css";\nimport "../one.css";'))), ["html"]);
+    await restore(layout);
+  });
+
+  test("a type reached through two type-only imports recompiles the live component", async () => {
+    const chunk = async (): Promise<string> => {
+      const entry = /src="([^"]*entry[^"]*)"/.exec((await text(project, "/tag/")).body)?.[1] ?? "";
+      const url = /from "([^"]*tag[^"]*)"/.exec((await text(project, entry)).body)?.[1] ?? "";
+      return (await text(project, url)).body;
+    };
+    assert.match(await chunk(), /\+\$(el|hit)\.dataset\.v/);
+    await project.after(() => project.write("src/price.ts", 'export type Price = string;\nexport const free: Price = "abc";\n'));
+    assert.doesNotMatch(await chunk(), /\+\$(el|hit)\.dataset\.v/);
+    await restore("src/price.ts");
+  });
+
+  test("a stylesheet imported deep below a handler's module is linked", async () => {
+    await project.after(() => project.write("src/deep.ts", `import "./one.css";\n${extra["src/deep.ts"]}`));
+    const hrefs = [...(await text(project, "/tag/")).body.matchAll(/stylesheet" href="([^"]+)"/g)].map((match) => match[1] ?? "");
+    const sheets = await Promise.all(hrefs.map(async (href) => (await text(project, href)).body));
+    assert.match(sheets.join(""), /color: ?red/);
+    await restore("src/deep.ts");
+  });
+
+  test("a page whose name needs encoding is served, and redirected to once", async () => {
+    for (const [path, body] of [["/my%20page/", /spaced/], ["/%E6%97%A5%E6%9C%AC/", /named/]] as const) {
+      const page = await text(project, path);
+      assert.equal(page.status, 200, path);
+      assert.match(page.body, body);
+      const short = await text(project, path.slice(0, -1));
+      assert.deepEqual([short.status, short.headers.get("location")], [302, path]);
+    }
+  });
+
+  test("a data file saved together with a new module reloads the page", async () => {
+    const events = await project.after(() => {
+      project.write("content/note.md", "Together\n");
+      project.write("src/helper.ts", "export const helper = 1;\n");
+    });
+    assert.deepEqual(types(events), ["reload"]);
+  });
+
+  test("a page asked for while it is being built is served, not a 404", async () => {
+    let early: Promise<{ status: number }> | undefined;
+    await project.after(() => {
+      project.write("src/pages/fresh.tsx", "export default function Page() {\n  return <main>fresh</main>;\n}\n");
+      setTimeout(() => {
+        early = text(project, "/fresh/");
+      }, 70);
+    });
+    assert.equal((await early)?.status, 200);
+  });
+
+  test("?nojs has no script on an error page either", async () => {
+    await project.after(() => project.edit(side, "return", 'if (Math.random() < 2) throw new Error("no side");\n  return'));
+    const page = await text(project, "/?nojs");
+    assert.equal(page.status, 500);
+    assert.doesNotMatch(page.body, /<script/);
+    assert.match(page.headers.get("content-security-policy") ?? "", /^sandbox /);
+    await restore(side);
+  });
+
+  test("a report cannot write control characters to the terminal", async () => {
+    const { body } = await text(project, "/");
+    const component = /data-c="(Picker_\w+)"/.exec(body)?.[1];
+    assert.ok(component);
+    const seen = project.log.length;
+    for (const code of ["SS4001", "SS4003"]) {
+      await fetch(new URL("_stato/report", project.url), { method: "POST", body: JSON.stringify({ code, component, index: 0, values: ["\u001b[2J\u009b2J\nBuilt in 3 ms", "\u001b"] }) });
+    }
+    const logged = project.log.slice(seen).join("");
+    assert.ok([...logged].every((char) => char === "\n" || (char >= " " && !(char >= "\u007f" && char <= "\u009f"))), JSON.stringify(logged));
+    assert.doesNotMatch(logged, /^Built in 3 ms/m);
+  });
+});
+
+test("an event stream closed before it is added is not kept", () => {
+  const stream = createEventStream("id");
+  let writes = 0;
+  const res = { destroyed: true, writeHead: () => undefined, write: () => (writes += 1), on: () => undefined, end: () => undefined };
+  stream.add(res as never, { type: "html" }, 1);
+  stream.send([{ type: "html" }], 2);
+  assert.equal(writes, 0);
+});
+
+test("a folder replaced within one collection is still watched", async () => {
+  const root = writeSite("dev-watch", { "src/components/a.ts": "1" });
+  const batches: string[][] = [];
+  const watcher = watchProject({
+    root,
+    outDir: () => join(root, "dist"),
+    onChange: ({ added, changed, removed }) => batches.push([...added, ...changed, ...removed].map((file) => file.slice(root.length + 1).replaceAll("\\", "/"))),
+    onError: (error) => assert.fail(error),
+  });
+  const seen = async (count: number): Promise<void> => {
+    const end = Date.now() + 5000;
+    while (batches.length < count && Date.now() < end) await new Promise((done) => setTimeout(done, 10));
+  };
+  try {
+    await new Promise((done) => setTimeout(done, 100));
+    const dir = join(root, "src", "components");
+    rmSync(dir, { recursive: true });
+    mkdirSync(dir);
+    writeFileSync(join(dir, "a.ts"), "22");
+    await seen(1);
+    await new Promise((done) => setTimeout(done, 150));
+    const count = batches.length;
+    assert.ok(count > 0);
+    writeFileSync(join(dir, "a.ts"), "333");
+    await seen(count + 1);
+    assert.deepEqual(batches.slice(count), [["src/components/a.ts"]]);
+  } finally {
+    watcher.close();
+    removeSite("dev-watch");
   }
 });

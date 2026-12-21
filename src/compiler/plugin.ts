@@ -1,7 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import { build as esbuild, type Loader, type Plugin, type PluginBuild } from "esbuild";
+import { build as esbuild, type Loader, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
 import type { Route } from "../router/routes.ts";
 import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
@@ -11,7 +11,6 @@ import { devModule, emitClient } from "./emit-client/index.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import { allImports, holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
-import type { SourceFile } from "./ts/nodes.ts";
 import type { Queries } from "./ts/queries.ts";
 import type { Session } from "./ts/session.ts";
 
@@ -142,6 +141,15 @@ export interface Compiled {
   analysis: Analysis;
 }
 
+export const syntaxErrorSource = "typescript";
+
+function syntaxMessage(file: string, source: string, start: number, text: string): PartialMessage {
+  const before = source.slice(0, start).split("\n");
+  const line = before.length;
+  const column = Buffer.byteLength(before.at(-1) ?? "");
+  return { pluginName: syntaxErrorSource, text, location: { file, line, column, lineText: (source.split("\n")[line - 1] ?? "").trimEnd() } };
+}
+
 function idsFor(ids: ReadonlyMap<string, string>, srcDir: string, path: string): string {
   const prefix = `${toRootPath(srcDir, path)}#`;
   return JSON.stringify([...ids].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
@@ -195,13 +203,15 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const pages = new Set(options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
 
-  const compile = async (path: string): Promise<Compiled> => {
+  const compile = async (path: string): Promise<Compiled | PartialMessage[]> => {
     const file = toRootPath(root, path);
     const ids = idsFor(options.ids, srcDir, path);
     const previous = cache.get(file);
     const fresh = previous?.ids === ids && (options.cache !== undefined || previous.analysis.source === session.tree(path).text);
     if (previous !== undefined && fresh) return previous;
     const tree = session.tree(path);
+    const errors = session.syntaxErrors(path);
+    if (errors.length > 0) return errors.map(({ start, message }) => syntaxMessage(file, tree.text, start, message));
     const pageModule = pages.has(file);
     const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids, dev: options.dev ?? false });
     const emitted = emitServer({
@@ -213,10 +223,11 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       rootLayout: file === options.rootLayout,
     });
     const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
+    const live = analysis.model.components.some((component) => component.live);
     const compiled: Compiled = {
       ids,
-      live: analysis.model.components.some((component) => component.live),
-      imports: await importedFiles(path, tree),
+      live,
+      imports: await importedFiles(path, live),
       records: await recordsOf(path, runtimeImports(tree), clientOnly),
       code: emitted.code,
       component: analysis.model.components.length > 0,
@@ -276,10 +287,16 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     return found;
   };
 
-  const importedFiles = async (path: string, tree: SourceFile): Promise<string[]> => {
+  const importedFiles = async (path: string, deep: boolean): Promise<string[]> => {
     if (options.cache === undefined) return [];
-    const files = await Promise.all(allImports(tree).map((specifier) => resolveSite(specifier, path)));
-    return files.flatMap((file) => (file === undefined ? [] : [toRootPath(root, file)]));
+    const seen = new Set([path]);
+    for (const importer of seen) {
+      if (importer !== path && !deep) break;
+      const found = await Promise.all(allImports(session.tree(importer)).map((specifier) => resolveSite(specifier, importer)));
+      for (const file of found) if (file !== undefined) seen.add(file);
+    }
+    seen.delete(path);
+    return [...seen].map((file) => toRootPath(root, file));
   };
 
   const recordsOf = async (path: string, specifiers: readonly string[], clientOnly: ReadonlySet<string>): Promise<ModuleImport[]> => {
@@ -301,6 +318,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   build.onLoad({ filter: siteModuleFilter }, async (args) => {
     if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
     const compiled = await compile(args.path);
+    if ("length" in compiled) return { errors: compiled };
     const file = toRootPath(root, args.path);
     options.models.set(file, compiled.analysis);
     record.modules.set(file, { component: compiled.component, imports: compiled.records });

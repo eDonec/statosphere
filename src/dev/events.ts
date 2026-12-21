@@ -30,6 +30,7 @@ export function createEventStream(server: string): EventStream {
     `event: ${type}\ndata: ${JSON.stringify({ server, version, ...payload })}\n\n`;
   return {
     add(res, first, version) {
+      if (res.destroyed) return;
       res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store" });
       res.write(text(first, version));
       open.add(res);

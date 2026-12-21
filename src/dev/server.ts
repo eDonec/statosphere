@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import { publicPath } from "../compiler/plugin.ts";
 import type { SessionOptions } from "../compiler/ts/session.ts";
+import { defaults } from "../config/defaults.ts";
 import { configFileName } from "../config/load.ts";
 import { matchRoute, pageUrl, type Route, withBase } from "../router/routes.ts";
 import { createEventStream, type ShownError } from "./events.ts";
@@ -34,7 +35,6 @@ const maxReportBytes = 16384;
 const noStore = { "Cache-Control": "no-store" };
 const html = { ...noStore, "Content-Type": "text/html; charset=utf-8" };
 const sandbox = "sandbox allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-top-navigation-by-user-activation";
-const fallback = { base: "/", assetsDir: "_stato" };
 const clientFile = fileURLToPath(new URL("../../dist/dev/browser/client.js", import.meta.url));
 
 async function bundleClient(): Promise<Buffer> {
@@ -60,17 +60,14 @@ export function findTarget({ config, routes }: Pick<GoodBuild, "config" | "route
   return undefined;
 }
 
-function readBody(req: IncomingMessage): Promise<string | undefined> {
-  return new Promise((done, fail) => {
-    const parts: Buffer[] = [];
-    let size = 0;
-    req.on("data", (part: Buffer) => {
-      size += part.length;
-      if (size <= maxReportBytes) parts.push(part);
-    });
-    req.on("end", () => done(size > maxReportBytes ? undefined : Buffer.concat(parts).toString("utf8")));
-    req.on("error", fail);
-  });
+async function readBody(req: IncomingMessage): Promise<string | undefined> {
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const part of req as AsyncIterable<Buffer>) {
+    size += part.length;
+    if (size <= maxReportBytes) parts.push(part);
+  }
+  return size > maxReportBytes ? undefined : Buffer.concat(parts).toString("utf8");
 }
 
 function parseReport(body: string | undefined): CheckReport | undefined {
@@ -82,7 +79,7 @@ function parseReport(body: string | undefined): CheckReport | undefined {
   }
   const { code, component, index, values } = value;
   if (typeof code !== "string" || typeof component !== "string" || typeof index !== "number" || !Array.isArray(values)) return undefined;
-  return { code, component, index, values: values.map((item) => String(item).slice(0, 200)) };
+  return { code, component, index, values: values.map((item) => String(item).slice(0, 200).replace(/[\u007f-\u009f]/g, "")) };
 }
 
 export async function startDevServer(options: DevServerOptions): Promise<DevServer> {
@@ -99,11 +96,9 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     started = done;
   });
 
-  const keep = (info: PageInfo): number => {
-    served += 1;
-    pages.set(served, info);
+  const keep = (info: PageInfo, id: number): void => {
+    pages.set(id, info);
     if (pages.size > entriesKept) pages.delete(Math.min(...pages.keys()));
-    return served;
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse, port: number): Promise<void> => {
@@ -111,8 +106,8 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     await opened;
     if (site === undefined || stream === undefined) return plain(req, res, 503, "The dev server is closed.");
     const current = site;
-    const build = current.build();
-    const prefix = devPrefix(build?.config ?? fallback);
+    let build = current.build();
+    const prefix = devPrefix(build?.config ?? defaults());
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     const own = path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
@@ -135,13 +130,12 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
       return send(req, res, 200, Buffer.from(info === undefined ? "location.reload();\n" : entryModule(info, `${prefix}dev.js`)), script);
     }
     if (own === "page") {
+      await current.settled();
+      build = current.build();
       const target = build === undefined ? undefined : findTarget(build, url.searchParams.get("path") ?? "/");
-      const route = target?.kind === "page" ? target.route : build?.routes.find((r) => r.kind === "notFound");
-      let result = route === undefined ? undefined : await current.render(route, target?.kind === "page" ? target.params : {});
-      if (result === undefined) {
-        const notFound = build?.routes.find((r) => r.kind === "notFound");
-        if (notFound !== undefined) result = await current.render(notFound, {});
-      }
+      const notFound = build?.routes.find((route) => route.kind === "notFound");
+      let result = target?.kind === "page" ? await current.render(target.route, target.params) : undefined;
+      if (result === undefined && notFound !== undefined) result = await current.render(notFound, {});
       const info = result === undefined ? messageInfo([]) : result.ok ? result.info : messageInfo(result.errors);
       return send(req, res, 200, Buffer.from(JSON.stringify(info)), { ...noStore, "Content-Type": "application/json" });
     }
@@ -156,11 +150,20 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
       if (found !== undefined) return send(req, res, 200, await readFile(found), { ...noStore, "Content-Type": mimeType(found).type });
     }
 
+    await current.settled();
+    build = current.build();
+    const nojs = url.searchParams.has("nojs");
+    const headers = nojs ? { ...html, "Content-Security-Policy": sandbox } : html;
+    const reserve = (): number => {
+      served += 1;
+      return served;
+    };
     const message = (status: number, title: string, errors: readonly ShownError[]): void => {
       const shown = current.errors().length > 0 && errors.length === 0 ? current.errors() : errors;
-      const entry = `${prefix}entry.js?t=${keep(messageInfo(shown))}`;
+      const next = reserve();
+      keep(messageInfo(shown), next);
       const text = shown.map((error) => error.text).join("\n\n");
-      send(req, res, status, Buffer.from(messagePage(title, text, entry)), html);
+      send(req, res, status, Buffer.from(messagePage(title, text, nojs ? undefined : `${prefix}entry.js?t=${next}`)), headers);
     };
     if (build === undefined) return message(500, "The site does not build", current.errors());
     const target = findTarget(build, path);
@@ -171,15 +174,13 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
       return send(req, res, 200, body, { ...noStore, "Content-Type": mimeType(target.route.pattern).type });
     }
 
-    const nojs = url.searchParams.has("nojs");
     const page = async (route: Route, params: Readonly<Record<string, string>>, status: number, canonical?: string): Promise<boolean> => {
-      const next = served + 1;
-      served = next;
+      const next = reserve();
       const wants = { explain: url.searchParams.has("explain"), ...(nojs ? {} : { entry: `${prefix}entry.js?t=${next}` }) };
       const result = await current.render(route, params, wants);
       if (result === undefined) return false;
-      if (canonical !== undefined && canonical !== path) {
-        res.writeHead(302, { ...noStore, Location: canonical + url.search });
+      if (canonical !== undefined && new URL(canonical, url).pathname !== path) {
+        res.writeHead(302, { ...noStore, Location: new URL(canonical, url).pathname + url.search });
         res.end();
         return true;
       }
@@ -187,9 +188,8 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
         message(500, `${path} does not render`, result.errors);
         return true;
       }
-      pages.set(next, result.info);
-      if (pages.size > entriesKept) pages.delete(Math.min(...pages.keys()));
-      send(req, res, status, Buffer.from(result.page), nojs ? { ...html, "Content-Security-Policy": sandbox } : html);
+      keep(result.info, next);
+      send(req, res, status, Buffer.from(result.page), headers);
       return true;
     };
     if (target?.kind === "page" && (await page(target.route, target.params, 200, target.url))) return;

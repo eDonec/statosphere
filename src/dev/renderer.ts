@@ -3,13 +3,6 @@ import { type Answer, defaultRenderTimeoutMs, type Lane, named, openLane, type O
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { pageUrl, type Route, withBase } from "../router/routes.ts";
 
-export interface RendererOptions {
-  log(line: string): void;
-  renderTimeoutMs?: number;
-  maxRebuilds?: number;
-  maxHeapBytes?: number;
-}
-
 export class PageProblem extends Error {
   readonly diagnostic: Diagnostic;
   constructor(diagnostic: Diagnostic) {
@@ -23,14 +16,13 @@ export interface Renderer {
   page(route: Route, params: Readonly<Record<string, string>>): Promise<{ html: string; usage: Usage } | undefined>;
   file(route: Route): Promise<string | Uint8Array>;
   recycle(): Promise<void>;
-  close(): Promise<void>;
 }
 
 const slowPathsMs = 100;
+const maxLoads = 50;
+const maxHeapBytes = 512 * 1024 * 1024;
 
-export function createRenderer(options: RendererOptions): Renderer {
-  const maxRebuilds = options.maxRebuilds ?? 50;
-  const maxHeap = options.maxHeapBytes ?? 512 * 1024 * 1024;
+export function createRenderer(log: (line: string) => void): Renderer {
   let lane: Lane | undefined;
   let wanted: { url: string; site: SiteInfo } | undefined;
   let id = 0;
@@ -48,7 +40,7 @@ export function createRenderer(options: RendererOptions): Renderer {
     try {
       outcome = await open.send(payload, label);
     } catch (error) {
-      options.log(`${error instanceof Error ? error.message : String(error)} The render worker is restarted.`);
+      log(`${error instanceof Error ? error.message : String(error)} The render worker is restarted.`);
       if (lane === open) await recycle();
       throw error;
     }
@@ -59,12 +51,13 @@ export function createRenderer(options: RendererOptions): Renderer {
 
   const start = async (target: { url: string; site: SiteInfo }): Promise<Lane> => {
     const fresh = lane === undefined;
-    const open = lane ?? openLane(options.renderTimeoutMs ?? defaultRenderTimeoutMs, () => ++id);
+    const open = lane ?? openLane(defaultRenderTimeoutMs, () => ++id);
     lane = open;
     try {
       const answer = await answered(open, { kind: "load", url: target.url, site: target.site }, "Loading the render entry");
       heap = answer.kind === "load" ? answer.heap : 0;
     } catch (error) {
+      if (!fresh && lane === undefined) return start(target);
       if (fresh) await recycle();
       throw error;
     }
@@ -81,7 +74,7 @@ export function createRenderer(options: RendererOptions): Renderer {
     const answer = await answered(open, { kind: "paths", route: route.pattern }, `\`paths\` of the route ${named(route)}`);
     if (answer.kind !== "paths") return [];
     if (route.params.length > 0 && (answer.ms ?? 0) > slowPathsMs) {
-      options.log(
+      log(
         `\`paths\` in ${route.file} took ${Math.round(answer.ms ?? 0)} ms, and it runs again after an edit to a component its pages render. Load the data in a module of its own and keep the promise at module scope there: an edit to a component does not replace that module.`,
       );
     }
@@ -90,8 +83,8 @@ export function createRenderer(options: RendererOptions): Renderer {
 
   return {
     async load(url, site) {
-      if (lane !== undefined && (loads >= maxRebuilds || heap > maxHeap)) {
-        options.log(`Restarting the render worker after ${loads} rebuilds, with ${Math.round(heap / 1024 / 1024)} MB of heap in use.`);
+      if (lane !== undefined && (loads >= maxLoads || heap > maxHeapBytes)) {
+        log(`Restarting the render worker after ${loads} rebuilds, with ${Math.round(heap / 1024 / 1024)} MB of heap in use.`);
         await recycle();
       }
       await start({ url, site });
@@ -123,6 +116,5 @@ export function createRenderer(options: RendererOptions): Renderer {
     },
 
     recycle,
-    close: recycle,
   };
 }

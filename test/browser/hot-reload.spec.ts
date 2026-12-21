@@ -172,3 +172,19 @@ test("?nojs runs no script, and ?explain labels each live root", async ({ page }
   await expect(label).toHaveCount(1);
   await expect(label).toContainText(/Counter {2}\d+ bytes, load eager/);
 });
+
+test("an edit to an element beside one a script inserted never changes the wrong one", async ({ page }) => {
+  project.edit("src/pages/index.tsx", '<p class="last">Last</p>', '<p class="last">Last</p><script>{`const extra = document.createElement("p"); extra.id = "banner"; document.querySelector(".last").before(extra);`}</script>');
+  await expect(page.locator("#banner")).toHaveCount(1);
+  project.edit("src/pages/index.tsx", 'class="last"', 'class="last wide"');
+  await expect(page.locator("p.wide")).toHaveText("Last");
+  await expect(page.locator("#banner")).not.toHaveClass(/wide/);
+});
+
+test("a dev check's warning leaves the panel when its component is fixed", async ({ page }) => {
+  project.edit("src/components/counter.tsx", "<output>{n}</output>", "<output>{n + navigator.userAgent.length}</output>");
+  const warnings = page.locator("stato-overlay .warnings");
+  await expect(warnings).toContainText("SS4001");
+  project.edit("src/components/counter.tsx", "<output>{n + navigator.userAgent.length}</output>", "<output>{n}</output>");
+  await expect(warnings).toHaveCount(0);
+});

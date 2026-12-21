@@ -1,4 +1,4 @@
-import { addWarning } from "./overlay.ts";
+import { addWarning, dropWarnings } from "./overlay.ts";
 
 const sent = new Set<string>();
 const frozen = new WeakSet<object>();
@@ -12,11 +12,12 @@ function report(code: string, component: string, index: number, values: readonly
     if (!response.ok) return;
     const text = await response.text();
     console.warn(text);
-    addWarning(text);
+    addWarning(component, text);
   });
 }
 
 export function forgetReports(component: string): void {
+  dropWarnings(component);
   for (const key of sent) if (key.split(" ")[1] === component) sent.delete(key);
 }
 

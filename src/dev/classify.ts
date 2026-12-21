@@ -19,7 +19,8 @@ export function classify(before: BuildState, after: BuildState): DevChange[] {
     return from === undefined || from === to ? [] : [{ from, to }];
   });
   if (sheets.length > 0) changes.push({ type: "css", changes: sheets });
-  if (before.server !== after.server) changes.push({ type: "html" });
+  const relinked = !isDeepStrictEqual([...before.stylesheets.keys()], [...after.stylesheets.keys()]);
+  if (relinked || before.server !== after.server) changes.push({ type: "html" });
   const components = [...after.codes].flatMap(([id, code]) => {
     const previous = before.codes.get(id);
     return previous === undefined || previous === code ? [] : [{ id, url: after.chunks.get(id) ?? "", code }];

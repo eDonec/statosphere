@@ -1,12 +1,9 @@
 import type { ClientBuild } from "../build/client-graph.ts";
-import type { CssBuild } from "../build/css-graph.ts";
-import { type FinaliseOptions, finalisePage, type FinaliseResult } from "../build/finalise.ts";
 import type { Usage } from "../build/protocol.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { ComponentModel } from "../compiler/analyse/model.ts";
 import type { LiveComponent } from "../compiler/plugin.ts";
 import { escapeAttribute } from "../render/html.ts";
-import type { Route } from "../router/routes.ts";
 import type { ShownError } from "./events.ts";
 
 export interface PageComponent {
@@ -37,21 +34,6 @@ export function pageComponents(usage: Usage, client: ClientBuild): Record<string
   );
 }
 
-export function finaliseDevPage(
-  html: string,
-  usage: Usage,
-  options: Pick<FinaliseOptions, "layout" | "expectedLayout"> & { route: Route; css: CssBuild; entry?: string },
-): FinaliseResult {
-  return finalisePage(html, usage, {
-    stylesheets: options.css.stylesheets(options.route, usage.stylesheets),
-    layout: options.layout,
-    file: options.route.file,
-    expectedLayout: options.expectedLayout,
-    preloads: [],
-    entry: options.entry === undefined ? undefined : { src: options.entry },
-  });
-}
-
 export function entryModule(info: PageInfo, clientUrl: string): string {
   const imports = Object.entries(info.components).map(([id, { url }], index) => ({ id, name: `c${index}`, url }));
   return [
@@ -62,8 +44,9 @@ export function entryModule(info: PageInfo, clientUrl: string): string {
   ].join("\n");
 }
 
-export function messagePage(title: string, text: string, entry: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeAttribute(title)}</title><script type="module" src="${entry}"></script></head><body><h1>${escapeAttribute(title)}</h1><pre>${escapeAttribute(text)}</pre></body></html>`;
+export function messagePage(title: string, text: string, entry?: string): string {
+  const script = entry === undefined ? "" : `<script type="module" src="${entry}"></script>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeAttribute(title)}</title>${script}</head><body><h1>${escapeAttribute(title)}</h1><pre>${escapeAttribute(text)}</pre></body></html>`;
 }
 
 export function findComponent(models: ReadonlyMap<string, Analysis>, id: string): { analysis: Analysis; component: ComponentModel } | undefined {

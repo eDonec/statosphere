@@ -19,7 +19,7 @@ import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
-import { createModuleStore } from "./module-store.ts";
+import { createModuleStore, type ModuleStore } from "./module-store.ts";
 
 export interface ServerBuild {
   inputs: ReadonlySet<string>;
@@ -61,6 +61,12 @@ function reachable(metafile: Metafile, from: string): Set<string> {
   return seen;
 }
 
+function linkedInputs({ inputs }: Metafile): Set<string> {
+  const seen = new Set([renderEntryPath]);
+  for (const path of seen) for (const used of inputs[path]?.imports ?? []) if (used.external !== true) seen.add(used.path);
+  return seen;
+}
+
 function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {
   return byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.code, b.code) || a.end - b.end;
 }
@@ -70,10 +76,10 @@ export function createServerGraph(
   routes: readonly Route[],
   session: Session,
   root: string,
-  dev?: { dir: string; cache: ModelCache<Compiled> },
+  dev?: { store: ModuleStore; cache: ModelCache<Compiled> },
 ): ServerGraph {
   const absRoot = resolve(root);
-  const store = createModuleStore(dev?.dir ?? cacheDir(absRoot));
+  const store = dev?.store ?? createModuleStore(cacheDir(absRoot));
   const record: ServerRecord = { modules: new Map(), assets: new Map(), diagnostics: [] };
   const srcDir = resolve(absRoot, config.srcDir);
   const models = new Map<string, Analysis>();
@@ -109,7 +115,8 @@ export function createServerGraph(
       )
       .sort((a, b) => byCodeUnit(a.id, b.id) || byCodeUnit(a.key, b.key));
 
-  let entries = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort();
+  const routeFiles = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort();
+  let entries = routeFiles;
   let current: BuildContext<{ metafile: true; write: false }> | undefined;
 
   const open = (): Promise<BuildContext<{ metafile: true; write: false }>> =>
@@ -148,8 +155,28 @@ export function createServerGraph(
     }
   };
 
+  const restart = async (files: readonly string[]) => {
+    entries = [...files];
+    await current?.dispose();
+    current = undefined;
+    return settle();
+  };
+
+  const settleAgain = async () => {
+    if (entries.length === routeFiles.length) return settle();
+    let result: Awaited<ReturnType<typeof settle>>;
+    try {
+      result = await settle();
+    } catch {
+      return restart(routeFiles);
+    }
+    const linked = linkedInputs(result.metafile);
+    const kept = entries.filter((file) => linked.has(file));
+    return kept.length === entries.length ? result : restart(kept);
+  };
+
   const build = async () => {
-    const result = await settle();
+    const result = await settleAgain();
     if (record.diagnostics.some((d) => d.severity === "error")) return result;
     const five = fiveLetterIds(registry(), dev !== undefined);
     if (five.size === 0) return result;
@@ -186,7 +213,7 @@ export function createServerGraph(
       const open = current;
       current = undefined;
       if (open !== undefined) await open.dispose();
-      await store.remove();
+      if (dev === undefined) await store.remove();
     },
   };
 }

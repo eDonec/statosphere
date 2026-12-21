@@ -63,10 +63,11 @@ export async function openDev(root: string, extra: Partial<DevServerOptions> = {
     },
     remove: (file) => rmSync(join(root, file), { recursive: true }),
     async after(change) {
-      const [seen, logged] = [events.length, log.length];
+      const rebuilds = (): number => log.filter((line) => !line.includes("The render worker is restarted.")).length;
+      const [seen, logged] = [events.length, rebuilds()];
       const deadline = Date.now() + 15_000;
       change();
-      while (log.length === logged) {
+      while (rebuilds() === logged) {
         if (Date.now() > deadline) throw new Error("The dev server did not rebuild within 15 seconds.");
         await new Promise((done) => setTimeout(done, 10));
       }

@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import type { BuildFailure, Message } from "esbuild";
 import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
 import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
+import { finalisePage } from "../build/finalise.ts";
+import { createModuleStore } from "../build/module-store.ts";
 import type { SiteInfo } from "../build/protocol.ts";
 import { createServerGraph, rootLayoutOf, type ServerBuild, type ServerGraph } from "../build/server-graph.ts";
 import { createModelCache, type ModelCache } from "../compiler/analyse/cache.ts";
@@ -12,7 +14,7 @@ import ss4001 from "../compiler/diagnostics/ss4001.ts";
 import ss4003 from "../compiler/diagnostics/ss4003.ts";
 import ss4004 from "../compiler/diagnostics/ss4004.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
-import { type Compiled, isSiteModule, publicPath, toRootPath } from "../compiler/plugin.ts";
+import { type Compiled, isSiteModule, publicPath, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
 import { openSession, type Session, type SessionOptions } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { configFileName, readConfig } from "../config/load.ts";
@@ -20,7 +22,7 @@ import { discoverRoutes } from "../router/discover.ts";
 import type { Route } from "../router/routes.ts";
 import { classify } from "./classify.ts";
 import type { DevChange, ShownError } from "./events.ts";
-import { buildForm, captureNames, type Explained, finaliseDevPage, findComponent, type PageInfo, pageComponents } from "./page.ts";
+import { buildForm, captureNames, type Explained, findComponent, type PageInfo, pageComponents } from "./page.ts";
 import { createRenderer, PageProblem } from "./renderer.ts";
 import type { FileChanges } from "./watch.ts";
 
@@ -56,6 +58,7 @@ export interface DevSite {
   version(): number;
   errors(): readonly ShownError[];
   build(): GoodBuild | undefined;
+  settled(): Promise<void>;
   asset(path: string): Uint8Array | undefined;
   outDir(): string;
   update(changes: FileChanges): Promise<readonly DevChange[]>;
@@ -93,7 +96,8 @@ export function devPrefix(config: Pick<ResolvedConfig, "base" | "assetsDir">): s
 
 export function createDevSite(options: DevSiteOptions): DevSite {
   const root = resolve(options.root);
-  const renderer = createRenderer({ log: options.log });
+  const renderer = createRenderer(options.log);
+  const store = createModuleStore(options.cacheDir);
   const id = randomUUID();
   let opened: Opened | undefined;
   let good: GoodBuild | undefined;
@@ -103,7 +107,6 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   let version = 0;
   let reload = false;
   let queue: Promise<unknown> = Promise.resolve();
-  const explained = new WeakMap<GoodBuild, Map<string, Promise<number>>>();
 
   const serial = <T>(work: () => Promise<T>): Promise<T> => {
     const next = queue.then(work, work);
@@ -129,6 +132,9 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       return { title: `The plugin ${message.pluginName} failed`, text: message.text };
     }
     const at = `${location.file}:${location.line}:${location.column + 1}`;
+    if (message.pluginName === syntaxErrorSource) {
+      return { title: message.text, text: `${at}\n\n  ${location.line} | ${location.lineText}\n\n${message.text}` };
+    }
     return { title: at, text: `${at}\n\n  ${location.line} | ${location.lineText}\n\n${message.text}` };
   };
 
@@ -159,7 +165,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const { config, session, cache } = graphs;
     const { routes, diagnostics } = discoverRoutes(join(root, config.srcDir, "pages"), root);
     report(diagnostics);
-    return { ...graphs, routes, server: createServerGraph(config, routes, session, root, { dir: options.cacheDir, cache }) };
+    return { ...graphs, routes, server: createServerGraph(config, routes, session, root, { store, cache }) };
   };
 
   const open = async (): Promise<Opened> => {
@@ -222,11 +228,11 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     path === resolve(root, options.configPath ?? configFileName) ||
     /(^|\/)tsconfig[^/]*\.json$/.test(toRootPath(root, path));
 
-  const prepare = async ({ added, changed, removed }: FileChanges): Promise<{ current: Opened; outside: boolean; reopened: boolean; rebuild: boolean }> => {
+  const prepare = async ({ added, changed, removed }: FileChanges): Promise<{ current: Opened; outside: boolean; rebuild: boolean }> => {
     const all = [...added, ...changed, ...removed];
     if (opened === undefined || all.some(isConfig)) {
       opened = await open();
-      return { current: opened, outside: true, reopened: true, rebuild: true };
+      return { current: opened, outside: true, rebuild: true };
     }
     const typed = (path: string): boolean => /\.([cm]?tsx?|json)$/.test(path);
     const moved = [...added, ...removed].some(isSiteModule);
@@ -234,7 +240,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const files = all.map((path) => toRootPath(root, path));
     const imported = (file: string): boolean => known.has(file) || opened?.cache.imported(file) === true;
     const ambient = files.some((file) => /\.d\.[cm]?ts$|\.json$/.test(file) || (typed(file) && !imported(file)));
-    const inside = files.filter(imported).length;
+    const inside = files.some(imported);
+    const outside = all.some((path, index) => !imported(files[index] ?? "") && !(isSiteModule(path) && !changed.includes(path)));
     if (moved || ambient) opened.cache.clear();
     else opened.cache.invalidate(files);
     if (moved) {
@@ -247,14 +254,14 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         throw error;
       }
     }
-    return { current: opened, outside: inside < files.length && !moved, reopened: false, rebuild: moved || ambient || inside > 0 };
+    return { current: opened, outside, rebuild: moved || ambient || inside };
   };
 
   const update = async (changes: FileChanges): Promise<readonly DevChange[]> => {
     const before = good;
     try {
-      const { current, outside, reopened, rebuild } = await prepare(changes);
-      reload ||= outside || reopened || before === undefined;
+      const { current, outside, rebuild } = await prepare(changes);
+      reload ||= outside || before === undefined;
       if (outside) await renderer.recycle();
       if (!rebuild && before !== undefined && errors.length === 0) {
         reload = false;
@@ -264,6 +271,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       const after = await compile(current);
       if (before !== undefined) older = before.files;
       good = after;
+      store.pin();
       version += 1;
       const cleared: DevChange = { type: "error", errors: [] };
       const hadErrors = errors.length > 0;
@@ -280,19 +288,12 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     }
   };
 
-  const componentBytes = (build: GoodBuild, component: string): Promise<number> => {
-    const sizes = explained.get(build) ?? new Map<string, Promise<number>>();
-    explained.set(build, sizes);
-    const measure = async (): Promise<number> => {
-      if (opened === undefined) return 0;
-      const live = build.server.components.filter((candidate) => candidate.id === component);
-      const form = buildForm(live, build.server.models);
-      const { files } = await buildClient({ config: build.config, root, session: opened.session, ...form });
-      return files.filter((file) => file.path.endsWith(".js")).reduce((sum, file) => sum + file.contents.byteLength, 0);
-    };
-    const size = sizes.get(component) ?? measure();
-    sizes.set(component, size);
-    return size;
+  const componentBytes = async (build: GoodBuild, component: string): Promise<number> => {
+    if (opened === undefined) return 0;
+    const live = build.server.components.filter((candidate) => candidate.id === component);
+    const form = buildForm(live, build.server.models);
+    const { files } = await buildClient({ config: build.config, root, session: opened.session, ...form });
+    return files.filter((file) => file.path.endsWith(".js")).reduce((sum, file) => sum + file.contents.byteLength, 0);
   };
 
   const explain = async (build: GoodBuild, live: readonly { id: string; load: string }[]): Promise<Record<string, Explained>> => {
@@ -316,6 +317,12 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     version: () => version,
     errors: () => errors,
     build: () => good,
+    async settled() {
+      for (let last: typeof queue | undefined; last !== queue; ) {
+        last = queue;
+        await last;
+      }
+    },
     asset: (path) => good?.files.get(path) ?? older.get(path),
     outDir: () => resolve(root, opened?.config.outDir ?? good?.config.outDir ?? "dist"),
     update: (changes) => serial(() => update(changes)),
@@ -332,12 +339,13 @@ export function createDevSite(options: DevSiteOptions): DevSite {
           report(usage.diagnostics);
           const layout = rootLayoutOf(build.config, root, build.routes);
           const finalise = (src?: string): string => {
-            const result = finaliseDevPage(rendered.html, usage, {
-              route,
-              css: build.css,
+            const result = finalisePage(rendered.html, usage, {
+              stylesheets: build.css.stylesheets(route, usage.stylesheets),
               layout: route.layouts[0] === layout ? layout : undefined,
+              file: route.file,
               expectedLayout: `${toRootPath(root, join(root, build.config.srcDir, "pages"))}/_layout.tsx`,
-              ...(src === undefined ? {} : { entry: src }),
+              preloads: [],
+              entry: src === undefined ? undefined : { src },
             });
             if (!result.ok) throw new PageProblem(result.diagnostic);
             return result.html;
@@ -373,6 +381,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       const range = code === "SS4004" ? component.elements.find((e) => e.marker === index)?.opening : component.bindings[index]?.expression;
       if (range === undefined) return undefined;
       const [first = "", second = ""] = values;
+      if (code === "SS4003" && !/^[\w -]+$/.test(first)) return undefined;
       const [message, fix] =
         code === "SS4001"
           ? [ss4001.message(first, second), ss4001.fix(first, second)]
@@ -398,8 +407,9 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
     close: () =>
       serial(async () => {
-        await renderer.close();
+        await renderer.recycle();
         await closeOpened();
+        await store.remove();
       }),
   };
 }
