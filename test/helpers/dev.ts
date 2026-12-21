@@ -42,6 +42,7 @@ export async function openDev(root: string, extra: Partial<DevServerOptions> = {
       }
     }
   })().catch(() => undefined);
+  while (events.length === 0) await new Promise((done) => setTimeout(done, 5));
   const write = (file: string, text: string): void => {
     const target = join(root, file);
     mkdirSync(dirname(target), { recursive: true });

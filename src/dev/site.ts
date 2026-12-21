@@ -125,6 +125,9 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       const [title = ""] = message.text.split("\n");
       return { title: title === "" ? "The build failed" : title, text: message.text };
     }
+    if (location.file.split("/").includes("node_modules")) {
+      return { title: `The plugin ${message.pluginName} failed`, text: message.text };
+    }
     const at = `${location.file}:${location.line}:${location.column + 1}`;
     return { title: at, text: `${at}\n\n  ${location.line} | ${location.lineText}\n\n${message.text}` };
   };

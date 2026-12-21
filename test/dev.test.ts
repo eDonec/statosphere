@@ -13,6 +13,7 @@ import { ignored } from "../src/dev/watch.ts";
 import type { Route } from "../src/router/routes.ts";
 import { type DevProject, openDev } from "./helpers/dev.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
+import { utilityFiles } from "./helpers/utility-css.ts";
 
 const page = (file: string, pattern: string, params: string[] = []): Route => ({ kind: "page", pattern, file, layouts: [], params });
 
@@ -242,7 +243,7 @@ describe("the dev server", () => {
     const good = (await text(project, "/")).body.replace(/t=\d+/, "");
     const failing = await project.after(() => project.edit("src/components/picker.tsx", "(picked = item.id)", "picked.push(1)"));
     assert.deepEqual(types(failing), ["error"]);
-    assert.match(JSON.stringify(failing[0]?.data.errors), /SS\d{4}  src\/components\/picker\.tsx/);
+    assert.match(JSON.stringify(failing[0]?.data.errors), /SS\d{4} {2}src\/components\/picker\.tsx/);
     assert.equal((await text(project, "/")).body.replace(/t=\d+/, ""), good);
     const fixed = await project.after(() => project.edit("src/components/picker.tsx", "picked.push(1)", "(picked = item.id)"));
     assert.deepEqual(fixed[0]?.data.errors, []);
@@ -290,4 +291,48 @@ describe("the dev server", () => {
     assert.deepEqual(types(project.events.slice(seen)), ["reload"]);
     assert.equal((await text(project, "/")).status, 200);
   });
+});
+
+describe("a CSS plugin that reads class names in other files, in dev", () => {
+  let project: DevProject;
+  const side = "src/components/side.tsx";
+  before(async () => {
+    project = await openDev(writeSite("dev-utilities", { ...files, ...utilityFiles }));
+  });
+  after(async () => {
+    await project.close();
+    removeSite("dev-utilities");
+  });
+
+  const css = async (): Promise<string> => {
+    const href = /<link rel="stylesheet" href="([^"]+)">/.exec((await text(project, "/")).body)?.[1] ?? "";
+    return (await text(project, href)).body;
+  };
+
+  test("a new class in a .tsx file updates the stylesheet and sends css", async () => {
+    assert.doesNotMatch(await css(), /u-red/);
+    assert.deepEqual(types(await project.after(() => project.edit(side, "<aside>", '<aside class="u-red">'))), ["css", "html"]);
+    assert.match(await css(), /\.u-red/);
+  });
+
+  test("a .tsx edit that leaves the generated CSS unchanged sends no css", async () => {
+    assert.deepEqual(types(await project.after(() => project.edit(side, "side<", "other<"))), ["html"]);
+  });
+
+  for (const [how, name, message] of [
+    ["thrown", "u-throw", /the utilities plugin threw/],
+    ["returned", "u-fail", /the utilities plugin failed/],
+  ] as const) {
+    test(`an error ${how} by the plugin is shown, the last good build stays, and a fix clears it`, async () => {
+      const good = await css();
+      const failing = await project.after(() => project.edit(side, "u-red", name));
+      assert.deepEqual(types(failing), ["error"]);
+      assert.match(JSON.stringify(failing[0]?.data.errors), message);
+      assert.equal(await css(), good);
+      assert.match((await text(project, "/")).body, /class="u-red"/);
+      const fixed = await project.after(() => project.edit(side, name, "u-red"));
+      assert.deepEqual(fixed[0]?.data.errors, []);
+      assert.equal(await css(), good);
+    });
+  }
 });

@@ -16,6 +16,7 @@ import { validateConfig } from "../src/config/validate.ts";
 import { discoverRoutes } from "../src/router/discover.ts";
 import type { Route } from "../src/router/routes.ts";
 import { copySite, removeSite, repoRoot, writeSite } from "./helpers/site.ts";
+import { utilityFiles } from "./helpers/utility-css.ts";
 
 const tsconfig = JSON.stringify({
   compilerOptions: {
@@ -728,6 +729,33 @@ describe("the build", () => {
     assert.ok(written.some((file) => /^_stato\/logo-[A-Z0-9]{8}\.svg$/.test(file)));
     assert.ok(written.some((file) => /^_stato\/site-[A-Z0-9]{8}\.css$/.test(file)));
     assert.equal(readFileSync(join(root, "dist", "sitemap.xml"), "utf8"), "<urlset/>");
+  });
+
+  test("--sourcemap writes a map beside each chunk that points at the .tsx source, and a plain build writes none", async () => {
+    const root = copySite("full-sourcemap", join(repoRoot, "examples", "site"), ["node_modules", "dist"]);
+    sites.push("full-sourcemap");
+    const scripts = (ending: string): string[] => listFiles(join(root, "dist")).filter((file) => file.endsWith(ending)).sort();
+    assert.ok((await build({ root, workers: 1 })).ok);
+    assert.deepEqual(scripts(".map"), []);
+    assert.ok((await build({ root, workers: 1, sourceMaps: true })).ok);
+    assert.deepEqual(scripts(".map"), scripts(".js").map((file) => `${file}.map`));
+    const counter = scripts(".map").find((file) => file.includes("counter")) ?? "";
+    const map = JSON.parse(readFileSync(join(root, "dist", counter), "utf8")) as { sources: string[]; sourcesContent: string[] };
+    const at = map.sources.findIndex((source) => source.endsWith("src/components/counter.tsx"));
+    assert.equal(map.sourcesContent[at], readFileSync(join(root, "src", "components", "counter.tsx"), "utf8"));
+  });
+
+  test("a plugin that generates rules from class names in other files fills the stylesheet the page links", async () => {
+    const root = siteOf("utilities", {
+      ...utilityFiles,
+      "src/pages/_layout.tsx": `import "../site.css";\n${layoutOf('<html><head><meta charset="utf-8" /></head><body class="u-navy">{children}</body></html>')}`,
+      "src/pages/about.tsx": 'export default function About() {\n  return <main class="u-red">About</main>;\n}\n',
+    });
+    const result = await build({ root, workers: 1 });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const href = /<link rel="stylesheet" href="([^"]+)">/.exec(readFileSync(join(root, "dist", "about", "index.html"), "utf8"))?.[1] ?? "";
+    const css = readFileSync(join(root, "dist", href), "utf8");
+    assert.match(css, /^\.u-navy\{color:navy\}\.u-red\{color:red\}/);
   });
 
   for (const [name, layout, reason] of [
