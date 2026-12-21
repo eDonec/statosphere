@@ -1,8 +1,9 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
+import { markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { writeListeners } from "./events.ts";
-import { hasDirty, needsFlush, writeFlush } from "./flush.ts";
+import { hasDirty, needsFlush, writeChecks, writeFlush, writeFreeze } from "./flush.ts";
 
 export const indent = "  ";
 
@@ -163,7 +164,13 @@ function writeClientFunctions(out: Splice, component: ComponentModel, source: st
   }
 }
 
+export function markerSelector(component: ComponentModel, marker: number): string {
+  const name = markerOf(component, marker);
+  return JSON.stringify(component.dev ? `[data-r="${name}"]` : `[data-r=${name}]`);
+}
+
 function lookups(component: ComponentModel, flush: boolean): number[] {
+  if (component.dev) return component.elements.map((element) => element.marker);
   const used = new Set<number>();
   if (flush) for (const binding of component.bindings) used.add(binding.element);
   for (const handler of component.handlers) if (!handler.delegated) used.add(handler.element);
@@ -177,7 +184,7 @@ function writeLookups(out: Splice, component: ComponentModel, flush: boolean): v
   if (owned) out.insert(`${indent}const $own = ($el) => $el.closest("[data-c=${component.id}]") === $root;\n`);
   for (const marker of markers) {
     const many = elementOf(component, marker)?.count === "many";
-    const selector = JSON.stringify(`[data-r=${component.id}${marker}]`);
+    const selector = markerSelector(component, marker);
     let lookup: string;
     if (!component.nested) lookup = `$root.${many ? "querySelectorAll" : "querySelector"}(${selector})`;
     else lookup = `[...$root.querySelectorAll(${selector})].${many ? "filter" : "find"}($own)`;
@@ -186,15 +193,21 @@ function writeLookups(out: Splice, component: ComponentModel, flush: boolean): v
 }
 
 export function writeAttach(out: Splice, component: ComponentModel, source: string): void {
-  out.insert(`export function $${component.name}($root) {\n`, component.fn.start);
+  out.glue(component.fn.start);
+  out.insert(`export function $${component.name}($root) {\n`);
+  if (component.dev) out.insert(`${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);
   writeState(out, component);
+  if (component.dev) writeFreeze(out, component, indent);
   const flush = needsFlush(component);
   if (flush && hasDirty(component)) out.insert(`${indent}let $dirty = 0;\n`);
   writeDerived(out, component, source);
   writeClientFunctions(out, component, source);
   writeLookups(out, component, flush);
   if (flush) writeFlush(out, component, source);
+  if (component.dev) writeChecks(out, component, source);
   writeListeners(out, component, source, flush);
+  if (component.dev) out.insert(`${indent}return () => $stop.abort();\n`);
   out.insert("}\n");
+  out.glue(undefined);
 }

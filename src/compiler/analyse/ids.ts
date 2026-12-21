@@ -15,11 +15,20 @@ export function idOf(key: string, letters: number): string {
   return String.fromCharCode(...hash.subarray(0, letters).map((byte) => 97 + (byte % 26)));
 }
 
+export function componentId(key: string, name: string, letters: number, dev: boolean): string {
+  const id = idOf(key, letters);
+  return dev ? `${name.replaceAll("$", "_")}_${id}` : id;
+}
+
+export function markerOf(component: { id: string; dev: boolean }, marker: number): string {
+  return component.dev ? `${component.id}.${marker}` : `${component.id}${marker}`;
+}
+
 export function setIds(work: Work): void {
   for (const component of work.components) {
     if (!component.live) continue;
     const key = idKey(work.input, component);
-    component.id = work.input.ids?.get(key) ?? idOf(key, 4);
+    component.id = work.input.ids?.get(key) ?? componentId(key, component.name, 4, component.dev);
   }
 }
 
@@ -30,7 +39,7 @@ export interface Registered {
   file: string;
 }
 
-export function fiveLetterIds(components: readonly Registered[]): Map<string, string> {
+export function fiveLetterIds(components: readonly Registered[], dev = false): Map<string, string> {
   const byId = new Map<string, Registered[]>();
   for (const component of components) byId.set(component.id, [...(byId.get(component.id) ?? []), component]);
   const ids = new Map<string, string>();
@@ -38,7 +47,7 @@ export function fiveLetterIds(components: readonly Registered[]): Map<string, st
   for (const group of byId.values()) {
     if (group.length < 2) continue;
     for (const component of group) {
-      const id = idOf(component.key, 5);
+      const id = componentId(component.key, component.name, 5, dev);
       ids.set(component.key, id);
       byFive.set(id, [...(byFive.get(id) ?? []), component]);
     }

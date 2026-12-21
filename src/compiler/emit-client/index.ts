@@ -2,6 +2,8 @@ import type { ModuleModel } from "../analyse/model.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
 import { writeAttach } from "./attach.ts";
 
+export const devModule = "stato:dev";
+
 export interface EmitClientInput {
   sourceText: string;
   model: ModuleModel;
@@ -15,6 +17,9 @@ export interface EmitClientResult {
 export function emitClient(input: EmitClientInput): EmitClientResult {
   const { sourceText: source, model } = input;
   const out = createSplice(source);
+  if (model.components.some((component) => component.live && component.dev)) {
+    out.insert(`import { $find, $freeze, $same, $shown } from "${devModule}";\n`);
+  }
   const kept = [...model.clientImports, ...model.clientScope];
   for (const range of kept) {
     out.copy(range.start, range.end);

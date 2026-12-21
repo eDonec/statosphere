@@ -46,6 +46,8 @@ import {
   isImportClause,
   isImportDeclaration,
   isImportSpecifier,
+  isImportTypeNode,
+  isLiteralTypeNode,
   type ImportSpecifier,
   isJsxExpression,
   isJsxText,
@@ -311,6 +313,19 @@ export function runtimeImports(tree: SourceFile): readonly string[] {
     }
   }
   return specifiers;
+}
+
+export function allImports(tree: SourceFile): readonly string[] {
+  const specifiers = new Set<string>();
+  walk(tree, (node) => {
+    if (isImportDeclaration(node) || isExportDeclaration(node)) {
+      if (node.moduleSpecifier !== undefined && isStringLiteral(node.moduleSpecifier)) specifiers.add(node.moduleSpecifier.text);
+    } else if (isImportTypeNode(node) && isLiteralTypeNode(node.argument) && isStringLiteral(node.argument.literal)) {
+      specifiers.add(node.argument.literal.text);
+    }
+    return undefined;
+  });
+  return [...specifiers];
 }
 
 export function importSpecifierAt(tree: SourceFile, start: number): string | undefined {

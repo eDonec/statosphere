@@ -1,3 +1,4 @@
+import { getHeapStatistics } from "node:v8";
 import { type MessagePort, parentPort } from "node:worker_threads";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2002 from "../compiler/diagnostics/ss2002.ts";
@@ -140,11 +141,14 @@ function serve(port: MessagePort): void {
         const imported = (await import(request.url)) as { routes?: RenderEntry };
         if (imported.routes === undefined) throw new Error(`\`${request.url}\` exports no \`routes\`.`);
         loaded = { entry: imported.routes, site: request.site };
-        return { id, ok: true, kind: "load" };
+        return { id, ok: true, kind: "load", heap: getHeapStatistics().used_heap_size };
       }
       case "paths": {
+        const start = performance.now();
+        const cached = store.has(request.route, routeOf(request.route).modules.module);
         const entries = await runPaths(request.route);
-        return { id, ok: true, kind: "paths", params: entries.map((entry) => ({ ...entry.params })) };
+        const params = entries.map((entry) => ({ ...entry.params }));
+        return { id, ok: true, kind: "paths", params, ...(cached ? {} : { ms: performance.now() - start }) };
       }
       case "render": {
         const { html, usage } = await render(request.route, request.index);

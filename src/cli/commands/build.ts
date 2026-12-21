@@ -30,7 +30,11 @@ export async function build(cwd: string, flags: Flags, io: Io): Promise<number> 
   const { root, configPath } = projectOf(cwd, flags.config);
   let result: Awaited<ReturnType<typeof runBuild>>;
   try {
-    result = await runBuild(configPath === undefined ? { root } : { root, configPath });
+    result = await runBuild({
+      root,
+      ...(configPath === undefined ? {} : { configPath }),
+      ...(flags.sourcemap === undefined ? {} : { sourceMaps: flags.sourcemap }),
+    });
   } catch (error) {
     io.err(describeError(error));
     return 1;

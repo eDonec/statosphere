@@ -21,6 +21,7 @@ export interface BuildOptions {
   configPath?: string;
   workers?: number;
   renderTimeoutMs?: number;
+  sourceMaps?: boolean;
 }
 
 export interface BuildResult {
@@ -89,7 +90,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const client =
       live.length === 0
         ? undefined
-        : await buildClient({ config, root, session, components: live, models: server.models });
+        : await buildClient({ config, root, session, components: live, models: server.models, sourceMaps: options.sourceMaps ?? false });
     if (client !== undefined && hasError(client.diagnostics)) return failed(client.diagnostics);
     const prefix = publicPath(config.base);
     const serverAssets = new Set(server.assets.map((file) => file.path));

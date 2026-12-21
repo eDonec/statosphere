@@ -118,6 +118,7 @@ export function findComponents(work: Work): void {
       fn: node,
       live: isLive(node),
       id: "",
+      dev: work.input.dev ?? false,
       nested: false,
       root: { start: 0, end: 0 },
       rootHtml: true,

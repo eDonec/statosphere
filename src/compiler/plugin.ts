@@ -1,14 +1,17 @@
 import { realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { build as esbuild, type Loader, type Plugin, type PluginBuild } from "esbuild";
 import type { Route } from "../router/routes.ts";
 import { isNodeModule, nodeImport } from "./analyse/captures.ts";
+import { createModelCache, type ModelCache } from "./analyse/cache.ts";
 import { type Analysis, analyse } from "./analyse/index.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
-import { emitClient } from "./emit-client/index.ts";
+import { devModule, emitClient } from "./emit-client/index.ts";
 import { emitServer } from "./emit-server/index.ts";
-import { holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
+import { withSourceMap } from "./sourcemap.ts";
+import { allImports, holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
+import type { SourceFile } from "./ts/nodes.ts";
 import type { Queries } from "./ts/queries.ts";
 import type { Session } from "./ts/session.ts";
 
@@ -73,6 +76,8 @@ export interface ServerPluginOptions {
   record: ServerRecord;
   models: Map<string, Analysis>;
   ids: ReadonlyMap<string, string>;
+  dev?: boolean;
+  cache?: ModelCache<Compiled>;
 }
 
 export interface LiveComponent {
@@ -87,10 +92,12 @@ export interface ClientPluginOptions {
   base: string;
   assetsDir: string;
   components: readonly LiveComponent[];
-  models: ReadonlyMap<string, Analysis>;
+  models(): ReadonlyMap<string, Analysis>;
   session: Session;
   diagnostics: Diagnostic[];
   assets: Map<string, Uint8Array>;
+  sourceMaps?: boolean;
+  devUrl?: string;
 }
 
 export interface CssPluginOptions {
@@ -120,16 +127,17 @@ export function siblingFile(specifier: string, importer: string): string | undef
   return file !== undefined && realpathSync.native(file) === file ? file : undefined;
 }
 
-function isSiteModule(path: string): boolean {
+export function isSiteModule(path: string): boolean {
   return siteModuleFilter.test(path) && !/\.d\.[cm]?ts$/.test(path) && !path.split(/[\\/]/).includes("node_modules");
 }
 
-interface Compiled {
-  key: string;
+export interface Compiled {
+  ids: string;
+  live: boolean;
+  imports: readonly string[];
+  records: readonly ModuleImport[];
   code: string;
   component: boolean;
-  specifiers: readonly string[];
-  clientOnly: ReadonlySet<string>;
   diagnostics: readonly Diagnostic[];
   analysis: Analysis;
 }
@@ -185,16 +193,17 @@ async function loadAsset(
 function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const { root, srcDir, record, session, queries } = options;
   const pages = new Set(options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
-  const cache = new Map<string, Compiled>();
+  const cache = options.cache ?? createModelCache<Compiled>();
 
-  const compile = (path: string): Compiled => {
+  const compile = async (path: string): Promise<Compiled> => {
     const file = toRootPath(root, path);
-    const tree = session.tree(path);
-    const key = JSON.stringify([tree.text, idsFor(options.ids, srcDir, path)]);
+    const ids = idsFor(options.ids, srcDir, path);
     const previous = cache.get(file);
-    if (previous !== undefined && previous.key === key) return previous;
+    const fresh = previous?.ids === ids && (options.cache !== undefined || previous.analysis.source === session.tree(path).text);
+    if (previous !== undefined && fresh) return previous;
+    const tree = session.tree(path);
     const pageModule = pages.has(file);
-    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids });
+    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids, dev: options.dev ?? false });
     const emitted = emitServer({
       file,
       sourceText: tree.text,
@@ -203,12 +212,14 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       pageModule,
       rootLayout: file === options.rootLayout,
     });
+    const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
     const compiled: Compiled = {
-      key,
+      ids,
+      live: analysis.model.components.some((component) => component.live),
+      imports: await importedFiles(path, tree),
+      records: await recordsOf(path, runtimeImports(tree), clientOnly),
       code: emitted.code,
       component: analysis.model.components.length > 0,
-      specifiers: runtimeImports(tree),
-      clientOnly: new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? [])),
       diagnostics: [...analysis.diagnostics, ...emitted.diagnostics],
       analysis,
     };
@@ -265,24 +276,34 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     return found;
   };
 
-  build.onLoad({ filter: siteModuleFilter }, async (args) => {
-    if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
-    const compiled = compile(args.path);
-    const imports: ModuleImport[] = [];
-    const seen = new Set<string>([args.path]);
-    for (const specifier of compiled.specifiers) {
+  const importedFiles = async (path: string, tree: SourceFile): Promise<string[]> => {
+    if (options.cache === undefined) return [];
+    const files = await Promise.all(allImports(tree).map((specifier) => resolveSite(specifier, path)));
+    return files.flatMap((file) => (file === undefined ? [] : [toRootPath(root, file)]));
+  };
+
+  const recordsOf = async (path: string, specifiers: readonly string[], clientOnly: ReadonlySet<string>): Promise<ModuleImport[]> => {
+    const records: ModuleImport[] = [];
+    const seen = new Set<string>([path]);
+    for (const specifier of specifiers) {
       if (cssFilter.test(specifier)) {
-        imports.push({ kind: "css", file: toRootPath(root, cssPath(specifier, args.path)) });
+        records.push({ kind: "css", file: toRootPath(root, cssPath(specifier, path)) });
         continue;
       }
-      const resolved = await resolveSite(specifier, args.path);
+      const resolved = await resolveSite(specifier, path);
       if (resolved === undefined) continue;
-      imports.push({ kind: "module", file: toRootPath(root, resolved) });
-      if (compiled.clientOnly.has(specifier)) imports.push(...(await clientCss(resolved, seen)));
+      records.push({ kind: "module", file: toRootPath(root, resolved) });
+      if (clientOnly.has(specifier)) records.push(...(await clientCss(resolved, seen)));
     }
+    return records;
+  };
+
+  build.onLoad({ filter: siteModuleFilter }, async (args) => {
+    if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
+    const compiled = await compile(args.path);
     const file = toRootPath(root, args.path);
     options.models.set(file, compiled.analysis);
-    record.modules.set(file, { component: compiled.component, imports });
+    record.modules.set(file, { component: compiled.component, imports: compiled.records });
     record.diagnostics.push(...compiled.diagnostics);
     return { contents: compiled.code, loader: "ts", resolveDir: dirname(args.path) };
   });
@@ -295,7 +316,7 @@ export function componentEntryPath(id: string): string {
 const builtinProbe = Symbol("builtin probe");
 
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
-  const { root, models, session } = options;
+  const { root, session } = options;
   const byId = new Map(options.components.map((component) => [component.id, component]));
 
   build.onResolve({ filter: /.*/ }, async (args) => {
@@ -311,6 +332,8 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     options.diagnostics.push(nodeImport(file, statement?.getStart() ?? 0, statement?.end ?? 0, args.path));
     return { path: args.path, external: true };
   });
+
+  build.onResolve({ filter: /^stato:dev$/ }, () => ({ path: options.devUrl ?? devModule, external: true }));
 
   build.onResolve({ filter: /^stato:component\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
   build.onLoad({ filter: /^component\//, namespace: "stato" }, (args) => {
@@ -335,10 +358,13 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
 
   build.onLoad({ filter: siteModuleFilter }, (args) => {
     if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
-    const model = models.get(toRootPath(root, args.path))?.model;
-    if (model === undefined || !model.components.some((component) => component.live)) return undefined;
-    const emitted = emitClient({ sourceText: session.tree(args.path).text, model });
-    return { contents: emitted.code, loader: "ts", resolveDir: dirname(args.path) };
+    const analysis = options.models().get(toRootPath(root, args.path));
+    if (analysis === undefined) return undefined;
+    const { model, source } = analysis;
+    if (!model.components.some((component) => component.live)) return undefined;
+    const { code, ranges } = emitClient({ sourceText: source, model });
+    const contents = options.sourceMaps === true ? withSourceMap(basename(args.path), source, code, ranges) : code;
+    return { contents, loader: "ts", resolveDir: dirname(args.path) };
   });
 }
 

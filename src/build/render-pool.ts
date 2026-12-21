@@ -53,11 +53,11 @@ export function defaultWorkers(): number {
 const workerUrl = new URL("../../dist/build/worker.js", import.meta.url);
 
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
-type Payload = WithoutId<Request>;
-type Answer = Exclude<Response, { ok: false }>;
-type Outcome = { ok: true; answer: Answer } | { ok: false; error: WorkerError };
+export type Payload = WithoutId<Request>;
+export type Answer = Exclude<Response, { ok: false }>;
+export type Outcome = { ok: true; answer: Answer } | { ok: false; error: WorkerError };
 
-interface Lane {
+export interface Lane {
   send(payload: Payload, label: string): Promise<Outcome>;
   terminate(): Promise<void>;
 }
@@ -70,7 +70,7 @@ interface Pending {
   reject(error: Error): void;
 }
 
-function openLane(timeoutMs: number, nextId: () => number): Lane {
+export function openLane(timeoutMs: number, nextId: () => number): Lane {
   const worker = new Worker(workerUrl, { stdout: true, stderr: true });
   worker.stdout.pipe(process.stderr, { end: false });
   worker.stderr.pipe(process.stderr, { end: false });
@@ -127,7 +127,7 @@ function openLane(timeoutMs: number, nextId: () => number): Lane {
   };
 }
 
-function thrown(error: WorkerError): Error {
+export function thrown(error: WorkerError): Error {
   const out = new Error(error.message);
   out.stack = error.stack;
   return out;
@@ -143,9 +143,9 @@ function answersOf<T>(settled: readonly PromiseSettledResult<Outcome>[], read: (
   return out;
 }
 
-const named = (route: Route): string => `\`${route.pattern}\` (${route.file})`;
+export const named = (route: Route): string => `\`${route.pattern}\` (${route.file})`;
 
-const paramsKey = (params: Readonly<Record<string, string>>): string =>
+export const paramsKey = (params: Readonly<Record<string, string>>): string =>
   JSON.stringify(Object.entries(params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
 function clash(route: Route, args: Parameters<typeof ss2003.message>[1]): Diagnostic {

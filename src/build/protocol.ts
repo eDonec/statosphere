@@ -22,8 +22,8 @@ export interface BuiltPage {
 }
 
 export type Response =
-  | { id: number; ok: true; kind: "load" }
-  | { id: number; ok: true; kind: "paths"; params: readonly Record<string, string>[] }
+  | { id: number; ok: true; kind: "load"; heap: number }
+  | { id: number; ok: true; kind: "paths"; params: readonly Record<string, string>[]; ms?: number }
   | { id: number; ok: true; kind: "render"; html: string; usage: Usage }
   | { id: number; ok: true; kind: "renderFile"; body: string | Uint8Array }
   | { id: number; ok: false; error: WorkerError };
