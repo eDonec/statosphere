@@ -918,11 +918,9 @@ unless an entry says it is open.
     `src/client/` gains nothing in M4. `reconcile` in M5 is shared, because it
     is several times larger.
 
-Two smaller structure decisions of M4: `onInput` and `onChange` on form
-controls type `currentTarget` as their element, in the generated `jsx.d.ts`,
-because the example of SPEC.md 8.9 does not pass `stato check` otherwise; and
-controls that are only written get a dirty bit of their own beside an effect,
-so that writing them at `pageshow` does not run it.
+A smaller structure decision of M4: controls that are only written get a dirty
+bit of their own beside an effect, so that writing them at `pageshow` does not
+run it.
 
 ## Risks and mitigations
 
@@ -1736,8 +1734,9 @@ context. It passes the root layout's result to `finish`.
     `session.tree`. It needs no type query: it reads `HTMLElementTagNameMap`,
     each element interface with its `extends` clauses, and each property's
     `readonly` modifier and type annotation. SVG and MathML elements get an
-    open attribute type in M0. `key`, `ref`, `use`, `load` and the `on*`
-    handlers are written by the generator from a fixed header. The type-check
+    open attribute type in M0. `key`, `ref`, `use` and `load` are written by
+    the generator from a fixed header. The `on*` handlers come from the
+    library's event maps, with a hand-kept table of their camel-case names. The type-check
     test runs the `tsc` program on a test site and reads its output, as the
     layout spike did.
 
