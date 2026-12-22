@@ -8,11 +8,12 @@ export function $Derived($root) {
   const $d_first = () => ({ first: c.slice(0, 1), size: c.length }).first;
   const $d_size = () => ({ first: c.slice(0, 1), size: c.length }).size;
   const shout = () => c.toUpperCase() + suffix;
-  const $e0 = $root.querySelector("[data-r=jzou0]");
-  const $e1 = $root.querySelector("[data-r=jzou1]");
-  const $e2 = $root.querySelector("[data-r=jzou2]");
-  const $e3 = $root.querySelector("[data-r=jzou3]");
-  const $e4 = $root.querySelector("[data-r=jzou4]");
+  const $one = ($n) => $root.querySelector("[data-r=jzou" + $n + "]");
+  const $e0 = $one(0);
+  const $e1 = $one(1);
+  const $e2 = $one(2);
+  const $e3 = $one(3);
+  const $e4 = $one(4);
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;

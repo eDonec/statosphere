@@ -289,7 +289,16 @@ async function importDefault(path: string): Promise<Component> {
   return ((await import(pathToFileURL(path).href)) as { default: Component }).default;
 }
 
-function unmatchedMarkers(html: string, client: string): string[] {
+function withLookups(client: string): string {
+  return client.split(/(?=export function)/).map((code) => {
+    const id = /const \$one = \(\$n\) => \$root\.querySelector\("\[data-r=([a-z]+)" \+ \$n \+ "\]"\);/.exec(code)?.[1];
+    const event = /const \$in = \(\$n\) => \$ev\.target\.closest\("\[data-r=([a-z]+)"/.exec(code)?.[1];
+    return code.replace(/\$in\((\d+)\)/g, (_whole, marker: string) => `$ev.target.closest("[data-r=${event}${marker}]")`).replace(/\$one\((\d+)\)/g, (_whole, marker: string) => `$root.querySelector("[data-r=${id}${marker}]")`);
+  }).join("");
+}
+
+function unmatchedMarkers(html: string, code: string): string[] {
+  const client = withLookups(code);
   const wrappers = new Set([...html.matchAll(/<span data-r="([^"]+)">/g)].map((match) => match[1]));
   return [...html.matchAll(/ data-r="([^"]+)"/g)]
     .map((match) => match[1] as string)

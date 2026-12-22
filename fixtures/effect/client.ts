@@ -13,9 +13,10 @@ export function $Clock($root) {
     (width += Number(event.type.length), $dirty |= 4);
   };
   const $w_measure = (...$args) => $flush(measure(...$args));
-  const $e0 = $root.querySelector("[data-r=snpj0]");
-  const $e1 = $root.querySelector("[data-r=snpj1]");
-  const $e2 = $root.querySelector("[data-r=snpj2]");
+  const $one = ($n) => $root.querySelector("[data-r=snpj" + $n + "]");
+  const $e0 = $one(0);
+  const $e1 = $one(1);
+  const $e2 = $one(2);
   const $flush = ($v) => {
     if ($busy) return $v;
     $busy = 1;
@@ -52,26 +53,26 @@ export function $Clock($root) {
     return $v;
   };
   $root.addEventListener("click", ($ev) => {
-    const $hit = $ev.target;
-    if ($hit.closest("[data-r=snpj3]")) {
+    const $in = ($n) => $ev.target.closest("[data-r=snpj" + $n + "]");
+    if ($in(3)) {
       ((Object.is(n, n += 1) || ($dirty |= 1)));
       $flush();
-    } else if ($hit.closest("[data-r=snpj4]")) {
+    } else if ($in(4)) {
       ((Object.is(n, n = 9) || ($dirty |= 1)));
       $flush();
-    } else if ($hit.closest("[data-r=snpj5]")) {
+    } else if ($in(5)) {
       [1, 2].forEach((by) => { (Object.is(n, n += by) || ($dirty |= 1)); $flush(); });
-    } else if ($hit.closest("[data-r=snpj6]")) {
+    } else if ($in(6)) {
       try {
         (Object.is(n, n += 1) || ($dirty |= 1)); throw new Error($e0.textContent ?? "");
       } finally {
         $flush();
       }
-    } else if ($hit.closest("[data-r=snpj7]")) {
+    } else if ($in(7)) {
       (async () => { try { (Object.is(status, status = "busy") || ($dirty |= 2)); await $flush(fetch("/late")); (Object.is(status, status = "done") || ($dirty |= 2)); } finally { $flush(); } })($ev);
-    } else if ($hit.closest("[data-r=snpj8]")) {
+    } else if ($in(8)) {
       (async () => { ($old = await Promise.resolve("got"), Object.is(status, status = $old) || ($dirty |= 2)); $flush(); })($ev);
-    } else if ($hit.closest("[data-r=snpj9]")) {
+    } else if ($in(9)) {
       removeEventListener("measure", $w_measure);
     }
   });
@@ -87,9 +88,10 @@ export function $Focus($root) {
   let focused = 0;
   let $dirty = 0;
   let $busy;
-  const $e0 = $root.querySelector("[data-r=acva0]");
-  const $e1 = $root.querySelector("[data-r=acva1]");
-  const $e2 = $root.querySelector("[data-r=acva2]");
+  const $one = ($n) => $root.querySelector("[data-r=acva" + $n + "]");
+  const $e0 = $one(0);
+  const $e1 = $one(1);
+  const $e2 = $one(2);
   const $flush = () => {
     if ($busy) return;
     $busy = 1;

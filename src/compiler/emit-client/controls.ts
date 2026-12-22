@@ -1,22 +1,26 @@
 import type { ComponentModel } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { indent, lookupName } from "./attach.ts";
-import { hasEffectsInFlush } from "./effects.ts";
 import { hasDirty } from "./flush.ts";
 
-export function writeControlReads(out: Splice, component: ComponentModel): void {
-  const { reads, written } = component.controls;
-  for (const { state, mask, element, property, number } of reads) {
-    const read = `${state} = ${number ? "+" : ""}${lookupName(element)}.${property}`;
-    if (hasDirty(component)) out.insert(`${indent}if (${state} !== (${read})) $dirty |= ${mask};\n`);
-    else out.insert(written === 0 ? `${indent}const $late = ${state} !== (${read});\n` : `${indent}${read};\n`);
-  }
+export function hasControls({ controls }: ComponentModel): boolean {
+  return controls.reads.length > 0 || controls.written !== 0;
 }
 
-// In a component with effects, the flush that runs them for the first time does this.
-export function writeControlFlush(out: Splice, component: ComponentModel): void {
+// Chromium puts the values of a restored page back after the script ran and before `pageshow`, with no event.
+export function writeSync(out: Splice, component: ComponentModel): void {
+  if (!hasControls(component)) return;
   const { reads, written } = component.controls;
-  if ((reads.length === 0 && written === 0) || hasEffectsInFlush(component)) return;
-  if (written !== 0) out.insert(`${indent}$flush();\n`);
-  else out.insert(`${indent}if (${hasDirty(component) ? "$dirty" : "$late"}) $flush();\n`);
+  const depth = indent.repeat(2);
+  const dirty = hasDirty(component);
+  out.insert(`${indent}const $sync = () => {\n`);
+  if (dirty && written !== 0) out.insert(`${depth}$dirty |= ${written};\n`);
+  for (const { state, mask, element, property, number } of reads) {
+    const read = `${state} = ${number ? "+" : ""}${lookupName(element)}.${property}`;
+    if (dirty) out.insert(`${depth}if (${state} !== (${read})) $dirty |= ${mask};\n`);
+    else out.insert(written === 0 ? `${depth}if (${state} !== (${read})) $flush();\n` : `${depth}${read};\n`);
+  }
+  if (dirty || written !== 0) out.insert(`${depth}${written === 0 ? "if ($dirty) " : ""}$flush();\n`);
+  out.insert(`${indent}};\n${indent}$sync();\n`);
+  out.insert(`${indent}addEventListener("pageshow", $sync${component.dev ? ", { signal: $stop.signal }" : ""});\n`);
 }

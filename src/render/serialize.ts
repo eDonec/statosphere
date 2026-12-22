@@ -75,13 +75,13 @@ const warnFrom = 10240;
 // The captured data of one instance, from its root's attributes to the end of its root.
 export interface Island {
   mode: "auto" | "always";
-  // The place in the source of every row of a projection, in the order of the page.
-  orders: number[][];
+  // For each projection, the place in the page of the row of every item of its source.
+  positions: number[][];
   write(html: string): string;
 }
 
 export function $island(mode: Island["mode"]): Island {
-  return { mode, orders: [], write: (html) => html };
+  return { mode, positions: [], write: (html) => html };
 }
 
 export function $d(data: Island, ...children: readonly Part[]): Part {
@@ -152,7 +152,7 @@ export function $c(
   }
   measure(ctx, file, at, json);
   data.write = (html) => {
-    const all = [json.slice(0, -1), ...data.orders.map((order) => JSON.stringify(order))].join(",");
+    const all = [json.slice(0, -1), ...data.positions.map((all) => JSON.stringify(all))].join(",");
     const text = `${all}]`;
     stateOf(ctx).captured(id, Buffer.byteLength(text));
     return `${html}<script type="application/json" data-d>${text.replaceAll("<", "\\u003c")}</script>`;

@@ -27,7 +27,9 @@ import {
   isPostfixUnaryExpression,
   isPrefixUnaryExpression,
   isPropertyDeclaration,
+  isNumericLiteral,
   isReturnStatement,
+  isStringLiteral,
   isShorthandPropertyAssignment,
   isTryStatement,
   isVariableDeclaration,
@@ -130,14 +132,36 @@ function isTransparent(node: Node): boolean {
   return isWrapper(node) || isExpressionStatement(node) || isVoidExpression(node) || isCatchClause(node) || isVariableStatement(node) || isLabeledStatement(node) || isCaseBlock(node);
 }
 
+const comparing: ReadonlySet<SyntaxKind> = new Set([...logical, SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken]);
+
+function isInert(names: Names, value: Node): boolean {
+  const node = unwrap(value);
+  if (isIdentifier(node)) {
+    const name = names.get(node);
+    return name?.own?.kind === "state" || (name?.own === undefined && (name?.class === "instance" || name?.class === "iteration"));
+  }
+  if (isPrefixUnaryExpression(node)) return node.operator === SyntaxKind.ExclamationToken && isInert(names, node.operand);
+  if (isBinaryExpression(node)) return comparing.has(node.operatorToken.kind) && isInert(names, node.left) && isInert(names, node.right);
+  if (isConditionalExpression(node)) return [node.condition, node.whenTrue, node.whenFalse].every((part) => isInert(names, part));
+  return isStringLiteral(node) || isNumericLiteral(node) || [SyntaxKind.TrueKeyword, SyntaxKind.FalseKeyword, SyntaxKind.NullKeyword].includes(node.kind);
+}
+
+// An assignment of a constant or of a value already held, which always completes.
+function cannotThrow(names: Names, statement: Node): boolean {
+  if (!isExpressionStatement(statement)) return false;
+  const node = unwrap(statement.expression);
+  if (!isBinaryExpression(node) || node.operatorToken.kind !== SyntaxKind.EqualsToken || !isInert(names, node.right)) return false;
+  return names.get(unwrap(node.left))?.own?.kind === "state";
+}
+
 // Whether anything is evaluated in `fn` once `node` is, or, with `inside`, whether the end of its body is not reached.
-function evaluatesAfter(node: Node, fn: Node, inside: boolean): boolean {
+function evaluatesAfter(names: Names, node: Node, fn: Node, inside: boolean): boolean {
   let left = false;
   const later = (statements: readonly Node[], current: Node): "nothing" | "something" | "returns" | "breaks" => {
     for (const statement of statements.slice(statements.indexOf(current) + 1)) {
       if (isReturnStatement(statement)) return inside || statement.expression !== undefined ? "something" : "returns";
       if (isBreakStatement(statement) || isContinueStatement(statement)) return "breaks";
-      if (!isFunctionDeclaration(statement) && !isEmptyStatement(statement)) return "something";
+      if (!isFunctionDeclaration(statement) && !isEmptyStatement(statement) && !cannotThrow(names, statement)) return "something";
     }
     return "nothing";
   };
@@ -180,12 +204,12 @@ function evaluatesAfter(node: Node, fn: Node, inside: boolean): boolean {
   return false;
 }
 
-function isGuarded(sites: readonly Site[], fn: Node, inside: boolean): boolean {
+function isGuarded(names: Names, sites: readonly Site[], fn: Node, inside: boolean): boolean {
   return sites.some(({ node, called }) => {
     if (called?.follows === true || isForOfStatement(node) || isForInStatement(node)) return true;
     const target = isBinaryExpression(node) ? unwrap(node.left) : undefined;
     if (target !== undefined && !isIdentifier(target) && !isWrapper(target)) return true;
-    return evaluatesAfter(node, fn, inside);
+    return evaluatesAfter(names, node, fn, inside);
   });
 }
 
@@ -204,7 +228,7 @@ function settleRuns(component: ComponentWork, names: Names): void {
   for (let changed = true; changed; ) {
     changed = false;
     for (const fn of functions) {
-      if (fn.follows || !isGuarded(sitesOf(names, fn.fn), fn.fn, false)) continue;
+      if (fn.follows || !isGuarded(names, sitesOf(names, fn.fn), fn.fn, false)) continue;
       fn.follows = true;
       changed = true;
     }
@@ -221,7 +245,7 @@ export function ownRun(names: Names, fn: Node): OwnRun {
   const sites = sitesOf(names, fn);
   const assigns = sites.reduce((all, site) => all | site.mask, 0);
   const flushes = assigns !== 0 && !settles(fn);
-  return { assigns, flushes, guarded: flushes && isGuarded(sites, fn, false) };
+  return { assigns, flushes, guarded: flushes && isGuarded(names, sites, fn, false) };
 }
 
 export function namedRun(fn: BodyFunction): OwnRun {
@@ -363,7 +387,7 @@ function runOf(component: ComponentWork, names: Names, fn: Node, sites: readonly
   return {
     body: rangeOf(body),
     last: block ? (body.statements.at(-1)?.end ?? body.getStart() + 1) : undefined,
-    guarded: isGuarded(sites, fn, block),
+    guarded: isGuarded(names, sites, fn, block),
     value: !block && resultUsed(component, names, fn),
     awaits: settles(fn) ? flushedAwaits(fn, sites) : [],
   };

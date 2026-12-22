@@ -6,11 +6,11 @@ export function $People($root) {
   let $dirty = 0;
   let $c_shown;
   const $d_shown = () => ($p0.filter((p) => p.name.toLowerCase().includes(query)).toSorted((a, b) => a[by].localeCompare(b[by])));
-  const $e0 = $root.querySelector("[data-r=jmko0]");
+  const $one = ($n) => $root.querySelector("[data-r=jmko" + $n + "]");
+  const $e0 = $one(0);
   const $e2 = $root.querySelectorAll("[data-r=jmko2]");
-  const $e3 = $root.querySelector("[data-r=jmko3]");
-  const $e4 = $root.querySelector("[data-r=jmko4]");
-  const $row2 = new Map($o2.map(($i, $n) => [$p0[$i], $e2[$n]]));
+  const $e3 = $one(3);
+  const $e4 = $one(4);
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
@@ -19,13 +19,13 @@ export function $People($root) {
       $e0.value = query;
     }
     if ($mask & 7) {
-      const $in2 = new Set((($c_shown ||= $d_shown()).slice(page * 2, page * 2 + 2)).map(($i) => $row2.get($i)));
+      const $in2 = new Set((($c_shown ||= $d_shown()).slice(page * 2, page * 2 + 2)).map(($i) => $e2[$o2[$p0.indexOf($i)]]));
       let $at2 = $e2[0]?.parentNode.firstElementChild;
       $e2.forEach(($el) => ($el.hidden = !$in2.has($el)));
       $in2.forEach(($el) => {
         while (!$in2.has($at2)) $at2 = $at2.nextElementSibling;
-        if ($el === $at2) $at2 = $at2.nextElementSibling;
-        else $at2.before($el);
+        if ($el !== $at2) $at2.before($el);
+        $in2.delete($el);
       });
     }
     if ($mask & 2) {
@@ -41,44 +41,45 @@ export function $People($root) {
       $e4.disabled = (page + 1) * 2 >= ($c_shown ||= $d_shown()).length;
     }
   };
-  if (query !== (query = $e0.value)) $dirty |= 1;
   $e0.addEventListener("input", (e) => {
-    try {
-      ($dirty |= 1, query = e.currentTarget.value); ($dirty |= 4, page = 0);
-    } finally {
-      $flush();
-    }
+    ($dirty |= 1, query = e.currentTarget.value); ($dirty |= 4, page = 0);
+    $flush();
   });
   $root.addEventListener("click", ($ev) => {
+    const $in = ($n) => $ev.target.closest("[data-r=jmko" + $n + "]");
     let $hit;
-    if (($hit = $ev.target.closest("[data-r=jmko1]"))) {
+    if ($in(1)) {
       (($dirty |= 2, by = "team"));
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=jmko2]"))) {
+    } else if (($hit = $in(2))) {
       const i = +$hit.dataset.i;
       (($dirty |= 4, page = i));
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=jmko4]"))) {
+    } else if ($in(4)) {
       (($dirty |= 4, page += 1));
       $flush();
     }
   });
-  if ($dirty) $flush();
+  const $sync = () => {
+    if (query !== (query = $e0.value)) $dirty |= 1;
+    if ($dirty) $flush();
+  };
+  $sync();
+  addEventListener("pageshow", $sync);
 }
 
 export function $Rows($root) {
   const [people, $o0] = JSON.parse($root.querySelector("[data-d]").textContent);
   let down = false;
   const $e0 = $root.querySelectorAll("[data-r=rkjr0]");
-  const $row0 = new Map($o0.map(($i, $n) => [people[$i], $e0[$n]]));
   const $flush = () => {
-    const $in0 = new Set(people.toSorted((a, b) => (down ? b.id - a.id : a.id - b.id)).map(($i) => $row0.get($i)));
+    const $in0 = new Set(people.toSorted((a, b) => (down ? b.id - a.id : a.id - b.id)).map(($i) => $e0[$o0[people.indexOf($i)]]));
     let $at0 = $e0[0]?.parentNode.firstElementChild;
     $e0.forEach(($el) => ($el.hidden = !$in0.has($el)));
     $in0.forEach(($el) => {
       while (!$in0.has($at0)) $at0 = $at0.nextElementSibling;
-      if ($el === $at0) $at0 = $at0.nextElementSibling;
-      else $at0.before($el);
+      if ($el !== $at0) $at0.before($el);
+      $in0.delete($el);
     });
   };
   $root.addEventListener("click", () => {
@@ -96,7 +97,6 @@ export function $Colours($root) {
   const $e2 = $t2.content.firstElementChild;
   let $on2 = false;
   const $e3 = $e2.querySelectorAll("[data-r=ecne3]");
-  const $row3 = new Map($o3.map(($i, $n) => [$p0[$i], $e3[$n]]));
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
@@ -109,13 +109,13 @@ export function $Colours($root) {
     }
     if ($on2) {
       if ($m2 & 2) {
-        const $in3 = new Set($p0.slice(last ? 1 : 0).map(($i) => $row3.get($i)));
+        const $in3 = new Set($p0.slice(last ? 1 : 0).map(($i) => $e3[$o3[$p0.indexOf($i)]]));
         let $at3 = $e3[0]?.parentNode.firstElementChild;
         $e3.forEach(($el) => ($el.hidden = !$in3.has($el)));
         $in3.forEach(($el) => {
           while (!$in3.has($at3)) $at3 = $at3.nextElementSibling;
-          if ($el === $at3) $at3 = $at3.nextElementSibling;
-          else $at3.before($el);
+          if ($el !== $at3) $at3.before($el);
+          $in3.delete($el);
         });
       }
     }
@@ -127,6 +127,53 @@ export function $Colours($root) {
       $flush();
     } else if ($hit.closest("[data-r=ecne1]")) {
       (($dirty |= 2, last = !last));
+      $flush();
+    }
+  });
+}
+
+export function $Edits($root) {
+  const [people, $o0] = JSON.parse($root.querySelector("[data-d]").textContent);
+  let down = false;
+  let edits = 0;
+  let $dirty = 0;
+  let $busy;
+  const $e0 = $root.querySelectorAll("[data-r=yopg0]");
+  const $e1 = $root.querySelectorAll("[data-r=yopg1]");
+  const $e2 = $root.querySelector("[data-r=yopg2]");
+  const $flush = () => {
+    if ($busy) return;
+    $busy = 1;
+    try {
+      do {
+        const $mask = $dirty;
+        $dirty = 0;
+        if ($mask & 1) {
+          const $in0 = new Set(people.toSorted((a, b) => (down ? b.id - a.id : a.id - b.id)).map(($i) => $e0[$o0[people.indexOf($i)]]));
+          let $at0 = $e0[0]?.parentNode.firstElementChild;
+          $e0.forEach(($el) => ($el.hidden = !$in0.has($el)));
+          $in0.forEach(($el) => {
+            while (!$in0.has($at0)) $at0 = $at0.nextElementSibling;
+            if ($el !== $at0) $at0.before($el);
+            $in0.delete($el);
+          });
+        }
+        if ($mask & 2) {
+          $e2.textContent = edits;
+        }
+      } while ($dirty);
+    } finally {
+      $busy = 0;
+    }
+  };
+  $e1.forEach(($el) => $el.addEventListener("blur", () => {
+    (($dirty |= 2, edits += 1));
+    $flush();
+  }));
+  $root.addEventListener("keydown", ($ev) => {
+    const $hit = $ev.target.closest("[data-r=yopg1]");
+    if ($hit) {
+      (($dirty |= 1, down = !down));
       $flush();
     }
   });

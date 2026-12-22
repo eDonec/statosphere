@@ -61,15 +61,22 @@ function contentsMask(component: ComponentWork, select: Range): number {
 export function findControls(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const reads: ControlRead[] = [];
-    let written = 0;
+    const others: Binding[] = [];
     for (const binding of component.bindings) {
       if (component.syntax.bindingFor.get(binding)?.control !== true || !isEditable(component, binding)) continue;
       const read = readOf(component, names, binding);
       if (read !== undefined && !reads.some(({ state }) => state === read.state)) reads.push(read);
-      else written |= binding.mask;
+      else others.push(binding);
     }
     for (const [binding, { control, element }] of component.syntax.bindingFor) {
       if (control === true && isJsxElement(element)) binding.mask |= contentsMask(component, rangeOf(element));
+    }
+    let written = others.reduce((all, { mask }) => all | mask, 0);
+    // With a bit of their own they are written again without running an effect that reads the same state.
+    const ownBit = 1 << (component.states.length + 1);
+    if (written !== 0 && component.effects.some(({ mask }) => mask !== 0) && component.states.length < 30) {
+      for (const binding of others) binding.mask |= ownBit;
+      written = ownBit;
     }
     component.controls = { reads, written };
   }

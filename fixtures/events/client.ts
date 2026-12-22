@@ -116,10 +116,11 @@ export function $Pads($root) {
     e.preventDefault();
     last = "hold";
   }
-  const $e2 = $root.querySelector("[data-r=uyes2]");
-  const $e3 = $root.querySelector("[data-r=uyes3]");
-  const $e4 = $root.querySelector("[data-r=uyes4]");
-  const $e5 = $root.querySelector("[data-r=uyes5]");
+  const $one = ($n) => $root.querySelector("[data-r=uyes" + $n + "]");
+  const $e2 = $one(2);
+  const $e3 = $one(3);
+  const $e4 = $one(4);
+  const $e5 = $one(5);
   const $flush = () => {
     $e5.textContent = last;
   };

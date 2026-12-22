@@ -37,7 +37,9 @@ export function $list<T>(
   const first = shown === null ? [...items.keys()] : (shown ?? []).map((item) => places.get(item) as number);
   const visible = new Set(first);
   const order = [...first, ...[...items.keys()].filter((index) => !visible.has(index))];
-  data.orders[slot] = order;
+  const positions: number[] = [];
+  for (const [position, index] of order.entries()) positions[index] = position;
+  data.positions[slot] = positions;
   const write = (rows: readonly Row[]): string => {
     checkKeys(place, order.map((index) => items[index]), rows.map(({ key }) => key));
     return rows.map(({ html }, index) => (index < first.length ? html.html : hide(html.html))).join("");

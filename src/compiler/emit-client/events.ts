@@ -1,7 +1,7 @@
 import type { ComponentModel, Handler, Range } from "../analyse/model.ts";
 import { passiveEvents } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, elementOf, indent, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
+import { anyMarker, copyCode, elementOf, indent, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
 import { listName } from "./branches.ts";
 import { writeRun } from "./flush.ts";
 
@@ -65,7 +65,7 @@ function listenerOptions(component: ComponentModel, event: string, capture: bool
 }
 
 function needsMatch(component: ComponentModel, handler: Handler): boolean {
-  const bound = handler.source.kind === "inline" && handler.source.functionExpression;
+  const bound = handler.source.kind === "inline" ? handler.source.functionExpression : handler.source.readsThis;
   return bound || component.nested || handler.currentTargets.length > 0 || readsLoop(component, handler.element, bodyRanges(handler));
 }
 
@@ -84,12 +84,16 @@ function writeDelegated(out: Splice, component: ComponentModel, source: string, 
     return;
   }
   const matched = group.some((handler) => needsMatch(component, handler));
-  out.insert(`${indent.repeat(2)}${matched ? "let $hit;" : "const $hit = $ev.target;"}\n`);
+  const shared = !component.nested && group.length >= 3;
+  if (shared) out.insert(`${indent.repeat(2)}const $in = ($n) => $ev.target.closest(${anyMarker(component)});\n`);
+  if (matched) out.insert(`${indent.repeat(2)}let $hit;\n`);
+  else if (!shared) out.insert(`${indent.repeat(2)}const $hit = $ev.target;\n`);
   group.forEach((handler, index) => {
     out.insert(index === 0 ? `${indent.repeat(2)}if` : " else if");
-    if (component.nested) out.insert(` (($hit = ${find(selector(component, handler))})) {\n`);
-    else if (matched) out.insert(` (($hit = $ev.target.closest(${selector(component, handler)}))) {\n`);
-    else out.insert(` ($hit.closest(${selector(component, handler)})) {\n`);
+    if (shared) out.insert(needsMatch(component, handler) ? ` (($hit = $in(${handler.element}))) {\n` : ` ($in(${handler.element})) {\n`);
+    else if (component.nested) out.insert(` (($hit = ${find(selector(component, handler))})) {\n`);
+    else if (needsMatch(component, handler)) out.insert(` (($hit = $ev.target.closest(${selector(component, handler)}))) {\n`);
+    else out.insert(` (${matched ? "$ev.target" : "$hit"}.closest(${selector(component, handler)})) {\n`);
     writeBody(out, component, source, handler, indent.repeat(3), flush, "$hit");
     out.insert(`${indent.repeat(2)}}`);
   });
