@@ -8,6 +8,7 @@ export function hasEffectsInFlush(component: ComponentModel): boolean {
 }
 
 export function isReentrant(component: ComponentModel): boolean {
+  if (needsFlush(component) && component.flush.reentrant) return true;
   return hasEffectsInFlush(component) && (component.dev || component.effects.some((effect) => effect.calls || effect.assigns !== 0 || effect.cleanup !== "none"));
 }
 

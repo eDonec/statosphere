@@ -127,6 +127,7 @@ export function findComponents(work: Work): void {
       derived: [],
       clientFunctions: [],
       elements: [],
+      conditionals: [],
       bindings: [],
       handlers: [],
       captures: [],
@@ -135,7 +136,7 @@ export function findComponents(work: Work): void {
       refs: [],
       effects: [],
       clients: [],
-      flush: { blocks: [] },
+      flush: { blocks: [], reentrant: false },
       syntax: emptySyntax(),
     };
     work.components.push(component);

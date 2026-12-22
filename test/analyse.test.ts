@@ -94,13 +94,6 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "reserved",
   ],
   [
-    "branch",
-    box(["let n = $state(0);", "return <div>{n > 0 && <b>yes</b>}<button onClick={() => (n += 1)}>+</button></div>;"]),
-    "n > 0",
-    "A JSX expression that reads state and holds JSX",
-    3,
-  ],
-  [
     "map-state",
     box(['let items = $state(["a"]);', "return <ul>{items.map((item) => <li>{item}</li>)}</ul>;"]),
     "items.map",
@@ -568,6 +561,66 @@ const final = {
 };
 for (const [name, source] of Object.entries(final)) files[`final/${name}.tsx`] = source;
 
+const branchBox = (child: string, state = "let n = $state(0);"): string => box([state, `return <div onClick={() => { n = 1; }}>${child}</div>;`]);
+const formRefused = "A JSX expression that reads state and holds JSX";
+const branchRefusals: readonly (readonly [string, string, string, string])[] = [
+  ["or", branchBox("{n || <b>x</b>}"), "n ||", formRefused],
+  ["nullish", branchBox("{n ?? <b>x</b>}"), "n ??", formRefused],
+  ["text-side", branchBox('{n ? <b>x</b> : "none"}'), "n ?", formRefused],
+  ["fragment-side", branchBox("{n ? <><b>x</b></> : null}"), "n ?", formRefused],
+  ["array", branchBox("{[n, <b>x</b>]}"), "n, <b>", formRefused],
+  ["and-ternary", branchBox("{n && (n > 1 ? <b>x</b> : <i>y</i>)}"), "n &&", formRefused],
+  ["map-body", branchBox("{[1, 2].map((x) => (n === x ? <b>x</b> : null))}"), "n ===", formRefused],
+  ["jsx-condition", branchBox("{[n, <b>x</b>].length > 1 && <i>y</i>}"), "n, <b>", formRefused],
+  ["svg", branchBox("<svg>{n > 0 && <g />}</svg>"), "{n > 0", "A branch inside `<svg>` or `<math>`"],
+  ["textarea", branchBox("<textarea>{n > 0 && <b>x</b>}</textarea>"), "{n > 0", "A branch as a child of `<textarea>`"],
+  [
+    "ref-all",
+    box(["let n = $state(0);", "const all = $ref.all<HTMLElement>();", "return <div onClick={() => { n = all.length; }}>{n > 0 && <p><b ref={all}>x</b></p>}</div>;"]),
+    "ref={all}",
+    "A `$ref.all` on an element inside a branch",
+  ],
+];
+for (const [name, source] of branchRefusals) files[`branches/refuse-${name}.tsx`] = source;
+
+const knownCases: readonly (readonly [string, string, number | undefined])[] = [
+  ["{n && <b>x</b>}", "let n = $state(0);", -1],
+  ["{!n && <b>x</b>}", "let n = $state(0);", 0],
+  ["{(n) ? (<b>x</b>) : <i>y</i>}", "let n = $state(-1);", 0],
+  ["{n === 0 ? null : n === 1 ? <b>x</b> : <i>y</i>}", "let n = $state(1);", 0],
+  ["{n === 0 ? null : n === 1 ? <b>x</b> : <i>y</i>}", "let n = $state(2);", 1],
+  ["{n ? <b>x</b> : undefined}", 'let n: unknown = $state("");', -1],
+  ["{n === null || n === undefined ? <b>x</b> : false}", "let n = $state<unknown>();", 0],
+  ["{(n ?? 3) >= 3 && <b>x</b>}", "let n = $state<number | null>(null);", 0],
+  ["{n && <b>x</b>}", "let n: unknown = $state([]);", 0],
+  ["{n !== 0 && n < 5 && <b>x</b>}", "let n = $state(3);", 0],
+  ["{n + 1 > 0 && <b>x</b>}", "let n = $state(0);", undefined],
+  ["{n && <b>x</b>}", "let n = $state(Math.random());", undefined],
+  ["{n > 0 && d && <b>x</b>}", "let n = $state(1); const d = $derived(n > 0);", undefined],
+  ["{n > 0 && d && <b>x</b>}", "let n = $state(0); const d = $derived(n > 0);", -1],
+];
+knownCases.forEach(([child, state], index) => {
+  files[`branches/known-${index}.tsx`] = branchBox(child, state);
+});
+files["branches/nested.tsx"] = box(
+  [
+    "let a = $state(true);",
+    "let b = $state(false);",
+    "let c = $state(0);",
+    "const close = $ref<HTMLButtonElement>();",
+    "return (",
+    "  <div onClick={() => { a = !a; b = !b; c = close ? 1 : 2; }}>",
+    "    {a && <p title={String(c)}>{b ? <b>{c}</b> : <Card v={1} />}<button ref={close} onBlur={() => (c = 3)}>x</button></p>}",
+    "    <ul>{[1, 2].map((x) => <li>{c === x && <i>{c}</i>}</li>)}</ul>",
+    "    <u>{c}</u>",
+    "  </div>",
+    ");",
+  ],
+  "",
+  card,
+);
+files["branches/uniform.tsx"] = branchBox("{n > 0 && <b>{n}</b>}<i>{n}</i>");
+
 const derivedBody = ["let n = $state(0);", "const d = $derived(n * 2);"];
 const callBody = ["let n = $state(0);", "const total = () => n + 1;"];
 const prReviewRefusals: readonly (readonly [string, string, string, string, number | "none"])[] = [
@@ -590,10 +643,10 @@ const prReviewRefusals: readonly (readonly [string, string, string, string, numb
   ],
   ["derived-map", box(["let n = $state(0);", "const d = $derived([n]);", "return <ul onClick={() => n++}>{d.map((x) => <li>{x}</li>)}</ul>;"]), "d.map", "A `.map()` whose source reads state", 4],
   ["call-map", box(["let n = $state(0);", "const rows = () => [n];", "return <ul onClick={() => n++}>{rows().map((x) => <li>{x}</li>)}</ul>;"]), "rows().map", "A `.map()` whose source reads state", 4],
-  ["derived-branch", box([...derivedBody, "return <div onClick={() => n++}>{d > 0 && <b>yes</b>}</div>;"]), "d > 0", "A JSX expression that reads state and holds JSX", 3],
-  ["call-branch", box([...callBody, "return <div onClick={() => n++}>{total() > 0 && <b>yes</b>}</div>;"]), "total() > 0", "A JSX expression that reads state and holds JSX", 3],
 ];
 const prReviewCompiled: readonly (readonly [string, string])[] = [
+  ["a derived constant in the condition of a branch", box([...derivedBody, "return <div onClick={() => n++}>{d > 0 && <b>yes</b>}</div>;"])],
+  ["a body function in the condition of a branch", box([...callBody, "return <div onClick={() => n++}>{total() > 0 && <b>yes</b>}</div>;"])],
   ["a derived constant in a host attribute", box([...derivedBody, "const total = () => n + 1;", "return <div onClick={() => n++}><b title={String(d)}>{total()}</b></div>;"])],
   ["a derived constant in a child expression", box([...derivedBody, "const total = () => n + 1;", "return <div onClick={() => n++}><b>{d}</b><i>{String(total())}</i></div>;"])],
   ["a body function that reads no state, passed a call to a component", box(["let n = $state(0);", "const two = () => 2;", "return <div onClick={() => n++}><Card v={two()} />{n}</div>;"], "", card)],
@@ -837,7 +890,7 @@ describe("component discovery", () => {
     assert.equal(text.slice(card.fn.start, card.fn.end), text.trimEnd());
     assert.equal(card.id, "");
     assert.equal(card.nested, false);
-    assert.deepEqual(card.flush, { blocks: [] });
+    assert.deepEqual(card.flush, { blocks: [], reentrant: false });
   });
 });
 
@@ -893,8 +946,8 @@ describe("named refusals 7 to 24", () => {
     });
   }
 
-  test("the rows that are left hold 32 cases, with refusals 1 to 6", () => {
-    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 32);
+  test("the rows that are left hold 31 cases, with refusals 1 to 6", () => {
+    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 31);
   });
 });
 
@@ -987,7 +1040,7 @@ describe("the model of Counter", () => {
         [2, "click", true, 1, "(count += step)"],
       ],
     );
-    assert.deepEqual(counter?.flush, { blocks: [{ mask: undefined, bindings: [0] }] });
+    assert.deepEqual(counter?.flush, { blocks: [{ mask: undefined, bindings: [0] }], reentrant: false });
   });
 
   test("costs two batched requests and the six that prime its props type", () => {
@@ -1226,7 +1279,7 @@ describe("the flush plan of fixtures/derived", () => {
 
   test("a component whose bindings all read one mask has one block with no mask", () => {
     const [counter] = analyse({ ...inputOf("counter/input.tsx", true), srcDir: join(root, "counter") }).model.components;
-    assert.deepEqual(counter?.flush, { blocks: [{ mask: undefined, bindings: [0] }] });
+    assert.deepEqual(counter?.flush, { blocks: [{ mask: undefined, bindings: [0] }], reentrant: false });
   });
 });
 
@@ -1682,5 +1735,78 @@ describe("refs, effects, `$client` and runs", () => {
     assert.deepEqual(diagnostics.map((d) => d.code), ["SS1134"]);
     assert.match(diagnostics[0]?.message ?? "", /`icon`, a module-scope declaration that holds JSX/);
     assert.match(diagnostics[0]?.fix ?? "", /client code cannot create HTML/);
+  });
+});
+
+describe("branches", () => {
+  const boxOf = (name: string) => {
+    const { model, diagnostics } = analyse(inputOf(`branches/${name}.tsx`));
+    assert.deepEqual(diagnostics, []);
+    const component = model.components.find((c) => c.name === "Box");
+    assert.ok(component);
+    return component;
+  };
+
+  for (const [name, , marker, what] of branchRefusals) {
+    test(`refuses ${name}`, () => {
+      const file = `branches/refuse-${name}.tsx`;
+      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
+    });
+  }
+
+  knownCases.forEach(([child, state, constant], index) => {
+    test(`the case of ${child} with ${state} is ${constant}`, () => {
+      assert.deepEqual(boxOf(`known-${index}`).conditionals.map((c) => c.constant), [constant]);
+    });
+  });
+
+  test("a branch records its sides, its mask, the side around it and how many copies there are", () => {
+    const { conditionals, elements, refs } = boxOf("nested");
+    assert.deepEqual(
+      conditionals.map((c) => [c.sides.map((side) => [side.marker, side.component]), c.mask, c.scope, c.each, c.constant]),
+      [
+        [[[0, undefined]], 1, undefined, "one", 0],
+        [[[1, undefined], [2, "Card"]], 2, 0, "one", 1],
+        [[[4, undefined]], 4, undefined, "many", undefined],
+      ],
+    );
+    assert.deepEqual(elements.map((e) => [e.marker, e.scope, e.each, e.count]), [
+      [0, undefined, "one", "one"],
+      [1, 0, "one", "one"],
+      [2, 0, "one", "one"],
+      [3, 0, "one", "one"],
+      [4, undefined, "many", "many"],
+      [5, undefined, "one", "one"],
+    ]);
+    assert.deepEqual(refs.map((ref) => ref.elements), [[3]]);
+  });
+
+  test("the flush plan keeps document order and puts what a side holds inside its block", () => {
+    const { flush } = boxOf("nested");
+    assert.equal(flush.reentrant, true);
+    assert.deepEqual(flush.blocks, [
+      {
+        mask: 1,
+        conditional: 0,
+        sides: [
+          [
+            { mask: 4, bindings: [0] },
+            { mask: 2, conditional: 1, sides: [[{ mask: 4, bindings: [1] }], []] },
+          ],
+        ],
+      },
+      { mask: 4, conditional: 2, sides: [[{ mask: undefined, bindings: [2] }]] },
+      { mask: 4, bindings: [3] },
+    ]);
+  });
+
+  test("a side whose bindings read what its condition reads needs no mask", () => {
+    assert.deepEqual(boxOf("uniform").flush, {
+      blocks: [
+        { mask: undefined, conditional: 0, sides: [[{ mask: undefined, bindings: [0] }]] },
+        { mask: undefined, bindings: [1] },
+      ],
+      reentrant: false,
+    });
   });
 });

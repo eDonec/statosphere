@@ -28,6 +28,7 @@ import {
   unwrap,
   walk,
 } from "../ts/nodes.ts";
+import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
 import { callsMask, maskOf } from "./classify.ts";
 import { type BindingSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
@@ -127,6 +128,10 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
       const { expression } = found;
       if (heads.size > 0 && insideHead(work, expression, heads)) {
         reportHead(work, names, expression);
+        continue;
+      }
+      if (found.branch !== undefined) {
+        checkBranchPosition(work, component, expression);
         continue;
       }
       const value = expression.expression as Expression;

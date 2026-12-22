@@ -443,7 +443,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
   for (const element of elements) keep(chainCaptures((iteration.get(element) as Map<number, Read[]>).values(), "iteration"), element);
 }
 
-function holdsAwait(statement: Node): boolean {
+export function holdsAwait(statement: Node): boolean {
   let found = false;
   walk(statement, (node) => {
     if (found || (node !== statement && isFunctionLike(node))) return false;

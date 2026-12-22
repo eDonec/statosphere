@@ -26,16 +26,36 @@ export function innerLoop(element: Node, root: HostElement): Node | undefined {
   return undefined;
 }
 
-function countOf(work: Work, component: ComponentWork, element: Node): "one" | "many" {
+function branchSites(component: ComponentWork): Map<Node, Node> {
+  return new Map(component.syntax.bindings.flatMap(({ expression, branch }) => (branch?.sides ?? []).map((side) => [side, expression])));
+}
+
+export function sideAround(component: ComponentWork, element: Node): Node | undefined {
+  const sites = branchSites(component);
+  for (let current = element; current !== component.syntax.rootElement && current !== component.fn; current = current.parent) if (sites.has(current)) return current;
+  return undefined;
+}
+
+interface Place {
+  count: "one" | "many";
+  scope: Node | undefined;
+  each: "one" | "many";
+}
+
+export function placeOf(work: Work, component: ComponentWork, element: Node): Place {
   const root = component.syntax.rootElement as HostElement;
+  const sites = branchSites(component);
+  const above = (node: Node): Node => (sites.get(node) ?? node).parent;
   let count: "one" | "many" = "one";
-  for (let current = element.parent; current !== root; current = current.parent) {
+  let inner: Pick<Place, "scope" | "each"> | undefined;
+  for (let current = above(element); current !== root; current = above(current)) {
     if (isFunctionLike(current) && !isMapCallback(current)) {
       refuse(work, element, "A marked element inside a nested function that is not the inline callback of a `.map()` call", "none");
     }
+    if (sites.has(current)) inner ??= { scope: current, each: hostElementOf(work, current) === undefined ? "many" : count };
     if (hostElementOf(work, current) === undefined) count = "many";
   }
-  return count;
+  return { count, scope: inner?.scope, each: inner?.each ?? count };
 }
 
 export function numberMarkers(work: Work): void {
@@ -43,6 +63,7 @@ export function numberMarkers(work: Work): void {
     const { syntax } = component;
     const root = syntax.rootElement as HostElement;
     const elements = new Set<Node>();
+    for (const side of branchSites(component).keys()) elements.add(side);
     for (const found of syntax.bindingFor.values()) if (found.element !== root) elements.add(found.element);
     for (const found of syntax.handlerFor.values()) if (found.element !== root) elements.add(found.element);
     for (const ref of component.refs) {
@@ -50,7 +71,7 @@ export function numberMarkers(work: Work): void {
     }
     const sorted = [...elements].sort((a, b) => a.getStart() - b.getStart());
     sorted.forEach((element, marker) => {
-      const count = countOf(work, component, element);
+      const { count, scope, each } = placeOf(work, component, element);
       const index = syntax.loopIndex.get(element);
       const marked: MarkedElement = {
         marker,
@@ -60,6 +81,8 @@ export function numberMarkers(work: Work): void {
         indexReads: index?.reads ?? [],
         wrapper: isJsxExpression(element),
         html: isHtml(work, element, root),
+        scope: scope === undefined ? undefined : syntax.marked.get(scope),
+        each,
       };
       component.elements.push(marked);
       syntax.marked.set(element, marker);

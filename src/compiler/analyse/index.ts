@@ -27,6 +27,7 @@ import {
 } from "../ts/nodes.ts";
 import type { Queries, Type } from "../ts/queries.ts";
 import type { Session } from "../ts/session.ts";
+import { type BranchForm, setConditionals } from "./branches.ts";
 import { checkReserved, findBindings, setShapes } from "./bindings.ts";
 import { buildCaptures, checkCaptureTypes, type Names, resolveNames } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
@@ -43,6 +44,7 @@ import type {
   ClientBody,
   ClientFunction,
   ComponentModel,
+  Conditional,
   DerivedConstant,
   Effect,
   FlushPlan,
@@ -120,6 +122,7 @@ export interface BindingSyntax {
   reads: number;
   value?: Node;
   parts?: readonly Node[] | undefined;
+  branch?: BranchForm | undefined;
 }
 
 export interface ComponentSyntax {
@@ -156,6 +159,7 @@ export interface ComponentWork {
   derived: DerivedConstant[];
   clientFunctions: ClientFunction[];
   elements: MarkedElement[];
+  conditionals: Conditional[];
   bindings: Binding[];
   handlers: Handler[];
   captures: Capture[];
@@ -381,6 +385,7 @@ export function analyse(input: AnalyseInput): Analysis {
   typesStep(work, captureNodes, bindingNodes, props);
   if (hasErrors(work)) return finish();
   numberMarkers(work);
+  setConditionals(work, names);
   setInlined(work);
   delegateLoops(work);
   planFlush(work);

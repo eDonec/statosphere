@@ -26,6 +26,7 @@ import { ownNodes } from "./components.ts";
 import { type BodyFunction, type ComponentWork, contains, rangeOf, refuse, reportAt, type RefWork, type Work } from "./index.ts";
 import { atTopLevel, declarationOf, keyword } from "./state.ts";
 import { isHostElement } from "./tags.ts";
+import { sideAround } from "./markers.ts";
 
 const notARef = "A `ref` attribute whose value is not the name of a ref of the same component";
 
@@ -76,7 +77,9 @@ function place(work: Work, refAt: (id: Node) => RefWork | undefined): void {
     const opening = attribute.parent.parent as JsxTagged;
     if (!ref.all && inLoop(component, attribute)) reportAt(work, ss1110, attribute, ref.name, "loop");
     else if (!ref.all && ref.placed.length > 0) reportAt(work, ss1110, attribute, ref.name, "second");
-    ref.placed.push({ attribute, element: isJsxSelfClosingElement(opening) ? opening : opening.parent });
+    const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
+    if (ref.all && sideAround(component, element) !== undefined) refuse(work, attribute, "A `$ref.all` on an element inside a branch", "none");
+    ref.placed.push({ attribute, element });
   }
   for (const component of work.components) {
     for (const ref of component.refs) if (ref.placed.length === 0) reportAt(work, ss1112, ref.declaration.name, ref.name);

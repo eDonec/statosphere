@@ -1,13 +1,14 @@
-import type { Assignment, Binding, ComponentModel, Range, Run } from "../analyse/model.ts";
+import type { Assignment, Binding, ComponentModel, FlushBlock, Range, Run } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, type Rewrite, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
 import { bindingStatement } from "./bindings.ts";
+import { copiesAround, sideOf, sideTest, writeConditionalBlock } from "./branches.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 
 const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
-  const updates = component.dev || component.bindings.length > 0 || component.effects.some((effect) => effect.mask !== 0);
+  const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.effects.some((effect) => effect.mask !== 0);
   return updates && component.assignments.length > 0;
 }
 
@@ -73,62 +74,81 @@ function writeShown(out: Splice, component: ComponentModel, binding: Binding, el
   out.insert(`${depth}$shown(${el}, ${JSON.stringify(component.id)}, ${component.bindings.indexOf(binding)});\n`);
 }
 
+export function writeCheck(out: Splice, component: ComponentModel, source: string, binding: Binding, depth: string): void {
+  const side = sideOf(component, binding.element);
+  if (side !== undefined) out.insert(`${depth}if (${sideTest(component, side)}) {\n`);
+  const outer = side === undefined ? depth : depth + indent;
+  onElement(out, component, source, [binding], outer, (el, inner) => {
+    out.insert(`${inner}$same(${el}, ${JSON.stringify(component.id)}, ${component.bindings.indexOf(binding)}, ($copy) => {\n`);
+    writeStatement(out, component, source, binding, "$copy", inner + indent);
+    out.insert(`${inner}});\n`);
+    writeShown(out, component, binding, el, inner);
+  });
+  if (side !== undefined) out.insert(`${depth}}\n`);
+}
+
 export function writeChecks(out: Splice, component: ComponentModel, source: string): void {
-  const id = JSON.stringify(component.id);
-  const single = component.elements.filter((element) => element.count === "one").map(({ marker }) => `[${marker}, ${lookupName(marker)}]`);
-  if (single.length > 0) out.insert(`${indent}$find(${id}, [${single.join(", ")}]);\n`);
-  const compare = (binding: Binding, el: string, depth: string): void => {
-    out.insert(`${depth}$same(${el}, ${id}, ${component.bindings.indexOf(binding)}, ($copy) => {\n`);
-    writeStatement(out, component, source, binding, "$copy", depth + indent);
-    out.insert(`${depth}});\n`);
-    writeShown(out, component, binding, el, depth);
-  };
+  const single = component.elements
+    .filter(({ count, marker }) => count === "one" && sideOf(component, marker) !== marker)
+    .map(({ marker }) => `[${marker}, ${lookupName(marker)}]`);
+  if (single.length > 0) out.insert(`${indent}$find(${JSON.stringify(component.id)}, [${single.join(", ")}]);\n`);
   for (const binding of component.bindings) {
-    if (elementOf(component, binding.element)?.count !== "many") {
-      compare(binding, lookupName(binding.element), indent);
-      continue;
-    }
-    out.insert(`${indent}${lookupName(binding.element)}.forEach(($el) => {\n`);
-    writeLoopLocals(out, component, source, binding.element, "$el", [binding.expression], indent.repeat(2));
-    compare(binding, "$el", indent.repeat(2));
-    out.insert(`${indent}});\n`);
+    if (copiesAround(component, binding.element) === undefined) writeCheck(out, component, source, binding, indent);
   }
+}
+
+// Runs `write` for the element of a group of bindings, or for each of them, with its loop values in scope.
+function onElement(
+  out: Splice,
+  component: ComponentModel,
+  source: string,
+  group: readonly Binding[],
+  depth: string,
+  write: (el: string, depth: string) => void,
+): void {
+  const marker = group[0]?.element ?? -1;
+  const ranges = group.map((binding) => binding.expression);
+  const many = elementOf(component, marker)?.each === "many" && sideOf(component, marker) !== marker;
+  if (!many && !readsLoop(component, marker, ranges)) {
+    write(lookupName(marker), depth);
+    return;
+  }
+  const el = many ? "$el" : lookupName(marker);
+  out.insert(many ? `${depth}${lookupName(marker)}.forEach(($el) => {\n` : `${depth}{\n`);
+  writeLoopLocals(out, component, source, marker, el, ranges, depth + indent);
+  write(el, depth + indent);
+  out.insert(many ? `${depth}});\n` : `${depth}}\n`);
 }
 
 function writeBlock(out: Splice, component: ComponentModel, source: string, indices: readonly number[], depth: string): void {
   for (const group of groups(component, indices)) {
-    const marker = group[0]?.element ?? -1;
-    if (elementOf(component, marker)?.count !== "many") {
+    onElement(out, component, source, group, depth, (el, inner) => {
       for (const binding of group) {
-        writeStatement(out, component, source, binding, lookupName(marker), depth);
-        writeShown(out, component, binding, lookupName(marker), depth);
+        writeStatement(out, component, source, binding, el, inner);
+        writeShown(out, component, binding, el, inner);
       }
-      continue;
+    });
+  }
+}
+
+export function writeBlocks(out: Splice, component: ComponentModel, source: string, blocks: readonly FlushBlock[], mask: string, depth: string): void {
+  for (const block of blocks) {
+    if (!("bindings" in block)) {
+      writeConditionalBlock(out, component, source, block, mask, depth);
+    } else if (block.mask === undefined) {
+      writeBlock(out, component, source, block.bindings, depth);
+    } else {
+      out.insert(`${depth}if (${mask} & ${block.mask}) {\n`);
+      writeBlock(out, component, source, block.bindings, depth + indent);
+      out.insert(`${depth}}\n`);
     }
-    out.insert(`${depth}${lookupName(marker)}.forEach(($el) => {\n`);
-    const ranges = group.map((binding) => binding.expression);
-    writeLoopLocals(out, component, source, marker, "$el", ranges, depth + indent);
-    for (const binding of group) {
-      writeStatement(out, component, source, binding, "$el", depth + indent);
-      writeShown(out, component, binding, "$el", depth + indent);
-    }
-    out.insert(`${depth}});\n`);
   }
 }
 
 function writePass(out: Splice, component: ComponentModel, source: string, depth: string): void {
   if (component.dev) writeFreeze(out, component, depth);
-  const masked = hasDirty(component);
-  if (masked) out.insert(`${depth}const $mask = $dirty;\n${depth}$dirty = 0;\n`);
-  for (const block of component.flush.blocks) {
-    if (!masked) {
-      writeBlock(out, component, source, block.bindings, depth);
-      continue;
-    }
-    out.insert(`${depth}if ($mask & ${block.mask}) {\n`);
-    writeBlock(out, component, source, block.bindings, depth + indent);
-    out.insert(`${depth}}\n`);
-  }
+  if (hasDirty(component)) out.insert(`${depth}const $mask = $dirty;\n${depth}$dirty = 0;\n`);
+  writeBlocks(out, component, source, component.flush.blocks, "$mask", depth);
   writeEffects(out, component, source, depth);
 }
 
@@ -138,11 +158,12 @@ export function writeFlush(out: Splice, component: ComponentModel, source: strin
   out.insert(`${one}const $flush = (${value ? "$v" : ""}) => {\n`);
   if (isReentrant(component)) {
     out.insert(`${two}if ($busy) return${value ? " $v" : ""};\n${two}$busy = 1;\n`);
-    if (component.dev) out.insert(`${two}let $pass = 0;\n${two}let $by;\n`);
+    const counted = component.dev && hasEffectsInFlush(component);
+    if (counted) out.insert(`${two}let $pass = 0;\n${two}let $by;\n`);
     out.insert(`${two}try {\n${three}do {\n`);
-    if (component.dev) out.insert(`${four}$by = undefined;\n`);
+    if (counted) out.insert(`${four}$by = undefined;\n`);
     writePass(out, component, source, four);
-    const again = component.dev ? `$dirty && !$loop(${JSON.stringify(component.id)}, ++$pass, $by)` : "$dirty";
+    const again = counted ? `$dirty && !$loop(${JSON.stringify(component.id)}, ++$pass, $by)` : "$dirty";
     out.insert(`${three}} while (${again});\n${two}} finally {\n${three}$busy = 0;\n${two}}\n`);
   } else {
     writePass(out, component, source, two);

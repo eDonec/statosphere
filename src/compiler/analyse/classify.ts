@@ -41,6 +41,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { DeclarationSite } from "../ts/session.ts";
+import { type BranchForm, branchForm, conditionsOf } from "./branches.ts";
 import type { Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import type { LifecycleSyntax } from "./effects.ts";
@@ -56,7 +57,7 @@ import {
   reportAt,
   type Work,
 } from "./index.ts";
-import type { DerivedConstant, StateVariable } from "./model.ts";
+import type { DerivedConstant, Range, StateVariable } from "./model.ts";
 import { isHostElement } from "./tags.ts";
 
 export type Region =
@@ -355,10 +356,16 @@ function checkBindingRegion(work: Work, component: ComponentWork, expression: Js
     refuse(work, id, "A handler or binding on JSX outside the `return` of a live component", "none");
   }
   if (mapSourceReads(expression, id)) refuse(work, id, "A `.map()` whose source reads state", 4);
-  if (expression.expression !== undefined && holdsJsx(expression.expression)) {
-    refuse(work, id, "A JSX expression that reads state and holds JSX", 3);
+  const branch = component.syntax.bindings.find((b) => b.expression === expression)?.branch;
+  const isCondition = branch?.conditions.some((condition) => contains(condition, id)) === true;
+  if (!isCondition && expression.expression !== undefined && holdsJsx(expression.expression)) {
+    refuse(work, id, "A JSX expression that reads state and holds JSX", "none");
   }
   if (jsxPlace(work, expression) === "component-attribute") refuse(work, id, "State read in an attribute passed to a component", 6);
+}
+
+function branchOf(work: Work, expression: JsxExpression): BranchForm | undefined {
+  return expression.expression === undefined || jsxPlace(work, expression) !== "child" ? undefined : branchForm(expression.expression);
 }
 
 function isComponentAttributeValue(work: Work, region: Region, id: Identifier): boolean {
@@ -438,11 +445,11 @@ export function setInlined(work: Work): void {
   for (const component of liveComponents(work)) {
     for (const derived of component.derived) {
       const [read] = derived.reads;
-      const binding =
-        derived.reads.length === 1 && read !== undefined
-          ? component.bindings.find(({ expression }) => expression.start <= read.range.start && read.range.end <= expression.end)
-          : undefined;
-      derived.inlined = binding !== undefined && !hasLoopLocals(component, binding.element);
+      const holds = (range: Range): boolean => read !== undefined && range.start <= read.range.start && read.range.end <= range.end;
+      const element =
+        component.bindings.find(({ expression }) => holds(expression))?.element ??
+        component.conditionals.find(({ test }) => conditionsOf(test).some(holds))?.sides[0]?.marker;
+      derived.inlined = derived.reads.length === 1 && element !== undefined && !hasLoopLocals(component, element);
     }
   }
 }
@@ -481,10 +488,15 @@ export function classify(work: Work, names: Names): void {
     for (const { region } of reads) if (region.kind === "jsx") expressions.add(region.expression);
     for (const expression of expressions) {
       if (expression.expression === undefined || jsxPlace(work, expression) === "component-attribute") continue;
-      const found = maskOf(component, names, expression.expression);
-      const mask = found.reads | callsMask(found.calls, "reads");
+      const branch = branchOf(work, expression);
+      let mask = 0;
+      for (const node of branch?.conditions ?? [expression.expression]) {
+        const found = maskOf(component, names, node);
+        mask |= found.reads | callsMask(found.calls, "reads");
+      }
       if (mask === 0) continue;
-      syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });
+      const element = branch?.sides[0] ?? hostOf(expression);
+      syntax.bindings.push({ expression, element, reads: mask, parts: branch?.conditions ?? styleParts(component, names, expression), branch });
     }
     const roots = markClientCode(component, names);
     checkPositions(work, component, names, reads);
