@@ -1660,6 +1660,7 @@ Rules for `component`:
 
 - The instance's client code is its attach function and everything that runs from it: handlers, effects, `$client` bodies, the callbacks of what the table lists, and the code after an `await`. The author writes no cleanup for any of it.
 - The record exists in dev only. It wraps the functions and constructors of the table while client code runs and does nothing for code that is not an instance's. What the table does not list is not undone: a library's own state, a change to the document outside the root, a global the code wrote. After an edit to such a component, reload the page.
+- Code after an `await` is recorded when its function is written in the component's body. It is not in a module-scope or imported function, in a `.client.ts` file, or in a function that holds `for await` or `await using` or is a generator. A callback given to something the table does not list, such as `.then` or `element.onclick`, is not recorded either, though an effect its flush runs is.
 - A behaviour's call is recorded the same way. The cleanup a behaviour returns, if it returns one, runs first ([section 14](#14-behaviours-the-escape-hatch)).
 
 A lazy root is imported and attached on its trigger, as in a build. When the dev client applies an edit, it leaves a root that has not attached yet alone.

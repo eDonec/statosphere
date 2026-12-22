@@ -22,6 +22,10 @@ export class Recorder {
   readonly #undos = new Set<Undo>();
   #disposed = false;
 
+  get disposed(): boolean {
+    return this.#disposed;
+  }
+
   get size(): number {
     return this.#undos.size;
   }
@@ -226,7 +230,11 @@ function bindHandlers(made: object, native: { prototype: object }, owner: Record
       get: () => (get.call(made) === bound ? given : get.call(made)),
       set(value: unknown) {
         given = value;
-        bound = owner.bind(value);
+        const call = owner.bind(value);
+        // A socket's `close` event comes after dispose has closed it.
+        bound = typeof call !== "function" ? call : function (this: unknown, ...args: unknown[]) {
+          return owner.disposed ? undefined : Reflect.apply(call, this, args);
+        };
         set.call(made, bound);
       },
     });

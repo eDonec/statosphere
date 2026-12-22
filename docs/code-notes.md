@@ -506,6 +506,7 @@ Terms are defined in `SPEC.md` section 3.
   Closures made in one function share one scope, so such a function is made in a function of its own (`undoOf`, `dropOf`).
 - An observer is recorded while it observes: `disconnect()` drops it and a later `observe()` records it again. One whose last target was given to `unobserve` stays until `disconnect()` or dispose.
 - What a replaced instance still sets up, when an `await` it was in comes back, is undone at once.
+  An `on…` handler of its sockets, channels and workers no longer runs: `close` fires after dispose, and `socket.onclose = connect` would connect again without end.
 - `ownersReach` reads `data-t` as well as `data-r`: a branch of an outer component that is hidden inside an inner root leaves only its template there.
 - `$find` for a side of a branch runs right after its lookup, before the template's content is read, so a missing side is `SS4004` and not a `TypeError` with no explanation.
 
