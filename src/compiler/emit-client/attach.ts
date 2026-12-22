@@ -170,7 +170,7 @@ function writeClientFunctions(out: Splice, component: ComponentModel, source: st
   }
 }
 
-function selectorText(component: ComponentModel, marker: number): string {
+export function selectorText(component: ComponentModel, marker: number): string {
   const name = markerOf(component, marker);
   return component.dev ? `[data-r="${name}"]` : `[data-r=${name}]`;
 }

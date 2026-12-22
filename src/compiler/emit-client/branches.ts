@@ -1,7 +1,7 @@
 import { conditionalOf, conditionsOf, initialSide, sideIndex } from "../analyse/branches.ts";
 import type { ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, markerSelector, readsLoop, shareLoop, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, markerSelector, readsLoop, selectorText, shareLoop, writeLoopLocals } from "./attach.ts";
 import { writeBlocks, writeCheck } from "./flush.ts";
 
 export interface Lookups {
@@ -68,7 +68,7 @@ function startOf(component: ComponentModel, conditional: Conditional, index: num
 const foundNames: Readonly<Record<Start, string>> = { in: "$e", out: "$t", either: "$f" };
 
 function branchSelector(component: ComponentModel, marker: number, start: Start): string {
-  const element = JSON.parse(markerSelector(component, marker)) as string;
+  const element = selectorText(component, marker);
   const template = element.replace("data-r", "data-t");
   return JSON.stringify({ in: element, out: template, either: `${element},${template}` }[start]);
 }
