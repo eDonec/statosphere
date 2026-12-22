@@ -344,7 +344,8 @@ imported function. A change to `tsconfig.json` or to an ambient declaration
 file drops every cached model. A one-shot build analyses each module once and
 needs no cache, so the cache is built with the dev server in M2. A module that
 writes `load` on a component reads facts, so the cache treats it as it treats
-a module with a live component.
+a module with a live component. The files that relative imports name on disk are
+kept beside it, until a file is added or removed.
 
 A tag held in a variable (SPEC.md 7.1) is a host element or a component by its
 type. `analyse/tags.ts` adds each tag that is not a lower-case name to the

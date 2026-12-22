@@ -1,5 +1,5 @@
 import { type FSWatcher, type Dirent, readdirSync, statSync, watch } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export interface FileChanges {
   added: readonly string[];
@@ -35,9 +35,11 @@ function entriesOf(dir: string): Dirent[] {
 }
 
 export function ignored(root: string, outDir: string, path: string): boolean {
-  const out = resolve(outDir);
+  const out = resolve(root, outDir);
   if ([out, `${out}.stato-new`, `${out}.stato-old`].some((dir) => path === dir || path.startsWith(dir + sep))) return true;
-  const parts = relative(root, path).split(sep);
+  const inside = relative(root, path);
+  if (isAbsolute(inside)) return true;
+  const parts = inside.split(sep);
   return parts.some((part, index) => {
     if (part === "node_modules") return true;
     return part.startsWith(".") && !(index === parts.length - 1 && /^\.env(\.|$)/.test(part));

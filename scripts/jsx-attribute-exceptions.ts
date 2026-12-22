@@ -149,11 +149,14 @@ export const eventNames: readonly string[] = [
 
 export const eventTypes: Readonly<Record<string, string>> = {
   abort: "Event",
+  command: "CommandEvent",
   error: "Event",
-  input: "Event",
+  pointerrawupdate: "PointerEvent",
   progress: "Event",
   resize: "Event",
 };
+
+export const videoEvents: readonly string[] = ["resize"];
 
 export const unheardEvents: readonly string[] = [
   "webkitanimationend",

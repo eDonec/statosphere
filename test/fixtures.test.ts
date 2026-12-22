@@ -593,6 +593,7 @@ export const page = (big: boolean) => {
         onGotPointerCapture={(e) => is<number>()(e.pointerId, true)}
         onLostPointerCaptureCapture={(e) => is<number>()(e.pointerId, true)}
         onWheel={anyEvent}
+        onPointerRawUpdate={(e: PointerEvent) => e.pointerId}
         onCartAdd={(e) => is<string>()(e.detail.sku, true)}
       />
       <form onSubmit={submit} onSubmitCapture={(e) => is<HTMLElement | null>()(e.submitter, true)} />
@@ -600,6 +601,10 @@ export const page = (big: boolean) => {
       <select onChange={(e) => is<number>()(e.currentTarget.selectedIndex, true)} />
       <video onTimeUpdate={(e) => is<number>()(e.currentTarget.currentTime, true)} onEncrypted={(e) => is<string>()(e.initDataType, true)} />
       <b onDblClick={(e) => is<EventTarget & HTMLElement>()(e.currentTarget, true)} onFocusIn={undefined} onDragOver={(e) => e.dataTransfer} />
+      <dialog onCommand={(e: CommandEvent) => is<string>()(e.command, true)} onCommandCapture={(e) => e.source} />
+      <div contenteditable="true" onInput={(e: InputEvent) => e.data} />
+      <video onResize={(e) => e.currentTarget.videoWidth} />
+      <form onChange={(e: Event & { target: HTMLInputElement; currentTarget: HTMLFormElement }) => e.target.value} />
       <svg onPointerMove={(e) => is<EventTarget & SVGSVGElement>()(e.currentTarget, true)}>
         <circle r="1" onClick={(e) => is<EventTarget & SVGCircleElement>()(e.currentTarget, true)} />
       </svg>
@@ -616,6 +621,8 @@ export const page = (big: boolean) => {
     ["a misspelt event", "<p onClik={() => {}} />", "TS2322"],
     ["React's name for dblclick", "<p onDoubleClick={() => {}} />", "TS2322"],
     ["an event only the window gets", "<body onHashChange={() => {}} />", "TS2322"],
+    ["resize on an element that is no video", "<p onResize={() => {}} />", "TS2322"],
+    ["a narrower event that leaves currentTarget out", "<form onChange={(e: Event & { target: HTMLInputElement }) => e.target.value} />", "TS2322"],
     ["a media event on another element", "<p onEncrypted={() => {}} />", "TS2322"],
     ["a field the event does not have", "<p onClick={(e) => e.key} />", "TS2339"],
     ["the message of an image's error, which is a plain Event", "<img onError={(e) => e.message} />", "TS2339"],

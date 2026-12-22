@@ -19,7 +19,7 @@ import {
   type TypeNode,
 } from "../src/compiler/ts/nodes.ts";
 import { openSession } from "../src/compiler/ts/session.ts";
-import { additions, eventNames, eventTypes, prefixes, removals, renames, types, unheardEvents } from "./jsx-attribute-exceptions.ts";
+import { additions, eventNames, eventTypes, prefixes, removals, renames, types, unheardEvents, videoEvents } from "./jsx-attribute-exceptions.ts";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 
@@ -192,22 +192,23 @@ const eventsOfTag: Readonly<Record<string, string>> = { audio: "MediaHandlerEven
 function generateEvents(lib: DomLib): string[] {
   const names = new Map(eventNames.map((name) => [name.toLowerCase(), name]));
   const found = new Set<string>();
-  const lines: string[] = [];
-  for (const { name, base, maps } of eventInterfaces) {
-    lines.push(`  interface ${name}${base === undefined ? "" : ` extends ${base}`} {`);
-    const members: string[] = [];
+  const members = new Map<string, string[]>(eventInterfaces.map(({ name }) => [name, []]));
+  for (const { name, maps } of eventInterfaces) {
     for (const [event, type] of maps.flatMap((map) => [...eventsOf(lib, map)])) {
       found.add(event);
       if (unheardEvents.includes(event)) continue;
       const written = names.get(event);
       if (written === undefined) throw new Error(`The exception table has no name for the event ${event}.`);
-      members.push(`    on${written}: ${eventTypes[event] ?? type};`);
+      members.get(videoEvents.includes(event) ? "VideoHandlerEvents" : name)?.push(`    on${written}: ${eventTypes[event] ?? type};`);
     }
-    lines.push(...members.sort(compare), "  }");
   }
-  const stale = [...names.keys(), ...Object.keys(eventTypes), ...unheardEvents].filter((event) => !found.has(event));
+  const stale = [...names.keys(), ...Object.keys(eventTypes), ...unheardEvents, ...videoEvents].filter((event) => !found.has(event));
   if (stale.length > 0) throw new Error(`The exception table no longer matches lib.dom.d.ts: event ${stale.join(", event ")}.`);
-  return lines;
+  return eventInterfaces.flatMap(({ name, base }) => [
+    `  interface ${name}${base === undefined ? "" : ` extends ${base}`} {`,
+    ...(members.get(name) ?? []).sort(compare),
+    "  }",
+  ]);
 }
 
 function generate(lib: DomLib): string {
