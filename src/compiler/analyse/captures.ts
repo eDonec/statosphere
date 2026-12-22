@@ -249,7 +249,21 @@ function publicOr(variable: string): string | undefined {
   return variable.startsWith("PUBLIC_") ? undefined : variable;
 }
 
-function envIn(component: ComponentWork, names: Names, root: Node, seen: Set<number>): string | undefined {
+function moduleInitialiser(work: Work, start: number): Node | undefined {
+  let found: Node | undefined;
+  const statement = topStatementAt(work, start);
+  if (statement !== undefined) {
+    walk(statement, (node) => {
+      if (isFunctionLike(node)) return false;
+      if (isVariableDeclaration(node) && node.name.getStart() <= start && start < node.name.end) found = node.initializer;
+      return undefined;
+    });
+  }
+  return found;
+}
+
+// With `module`, module-scope constants are followed as well.
+function envIn(component: ComponentWork, names: Names, root: Node, seen: Set<number>, module?: Work): string | undefined {
   let found: string | undefined;
   walk(root, (node) => {
     if (found !== undefined) return false;
@@ -263,7 +277,12 @@ function envIn(component: ComponentWork, names: Names, root: Node, seen: Set<num
     }
     const name = isIdentifier(node) ? names.get(node) : undefined;
     const next = name?.declaration?.start;
-    if (name?.class === "instance" && next !== undefined) found = envVariable(component, names, next, seen);
+    if (next === undefined) return undefined;
+    if (name?.class === "instance" || name?.own?.kind === "derived") found = envVariable(component, names, next, seen, [], module);
+    else if (name?.class === "bundled" && module !== undefined && !seen.has(next)) {
+      const initialiser = moduleInitialiser(module, next);
+      if (initialiser !== undefined) found = envIn(component, names, initialiser, seen.add(next), module);
+    }
     return undefined;
   });
   return found;
@@ -275,6 +294,7 @@ function envVariable(
   start: number,
   seen: Set<number>,
   path: readonly string[] = [],
+  module?: Work,
 ): string | undefined {
   if (seen.has(start)) return undefined;
   seen.add(start);
@@ -286,7 +306,7 @@ function envVariable(
   if (objectPattern && key !== undefined && isEnvObject(component, names, initialiser)) return publicOr(key);
   const alias = objectPattern ? key === "env" && isIdentifier(value) && value.text === "process" : isEnvObject(component, names, initialiser);
   if (alias) return publicOr(path[0] ?? "");
-  return envIn(component, names, initialiser, seen);
+  return envIn(component, names, initialiser, seen, module);
 }
 
 function nodeName(work: Work, id: Identifier, name: NameInfo): string {
@@ -319,7 +339,6 @@ interface Found {
   capture: Omit<Capture, "slot">;
   node: Node;
   fields?: CapturedFields | undefined;
-  sources?: readonly Node[];
 }
 
 // The fields client code reads of a value it captures, or undefined when it needs the whole value.
@@ -379,7 +398,6 @@ function chainCaptures(groups: Iterable<Read[]>, scope: Capture["scope"]): Found
         capture: { ...base, expression: rangeOf(kept.chain), reads: mine.map(prefix), offset: firstRead.id.getStart() },
         node: kept.chain,
         fields: fieldsRead(mine, kept.path.length),
-        sources: mine.filter(({ source }) => source !== undefined).map(({ chain }) => chain),
       });
     }
   }
@@ -392,14 +410,14 @@ function addGrouped<K>(groups: Map<K, Read[]>, key: K, read: Read): void {
   groups.set(key, list);
 }
 
-// The arrays of projections that are no name of the instance: an expression, or a module-scope array, is one capture for each text.
+// The arrays of projections the build evaluates: an expression is one capture for each text.
 function builtSources(work: Work, component: ComponentWork, names: Names, sources: readonly Node[]): Found[] {
   const text = (node: Node): string => work.input.tree.text.slice(node.getStart(), node.end);
   const groups = new Map<string, Node[]>();
   for (const source of sources) groups.set(text(source), [...(groups.get(text(source)) ?? []), source]);
   return [...groups.values()].flatMap((group): Found[] => {
     const node = group[0] as Node;
-    const variable = envIn(component, names, node, new Set());
+    const variable = envIn(component, names, node, new Set(), work);
     if (variable !== undefined) {
       reportAt(work, ss1132, node, text(node), variable);
       return [];
@@ -408,7 +426,7 @@ function builtSources(work: Work, component: ComponentWork, names: Names, source
     const whole = items.some((fields) => fields === undefined);
     const reads = group.map(rangeOf);
     const capture = { scope: "instance" as const, element: undefined, expression: rangeOf(node), reads, offset: node.getStart(), shape: "general" as const, pick: undefined, built: true };
-    return [{ first: node.getStart(), capture, node, fields: whole ? undefined : { each: true, reads: items.flatMap((fields) => fields ?? []) }, sources: group }];
+    return [{ first: node.getStart(), capture, node, fields: whole ? undefined : { each: true, reads: items.flatMap((fields) => fields ?? []) } }];
   });
 }
 
@@ -419,12 +437,17 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
   const iteration = new Map<Node, Map<number, Read[]>>();
   const secrets = new Set<number>();
   const sources = [...new Set(syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [list.source])))];
-  const isPlain = (source: Node): boolean => {
+  const plain = sources.flatMap((source) => {
     let base = source;
     while (isPropertyAccessExpression(base)) base = base.expression;
-    return isIdentifier(base) && names.get(base)?.class === "instance";
-  };
-  const built = sources.filter((source) => !isPlain(source));
+    const name = isIdentifier(base) ? names.get(base) : undefined;
+    if (!isIdentifier(base) || (name?.class !== "instance" && name?.class !== "bundled")) return [];
+    return [{ source, start: name.declaration?.start, path: chainOf(work, base).path }];
+  });
+  const built = sources.filter((source) => !plain.some((entry) => entry.source === source));
+  // A module-scope array a projection starts from is captured, and so is every read of it, or its items would have two copies.
+  const isCapturedModule = (name: NameInfo, path: readonly string[]): boolean =>
+    name.class === "bundled" && plain.some((entry) => entry.start === name.declaration?.start && entry.path.every((part, at) => path[at] === part));
   for (const id of clientIdentifiers(component)) {
     const name = names.get(id);
     if (name === undefined || built.some((source) => contains(source, id))) continue;
@@ -432,8 +455,9 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       reportAt(work, ss1134, id, nodeName(work, id, name));
       continue;
     }
-    if (name.class === "bundled") bundled.push(id);
-    if (name.class !== "instance" && name.class !== "iteration") continue;
+    const captured = isCapturedModule(name, chainOf(work, id).path);
+    if (name.class === "bundled" && !captured) bundled.push(id);
+    if (name.class !== "instance" && name.class !== "iteration" && !captured) continue;
     if (assignmentOf(id) !== undefined) {
       reportAt(work, ss1133, id, id.text);
       continue;
@@ -444,7 +468,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       continue;
     }
     const key = name.declaration?.start ?? id.getStart();
-    const variable = envVariable(component, names, key, new Set(), path);
+    const variable = captured ? envIn(component, names, id, new Set(), work) : envVariable(component, names, key, new Set(), path);
     if (variable !== undefined) {
       if (!secrets.has(key)) {
         secrets.add(key);
@@ -452,7 +476,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       }
       continue;
     }
-    if (name.class === "instance") {
+    if (name.class !== "iteration") {
       const source = sources.includes(chain) ? { items: fieldsOfItems(work, component, names, chain) } : undefined;
       addGrouped(instance, key, { id, chain, path, key: computed, ...(source && { source }) });
       continue;
@@ -495,7 +519,6 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       component.captures.push(capture);
       syntax.captureNodes.set(capture, entry.node);
       if (entry.fields !== undefined) syntax.captureFields.set(capture, entry.fields);
-      for (const source of entry.sources ?? []) syntax.sources.set(source, capture);
       if (element !== undefined) syntax.captureElements.set(capture, element);
       if (element !== undefined) return;
       const state = component.states.find((s) => s.initialiser.start === capture.expression.start && capture.reads.length === 0);
@@ -655,7 +678,7 @@ function addField(tree: Tree, path: readonly string[]): void {
   if (name === undefined || tree[name] === true) return;
   if (rest.length === 0) tree[name] = true;
   else {
-    const inner = tree[name] ?? {};
+    const inner: Tree = tree[name] ?? Object.create(null);
     tree[name] = inner;
     addField(inner, rest);
   }
@@ -663,7 +686,7 @@ function addField(tree: Tree, path: readonly string[]): void {
 
 // The fields by name, or undefined once SS1130 is reported for a key.
 function namedFields(work: Work, types: ReadonlyMap<Node, Type>, reads: readonly FieldRead[]): Tree | undefined {
-  const fields: Tree = {};
+  const fields: Tree = Object.create(null);
   let ok = true;
   for (const { path, key } of reads) {
     const type = key === undefined ? undefined : types.get(key);

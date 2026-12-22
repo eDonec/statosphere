@@ -1,7 +1,7 @@
 import type { ClientBody, ComponentModel, Effect, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent, type Rewrite, trimBlock } from "./attach.ts";
-import { hasControls, writeSync } from "./controls.ts";
+import { hasControls } from "./controls.ts";
 import { needsFlush, writeRun } from "./flush.ts";
 
 export function hasEffectsInFlush(component: ComponentModel): boolean {
@@ -16,7 +16,7 @@ export function isReentrant(component: ComponentModel): boolean {
 // Whether a flush may happen before step 7 of the attach order.
 export function isGated(component: ComponentModel): boolean {
   if (!hasEffectsInFlush(component)) return false;
-  return component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
+  return hasControls(component) || component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
 }
 
 export function effectMask(component: ComponentModel): number {
@@ -102,13 +102,9 @@ export function writeClients(out: Splice, component: ComponentModel, source: str
 
 export function writeFirstEffects(out: Splice, component: ComponentModel, source: string): void {
   if (hasEffectsInFlush(component)) {
-    const controls = hasControls(component);
-    out.insert(`${indent}$dirty ${controls ? "|=" : "="} ${isGated(component) ? "$live = " : ""}${firstBit(component)};\n`);
-    if (controls) writeSync(out, component);
-    else out.insert(`${indent}$flush();\n`);
+    out.insert(`${indent}$dirty = ${isGated(component) ? "$live = " : ""}${firstBit(component)};\n${indent}$flush();\n`);
     return;
   }
-  writeSync(out, component);
   component.effects.forEach((entry, index) => {
     writeOnce(out, component, source, entry, resultOf(component, entry, `$u${index}`, false));
   });

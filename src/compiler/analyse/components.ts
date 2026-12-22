@@ -78,7 +78,6 @@ function emptySyntax(): ComponentSyntax {
     captureNodes: new Map(),
     captureElements: new Map(),
     captureFields: new Map(),
-    sources: new Map(),
     unbounded: false,
     loopIndex: new Map(),
     marked: new Map(),

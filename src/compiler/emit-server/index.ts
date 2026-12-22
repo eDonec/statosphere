@@ -171,11 +171,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const headNames = headImportNames(tree);
   refuseContextOutsideComponents(tree, source, file, new Set(components), tags, headNames);
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component.island]));
-  let islands = false;
   for (const fn of components) {
     const island = liveStarts.get(fn.getStart());
     const data = island === undefined || island === "never" ? "" : `, $data = $island(${literal(island)})`;
-    if (data !== "") islands = true;
     const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${data}`;
     const params = fn.parameters;
     const first = params[0];
@@ -227,7 +225,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     emitNode: (node) => emitNode(node),
   };
   if (live !== undefined) e.helpers.add("$c");
-  if (islands) e.helpers.add("$island");
+  if (input.model?.components.some(({ island }) => island !== "never")) e.helpers.add("$island");
   const clientOnly = new Set((input.model?.clientOnlyImports ?? []).map((range) => range.start));
 
   const plain = (node: Node): (() => void) | undefined => {

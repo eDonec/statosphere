@@ -1,6 +1,6 @@
 import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
-import { type RenderContext, stateOf } from "./context.ts";
+import { type RenderContext, reportOnce, stateOf } from "./context.ts";
 import { escapeAttribute, join, type Part } from "./html.ts";
 
 type Refused = { bad: string; found: string };
@@ -96,7 +96,7 @@ function pick(value: unknown, fields: Fields): unknown {
   return Object.fromEntries(
     Object.entries(fields).flatMap(([name, inner]): [string, unknown][] => {
       const found = (value as Record<string, unknown>)[name];
-      return found === undefined ? [] : [[name, inner === true ? found : pick(found, inner)]];
+      return found === undefined || found === (Object.prototype as unknown as Record<string, unknown>)[name] ? [] : [[name, inner === true ? found : pick(found, inner)]];
     }),
   );
 }
@@ -107,9 +107,7 @@ export function $pick(value: unknown, fields: Fields, each = false): unknown {
 
 function measure(ctx: RenderContext, file: string, at: number, json: string): void {
   const bytes = Buffer.byteLength(json);
-  const page = stateOf(ctx);
-  if (bytes <= warnFrom || page.diagnostics.some((d) => d.code === ss3020.code && d.file === file && d.start === at)) return;
-  page.diagnostics.push({ code: ss3020.code, severity: ss3020.severity, file, start: at, end: at, message: ss3020.message(bytes), fix: ss3020.fix(bytes) });
+  if (bytes > warnFrom) reportOnce(ctx, { code: ss3020.code, severity: ss3020.severity, file, start: at, end: at, message: ss3020.message(bytes), fix: ss3020.fix(bytes) });
 }
 
 const strategies: readonly unknown[] = ["visible", "idle", "interact"];
@@ -152,8 +150,7 @@ export function $c(
   }
   measure(ctx, file, at, json);
   data.write = (html) => {
-    const all = [json.slice(0, -1), ...data.positions.map((all) => JSON.stringify(all))].join(",");
-    const text = `${all}]`;
+    const text = `${[json.slice(0, -1), ...data.positions.map((places) => JSON.stringify(places))].join(",")}]`;
     stateOf(ctx).captured(id, Buffer.byteLength(text));
     return `${html}<script type="application/json" data-d>${text.replaceAll("<", "\\u003c")}</script>`;
   };

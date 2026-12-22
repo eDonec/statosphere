@@ -26,12 +26,13 @@ import {
   jsxTagName,
   mapCallbackOf,
   type Node,
+  type ObjectBindingPattern,
   unwrapAll,
   walk,
 } from "../ts/nodes.ts";
 import type { SideElement } from "./branches.ts";
 import { accessedFrom, chainOf, type FieldRead, type Names } from "./captures.ts";
-import { assignmentOf, callsMask, maskOf } from "./classify.ts";
+import { assignmentOf, readMask } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
 import { type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { innerLoop, isHtml, placeOf } from "./markers.ts";
@@ -52,9 +53,8 @@ export interface ListForm {
 
 type Root = { kind: "source"; node: Node } | { kind: "state" | "reported" } | undefined;
 
-export function readsState(component: ComponentWork, names: Names, node: Node): boolean {
-  const { reads, calls } = maskOf(component, names, node);
-  return (reads | callsMask(calls, "reads")) !== 0;
+function readsState(component: ComponentWork, names: Names, node: Node): boolean {
+  return readMask(component, names, node) !== 0;
 }
 
 function chainRoot(component: ComponentWork, names: Names, node: Node): Root {
@@ -179,7 +179,7 @@ export function setProjections(work: Work): void {
         list: rangeOf(list.list),
         row: rangeOf(list.row),
         source: rangeOf(list.source),
-        capture: syntax.sources.get(list.source)?.slot as number,
+        optional: work.input.tree.text.slice(list.list.getStart(), list.site.arguments[0]?.getStart()).includes("?."),
         mask: reads,
         scope: component.elements.find(({ marker }) => marker === element)?.scope,
       });
@@ -188,30 +188,32 @@ export function setProjections(work: Work): void {
   }
 }
 
-function readsOfItem(work: Work, names: Names, fn: ArrowFunction | FunctionExpression, found: FieldRead[]): boolean {
+// The fields a pattern takes, or false for one that needs the whole value.
+function readsOfPattern(pattern: ObjectBindingPattern, path: readonly string[], found: FieldRead[]): boolean {
+  return pattern.elements.every((element) => {
+    const { name } = element;
+    const key = element.propertyName ?? name;
+    if (element.dotDotDotToken !== undefined || key === undefined || !isIdentifier(key) || name === undefined) return false;
+    const inner = [...path, key.text];
+    if (isObjectBindingPattern(name)) return element.initializer === undefined && readsOfPattern(name, inner, found);
+    if (!isIdentifier(name)) return false;
+    found.push({ path: inner, key: undefined, node: name });
+    return true;
+  });
+}
+
+function readsOfItem(work: Work, names: Names, fn: ArrowFunction | FunctionExpression, indexed: boolean, found: FieldRead[]): boolean {
   if (fn.parameters.length > 2) return false;
   if (isFunctionExpression(fn) && identifiersIn(fn).some(({ text }) => text === "arguments")) return false;
   return fn.parameters.every((parameter, index) => {
     if (parameter.dotDotDotToken !== undefined) return false;
     const { name } = parameter;
-    if (index === 1 && isIndexParameter(fn)) return true;
-    if (isObjectBindingPattern(name)) {
-      return name.elements.every((element) => {
-        const key = element.propertyName ?? element.name;
-        if (element.dotDotDotToken !== undefined || key === undefined || !isIdentifier(key) || element.name === undefined) return false;
-        found.push({ path: [key.text], key: undefined, node: element.name });
-        return true;
-      });
-    }
+    if (index === 1 && indexed) return true;
+    if (isObjectBindingPattern(name)) return readsOfPattern(name, [], found);
     if (!isIdentifier(name)) return false;
     const start = name.getStart();
     return identifiersIn(fn).every((id) => id === name || names.get(id)?.declaration?.start !== start || readOfItem(work, id, found));
   });
-}
-
-function isIndexParameter(fn: Node): boolean {
-  const call = fn.parent;
-  return isCallExpression(call) && isPropertyAccessExpression(call.expression) && call.expression.name.text === "filter";
 }
 
 function readOfItem(work: Work, id: Identifier, found: FieldRead[]): boolean {
@@ -220,7 +222,7 @@ function readOfItem(work: Work, id: Identifier, found: FieldRead[]): boolean {
     return true;
   }
   const { chain, path, key } = chainOf(work, id);
-  if (path.length === 0 && key === undefined) return false;
+  if ((path.length === 0 && key === undefined) || path.includes("__proto__")) return false;
   found.push({ path, key, node: key === undefined ? chain : chain.parent });
   return true;
 }
@@ -241,7 +243,7 @@ function followUse(work: Work, component: ComponentWork, names: Names, from: Nod
     if (method === "filter" || method === "toSorted") {
       const callback = call.arguments[0];
       if (callback === undefined || !(isArrowFunction(callback) || isFunctionExpression(callback))) return false;
-      if (!readsOfItem(work, names, callback, found)) return false;
+      if (!readsOfItem(work, names, callback, method === "filter", found)) return false;
     }
     return followUse(work, component, names, call, found);
   }

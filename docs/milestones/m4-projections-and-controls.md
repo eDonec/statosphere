@@ -77,8 +77,8 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | C3 | B | `SS1142` is decided by the type of the bound expression: every member of it a string, or every member a number, for `value`; a boolean for `checked`. `null`, `undefined`, a mix of string and number, `any` and `unknown` are refused | Accept `string \| undefined`: the control would show the text "undefined" |
 | C4 | B | `value` on an `<input>` whose `type` is written as `checkbox`, `radio`, `button`, `submit`, `reset`, `hidden` or `image` is written by the flush only: the visitor cannot edit it | Read it back anyway: harmless, and bytes for nothing |
 | C5 | B | At build time `value` on a `<select>` marks the matching `<option>` as `selected`, and `value` on a `<textarea>` is its text, for any value and not only for state. HTML has no `value` attribute on either. A `<textarea>` with both `value` and children is a build error with no `SS` code | Write the attribute: the page would show the first option until the script runs |
-| C6 | B | The state is read after the `$client` bodies, in one step that ends in one flush. With effects that is the flush that runs them for the first time. The step runs again at `pageshow`: Chromium restores values just before that event and fires nothing else | Read at attach only, as first planned: the browser test on the people page showed the restored search in the control and every row in the table |
-| C7 | B | A control bound to a `number` is written only when its number differs | Write it always: `1.` becomes `1` while the visitor types `1.5` |
+| C6 | B | The state is read after the lookups and before the listeners and the `$client` bodies, in one step that ends in one flush, which runs no effect. The step runs again at `pageshow`: Chromium restores values just before that event and fires nothing else | Read at attach only, as first planned: the browser test on the people page showed the restored search in the control and every row in the table |
+| C7 | B | A control bound to a `number` is written only when its number differs, `NaN` being equal to itself | Write it always: `1.` becomes `1` while the visitor types `1.5` |
 | C8 | S | With effects, the controls that are only written have a dirty bit of their own | The bit of the state: an effect that reads the state would run again at `pageshow` |
 | C9 | B | `value` bound to state on a file input is refused by position | Emit it: setting it throws in the browser |
 
@@ -196,6 +196,14 @@ A fresh-context readiness review of the first draft reported 12 findings. All we
 10. A `<textarea>` keeps a leading newline.
 11. The first design moved every visible row when one was hidden. Hidden rows now stay in place.
 12. A leading link that reads no state is evaluated by the build only.
+
+Three lenses read the finished diff. Every finding below was reproduced, fixed, and given a test:
+
+- **Security.** A secret reached the island through a `$derived` source with no `SS1132`; a nested pattern in a callback shipped the whole nested object; a field named `constructor` wrote to `Object` inside the compiler.
+- **Correctness.** Two derived constants in a row made build-only code client code, which shipped every row; a `<select>` root never got its island; a module-scope array read inside its own chain was a second copy; the controls were read after the `$client` bodies, against `SPEC.md` 10.2; a missing array written with `?.` threw at the first flush; a control that is not `type="number"` showed "NaN" while a visitor typed `-5`.
+- **Size.** About 40 lines of duplication removed.
+
+Two findings became rules in `SPEC.md` 11.1 instead of code, and are for the owner to confirm: a state-free `$derived` that other client code reads is computed in the browser from the whole array, and the item of a row is a copy, so it is never `===` to an item of the projected array.
 
 ## Walked
 

@@ -7,7 +7,7 @@ const press = (page: Page, name: string): Promise<void> => page.getByRole("butto
 test.describe("projections", () => {
   let errors: string[];
   test.beforeEach(async ({ page }) => {
-    errors = await attach(page, "projection", { "section": "People", "main > table": "Rows", "main > div": "Colours", "form": "Edits" });
+    errors = await attach(page, "projection", { "section": "People", "main > table": "Rows", "main > div": "Colours", "form": "Edits", "aside": "Levels" });
   });
   test.afterEach(() => expect(errors).toEqual([]));
 
@@ -60,6 +60,13 @@ test.describe("projections", () => {
     expect(await visible(page.locator("main > div li"))).toEqual(["red", "green", "blue"]);
   });
 
+  test("a module-scope array read inside its own chain is one array, and a list that is missing stops nothing", async ({ page }) => {
+    expect(await visible(page.locator("aside ol li"))).toEqual(["mid", "high"]);
+    await page.locator("aside ol").click();
+    expect(await visible(page.locator("aside ol li"))).toEqual(["high"]);
+    await expect(page.locator("aside output")).toHaveText("2");
+  });
+
   test("a handler that a move runs is not lost", async ({ page }) => {
     const input = page.locator("form input").first();
     await input.focus();
@@ -80,6 +87,16 @@ test.describe("data islands and narrowed captures", () => {
       await expect(page.locator(`${root} button`)).toBeDisabled();
       expect(errors).toEqual([]);
     }
+  });
+
+  test("a <select> root with a projection of its options reads its island", async ({ page }) => {
+    const errors = await attach(page, "data-island", { "main > select": "Picker" });
+    const select = page.locator("main > select");
+    await expect(select).toHaveValue("b");
+    await select.selectOption("a");
+    await expect(select).toHaveValue("a");
+    expect(await select.locator("option:not([hidden])").allTextContents()).toEqual(["a"]);
+    expect(errors).toEqual([]);
   });
 
   test("a computed key and nested fields read what was captured", async ({ page }) => {
@@ -122,6 +139,17 @@ test.describe("control bindings", () => {
     await page.locator("input:not([type])").first().fill("typed");
     await page.getByRole("button", { name: "Reset" }).click();
     await expect(page.locator("input:not([type])").first()).toHaveValue("");
+    expect(errors).toEqual([]);
+  });
+
+  test("a control that holds no number yet is left as it is typed", async ({ page }) => {
+    const errors = await attach(page, "control-binding", roots);
+    const number = page.locator('input[data-r$="1"][type="number"]');
+    await number.evaluate((control) => control.setAttribute("type", "text"));
+    const text = page.locator('input[type="text"]');
+    await text.fill("");
+    await text.pressSequentially("-5");
+    await expect(text).toHaveValue("-5");
     expect(errors).toEqual([]);
   });
 });

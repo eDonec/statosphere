@@ -96,6 +96,7 @@ export type {
   JsxFragment,
   JsxSelfClosingElement,
   Node,
+  ObjectBindingPattern,
   SourceFile,
   TypeNode,
 } from "typescript/ast";

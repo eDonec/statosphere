@@ -47,13 +47,13 @@ export function $Names($root) {
       $in1.delete($el);
     });
   };
-  $e0.addEventListener("input", (e) => {
-    (query = e.currentTarget.value);
-    $flush();
-  });
   const $sync = () => {
     if (query !== (query = $e0.value)) $flush();
   };
   $sync();
   addEventListener("pageshow", $sync);
+  $e0.addEventListener("input", (e) => {
+    (query = e.currentTarget.value);
+    $flush();
+  });
 }

@@ -276,12 +276,13 @@ function contentPieces(
     return;
   }
   if (rawTextElements.has(tag)) rawTextPieces(e, tag, children, pieces);
-  else if (held !== undefined) heldPieces(e, held, tag, children, pieces);
-  else if (e.live?.island(opening) === true) {
-    const inner: Piece[] = [() => e.out.insert("$data")];
-    childrenPieces(e, children, inner, undefined);
-    pieces.push(() => writeCall(e, "$d", inner));
-  } else childrenPieces(e, children, pieces, e.headTarget?.element === node ? e.headTarget : undefined);
+  else {
+    const island = e.live?.island(opening) === true;
+    const inner: Piece[] = island ? [() => e.out.insert("$data")] : pieces;
+    if (held !== undefined) heldPieces(e, held, tag, children, inner);
+    else childrenPieces(e, children, inner, e.headTarget?.element === node ? e.headTarget : undefined);
+    if (island) pieces.push(() => writeCall(e, "$d", inner));
+  }
 }
 
 function heldValue(opening: JsxTagged): JsxAttribute | undefined {

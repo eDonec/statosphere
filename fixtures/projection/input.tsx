@@ -74,6 +74,19 @@ export function Edits({ people }: { people: Person[] }) {
   );
 }
 
+const LEVELS = [{ name: "low" }, { name: "mid" }, { name: "high" }];
+
+export function Levels({ data }: { data: { tags: string[] } | null }) {
+  let from = $state(1);
+  return (
+    <aside>
+      <ol onClick={() => (from += 1)}>{LEVELS.filter((level) => LEVELS.indexOf(level) >= from).map((level) => <li key={level.name}>{level.name}</li>)}</ol>
+      <ul>{data?.tags.slice(from).map((tag) => <li key={tag}>{tag}</li>)}</ul>
+      <output>{from}</output>
+    </aside>
+  );
+}
+
 const people: Person[] = [
   { id: 1, name: "Zoe", team: "Core", retired: false },
   { id: 2, name: "Adam </script>", team: "Web", retired: false },
@@ -88,6 +101,7 @@ export default function Page() {
       <Rows people={people} />
       <Colours />
       <Edits people={people} />
+      <Levels data={null} />
     </main>
   );
 }
