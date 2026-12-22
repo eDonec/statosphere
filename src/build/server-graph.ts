@@ -14,6 +14,7 @@ import {
   type ServerRecord,
   statoPlugin,
   toRootPath,
+  type SiblingCache,
 } from "../compiler/plugin.ts";
 import { createSiteResolve } from "../compiler/site-resolve.ts";
 import { createQueries } from "../compiler/ts/queries.ts";
@@ -78,7 +79,7 @@ export function createServerGraph(
   routes: readonly Route[],
   session: Session,
   root: string,
-  dev?: { store: ModuleStore; cache: ModelCache<Compiled> },
+  dev?: { store: ModuleStore; cache: ModelCache<Compiled>; siblings: SiblingCache },
 ): ServerGraph {
   const absRoot = resolve(root);
   const store = dev?.store ?? createModuleStore(cacheDir(absRoot));
@@ -101,7 +102,7 @@ export function createServerGraph(
     record,
     models,
     ids,
-    ...(dev === undefined ? {} : { dev: true, cache: dev.cache }),
+    ...(dev === undefined ? {} : { dev: true, cache: dev.cache, siblings: dev.siblings }),
   });
 
   const behaviours = (): Registered[] =>

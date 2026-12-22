@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -469,6 +469,24 @@ describe("the dev server after a failure or an unusual edit", () => {
     await project.after(() => project.edit("src/level.ts", "string", '"h1" | "h2"'));
     assert.match((await text(project, "/level/")).body, /<h2>Level<\/h2>/);
     await project.after(() => project.remove("src/pages/level.tsx"));
+  });
+
+  test("an edit looks no import up again whose files are as they were", async (t) => {
+    const parts = Array.from({ length: 12 }, (_, n) => `Part${n}`);
+    await project.after(() => {
+      for (const name of parts) project.write(`src/parts/${name}.tsx`, `export function ${name}() {\n  return <p>${name} old</p>;\n}\n`);
+      project.write(
+        "src/pages/parts.tsx",
+        `${parts.map((name) => `import { ${name} } from "../parts/${name}.tsx";`).join("\n")}\nconst all = [${parts.join(", ")}];\nexport default function Page() {\n  return <main>{all.map((Part) => <Part />)}</main>;\n}\n`,
+      );
+    });
+    const asked = t.mock.method(realpathSync, "native");
+    await project.after(() => project.edit("src/parts/Part0.tsx", "old", "new"));
+    assert.match((await text(project, "/parts/")).body, /Part0 new.*Part1 old/);
+    const files = asked.mock.calls.map(({ arguments: [path] }) => String(path)).filter((path) => path.includes("Part"));
+    assert.ok(files.length <= 1, files.join("\n"));
+    await project.after(() => project.remove("src/pages/parts.tsx"));
+    await project.after(() => project.remove("src/parts"));
   });
 
   test("a stylesheet imported deep below a handler's module is linked", async () => {
