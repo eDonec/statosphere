@@ -22,6 +22,7 @@ import {
   $t,
   $textarea,
   $u,
+  $url,
   $v,
   createContext,
   finish,
@@ -207,6 +208,27 @@ describe("safeUrl", () => {
   test("leading control characters and spaces are skipped, and an allowed URL comes back unchanged", () => {
     for (const url of ["\x01javascript:alert(1)", "\x00 \tjavascript:x"]) assert.equal(safeUrl(url, false), "#", JSON.stringify(url));
     assert.equal(safeUrl("  https://example.com/", false), "  https://example.com/");
+  });
+});
+
+describe("$url", () => {
+  test("writes what safeUrl allows, escaped, and # for the rest", () => {
+    assert.equal($url("href", "/a?x=1&y=2", "a"), ` href="/a?x=1&amp;y=2"`);
+    assert.equal($url("href", "javascript:alert(1)", "a"), ` href="#"`);
+    assert.equal($url("data", "javascript:alert(1)", "object"), ` data="#"`);
+    assert.equal($url("href", 5, "a"), ` href="5"`);
+  });
+
+  test("follows the attribute table for a value that is no URL", () => {
+    for (const value of [null, undefined, false]) assert.equal($url("href", value, "a"), "");
+    assert.equal($url("href", true, "a"), ` href=""`);
+  });
+
+  test("data:image/ and blob: pass only on the src of a media element", () => {
+    assert.equal($url("src", "blob:https://example.com/1", "video"), ` src="blob:https://example.com/1"`);
+    assert.equal($url("src", "data:image/png,x", "img"), ` src="data:image/png,x"`);
+    assert.equal($url("src", "data:image/png,x", "iframe"), ` src="#"`);
+    assert.equal($url("poster", "data:image/png,x", "video"), ` poster="#"`);
   });
 });
 

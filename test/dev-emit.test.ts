@@ -53,6 +53,18 @@ const branches = `export function Panels({ rows }: { rows: string[] }) {
 }
 `;
 
+const links = `export function Link() {
+  let to = $state<string | null>("/a/");
+  let face = $state("/a.png");
+  return (
+    <p onClick={() => { to = null; face = "/b.png"; }}>
+      <a href={to}>A</a>
+      <img src={face} alt="" />
+    </p>
+  );
+}
+`;
+
 const waits = `export function Late() {
   let n = $state(0);
   const poll = async () => {
@@ -79,6 +91,7 @@ const emitter = openEmitter("dev-emit", {
   "events.tsx": events,
   "branches.tsx": branches,
   "waits.tsx": waits,
+  "links.tsx": links,
   "effects.tsx": effects, "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
 after(() => {
   emitter.close();
@@ -140,6 +153,13 @@ describe("the dev form of the client variant", () => {
     assert.match(text, /\$same\(\$e2, "Panel_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\$copy\.textContent = rows\.length;/);
     assert.equal(text.split("$shown($e1, ").length - 1, 2);
     assert.match(code("tabs.tsx"), /\.forEach\(\(\$el\) => \{\n\s+const i = \+\$el\.dataset\.i;\n\s+\$same\(\$el, /);
+  });
+
+  test("a URL attribute is compared through safeUrl, as the flush writes it", () => {
+    const text = code("links.tsx");
+    assert.match(text, /^import \{ \$find, .* \} from "stato:dev";\nimport \{ safeUrl as \$safeUrl \} from "stato:helper\/safe-url";\n/);
+    assert.match(text, /\$same\(\$e1, "Link_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\$copy\.setAttribute\("src", \$safeUrl\(face, 1\)\);/);
+    assert.ok(text.includes('(to) == null || (to) === false ? $copy.removeAttribute("href") : $copy.setAttribute("href", $safeUrl('));
   });
 
   test("dispose ends the flush first and then runs the cleanups of the effects", () => {

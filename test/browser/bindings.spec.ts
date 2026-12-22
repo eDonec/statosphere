@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Binding, BindingTarget } from "../../src/compiler/analyse/model.ts";
 import { bindingStatement } from "../../src/compiler/emit-client/bindings.ts";
-import { $a } from "../../src/render/attributes.ts";
+import { safeUrl } from "../../src/client/safe-url.ts";
+import { $a, $url } from "../../src/render/attributes.ts";
 
 type Shape = Binding["shape"];
 type Compare = "attribute" | "style" | "text";
@@ -16,7 +17,10 @@ interface Row {
   compare: Compare;
   value?: (v: string) => string;
   server?: (v: unknown) => string;
+  more?: readonly unknown[];
 }
+
+const urls = ["/a/?b=1&c=2", "javascript:alert(1)", " java\tscript:alert(1)", "data:image/png,x"];
 
 const values: readonly unknown[] = [true, false, null, undefined, 0, 1, "", "x"];
 
@@ -83,6 +87,8 @@ const rows: readonly Row[] = [
   { name: "data-*, general", target: { kind: "attribute", name: "data-x" }, shapes: ["general"], tag: "p", html: true, attribute: "data-x", compare: "attribute" },
   { name: "aria-* not in ariaProperties", target: { kind: "attribute", name: "aria-controls" }, shapes: ["boolean", "string", "number", "general"], tag: "p", html: true, attribute: "aria-controls", compare: "attribute" },
   { name: "any other name, general", target: { kind: "attribute", name: "title" }, shapes: ["general"], tag: "p", html: true, attribute: "title", compare: "attribute" },
+  { name: "a URL attribute", target: { kind: "url", name: "href", media: false }, shapes: ["boolean", "string", "number", "general"], tag: "a", html: true, attribute: "href", compare: "attribute", more: urls, server: (v) => $url("href", v, "a") },
+  { name: "a URL attribute, media", target: { kind: "url", name: "src", media: true }, shapes: ["string", "general"], tag: "img", html: true, attribute: "src", compare: "attribute", more: urls, server: (v) => $url("src", v, "img") },
   { name: "text", target: { kind: "text" }, shapes: ["string", "number"], tag: "p", html: true, attribute: "", compare: "text" },
 ];
 
@@ -112,7 +118,7 @@ interface Case {
 
 function casesOf(row: Row): Case[] {
   return row.shapes.flatMap((shape) =>
-    values.filter(inShape[shape]).map((v) => {
+    [...values, ...(row.more ?? [])].filter(inShape[shape]).map((v) => {
       const value = literal(v);
       const written = row.value === undefined ? value : row.value(value);
       return {
@@ -131,7 +137,8 @@ for (const row of rows) {
     await page.setContent("<!doctype html><title>parity</title><body></body>");
     const cases = casesOf(row);
     const results = await page.evaluate(
-      ({ row, cases }) => {
+      ({ row, cases, helper }) => {
+        const safeUrl = new Function(`return ${helper}`)();
         const svg = "http://www.w3.org/2000/svg";
         const document = (globalThis as unknown as { document: PageDocument }).document;
         const read = (el: PageElement): string | null => {
@@ -142,7 +149,7 @@ for (const row of rows) {
         return cases.map((c) => {
           const el = row.html ? document.createElement(row.tag) : document.createElementNS(svg, row.tag);
           document.body.append(el);
-          new Function("el", `${c.statement};`)(el);
+          new Function("el", "$safeUrl", `${c.statement};`)(el, safeUrl);
           const template = document.createElement("template");
           template.innerHTML = row.html ? `<${row.tag}${c.server}></${row.tag}>` : `<svg><${row.tag}${c.server}></${row.tag}></svg>`;
           const parsed = row.html ? template.content.firstElementChild : (template.content.firstElementChild?.firstElementChild ?? null);
@@ -151,7 +158,7 @@ for (const row of rows) {
           return { shape: c.shape, value: c.value, statement: c.statement, client: read(el), server: expected };
         });
       },
-      { row: { tag: row.tag, html: row.html, attribute: row.attribute, compare: row.compare }, cases },
+      { row: { tag: row.tag, html: row.html, attribute: row.attribute, compare: row.compare }, cases, helper: safeUrl.toString() },
     );
     expect(results.length).toBeGreaterThan(0);
     for (const result of results) {

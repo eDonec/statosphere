@@ -346,7 +346,14 @@ function attributePieces(e: ServerEmit, attribute: JsxAttribute, tag: string, pi
   const bound = value !== undefined && isJsxExpression(value) ? value.expression : undefined;
   if (e.side === "off" && bound !== undefined && e.live?.isBinding(bound) === true) return;
   const lower = name.toLowerCase();
-  if (isUrlAttribute(lower, tag)) {
+  if (isUrlAttribute(lower, tag) && bound !== undefined && e.live?.isBinding(bound) === true) {
+    pieces.push(() => {
+      e.helpers.add("$url");
+      e.out.insert(`$url(${literal(lower)}, `);
+      writeValue(e, attribute);
+      e.out.insert(`, ${literal(tag)})`);
+    });
+  } else if (isUrlAttribute(lower, tag)) {
     pieces.push(() => {
       e.helpers.add("$u");
       e.out.insert(`$u(${literal(lower)}, `);

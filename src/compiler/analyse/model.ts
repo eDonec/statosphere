@@ -209,6 +209,7 @@ export type BindingTarget =
   | { kind: "aria"; property: string }
   | { kind: "boolean"; name: string }
   | { kind: "attribute"; name: string }
+  | { kind: "url"; name: string; media: boolean }
   | { kind: "class"; form: "string" }
   | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
   | { kind: "style"; form: "string" }

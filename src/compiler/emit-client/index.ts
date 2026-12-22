@@ -1,6 +1,7 @@
 import type { ModuleModel } from "../analyse/model.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
 import { writeAttach } from "./attach.ts";
+import { urlCheck } from "./bindings.ts";
 
 export const devModule = "stato:dev";
 
@@ -19,6 +20,9 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   const out = createSplice(source);
   if (model.components.some((component) => component.live && component.dev)) {
     out.insert(`import { $find, $freeze, $instance, $loop, $same, $shown } from "${devModule}";\n`);
+  }
+  if (model.components.some((component) => component.live && component.bindings.some(({ target }) => target.kind === "url"))) {
+    out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
   }
   const kept = [...model.clientImports, ...model.clientScope];
   for (const range of kept) {

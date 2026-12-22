@@ -112,13 +112,6 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "none",
   ],
   [
-    "url",
-    box(['let url = $state("/a/");', "return <div><a href={url}>A</a></div>;"]),
-    "href=",
-    "A URL attribute (`href`) bound to state",
-    5,
-  ],
-  [
     "class-form",
     box(["let n = $state(0);", "return <p class={n}>{n}</p>;"]),
     "n}>",
@@ -414,7 +407,6 @@ for (const [name, source] of reviewCoded) files[`review/coded-${name}.tsx`] = so
 
 const decisionRefusals: readonly (readonly [string, string, string, string, number | "none"])[] = [
   ["srcdoc", box(['let html = $state("");', "return <div><iframe srcdoc={html} /></div>;"]), "srcdoc=", "An `srcdoc` attribute bound to state", "none"],
-  ["object-data", box(['let url = $state("/a.pdf");', "return <div><object data={url} /></div>;"]), "data=", "A URL attribute (`data`) bound to state", 5],
   ...(
     [
       ["wrapper-svg", "<svg><text>Clicked {n} times</text></svg>", "text"],
@@ -432,6 +424,24 @@ const decisionRefusals: readonly (readonly [string, string, string, string, numb
     "none",
   ]),
 ];
+const urlBindings: readonly (readonly [string, string, string, string, boolean, string])[] = [
+  ["href", "string", "<a href={url}>A</a>", "href", false, "string"],
+  ["a value that may be null", "string | null", "<a href={url}>A</a>", "href", false, "general"],
+  ["an upper-case name", "string", "<a HREF={url}>A</a>", "href", false, "string"],
+  ["src on a media element", "string", '<img alt="" src={url} />', "src", true, "string"],
+  ["src on an element that is not media", "string", "<iframe src={url} />", "src", false, "string"],
+  ["poster", "string", "<video poster={url} />", "poster", false, "string"],
+  ["data on object", "string", "<object data={url} />", "data", false, "string"],
+  ["xlink:href", "string", "<svg><use xlink:href={url} /></svg>", "xlink:href", false, "string"],
+  ["src on a tag that is always a media element", "string", "<Media src={url} />", "src", true, "string"],
+  ["src on a tag that is never one", "string", "<Frame src={url} />", "src", false, "string"],
+];
+urlBindings.forEach(([, type, jsx], index) => {
+  files[`decisions/url-${index}.tsx`] = box(
+    [`let url = $state<${type}>("/a/");`, `return <div onClick={() => (url = "/b/")}>${jsx}</div>;`],
+    '{ media: Media, frame: Frame }: { media: "audio" | "video"; frame: "iframe" }',
+  );
+});
 for (const [name, source] of decisionRefusals) files[`decisions/${name}.tsx`] = source;
 const wrapperKept: readonly (readonly [string, string, boolean])[] = [
   ["the only child of <text> inside <svg>", "<svg><text>{n}</text></svg>", false],
@@ -1009,8 +1019,8 @@ describe("named refusals 7 to 24", () => {
     });
   }
 
-  test("the rows that are left hold 20 cases, with refusals 1 to 6", () => {
-    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 20);
+  test("the rows that are left hold 19 cases, with refusals 1 to 6", () => {
+    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 19);
   });
 });
 
@@ -1501,6 +1511,14 @@ describe("the owner decisions of 2026-11-23", () => {
       const { model, diagnostics } = analyse(inputOf(`decisions/wrapper-kept-${index}.tsx`));
       assert.deepEqual(diagnostics, []);
       assert.deepEqual(model.components[0]?.elements.map((e) => e.wrapper), [wrapper]);
+    });
+  });
+
+  urlBindings.forEach(([name, , , attribute, media, shape], index) => {
+    test(`compiles a URL attribute bound to state: ${name}`, () => {
+      const { model, diagnostics } = analyse(inputOf(`decisions/url-${index}.tsx`));
+      assert.deepEqual(diagnostics, []);
+      assert.deepEqual(model.components[0]?.bindings.map((b) => [b.target, b.shape]), [[{ kind: "url", name: attribute, media }, shape]]);
     });
   });
 

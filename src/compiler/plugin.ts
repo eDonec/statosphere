@@ -1,6 +1,7 @@
-import { realpathSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { build as esbuild, type Loader, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
 import type { Route } from "../router/routes.ts";
 import { isNodeModule, nodeImport } from "./analyse/captures.ts";
@@ -438,6 +439,16 @@ export function componentEntryPath(id: string): string {
   return `stato:component/${id}`;
 }
 
+const ownFile = fileURLToPath(import.meta.url);
+
+function helperFile(name: string): string {
+  const file = resolve(dirname(ownFile), "..", "client", `${name}${extname(ownFile)}`);
+  if (!/^[a-z-]+$/.test(name) || statSync(file, { throwIfNoEntry: false })?.isFile() !== true) {
+    throw new Error(`StatoSphere has no browser helper named ${JSON.stringify(name)}: ${file} is not a file.`);
+  }
+  return file;
+}
+
 const builtinProbe = Symbol("builtin probe");
 
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
@@ -459,6 +470,12 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   });
 
   build.onResolve({ filter: /^stato:dev$/ }, () => ({ path: options.devUrl ?? devModule, external: true }));
+
+  build.onResolve({ filter: /^stato:helper\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato", sideEffects: false }));
+  build.onLoad({ filter: /^helper\//, namespace: "stato" }, (args) => ({
+    contents: readFileSync(helperFile(args.path.slice("helper/".length)), "utf8"),
+    loader: extname(ownFile) === ".ts" ? "ts" : "js",
+  }));
 
   build.onResolve({ filter: /^stato:component\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
   build.onLoad({ filter: /^component\//, namespace: "stato" }, (args) => {

@@ -1,5 +1,7 @@
 import type { Binding, BindingTarget } from "../analyse/model.ts";
 
+export const urlCheck = "$safeUrl";
+
 function unsupported(target: BindingTarget, shape: Binding["shape"]): never {
   throw new Error(`No binding statement exists for a ${target.kind} binding of shape ${shape}; analyse should have refused it.`);
 }
@@ -38,6 +40,13 @@ export function bindingStatement(
       const key = JSON.stringify(target.property);
       if (shape === "string" || shape === "number") return `${element}.style.setProperty(${key}, ${value})`;
       return absentOrSet(value, `${element}.style.removeProperty(${key})`, `${element}.style.setProperty(${key}, ${value})`);
+    }
+    case "url": {
+      const name = JSON.stringify(target.name);
+      const set = (url: string): string => `${element}.setAttribute(${name}, ${urlCheck}(${url}, ${target.media ? 1 : 0}))`;
+      if (shape === "string") return set(value);
+      if (shape === "number") return set(`String(${value})`);
+      return absentOrSet(value, `${element}.removeAttribute(${name})`, set(`(${value}) === true ? "" : String(${value})`));
     }
     case "attribute": {
       const name = JSON.stringify(target.name);
