@@ -277,6 +277,41 @@ describe("the record of what an instance sets up", () => {
     assert.equal(one.readyState, 3);
   });
 
+  test("a socket that opens itself again from `onclose` stops when its instance is replaced", async () => {
+    class Socket extends EventTarget {
+      static CLOSED = 3;
+      static made = 0;
+      readyState = 1;
+      #closed: Work | null = null;
+      constructor() {
+        super();
+        Socket.made += 1;
+      }
+      get onclose(): Work | null {
+        return this.#closed;
+      }
+      set onclose(value: Work | null) {
+        this.#closed = value;
+      }
+      close(): void {
+        this.readyState = 3;
+        setImmediate(() => this.#closed?.call(this));
+      }
+    }
+    const scope = { EventTarget: class extends EventTarget {}, WebSocket: Socket };
+    install(scope);
+    const connect = (): void => {
+      if (Socket.made < 10) new scope.WebSocket().onclose = connect;
+    };
+    a.run(connect);
+    a.dispose();
+    for (let i = 0; i < 20; i += 1) await new Promise((done) => setImmediate(done));
+    assert.equal(Socket.made, 1);
+    a.run(connect);
+    for (let i = 0; i < 20; i += 1) await new Promise((done) => setImmediate(done));
+    assert.equal(Socket.made, 2);
+  });
+
   test("the code after an `await` is the instance's, and what runs in between is not", async () => {
     const seen: string[] = [];
     const name = (): string => ($instance() === a ? "a" : $instance() === b ? "b" : "none");
