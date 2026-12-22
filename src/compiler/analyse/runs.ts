@@ -39,6 +39,7 @@ import {
   readsThis,
   SyntaxKind,
   unwrap,
+  unwrapAll,
   walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
@@ -281,9 +282,7 @@ function assignmentAt(work: Work, component: ComponentWork, names: Names, node: 
   }
   if (!isBinaryExpression(node)) throw new Error(`Unknown form of assignment at ${base.range.start}.`);
   const { left, right, operatorToken } = node;
-  let target: Node = left;
-  while (isWrapper(target) && "expression" in target) target = target.expression as Node;
-  const pattern = !isIdentifier(target);
+  const pattern = !isIdentifier(unwrapAll(left));
   const waits = hasAwait(right);
   const inverse = unwrap(right);
   const operand = isPrefixUnaryExpression(inverse) && inverse.operator === SyntaxKind.ExclamationToken ? names.get(unwrap(inverse.operand))?.own : undefined;

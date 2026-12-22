@@ -12,13 +12,13 @@ import {
   isMapCallback,
   isPrefixUnaryExpression,
   isReturnStatement,
-  isWrapper,
   type JsxElement,
   type JsxExpression,
   type JsxSelfClosingElement,
   jsxTagName,
   type Node,
   SyntaxKind,
+  unwrapAll,
   walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
@@ -47,12 +47,6 @@ export interface BranchForm {
   sides: SideElement[];
 }
 
-function inner(node: Node): Node {
-  let current = node;
-  while (isWrapper(current)) current = (current as unknown as { expression: Node }).expression;
-  return current;
-}
-
 function isNothing(node: Node): boolean {
   return node.kind === SyntaxKind.NullKeyword || node.kind === SyntaxKind.FalseKeyword || (isIdentifier(node) && node.text === "undefined");
 }
@@ -63,11 +57,11 @@ export function branchForm(expression: Node): BranchForm | undefined {
   const sides: SideElement[] = [];
   let other = false;
   const element = (node: Node): number | undefined => {
-    const found = inner(node);
+    const found = unwrapAll(node);
     return isJsxElement(found) || isJsxSelfClosingElement(found) ? sides.push(found) - 1 : undefined;
   };
   const conditional = (node: Node): Test | undefined => {
-    const found = inner(node);
+    const found = unwrapAll(node);
     const and = isBinaryExpression(found) && found.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken;
     if (!and && !isConditionalExpression(found)) return undefined;
     const condition = and ? found.left : (found as { condition: Node }).condition;
@@ -78,7 +72,7 @@ export function branchForm(expression: Node): BranchForm | undefined {
     return { condition, yes: side(whenTrue), no: side(whenFalse) };
   };
   const side = (node: Node): Case => {
-    if (isNothing(inner(node))) return -1;
+    if (isNothing(unwrapAll(node))) return -1;
     const found = element(node) ?? conditional(node);
     if (found === undefined) other = true;
     return found ?? -1;
@@ -138,7 +132,7 @@ const isObject = (known: { value: unknown }): boolean => typeof known.value === 
 
 // The value of an expression that is the same in every instance, as SPEC 8.7 lists them.
 function constantOf(component: ComponentWork, names: Names, node: Node): Known {
-  const found = inner(node);
+  const found = unwrapAll(node);
   if (isLiteralInitialiser(found)) return literalValue(found);
   if (isIdentifier(found)) {
     const name = names.get(found);

@@ -210,6 +210,12 @@ export function isWrapper(node: Node): boolean {
   );
 }
 
+export function unwrapAll(node: Node): Node {
+  let inner = node;
+  while (isWrapper(inner)) inner = (inner as unknown as { expression: Node }).expression;
+  return inner;
+}
+
 export function unwrap(node: Node): Node {
   let inner = node;
   while (isParenthesizedExpression(inner)) inner = inner.expression;
