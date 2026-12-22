@@ -910,6 +910,17 @@ unless an entry says it is open.
 *   **Reason for Rejection**: A live component that may have an island takes
     a hidden last parameter, `$data = $island()`, so each call has its own.
 
+### Alternative S: A resource as a fourth kind of reactive value
+
+A resource could be its own entry in the module model, beside state,
+derived constants and refs. M5 models it instead as three state variables
+with a record that ties them to the resource's name, plus one entry among
+the effects when it refreshes by itself. The flush plan, the masks and the
+limit of 31 then need no new case, and the emitter adds only the inline
+request code. `src/dev/browser/checks.ts` gains `$keys` and `$signal`, which
+only dev chunks call, and `test/sizes.test.ts` measures each helper by
+bundling its module alone.
+
 ### Alternative R: A shared browser helper for projections
 
 *   **Pros**: Two projections on one page would share about 150 bytes.
@@ -1912,15 +1923,15 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | -------------------------- | -- | --------------------------------------------------------------------------------------------------------- |
 | `src/render/index.ts`      | M0 | The `statosphere/render` entry: re-exports the helpers emitted server code calls, as the contract "Render helpers and emitted code" lists them |
 | `src/render/html.ts`       | M0 | Escaping, the value type that marks a string as already HTML, which `raw()` and rendered children return (SPEC.md 7.4), joining children, awaiting promises in source order, and the unescaped children of `<style>` and `<script>`, reporting `SS2006`; from M3 `$n`, the name of a tag held in a variable |
-| `src/render/attributes.ts` | M0 | Attribute encoding by kind, `class` and `style` forms, and the URL helper that applies `base`, the `.html` rewrite and `safeUrl`, and records each link |
+| `src/render/attributes.ts` | M0 | Attribute encoding by kind, `class` and `style` forms, and the URL helper that applies `base`, the `.html` rewrite and `safeUrl`, and records each link. From M5 a URL attribute that is a binding gets `safeUrl` alone |
 | `src/render/context.ts`    | M0 | The render context: context values, the id counter, the usage record, the parent marker; `createContext` and `finish`, which resolves the id and head tokens |
 | `src/render/head.ts`       | M0 | The `Head` export, `$head`, and the replace-by-identity rule (SPEC.md 6.4), applied in document order when the page is finished |
 | `src/render/raw.ts`        | M0 | `raw()`                                                                                                   |
 | `src/render/keys.ts`       | M4 | Called by the list code emit-server writes: checks row keys are unique and valid (`SS2040`) and warns over 2000 rows (`SS3030`) |
-| `src/render/list.ts` | M4 | `$list`, which writes the rows of a projection in projected order and the rest with `hidden`, and gives the island the place of each row, and `$row`, a row with its key. Kept apart from `keys.ts`, which holds the key checks only |
+| `src/render/list.ts` | M4 | `$list`, which writes the rows of a projection in projected order and the rest with `hidden`, and gives the island the place of each row, and `$row`, a row with its key. Kept apart from `keys.ts`, which holds the key checks only. From M5 also `$rows`, which writes the rows of a client list with `data-k` and then the row template |
 | `src/render/controls.ts` | M4 | `value` on `<select>` and `<textarea>` at build time, which HTML has no attribute for |
 | `src/render/serialize.ts`  | M1 | Checks a captured value is JSON-serialisable (`SS2020`) and writes it for an attribute or a data island; holds `$c` and `$v`, the helpers that write a root's and a marked element's capture attributes |
-| `src/render/branch.ts`     | M3 | `$b`: renders both sides of a branch, wraps the inactive one in its template, marks a component branch's element, reports `SS1120` and `SS1320` |
+| `src/render/branch.ts`     | M3 | `$b`: renders both sides of a branch, wraps the inactive one in its template, marks a component branch's element, reports `SS1120` and `SS1320`. From M5 it also writes the standing template of a branch in a client-list row |
 | `src/render/scan.ts`       | M3 | A small scanner over the tags of rendered HTML, for `branch.ts`                                           |
 | `src/render/behaviour.ts`  | M3 | The behaviour reference type and `$use`, which writes the attributes of a behaviour's root                |
 
@@ -2037,6 +2048,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/reactivity.spec.ts`  | M3 | Attaches the expected `client.ts` of `branch-nested`, `effect` and `events` to their `page.html` and drives the branch, run and event rules |
 | `test/helpers/attach.ts` | M4 | Attaches the expected `client.ts` of a fixture to its `page.html` in a browser page, for `reactivity.spec.ts` and `lists.spec.ts` |
 | `test/browser/lists.spec.ts` | M4 | Attaches the expected `client.ts` of `projection`, `data-island`, `capture-narrowing` and `control-binding` to their `page.html` and drives filters, sorts, static siblings and restored controls |
+| `test/browser/shop.spec.ts` | M5 | The product list on both hosts: refetch, reorder with the focus kept, hostile API data, and no script |
 | `test/browser/people.spec.ts` | M4 | The people table on both hosts: filter, sort, paginate, reload with a restored control, and no script |
 | `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
 
