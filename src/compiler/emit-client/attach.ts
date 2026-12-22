@@ -5,7 +5,8 @@ import type { Splice } from "../splice.ts";
 import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeListeners } from "./events.ts";
-import { flushRewrites, hasDirty, needsFlush, usesOld, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
+import { awaitRewrites, waitRewrites } from "./record.ts";
+import { flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
 
 export const indent = "  ";
 
@@ -44,7 +45,8 @@ function derivedRewrites(derived: DerivedConstant, source: string): Rewrite[] {
 }
 
 function componentRewrites(component: ComponentModel, source: string): Rewrite[] {
-  const rewrites = flushRewrites(component, source);
+  // Of two with the same range the first is the outer one.
+  const rewrites = [...waitRewrites(component), ...runRewrites(component, source), ...awaitRewrites(component), ...flushRewrites(component)];
   for (const capture of component.captures) {
     const local = captureLocal(component, capture, source);
     for (const read of capture.reads) if (source.slice(read.start, read.end) !== local) rewrites.push(replace(read, local));
@@ -245,7 +247,7 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
 export function writeAttach(out: Splice, component: ComponentModel, source: string): void {
   out.glue(component.fn.start);
   out.insert(`export function $${component.name}($root) {\n`);
-  if (component.dev) out.insert(`${indent}const $stop = new AbortController();\n`);
+  if (component.dev) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);
   writeState(out, component);
   if (component.dev) writeFreeze(out, component, indent);

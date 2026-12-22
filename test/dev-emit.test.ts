@@ -53,10 +53,32 @@ const branches = `export function Panels({ rows }: { rows: string[] }) {
 }
 `;
 
+const waits = `export function Late() {
+  let n = $state(0);
+  const poll = async () => {
+    try {await fetch("/a");} catch {n = 1;} finally { setTimeout(poll, 5); }
+  };
+  return (
+    <p>
+      <button onClick={async () => { n = await fetch("/b").then((r) => r.status); setInterval(poll, 9); }}>B</button>
+      <button onClickCapture={async () => (n = n + (await fetch("/c")).status)}>C</button>
+      <button onClickCapture={async () => await fetch(await 0)}>D</button>
+      <button onClickCapture={async () => { for await (const x of []) { await 0; } }}>E</button>
+      {n}
+    </p>
+  );
+}
+export function Quiet() {
+  $client(async () => { await 0; setInterval(() => {}, 9); });
+  return <p />;
+}
+`;
+
 const emitter = openEmitter("dev-emit", {
   "report.ts": "export function report(line: string): void {\n  console.log(line);\n}\n",
   "events.tsx": events,
   "branches.tsx": branches,
+  "waits.tsx": waits,
   "effects.tsx": effects, "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
 after(() => {
   emitter.close();
@@ -108,7 +130,7 @@ describe("the dev form of the client variant", () => {
     const text = code("panel.tsx");
     assert.equal(text.split("$freeze([open, rows]);").length - 1, 2);
     assert.ok(text.indexOf("$freeze([open, rows]);") < text.indexOf("const $flush"));
-    assert.match(text, /const \$flush = \(\) => \{\n {4}\$freeze/);
+    assert.match(text, /const \$flush = \$me\.bind\(\(\) => \{\n {4}\$freeze/);
   });
 
   test("each binding is compared, each hidden binding is watched, and each single element is looked for", () => {
@@ -138,9 +160,25 @@ describe("the dev form of the client variant", () => {
     assert.match(text, /if \(\$dirty\) \$by \?\?= 0;/);
   });
 
+  test("the flush runs as the instance, and so does the code after each `await`, in a `catch` and a `finally` too", () => {
+    const text = code("waits.tsx");
+    assert.match(text, /import \{ \$find, \$freeze, \$instance, \$loop, \$same, \$shown \} from "stato:dev";/);
+    assert.match(text, /export function \$Late\(\$root\) \{\n {2}const \$me = \$instance\(\);\n/);
+    assert.match(text, /const \$flush = \$me\.bind\(\(\) => \{\n[\s\S]*?\n {2}\}\);\n/);
+    const near = (needle: string): string => text.split("\n").find((line) => line.includes(needle)) ?? "";
+    assert.equal(near("const poll").trim(), "const poll = async () => { const $run = $me.enter(); try { try {");
+    assert.equal(near('"/a"').trim(), 'try {$run.back(await $run.leave(fetch("/a")));} catch { $run.back();n = 1;} finally { $run.back(); setTimeout(poll, 5); }');
+    assert.equal(near("$flush(); } } finally").trim(), "} finally { $flush(); } } finally { $run.leave(); } };");
+    assert.ok(text.includes('n = $run.back(await $run.leave(fetch("/b").then((r) => r.status))); setInterval(poll, 9);'));
+    assert.ok(text.includes('{ const $run = $me.enter(); try { return $flush((n = n + ($run.back(await $run.leave(fetch("/c")))).status)); } finally { $run.leave(); } }'));
+    assert.ok(text.includes("return $run.back(await $run.leave(fetch($run.back(await $run.leave(0)))));"));
+    assert.ok(text.includes("async () => { for await (const x of []) { await 0; } }"));
+    assert.ok(text.includes("(async () => { const $run = $me.enter(); try { $run.back(await $run.leave(0)); setInterval(() => {}, 9); } finally { $run.leave(); } })();"));
+  });
+
   test("a build has none of it", () => {
     const text = emitter.emit("panel.tsx").client?.code ?? "";
-    assert.doesNotMatch(text, /\$stop|\$freeze|\$same|\$shown|\$find|stato:dev/);
+    assert.doesNotMatch(text, /\$stop|\$freeze|\$same|\$shown|\$find|\$me|stato:dev/);
   });
 });
 
