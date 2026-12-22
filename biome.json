@@ -12,6 +12,7 @@
   "assist": {
     "enabled": false
   },
+  "plugins": [{ "path": "./lint-rules/no-client-side-effects.grit", "includes": ["src/client/**"] }],
   "linter": {
     "enabled": true,
     "rules": {

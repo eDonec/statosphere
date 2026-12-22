@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -375,6 +375,7 @@ describe("only src/compiler/ts/ imports typescript", () => {
   before(() => {
     site = mkdtempSync(join(tmpdir(), "statosphere-lint-"));
     copyFileSync(biomeConfig, join(site, "biome.json"));
+    cpSync(join(repoRoot, "lint-rules"), join(site, "lint-rules"), { recursive: true });
   });
 
   after(() => {
