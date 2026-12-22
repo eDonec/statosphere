@@ -19,7 +19,7 @@ import {
   type TypeNode,
 } from "../src/compiler/ts/nodes.ts";
 import { openSession } from "../src/compiler/ts/session.ts";
-import { additions, prefixes, removals, renames, types } from "./jsx-attribute-exceptions.ts";
+import { additions, controls, prefixes, removals, renames, types } from "./jsx-attribute-exceptions.ts";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 
@@ -38,6 +38,7 @@ const header = [
   "  type Behaviour<Props = never> = (root: never, props: Props) => void | (() => void);",
   '  type BehaviourReference = import("../../dist/render/behaviour.js").BehaviourReference;',
   "  type Handler = { handle(event: Event): void }[\"handle\"];",
+  "  type ControlHandler<Control> = { handle(event: Event & { readonly currentTarget: Control }): void }[\"handle\"];",
   '  type Child = import("../../dist/index.js").Children;',
   '  type Element = import("../../dist/render/html.js").Html;',
   "  type ElementType = keyof IntrinsicElements | ((props: never) => Child);",
@@ -220,6 +221,7 @@ function generate(lib: DomLib): string {
     ...Object.keys(additions)
       .filter((name) => !own.has(name))
       .map((name) => `additions for ${name}`),
+    ...controls.filter((name) => (own.get(name)?.size ?? 0) === 0).map((name) => `control ${name}`),
     ...Object.keys(types)
       .filter((attribute) => ![...own.values()].some((attributes) => attributes.has(attribute)))
       .map((attribute) => `type for ${attribute}`),
@@ -244,6 +246,9 @@ function generate(lib: DomLib): string {
     lines.push(`  interface ${typeName(name)} extends ${(bases.length > 0 ? bases : ["Reserved"]).join(", ")} {`);
     for (const attribute of [...attributes.keys()].sort(compare)) {
       lines.push(`    ${propertyKey(attribute)}?: ${attributes.get(attribute)};`);
+    }
+    if (controls.includes(name)) {
+      for (const handler of ["onChange", "onInput"]) lines.push(`    ${handler}?: ControlHandler<${name}>;`);
     }
     lines.push("  }");
   }

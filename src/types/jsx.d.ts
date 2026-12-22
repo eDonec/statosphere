@@ -12,6 +12,7 @@ declare namespace JSX {
   type Behaviour<Props = never> = (root: never, props: Props) => void | (() => void);
   type BehaviourReference = import("../../dist/render/behaviour.js").BehaviourReference;
   type Handler = { handle(event: Event): void }["handle"];
+  type ControlHandler<Control> = { handle(event: Event & { readonly currentTarget: Control }): void }["handle"];
   type Child = import("../../dist/index.js").Children;
   type Element = import("../../dist/render/html.js").Html;
   type ElementType = keyof IntrinsicElements | ((props: never) => Child);
@@ -312,6 +313,8 @@ declare namespace JSX {
     value?: Value;
     webkitdirectory?: Value;
     width?: Value;
+    onChange?: ControlHandler<HTMLInputElement>;
+    onInput?: ControlHandler<HTMLInputElement>;
   }
   interface HTMLLIElementAttributes extends HTMLElementAttributes {
     type?: Value;
@@ -463,6 +466,8 @@ declare namespace JSX {
     required?: Value;
     size?: Value;
     value?: Value;
+    onChange?: ControlHandler<HTMLSelectElement>;
+    onInput?: ControlHandler<HTMLSelectElement>;
   }
   interface HTMLSlotElementAttributes extends HTMLElementAttributes {
     name?: Value;
@@ -554,6 +559,8 @@ declare namespace JSX {
     rows?: Value;
     value?: Value;
     wrap?: Value;
+    onChange?: ControlHandler<HTMLTextAreaElement>;
+    onInput?: ControlHandler<HTMLTextAreaElement>;
   }
   interface HTMLTimeElementAttributes extends HTMLElementAttributes {
     datetime?: Value;
