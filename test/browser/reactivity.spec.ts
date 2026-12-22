@@ -106,6 +106,16 @@ test.describe("effects", () => {
   });
 });
 
+test("state assigned in a `finally` reaches the page after a `return` and after a throw", async ({ page }) => {
+  const errors = await attach(page, "finally", { ".ending": "Ending" });
+  await page.getByRole("button", { name: "Return" }).click();
+  await page.evaluate(() => (globalThis as unknown as Harness).late?.());
+  await expect(page.locator("output")).toHaveText("returned");
+  await page.getByRole("button", { name: "Throw" }).click();
+  await expect(page.locator("output")).toHaveText("thrown");
+  await expect.poll(() => errors).toEqual(["stop"]);
+});
+
 test("refs are the elements the build marked, in document order, and `null` for one it did not render", async ({ page }) => {
   const errors = await attach(page, "refs", { ".fields": "Fields" });
   const logged = page.waitForEvent("console");
