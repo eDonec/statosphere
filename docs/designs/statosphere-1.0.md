@@ -2033,7 +2033,7 @@ A diagnostics folder has one of three shapes:
 | M0        | `static-jsx`, `attributes`, `head`, `async-children`, `raw-text`                                            |
 | M1        | `counter`, `tabs`, `text-binding`, `derived`, `captures`, `delegation`, `bindings`, `ownership`, `exports`  |
 | M2        | none; M2 adds no compiler feature                                                                           |
-| M3        | `branch-signup`, `branch-nested`, `refs`, `effect`, `ambient-video`, `load-strategies`, `behaviour`, `dynamic-tag`, `events` |
+| M3        | `branch-signup`, `branch-nested`, `refs`, `effect`, `finally`, `ambient-video`, `load-strategies`, `behaviour`, `dynamic-tag`, `events` |
 | M4        | `projection`, `data-island`, `capture-narrowing`, `control-binding`                                         |
 | M5        | `client-list`, `client-list-branch`, `resource`                                                             |
 | M6        | `live-props`, `live-props-static-use`, `build-context`, `live-context`, `store`, `store-persist`            |
