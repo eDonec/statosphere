@@ -1,4 +1,5 @@
 import type { ComponentModel, Handler, Range } from "../analyse/model.ts";
+import { passiveEvents } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, elementOf, indent, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
 import { listName } from "./branches.ts";
@@ -56,9 +57,10 @@ function selector(component: ComponentModel, handler: Handler): string {
   return markerSelector(component, handler.element);
 }
 
-function listenerOptions(component: ComponentModel, capture: boolean, passive: boolean): string {
-  if (!component.dev && !passive) return capture ? ", true" : "";
-  const options = [...(capture ? ["capture: true"] : []), ...(passive ? ["passive: true"] : []), ...(component.dev ? ["signal: $stop.signal"] : [])];
+function listenerOptions(component: ComponentModel, event: string, capture: boolean, passive: boolean): string {
+  const listed = passiveEvents.has(event);
+  if (!component.dev && !listed) return capture ? ", true" : "";
+  const options = [...(capture ? ["capture: true"] : []), ...(listed ? [`passive: ${passive}`] : []), ...(component.dev ? ["signal: $stop.signal"] : [])];
   return `, { ${options.join(", ")} }`;
 }
 
@@ -69,7 +71,7 @@ function needsMatch(component: ComponentModel, handler: Handler): boolean {
 
 function writeDelegated(out: Splice, component: ComponentModel, source: string, event: string, flush: boolean): void {
   const group = component.handlers.filter((handler) => handler.delegated && handler.event === event);
-  const options = listenerOptions(component, false, group.every((handler) => handler.passive));
+  const options = listenerOptions(component, event, false, group.every((handler) => handler.passive));
   const find = (sel: string): string => `$ev.composedPath().find(($el) => $el.matches?.(${sel}) && $own($el))`;
   out.insert(`${indent}$root.addEventListener(${JSON.stringify(event)}, ($ev) => {\n`);
   const [only] = group;
@@ -123,7 +125,7 @@ function writeListener(out: Splice, component: ComponentModel, source: string, h
   out.insert(`${target}.addEventListener(${JSON.stringify(handler.event)}, `);
   if (name === undefined) writeFunction(out, component, source, handler, flush, target, depth);
   else out.insert(name);
-  out.insert(`${listenerOptions(component, handler.capture, handler.passive)})`);
+  out.insert(`${listenerOptions(component, handler.event, handler.capture, handler.passive)})`);
 }
 
 function writeFired(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, target: string, depth: string): void {
@@ -136,7 +138,7 @@ function writeFired(out: Splice, component: ComponentModel, source: string, hand
   }
   const type = JSON.stringify(handler.event);
   const test = (handler.fired ?? []).map((part) => `${target}.${part}`).join(" && ");
-  out.insert(`${depth}${target}.addEventListener(${type}, ${name}${listenerOptions(component, handler.capture, handler.passive)});\n`);
+  out.insert(`${depth}${target}.addEventListener(${type}, ${name}${listenerOptions(component, handler.event, handler.capture, handler.passive)});\n`);
   out.insert(`${depth}if (${test}) $fire(${target}, ${type}, ${name});\n`);
 }
 

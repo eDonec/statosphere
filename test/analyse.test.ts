@@ -309,6 +309,11 @@ const passives: readonly (readonly [string, string, boolean, boolean])[] = [
   ["a handler that reads the event", "{(e) => (n += e.deltaY)}", true, false],
   ["a handler that calls `stopPropagation`", "{(e) => { e.stopPropagation(); n += 1; }}", true, true],
   ["a handler that calls `preventDefault`", "{(e) => { e.preventDefault(); n += 1; }}", false, false],
+  ["a handler that assigns `returnValue`", "{(e) => { e.returnValue = false; n += 1; }}", false, false],
+  ["a handler that assigns `returnValue` through a type assertion", "{(e) => { (e as WheelEvent).returnValue = false; }}", false, true],
+  ["a handler that assigns `returnValue` in a pattern", "{(e) => { [e.returnValue] = [false]; }}", false, false],
+  ["a handler that reads `returnValue`", "{(e) => { if (e.returnValue) n += 1; }}", true, false],
+  ["a client function that assigns `returnValue`", "{cancel}", false, true],
   ["a handler that calls `preventDefault` in a nested function", "{(e) => [1].forEach(() => e.preventDefault())}", false, false],
   ["a handler that passes the event elsewhere", "{(e) => console.log(e)}", false, true],
   ["a handler that destructures the event", "{({ deltaY }) => (n += deltaY)}", false, true],
@@ -386,6 +391,7 @@ const wheels: Readonly<Record<string, string>> = {
   "{read}": "const read = (e: WheelEvent) => (n += e.deltaY);",
   "{stop}": "function stop(e: WheelEvent) { e.preventDefault(); }",
   "{held}": "function held(this: HTMLElement, e: WheelEvent) { e.preventDefault(); }",
+  "{cancel}": "function cancel(e: WheelEvent) { e.returnValue &&= false; }",
   "{pass}": "function pass(e: WheelEvent) { console.log(e); }",
 };
 passives.forEach(([, handler], index) => {
