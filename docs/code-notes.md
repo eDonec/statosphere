@@ -175,6 +175,8 @@ Terms are defined in `SPEC.md` section 3.
 - `Capture.shape`, `MarkedElement.indexReads`, `ComponentModel.rootHtml`, the `entries` and `property` fields of the `class` and `style` targets and `functionExpression` on an inline handler's source are model fields the milestone file does not list: emit-client needs them to choose `data-v`'s form, to declare the index only where it is read, to pick `className` or `setAttribute` on an `<svg>` root, to write a literal `class` or `style` binding without the tree, and to call a kept `function` expression with its element as `this`.
 - A `style` object literal becomes one binding per entry that reads state, each with the entry's own shape and mask; a `class` literal stays one binding whose entries emit-client turns into `[...].filter(Boolean).join(" ")`.
 - An attribute binding's target is chosen in step 11, because a reflected property applies only for its shape: `hidden` typed `true | null` is a `boolean` target with `!!v`, not `el.hidden`.
+- A URL attribute bound to state has the target `{ kind: "url", name, media }`, chosen in `findBindings` from the element's names: `name` is in lower case, because `setAttribute` keeps the case on an SVG element, and `media` is true when `isMediaUrl` in `html-tables.ts` is for every name.
+  A tag whose names give two answers (`src` on `"img" | "iframe"`) never gets there: `checkMembers` in `tags.ts` has reported `SS1013`. `data` is such an attribute on `<object>` only, and `srcdoc` stays refused.
 - `SS1012` (`checkReserved` in `bindings.ts`) runs on every module, static ones included, before analyse stops for a module with no live component, because a hand-written `data-c` breaks the page entry whatever component holds it; names are compared in lower case, on host elements only.
 - `delegateLoops` in `events.ts` runs after `numberMarkers`: an inline handler on a `many` element is delegated even when it is the only handler of its event, since `count` is not known when handlers are found.
 - The error location comes from `location` in `diagnostics/index.ts`, which `emitServer` uses too.
@@ -274,9 +276,13 @@ Terms are defined in `SPEC.md` section 3.
   `$r` joins every child before it looks for `</style`, `</script` or `<!--`, so a sequence split over two children is found, and reports `SS2006` into the page's usage record on the children's source range, so every bad element is listed, not only the first.
   An SVG `<style>` or `<script>` is treated the same, though inside `<svg>` the browser parses it as ordinary text: there a `<` would start a tag and a reference would be decoded, which nothing checks yet.
 - A constant attribute is written into the `$h` literal by `constantAttribute`, which follows the same table as `$a` in `src/render/attributes.ts`; the two must change together.
-- Every URL attribute goes through `$u`, constant or not, with the offset of the attribute's first character as `start`.
+- A URL binding is `el.setAttribute(name, $safeUrl(v, 0))`, with `1` for a media `src`: a number is one byte after minification where `true` is two, and the argument is never left out, because the helper reads it as a digit.
+  Only a value typed `string` is passed as it is; the helper calls `replace` on it, so any other shape is written `String(v)`, and `true` becomes `""` as in the table of SPEC 7.3.
+- `emitClient` writes `import { safeUrl as $safeUrl } from "stato:helper/safe-url";` once per module, when a live component of it has a URL binding.
+  The local name starts with `$` because an author's own `safeUrl` (a state variable, an import) would otherwise clash with the helper or take its place; `test/build.test.ts` builds a component whose state is called `safeUrl`.
+- Every URL attribute goes through `$u`, constant or not, with the offset of the attribute's first character as `start`, except a binding, which goes through `$url(name, value, tag)`.
   A host element's attribute name is tested by `isUrlAttribute(name, tag)` in `html-tables.ts` in lower case and written to `$u` in lower case, so `<a HREF={u}>` is checked by `safeUrl`; `xlink:href` is in the table as the SVG form of `href`, and `data` is a URL attribute on `<object>` only, so `<div data={x}>` stays an ordinary attribute.
-  Analyse (refusal 14) and both emit-server checks use the same function.
+  Analyse and both emit-server checks use the same function.
 - String literals are written with `JSON.stringify`, with U+E000 and U+E001 written as `\uE000` and `\uE001` (`literal` in `jsx.ts`), so a head token stays readable in an expected `server.ts`.
 - A tag is a host element by spelling when it is a namespaced name or an identifier that starts with a lower-case letter or holds a `-` (`isHostTag` in `nodes.ts`), and any other tag when the model gives it names; anything else is a component, called with its tag copied from the source.
   With no model, because analyse reported an error, the spelling decides alone.
@@ -359,6 +365,7 @@ Terms are defined in `SPEC.md` section 3.
   A URL is internal when it starts with one `/` not followed by `/` or `\`; browsers read `/\` as `//`.
   The recorded `href` is the URL after `safeUrl` and before `base` and the `.html` rewrite.
   Only `href` and `src` record a link (SPEC 6.6) and only `href` gets the `.html` rewrite; every URL attribute gets `safeUrl` and `base`.
+- `$url` writes a URL attribute bound to state: `safeUrl` and the attribute table, with no `base`, no `.html` rewrite and no link record, because the browser writes the same attribute at the first flush and knows none of the three. `$u` and `$url` share `checkedUrl`.
 - Under `urls: "file"`, `$u` writes a matched page link as `pageUrl(route, params, "file")`, which is `/` plus the output file with each param percent-encoded, as links must be (SPEC 6.2).
 - `matchRoute` in `src/router/routes.ts` drops empty segments, so `/about` and `/about/` both match `about.tsx`.
   Among matching routes the one with the lower rank wins, compared segment by segment (static 0, param 1, catch-all 2); on a tie the earlier route wins.
@@ -558,6 +565,13 @@ Terms are defined in `SPEC.md` section 3.
   `src/render/attributes.ts` imports `../client/safe-url.ts`, which `tsc` rewrites to `../client/safe-url.js`: the same relative path in `dist/` as in `src/`, so it resolves at run time.
 - `safeUrl(url, media)` reads the scheme as a browser does: leading control characters and spaces skipped, tabs and line breaks removed anywhere, case ignored.
   It returns the URL unchanged when it is allowed; the caller says whether the attribute is a media `src`.
+  A first path segment that holds a colon is read as a scheme, so `a_b:c` is `#` and `./a_b:c` passes.
+- `stato:helper/<name>` resolves in the client build to the module beside the running compiler, with the extension of the plugin's own file: `dist/client/<name>.js`, or `src/client/<name>.ts` when tests run the source. An unknown name throws.
+  The plugin reads the file itself and gives it to esbuild under the name `stato:helper/<name>`: the metafile, which esbuild hashes into a chunk's name, would otherwise hold the path from the site to the installed package, and the same site would get other file names in another folder.
+  It resolves with `sideEffects: false`, so an import nothing uses is dropped. esbuild puts the helper in the chunk of the one component that uses it, and in a shared chunk, which the page preloads, when several do.
+- `reconcile` moves every row that does not stand right before its successor, walking from the last row to the first: the first row sent to the end is one move, the last row brought to the front moves all the others.
+- `test/browser/helpers.spec.ts` bundles each helper and runs it in the three engines; it holds what `safeUrl` lets through against the browser's own `URL`.
+  `\\host/x` is left out of its list: `safeUrl` lets it through as a relative URL, and Chromium on Windows alone reads it as `file://host/x`.
 
 ## Tests and fixtures
 
@@ -580,9 +594,9 @@ Terms are defined in `SPEC.md` section 3.
   The page-side code is typed structurally, because `tsconfig.check.json` has no DOM library.
 - `test/diagnostics.test.ts` checks that each single-file trigger's diagnostics have a two-line message, a fix and a non-empty range inside `trigger.tsx`.
 - `test/fixtures.test.ts` also checks that capture slots agree between `server.ts` and `client.ts`: the offsets each `$c` and `$v` writes are the model's slots in order, and the `data-p` and `data-v` destructurings in `client.ts` read as many values. `emit` returns the `model` for this.
-- `srcdoc` bound to state, on any element, is refused in `analyse/bindings.ts` beside refusal 14 with no milestone (SPEC 21); its case sits with the owner decisions in `test/analyse.test.ts`, outside the count of 23.
-- `test/analyse.test.ts` holds the 23 named-refusal cases and asserts the count, one case per allowed position, the uses an `SS` code covers, and the uses the allow-list rule refuses with no code and no row.
-  The cases of the code review of PR 4 (a derived constant or a state-reading call in a refused binding position) sit in their own `describe`, outside the count of 23, because each is a further form of a row that already has its case.
+- `srcdoc` bound to state, on any element, is refused in `analyse/bindings.ts` with no milestone (SPEC 21); its case sits with the owner decisions in `test/analyse.test.ts`, outside the count.
+- `test/analyse.test.ts` holds the 19 named-refusal cases and asserts the count, one case per allowed position, the uses an `SS` code covers, and the uses the allow-list rule refuses with no code and no row.
+  The cases of the code review of PR 4 (a derived constant or a state-reading call in a refused binding position) sit in their own `describe`, outside the count, because each is a further form of a row that already has its case.
 - The collision test of `test/build.test.ts` counts the server build's runs with a site plugin in `stato.config.ts` that records each `onStart` per esbuild context on `globalThis`, since the config is imported in the test's own process.
 - `copySite(name, from, skip)` in `test/helpers/site.ts` leaves out the top-level entries named in `skip`; `test/invariants.test.ts` skips `node_modules`, `dist` and `package-lock.json` of `examples/site`, because the copy has its own `node_modules/statosphere` junction.
 - A feature folder may hold `entry.js`, the page entry for its usage record with `/_stato/<id>.js` as each chunk's URL and the default config.
@@ -629,6 +643,16 @@ Terms are defined in `SPEC.md` section 3.
   Measured in task 3 of M1: `Counter` 260 bytes, entry 181 bytes; in task 5: `Tabs` 356 bytes, and 423 bytes with `Tab.body` typed as JSX, which turns the ownership filter on; after the final review of M1, 449 bytes with the filter on (428 before the delegated lookup took the first own match on the event's path), and `Tabs` with the filter off still 356.
   Exceptions: none.
   Source: SPEC 25.1.
+- The `reconcile` helper is at most 450 bytes and the `safeUrl` helper at most 150, each its own module of `src/client/` bundled alone and minified for the default `target`.
+  Why: a helper is paid for by every page that uses it (SPEC 25.1); a miss is a finding for the owner, never an edited number.
+  Enforced by `test/sizes.test.ts`; the measured size is in the failure message, and an empty bundle fails too. Measured in M5: `reconcile` 450 bytes, `safeUrl` 149.
+  Exceptions: none.
+  Source: SPEC 25.1.
+- Every `setAttribute` of a URL attribute in a fixture's `client.ts` takes its value from `$safeUrl(...)`.
+  Why: a URL from state or from a response could otherwise run script when it is followed.
+  Enforced by `uncheckedUrls` over every `fixtures/*/client.ts` (`test/invariants.test.ts`), before minification, while the helper still has its name; guarded by the guard case beside it, with an unchecked attribute, one whose check is not the outermost call, a checked one and `srcset`.
+  Exceptions: `data`, which is a URL attribute on `<object>` only, and the emitted text does not name the element.
+  Source: SPEC 21.
 - No output file contains the text `innerHTML`, read byte for byte as Latin-1 so binary files are scanned too.
   Why: generated code that assigns HTML strings in the browser would bypass escaping and `safeUrl`.
   Enforced by `innerHtmlUses` over every file of the output (`test/invariants.test.ts`); guarded by the guard case beside it, with text and binary input.
