@@ -687,19 +687,19 @@ A captured value is serialised into the HTML at build time and read back at atta
 `data-v` holds the raw text when the capture is one `string`, the decimal form when it is one `number`, and a JSON array otherwise. The compiler reads the static type to choose.
 
 - **Capture order** is the source order of the first read in client code. Two reads of the same chain share one slot. A state initialiser that is not a literal ([8.2](#82-state)) is one capture of its whole value.
-- **When there is an island.** The limit is 2048 bytes of UTF-8 JSON, measured for each instance. Only a component with a capture whose type has no bound on its size, one that holds a `string` or an array, can pass it, and only its chunk looks for an island. A component with a projection keeps all its instance captures in the island, whatever their size. The island is the last child of the root. A root that cannot hold a `<script>` keeps `data-p` at any size: a void element, `<textarea>`, `<title>`, `<option>`, `<colgroup>`, `<style>`, `<script>`, `<iframe>`, `<noscript>`, an SVG or MathML element, and a root whose whole text is a binding ([8.6](#86-text-bindings)).
+- **When there is an island.** The limit is 2048 bytes of UTF-8 JSON, measured for each instance. Only a component with a capture whose type has no bound on its size, one that holds a `string` that is not a literal or an array, at any depth, can pass it, and only its chunk looks for an island. A component with a projection keeps all its instance captures in the island, whatever their size. The island is the last child of the root. A root that cannot hold a `<script>` keeps `data-p` at any size: a void element, `<textarea>`, `<title>`, `<option>`, `<colgroup>`, `<style>`, `<script>`, `<iframe>`, `<noscript>`, an SVG or MathML element, and a root whose whole text is a binding ([8.6](#86-text-bindings)).
 - **Loops.** A marked element inside a `.map()` callback gets `data-i` when client code on that element reads the callback's index, and `data-v` when it reads another name of the callback. The index is always read from `data-i`, never from the element's position in a match list, which is wrong for a nested loop and for a result passed through `.filter()` or `.reverse()`. Client code that reads a name of an outer loop's callback is refused until a milestone builds it ([section 26](#26-milestones)).
 - **Zero or several.** A marked element is looked up with `querySelector` when the component's `return` reaches it through host elements only. Any other marked element (in a loop, under a build-time condition, inside a component's children) is looked up with `querySelectorAll` and every statement about it runs for each match, so an element the build did not render does not break attach.
 
 Rules:
 
-- **Only what is read is captured.** For `p.name` and `p.team`, only `name` and `team` are serialised. A capture is the longest chain of plain property reads, and it stops before a call: `user.name.toUpperCase()` captures `user.name`, and a bare name or `items.map(f)` captures the whole value. The build evaluates the chain with `?.` at each step, so a chain under a build-time condition that is false yields `null` and does not stop the render. For a computed key such as `p[sortBy]`, the key's type must be a finite union of string literals; the compiler captures those fields as one object, and a read after the key (`p[sortBy].title`) narrows no further. Anything wider is `SS1130`.
+- **Only what is read is captured.** For `p.name` and `p.team`, only `name` and `team` are serialised. A capture is the longest chain of plain property reads, and it stops before a call: `user.name.toUpperCase()` captures `user.name`, and a bare name or `items.map(f)` captures the whole value. The build evaluates the chain with `?.` at each step, so a chain under a build-time condition that is false yields `null` and does not stop the render. For a computed key such as `p[sortBy]`, the key's type must be a finite union of string literals; the compiler captures those fields, and any other field client code reads of the same value, as one object, and a read after the key (`p[sortBy].title`) narrows no further. Anything wider is `SS1130`.
 - **Fields of an array.** When client code reads a build-time array only through a projection ([11.1](#111-projections)), each item is captured with the fields the `.filter()` and `.toSorted()` callbacks read, through plain object types to any depth. The whole item is captured when a callback is passed by name or uses the item as a whole, and when client code uses the projected array other than through `.length`, a further chain or the projection itself. Each captured field is checked as a capture of its own, so a `Date` field that no callback reads is no error.
 - **Values must be JSON-serialisable**: strings, finite numbers, booleans, `null`, arrays and plain objects. The compiler checks the static type (`SS1131`) and the build checks the actual value (`SS2020`). `undefined` in an object is dropped; `Date`, `Map`, class instances, functions and JSX are refused. The accepted static types are `string`, `number`, `boolean`, `null`, literal and enum types and unions of those; arrays and tuples of accepted types; and plain object types whose properties are accepted or `undefined`, to three levels. Everything else is `SS1131`, including `any`, `unknown`, an error type, `undefined` outside an object property, a type parameter and a fourth level. At build time `NaN`, `Infinity`, `-Infinity`, `-0` and `undefined` outside an object property are `SS2020`, because `JSON.stringify` would write another value in their place.
-- **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. The check follows the value through direct `const` and `let` initialisers in the component body and through a destructuring of `process.env`; it does not follow a value passed in as a prop or held at module scope. `stato build --report` and `stato explain` list every captured field. The build warns when one instance captures more than 10240 bytes of JSON on its root, in `data-p` or in the island (`SS3020`). `data-v` is not counted.
+- **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. The check follows the value through direct `const` and `let` initialisers in the component body and through a destructuring of `process.env`; it does not follow a value passed in as a prop or held at module scope. `stato build --report` and `stato explain` list every captured field. The build warns when one instance captures more than 10240 bytes of JSON on its root, in `data-p` or in the island (`SS3020`). `data-v` and the places of projected rows are not counted.
 - Assigning to a captured value from client code is `SS1133`. Make it state.
 - Client code that references `process`, a `node:` module or a module that imports one fails with `SS1134`. A bare specifier that is also the name of a Node built-in, such as `events` or `buffer`, is resolved like any other package first: when a package of that name is installed it is bundled, and the import is a Node module only when none is.
-- **Module-scope names are bundled as code, not captured as values.** The declaration goes into the chunk and its initialiser runs again in the browser. An initialiser that only the build can run, because it uses `await`, reads a file, holds JSX or reaches anything the previous rule refuses, is `SS1134` when client code reads the name. To use such a value in client code, read it into a local in the component body: it is then a capture, narrowed and checked like any other.
+- **Module-scope names are bundled as code, not captured as values.** The declaration goes into the chunk and its initialiser runs again in the browser. An initialiser that only the build can run, because it uses `await`, reads a file, holds JSX or reaches anything the previous rule refuses, is `SS1134` when client code reads the name. To use such a value in client code, read it into a local in the component body: it is then a capture, narrowed and checked like any other. The array a projection starts from is the exception: a module-scope array there is captured, so only the fields that are read ship.
 - Bundled module-scope data is not narrowed. An imported JSON file read by client code ships whole and counts towards the chunk budget ([25.2](#252-site-budgets)).
 - The build and the browser each have their own copy of a module. A module-scope variable assigned in client code is plain shared JavaScript: it is not state and triggers no flush.
 
@@ -711,14 +711,14 @@ Rules:
 <input type="search" value={query} onInput={(e) => (query = e.currentTarget.value)} />
 ```
 
-Browsers restore form values on back navigation and reload. So at attach, state bound to a control starts from **the control's current value**, not the build-time initial value. If it differs, the component flushes once. There is no two-way binding sugar in version 1.
+Browsers restore form values on back navigation and reload. So at attach, state bound to a control starts from **the control's current value**, not the build-time initial value. If it differs, the component flushes once. The same step runs again at `pageshow`, because Chromium puts the values back between the script and that event and fires nothing else. There is no two-way binding sugar in version 1.
 
 - **Which state is read back.** The binding is the state variable alone, and the control has exactly one copy outside every branch. With several such controls for one variable, the first in source order is read.
-- **Every other control binding** is written once at attach, so a value the browser restored cannot disagree with the state: one with a longer expression, such as `checked={plan === "pro"}` on a radio button, and one in a loop or a branch.
+- **Every other control binding** is written at attach and at `pageshow`, so a value the browser restored cannot disagree with the state: one with a longer expression, such as `checked={plan === "pro"}` on a radio button, and one in a loop or a branch.
 - `value` on an `<input>` whose `type` is written as `checkbox`, `radio`, `button`, `submit`, `reset`, `hidden`, `image` or `file` is not read back, because the visitor does not edit it.
 - A binding sets the property of the control, not the attribute. At build time the initial value is written as [7.3](#73-attribute-values) says.
 
-State bound to `value` must be a `string` or a `number`, and state bound to `checked` a `boolean` (`SS1142`). The rule reads the type of the bound expression: every member of it is a string, or every member is a number, or it is a boolean. `null`, `undefined`, a mix of `string` and `number`, `any` and `unknown` are refused. A control's value is always a string, so a `number` state is read back at attach as `+el.value`.
+State bound to `value` must be a `string` or a `number`, and state bound to `checked` a `boolean` (`SS1142`). The rule reads the type of the bound expression: every member of it is a string, or every member is a number, or it is a boolean. `null`, `undefined`, a mix of `string` and `number`, `any` and `unknown` are refused. A control's value is always a string, so a `number` state is read back as `+el.value`, and the control is written only when its number differs, so typing `1.` is not cut to `1`. `value` bound on a file input is refused, because a page may not set it.
 
 ### 8.10 `$effect`
 
@@ -1061,6 +1061,7 @@ const shown = $derived(
 A projection is a build-time array followed by any chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` whose arguments read state, ending in a `.map()` in JSX. The chain is written inline in JSX or in a `$derived`, and may start from another `$derived` that is itself such a chain, so a page of the filtered rows is `shown.slice(from, from + size)`. `.sort()` and `.reverse()` mutate and are `SS1102`.
 
 - The array is a name, or a chain of property reads, that holds a build-time value or a module-scope value.
+- A first link that reads no state belongs to the build: in `people.filter((p) => !p.retired).filter(…)` the rows start from the first filter, and what it leaves out reaches neither the page nor the island.
 - The `.map()` is the whole of a `{…}` child, and its callback is written in place and returns the row.
 - The component's `return` reaches the projection through host elements and through branches with one copy. In a loop, in the children of a component, and inside `<svg>` or `<math>` it is refused.
 
@@ -1069,13 +1070,13 @@ At build time:
 - **Every source row is rendered.** Rows in the initial projection come first, in projected order. The rest follow with `hidden`.
 - Each row root must be one host element (`SS1300`) with a `key` (`SS1301`). A component, a fragment or a conditional is not one. Keys must be unique strings or numbers, and the same value may not appear twice in the array (`SS2040`), because the browser finds a row through its item.
 - `hidden` on a row root is refused: the projection owns it.
-- The fields that the filter and sort callbacks read are written to a data island, one entry per row, in the order of the source array, with the order of the rows in the page beside them. A sort that finds two rows equal keeps them in source order, so the browser needs it. Fields used only for rendering are not included ([8.8](#88-captures)).
+- The fields that the filter and sort callbacks read are written to a data island, one entry per row, in the order of the source array, with the place of each row in the page beside them. A sort that finds two rows equal keeps them in source order, so the browser needs it. Fields used only for rendering are not included ([8.8](#88-captures)).
 
 In the browser, a flush that touches the projection:
 
 1. Recomputes the projected order from the island.
 2. Sets `hidden` on every row not in it.
-3. Moves the rows that are in it into order, relative to the list's static siblings. Only a row that is out of place is moved. A row that is moved loses the focus inside it, as any node the DOM moves does.
+3. Moves the rows that are in it into order, relative to the list's static siblings. Only a visible row that is out of place is moved; a hidden row stays where it is. A row that is moved loses the focus inside it, as any node the DOM moves does.
 
 Other reads of the projection, such as `shown.length`, use the same recomputed array.
 
@@ -1491,7 +1492,8 @@ For each component module:
 - A site module that client code imports is bundled as it is written, and its own module-scope code runs in the browser. `SS1134` covers a Node import anywhere in that graph and nothing else.
 - Generated names start with `$`. A declaration whose name starts with `$` in a module that holds a live component is refused.
 - State variables become locals. Assignments set the dirty bit; run boundaries call the flush.
-- A projection keeps its rows in an array and a map from item to row. A `$derived` projection that several bindings read is held in one variable, computed at the start of a pass ([11.1](#111-projections)).
+- A projection finds the row of an item by the item's place in its source ([11.1](#111-projections)). A `$derived` projection that several bindings of a flush read is held in one variable, cleared at the start of a pass and computed at the first read.
+- Three or more lookups by marker, on the root or in one delegated listener, share a local function. A run needs no `try` when nothing after its first assignment can throw.
 - Element lookups use `querySelector` on the root with the marker, and on the content of a branch template for elements inside an inactive branch ([8.7](#87-conditional-rendering)).
 - **Ownership.** A lookup must match only elements this instance rendered. When a component has `children` or JSX-valued props, or renders another component, a nested instance of the same component can sit inside its root. In that case the emitted lookup also checks that the element's nearest root of the same component, `closest("[data-c=<id>]")`, is this root. The test names the component's own id, because an element this instance rendered may sit inside the root of another live component it was passed to as children. The check is skipped only when the component's own JSX holds host elements only and its props type holds no `Html`. An element inside a branch template belongs to whichever instance owns the template, since a branch cannot contain a live root. The same test guards delegated listeners: a delegated handler ignores an event whose matched element belongs to a nested instance.
 - Framework helpers are imported from internal modules only where used ([section 25](#25-size-and-speed-budgets)).
@@ -1956,7 +1958,7 @@ These are tests in the framework's repository. Sizes are minified, before compre
 | `Counter` chunk ([section 4](#4-at-a-glance))                 | 300 bytes      |
 | `Tabs` chunk ([11.3](#113-tabs-loops-markers-and-delegation)) | 450 bytes      |
 
-Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 449 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. Of the rows below, Milestone 3 measured `AmbientVideo` and `Signup`; the others are still design targets:
+Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 449 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. Of the rows below, Milestone 3 measured `AmbientVideo` and `Signup`, and Milestone 4 the table; the others are still design targets:
 
 | Artefact                                                      | Ceiling        |
 | ------------------------------------------------------------- | -------------- |
@@ -1976,6 +1978,8 @@ A component's size is the byte length of its entry file plus every chunk that fi
 Milestone 1 measured the rows of the first table; each later row is measured, and corrected if need be, by the milestone that builds its artefact.
 
 Measured in Milestone 3 on the reference site (2026-12-22, esbuild 0.28.2): 394 bytes for `AmbientVideo`, 401 bytes for `Signup`, and 833 bytes for the entry of the media page, which has three components under all five strategies; an entry with five different components, one per strategy, is 899 bytes. `AmbientVideo` was first given 350 bytes. The rules of [8.2](#82-state), [8.10](#810-effect) and [8.11](#811-flush-timing) cost it the re-entry guard, the further pass and the `Object.is` check, about 60 bytes, so its ceiling was corrected to 400 (owner: the rules win over the first figure).
+
+Measured in Milestone 4 on the reference site (2026-12-22, esbuild 0.28.2): 1196 bytes for the table, which filters, sorts by three columns in both directions and paginates. The other chunks keep their sizes.
 
 ### 25.2 Site budgets
 
@@ -2059,6 +2063,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 **From Milestone 4.** The rows built by M4 are built. Milestone 4 still refuses these by position, and no milestone is assigned to them:
 
 - A `.map()` over a value that depends on state and is not a chain of [11.1](#111-projections), such as `.flatMap()` or a call that returns an array.
+- `value` bound to state on a file input.
 - A projection in a loop, in the children of a component, inside `<svg>` or `<math>`, or in a branch with several copies.
 - `hidden` on the row of a projection, and a `key` that reads state.
 
@@ -2252,13 +2257,14 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **`value` on `<select>` and `<textarea>`.** Written as a selected option and as text at build time ([7.3](#73-attribute-values)).
 - **What a projection may start from.** A build-time or module-scope array by name or property chain, or a derived constant that is itself a chain ([11.1](#111-projections)).
 - **Where a projection may sit.** Under host elements and branches with one copy ([11.1](#111-projections), [section 26](#26-milestones)).
-- **The order of the island.** Source order, with the order of the rows beside it: a stable sort needs it ([11.1](#111-projections)).
+- **The order of the island.** Source order, with the place of each row beside it: a stable sort needs it ([11.1](#111-projections)).
 - **The index of a projected row.** Its position in the page as built ([11.1](#111-projections)).
 - **Equal values in a projected array.** `SS2040`, like equal keys ([11.1](#111-projections)).
 - **Focus in a moved row.** Lost for a projection in M4; `reconcile` in M5 settles it for every list ([11.1](#111-projections)).
 - **One computation per flush.** For projections only; every other derived constant is still computed where it is read ([8.11](#811-flush-timing)).
 - **When there is an island.** Over 2048 bytes in one instance, or always with a projection; never in a root that cannot hold a `<script>` ([8.8](#88-captures)).
 - **Fields of a projected array.** Those the callbacks read; the whole item when a use cannot be followed ([8.8](#88-captures)).
-- **What `SS3020` counts.** The JSON of the root, over 10240 bytes ([8.8](#88-captures)).
-- **Which control is read at attach.** The first with one copy whose binding is the state alone; every other control is written from the state ([8.9](#89-form-controls), [10.2](#102-attach-order)).
+- **What `SS3020` counts.** The JSON of the instance captures, over 10240 bytes, without the places of rows: a list of 2000 rows would pass it with no field read ([8.8](#88-captures)).
+- **When a control is read.** At attach and at `pageshow`: measured on 2026-12-22, Chromium restores a page's values just before `pageshow`, Firefox and WebKit before the script ([8.9](#89-form-controls)).
+- **Which control is read.** The first with one copy whose binding is the state alone; every other control is written from the state ([8.9](#89-form-controls), [10.2](#102-attach-order)).
 - **The types of `SS1142`.** All strings or all numbers for `value`, a boolean for `checked`, nothing else ([8.9](#89-form-controls)).

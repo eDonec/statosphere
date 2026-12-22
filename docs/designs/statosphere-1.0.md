@@ -1826,6 +1826,7 @@ context. It passes the root layout's result to `finish`.
 | `src/compiler/emit-client/events.ts`      | M1 | Listener registration and delegation (SPEC.md 9.2); from M3 already-fired calls and passive listeners |
 | `src/compiler/emit-client/branches.ts`    | M3 | Moving a branch in and out, the placeholder, guarded bindings                                      |
 | `src/compiler/emit-client/effects.ts`     | M3 | Effects and their cleanups, `$client` bodies                                                       |
+| `src/compiler/emit-client/controls.ts`    | M4 | Reads and writes controls at attach and at `pageshow`                                              |
 | `src/compiler/emit-client/lists.ts`       | M4 | Projection recomputation; in M5 the fill function and the call to `reconcile`                      |
 | `src/compiler/emit-client/resource.ts`    | M5 | The inline code of a resource: request, abort, stale-result check                                  |
 | `src/compiler/emit-client/live-props.ts`  | M6 | The parent's push and the child's receive                                                          |
@@ -1893,7 +1894,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/render/head.ts`       | M0 | The `Head` export, `$head`, and the replace-by-identity rule (SPEC.md 6.4), applied in document order when the page is finished |
 | `src/render/raw.ts`        | M0 | `raw()`                                                                                                   |
 | `src/render/keys.ts`       | M4 | Called by the list code emit-server writes: checks row keys are unique and valid (`SS2040`) and warns over 2000 rows (`SS3030`) |
-| `src/render/list.ts` | M4 | `$list`, which writes the rows of a projection in projected order and the rest with `hidden`, and `$order`, the order the browser needs beside the row data. Kept apart from `keys.ts`, which holds the key checks only |
+| `src/render/list.ts` | M4 | `$list`, which writes the rows of a projection in projected order and the rest with `hidden`, and gives the island the place of each row, and `$row`, a row with its key. Kept apart from `keys.ts`, which holds the key checks only |
 | `src/render/controls.ts` | M4 | `value` on `<select>` and `<textarea>` at build time, which HTML has no attribute for |
 | `src/render/serialize.ts`  | M1 | Checks a captured value is JSON-serialisable (`SS2020`) and writes it for an attribute or a data island; holds `$c` and `$v`, the helpers that write a root's and a marked element's capture attributes |
 | `src/render/branch.ts`     | M3 | `$b`: renders both sides of a branch, wraps the inactive one in its template, marks a component branch's element, reports `SS1120` and `SS1320` |
@@ -2011,7 +2012,8 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/media.spec.ts`       | M3 | `AmbientVideo`, `Signup` and the carousel under each load strategy, on both hosts, with and without script |
 | `test/browser/entry.spec.ts`       | M3 | The trigger of each load strategy in the page entry                                                    |
 | `test/browser/reactivity.spec.ts`  | M3 | Attaches the expected `client.ts` of `branch-nested`, `effect` and `events` to their `page.html` and drives the branch, run and event rules |
-| `test/browser/lists.spec.ts` | M4 | Attaches the expected `client.ts` of `projection`, `data-island` and `control-binding` to their `page.html` and drives filters, sorts, static siblings and restored controls |
+| `test/helpers/attach.ts` | M4 | Attaches the expected `client.ts` of a fixture to its `page.html` in a browser page, for `reactivity.spec.ts` and `lists.spec.ts` |
+| `test/browser/lists.spec.ts` | M4 | Attaches the expected `client.ts` of `projection`, `data-island`, `capture-narrowing` and `control-binding` to their `page.html` and drives filters, sorts, static siblings and restored controls |
 | `test/browser/people.spec.ts` | M4 | The people table on both hosts: filter, sort, paginate, reload with a restored control, and no script |
 | `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
 
