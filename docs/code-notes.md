@@ -573,6 +573,10 @@ Terms are defined in `SPEC.md` section 3.
 - `test/record.test.ts` imports `src/dev/browser/record.ts` by a computed URL, because `tsconfig.check.json` has no DOM library, and gives `install` a scope of its own, so the test runner's timers stay as they are.
 - The recording tests in `test/browser/hot-reload.spec.ts` give each thing a component sets up its own number and count which numbers still answer, so none depends on how often a timer runs.
   An edit to a component replaces every instance, so the test of an instance that stays changes a prop of the other one in the page.
+- WebKit gives Playwright one `pageerror` for uncaught errors that have the same text and the same stack, though the page gets an `error` event for each, so a test that counts errors gives each its own text.
+- WebKit runs in Playwright's own image where the machine cannot start it. From the repository root, with the tag of the installed `@playwright/test`:
+  `docker run --rm --init --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" mcr.microsoft.com/playwright:v1.65.1-noble npx playwright test --project=webkit`
+  The repository is mounted at its own path, because the test sites link to it by absolute path, and `--user` keeps what the run writes in the repository yours. It uses the `node_modules` and `dist` of the machine, so it needs Linux x64 and `npm run build` first.
 - The parity snapshot rewrites the markers of `data-c`, `data-r` and `data-t` to one form for dev and build, inside every `<template>` too, because `querySelectorAll` does not enter a template and `outerHTML` writes its content.
 - The carousel keeps its position in the list's scroll offset and nowhere in the DOM, so its timer cannot change the document between two snapshots of the parity test.
 
