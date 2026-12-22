@@ -136,7 +136,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   });
   const headNames = headImportNames(tree);
   refuseContextOutsideComponents(tree, source, file, new Set(components), tags, headNames);
+  const liveStarts = new Set(input.model?.components.filter((component) => component.live).map((component) => component.fn.start));
   for (const fn of components) {
+    const context = liveStarts.has(fn.getStart()) ? "$ctx: RenderContext, $load?: string" : "$ctx: RenderContext";
     const params = fn.parameters;
     const first = params[0];
     if (first?.dotDotDotToken !== undefined) {
@@ -148,12 +150,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       );
     }
     if (first === undefined) {
-      insert(params.pos, "$props: unknown, $ctx: RenderContext");
+      insert(params.pos, `$props: unknown, ${context}`);
     } else if (source[params.pos - 1] === "(") {
-      insert(first.end, ", $ctx: RenderContext");
+      insert(first.end, `, ${context}`);
     } else {
       insert(first.getStart(), "(");
-      insert(first.end, ", $ctx: RenderContext)");
+      insert(first.end, `, ${context})`);
     }
     const body = fn.body;
     if (body === undefined) continue;

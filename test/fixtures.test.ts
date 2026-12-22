@@ -292,7 +292,7 @@ function slotDisagreements(model: ModuleModel, server: string, client: string): 
   const found: string[] = [];
   for (const component of model.components.filter((c) => c.live)) {
     const instance = component.captures.filter((c) => c.scope === "instance").sort((a, b) => a.slot - b.slot);
-    const call = new RegExp(`\\$c\\(\\$ctx, "${component.id}", \\$file, \\[[\\s\\S]*?\\], \\[([0-9, ]*)\\]\\)`).exec(server);
+    const call = new RegExp(`\\$c\\(\\$ctx, "${component.id}", \\$file, \\[[\\s\\S]*?\\], \\[([0-9, ]*)\\], \\$load\\)`).exec(server);
     const written = call?.[1] === undefined || call[1] === "" ? [] : call[1].split(", ").map(Number);
     if (written.join() !== instance.map((c) => c.offset).join()) found.push(`${component.name}: $c writes offsets [${written}]`);
     const read = new RegExp(`export function \\$${component.name}\\(\\$root\\) \\{\\n  const \\[([^\\]]*)\\] = JSON\\.parse\\(\\$root\\.dataset\\.p\\);`).exec(client);
