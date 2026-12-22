@@ -194,7 +194,6 @@ describe("TypeScript session", () => {
     assert.equal(child.exitCode, null);
     session.close();
     if (child.exitCode === null && child.signalCode === null) {
-      // The channel unrefs the child; on Node 22 nothing else holds the event loop open for this wait.
       child.ref();
       await once(child, "exit", { signal: AbortSignal.timeout(10_000) });
     }
