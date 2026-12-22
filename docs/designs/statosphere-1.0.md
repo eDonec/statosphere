@@ -1816,7 +1816,7 @@ context. It passes the root layout's result to `finish`.
 | `src/compiler/emit-server/index.ts`       | M0 | Writes a module's server variant from its model, or from the syntax tree alone for a static module. In M0 a module with a call to any rune other than `$id`, or with an `on*` attribute, is refused with a plain error saying live components arrive in M1; M1 replaces that error with the refusals by position of SPEC.md 26, thrown by `analyse/index.ts`. `$id` is the one rune M0 compiles (SPEC.md 7.6) |
 | `src/compiler/emit-server/jsx.ts`         | M0 | JSX to string concatenation with escaping calls; component calls with the render context; reports `SS1010` and `SS1011`, which need only the syntax tree, or from M3 the model for a tag held in a variable |
 | `src/compiler/emit-server/head.ts`        | M0 | The head placeholder in the root layout and the hoisting of `<Head>` content                       |
-| `src/compiler/emit-server/markers.ts`     | M1 | Writes `data-c`, `data-r`, `data-i`, `data-v` and the capture attributes into the output; from M3 `data-l` and the attributes for `use` and behaviours; from M4 `data-o`, `data-x` and control bindings; from M6 build-time context providers           |
+| `src/compiler/emit-server/markers.ts`     | M1 | Writes `data-c`, `data-r`, `data-i`, `data-v` and the capture attributes into the output; from M3 `data-l` and the attributes for `use` and behaviours; from M4 control bindings and data islands; from M6 `data-o`, `data-x` and build-time context providers           |
 | `src/compiler/emit-server/branches.ts`    | M3 | Active branch in place, inactive branch in a template with its bindings left out                   |
 | `src/compiler/emit-server/lists.ts`       | M4 | Projection rows in order with their data island; client-list rows with keys and the row template   |
 | `src/compiler/emit-client/index.ts`       | M1 | Writes a module's client variant: kept module-scope code plus one attach function per live component |
@@ -1893,6 +1893,8 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/render/head.ts`       | M0 | The `Head` export, `$head`, and the replace-by-identity rule (SPEC.md 6.4), applied in document order when the page is finished |
 | `src/render/raw.ts`        | M0 | `raw()`                                                                                                   |
 | `src/render/keys.ts`       | M4 | Called by the list code emit-server writes: checks row keys are unique and valid (`SS2040`) and warns over 2000 rows (`SS3030`) |
+| `src/render/list.ts` | M4 | `$list`, which writes the rows of a projection in projected order and the rest with `hidden`, and `$order`, the order the browser needs beside the row data. Kept apart from `keys.ts`, which holds the key checks only |
+| `src/render/controls.ts` | M4 | `value` on `<select>` and `<textarea>` at build time, which HTML has no attribute for |
 | `src/render/serialize.ts`  | M1 | Checks a captured value is JSON-serialisable (`SS2020`) and writes it for an attribute or a data island; holds `$c` and `$v`, the helpers that write a root's and a marked element's capture attributes |
 | `src/render/branch.ts`     | M3 | `$b`: renders both sides of a branch, wraps the inactive one in its template, marks a component branch's element, reports `SS1120` and `SS1320` |
 | `src/render/scan.ts`       | M3 | A small scanner over the tags of rendered HTML, for `branch.ts`                                           |
@@ -2009,6 +2011,8 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/media.spec.ts`       | M3 | `AmbientVideo`, `Signup` and the carousel under each load strategy, on both hosts, with and without script |
 | `test/browser/entry.spec.ts`       | M3 | The trigger of each load strategy in the page entry                                                    |
 | `test/browser/reactivity.spec.ts`  | M3 | Attaches the expected `client.ts` of `branch-nested`, `effect` and `events` to their `page.html` and drives the branch, run and event rules |
+| `test/browser/lists.spec.ts` | M4 | Attaches the expected `client.ts` of `projection`, `data-island` and `control-binding` to their `page.html` and drives filters, sorts, static siblings and restored controls |
+| `test/browser/people.spec.ts` | M4 | The people table on both hosts: filter, sort, paginate, reload with a restored control, and no script |
 | `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
 
 #### 15. `fixtures/`
@@ -2023,7 +2027,7 @@ A diagnostics folder has one of three shapes:
 *   **Single file** (the compile-time codes): `trigger.tsx` and
     `near-miss.tsx`.
 *   **Project** (codes that need several files or config: `SS2001`, `SS2002`,
-    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, from M3 `SS1120` and `SS1320`, and from M7 `SS2060` and `SS3010`): `trigger/` and
+    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, from M3 `SS1120` and `SS1320`, from M4 `SS2040`, `SS3020` and `SS3030`, and from M7 `SS2060` and `SS3010`): `trigger/` and
     `near-miss/`, each a small site with its own `stato.config.ts`.
 *   **Browser** (`SS4001` to `SS4006`): `trigger.tsx` and `near-miss.tsx`, run
     by `test/browser/dev-checks.spec.ts` against `stato dev`.
