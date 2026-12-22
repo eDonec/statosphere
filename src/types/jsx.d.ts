@@ -53,7 +53,7 @@ declare namespace JSX {
     onChange: Event;
     onClick: PointerEvent;
     onClose: Event;
-    onCommand: Event;
+    onCommand: CommandEvent;
     onCompositionEnd: CompositionEvent;
     onCompositionStart: CompositionEvent;
     onCompositionUpdate: CompositionEvent;
@@ -82,7 +82,7 @@ declare namespace JSX {
     onFullscreenChange: Event;
     onFullscreenError: Event;
     onGotPointerCapture: PointerEvent;
-    onInput: Event;
+    onInput: InputEvent;
     onInvalid: Event;
     onKeyDown: KeyboardEvent;
     onKeyPress: KeyboardEvent;
@@ -110,12 +110,11 @@ declare namespace JSX {
     onPointerMove: PointerEvent;
     onPointerOut: PointerEvent;
     onPointerOver: PointerEvent;
-    onPointerRawUpdate: Event;
+    onPointerRawUpdate: PointerEvent;
     onPointerUp: PointerEvent;
     onProgress: Event;
     onRateChange: Event;
     onReset: Event;
-    onResize: Event;
     onScroll: Event;
     onScrollEnd: Event;
     onSecurityPolicyViolation: SecurityPolicyViolationEvent;
@@ -149,6 +148,7 @@ declare namespace JSX {
   interface VideoHandlerEvents extends MediaHandlerEvents {
     onEnterPictureInPicture: PictureInPictureEvent;
     onLeavePictureInPicture: PictureInPictureEvent;
+    onResize: Event;
   }
   interface ARIAMixinAttributes extends Reserved {
     "aria-activedescendant"?: Value;

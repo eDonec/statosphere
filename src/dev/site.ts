@@ -25,7 +25,7 @@ import { classify } from "./classify.ts";
 import type { DevChange, ShownError } from "./events.ts";
 import { buildForm, captureNames, type Explained, findComponent, type PageInfo, pageComponents } from "./page.ts";
 import { createRenderer, PageProblem } from "./renderer.ts";
-import type { FileChanges } from "./watch.ts";
+import { type FileChanges, ignored } from "./watch.ts";
 
 export interface DevSiteOptions {
   root: string;
@@ -177,7 +177,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const client = createClientGraph({ config, root, session, sourceMaps: true, devUrl: `${devPrefix(config)}dev.js` });
     const css = createCssGraph(config, root);
     try {
-      return withServer({ config, configInputs: new Set(inputs), session, cache: createModelCache<Compiled>(), siblings: createSiblingCache(root), client, css });
+      return withServer({ config, configInputs: new Set(inputs), session, cache: createModelCache<Compiled>(), siblings: createSiblingCache((file) => !ignored(root, config.outDir, file)), client, css });
     } catch (error) {
       session.close();
       throw error;

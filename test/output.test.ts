@@ -12,6 +12,7 @@ import { jsonReport, textReport } from "../src/build/report.ts";
 import { buildCss, type CssBuild, type ModuleRecords, planCss } from "../src/build/css-graph.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
 import { createSiblingCache, siblingFile, statoPlugin } from "../src/compiler/plugin.ts";
+import { ignored } from "../src/dev/watch.ts";
 import { createSiteResolve } from "../src/compiler/site-resolve.ts";
 import { createQueries } from "../src/compiler/ts/queries.ts";
 import { openSession } from "../src/compiler/ts/session.ts";
@@ -303,10 +304,10 @@ describe("how a module's imports are found", () => {
   });
 
   test("a file found is kept until files come, go or change, and never kept where the watcher does not look", (t) => {
-    const root = writeSite("output-siblings", { "src/a.tsx": "", "src/b.ts": "", ".made/c.ts": "", "node_modules/d/d.ts": "" });
+    const root = writeSite("output-siblings", { "src/a.tsx": "", "src/b.ts": "", ".made/c.ts": "", "dist/e.ts": "", "node_modules/d/d.ts": "" });
     sites.push("output-siblings");
     const importer = join(root, "src", "a.tsx");
-    const siblings = createSiblingCache(root);
+    const siblings = createSiblingCache((file) => !ignored(root, "dist", file));
     const asked = t.mock.method(realpathSync, "native");
     const lookups = (specifier: string): number => {
       const before = asked.mock.callCount();
@@ -321,7 +322,7 @@ describe("how a module's imports are found", () => {
     writeFileSync(join(root, "src", "b.tsx"), "");
     siblings.clear();
     assert.equal(siblings.find("./b", importer), join(root, "src", "b.tsx"));
-    for (const specifier of ["../.made/c.ts", "../node_modules/d/d.ts"]) assert.deepEqual([lookups(specifier), lookups(specifier)], [1, 1], specifier);
+    for (const specifier of ["../.made/c.ts", "../node_modules/d/d.ts", "../dist/e.ts"]) assert.deepEqual([lookups(specifier), lookups(specifier)], [1, 1], specifier);
   });
 
   test("a site whose relative imports name their files never asks esbuild to resolve one", async () => {

@@ -142,12 +142,8 @@ export interface SiblingCache {
   clear(): void;
 }
 
-export function createSiblingCache(root: string): SiblingCache {
+export function createSiblingCache(watched: (file: string) => boolean): SiblingCache {
   const found = new Map<string, string>();
-  const watched = (file: string): boolean => {
-    const path = toRootPath(root, file);
-    return !isAbsolute(path) && !/(^|\/)(\.|node_modules\/)/.test(path);
-  };
   return {
     find(specifier, importer) {
       const key = `${dirname(importer)}\n${specifier}`;
@@ -253,7 +249,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const { root, srcDir, record, session, queries } = options;
   const pages = new Set(options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
-  const siblings = options.siblings ?? createSiblingCache(root);
+  const siblings = options.siblings ?? createSiblingCache(() => true);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
   const facts = new Map<string, ModuleFacts>();
 

@@ -355,7 +355,7 @@ export const jsxCharacterReferences: ReadonlyMap<string, number> = new Map([
   ["diams", 0x2666],
 ]);
 
-// SPEC.md section 9.2, events that do not bubble; the media events of the HTML Living Standard, "Media elements, event summary".
+// SPEC.md section 9.2, events that do not bubble; the media events of the HTML Living Standard, "Media elements, event summary", and of Encrypted Media Extensions.
 export const nonBubblingEvents: ReadonlySet<string> = new Set([
   "focus",
   "blur",
