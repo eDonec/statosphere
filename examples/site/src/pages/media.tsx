@@ -3,6 +3,7 @@ import { AmbientVideo } from "../components/ambient-video";
 import carousel from "../components/carousel.client";
 import poster from "../components/clip.png";
 import clip from "../components/clip.webm";
+import { Signup } from "../components/signup";
 
 const interval = 6000;
 
@@ -27,6 +28,7 @@ function EagerMedia() {
       <p>Attached as soon as the page is parsed.</p>
       <AmbientVideo src={clip} poster={poster} label="Pause the eager video" />
       <div class="carousel" use={carousel.with({ interval })}><Slides /></div>
+      <Signup />
     </section>
   );
 }
@@ -38,6 +40,7 @@ function IdleMedia() {
       <p>Attached when the browser has nothing else to do.</p>
       <AmbientVideo load="idle" src={clip} poster={poster} label="Pause the idle video" />
       <div class="carousel" use={carousel.with({ interval })} load="idle"><Slides /></div>
+      <Signup load="idle" />
     </section>
   );
 }
@@ -49,6 +52,7 @@ function InteractMedia() {
       <p>Attached when the pointer or the focus first enters it.</p>
       <AmbientVideo load="interact" src={clip} poster={poster} label="Pause the interact video" />
       <div class="carousel" use={carousel.with({ interval })} load="interact"><Slides /></div>
+      <Signup load="interact" />
     </section>
   );
 }
@@ -60,6 +64,7 @@ function WideMedia() {
       <p>Attached when the window is first at least 600 pixels wide.</p>
       <AmbientVideo load={{ media: "(min-width: 600px)" }} src={clip} poster={poster} label="Pause the wide video" />
       <div class="carousel" use={carousel.with({ interval })} load={{ media: "(min-width: 600px)" }}><Slides /></div>
+      <Signup load={{ media: "(min-width: 600px)" }} />
     </section>
   );
 }
@@ -71,6 +76,7 @@ function VisibleMedia() {
       <p>Attached when it is about to scroll into view.</p>
       <AmbientVideo load="visible" src={clip} poster={poster} label="Pause the visible video" />
       <div class="carousel" use={carousel.with({ interval })} load="visible"><Slides /></div>
+      <Signup load="visible" />
     </section>
   );
 }
@@ -82,7 +88,7 @@ export default function Media() {
         <title>Load strategies</title>
       </Head>
       <h1>Load strategies</h1>
-      <p>One component and one hand-written behaviour, each under every load strategy.</p>
+      <p>Two components and one hand-written behaviour, each under every load strategy. Each form asks for an email address.</p>
       <EagerMedia />
       <IdleMedia />
       <InteractMedia />

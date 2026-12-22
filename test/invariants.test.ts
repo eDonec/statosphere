@@ -289,6 +289,8 @@ describe("the output of examples/site", () => {
     const pages = [...htmlFiles(first), ...fixturePages()];
     for (const name of ["data-r", "data-t"]) assert.ok(pages.some(([, html]) => html.includes(` ${name}="`)), `a page has ${name}`);
     for (const form of ["visible", "idle", "interact", "media:"]) assert.ok(pages.some(([, html]) => html.includes(` data-l="${form}`)), `the site has data-l="${form}"`);
+    const templates = elements(first.get("media/index.html")?.toString("utf8") ?? "").filter(({ attributes }) => attributes.has("data-t"));
+    assert.deepEqual(templates.map(({ tag }) => tag), Array(5).fill("template"));
     for (const [path, html] of pages) {
       assert.deepEqual(markerProblems(html), [], path);
       assert.deepEqual(reservedAttributes(html), [], path);
