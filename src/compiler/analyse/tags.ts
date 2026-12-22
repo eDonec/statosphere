@@ -28,7 +28,7 @@ import type { TagKind, Type } from "../ts/queries.ts";
 import { contains, hasErrors, liveComponents, reportAt, retryOnce, type Work } from "./index.ts";
 import type { TagUse } from "./model.ts";
 
-const elementName = /^[a-z][A-Za-z0-9:._-]*$/;
+const elementName = /^[a-z][a-z0-9:._-]*$/;
 const layoutElements: ReadonlySet<string> = new Set(["html", "head", "body", "meta"]);
 const headEntries: ReadonlySet<string> = new Set(["title", "meta", "link"]);
 

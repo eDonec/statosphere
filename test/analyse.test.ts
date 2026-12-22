@@ -722,6 +722,7 @@ const refusedTags: readonly (readonly [string, string, string, string, string])[
   ["mixed", "{ on }: { on: boolean }", '  const Tag = on ? "p" : Card;', "<Tag />", 'is `"p" | (() => '],
   ["optional", '{ as: Tag }: { as?: "p" }', "", "<Tag />", 'is `"p" | undefined`'],
   ["branded", "{ as: Tag }: { as: string & {} }", "", "<Tag />", "is `string & {}`"],
+  ["upper-case", '{ as: Tag }: { as: "p" | "sCRIPT" }', "", "<Tag>x</Tag>", 'is `"p" | "sCRIPT"`'],
   ["not-a-name", '{ as: Tag }: { as: "p onclick=x" }', "", "<Tag />", 'is `"p onclick=x"`'],
   ["void", '{ as: Tag }: { as: "div" | "br" }', "", "<Tag />", "children and the closing tag"],
   ["raw", '{ as: Tag }: { as: "style" | "script" }', "", "<Tag>x</Tag>", "the text inside them"],
