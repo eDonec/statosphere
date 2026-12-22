@@ -23,13 +23,13 @@ async function Late({ as: Tag, text }: { as: "p" | "div"; text: Promise<string> 
   return $h($e($n(Tag, ["div", "p"], $ctx, $file, "19:11"), " title=\"late\">", $t(await text)));
 }
 
-export function Panel({ as: Box = "section" }: { as?: "section" | "div" }, $ctx: RenderContext) {
+export function Panel({ as: Box = "section" }: { as?: "section" | "div" }, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   let open = false;
   const Action: "button" | "summary" = "button";
 
   return (
-    $h($e($n(Box, ["div", "section"], $ctx, $file, "27:6"), " class=\"panel\"", $c($ctx, "rtlw", $file, [], []), ">", $e($n(Action, ["button"], $ctx, $file, "28:8"), " type=\"button\"", $a("aria-expanded", open), " data-r=\"rtlw0\">Toggle"), "<p", $a("hidden", !open), " data-r=\"rtlw1\">Details</p>"))
+    $h($e($n(Box, ["div", "section"], $ctx, $file, "27:6"), " class=\"panel\"", $c($ctx, "rtlw", $file, [], [], $load), ">", $e($n(Action, ["button"], $ctx, $file, "28:8"), " type=\"button\"", $a("aria-expanded", open), " data-r=\"rtlw0\">Toggle"), "<p", $a("hidden", !open), " data-r=\"rtlw1\">Details</p>"))
   );
 }
 
