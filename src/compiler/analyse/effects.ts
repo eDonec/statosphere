@@ -6,6 +6,8 @@ import {
   isArrowFunction,
   isBinaryExpression,
   isBlock,
+  isCaseClause,
+  isDefaultClause,
   isExpressionStatement,
   isFunctionExpression,
   isIdentifier,
@@ -20,6 +22,7 @@ import {
   type Statement,
   SyntaxKind,
   unwrap,
+  unwrapAll,
   walk,
 } from "../ts/nodes.ts";
 import ss1150 from "../diagnostics/ss1150.ts";
@@ -94,16 +97,27 @@ function returnsOf(fn: ArrowFunction | FunctionExpression): ReturnStatement[] {
   return found;
 }
 
+function asStatement(statement: ReturnStatement, value: Node): string {
+  const text = shortText(value);
+  const kept = `${/^(\{|function\b|class\b)/.test(text) ? `(${text})` : text}; return;`;
+  const { parent } = statement;
+  return isBlock(parent) || isCaseClause(parent) || isDefaultClause(parent) ? kept : `{ ${kept} }`;
+}
+
 function checkReturns(work: Work, fn: ArrowFunction | FunctionExpression): void {
   const { body } = fn;
   if (!isBlock(body)) {
-    const inner = unwrap(body);
+    const inner = unwrapAll(body);
     if (isFunctionLiteral(inner)) reportAt(work, ss1150, inner, shortText(inner), "body");
     return;
   }
   for (const statement of returnsOf(fn)) {
     if (statement.expression === undefined) continue;
-    reportAt(work, ss1150, statement, shortText(statement), isFunctionLiteral(unwrap(statement.expression)) ? "cleanup" : "value");
+    const returned = unwrapAll(statement.expression);
+    const value = isVoidExpression(returned) ? unwrapAll(returned.expression) : returned;
+    if (isFunctionLiteral(returned)) reportAt(work, ss1150, statement, shortText(statement), "cleanup");
+    else if (isLiteralInitialiser(value) || isIdentifier(value)) reportAt(work, ss1150, statement, shortText(statement), "value");
+    else reportAt(work, ss1150, statement, asStatement(statement, value), "expression");
   }
 }
 
