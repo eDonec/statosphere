@@ -156,6 +156,21 @@ describe("the record of what an instance sets up", () => {
     assert.equal(a.size, 0);
   });
 
+  test("an undo that throws does not keep the others from running, and the first error goes on", () => {
+    let closed = 0;
+    page.scope.WebSocket.prototype.close = () => {
+      closed += 1;
+      throw new Error(`close ${closed}`);
+    };
+    a.run(() => {
+      page.scope.setInterval(() => {});
+      new page.scope.WebSocket();
+      new page.scope.WebSocket();
+    });
+    assert.throws(() => a.dispose(), /close 1/);
+    assert.deepEqual([closed, page.pending.size, a.size], [2, 0, 0]);
+  });
+
   test("a timer that fired or was cleared leaves the record, by either clear function, and a repeating one keeps one entry", () => {
     a.run(() => {
       const once = page.scope.setTimeout((...args) => assert.deepEqual(args, [1, 2]), 5);
