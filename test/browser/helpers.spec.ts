@@ -93,12 +93,12 @@ test.describe("reconcile", () => {
        const untouched = others.every((child, index) => list.children[index + 5] === child);
        reconcile(all[2], items("z"), byId, fill);
        reconcile(all[1], items("y", "x", "a"), byId, fill);
-       return { first, untouched, then: children(list) };`,
+       return { first, untouched, after: children(list) };`,
     );
     expect(result).toEqual({
       first: ["h2", "c", "b", "a", "template", "a", "y", "template", "hr", "a", "z", "template", "p"],
       untouched: true,
-      then: ["h2", "c", "b", "a", "template", "y", "x", "a", "template", "hr", "z", "template", "p"],
+      after: ["h2", "c", "b", "a", "template", "y", "x", "a", "template", "hr", "z", "template", "p"],
     });
   });
 
