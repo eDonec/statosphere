@@ -77,13 +77,19 @@ export class Recorder {
   }
 
   dispose(cleanup?: unknown): void {
-    try {
-      if (typeof cleanup === "function") this.run(() => cleanup());
-    } finally {
-      this.#disposed = true;
-      for (const undo of [...this.#undos].reverse()) undo();
-      this.#undos.clear();
-    }
+    const errors: unknown[] = [];
+    const attempt = (work: () => void): void => {
+      try {
+        work();
+      } catch (error) {
+        errors.push(error);
+      }
+    };
+    if (typeof cleanup === "function") attempt(() => this.run(() => cleanup()));
+    this.#disposed = true;
+    for (const undo of [...this.#undos].reverse()) attempt(undo);
+    this.#undos.clear();
+    if (errors.length > 0) throw errors[0];
   }
 }
 
