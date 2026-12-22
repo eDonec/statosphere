@@ -37,7 +37,7 @@ export function $Pair($root) {
     if (($hit = $ev.target.closest("[data-r=oogn0]"))) {
       (function () { this.classList.toggle("on"); n += 1; }).call($hit, $ev);
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=oogn1]"))) {
+    } else if ($ev.target.closest("[data-r=oogn1]")) {
       (n -= 1);
       $flush();
     }

@@ -1,7 +1,7 @@
 import { conditionalOf, conditionsOf, initialSide, sideIndex, sideOf } from "../analyse/branches.ts";
 import type { ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
 import { type Splice, writeIndex } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, markerSelector, readsLoop, selectorText, shareLoop, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, lookupOf, readsLoop, selectorText, shareLoop, writeLoopLocals } from "./attach.ts";
 import { writeBlocks, writeCheck } from "./flush.ts";
 
 export interface Lookups {
@@ -153,7 +153,7 @@ export function writeLookupsIn(look: Lookups, scope: number | undefined, depth: 
     if ("marker" in item) {
       const name = lookupName(item.marker);
       const many = item.each === "many";
-      out.insert(`${depth}const ${name} = ${search(component, scope, markerSelector(component, item.marker), many)};\n`);
+      out.insert(`${depth}const ${name} = ${lookupOf(component, item, used)};\n`);
       if (listed.has(item.marker)) out.insert(`${depth}$l${item.marker}.push(${many ? "..." : ""}${name});\n`);
     } else if (item.each === "many") {
       writeCopies(look, item, depth);

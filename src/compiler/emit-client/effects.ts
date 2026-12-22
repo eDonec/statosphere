@@ -1,6 +1,7 @@
 import type { ClientBody, ComponentModel, Effect, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent, type Rewrite, trimBlock } from "./attach.ts";
+import { hasControls, writeSync } from "./controls.ts";
 import { needsFlush, writeRun } from "./flush.ts";
 
 export function hasEffectsInFlush(component: ComponentModel): boolean {
@@ -101,10 +102,13 @@ export function writeClients(out: Splice, component: ComponentModel, source: str
 
 export function writeFirstEffects(out: Splice, component: ComponentModel, source: string): void {
   if (hasEffectsInFlush(component)) {
-    const keeps = component.controls.reads.length > 0 || component.controls.written !== 0;
-    out.insert(`${indent}$dirty ${keeps ? "|=" : "="} ${isGated(component) ? "$live = " : ""}${firstBit(component)};\n${indent}$flush();\n`);
+    const controls = hasControls(component);
+    out.insert(`${indent}$dirty ${controls ? "|=" : "="} ${isGated(component) ? "$live = " : ""}${firstBit(component)};\n`);
+    if (controls) writeSync(out, component);
+    else out.insert(`${indent}$flush();\n`);
     return;
   }
+  writeSync(out, component);
   component.effects.forEach((entry, index) => {
     writeOnce(out, component, source, entry, resultOf(component, entry, `$u${index}`, false));
   });

@@ -59,6 +59,21 @@ export function Colours() {
   );
 }
 
+export function Edits({ people }: { people: Person[] }) {
+  let down = $state(false);
+  let edits = $state(0);
+  return (
+    <form>
+      <ul>
+        {people.toSorted((a, b) => (down ? b.id - a.id : a.id - b.id)).map((p) => (
+          <li key={p.id}><input name={p.name} onBlur={() => (edits += 1)} onKeyDown={() => (down = !down)} /></li>
+        ))}
+      </ul>
+      <output>{edits}</output>
+    </form>
+  );
+}
+
 const people: Person[] = [
   { id: 1, name: "Zoe", team: "Core", retired: false },
   { id: 2, name: "Adam </script>", team: "Web", retired: false },
@@ -72,6 +87,7 @@ export default function Page() {
       <People people={people} />
       <Rows people={people} />
       <Colours />
+      <Edits people={people} />
     </main>
   );
 }

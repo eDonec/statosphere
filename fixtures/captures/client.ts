@@ -9,34 +9,35 @@ export function $Captures($root) {
     $e8.textContent = msg;
   };
   $root.addEventListener("click", ($ev) => {
+    const $in = ($n) => $ev.target.closest("[data-r=iuak" + $n + "]");
     let $hit;
-    if (($hit = $ev.target.closest("[data-r=iuak0]"))) {
+    if ($in(0)) {
       (msg = prefix + $p1);
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=iuak1]"))) {
+    } else if ($in(1)) {
       (msg = $p2.toUpperCase());
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=iuak2]"))) {
+    } else if ($in(2)) {
       (msg = String(whole.a) + JSON.stringify(whole));
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=iuak3]"))) {
+    } else if ($in(3)) {
       try {
         (msg = String((count += 1)));
       } finally {
         $flush();
       }
-    } else if (($hit = $ev.target.closest("[data-r=iuak4]"))) {
+    } else if ($in(4)) {
       (msg = $p4);
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=iuak5]"))) {
+    } else if (($hit = $in(5))) {
       const $p5_0 = $hit.dataset.v;
       (msg = $p5_0);
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=iuak6]"))) {
+    } else if (($hit = $in(6))) {
       const $p6_0 = +$hit.dataset.v;
       (msg = String($p6_0));
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=iuak7]"))) {
+    } else if (($hit = $in(7))) {
       const i = +$hit.dataset.i;
       const [$p7_0, $p7_1] = JSON.parse($hit.dataset.v);
       (msg = `${i}: ${$p7_0} ${$p7_1}`);

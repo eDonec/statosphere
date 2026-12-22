@@ -142,6 +142,7 @@ export {
   isObjectLiteralExpression,
   isParenthesizedExpression,
   isPostfixUnaryExpression,
+  isNumericLiteral,
   isPrefixUnaryExpression,
   isPropertyAccessExpression,
   isPropertyAssignment,

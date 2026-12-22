@@ -1,11 +1,11 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
+import { sideOf } from "../analyse/branches.ts";
 import { markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range, Ref } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
-import { islandText, orderNames, writeRowMaps } from "./lists.ts";
+import { islandText, orderNames } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
-import { writeControlFlush, writeControlReads } from "./controls.ts";
 import { writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
 
@@ -182,6 +182,24 @@ export function selectorText(component: ComponentModel, marker: number): string 
   return component.dev ? `[data-r="${name}"]` : `[data-r=${name}]`;
 }
 
+const isPlainLookup = (component: ComponentModel, { marker, scope, each }: MarkedElement): boolean =>
+  scope === undefined && each === "one" && !component.nested && sideOf(component, marker) !== marker;
+
+// From three on, one function for the lookups is shorter than writing each out.
+export function sharesLookup(component: ComponentModel, used: ReadonlySet<number>): boolean {
+  return component.elements.filter((element) => used.has(element.marker) && isPlainLookup(component, element)).length >= 3;
+}
+
+// A selector for the marker in `$n`.
+export function anyMarker(component: ComponentModel): string {
+  return JSON.stringify(selectorText(component, 0)).replace(/0(?=\D*$)/, '" + $n + "');
+}
+
+export function lookupOf(component: ComponentModel, element: MarkedElement, used: ReadonlySet<number>): string {
+  if (isPlainLookup(component, element) && sharesLookup(component, used)) return `$one(${element.marker})`;
+  return search(component, element.scope, markerSelector(component, element.marker), element.each === "many");
+}
+
 export function markerSelector(component: ComponentModel, marker: number): string {
   return JSON.stringify(selectorText(component, marker));
 }
@@ -245,6 +263,7 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
   const named = refs.filter((ref) => refLocal(component, ref).startsWith("$r_"));
   const owned = component.nested && (used.size > 0 || named.length > 0 || component.handlers.some((handler) => handler.delegated));
   if (owned) out.insert(`${indent}const $own = ($el) => $el.closest("[data-c=${component.id}]") === $root;\n`);
+  if (sharesLookup(component, used)) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);
   for (const marker of [...listed].sort((a, b) => a - b)) out.insert(`${indent}const $l${marker} = [];\n`);
   writeLookupsIn({ out, component, source, used, listed }, undefined, indent);
   writeRefs(out, component, named);
@@ -258,20 +277,17 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeState(out, component);
   if (component.dev) writeFreeze(out, component, indent);
   const flush = needsFlush(component);
-  if (hasDirty(component)) out.insert(`${indent}let $dirty = ${component.controls.written};\n`);
+  if (hasDirty(component)) out.insert(`${indent}let $dirty = 0;\n`);
   const locals = [...lifecycleLocals(component), ...(usesOld(component) ? ["$old"] : [])];
   if (locals.length > 0) out.insert(`${indent}let ${locals.join(", ")};\n`);
   writeDerived(out, component, source);
   writeClientFunctions(out, component, source);
   if (flush) writeWrappers(out, component);
   writeLookups(out, component, source, flush);
-  if (flush) writeRowMaps(out, component, source);
   if (flush) writeFlush(out, component, source);
   if (component.dev) writeChecks(out, component, source);
-  writeControlReads(out, component);
   writeListeners(out, component, source, flush);
   writeClients(out, component, source);
-  writeControlFlush(out, component);
   writeFirstEffects(out, component, source);
   if (component.dev) writeDispose(out, component);
   out.insert("}\n");

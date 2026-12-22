@@ -10,13 +10,13 @@ export function $Fields($root) {
     $e8.textContent = seen;
   };
   $root.addEventListener("click", ($ev) => {
-    const $hit = $ev.target;
-    if ($hit.closest("[data-r=mrtw5]")) {
+    const $in = ($n) => $ev.target.closest("[data-r=mrtw" + $n + "]");
+    if ($in(5)) {
       focusField();
-    } else if ($hit.closest("[data-r=mrtw6]")) {
+    } else if ($in(6)) {
       (seen = $r_items.length + $r_parts.length);
       $flush();
-    } else if ($hit.closest("[data-r=mrtw7]")) {
+    } else if ($in(7)) {
       $root.title = [...$r_items, ...$r_parts].map((item) => item.textContent).join(" "); console.log({ note: $r_note });
     }
   });

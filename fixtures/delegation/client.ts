@@ -7,16 +7,17 @@ export function $Events($root) {
     ($dirty |= 1, n += 1);
   }
   const describe = (value: number) => `${label}: ${value}`;
-  const $e0 = $root.querySelector("[data-r=vowp0]");
-  const $e1 = $root.querySelector("[data-r=vowp1]");
-  const $e2 = $root.querySelector("[data-r=vowp2]");
-  const $e3 = $root.querySelector("[data-r=vowp3]");
-  const $e4 = $root.querySelector("[data-r=vowp4]");
-  const $e7 = $root.querySelector("[data-r=vowp7]");
-  const $e8 = $root.querySelector("[data-r=vowp8]");
-  const $e9 = $root.querySelector("[data-r=vowp9]");
-  const $e10 = $root.querySelector("[data-r=vowp10]");
-  const $e11 = $root.querySelector("[data-r=vowp11]");
+  const $one = ($n) => $root.querySelector("[data-r=vowp" + $n + "]");
+  const $e0 = $one(0);
+  const $e1 = $one(1);
+  const $e2 = $one(2);
+  const $e3 = $one(3);
+  const $e4 = $one(4);
+  const $e7 = $one(7);
+  const $e8 = $one(8);
+  const $e9 = $one(9);
+  const $e10 = $one(10);
+  const $e11 = $one(11);
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
@@ -48,7 +49,7 @@ export function $Events($root) {
       } finally {
         $flush();
       }
-    } else if (($hit = $ev.target.closest("[data-r=vowp6]"))) {
+    } else if ($ev.target.closest("[data-r=vowp6]")) {
       (($dirty |= 2, last = "plain"));
       $flush();
     }

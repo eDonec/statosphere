@@ -44,6 +44,17 @@ export function Colours($props: unknown, $ctx: RenderContext, $load?: string, $d
   );
 }
 
+export function Edits({ people }: { people: Person[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+  $ctx.used($file);
+  let down = false;
+  let edits = 0;
+  return (
+    $h("<form", $c($ctx, "yopg", $file, [$pick(people, {"id":true}, true)], [2129], $load, $data), ">", $d($data, "<ul>", $list($ctx, $file, 2129, 2329, $data, 0, people, people.toSorted((a, b) => (down ? b.id - a.id : a.id - b.id)), (p) => (
+          $row(p.id, $h("<li data-r=\"yopg0\"><input", $a("name", p.name), " data-r=\"yopg1\"></li>"))
+        )), "</ul><output data-r=\"yopg2\">", $t(edits), "</output>"), "</form>")
+  );
+}
+
 const people: Person[] = [
   { id: 1, name: "Zoe", team: "Core", retired: false },
   { id: 2, name: "Adam </script>", team: "Web", retired: false },
@@ -54,6 +65,6 @@ const people: Person[] = [
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(People({ people: people }, $ctx)), $t(Rows({ people: people }, $ctx)), $t(Colours({}, $ctx)), "</main>")
+    $h("<main>", $t(People({ people: people }, $ctx)), $t(Rows({ people: people }, $ctx)), $t(Colours({}, $ctx)), $t(Edits({ people: people }, $ctx)), "</main>")
   );
 }

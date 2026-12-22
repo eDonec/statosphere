@@ -44,27 +44,24 @@ export function $Loader($root) {
     }
   };
   $root.addEventListener("click", ($ev) => {
-    const $hit = $ev.target;
-    if ($hit.closest("[data-r=aawr0]")) {
+    const $in = ($n) => $ev.target.closest("[data-r=aawr" + $n + "]");
+    if ($in(0)) {
       (($dirty |= 1, step = 1));
       $flush();
-    } else if ($hit.closest("[data-r=aawr1]")) {
+    } else if ($in(1)) {
       try {
         ($dirty |= 1, step = 2); ($dirty |= 2, error = { message: "Offline" });
       } finally {
         $flush();
       }
-    } else if ($hit.closest("[data-r=aawr2]")) {
+    } else if ($in(2)) {
       (($dirty |= 2, error = null));
       $flush();
-    } else if ($hit.closest("[data-r=aawr3]")) {
+    } else if ($in(3)) {
       $e8.click();
-    } else if ($hit.closest("[data-r=aawr8]")) {
-      try {
-        ($dirty |= 4, tries += 1); ($dirty |= 1, step = 0);
-      } finally {
-        $flush();
-      }
+    } else if ($in(8)) {
+      ($dirty |= 4, tries += 1); ($dirty |= 1, step = 0);
+      $flush();
     }
   });
 }
@@ -115,14 +112,14 @@ export function $Nested($root) {
     }
   };
   $root.addEventListener("click", ($ev) => {
-    const $hit = $ev.target;
-    if ($hit.closest("[data-r=nlzv0]")) {
+    const $in = ($n) => $ev.target.closest("[data-r=nlzv" + $n + "]");
+    if ($in(0)) {
       (($dirty |= 1, open = !open));
       $flush();
-    } else if ($hit.closest("[data-r=nlzv1]")) {
+    } else if ($in(1)) {
       (($dirty |= 2, more = !more));
       $flush();
-    } else if ($hit.closest("[data-r=nlzv2]")) {
+    } else if ($in(2)) {
       (($dirty |= 4, n += 1));
       $flush();
     }
@@ -525,10 +522,7 @@ export function $Leave($root) {
     $flush();
   });
   $e2.addEventListener("click", () => {
-    try {
-      ($dirty |= 2, left += 1); ($dirty |= 1, editing = false);
-    } finally {
-      $flush();
-    }
+    ($dirty |= 2, left += 1); ($dirty |= 1, editing = false);
+    $flush();
   });
 }

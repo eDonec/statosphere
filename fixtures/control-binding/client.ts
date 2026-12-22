@@ -6,12 +6,15 @@ export function $Search($root) {
     $e0.value = query;
     $e1.textContent = query;
   };
-  const $late = query !== (query = $e0.value);
   $e0.addEventListener("input", (e) => {
     (query = e.currentTarget.value);
     $flush();
   });
-  if ($late) $flush();
+  const $sync = () => {
+    if (query !== (query = $e0.value)) $flush();
+  };
+  $sync();
+  addEventListener("pageshow", $sync);
 }
 
 export function $Order($root) {
@@ -22,19 +25,20 @@ export function $Order($root) {
   let plan = "free";
   let extra = "";
   let max = 9;
-  let $dirty = 56;
+  let $dirty = 0;
   let $busy;
-  const $e0 = $root.querySelector("[data-r=cfcm0]");
-  const $e1 = $root.querySelector("[data-r=cfcm1]");
-  const $e2 = $root.querySelector("[data-r=cfcm2]");
+  const $one = ($n) => $root.querySelector("[data-r=cfcm" + $n + "]");
+  const $e0 = $one(0);
+  const $e1 = $one(1);
+  const $e2 = $one(2);
   const $e3 = $root.querySelector("[data-r=cfcm3]");
   const $t3 = document.createElement("template");
   let $on3 = true;
   const $e4 = $root.querySelectorAll("[data-r=cfcm4]");
-  const $e5 = $root.querySelector("[data-r=cfcm5]");
-  const $e6 = $root.querySelector("[data-r=cfcm6]");
-  const $e7 = $root.querySelector("[data-r=cfcm7]");
-  const $e8 = $root.querySelector("[data-r=cfcm8]");
+  const $e5 = $one(5);
+  const $e6 = $one(6);
+  const $e7 = $one(7);
+  const $e8 = $one(8);
   const $flush = () => {
     if ($busy) return;
     $busy = 1;
@@ -62,11 +66,11 @@ export function $Order($root) {
           }
         }
         if ($on3) {
-          if ($m3 & 8) {
+          if ($m3 & 264) {
             $e3.value = note;
           }
         }
-        if ($mask & 16) {
+        if ($mask & 272) {
           $e4.forEach(($el) => {
             const name = $el.dataset.v;
             $el.checked = plan === name;
@@ -74,6 +78,8 @@ export function $Order($root) {
         }
         if ($mask & 32) {
           $e5.value = extra;
+        }
+        if ($mask & 288) {
           $e6.value = extra;
         }
         if ($mask & 16) {
@@ -87,21 +93,18 @@ export function $Order($root) {
       $busy = 0;
     }
   };
-  if (size !== (size = $e0.value)) $dirty |= 1;
-  if (count !== (count = +$e1.value)) $dirty |= 2;
-  if (gift !== (gift = $e2.checked)) $dirty |= 4;
-  if (extra !== (extra = $e5.value)) $dirty |= 32;
   $root.addEventListener("change", ($ev) => {
+    const $in = ($n) => $ev.target.closest("[data-r=cfcm" + $n + "]");
     let $hit;
-    if (($hit = $ev.target.closest("[data-r=cfcm0]"))) {
+    if (($hit = $in(0))) {
       const e = $ev;
       ((Object.is(size, size = $hit.value) || ($dirty |= 1)));
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=cfcm2]"))) {
+    } else if (($hit = $in(2))) {
       const e = $ev;
       (($dirty |= 4, gift = $hit.checked));
       $flush();
-    } else if (($hit = $ev.target.closest("[data-r=cfcm4]"))) {
+    } else if (($hit = $in(4))) {
       const name = $hit.dataset.v;
       (($dirty |= 16, plan = name));
       $flush();
@@ -120,12 +123,18 @@ export function $Order($root) {
     }
   });
   $e7.addEventListener("click", () => {
-    try {
-      ($dirty |= 32, extra = ""); ($dirty |= 64, max = 5);
-    } finally {
-      $flush();
-    }
+    ($dirty |= 32, extra = ""); ($dirty |= 64, max = 5);
+    $flush();
   });
   $dirty |= 128;
-  $flush();
+  const $sync = () => {
+    $dirty |= 256;
+    if (size !== (size = $e0.value)) $dirty |= 1;
+    if (count !== (count = +$e1.value)) $dirty |= 2;
+    if (gift !== (gift = $e2.checked)) $dirty |= 4;
+    if (extra !== (extra = $e5.value)) $dirty |= 32;
+    $flush();
+  };
+  $sync();
+  addEventListener("pageshow", $sync);
 }
