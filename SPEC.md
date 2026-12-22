@@ -643,18 +643,19 @@ The branch is inactive at build, so it ships in a template and `error.message` i
 
 ```js
 export default (r) => {
+  let e = null;
+  function s(ev) {
+    ev.preventDefault();
+    e = i.value.includes("@") ? null : { message: `"${i.value}" is not an email address` };
+  }
   const i = r.querySelector("[data-r=g0]");
   const t = r.querySelector("[data-t=g1]"), p = t.content.firstElementChild;
-  let e = null, on = false;
+  let on = false;
   const u = () => {
     if (!!e !== on) (on = !on) ? t.replaceWith(p) : p.replaceWith(t);
     if (on) p.textContent = e.message;
   };
-  r.addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    e = i.value.includes("@") ? null : { message: `"${i.value}" is not an email address` };
-    u();
-  });
+  r.addEventListener("submit", (ev) => { s(ev); u(); });
 };
 ```
 
@@ -997,12 +998,27 @@ Production chunk, unminified:
 
 ```js
 export default (r) => {
-  let v = false, p = false;
+  let v = false, p = false, d = 0, busy, live;
   const el = r.querySelector("[data-r=v0]"), b = r.querySelector("[data-r=v1]");
-  const fx = () => { if (v && !p) el.play(); else el.pause(); };
-  new IntersectionObserver(([e]) => { v = e.isIntersecting; fx(); }).observe(el);
-  b.addEventListener("click", () => { p = !p; b.ariaPressed = p; fx(); });
-  fx();
+  const u = () => {
+    if (busy) return;
+    busy = 1;
+    try {
+      do {
+        const m = d;
+        d = 0;
+        if (m & 2) b.ariaPressed = p;
+        if (live && m & 7) { if (v && !p) el.play(); else el.pause(); }
+      } while (d);
+    } finally { busy = 0; }
+  };
+  b.addEventListener("click", () => { d |= 2, p = !p; u(); });
+  {
+    const io = new IntersectionObserver(([e]) => u(Object.is(v, v = e.isIntersecting) || (d |= 1)));
+    io.observe(el);
+  }
+  d = live = 4;
+  u();
 };
 ```
 
@@ -1527,19 +1543,18 @@ Everything under `_stato/` has a content hash in its name and never changes once
 The entry is generated per page from what that page rendered.
 
 - **No live component, no behaviour:** no entry and no `<script>` added by the compiler. A `<script>` the author writes in JSX, such as `<script type="application/ld+json">`, is the author's own markup and is written as it stands ([7.4](#74-children-and-escaping)).
-- **Eager components:** static imports and one pass over `[data-c]:not([data-l])` in document order ([section 4](#4-at-a-glance)). When every component of the page is eager, the pass is over `[data-c]` with the `try` inside the loop and no `m` function; the `m` function below arrives with the first lazy strategy on the page.
+- **Eager components:** static imports and one pass over `[data-c]:not([data-l])` in document order ([section 4](#4-at-a-glance)). When every component of the page is eager, the pass is over `[data-c]` with the `try` inside the loop and no `A` function; the `A` function below arrives with the first lazy strategy on the page.
 - **Both on one page:** a component used eagerly and lazily is imported statically, once, and its lazy roots still wait for their trigger ([10.3](#103-load-strategies)).
 - **Lazy strategies:** only the code for the strategies present. For example, with one `visible` component:
 
 ```html
 <script type="module">
-const m = (f, r) => { try { f(r); r.dataset.enhanced = ""; } catch (e) { reportError(e); } };
-const io = new IntersectionObserver((es) => es.forEach((e) => {
-  if (!e.isIntersecting) return;
-  io.unobserve(e.target);
-  import("/_stato/ambient_video-1A2B3C4D.js").then((x) => m(x.default, e.target));
-}), { rootMargin: "200px" });
-document.querySelectorAll("[data-l=visible]").forEach((r) => io.observe(r));
+const L = { v: "/_stato/ambient_video-1A2B3C4D.js" },
+  A = (f, r) => { try { f(r); r.dataset.enhanced = ""; } catch (e) { reportError(e); } },
+  F = async (r) => A((await import(L[r.dataset.c])).default, r),
+  Q = (s, f) => document.querySelectorAll(s).forEach(f);
+Q("[data-l^=v]", (r) => new IntersectionObserver((s, o) =>
+  s.some((e) => e.isIntersecting) && (o.disconnect(), F(r)), { rootMargin: "200px" }).observe(r));
 </script>
 ```
 
