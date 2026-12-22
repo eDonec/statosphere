@@ -14,6 +14,7 @@ import {
   isJsxElement,
   isJsxFragment,
   isJsxNamespacedName,
+  isJsxOpeningElement,
   isJsxSelfClosingElement,
   isParenthesizedExpression,
   isPropertyAccessExpression,
@@ -233,6 +234,15 @@ export function isJsxElementLike(node: Node): node is JsxElement | JsxSelfClosin
 
 export function isJsxAttribute(node: Node): node is JsxAttribute {
   return isTsJsxAttribute(node);
+}
+
+export function jsxOpenings(tree: Node): JsxTagged[] {
+  const found: JsxTagged[] = [];
+  walk(tree, (node) => {
+    if (isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) found.push(node);
+    return undefined;
+  });
+  return found;
 }
 
 export function runeOf(node: Node): Rune | undefined {

@@ -16,6 +16,7 @@ import {
   isPropertyAssignment,
   type JsxTagged,
   jsxAttributeName,
+  jsxOpenings,
   jsxTagName,
   type Node,
   runeOf,
@@ -59,12 +60,7 @@ export function oneAnswer<T>(work: Work, opening: JsxTagged, rule: (tag: string)
 }
 
 function variableTags(work: Work): JsxTagged[] {
-  const found: JsxTagged[] = [];
-  walk(work.input.tree, (node) => {
-    if ((isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) && !isHostTag(node)) found.push(node);
-    return undefined;
-  });
-  return found;
+  return jsxOpenings(work.input.tree).filter((opening) => !isHostTag(opening));
 }
 
 function mayBeLive(tree: Node): boolean {

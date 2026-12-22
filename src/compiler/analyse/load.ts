@@ -6,28 +6,17 @@ import {
   importedAs,
   isHostTag,
   isIdentifier,
-  isJsxOpeningElement,
-  isJsxSelfClosingElement,
   type JsxTagged,
+  jsxOpenings,
   jsxTagName,
   type SourceFile,
-  walk,
 } from "../ts/nodes.ts";
 import type { Liveness } from "./facts.ts";
 import { liveComponents, refuse, reportAt, type Work } from "./index.ts";
 import { isHostElement } from "./tags.ts";
 
-function openings(tree: SourceFile): JsxTagged[] {
-  const found: JsxTagged[] = [];
-  walk(tree, (node) => {
-    if (isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) found.push(node);
-    return undefined;
-  });
-  return found;
-}
-
 export function readsFacts(tree: SourceFile): boolean {
-  return openings(tree).some((opening) => !isHostTag(opening) && findJsxAttribute(opening, "load") !== undefined);
+  return jsxOpenings(tree).some((opening) => !isHostTag(opening) && findJsxAttribute(opening, "load") !== undefined);
 }
 
 function livenessOf(work: Work, opening: JsxTagged): Liveness | undefined {
@@ -44,7 +33,7 @@ function livenessOf(work: Work, opening: JsxTagged): Liveness | undefined {
 }
 
 export function checkLoad(work: Work): void {
-  for (const opening of openings(work.input.tree)) {
+  for (const opening of jsxOpenings(work.input.tree)) {
     const load = findJsxAttribute(opening, "load");
     const use = findJsxAttribute(opening, "use");
     const tag = jsxTagName(opening);
