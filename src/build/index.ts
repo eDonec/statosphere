@@ -10,7 +10,7 @@ import { buildCss } from "./css-graph.ts";
 import { pageEntry } from "./entry.ts";
 import { finalisePage } from "./finalise.ts";
 import { checkLinks } from "./links.ts";
-import type { Link, SiteInfo } from "./protocol.ts";
+import type { Link, SiteInfo, Usage } from "./protocol.ts";
 import { createRenderPool, type RenderPool } from "./render-pool.ts";
 import { type PageReport, pageScript, type Report } from "./report.ts";
 import { cacheDir, createServerGraph, rootLayoutOf, type ServerGraph } from "./server-graph.ts";
@@ -44,13 +44,16 @@ function unique(diagnostics: readonly Diagnostic[]): Diagnostic[] {
 
 const failed = (diagnostics: readonly Diagnostic[]): BuildResult => ({ ok: false, diagnostics, report: { pages: [] } });
 
-function pageChunks(client: ClientBuild | undefined, ids: readonly string[]): { entries: string[]; preloads: string[] } {
-  if (client === undefined) return { entries: [], preloads: [] };
-  const entries = [...new Set(ids.flatMap((id) => client.chunks.get(id) ?? []))].sort();
-  const preloads = [...new Set(entries.flatMap((url) => client.imports.get(url) ?? []))]
-    .filter((url) => !entries.includes(url))
-    .sort();
-  return { entries, preloads };
+function pageChunks(client: ClientBuild | undefined, components: Usage["components"]): { eager: string[]; preloads: string[]; lazy: string[] } {
+  const reach = (found: Usage["components"]): { entries: string[]; imported: string[] } => {
+    const entries = [...new Set(found.flatMap(({ id }) => client?.chunks.get(id) ?? []))].sort();
+    const imported = [...new Set(entries.flatMap((url) => client?.imports.get(url) ?? []))].filter((url) => !entries.includes(url)).sort();
+    return { entries, imported };
+  };
+  const { entries, imported: preloads } = reach(components.filter(({ load }) => load === "eager"));
+  const eager = [...entries, ...preloads];
+  const later = reach(components.filter(({ load }) => load !== "eager"));
+  return { eager, preloads, lazy: [...later.entries, ...later.imported].filter((url) => !eager.includes(url)) };
 }
 
 export async function build(options: BuildOptions): Promise<BuildResult> {
@@ -108,8 +111,8 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       const stylesheets = css.stylesheets(page.route, page.usage.stylesheets);
       for (const url of stylesheets) linked.add(url);
       const layout = page.route.layouts[0] === rootLayout ? rootLayout : undefined;
-      const entry = client === undefined ? undefined : pageEntry(page.usage.components, client.chunks);
-      const { entries, preloads } = pageChunks(client, page.usage.components.map((component) => component.id));
+      const entry = client === undefined ? undefined : pageEntry(page.usage.components, client.chunks, config.load);
+      const { eager, preloads, lazy } = pageChunks(client, page.usage.components);
       const result = finalisePage(page.html, page.usage, {
         stylesheets,
         layout,
@@ -118,7 +121,8 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         preloads,
         entry,
       });
-      const script = pageScript(entry, [...entries, ...preloads].flatMap((url) => chunkFiles.get(url) ?? []));
+      const filesOf = (urls: readonly string[]) => urls.flatMap((url) => chunkFiles.get(url) ?? []);
+      const script = pageScript(entry, filesOf(eager), filesOf(lazy));
       if (result.ok) pages.push({ url: page.url, file: page.file, html: result.html, links: page.usage.links, script });
       else finaliseDiagnostics.push(result.diagnostic);
     }
