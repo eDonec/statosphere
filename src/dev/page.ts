@@ -1,4 +1,5 @@
 import type { ClientBuild } from "../build/client-graph.ts";
+import type { LoadConfig } from "../build/entry.ts";
 import type { Usage } from "../build/protocol.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { ComponentModel } from "../compiler/analyse/model.ts";
@@ -9,13 +10,13 @@ import type { ShownError } from "./events.ts";
 export interface PageComponent {
   url: string;
   code: string;
+  eager: boolean;
 }
 
 export interface Explained {
   name: string;
   file: string;
   bytes: number;
-  load: string;
   captures: readonly string[];
 }
 
@@ -24,18 +25,28 @@ export interface PageInfo {
   version: number;
   html: string;
   components: Readonly<Record<string, PageComponent>>;
+  load?: LoadConfig;
   errors: readonly ShownError[];
   explain?: Readonly<Record<string, Explained>>;
 }
 
 export function pageComponents(usage: Usage, client: ClientBuild): Record<string, PageComponent> {
   return Object.fromEntries(
-    usage.components.map(({ id }): [string, PageComponent] => [id, { url: client.chunks.get(id) ?? "", code: client.codes.get(id) ?? "" }]),
+    usage.components.map(({ id }): [string, PageComponent] => [
+      id,
+      {
+        url: client.chunks.get(id) ?? "",
+        code: client.codes.get(id) ?? "",
+        eager: usage.components.some((component) => component.id === id && component.load === "eager"),
+      },
+    ]),
   );
 }
 
 export function entryModule(info: PageInfo, clientUrl: string): string {
-  const imports = Object.entries(info.components).map(([id, { url }], index) => ({ id, name: `c${index}`, url }));
+  const imports = Object.entries(info.components)
+    .filter(([, { eager }]) => eager)
+    .map(([id, { url }], index) => ({ id, name: `c${index}`, url }));
   return [
     `import { start } from ${JSON.stringify(clientUrl)};`,
     ...imports.map(({ name, url }) => `import ${name} from ${JSON.stringify(url)};`),

@@ -11,10 +11,12 @@ import { defaults } from "../src/config/defaults.ts";
 import { type BuildState, classify } from "../src/dev/classify.ts";
 import { createEventStream } from "../src/dev/events.ts";
 import { createRenderer } from "../src/dev/renderer.ts";
+import type { PageInfo } from "../src/dev/page.ts";
 import { findTarget, startDevServer } from "../src/dev/server.ts";
 import { ignored, watchProject } from "../src/dev/watch.ts";
 import type { Route } from "../src/router/routes.ts";
 import { type DevProject, openDev } from "./helpers/dev.ts";
+import { devFiles } from "./helpers/dev-site.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 import { utilityFiles } from "./helpers/utility-css.ts";
 
@@ -580,6 +582,58 @@ describe("the dev server after a failure or an unusual edit", () => {
     const logged = project.log.slice(seen).join("");
     assert.ok([...logged].every((char) => char === "\n" || (char >= " " && !(char >= "\u007f" && char <= "\u009f"))), JSON.stringify(logged));
     assert.doesNotMatch(logged, /^Built in 3 ms/m);
+  });
+});
+
+describe("lazy components and behaviours in dev", () => {
+  let project: DevProject;
+  const toggle = "src/components/toggle.tsx";
+  const lazyFiles: Readonly<Record<string, string>> = {
+    ...devFiles,
+    "stato.config.ts": 'export default { site: "https://example.com", load: { idleTimeout: 50 } };\n',
+    [toggle]: "export function Toggle() {\n  let on = $state(false);\n  return <button aria-pressed={on} onClick={() => (on = !on)}>x</button>;\n}\n",
+    "src/components/index.ts": 'export * from "./toggle.tsx";\n',
+    "src/components/spin.client.ts": 'import "./spin.css";\nexport default (root: HTMLElement) => {\n  root.title = "one";\n};\n',
+    "src/components/spin.css": ".spin { color: red; }\n",
+    "src/pages/index.tsx":
+      'import { Toggle } from "../components/index.ts";\nimport spin from "../components/spin.client.ts";\nexport default function Home() {\n  return <main><Toggle load="visible" /><p use={spin} class="spin">x</p><p use={spin} load="idle">y</p></main>;\n}\n',
+  };
+  before(async () => {
+    project = await openDev(writeSite("dev-lazy", lazyFiles));
+  });
+  after(async () => {
+    await project.close();
+    removeSite("dev-lazy");
+  });
+  const info = async (query = "") => JSON.parse((await text(project, `/_stato/page?path=/${query}`)).body) as PageInfo;
+
+  test("the entry imports eager chunks only, and the page's record holds the URL of each lazy one", async () => {
+    const home = (await text(project, "/")).body;
+    const entry = (await text(project, /src="([^"]*entry[^"]*)"/.exec(home)?.[1] ?? "")).body;
+    assert.match(entry, /^import c0 from ".*spin_client-/m);
+    assert.doesNotMatch(entry, /from ".*toggle-/);
+    const { components, load } = await info();
+    const [lazy = ["", { url: "", eager: true }], eager = ["", { url: "", eager: false }]] = Object.entries(components).sort();
+    assert.match(lazy[0], /^Toggle_[a-z]{4}$/);
+    assert.match(lazy[1].url, /toggle-[A-Z0-9]{8}\.js$/);
+    assert.equal(lazy[1].eager, false);
+    assert.match(eager[0], /^spin_[a-z]{4}$/);
+    assert.equal(eager[1].eager, true);
+    assert.deepEqual(load, { visibleMargin: "200px", idleTimeout: 50 });
+    assert.match(home, /<link rel="stylesheet" href="[^"]*spin[^"]*\.css">/);
+  });
+
+  test("an edit to a behaviour sends component for its id", async () => {
+    const events = await project.after(() => project.edit("src/components/spin.client.ts", '"one"', '"two"'));
+    assert.deepEqual(types(events), ["component"]);
+    assert.match(JSON.stringify(events[0]?.data), /"id":"spin_[a-z]{4}"/);
+  });
+
+  test("a component that turns static, behind a re-export, is SS1210 in the page that puts load on it", async () => {
+    const failing = await project.after(() => project.write(toggle, "export function Toggle() {\n  return <button>x</button>;\n}\n"));
+    assert.match(JSON.stringify(failing[0]?.data.errors), /SS1210 {2}src\/pages\/index\.tsx/);
+    const fixed = await project.after(() => project.write(toggle, lazyFiles[toggle] ?? ""));
+    assert.deepEqual(types(fixed), ["error"]);
   });
 });
 
