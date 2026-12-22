@@ -866,9 +866,10 @@ unless an entry says it is open.
     needs enforced rules, and Biome brings them as one package with its own
     parser and no TypeScript copy. The spike wrote the client-helper rule as a
     Biome plugin of 12 lines and it reported every violation in the test file.
-    The trade-off accepted is that the plugin finds module-level state by the
-    text of a declaration, so state returned from a function call is not
-    caught.
+    The spike found module-level state by the text of a declaration, so state
+    returned from a function call was not caught. The rule built in M5 reports
+    every top-level call and `new`; what it still accepts is a `const` holding
+    an array or object literal with no call in it.
 
 ### Alternative N: Pin an exact TypeScript version until 7.1 is stable
 
@@ -1073,8 +1074,8 @@ Choices made here that SPEC.md leaves open:
     parser and needs no TypeScript copy. The lint rule of SPEC.md section 24
     (no side effects in client helpers) is a Biome plugin kept in the
     repository. A spike wrote a working version of it in 12 lines of GritQL.
-    The two allowed `WeakMap`s carry a
-    `// biome-ignore lint/plugin: <reason>` comment. A second rule, Biome's
+    The rule built in M5 accepts the two allowed `WeakMap`s itself, by the
+    path of their files, so they carry no comment. A second rule, Biome's
     built-in restricted-imports rule, lets only `src/compiler/ts/` import
     `typescript`.
 *   Element and attribute types are generated from TypeScript's own DOM library

@@ -1,0 +1,51 @@
+engine biome(1.0)
+language js(typescript)
+
+pattern inside_function() {
+  within or {
+    JsArrowFunctionExpression(),
+    JsFunctionDeclaration(),
+    JsFunctionExportDefaultDeclaration(),
+    JsFunctionExpression(),
+    JsMethodObjectMember(),
+    JsGetterObjectMember(),
+    JsSetterObjectMember(),
+    JsMethodClassMember(),
+    JsGetterClassMember(),
+    JsSetterClassMember(),
+    JsConstructorClassMember()
+  }
+}
+
+pattern weak_map_declarator() {
+  JsVariableDeclarator(initializer=JsInitializerClause(expression=JsNewExpression(callee=`WeakMap`)))
+}
+
+or {
+  JsExpressionStatement() as $statement where {
+    $statement <: not inside_function(),
+    register_diagnostic(span=$statement, message="A top-level statement in src/client/ runs on import and breaks tree shaking. Move it into an exported function.")
+  },
+  JsVariableDeclaration() as $declaration where {
+    $declaration <: not r"const[^\u0000]*",
+    $declaration <: not inside_function(),
+    register_diagnostic(span=$declaration, message="A top-level let or var in src/client/ is module-level mutable state. Keep the state inside a function.")
+  },
+  weak_map_declarator() as $declarator where {
+    $declarator <: not inside_function(),
+    if ($filename <: r"(?:.*[/\\])?src[/\\]client[/\\](?:props|context)\.ts") {
+      $program <: contains weak_map_declarator() as $first where { $first <: not inside_function() },
+      if (! $declarator <: $first) {
+        register_diagnostic(span=$declarator, message="This file already holds its one allowed module-level WeakMap.")
+      }
+    } else {
+      register_diagnostic(span=$declarator, message="Only src/client/props.ts and src/client/context.ts may hold a module-level WeakMap, one each.")
+    }
+  },
+  or { JsCallExpression(), JsNewExpression(), JsImportCallExpression(), JsAwaitExpression(), JsTemplateExpression(tag=not .) } as $call where {
+    $call <: not inside_function(),
+    $call <: not within JsExpressionStatement(),
+    $call <: not JsNewExpression(callee=`WeakMap`) where { $call <: within weak_map_declarator() },
+    register_diagnostic(span=$call, message="A top-level call or new in src/client/ runs on import and may hold module-level state. Move it into a function.")
+  }
+}
