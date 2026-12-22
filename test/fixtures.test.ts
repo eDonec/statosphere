@@ -451,13 +451,13 @@ describe("JSX types", () => {
     "src/plain.client.ts": "export default (root: HTMLElement) => {\n  root.hidden = false;\n};\n",
   };
   const using = (jsx: string): string =>
-    `import plain from "./plain.client.js";\nimport spin from "./spin.client.js";\n\nexport default function Page() {\n  void plain, spin;\n  return ${jsx};\n}\n`;
+    `import plain from "./plain.client.js";\nimport spin from "./spin.client.js";\n\nfunction Card({ title }: { title: string }) {\n  return <p>{title}</p>;\n}\n\nexport default function Page() {\n  void plain, spin, Card;\n  return ${jsx};\n}\n`;
 
   test("use takes a behaviour or the result of with, whose argument is the behaviour's second parameter", () => {
     assert.deepEqual(
       typeCheck("jsx-types-behaviour", {
         ...behaviours,
-        "src/page.tsx": using('<p use={plain}><b use={spin.with({ ms: 1 })} load="visible" /><i use={spin.with({ ms: 1, label: "x" })} load={{ media: "print" }} /></p>'),
+        "src/page.tsx": using('<p use={plain}><b use={spin.with({ ms: 1 })} load="visible" /><i use={spin.with({ ms: 1, label: "x" })} load={{ media: "print" }} /><Card title="a" load="visible" /><Card title="b" load={{ media: "print" }} /></p>'),
       }),
       [],
     );
@@ -469,6 +469,7 @@ describe("JSX types", () => {
     ["a prop the behaviour does not take", "<p use={spin.with({ ms: 1, mss: 2 })} />", "TS2353"],
     ["a with on a function that is no behaviour", "<p use={((a: string, b: number, c: number) => a + b + c).with(1)} />", "TS2684"],
     ["a use that is no behaviour", '<p use="spin" />', "TS2322"],
+    ["a load that is no strategy on a component", '<Card title="a" load="lazy" />', "TS2322"],
     ["a load that is no strategy", '<p use={plain} load="lazy" />', "TS2322"],
   ] as const) {
     test(`${name} is a type error`, () => {

@@ -67,16 +67,17 @@ test.afterAll(async () => {
   removeSite(site);
 });
 
-async function open(page: Page, idle: "held" | "missing"): Promise<void> {
+async function open(page: Page, idle: "held" | "missing" | "native"): Promise<void> {
   fetched = [];
   problems = [];
   page.on("request", (request) => fetched.push(new URL(request.url()).pathname));
   page.on("pageerror", (error) => problems.push(error.message));
-  await page.addInitScript(
-    idle === "held"
-      ? "globalThis.held = []; globalThis.requestIdleCallback = (run) => globalThis.held.push(run);"
-      : "globalThis.requestIdleCallback = undefined;",
-  );
+  const scripts = {
+    held: "globalThis.held = []; globalThis.requestIdleCallback = (run) => globalThis.held.push(run);",
+    missing: "globalThis.requestIdleCallback = undefined;",
+    native: "",
+  };
+  await page.addInitScript(scripts[idle]);
   await page.goto(server.url);
   await expect(page.locator(".now")).toHaveAttribute("data-enhanced", "");
 }
@@ -127,6 +128,11 @@ test("an idle root attaches in the idle callback", async ({ page }) => {
   await page.evaluate("globalThis.held.forEach((run) => run())");
   await works(page, ".idle");
   await expect(page.locator("#idle")).toHaveAttribute("data-times", "1");
+});
+
+test("an idle root attaches with the browser's own scheduling", async ({ page }) => {
+  await open(page, "native");
+  await works(page, ".idle");
 });
 
 test("an idle root attaches after the timeout where there is no idle callback", async ({ page }) => {

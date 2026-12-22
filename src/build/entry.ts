@@ -25,7 +25,7 @@ const strategies: readonly { name: string; code(load: LoadConfig): string }[] = 
   {
     name: "interact",
     code: () =>
-      'Q("[data-l^=in]",r=>{let n;["pointerenter","focusin","touchstart"].map(t=>r.addEventListener(t,()=>n||=F(r),{once:true}))});',
+      'Q("[data-l^=in]",r=>{let n;["pointerenter","focusin","touchstart"].map(t=>r.addEventListener(t,()=>n||(n=F(r)),{once:true}))});',
   },
   {
     name: "media",
