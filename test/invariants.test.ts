@@ -138,6 +138,10 @@ function innerHtmlUses(contents: Buffer): number {
   return contents.toString("latin1").split("innerHTML").length - 1;
 }
 
+function uncheckedUrls(code: string): string[] {
+  return [...code.matchAll(/\.setAttribute\("(href|src|action|formaction|poster|xlink:href)",(?!\s*\$safeUrl\()/gi)].map((match) => match[1] as string);
+}
+
 function reservedAttributes(html: string): string[] {
   const found: string[] = [];
   for (const tag of html.matchAll(/<([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
@@ -268,6 +272,20 @@ describe("the output of examples/site", () => {
     assert.equal(innerHtmlUses(Buffer.from("root.innerHTML = html; el.innerHTML += x;")), 2);
     assert.equal(innerHtmlUses(Buffer.from([0, 255, ...Buffer.from("innerHTML"), 1])), 1);
     assert.equal(innerHtmlUses(Buffer.from("root.textContent = text; innerText")), 0);
+  });
+
+  test("every URL attribute a fixture's client code sets goes through safeUrl", () => {
+    const folder = join(repoRoot, "fixtures");
+    const files = readdirSync(folder)
+      .map((name) => join(folder, name, "client.ts"))
+      .filter((file) => existsSync(file));
+    assert.ok(files.some((file) => readFileSync(file, "utf8").includes('.setAttribute("href", $safeUrl(')));
+    for (const file of files) assert.deepEqual(uncheckedUrls(readFileSync(file, "utf8")), [], file);
+  });
+
+  test("the URL scan finds an attribute set without safeUrl, and passes a checked one and other names", () => {
+    assert.deepEqual(uncheckedUrls('$e0.setAttribute("href", to);\n$e1.setAttribute("SRC",(a, $safeUrl(b, 1)));'), ["href", "SRC"]);
+    assert.deepEqual(uncheckedUrls('$e0.setAttribute("href", $safeUrl(to, 0)); $e1.setAttribute("srcset", a); $e2.setAttribute("title", b);'), []);
   });
 
   test("two builds in two folders are byte-identical", () => {
