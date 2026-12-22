@@ -152,7 +152,6 @@ export interface ComponentSyntax {
   captureNodes: Map<Capture, Node>;
   captureElements: Map<Capture, Node>;
   captureFields: Map<Capture, CapturedFields>;
-  // A capture has no bound on its size.
   unbounded: boolean;
   loopIndex: Map<Node, { name: string; reads: Range[] }>;
   marked: Map<Node, number>;
@@ -380,6 +379,7 @@ export function analyse(input: AnalyseInput): Analysis {
   const nodes = candidates(work);
   const names: Names = resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName));
   classify(work, names);
+  if (hasErrors(work)) return finish();
   checkState(work, names);
   if (hasErrors(work)) return finish();
   placeRefs(work, (id) => names.get(id)?.declaration);

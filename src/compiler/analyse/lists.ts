@@ -1,6 +1,6 @@
-import ss1133 from "../diagnostics/ss1133.ts";
 import ss1300 from "../diagnostics/ss1300.ts";
 import ss1301 from "../diagnostics/ss1301.ts";
+import { voidElements } from "../html-tables.ts";
 import {
   type ArrowFunction,
   type CallExpression,
@@ -31,7 +31,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { SideElement } from "./branches.ts";
-import { accessedFrom, chainOf, type FieldRead, type Names } from "./captures.ts";
+import { accessedFrom, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
 import { assignmentOf, readMask } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
 import { type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
@@ -44,7 +44,6 @@ const links: ReadonlySet<string> = new Set(["filter", "toSorted", "toReversed", 
 const mutating: ReadonlySet<string> = new Set(["sort", "reverse"]);
 
 export interface ListForm {
-  // The `.map()` call, what it is called on, and the build-time array that starts from.
   site: CallExpression;
   list: Node;
   source: Node;
@@ -57,7 +56,7 @@ function readsState(component: ComponentWork, names: Names, node: Node): boolean
   return readMask(component, names, node) !== 0;
 }
 
-function chainRoot(component: ComponentWork, names: Names, node: Node): Root {
+function chainRoot(component: ComponentWork, names: Names, node: Node, work?: Work): Root {
   let base = node;
   while (isPropertyAccessExpression(base)) base = unwrapAll(base.expression);
   if (!isIdentifier(base)) return undefined;
@@ -67,16 +66,15 @@ function chainRoot(component: ComponentWork, names: Names, node: Node): Root {
     const { derived } = name.own;
     if (derived.mask === 0) return { kind: "source", node };
     const argument = component.syntax.derivedCalls.get(derived)?.arguments[0];
-    const root = argument === undefined ? undefined : rootOf(component, names, argument);
-    return base === node && derived.accessors[0] === "" ? root : root?.kind === "state" ? root : undefined;
+    const root = argument === undefined ? undefined : rootOf(component, names, argument, work);
+    return (base === node && derived.accessors[0] === "") || root?.kind !== "source" ? root : undefined;
   }
   return name?.class === "instance" || name?.class === "bundled" ? { kind: "source", node } : undefined;
 }
 
-// A first link that reads no state belongs to the build: what it leaves out never reaches the page.
 function rootOf(component: ComponentWork, names: Names, node: Node, work?: Work): Root {
   const inner = unwrapAll(node);
-  if (!isCallExpression(inner)) return chainRoot(component, names, inner);
+  if (!isCallExpression(inner)) return chainRoot(component, names, inner, work);
   const callee = inner.expression;
   if (!isPropertyAccessExpression(callee)) return undefined;
   const root = rootOf(component, names, callee.expression, work);
@@ -87,6 +85,16 @@ function rootOf(component: ComponentWork, names: Names, node: Node, work?: Work)
   }
   if (!links.has(callee.name.text)) return undefined;
   return root.node === unwrapAll(callee.expression) && !readsState(component, names, inner) ? { kind: "source", node: inner } : root;
+}
+
+// The names a source starts from, through the derived constants the build evaluates.
+export function namesOfSource(component: ComponentWork, names: Names, source: Node): Identifier[] {
+  let base = unwrapAll(source);
+  while (isCallExpression(base) || isPropertyAccessExpression(base)) base = unwrapAll(base.expression);
+  if (!isIdentifier(base)) return [];
+  const own = names.get(base)?.own;
+  const argument = own?.kind === "derived" ? component.syntax.derivedCalls.get(own.derived)?.arguments[0] : undefined;
+  return argument === undefined ? [base] : [base, ...namesOfSource(component, names, argument)];
 }
 
 export function isChain(component: ComponentWork, names: Names, derived: DerivedConstant): boolean {
@@ -155,7 +163,7 @@ export function holdsIsland(work: Work, component: ComponentWork): boolean {
   const root = component.syntax.rootElement as SideElement;
   if (isJsxSelfClosingElement(root) || !component.rootHtml) return false;
   const names = hostNames(work.tags, openingOf(root)) ?? [];
-  return !names.some((name) => noScript.has(name)) && !component.bindings.some(({ element, target }) => element === -1 && target.kind === "text");
+  return !names.some((name) => noScript.has(name) || voidElements.has(name)) && !component.bindings.some(({ element, target }) => element === -1 && target.kind === "text");
 }
 
 export function checkListPosition(work: Work, component: ComponentWork, expression: JsxExpression): void {
@@ -218,7 +226,7 @@ function readsOfItem(work: Work, names: Names, fn: ArrowFunction | FunctionExpre
 
 function readOfItem(work: Work, id: Identifier, found: FieldRead[]): boolean {
   if (assignmentOf(accessedFrom(id)) !== undefined) {
-    reportAt(work, ss1133, accessedFrom(id), id.text);
+    reportCaptureAssigned(work, accessedFrom(id), id.text);
     return true;
   }
   const { chain, path, key } = chainOf(work, id);

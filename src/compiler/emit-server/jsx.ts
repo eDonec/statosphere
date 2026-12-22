@@ -58,7 +58,6 @@ export type Piece = string | (() => void);
 export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
   skipsHandlers(opening: JsxTagged): boolean;
-  // Whether this root ends with the data of its instance.
   island(opening: JsxTagged): boolean;
   projection(expression: Node): [Projection, number] | undefined;
   isRow(element: Node): boolean;

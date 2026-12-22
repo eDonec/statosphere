@@ -39,6 +39,9 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
   ["a function only a first link calls stays in the build", list("rows.filter((r) => allowed(r)).slice(n)", "const allowed = (r: Row): boolean => r.name !== label;"), [], ["allowed", "label"]],
   ["a list written with `?.` may be missing", list("shown?", "const shown = $derived(rows?.slice(n));"), ["?.map(($i)"], []],
   ["a chain after an optional one is skipped with it", list("data?.rows.slice(n)", "const data = rows.length > 0 ? { rows } : null;").replace("data?.rows.slice(n).map", "data?.rows.slice(n).map"), ["$p0?.slice(n)?.map(($i)"], []],
+  ["a chain after an optional one on the next line", list("data?.rows\n  .slice(n)\n  ", "const data = rows.length > 0 ? { rows } : null;"), ["$p0?\n  .slice(n)"], []],
+  ["a computed key after an optional chain", control("<b title={data?.labels[lang]} onClick={() => (lang = 'b')}>x</b>", "let lang = $state<'a' | 'b'>('a'); const data = globalThis.name ? { labels: { a: '1', b: '2' } } : null;"), ["$p0?.[lang]"], []],
+  ["a void root written with a closing tag keeps data-p", control("").replace(/return .*;/, "return <input onClick={() => console.log(label)}></input>;").replace("Box()", "Box({ label }: { label: string })"), ["$root.dataset.p"], ["data-d"]],
   ["a control is read before a listener or a `$client` body can run", control(input, "$client(() => { n = 1; }); $effect(() => { document.title = s; });"), ["$live", "$sync();\n  addEventListener(\"pageshow\", $sync);\n  $e0.addEventListener"], []],
   ["state alone is read back and synced", control(input), ["if (s !== (s = $e0.value)) $flush();", 'addEventListener("pageshow", $sync);'], []],
   ["a control that is only written has its own bit beside an effect", control(`${input}<input type="checkbox" checked={s === "a"} /><b onClick={() => (n += 1)}>{n}</b>`, "$effect(() => { document.title = s; });"), ["$dirty |= 8;", "$dirty = $live = 4;"], []],
@@ -47,6 +50,14 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
 
 const inline = (body: string): string => list("rows").replace(/return .*;/, () => `return <div onClick={() => (n += 1)}>${body}</div>;`);
 const none = "no milestone builds it yet";
+const keyless = list("rows.slice(n)").replace(" key={row.id}", "");
+const reported: readonly (readonly [string, string, readonly string[]])[] = [
+  ["a row with no key beside a client function", keyless.replace("{ q = \"a\"; n += 1; }", "bump()").replace("  return", "  const bump = () => { n += 1; };\n  return"), ["SS1301"]],
+  ["a row with no key before another component", `${keyless}export function Other() {\n  let on = $state(false);\n  function toggle() { on = !on; }\n  return <button onClick={toggle}>{on ? "on" : "off"}</button>;\n}\n`, ["SS1301"]],
+  ["`.sort()` in a derived chain", list("shown", "const shown = $derived(rows.slice(n).sort((a, b) => a.id - b.id));"), ["SS1102"]],
+  ["a PUBLIC_ variable taken from `process.env` at module scope", `const { PUBLIC_ROWS } = process.env;\nconst ALL = JSON.parse(PUBLIC_ROWS ?? "[]") as Row[];\n${list("ALL.filter((r) => r.id > n)")}`, []],
+  ["another variable taken the same way", `const { ROWS } = process.env;\nconst ALL = JSON.parse(ROWS ?? "[]") as Row[];\n${list("ALL.filter((r) => r.id > n)")}`, ["SS1132"]],
+];
 const secret = "process.env.SECRET";
 const tainted: readonly (readonly [string, string])[] = [
   ["a derived source", list("mine.filter((r) => r.name === q)", `const mine = $derived(JSON.parse(${secret} ?? "[]") as Row[]);`)],
@@ -62,10 +73,12 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a projection in `<svg>`", inline("<svg>{rows.slice(n).map((r) => <circle key={r.id} />)}</svg>"), /inside `<svg>` or `<math>`/],
   ["`hidden` on a row", list("rows.slice(n)").replace("<li ", "<li hidden "), /`hidden` attribute on the row/],
   ["a `key` that reads state", list("rows.slice(n)").replace("key={row.id}", "key={row.id + n}"), /key/],
+  ["the whole array read beside a source the build cuts", list("rows.filter((r) => r.id > 1).filter((r) => rows.indexOf(r) >= n)"), /whole of `rows`/],
+  ["a `$derived` source with no state that is read elsewhere", list("some.slice(n)", "const some = $derived(rows.filter((r) => r.id > 1));", "<b>{some.length - n}</b>"), /plain `const`/],
   ["`value` on a file input", control('<input type="file" value={s} onClick={() => (s = "a")} />'), /file input/],
 ];
 
-const emitter = openEmitter("lists", Object.fromEntries([...narrowed, ...texts, ...refused, ...tainted].map(([, source], index) => [`${index}.tsx`, source])));
+const emitter = openEmitter("lists", Object.fromEntries([...narrowed, ...texts, ...refused, ...tainted, ...reported].map(([, source], index) => [`${index}.tsx`, source])));
 after(() => {
   emitter.close();
   removeSite("lists");
@@ -105,6 +118,15 @@ describe("SS1132 on what a projection starts from", () => {
   });
 });
 
+describe("the codes a list reports", () => {
+  reported.forEach(([name, , codes], index) => {
+    test(name, () => {
+      const file = `${narrowed.length + texts.length + refused.length + tainted.length + index}.tsx`;
+      assert.deepEqual(emitter.emit(file, { pageModule: false }).diagnostics.map(({ code }) => code), codes);
+    });
+  });
+});
+
 describe("the client code of lists and controls", () => {
   texts.forEach(([name, , present, absent], index) => {
     test(name, () => {
@@ -116,7 +138,7 @@ describe("the client code of lists and controls", () => {
   });
 
   test("in dev, `pageshow` stops with the instance", () => {
-    const { client } = emitter.emit(`${narrowed.length + 8}.tsx`, { pageModule: false, dev: true });
+    const { client } = emitter.emit(`${narrowed.length + 11}.tsx`, { pageModule: false, dev: true });
     assert.ok(client?.code.includes('addEventListener("pageshow", $sync, { signal: $stop.signal });'));
   });
 });

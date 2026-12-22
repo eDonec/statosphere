@@ -901,6 +901,29 @@ unless an entry says it is open.
     letter (SPEC.md 16.5). With 26 letters and 200 components the chance that
     a site has any collision is about 4 percent.
 
+### Alternative Q: A stack in the render context for data islands
+
+*   **Pros**: No parameter is added to a component function.
+*   **Cons**: Components may be async. Two siblings that await between their
+    root's attributes and its end would take each other's entry off the stack.
+*   **Reason for Rejection**: A live component that may have an island takes
+    a hidden last parameter, `$data = $island()`, so each call has its own.
+
+### Alternative R: A shared browser helper for projections
+
+*   **Pros**: Two projections on one page would share about 150 bytes.
+*   **Cons**: One table on a page is the usual case, and it would pay for an
+    import and an export, or for a second request.
+*   **Reason for Rejection**: The code is written into the chunk, and
+    `src/client/` gains nothing in M4. `reconcile` in M5 is shared, because it
+    is several times larger.
+
+Two smaller structure decisions of M4: `onInput` and `onChange` on form
+controls type `currentTarget` as their element, in the generated `jsx.d.ts`,
+because the example of SPEC.md 8.9 does not pass `stato check` otherwise; and
+controls that are only written get a dirty bit of their own beside an effect,
+so that writing them at `pageshow` does not run it.
+
 ## Risks and mitigations
 
 | Risk | What is done about it |
@@ -915,7 +938,7 @@ unless an entry says it is open.
 | One route holds most of a site's pages | All its pages render in one worker, so that route gets no parallel speed-up and its props sit in one heap. This is a stated limit of 1.0, not a defect to fix |
 | Shared data fetched at module scope differs between build workers | Module-scope code runs once per worker. A site that needs one snapshot for the whole build fetches it in `paths` of one route or reads a file it wrote beforehand. Documented with the build |
 | The estimate of 31 weeks has no allowance | The M1 decision above is the planned point to revise it |
-| No real site has used the tool | Before M4, two widgets from the site builder project that motivated the work are rewritten as components and compared with the hand-written originals for size and source length |
+| No real site has used the tool | Two widgets from the site builder project that motivated the work are rewritten as components and compared with the hand-written originals for size and source length. Planned before M4 and not done: the owner decides when |
 
 --------------------------------------------------------------------------------
 

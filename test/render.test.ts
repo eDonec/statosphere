@@ -808,6 +808,9 @@ describe("$list, $pick and the data island", () => {
   test("reports SS2040 for a repeated key, a key of another type and an item twice, and SS3030 over 2000 rows", () => {
     assert.deepEqual(render([1, "1"], (rows) => rows).codes(), ["SS2040 error"]);
     assert.deepEqual(render([null], (rows) => rows).codes(), ["SS2040 error"]);
+    const ctx = createContext(site);
+    text($list(ctx, "src/a.tsx", 1, 2, $island("always"), 0, ["a", "a"], ["a", "a"], (_, index) => $row(index, new Html("<li></li>"))));
+    assert.deepEqual(finish(ctx, "").usage.diagnostics.map(({ code }) => code), ["SS2040"]);
     assert.deepEqual(render(Array.from({ length: 2000 }, (_, id) => id), (rows) => rows).codes(), []);
     assert.deepEqual(render(Array.from({ length: 2001 }, (_, id) => id), (rows) => rows).codes(), ["SS3030 warning"]);
   });
@@ -818,6 +821,20 @@ describe("$list, $pick and the data island", () => {
     assert.deepEqual($pick([item, item], { a: true }, true), [{ a: 1 }, { a: 1 }]);
     assert.equal($pick(null, { a: true }), null);
     assert.deepEqual($pick({}, JSON.parse('{"constructor":true}')), {});
+  });
+
+  test("SS3020 warns once over 10240 bytes of captures, places of rows left out", () => {
+    const codes = (value: string, mode?: "always"): string[] => {
+      const ctx = createContext(site);
+      const data = mode === undefined ? undefined : $island(mode);
+      if (data !== undefined) data.positions[0] = Array.from({ length: 5000 }, (_, place) => place);
+      for (let count = 0; count < 2; count += 1) $c(ctx, "abcd", "src/a.tsx", [value], [0], undefined, data);
+      return finish(ctx, "").usage.diagnostics.map(({ code, severity }) => `${code} ${severity}`);
+    };
+    for (const mode of [undefined, "always"] as const) {
+      assert.deepEqual(codes("x".repeat(10236), mode), []);
+      assert.deepEqual(codes("x".repeat(10237), mode), ["SS3020 warning"]);
+    }
   });
 
   test("an island is the last child of its root, cannot close its script, and is used over 2048 bytes or always", () => {

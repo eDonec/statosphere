@@ -53,9 +53,9 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
   for (const capture of component.captures) {
     const local = captureLocal(component, capture, source);
     for (const read of capture.reads) {
-      // What follows `a?.b` is skipped when `a` is missing, and so it is when the capture is null.
-      const skips = source[read.end] === "." && source.slice(read.start, read.end).includes("?.");
-      if (source.slice(read.start, read.end) !== local) rewrites.push(replace(read, skips ? `${local}?` : local));
+      const text = source.slice(read.start, read.end);
+      const next = text.includes("?.") ? /\S/.exec(source.slice(read.end))?.[0] : undefined;
+      if (text !== local) rewrites.push(replace(read, next === "." ? `${local}?` : next === "[" ? `${local}?.` : local));
     }
   }
   for (const derived of component.derived) rewrites.push(...derivedRewrites(derived, source));
@@ -190,12 +190,10 @@ export function selectorText(component: ComponentModel, marker: number): string 
 const isPlainLookup = (component: ComponentModel, { marker, scope, each }: MarkedElement): boolean =>
   scope === undefined && each === "one" && !component.nested && sideOf(component, marker) !== marker;
 
-// From three on, one function for the lookups is shorter than writing each out.
 export function sharesLookup(component: ComponentModel, used: ReadonlySet<number>): boolean {
   return component.elements.filter((element) => used.has(element.marker) && isPlainLookup(component, element)).length >= 3;
 }
 
-// A selector for the marker in `$n`.
 export function anyMarker(component: ComponentModel): string {
   return JSON.stringify(selectorText(component, 0)).replace(/0(?=\D*$)/, '" + $n + "');
 }

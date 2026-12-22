@@ -58,7 +58,6 @@ export function stateOf(ctx: RenderContext): PageContext {
   return ctx;
 }
 
-// A component rendered many times reports a problem in its source once.
 export function reportOnce(ctx: RenderContext, found: Diagnostic): void {
   const { diagnostics } = stateOf(ctx);
   if (!diagnostics.some((d) => d.code === found.code && d.file === found.file && d.start === found.start)) diagnostics.push(found);

@@ -12,7 +12,6 @@ export function orderNames(component: ComponentModel): string[] {
   return component.projections.map(({ element }) => `$o${element}`);
 }
 
-// The first child that is a row still to be placed is the next place to fill, so what stands around the rows never moves.
 export function writeProjection(out: Splice, component: ComponentModel, source: string, block: ProjectionBlock, mask: string, outer: string): void {
   const { element, list, source: items, optional } = component.projections[block.projection] as Projection;
   const [rows, shown, at] = [lookupName(element), `$in${element}`, `$at${element}`];

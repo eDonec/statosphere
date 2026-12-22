@@ -72,7 +72,6 @@ export function findControls(work: Work, names: Names): void {
       if (control === true && isJsxElement(element)) binding.mask |= contentsMask(component, rangeOf(element));
     }
     let written = others.reduce((all, { mask }) => all | mask, 0);
-    // With a bit of their own they are written again without running an effect that reads the same state.
     const ownBit = 1 << (component.states.length + 1);
     if (written !== 0 && component.effects.some(({ mask }) => mask !== 0) && component.states.length < 30) {
       for (const binding of others) binding.mask |= ownBit;

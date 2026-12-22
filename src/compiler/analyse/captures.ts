@@ -47,7 +47,7 @@ import {
   reportAt,
   type Work,
 } from "./index.ts";
-import { fieldsOfItems, holdsIsland } from "./lists.ts";
+import { fieldsOfItems, holdsIsland, namesOfSource } from "./lists.ts";
 import { innerLoop } from "./markers.ts";
 import type { Capture, ComponentModel, Range, Shape } from "./model.ts";
 
@@ -172,7 +172,6 @@ interface Read {
   source?: { items: readonly FieldRead[] | undefined };
 }
 
-// The whole access that starts at a name, computed keys included.
 export function accessedFrom(id: Node): Node {
   let node = id;
   while ((isPropertyAccessExpression(node.parent) || isElementAccessExpression(node.parent)) && node.parent.expression === node) node = node.parent;
@@ -217,13 +216,17 @@ interface Declared {
   key: string | undefined;
 }
 
-function declaredAt(component: ComponentWork, start: number): Declared | undefined {
+// With `module`, module-scope declarations are followed too.
+function declaredAt(component: ComponentWork, start: number, module?: Work): Declared | undefined {
   let found: VariableDeclaration | undefined;
-  ownNodes(component.fn, (node) => {
+  const visit = (node: Node): boolean | undefined => {
     if (found !== undefined) return false;
     if (isVariableDeclaration(node) && node.name.getStart() <= start && start < node.name.end) found = node;
     return undefined;
-  });
+  };
+  ownNodes(component.fn, visit);
+  const statement = found === undefined && module !== undefined ? topStatementAt(module, start) : undefined;
+  if (statement !== undefined) walk(statement, (node) => (isFunctionLike(node) ? false : visit(node)));
   if (found?.initializer === undefined) return undefined;
   const pattern = found.name;
   if (!isObjectBindingPattern(pattern)) return { declaration: found, initialiser: found.initializer, key: undefined };
@@ -232,13 +235,13 @@ function declaredAt(component: ComponentWork, start: number): Declared | undefin
   return { declaration: found, initialiser: found.initializer, key: key !== undefined && isIdentifier(key) ? key.text : undefined };
 }
 
-function isEnvObject(component: ComponentWork, names: Names, node: Node): boolean {
+function isEnvObject(component: ComponentWork, names: Names, node: Node, module?: Work): boolean {
   const inner = unwrap(node);
   if (isProcessEnv(inner)) return true;
   const name = isIdentifier(inner) ? names.get(inner) : undefined;
   const start = name?.declaration?.start;
-  if (name?.class !== "instance" || start === undefined) return false;
-  const declared = declaredAt(component, start);
+  if ((name?.class !== "instance" && (name?.class !== "bundled" || module === undefined)) || start === undefined) return false;
+  const declared = declaredAt(component, start, module);
   if (declared === undefined) return false;
   const value = unwrap(declared.initialiser);
   if (isIdentifier(declared.declaration.name)) return isProcessEnv(value);
@@ -249,25 +252,11 @@ function publicOr(variable: string): string | undefined {
   return variable.startsWith("PUBLIC_") ? undefined : variable;
 }
 
-function moduleInitialiser(work: Work, start: number): Node | undefined {
-  let found: Node | undefined;
-  const statement = topStatementAt(work, start);
-  if (statement !== undefined) {
-    walk(statement, (node) => {
-      if (isFunctionLike(node)) return false;
-      if (isVariableDeclaration(node) && node.name.getStart() <= start && start < node.name.end) found = node.initializer;
-      return undefined;
-    });
-  }
-  return found;
-}
-
-// With `module`, module-scope constants are followed as well.
 function envIn(component: ComponentWork, names: Names, root: Node, seen: Set<number>, module?: Work): string | undefined {
   let found: string | undefined;
   walk(root, (node) => {
     if (found !== undefined) return false;
-    if (isEnvObject(component, names, node)) {
+    if (isEnvObject(component, names, node, module)) {
       const parent = node.parent;
       if (isPropertyAccessExpression(parent) && parent.expression === node) found = publicOr(parent.name.text);
       else if (isElementAccessExpression(parent) && parent.expression === node && isStringLiteral(parent.argumentExpression)) {
@@ -278,11 +267,8 @@ function envIn(component: ComponentWork, names: Names, root: Node, seen: Set<num
     const name = isIdentifier(node) ? names.get(node) : undefined;
     const next = name?.declaration?.start;
     if (next === undefined) return undefined;
-    if (name?.class === "instance" || name?.own?.kind === "derived") found = envVariable(component, names, next, seen, [], module);
-    else if (name?.class === "bundled" && module !== undefined && !seen.has(next)) {
-      const initialiser = moduleInitialiser(module, next);
-      if (initialiser !== undefined) found = envIn(component, names, initialiser, seen.add(next), module);
-    }
+    const followed = name?.class === "instance" || name?.own?.kind === "derived" || (name?.class === "bundled" && module !== undefined);
+    if (followed) found = envVariable(component, names, next, seen, [], module);
     return undefined;
   });
   return found;
@@ -298,13 +284,13 @@ function envVariable(
 ): string | undefined {
   if (seen.has(start)) return undefined;
   seen.add(start);
-  const declared = declaredAt(component, start);
+  const declared = declaredAt(component, start, module);
   if (declared === undefined) return undefined;
   const { declaration, initialiser, key } = declared;
   const value = unwrap(initialiser);
   const objectPattern = isObjectBindingPattern(declaration.name);
-  if (objectPattern && key !== undefined && isEnvObject(component, names, initialiser)) return publicOr(key);
-  const alias = objectPattern ? key === "env" && isIdentifier(value) && value.text === "process" : isEnvObject(component, names, initialiser);
+  if (objectPattern && key !== undefined && isEnvObject(component, names, initialiser, module)) return publicOr(key);
+  const alias = objectPattern ? key === "env" && isIdentifier(value) && value.text === "process" : isEnvObject(component, names, initialiser, module);
   if (alias) return publicOr(path[0] ?? "");
   return envIn(component, names, initialiser, seen, module);
 }
@@ -334,6 +320,10 @@ function clientIdentifiers(component: ComponentWork): Identifier[] {
   return found;
 }
 
+export function reportCaptureAssigned(work: Work, at: Node, name: string): void {
+  reportAt(work, ss1133, at, name);
+}
+
 interface Found {
   first: number;
   capture: Omit<Capture, "slot">;
@@ -341,7 +331,6 @@ interface Found {
   fields?: CapturedFields | undefined;
 }
 
-// The fields client code reads of a value it captures, or undefined when it needs the whole value.
 function fieldsRead(reads: readonly Read[], depth: number): CapturedFields | undefined {
   const deeper = reads.filter(({ path }) => path.length > depth);
   const here = reads.filter(({ path }) => path.length === depth);
@@ -410,7 +399,6 @@ function addGrouped<K>(groups: Map<K, Read[]>, key: K, read: Read): void {
   groups.set(key, list);
 }
 
-// The arrays of projections the build evaluates: an expression is one capture for each text.
 function builtSources(work: Work, component: ComponentWork, names: Names, sources: readonly Node[]): Found[] {
   const text = (node: Node): string => work.input.tree.text.slice(node.getStart(), node.end);
   const groups = new Map<string, Node[]>();
@@ -430,6 +418,26 @@ function builtSources(work: Work, component: ComponentWork, names: Names, source
   });
 }
 
+// Client code that reads the array behind a source the build cuts would get a second copy of it, with the rows left out.
+function checkPartialRead(work: Work, names: Names, partial: readonly Identifier[], id: Identifier): void {
+  const name = names.get(id);
+  const start = name?.declaration?.start;
+  const base = start === undefined ? undefined : partial.find((other) => names.get(other)?.declaration?.start === start);
+  if (base === undefined || start === id.getStart()) return;
+  if (name?.own?.kind === "derived") {
+    const { reads } = name.own.derived;
+    if (reads.some(({ range }) => range.start === id.getStart())) {
+      refuse(work, id, `A client read of \`${id.text}\`, a \`$derived\` that reads no state and starts a projection, where a plain \`const\` is compiled,`, "none");
+    }
+    return;
+  }
+  const { path, key } = chainOf(work, id);
+  const whole = chainOf(work, base).path;
+  if (key === undefined && path.length <= whole.length && path.every((part, at) => whole[at] === part)) {
+    refuse(work, id, `A client read of the whole of \`${id.text}\`, which the build cuts before a projection starts from it,`, "none");
+  }
+}
+
 function componentCaptures(work: Work, component: ComponentWork, names: Names, bundled: Identifier[]): void {
   const { syntax } = component;
   const root = syntax.rootElement as HostElement;
@@ -445,12 +453,16 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     return [{ source, start: name.declaration?.start, path: chainOf(work, base).path }];
   });
   const built = sources.filter((source) => !plain.some((entry) => entry.source === source));
-  // A module-scope array a projection starts from is captured, and so is every read of it, or its items would have two copies.
   const isCapturedModule = (name: NameInfo, path: readonly string[]): boolean =>
     name.class === "bundled" && plain.some((entry) => entry.start === name.declaration?.start && entry.path.every((part, at) => path[at] === part));
-  for (const id of clientIdentifiers(component)) {
+  const partial = built.flatMap((source) => namesOfSource(component, names, source));
+  const read = clientIdentifiers(component).filter((id) => !built.some((source) => contains(source, id)));
+  for (const kind of ["derived", undefined]) {
+    for (const id of read) if (names.get(id)?.own?.kind === kind) checkPartialRead(work, names, partial, id);
+  }
+  for (const id of read) {
     const name = names.get(id);
-    if (name === undefined || built.some((source) => contains(source, id))) continue;
+    if (name === undefined) continue;
     if (name.class === "node") {
       reportAt(work, ss1134, id, nodeName(work, id, name));
       continue;
@@ -459,16 +471,16 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     if (name.class === "bundled" && !captured) bundled.push(id);
     if (name.class !== "instance" && name.class !== "iteration" && !captured) continue;
     if (assignmentOf(id) !== undefined) {
-      reportAt(work, ss1133, id, id.text);
+      reportCaptureAssigned(work, id, id.text);
       continue;
     }
     const { chain, path, key: computed } = chainOf(work, id);
     if (assignmentOf(accessedFrom(id)) !== undefined) {
-      reportAt(work, ss1133, accessedFrom(id), id.text);
+      reportCaptureAssigned(work, accessedFrom(id), id.text);
       continue;
     }
     const key = name.declaration?.start ?? id.getStart();
-    const variable = captured ? envIn(component, names, id, new Set(), work) : envVariable(component, names, key, new Set(), path);
+    const variable = envVariable(component, names, key, new Set(), path, captured ? work : undefined);
     if (variable !== undefined) {
       if (!secrets.has(key)) {
         secrets.add(key);
