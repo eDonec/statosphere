@@ -641,6 +641,7 @@ describe("the tag scanner", () => {
   test("reads no tag inside a raw-text element or an attribute value", () => {
     assert.deepEqual(shape("<div><style>a > b {} <p></style><script>'</div><i>'</script></div>"), [["div"], 3, false, true]);
     assert.deepEqual(shape("<textarea></p><b></textarea>"), [["textarea"], 1, false, true]);
+    assert.deepEqual(shape("<textarea>\u0130stanbul</TEXTAREA>"), [["textarea"], 1, false, true]);
     assert.deepEqual(shape("<p title=\"a > b <i data-c='x'>\">1 < 2</p>"), [["p"], 1, false, true]);
     assert.deepEqual([...(scan("<A HREF='/x>' data-R=k1 hidden>").top[0]?.attributes ?? [])], [["href", "/x>"], ["data-r", "k1"], ["hidden", ""]]);
   });
@@ -723,6 +724,7 @@ describe("$b", () => {
     const shapes: readonly (readonly [string, string | undefined])[] = [
       ["<p></p>", undefined],
       ["<br>", undefined],
+      ["<textarea>\u0130stanbul</textarea>", undefined],
       ["<p></p><p></p>", "2 elements"],
       ["text", "no element, only text"],
       ["", "nothing"],
@@ -744,6 +746,7 @@ describe("$b", () => {
     assert.deepEqual(codes('<div><p data-r="wxyz1"></p></div>'), ["SS1320"]);
     assert.deepEqual(codes('<div><template data-t="wxyz1"></template></div>'), ["SS1320"]);
     assert.deepEqual(codes('<div><p data-r="abcd3"></p></div>'), ["SS1320"]);
+    assert.deepEqual(codes(`<div><textarea>${"\u0130".repeat(20)}</textarea><p data-c="wxyz"></p></div>`), ["SS1320"]);
     assert.deepEqual(codes('<div title="data-c=1"><!-- <p data-c="x"> -->data-c</div>'), []);
     assert.deepEqual(codes('<p data-r="Box_abcd.1"><b data-r="Box_abcd.2"></b></p>', { marker: "Box_abcd.1" }), []);
   });

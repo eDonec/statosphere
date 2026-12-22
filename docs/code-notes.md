@@ -337,6 +337,7 @@ Terms are defined in `SPEC.md` section 3.
 - `$v` writes a carriage return in the single-string form as `&#13;`, because the HTML parser turns a literal one into a line feed; the JSON forms hold the escape `\r`, never the character.
 - `$use` (`behaviour.ts`) tells a behaviour from any other value by the class of the stub's default export, and calls `used` with the behaviour's file, which links its stylesheets as for a component.
 - `$b` in `branch.ts` writes every side of a branch, the active one in place and each other one in `<template data-t>`, and reports `SS1120` and `SS1320` from the HTML of both, so a side that is never shown is checked too. A side that throws while it is hidden is reported with the place of the branch and the reason it was rendered at all; one that throws while shown keeps its own error. It reads tags with `scan`, which knows void, foreign and text elements and is not an HTML parser.
+  `scan` never searches a lower-cased copy of the HTML: `İ` (U+0130) becomes two characters in lower case, so every place after one would be off.
 - A marker above `last`, the highest marker the side's source holds, comes from another instance of the same component, and is `SS1320` like any other live root.
 
 ## Router

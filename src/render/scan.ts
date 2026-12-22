@@ -69,8 +69,9 @@ export function scan(html: string): Scan {
     if (voidElements.has(name) || (closing && inForeign)) continue;
     open.push(name);
     if (textElements.has(name)) {
-      const close = html.toLowerCase().indexOf(`</${name}`, at);
-      at = close === -1 ? html.length : close;
+      const close = new RegExp(`</${name}`, "gi");
+      close.lastIndex = at;
+      at = close.exec(html)?.index ?? html.length;
     }
   }
   return { top, tags, loose, closed: open.length === 0 };
