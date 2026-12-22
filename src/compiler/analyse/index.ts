@@ -304,30 +304,35 @@ function typesOf(work: Work, nodes: readonly Node[]): ReadonlyMap<Node, Type> {
   return new Map(nodes.map((node, index) => [node, answers[index] as Type]));
 }
 
+// Types cannot move to a new compiler process, so a step that lost its process runs once more, without the diagnostics it had added.
+export function retryOnce(work: Work, step: () => void): void {
+  const { session } = work.input;
+  const reported = work.diagnostics.length;
+  const generation = session.generation();
+  try {
+    step();
+  } catch (error) {
+    if (session.generation() === generation) throw error;
+    work.diagnostics.length = reported;
+    step();
+  }
+}
+
 function typesStep(
   work: Work,
   captureNodes: readonly Node[],
   bindingNodes: readonly Node[],
   props: ReadonlyMap<ComponentWork, Node>,
 ): void {
-  const { session, queries } = work.input;
   const nodes = [...captureNodes, ...bindingNodes, ...props.values()];
-  const reported = work.diagnostics.length;
-  for (let attempt = 0; ; attempt += 1) {
-    const generation = session.generation();
-    try {
-      const types = typesOf(work, nodes);
-      queries.prime(nodes.map((node) => types.get(node) as Type));
-      checkCaptureTypes(work, types);
-      if (hasErrors(work)) return;
-      setShapes(work, types);
-      setNested(work, new Map([...props].map(([component, node]) => [component, types.get(node) as Type])));
-      return;
-    } catch (error) {
-      if (attempt > 0 || session.generation() === generation) throw error;
-      work.diagnostics.length = reported;
-    }
-  }
+  retryOnce(work, () => {
+    const types = typesOf(work, nodes);
+    work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
+    checkCaptureTypes(work, types);
+    if (hasErrors(work)) return;
+    setShapes(work, types);
+    setNested(work, new Map([...props].map(([component, node]) => [component, types.get(node) as Type])));
+  });
 }
 
 export function analyse(input: AnalyseInput): Analysis {

@@ -25,7 +25,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { TagKind, Type } from "../ts/queries.ts";
-import { contains, hasErrors, liveComponents, reportAt, type Work } from "./index.ts";
+import { contains, hasErrors, liveComponents, reportAt, retryOnce, type Work } from "./index.ts";
 import type { TagUse } from "./model.ts";
 
 const elementName = /^[a-z][A-Za-z0-9:._-]*$/;
@@ -138,19 +138,12 @@ export function findTags(work: Work): void {
   if (openings.length === 0) return;
   const later = mayBeLive(tree) ? nodesTypesStepMayAsk(work) : [];
   const nodes = [...new Set<Node>([...openings.map((opening) => opening.tagName), ...later])];
-  for (let attempt = 0; ; attempt += 1) {
-    const generation = session.generation();
-    try {
-      const answers = session.types(nodes);
-      const types = new Map(nodes.map((node, index) => [node, answers[index] as Type]));
-      work.fetched = { generation: session.generation(), types };
-      nameTags(work, openings, types);
-      break;
-    } catch (error) {
-      if (attempt > 0 || session.generation() === generation) throw error;
-      work.diagnostics.length = 0;
-    }
-  }
+  retryOnce(work, () => {
+    const answers = session.types(nodes);
+    const types = new Map(nodes.map((node, index) => [node, answers[index] as Type]));
+    work.fetched = { generation: session.generation(), types };
+    nameTags(work, openings, types);
+  });
   if (hasErrors(work)) return;
   for (const opening of openings) if (isHostElement(work.tags, opening)) checkMembers(work, opening);
 }
