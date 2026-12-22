@@ -1,4 +1,4 @@
-import { conditionalOf, conditionsOf, initialSide, sideIndex } from "../analyse/branches.ts";
+import { conditionalOf, conditionsOf, initialSide, sideIndex, sideOf } from "../analyse/branches.ts";
 import type { ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
 import { type Splice, writeIndex } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, markerSelector, readsLoop, selectorText, shareLoop, writeLoopLocals } from "./attach.ts";
@@ -11,10 +11,6 @@ export interface Lookups {
   used: ReadonlySet<number>;
   // Elements inside the copies of a branch that code outside the copies needs.
   listed: ReadonlySet<number>;
-}
-
-export function sideOf(component: ComponentModel, marker: number): number | undefined {
-  return conditionalOf(component, marker) === undefined ? elementOf(component, marker)?.scope : marker;
 }
 
 // The nearest conditional around an element that has zero or several copies.

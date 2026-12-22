@@ -1,8 +1,9 @@
+import { sideOf } from "../analyse/branches.ts";
 import type { Assignment, Binding, ComponentModel, FlushBlock, Range, Run } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
 import { bindingStatement } from "./bindings.ts";
-import { copiesAround, sharedLoop, sideOf, sideTest, writeConditionalBlock } from "./branches.ts";
+import { copiesAround, sharedLoop, sideTest, writeConditionalBlock } from "./branches.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 
 const valueSlot = "\u0000";

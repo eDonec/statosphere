@@ -186,6 +186,11 @@ export function conditionalOf(component: Pick<ComponentModel, "conditionals">, s
   return component.conditionals.find(({ sides }) => sides.some(({ marker }) => marker === side));
 }
 
+// The side an element belongs to, which for the element of a side is that side itself.
+export function sideOf(component: Pick<ComponentModel, "conditionals" | "elements">, marker: number): number | undefined {
+  return conditionalOf(component, marker) === undefined ? component.elements.find((e) => e.marker === marker)?.scope : marker;
+}
+
 export function sideIndex(conditional: Conditional, marker: number): number {
   return conditional.sides.findIndex((side) => side.marker === marker);
 }

@@ -1,4 +1,4 @@
-import { conditionalOf } from "./branches.ts";
+import { sideOf } from "./branches.ts";
 import { type ComponentWork, liveComponents, type Work } from "./index.ts";
 import type { ConditionalBlock, FlushBlock } from "./model.ts";
 
@@ -12,10 +12,6 @@ function movesRunHandlers(component: ComponentWork): boolean {
     component.runs.length > 0 ||
     component.clientFunctions.some((fn) => fn.wrapper !== undefined && fn.values.length > 0)
   );
-}
-
-function sideOf(component: ComponentWork, marker: number): number | undefined {
-  return conditionalOf(component, marker) === undefined ? component.elements.find((e) => e.marker === marker)?.scope : marker;
 }
 
 function blocksOf(component: ComponentWork, scope: number | undefined, masked: boolean): FlushBlock[] {
