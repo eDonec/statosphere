@@ -75,9 +75,13 @@ function eventUse(fn: ArrowFunction | FunctionExpression, parameter: string): { 
   return { escapes, currentTargets };
 }
 
+function eventName(fn: { readonly parameters: readonly { readonly name: Node }[] }): Node | undefined {
+  return fn.parameters.map(({ name }) => name).find((name) => !isIdentifier(name) || name.text !== "this");
+}
+
 function mayPreventDefault(fn: Node): boolean {
   if (!isFunctionLikeDeclaration(fn) || fn.body === undefined) return true;
-  const event = fn.parameters[0]?.name;
+  const event = eventName(fn);
   if (event !== undefined && !isIdentifier(event)) return true;
   return [...identifiersIn(fn.body)].some((id) => {
     if (id.text === "arguments") return true;
@@ -119,7 +123,7 @@ function inlineHandler(
   event: { event: string; capture: boolean },
   direct: Set<Handler>,
 ): Handler {
-  const first = fn.parameters[0]?.name;
+  const first = eventName(fn);
   const parameter = first?.getText();
   const use = first !== undefined && isIdentifier(first) ? eventUse(fn, first.text) : { escapes: first !== undefined, currentTargets: [] };
   const run = ownRun(names, fn);

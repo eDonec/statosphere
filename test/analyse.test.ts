@@ -325,6 +325,9 @@ const passives: readonly (readonly [string, string, boolean, boolean])[] = [
   ["a client function that reads the event", "{read}", true, true],
   ["a client function that calls `preventDefault`", "{stop}", false, true],
   ["a client function that passes the event elsewhere", "{pass}", false, true],
+  ["a client function with a `this` parameter that calls `preventDefault`", "{held}", false, true],
+  ["a function expression with a `this` parameter that calls `preventDefault`", "{function (this: HTMLElement, e) { e.preventDefault(); }}", false, false],
+  ["a function expression with a `this` parameter that passes the event elsewhere", "{function (this: HTMLElement, e) { console.log(e); }}", false, true],
 ];
 
 const reviewCompiled: readonly (readonly [string, string])[] = [
@@ -391,6 +394,7 @@ for (const [name, source] of Object.entries(review)) files[`review/${name}.tsx`]
 const wheels: Readonly<Record<string, string>> = {
   "{read}": "const read = (e: WheelEvent) => (n += e.deltaY);",
   "{stop}": "function stop(e: WheelEvent) { e.preventDefault(); }",
+  "{held}": "function held(this: HTMLElement, e: WheelEvent) { e.preventDefault(); }",
   "{pass}": "function pass(e: WheelEvent) { console.log(e); }",
 };
 passives.forEach(([, handler], index) => {
