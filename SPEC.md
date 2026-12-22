@@ -1605,7 +1605,7 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 - It compiles every live component, whether or not a page renders it. It does not run the checks that need the whole site: `SS2005`, `SS2010`, and `SS2003` between two dynamic routes.
 - A page asked for by another form of its URL (`/about`, `/about/index.html`) is redirected to its own URL. An unknown path gets the 404 page.
 - The watcher ignores `node_modules`, `outDir`, and names that start with a dot, except `.env` files.
-- The dev client, about 600 lines with its overlay and checks, is served at `/_stato/dev.js` and loaded only in dev.
+- The dev client, about 900 lines with its overlay, checks and record, is served at `/_stato/dev.js` and loaded only in dev.
 
 ### 18.2 What differs from a build
 
