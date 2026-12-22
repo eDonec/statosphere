@@ -4,7 +4,7 @@ declare function $derived<T>(value: T): T;
 
 declare function $effect(run: (() => void) | (() => () => void)): void;
 
-declare function $client(run: (() => void) | (() => () => void) | (() => Promise<void>)): void;
+declare function $client(run: (() => void) | (() => Promise<void>)): void;
 
 declare const $ref: {
   <T extends Element>(): T;

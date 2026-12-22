@@ -22,11 +22,12 @@ import {
   unwrap,
   walk,
 } from "../ts/nodes.ts";
+import ss1150 from "../diagnostics/ss1150.ts";
 import type { Names } from "./captures.ts";
 import { callsMask, maskOf } from "./classify.ts";
 import { spliceable } from "./events.ts";
-import { liveComponents, rangeOf, refuse, type Work } from "./index.ts";
-import type { Lifecycle } from "./model.ts";
+import { liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import type { Effect, Lifecycle } from "./model.ts";
 import { isAsync, isGenerator, ownLevel, ownRun } from "./runs.ts";
 
 export interface LifecycleSyntax {
@@ -54,9 +55,15 @@ export function readLifecycle(work: Work): void {
     }
     if (rune === "$effect" && isAsync(fn)) refuse(work, fn, "An `async` function given to `$effect`", "none");
     if (rune === "$effect" && isGenerator(fn)) refuse(work, fn, "A generator function given to `$effect`", "none");
+    if (rune === "$client") checkReturns(work, fn);
     component.syntax.lifecycle.push({ rune, statement, fn });
     return undefined;
   });
+}
+
+function shortText(node: Node): string {
+  const lines = node.getText().split("\n").map((line) => line.trim());
+  return lines.length === 1 ? (lines[0] as string) : `${lines[0]} … ${lines.at(-1)}`;
 }
 
 const comparing: ReadonlySet<SyntaxKind> = new Set([
@@ -68,7 +75,7 @@ const comparing: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.QuestionQuestionEqualsToken,
 ]);
 
-function cleanupOf(value: Node): Lifecycle["cleanup"] {
+function cleanupOf(value: Node): Effect["cleanup"] {
   const inner = unwrap(value);
   if (isFunctionLiteral(inner)) return "function";
   if (isLiteralInitialiser(inner) || isPrefixUnaryExpression(inner) || isPostfixUnaryExpression(inner) || isVoidExpression(inner)) return "none";
@@ -87,37 +94,55 @@ function returnsOf(fn: ArrowFunction | FunctionExpression): ReturnStatement[] {
   return found;
 }
 
-function lifecycleOf(names: Names, { statement, fn }: LifecycleSyntax): Lifecycle {
+function checkReturns(work: Work, fn: ArrowFunction | FunctionExpression): void {
+  const { body } = fn;
+  if (!isBlock(body)) {
+    const inner = unwrap(body);
+    if (isFunctionLiteral(inner)) reportAt(work, ss1150, inner, shortText(inner), "body");
+    return;
+  }
+  for (const statement of returnsOf(fn)) {
+    if (statement.expression === undefined) continue;
+    reportAt(work, ss1150, statement, shortText(statement), isFunctionLiteral(unwrap(statement.expression)) ? "cleanup" : "value");
+  }
+}
+
+function lifecycleOf(names: Names, { statement, fn }: LifecycleSyntax, trailing?: Node): Lifecycle {
+  const { body } = fn;
+  return {
+    statement: rangeOf(statement),
+    fn: rangeOf(fn),
+    body: rangeOf(body),
+    form: !spliceable(fn, trailing) ? "function" : isBlock(body) ? "block" : "expression",
+    calls: callsAtLoad(body),
+    ...ownRun(names, fn),
+  };
+}
+
+function effectOf(names: Names, entry: LifecycleSyntax): Omit<Effect, "mask"> {
+  const { fn } = entry;
   const { body } = fn;
   const last = isBlock(body) ? body.statements.at(-1) : undefined;
   const value = last !== undefined && isReturnStatement(last) ? last.expression : undefined;
   const trailing = last !== undefined && value !== undefined && isFunctionLiteral(unwrap(value)) ? last : undefined;
   const values = isBlock(body) ? returnsOf(fn).flatMap((r) => (r.expression === undefined ? [] : [r.expression])) : [body];
-  const kinds = isAsync(fn) ? [] : values.map(cleanupOf);
-  const spliced = spliceable(fn, trailing);
+  const kinds = values.map(cleanupOf);
   return {
-    statement: rangeOf(statement),
-    fn: rangeOf(fn),
-    body: rangeOf(body),
-    form: !spliced ? "function" : isBlock(body) ? "block" : "expression",
-    async: isAsync(fn),
+    ...lifecycleOf(names, entry, trailing),
     trailing: trailing === undefined ? undefined : { statement: rangeOf(trailing), value: rangeOf(value as Node) },
     cleanup: kinds.includes("maybe") ? "maybe" : kinds.includes("function") ? "function" : "none",
-    calls: callsAtLoad(body),
-    ...ownRun(names, fn),
   };
 }
 
 export function findLifecycle(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     for (const entry of component.syntax.lifecycle) {
-      const found = lifecycleOf(names, entry);
       if (entry.rune === "$client") {
-        component.clients.push(found);
+        component.clients.push(lifecycleOf(names, entry));
         continue;
       }
       const { reads, calls } = maskOf(component, names, entry.fn);
-      component.effects.push({ ...found, mask: reads | callsMask(calls, "reads") });
+      component.effects.push({ ...effectOf(names, entry), mask: reads | callsMask(calls, "reads") });
     }
   }
 }

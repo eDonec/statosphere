@@ -25,12 +25,10 @@ const panel = `export function Panel() {
 const effects = `export function Watch() {
   let n = $state(0);
   $client(() => {
-    const t = setInterval(() => (n += 1), 1000);
-    return () => clearInterval(t);
+    setInterval(() => (n += 1), 1000);
   });
   $client(async () => {
     await 0;
-    return () => {};
   });
   $effect(() => {
     document.title = String(n);
@@ -122,15 +120,14 @@ describe("the dev form of the client variant", () => {
     assert.match(code("tabs.tsx"), /\.forEach\(\(\$el\) => \{\n\s+const i = \+\$el\.dataset\.i;\n\s+\$same\(\$el, /);
   });
 
-  test("dispose ends the flush first and then runs every cleanup, the one a build leaves out of `$client` included", () => {
+  test("dispose ends the flush first and then runs the cleanups of the effects", () => {
     const text = code("effects.tsx");
     assert.match(
       text,
-      /\n {2}return \(\) => \{\n {4}\$stop\.abort\(\);\n {4}\$busy = 1;\n {4}\$c0\?\.\(\$c0 = undefined\);\n {4}\$u0\?\.\(\$u0 = undefined\);\n {2}\};\n\}\n$/,
+      /\n {2}return \(\) => \{\n {4}\$stop\.abort\(\);\n {4}\$busy = 1;\n {4}\$u0\?\.\(\$u0 = undefined\);\n {2}\};\n\}\n$/,
     );
-    assert.doesNotMatch(text, /\$c1/);
+    assert.doesNotMatch(text, /\$c\d/);
     const build = emitter.emit("effects.tsx").client?.code ?? "";
-    assert.doesNotMatch(build, /clearInterval|\$c0/);
     assert.match(build, /\$u0 = \(\) => console\.log\("clean"\);/);
   });
 
