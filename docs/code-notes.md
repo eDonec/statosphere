@@ -29,6 +29,14 @@ Terms are defined in `SPEC.md` section 3.
   The checks that need the project root are `checkFolders(config, root, configFile)`, which `loadConfig` runs after `validateConfig`: `outDir` must not resolve to the root or a folder above it, nor be or hold `srcDir`, `publicDir` or the config file, because the build swaps `outDir` whole and removes the old one.
 - `projectOf(cwd, config)` in `src/cli/commands/build.ts` gives the project root for `stato build` and `stato preview` alike: the folder of `--config` when given, otherwise the current folder.
 - `src/cli/main.ts` exports `main(argv, io)` for tests and runs itself only when the real path of `process.argv[1]` is this module, because npm's bin links on Unix are symlinks.
+- `compileSite` in `src/cli/commands/check.ts` is the one path `stato check` and `stato explain` take through the compiler: the server build, then the client build, with no render.
+  It prints every diagnostic and returns `undefined` on an error, in any module of the site, because the five-letter ids are settled only in a build without errors.
+  Only `check` asks for TypeScript's own errors (`types: true`), and those already hold a syntax error, so the syntax error of the server build is printed only without them, in the form `stato build` gives it.
+- `stato explain` prints the parts on standard output and everything else on standard error.
+  The `server` part is `ServerBuild.codes`, the text the plugin handed to esbuild, and the `client` part is `emitClient` on the same model, so both hold the whole module, its other components included.
+- `stato explain` knows only the modules the server build loads, so a component no page reaches is an unknown name.
+- Under `markers`, a text wrapper shows as `span`, a side of a branch that is a component shows that component's name, and what the root carries is not listed, because the root has no marker.
+  Under `captures`, line breaks in an expression become one space, and the slots of `iteration` captures start at 0 for each marked element.
 - `load` is the one option whose object is merged key by key with its default, because SPEC 10.3 gives each of the two keys a default of its own.
   A margin takes `px` and `%` only, and a bare `0` is refused, because Chromium 159 and Firefox 159 both throw on `0` and Firefox throws on `cm`, and a throw would stop the page entry.
 

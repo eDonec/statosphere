@@ -267,15 +267,3 @@ test("an unknown flag exits with code 1", async () => {
   assert.equal(await main(["dev", "--sourcemap"], io), 1);
   assert.match(lines.join("\n"), /--sourcemap/);
 });
-
-test("commands of later milestones name their milestone and exit with code 1", async () => {
-  const expected: [string, RegExp][] = [
-    ["explain", /^stato explain arrives in M3\.$/],
-  ];
-  for (const [command, message] of expected) {
-    const { lines, io } = capture();
-    assert.equal(await main([command], io), 1);
-    assert.equal(lines.length, 1);
-    assert.match(lines[0] ?? "", message);
-  }
-});

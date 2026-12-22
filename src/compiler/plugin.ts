@@ -61,6 +61,7 @@ export interface OutputAsset {
 
 export interface ServerRecord {
   modules: Map<string, ModuleRecord>;
+  codes: Map<string, string>;
   assets: Map<string, Uint8Array>;
   behaviours: Set<string>;
   diagnostics: Diagnostic[];
@@ -296,6 +297,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     facts.clear();
     options.models.clear();
     record.modules.clear();
+    record.codes.clear();
     record.assets.clear();
     record.behaviours.clear();
     record.diagnostics.length = 0;
@@ -397,6 +399,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const compiled = await compile(args.path);
     if ("length" in compiled) return { errors: compiled };
     options.models.set(file, compiled.analysis);
+    record.codes.set(file, compiled.code);
     record.modules.set(file, { component: compiled.component, imports: compiled.records });
     record.diagnostics.push(...compiled.diagnostics);
     return { contents: compiled.code, loader: "ts", resolveDir: dirname(args.path) };

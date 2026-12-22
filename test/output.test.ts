@@ -321,7 +321,7 @@ describe("how a module's imports are found", () => {
         base: "/",
         assetsDir: "_stato",
         siteResolve,
-        record: { modules: new Map(), assets: new Map(), behaviours: new Set(), diagnostics: [] },
+        record: { modules: new Map(), codes: new Map(), assets: new Map(), behaviours: new Set(), diagnostics: [] },
         models: new Map(),
         ids: new Map(),
       });
