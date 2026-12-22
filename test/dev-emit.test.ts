@@ -178,7 +178,9 @@ describe("the dev form of the client variant", () => {
 
   test("a build has none of it", () => {
     const text = emitter.emit("panel.tsx").client?.code ?? "";
-    assert.doesNotMatch(text, /\$stop|\$freeze|\$same|\$shown|\$find|\$me|stato:dev/);
+    const waiting = emitter.emit("waits.tsx").client?.code ?? "";
+    assert.match(waiting, /await fetch\("\/a"\)/);
+    for (const code of [text, waiting]) assert.doesNotMatch(code, /\$stop|\$freeze|\$same|\$shown|\$find|\$me|\$run|\$instance|stato:dev/);
   });
 });
 
