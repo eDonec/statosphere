@@ -235,7 +235,7 @@ export default defineConfig({
 | `budgets`        | see 25        | Byte limits that fail the build                                                                          |
 | `redirects`      | `{}`          | Map of old path to new path or URL                                                                       |
 | `links`          | `"error"`     | What to do about a broken internal link: `"error"`, `"warn"`, `"off"`                                    |
-| `load`           | see 10.3      | `{ visibleMargin, idleTimeout }`: a margin in the syntax of `IntersectionObserver`'s `rootMargin`, and a whole number of milliseconds of at least 0 |
+| `load`           | see 10.3      | `{ visibleMargin, idleTimeout }`: a margin in the syntax of `IntersectionObserver`'s `rootMargin` (lengths in `px` or `%`), and a whole number of milliseconds of at least 0 |
 | `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links                                   |
 | `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin    |
 | `workers`        | `"auto"`      | The most render workers a build opens, a whole number of at least 1. `"auto"` allows one per processor less one ([section 17.1](#171-steps)) |
@@ -274,7 +274,7 @@ The binary is `stato`. An unrelated npm package already owns the name `stato`, s
 
 ### 6.1 Files to routes
 
-Routes come from files under `src/pages/`. A name starting with `_` is never a route.
+Routes come from files under `src/pages/`. A name starting with `_` is never a route, and neither is a `.client.ts` file, which is a behaviour ([section 14](#14-behaviours-the-escape-hatch)).
 
 | File                            | Route                       | Output (`urls: "directory"`) | Output (`urls: "file"`) |
 | ------------------------------- | --------------------------- | ---------------------------- | ----------------------- |
@@ -1571,7 +1571,7 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 
 ### 17.7 Report
 
-`stato build` prints, per page: HTML bytes, script bytes (raw and gzip), the chunks referenced, and the captures written. `--report json` prints one JSON document to standard output in place of the text report: `{ "pages": [{ "url", "file", "htmlBytes", "scriptBytes", "scriptGzipBytes", "chunks", "captures" }] }`, with pages in route order. Everything else the build prints goes to standard error.
+`stato build` prints, per page: HTML bytes, script bytes (raw and gzip), the chunks referenced, and the captures written. The script bytes are what the page loads before any lazy trigger: the entry and the chunks of eager roots. The chunks are listed eager first, then lazy. `--report json` prints one JSON document to standard output in place of the text report: `{ "pages": [{ "url", "file", "htmlBytes", "scriptBytes", "scriptGzipBytes", "chunks", "captures" }] }`, with pages in route order. Everything else the build prints goes to standard error.
 
 ## 18. Dev server
 
@@ -2163,7 +2163,10 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **The value of `data-l`.** `visible`, `idle`, `interact`, or `media:` and the query, which the page entry reads from the attribute ([7.5](#75-reserved-attributes)).
 - **`load` values and tags.** An unknown value is a build error at render with no `SS` code. The compiler must be able to find the component `load` is written on; a host element without `use` is `SS1210` ([10.3](#103-load-strategies)).
 - **Eager and lazy use of one component.** One static import; the lazy roots still wait for their trigger ([10.3](#103-load-strategies), [17.3](#173-page-entry)).
-- **The `load` option.** `visibleMargin` has the syntax of `rootMargin`, and `idleTimeout` is a whole number of milliseconds of at least 0 ([5.3](#53-statoconfigts)).
+- **The `load` option.** `visibleMargin` has the syntax of `rootMargin`, each length in `px` or `%` as browsers require, and `idleTimeout` is a whole number of milliseconds of at least 0 ([5.3](#53-statoconfigts)).
+- **A behaviour file under `src/pages/`.** A `.client.ts` file is never a route ([6.1](#61-files-to-routes)).
+- **Lazy chunks in the report.** `chunks` lists a page's eager chunks and then its lazy ones; the script bytes count only what an eager root loads ([17.7](#177-report)).
+- **`load={undefined}`.** It is the default, eager ([10.3](#103-load-strategies)).
 - **Ids, props and imports of a behaviour.** Its id uses the export name `default`, its `data-p` is the JSON of the props given to `.with`, only its default export is a reference, and its stylesheets are linked like those of a client-only import ([14](#14-behaviours-the-escape-hatch), [16.5](#165-component-ids-and-markers)).
 - **Typing `.with`.** The package's global types add a `with` method to function types, so a behaviour stays a plain function ([14](#14-behaviours-the-escape-hatch)).
 - **Wrong uses of `use`.** On a component it is refused; a value that is not a behaviour reference is a build error at render ([14](#14-behaviours-the-escape-hatch)).
