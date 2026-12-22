@@ -173,13 +173,13 @@ Each task writes its tests first.
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| `npm run verify` | passes | |
-| The table filters, sorts and paginates, on both hosts | passes | |
-| The same page without script | every row of the first page readable, no script error | |
-| Table chunk (25.1) | at most 1200 bytes | |
-| `Counter`, `Tabs`, `AmbientVideo`, `Signup` | 260, 356, 394 and 401 bytes, as in M3 | |
-| Parity test with the people page | same DOM | |
-| Codes with a trigger and a near miss | 7 of 7 | |
+| `npm run verify` | passes | passes on CI, Node 22.18.0 and 24: 1098 unit tests, 685 browser tests |
+| The table filters, sorts and paginates, on both hosts | passes | passes in Chromium, Firefox and WebKit |
+| The same page without script | every row of the first page readable, no script error | all 12 rows readable |
+| Table chunk (25.1) | at most 1200 bytes | 1192 |
+| `Counter`, `Tabs`, `AmbientVideo`, `Signup` | 260, 356, 394 and 401 bytes, as in M3 | the same |
+| Parity test with the people page | same DOM | same |
+| Codes with a trigger and a near miss | 7 of 7 | 7 of 7 |
 
 ## Review
 
@@ -218,3 +218,4 @@ One final review of the result found, and each is fixed with a test:
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
+| 2026-12-22 | `697b5bd` | Claude, for the owner | From CI run 51119232833. Not walked by a person |
