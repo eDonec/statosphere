@@ -615,6 +615,7 @@ Text bindings set text only. There is no way to set HTML from client code. A tex
 - A branch must not contain a live root (a live component or a behaviour), and must not receive, through `children` or a JSX-valued prop, an element that another component binds. The page entry and other components cannot reach into a template. This is reported at build render (`SS1320`). Both sides are rendered at build time, the inactive one into its template, so `SS1120` and `SS1320` are found whichever branch is active. A branch contains such an element when its HTML holds a `data-c`, or a `data-r` or `data-t` of another component. So a branch that another component renders inside its own inactive branch, through `children`, is `SS1320` too.
 - A side that is a component whose one element already carries a marker of this component, because it was passed in as `children`, is a build error at render that names the usage. It has no `SS` code.
 - Conditions nest. Bindings in an inner branch run only while every enclosing condition holds.
+- **In a client-list row** ([11.2](#112-client-lists)) each side keeps its `<template data-t>` in the row at all times: while the side is active its element stands right before the template, and while it is not the element is inside the template. The fill function reads which is the case from the row itself, so a row needs no memory in the chunk. A side moves only when its condition changed, and its bindings run in the fill only while the condition holds.
 - A conditional that holds no JSX, such as `{open ? "Hide" : "Show"}`, is a text binding.
 
 An inactive branch is outside the document. It is not displayed whatever the site's CSS says, it is not in the accessibility tree, and its images are not fetched. Its build-time content is still in the HTML source, so do not use a branch to hold content that should not ship.
@@ -1096,7 +1097,7 @@ Limits: every row ships in the HTML, and each flush touches every row. This is r
 
 ### 11.2 Client lists
 
-A client list is a `.map()` whose source array **is state**, a resource value or a store field. Rows can appear in the browser, so the compiler emits a template.
+A client list is a `.map()` whose source array **is state**, a resource value or a store field. Rows can appear in the browser, so the compiler emits a template. The source starts at a state variable or at the `value` of a resource and may go on through property reads, `.filter()`, `.toSorted()`, `.toReversed()`, `.slice()` and `$derived` constants; the browser evaluates all of it. The `.map()` is the whole of a `{…}` child and sits where a projection may ([11.1](#111-projections)).
 
 ```tsx
 let products = $state<Product[]>(initial);
@@ -1120,35 +1121,42 @@ The compiler splits the row into:
 Build output:
 
 ```html
-<ul data-r="p0">
-  <li data-k="p1"><img src="/img/lamp.jpg" alt=""><span>Lamp</span><data value="40">€40</data></li>
+<ul>
+  <li data-k="p1"><img src="/img/lamp.jpg" alt="" data-r="p1"><span data-r="p2">Lamp</span><data value="40" data-r="p3">€40</data></li>
+  <template data-t="p0"><li><img alt="" data-r="p1"><span data-r="p2"></span><data data-r="p3"></data></li></template>
 </ul>
-<template data-t="p0"><li><img alt=""><span></span><data></data></li></template>
 ```
 
 ```js
+const tpl = root.querySelector("[data-t=p0]");
 const fill = (li, p) => {
-  const [img, name, price] = li.children;
-  li.dataset.k = p.id;
-  img.src = safeUrl(p.image);
-  name.textContent = p.name;
-  price.value = p.price;
-  price.textContent = formatPrice(p.price);
+  const q = (n) => li.querySelector("[data-r=p" + n + "]");
+  q(1).setAttribute("src", safeUrl(p.image, 1));
+  q(2).textContent = p.name;
+  q(3).value = p.price;
+  q(3).textContent = formatPrice(p.price);
 };
-const list = () => reconcile(ul, products, (p) => p.id, tpl, fill);
+const list = () => reconcile(tpl, products, (p) => p.id, fill);
 ```
+
+The HTML and the JavaScript drawn here were corrected from the emitted output when Milestone 5 built them.
 
 Rules:
 
-- Rows rendered at build time carry `data-k`, so the first assignment reuses them instead of rebuilding.
-- `reconcile` reuses rows by key, clones the template for new keys, removes rows whose key is gone and moves only rows that are out of place, so a focused row keeps focus. It is one shared module, imported only by components with a client list.
-- **Everything in the row must compile for the browser** (`SS1310`). Functions such as `formatPrice` are bundled through the import graph. A row may use static components; the compiler inlines them, provided they read no build-time context and are not `async`.
+- The row template is written inside the list's parent, right after the last row. The rows of a list are the run of elements with `data-k` that ends at its template, so a list may have static siblings on both sides.
+- Rows rendered at build time carry `data-k`, so the first assignment reuses them instead of rebuilding. Their keys are checked as in a projection (`SS2040`).
+- The callback is written in place, takes at most two parameters, and its body is an expression or one `return`. The row is one host element (`SS1300`) with a `key` (`SS1301`). A `key` may read the callback's parameters and captures, never state.
+- `reconcile` reuses rows by key, clones the template for new keys, removes rows whose key is gone and moves only rows that are out of place, so a focused row keeps focus. Keys are compared as strings. It walks the rows from the last to the first and moves a row only when it does not already stand right before its successor; the row that holds the focus is never moved, the rows between it and its place move instead. It is one shared module, imported only by components with a client list.
+- The list runs in a flush when state read by its source, by its key or by anything in its row changed. It reconciles the rows and fills every one of them, so a row that keeps its key keeps its element and shows the item's new values. Nothing runs at attach.
+- When two items have the same key at run time each still gets a row, the second a fresh one at every pass, and the dev server warns (`SS4005`).
+- **Everything in the row must compile for the browser** (`SS1310`). Every `{…}` child and every attribute whose value is not a literal is evaluated in the browser by the fill function, whether or not it reads state; literal text and literal attributes are the skeleton. A value of the instance that the row reads is a capture ([8.8](#88-captures)). Functions such as `formatPrice` are bundled through the import graph. `SS1310` is a child expression whose type is or may hold JSX, `any`, `unknown` or an error type, an expression that holds JSX and is neither a branch nor a `.map()`, and `await` in a row. A row may use static components; the compiler inlines them, provided they read no build-time context and are not `async`.
 - **A live component inside a client-list row is `SS1311`.** This is the line the framework does not cross. Per-row interaction is state on the owning component, keyed by row: `let expanded = $state<string | null>(null)`.
-- Handlers in a row are delegated to the list's parent. The row's item is found through its key.
+- Handlers in a row are delegated on the root, as every handler in a loop is ([9.2](#92-what-the-compiler-does-for-you)). The row is the closest element with `data-k`, and its item is the first item of the source's current value whose key, as a string, equals `data-k`; the index is that item's place. A handler that 9.2 attaches directly is refused in a row ([section 26](#26-milestones)).
 - URL attributes filled in the browser pass through `safeUrl` ([section 21](#21-security)).
-- The template is filled with properties and `textContent`. No markup is ever built from strings.
+- The template is filled with properties, attributes and `textContent`. No markup is ever built from strings.
 - A row may contain a conditional. The row template holds each branch as a nested template, and the fill function moves the active one in ([8.7](#87-conditional-rendering)).
-- A row must not contain another client list (`SS1312`). Flatten the data into one list.
+- A row must not contain another client list (`SS1312`): a `.map()` that holds JSX inside a row, whatever its source. Flatten the data into one list.
+- A `ref` in a row, and a control whose `value` or `checked` is bound to a state variable alone, are refused ([section 26](#26-milestones)): [8.9](#89-form-controls) reads such state back from one control, and rows come and go.
 
 Assign a new array to change the list: `products = [...products, item]`.
 
@@ -1267,11 +1275,19 @@ const products = $resource(
 | `error`     | `unknown`                                  | The last failure, cleared on the next success |
 | `refresh()` | `() => void`                               | Starts a request and aborts the one in flight |
 
-- Options: `initial` (the build-time value) and `when: "attach" | "manual"` (default `"attach"`).
-- If the fetcher reads state, the resource refreshes when that state changes.
+- The form is `const name = $resource(fetcher, options)`, the whole initialiser of a top-level `const` of a component body. The fetcher is an inline arrow function or function expression. The options are an object literal, and `when` is a string literal. Any other form is refused ([section 26](#26-milestones)).
+- Options: `initial` (the build-time value) and `when: "attach" | "manual"` (default `"attach"`). `initial` is a capture, as the initial value of state is ([8.8](#88-captures)).
+- A resource is read only as `name.value`, `name.loading`, `name.error` and `name.refresh`. Any other use of the name, and an assignment to a member, is refused.
+- At build the fetcher is not evaluated: `value` is `initial`, `loading` is `false`, `error` is `undefined` and `refresh` does nothing.
+- With `when: "attach"` the first request starts with the effects ([10.2](#102-attach-order), step 7), in source order among them.
+- If the fetcher reads state, the resource refreshes when that state changes: at the end of a flush in which it changed. The fetcher's dependencies are found as an effect's are ([8.10](#810-effect)); the resource's own members do not count.
+- With `when: "manual"` only a call of `refresh()` starts a request: none starts at attach, and none when state the fetcher reads changes.
+- `refresh()` aborts the request in flight, sets `loading` and calls the fetcher with `{ signal }`. When the request settles and no newer one has started, a result sets `value` and clears `error` and `loading`; a rejection, or a fetcher that throws, sets `error`, clears `loading` and keeps `value`. One flush follows either way.
 - A request that is aborted, or that finishes after a newer one started, is ignored.
 - It compiles to three state variables and one `AbortController`, inline in the component that uses it. It counts as three towards the limit of 31.
 - A non-2xx response is not an error unless the fetcher throws.
+- `name.refresh` as the whole value of an `on*` attribute is a handler ([9.1](#91-handlers)) with a direct listener. The event is not passed to it.
+- In dev, a fetcher that returns without having read `signal` from its argument is reported (`SS4006`).
 
 ### 12.5 Branches on fetched data
 
@@ -1865,7 +1881,7 @@ SS1102  src/components/cart.tsx:14:5
 
 - **Escaping.** All text and attribute values are escaped at build time. `raw()` is the only bypass and is build-time only. The children of `<style>` and `<script>` are written unescaped, and any text that could end those elements early is a build error (`SS2006`, [7.4](#74-children-and-escaping)).
 - **No HTML from strings in the browser.** Generated client code sets `textContent`, properties and attributes, and clones templates. It never assigns `innerHTML` or calls `insertAdjacentHTML`. A test over the compiler's output enforces this. `srcdoc` is HTML in an attribute, so `srcdoc` bound to state is refused.
-- **URL attributes.** A non-constant value written to `href`, `src`, `action`, `formaction` or `poster`, at build time or in the browser, passes through `safeUrl`. It allows `http:`, `https:`, `mailto:`, `tel:`, relative URLs and fragments, plus `data:image/` and `blob:` on media `src` (`img`, `video`, `audio`, `source` and `track`). Anything else becomes `#`. `xlink:href` is a URL attribute like `href`, and so is `data` on `<object>`. URL attribute names are matched in any case and written in lower case.
+- **URL attributes.** A non-constant value written to `href`, `src`, `action`, `formaction` or `poster`, at build time or in the browser, passes through `safeUrl`. It allows `http:`, `https:`, `mailto:`, `tel:`, relative URLs and fragments, plus `data:image/` and `blob:` on media `src` (`img`, `video`, `audio`, `source` and `track`). Anything else becomes `#`. `xlink:href` is a URL attribute like `href`, and so is `data` on `<object>`. URL attribute names are matched in any case and written in lower case. A first path segment that holds a colon is read as a scheme, as RFC 3986 section 4.2 does, so `a_b:c` becomes `#`. A URL attribute bound to state, or filled in a client-list row, is set with `setAttribute` through `safeUrl` and removed when the value is `null`, `undefined` or `false`; the build writes such an attribute the same way, with no `base`, no `urls: "file"` rewrite and no link check ([6.6](#66-links-and-redirects)).
 - **Captures are public** and minimised by construction ([8.8](#88-captures)). The compiler refuses to serialise more than it can prove is read.
 - **Secrets.** Client code cannot reach `process.env`. A capture tainted by a non-`PUBLIC_` variable is refused. The check follows direct assignments in the component body; it is a guard against accidents, not a proof.
 - **Data islands** escape `<` so a value cannot close the script element.
@@ -1978,7 +1994,7 @@ Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 by
 | `Signup` chunk ([8.7](#87-conditional-rendering))             | 450 bytes      |
 | `Stepper` and `Badge` chunks ([8.12](#812-live-props))        | 300, 150 bytes |
 | Sortable, filterable table chunk                              | 1200 bytes     |
-| `reconcile` helper                                            | 400 bytes      |
+| `reconcile` helper                                            | 450 bytes      |
 | `safeUrl` helper                                              | 150 bytes      |
 | Live props helper                                             | 150 bytes      |
 | Live context helper                                           | 150 bytes      |
@@ -2054,7 +2070,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 | A `key` attribute; a `.map()` over a projection of a build-time array ([11.1](#111-projections)); `value` or `checked` bound to state on a form control; a computed key on a captured value | M4 |
 | A `.map()` over an array held in state | M5 |
 | A call of `$resource`; a URL attribute bound to state, `data` on `<object>` included | M5 |
-| A call of `$context` or `$store`; state read in an attribute passed to a component | M6 |
+| A call of `$context` or `$store`; state read in an attribute passed to a component; a component that is not live in a client-list row | M6 |
 | A spread attribute on a host element; a live component declared inside another function, or with more than one `return`, or with a handler or binding on JSX outside its `return`; a `class`, `style` or text binding outside the forms of [8.4](#84-bindings) and [8.6](#86-text-bindings); a derived constant with a pattern outside [8.3](#83-derived-constants); client code that reads a name of an outer loop's callback; a marked element inside a nested function that is not the inline callback of a `.map()` call; `srcdoc` bound to state; an `on*` handler on a host element outside every component function | not assigned |
 | A declaration whose name starts with `$` in a module with a live component. Its error says the names are reserved for the compiler, since no milestone lifts it | never: the names are reserved |
 | JSX in a module-scope declaration that client code reads. Until then the client build fails with esbuild's own error, a known limit of M1 | M3 |
@@ -2080,6 +2096,13 @@ A use in any other position is refused, with the `SS` code that covers it where 
 - Client code that reads the whole of an array the build cuts before a projection starts from it, or a `$derived` with no state that a projection starts from ([11.1](#111-projections)).
 - A projection in a loop, in the children of a component, inside `<svg>` or `<math>`, or in a branch with several copies.
 - `hidden` on the row of a projection, and a `key` that reads state.
+
+**From Milestone 5.** The rows built by M5 are built. A component that is not live in a client-list row is refused until M6, which inlines it ([11.2](#112-client-lists)). Milestone 5 still refuses these by position, and no milestone is assigned to them:
+
+- A client list in a loop, in the children of a component, inside `<svg>` or `<math>`, in a branch with several copies, or not a child of a host element.
+- A callback of a client list with a third parameter, or with statements before its `return`.
+- In a client-list row: a handler that [9.2](#92-what-the-compiler-does-for-you) attaches directly, a `ref`, and `value` or `checked` bound to a state variable alone.
+- `$resource` outside the form of [12.4](#124-resource), a use of a resource other than its four members, and an assignment to a member.
 
 1.0 is M0 to M6, about 31 weeks. M7 and M8 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
@@ -2283,3 +2306,19 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Which control is read.** The first with one copy whose binding is the state alone; every other control is written from the state ([8.9](#89-form-controls), [10.2](#102-attach-order)).
 - **The types of `SS1142`.** All strings or all numbers for `value`, a boolean for `checked`, nothing else ([8.9](#89-form-controls)).
 - **Types of handlers.** Taken from the event's name and the element, and an unknown name is a type error, not a diagnostic, so an event the DOM library does not know yet can be declared ([7.2](#72-attribute-names)).
+- **What a client list is.** A `.map()` whose source starts at state or a resource value, through property reads, the four chain methods and `$derived` constants, in the positions of a projection ([11.2](#112-client-lists)).
+- **Where the row template sits.** Inside the list's parent, after the last row, where it also marks the place of the rows among static siblings ([11.2](#112-client-lists)).
+- **What the fill function sets.** Every expression of a row, and it runs on every row at each pass, so a row that keeps its key shows its item's new values ([11.2](#112-client-lists)).
+- **Focus in a row that moves.** The row that holds the focus is never moved; the rows around it are. Projections keep the rule of [11.1](#111-projections) ([11.2](#112-client-lists)).
+- **Equal keys at run time.** Each item still gets a row, and the dev server warns ([11.2](#112-client-lists), [18.4](#184-dev-checks)).
+- **Handlers in a row.** Delegated on the root, the item found by its key; a handler that must be direct is refused ([11.2](#112-client-lists)).
+- **The codes of a row.** `SS1310` for JSX, `any` or `unknown` as a child, JSX outside a branch, and `await`; `SS1311` for a live component; `SS1312` for any `.map()` that holds JSX ([11.2](#112-client-lists)).
+- **Static components in a row.** Inlined from Milestone 6; refused by position in Milestone 5 ([26](#26-milestones)).
+- **A branch in a row.** Its template stays in the row, and holds the element while the side is not shown ([8.7](#87-conditional-rendering)).
+- **URLs set in the browser.** Through `safeUrl` with `setAttribute`, and written the same way at build, with no `base` and no rewrite ([21](#21-security)).
+- **A colon in the first path segment.** `safeUrl` reads it as a scheme, which keeps the helper under its ceiling ([21](#21-security)).
+- **The form of `$resource`.** A top-level `const`, an inline fetcher, literal options, and four members that are the only way to read it ([12.4](#124-resource)).
+- **`when: "manual"`.** Only `refresh()` starts a request, also when state the fetcher reads changes ([12.4](#124-resource)).
+- **When a resource refreshes by itself.** With the effects at attach, then at the end of a flush that changed state its fetcher reads ([12.4](#124-resource)).
+- **The ceiling of `reconcile`.** 450 bytes, corrected from 400 by Milestone 5, which measured 450 with the focus rule and equal keys handled ([25.1](#251-framework-ceilings)).
+- **The size of a helper.** That of its module bundled alone and minified; the inline cost of a resource is a component with one less the same component with three state variables ([25.1](#251-framework-ceilings)).
