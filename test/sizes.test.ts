@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { build as esbuild } from "esbuild";
 import { pageEntry } from "../src/build/entry.ts";
 import { defaults } from "../src/config/defaults.ts";
 import { build } from "../src/build/index.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
-const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, table: 1200, entry: 200, lazyEntry: 900 };
+const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, table: 1200, entry: 200, lazyEntry: 900, reconcile: 450, safeUrl: 150 };
 
 function staticImports(source: string): string[] {
   return [...source.matchAll(/(?:\bfrom|\bimport)\s*"([^"]+)"/g)].map((match) => match[1] as string);
@@ -130,4 +131,27 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
       "./side-B.js",
     ]);
   });
+});
+
+describe("the ceilings of SPEC 25.1 on the browser helpers", () => {
+  const helpers = [
+    ["reconcile", "reconcile", ceilings.reconcile],
+    ["safeUrl", "safe-url", ceilings.safeUrl],
+  ] as const;
+
+  for (const [name, file, ceiling] of helpers) {
+    test(`${name}: its module, bundled alone and minified, is at most ${ceiling} bytes`, async () => {
+      const { outputFiles } = await esbuild({
+        entryPoints: [join(repoRoot, "src", "client", `${file}.ts`)],
+        bundle: true,
+        format: "esm",
+        minify: true,
+        platform: "browser",
+        target: defaults().target,
+        write: false,
+      });
+      const bytes = outputFiles[0]?.contents.byteLength ?? 0;
+      assert.ok(bytes > 0 && bytes <= ceiling, `${name} is ${bytes} bytes`);
+    });
+  }
 });
