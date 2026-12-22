@@ -1,5 +1,5 @@
 import type { Analysis } from "../../compiler/analyse/index.ts";
-import type { ComponentModel, MarkedElement } from "../../compiler/analyse/model.ts";
+import type { ComponentModel, Fields, MarkedElement } from "../../compiler/analyse/model.ts";
 import { emitClient } from "../../compiler/emit-client/index.ts";
 import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
@@ -23,15 +23,23 @@ function usesOf(component: ComponentModel, marker: number): string[] {
     ["binding", component.bindings.some(({ element }) => element === marker)],
     ["handler", component.handlers.some(({ element }) => element === marker)],
     ["ref", component.refs.some(({ elements }) => elements.includes(marker))],
+    ["row", component.projections.some(({ element }) => element === marker)],
     ["branch", component.conditionals.some(({ sides }) => sides.some((side) => side.marker === marker))],
   ];
   return uses.flatMap(([use, used]) => (used ? [use] : []));
 }
 
+function fieldsOf(fields: Fields): string {
+  return Object.entries(fields).map(([name, inner]) => (inner === true ? name : `${name} { ${fieldsOf(inner)} }`)).join(", ");
+}
+
 function capturesOf(source: string, component: ComponentModel): string[] {
   return [...component.captures]
     .sort((a, b) => (a.element ?? -1) - (b.element ?? -1) || a.slot - b.slot)
-    .map(({ slot, scope, expression }) => `${slot} ${scope} ${source.slice(expression.start, expression.end).replace(/\s*\n\s*/g, " ")}`);
+    .map(({ slot, scope, expression, pick }) => {
+      const text = `${slot} ${scope} ${source.slice(expression.start, expression.end).replace(/\s*\n\s*/g, " ")}`;
+      return pick === undefined ? text : `${text}, ${pick.each ? "of each item" : "only"} { ${fieldsOf(pick.fields)} }`;
+    });
 }
 
 function partsOf({ analysis, component }: Found, server: string): [title: string, text: string][] {
