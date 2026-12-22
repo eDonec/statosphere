@@ -10,7 +10,8 @@ const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
   const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.effects.some((effect) => effect.mask !== 0);
-  return updates && component.assignments.length > 0;
+  const { reads, written } = component.controls;
+  return updates && (component.assignments.length > 0 || reads.length > 0 || written !== 0);
 }
 
 export function hasDirty(component: ComponentModel): boolean {

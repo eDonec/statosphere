@@ -5,6 +5,8 @@ export interface Tag {
   attributes: ReadonlyMap<string, string>;
   // Where an attribute can be added: before the `>` or `/>` that ends the tag.
   end: number;
+  // Inside a `<template>`, whose contents are not in the page.
+  inert: boolean;
 }
 
 export interface Scan {
@@ -62,7 +64,7 @@ export function scan(html: string): Scan {
       continue;
     }
     const closing = self !== "" && !/=\s*[^\s"']+$/.test(text);
-    const tag: Tag = { name, attributes: attributesOf(closing ? text : text + self), end: at - (closing ? 2 : 1) };
+    const tag: Tag = { name, attributes: attributesOf(closing ? text : text + self), end: at - (closing ? 2 : 1), inert: open.includes("template") };
     tags.push(tag);
     if (open.length === 0) top.push(tag);
     const inForeign = foreign.has(name) || open.some((outer) => foreign.has(outer));

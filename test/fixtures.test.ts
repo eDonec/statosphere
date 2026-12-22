@@ -65,7 +65,8 @@ const emitter = openEmitter("fixtures-parse", {
     "",
   ].join("\n"),
   "unit/no-head.tsx": "export default function Root() {\n  return <html><body /></html>;\n}\n",
-  "unit/key.tsx": "export function List() {\n  return <ul><li key=\"a\">A</li></ul>;\n}\n",
+  "unit/key.tsx": "function Item({ name }: { name: string }) {\n  return <li>{name}</li>;\n}\n\nexport function List() {\n  return <ul><li key=\"a\">A</li><Item key=\"b\" name=\"B\" /></ul>;\n}\n",
+  "unit/textarea-both.tsx": "export function Note() {\n  return <textarea value=\"a\">b</textarea>;\n}\n",
   "unit/ref.tsx": "export function Box() {\n  return <div ref={undefined} />;\n}\n",
   "unit/references.tsx": [
     "function Note({ text }: { text: string }) {",
@@ -700,8 +701,16 @@ describe("emit-server", () => {
     );
   });
 
+  test("removes `key` from a host element and from the props of a component", () => {
+    const { code } = emitter.emit("unit/key.tsx", { pageModule: false }).server;
+    assert.ok(code.includes('$h("<ul><li>A</li>", $t(Item({ name: "B" }, $ctx)), "</ul>")'), code);
+  });
+
+  test("refuses a <textarea> with both a value and children", () => {
+    assert.throws(() => emitter.emit("unit/textarea-both.tsx"), { message: "unit/textarea-both.tsx:2:30: A `<textarea>` takes its text from `value` or from its children, not from both." });
+  });
+
   for (const [file, feature, ending] of [
-    ["unit/key.tsx", "key", /it arrives in Milestone 4\.$/],
     ["unit/ref.tsx", "ref", /no milestone builds it yet\.$/],
   ] as const) {
     test(`refuses ${feature} with an error naming what builds it`, () => {

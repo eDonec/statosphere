@@ -59,6 +59,9 @@ export function isUrlAttribute(lowerName: string, tag: string): boolean {
 // SPEC.md section 7.4: the elements whose children are written as they are.
 export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"]);
 
+// Controls that hold a value HTML has no attribute for.
+export const valueElements: ReadonlySet<string> = new Set(["select", "textarea"]);
+
 // SPEC.md section 21, media src.
 export const mediaElements: ReadonlySet<string> = new Set(["img", "video", "audio", "source", "track"]);
 
@@ -489,3 +492,14 @@ export const compilerAttributes: readonly string[] = [
   "data-t",
   "data-enhanced",
 ];
+
+const reference = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g;
+
+export function decodeReferences(raw: string): string {
+  return raw.replace(reference, (whole, name: string) => {
+    const point = jsxCharacterReferences.get(name);
+    if (name[0] !== "#") return point === undefined ? whole : String.fromCodePoint(point);
+    const code = name[1] === "x" || name[1] === "X" ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
+    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+}

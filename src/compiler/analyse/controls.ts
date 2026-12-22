@@ -1,0 +1,75 @@
+import ss1142 from "../diagnostics/ss1142.ts";
+import { findJsxAttribute, isIdentifier, isJsxElement, isStringLiteral, type JsxTagged, type Node, unwrap } from "../ts/nodes.ts";
+import type { Type } from "../ts/queries.ts";
+import { sideOf } from "./branches.ts";
+import type { Names } from "./captures.ts";
+import { type ComponentWork, liveComponents, rangeOf, reportAt, type Work } from "./index.ts";
+import type { Binding, ControlRead, Range } from "./model.ts";
+
+const valueControls: ReadonlySet<string> = new Set(["input", "select", "textarea"]);
+const fixedValues: ReadonlySet<string> = new Set(["checkbox", "radio", "button", "submit", "reset", "hidden", "image"]);
+
+export function isControl(tag: string, attribute: string): boolean {
+  return attribute === "checked" ? tag === "input" : attribute === "value" && valueControls.has(tag);
+}
+
+export function checkControls(work: Work, types: ReadonlyMap<Node, Type>): void {
+  for (const component of liveComponents(work)) {
+    for (const [{ target }, { value, control }] of component.syntax.bindingFor) {
+      const type = value === undefined ? undefined : types.get(value);
+      if (control !== true || type === undefined || target.kind !== "property") continue;
+      const shape = work.input.queries.shape(type);
+      if (target.name === "checked" ? shape === "boolean" : shape === "string" || shape === "number") continue;
+      reportAt(work, ss1142, value as Node, target.name, work.input.session.typeToString(type));
+    }
+  }
+}
+
+export function inputType(opening: JsxTagged): string | undefined {
+  const type = findJsxAttribute(opening, "type")?.initializer;
+  return type !== undefined && isStringLiteral(type) ? type.text.toLowerCase() : undefined;
+}
+
+// A visitor, or a browser that restores the page, can change what this control holds.
+function isEditable(component: ComponentWork, binding: Binding): boolean {
+  if (binding.target.kind !== "property" || binding.target.name === "checked") return true;
+  const element = component.syntax.bindingFor.get(binding)?.element as Node;
+  const type = inputType((isJsxElement(element) ? element.openingElement : element) as JsxTagged);
+  return type === undefined || !fixedValues.has(type);
+}
+
+function readOf(component: ComponentWork, names: Names, binding: Binding): ControlRead | undefined {
+  const { element, target, shape } = binding;
+  const single = element === -1 || component.elements.find((e) => e.marker === element)?.count === "one";
+  if (!single || sideOf(component, element) !== undefined || target.kind !== "property") return undefined;
+  const value = unwrap(component.syntax.bindingFor.get(binding)?.value as Node);
+  const own = isIdentifier(value) ? names.get(value)?.own : undefined;
+  if (own?.kind !== "state") return undefined;
+  return { state: own.state.name, mask: 1 << own.state.bit, element, property: target.name, number: shape === "number" };
+}
+
+// What changes inside a `<select>` can add the option its value names.
+function contentsMask(component: ComponentWork, select: Range): number {
+  const inside = [
+    ...component.bindings.map(({ expression, mask }) => ({ ...expression, mask })),
+    ...component.conditionals.map(({ site, mask }) => ({ ...site, mask })),
+  ];
+  return inside.filter(({ start, end }) => select.start < start && end < select.end).reduce((all, { mask }) => all | mask, 0);
+}
+
+export function findControls(work: Work, names: Names): void {
+  for (const component of liveComponents(work)) {
+    const reads: ControlRead[] = [];
+    let written = 0;
+    for (const binding of component.bindings) {
+      if (component.syntax.bindingFor.get(binding)?.control !== true || !isEditable(component, binding)) continue;
+      const read = readOf(component, names, binding);
+      if (read !== undefined && !reads.some(({ state }) => state === read.state)) reads.push(read);
+      else written |= binding.mask;
+    }
+    for (const [binding, { control, element }] of component.syntax.bindingFor) {
+      if (control === true && isJsxElement(element)) binding.mask |= contentsMask(component, rangeOf(element));
+    }
+    component.controls = { reads, written };
+  }
+}

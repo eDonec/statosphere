@@ -31,12 +31,12 @@ import {
 import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
 import { callsMask, maskOf } from "./classify.ts";
+import { inputType, isControl } from "./controls.ts";
 import { type BindingSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { isHtml } from "./markers.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
 
-const controls: ReadonlySet<string> = new Set(["input", "select", "textarea"]);
 const reserved: ReadonlySet<string> = new Set(compilerAttributes);
 const unwrappable: ReadonlySet<string> = new Set(["option", "textarea", "title"]);
 
@@ -141,13 +141,13 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const name = jsxAttributeName(parent);
         const lower = name.toLowerCase();
         if (name === "use" || name === "load") refuse(work, parent, `State read in the \`${name}\` attribute, which only the build evaluates,`, "none");
-        const tag = jsxTagName(opening);
         const tags = hostNames(work.tags, opening) ?? [];
-        const isControl = (name: string): boolean => (lower === "value" || lower === "checked") && controls.has(name);
-        const control = oneAnswer(work, opening, isControl, `\`${lower}\` bound to state`);
+        const control = oneAnswer(work, opening, (name) => isControl(name, lower), `\`${lower}\` bound to state`);
         if (control === undefined) continue;
         if (control) {
-          refuse(work, parent, `\`${lower}\` bound to state on \`<${tag}>\``, 4);
+          if (lower === "value" && inputType(opening) === "file") refuse(work, parent, "`value` bound to state on a file input, which a page may not set,", "none");
+          add(component, nodes, { ...found, control }, { kind: "property", name: lower }, value, found.reads);
+          continue;
         }
         if (tags.some((name) => isUrlAttribute(lower, name))) refuse(work, parent, `A URL attribute (\`${lower}\`) bound to state`, 5);
         if (lower === "srcdoc") refuse(work, parent, "An `srcdoc` attribute bound to state", "none");

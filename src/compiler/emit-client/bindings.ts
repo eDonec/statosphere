@@ -20,6 +20,8 @@ export function bindingStatement(
       if (shape === "string" || shape === "number") return `${element}.textContent = ${value}`;
       return unsupported(target, shape);
     case "property":
+      // `1.` in the control and 1 in the state are equal, and writing 1 would undo what is being typed.
+      if (target.name === "value" && shape === "number") return `+${element}.value === (${value}) || (${element}.value = ${value})`;
       return `${element}.${target.name} = ${value}`;
     case "aria":
       return shape === "general" ? `${element}.${target.property} = (${value}) ?? null` : `${element}.${target.property} = ${value}`;

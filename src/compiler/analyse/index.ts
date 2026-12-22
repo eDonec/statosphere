@@ -34,6 +34,7 @@ import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, setNested } from "./components.ts";
 import type { Facts } from "./facts.ts";
 import { delegateLoops, findHandlers, handlerProps } from "./events.ts";
+import { checkControls, findControls } from "./controls.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
 import { setIds } from "./ids.ts";
@@ -46,6 +47,7 @@ import type {
   ClientBody,
   ClientFunction,
   ComponentModel,
+  Controls,
   Conditional,
   DerivedConstant,
   Effect,
@@ -127,6 +129,7 @@ export interface BindingSyntax {
   value?: Node;
   parts?: readonly Node[] | undefined;
   branch?: BranchForm | undefined;
+  control?: boolean;
 }
 
 export interface ComponentSyntax {
@@ -173,6 +176,7 @@ export interface ComponentWork {
   refs: RefWork[];
   effects: Effect[];
   clients: ClientBody[];
+  controls: Controls;
   flush: FlushPlan;
   syntax: ComponentSyntax;
 }
@@ -237,10 +241,6 @@ const runeMilestones: Partial<Record<Rune, number>> = {
   $store: 6,
 };
 
-const attributeMilestones: ReadonlyMap<string, number> = new Map([
-  ["key", 4],
-]);
-
 function refuseNamed(work: Work): void {
   walk(work.input.tree, (node) => {
     const rune = runeOf(node);
@@ -248,10 +248,6 @@ function refuseNamed(work: Work): void {
     if (milestone !== undefined) refuse(work, node, `A call of \`${rune}\``, milestone);
     if (isJsxSpreadAttribute(node)) {
       if (isHostElement(work.tags, node.parent.parent as JsxTagged)) refuse(work, node, "A spread attribute on a host element", "none");
-    } else if (isJsxAttribute(node)) {
-      const name = jsxAttributeName(node);
-      const at = attributeMilestones.get(name);
-      if (at !== undefined) refuse(work, node, `The \`${name}\` attribute`, at);
     }
     return undefined;
   });
@@ -331,6 +327,7 @@ function typesStep(
     const types = typesOf(work, nodes);
     work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
     checkCaptureTypes(work, types);
+    checkControls(work, types);
     if (hasErrors(work)) return;
     setShapes(work, types);
     setNested(work, new Map([...props].map(([component, node]) => [component, types.get(node) as Type])));
@@ -395,6 +392,7 @@ export function analyse(input: AnalyseInput): Analysis {
   if (hasErrors(work)) return finish();
   numberMarkers(work);
   setConditionals(work, names);
+  findControls(work, names);
   setInlined(work);
   delegateLoops(work);
   planFlush(work);
