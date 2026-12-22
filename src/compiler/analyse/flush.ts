@@ -8,8 +8,8 @@ const removalEvents: ReadonlySet<string> = new Set(["blur", "change", "focusout"
 function movesRunHandlers(component: ComponentWork): boolean {
   if (component.conditionals.length === 0) return false;
   return (
-    component.handlers.some((handler) => removalEvents.has(handler.event) && handler.assignsMask !== 0) ||
-    component.runs.some((run) => run.awaits.length === 0) ||
+    component.handlers.some((handler) => removalEvents.has(handler.event)) ||
+    component.runs.length > 0 ||
     component.clientFunctions.some((fn) => fn.wrapper !== undefined && fn.values.length > 0)
   );
 }

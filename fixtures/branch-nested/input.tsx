@@ -125,6 +125,32 @@ export function Picks({ rows }: { rows: { id: string }[] }) {
   );
 }
 
+export function Draft() {
+  let editing = $state(true);
+  let saves = $state(0);
+
+  return (
+    <section class="draft">
+      {editing ? <input aria-label="Draft" onBlur={async () => { editing = false; saves += 1; await Promise.resolve(); saves += 1; }} onKeyDown={() => (editing = false)} /> : <span>done</span>}
+      <output>{saves}</output>
+    </section>
+  );
+}
+
+export function Leave() {
+  let editing = $state(true);
+  let left = $state(0);
+  const leave = $ref<HTMLButtonElement>();
+
+  return (
+    <section class="leave">
+      {editing ? <input aria-label="Note" onBlur={() => leave.click()} onKeyDown={() => (editing = false)} /> : <em>gone</em>}
+      <button ref={leave} onClick={() => { left += 1; editing = false; }}>Leave</button>
+      <output>{left}</output>
+    </section>
+  );
+}
+
 export default function Page() {
   return (
     <main>
@@ -136,6 +162,8 @@ export default function Page() {
       <Cards twice={true} />
       <Rename />
       <Picks rows={[{ id: "a" }, { id: "b" }]} />
+      <Draft />
+      <Leave />
     </main>
   );
 }

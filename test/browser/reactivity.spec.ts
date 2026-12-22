@@ -208,7 +208,7 @@ test.describe("events that already fired", () => {
 
 test.describe("branches", () => {
   let errors: string[];
-  const roots = { ".loader": "Loader", ".nested": "Nested", ".saved": "Saved", ".saved ~ .saved": "Saved", ".rows": "Rows", ".cards": "Cards", ".rename": "Rename", ".picks": "Picks" };
+  const roots = { ".loader": "Loader", ".nested": "Nested", ".saved": "Saved", ".saved ~ .saved": "Saved", ".rows": "Rows", ".cards": "Cards", ".rename": "Rename", ".picks": "Picks", ".draft": "Draft", ".leave": "Leave" };
   test.beforeEach(async ({ page }) => {
     errors = await attach(page, "branch-nested", roots);
   });
@@ -341,6 +341,18 @@ test.describe("branches", () => {
     await expect(page.locator(".rename output")).toHaveText(fires ? "1" : "0");
     await expect(field).toHaveCount(fires ? 1 : 0);
     expect(await tagsOf(page, ".rename")).toEqual([fires ? "input" : "template", "output"]);
+  });
+
+  test("a blur during a move waits too when its handler is `async`, or only clicks another element", async ({ page, browserName }) => {
+    const fires = browserName === "chromium";
+    for (const [label, root, shown, total] of [["Draft", ".draft", "span", "2"], ["Note", ".leave", "em", "1"]] as const) {
+      await page.getByLabel(label).focus();
+      await page.keyboard.press("a");
+      await expect(page.locator(`${root} ${shown}`)).toBeVisible();
+      await expect(page.locator(`${root} output`)).toHaveText(fires ? total : "0");
+      await expect(page.getByLabel(label)).toHaveCount(0);
+      expect(errors).toEqual([]);
+    }
   });
 });
 

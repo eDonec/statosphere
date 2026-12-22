@@ -440,3 +440,98 @@ export function $Picks($root) {
     }
   });
 }
+
+export function $Draft($root) {
+  let editing = true;
+  let saves = 0;
+  let $dirty = 0;
+  let $busy;
+  const $e0 = $root.querySelector("[data-r=szqf0]");
+  const $t0 = document.createElement("template");
+  const $t1 = $root.querySelector("[data-t=szqf1]");
+  const $e1 = $t1.content.firstElementChild;
+  const $s0 = [[$e0, $t0], [$e1, $t1]];
+  let $i0 = 0;
+  const $e2 = $root.querySelector("[data-r=szqf2]");
+  const $flush = ($v) => {
+    if ($busy) return $v;
+    $busy = 1;
+    try {
+      do {
+        const $mask = $dirty;
+        $dirty = 0;
+        if ($mask & 1) {
+          const $n0 = (editing) ? 0 : 1;
+          if ($n0 !== $i0) {
+            $s0[$i0]?.[0].replaceWith($s0[$i0][1]);
+            $i0 = $n0;
+            $s0[$i0]?.[1].replaceWith($s0[$i0][0]);
+          }
+        }
+        if ($mask & 2) {
+          $e2.textContent = saves;
+        }
+      } while ($dirty);
+    } finally {
+      $busy = 0;
+    }
+    return $v;
+  };
+  $e0.addEventListener("blur", async () => { try { ($dirty |= 1, editing = false); ($dirty |= 2, saves += 1); await $flush(Promise.resolve()); ($dirty |= 2, saves += 1); } finally { $flush(); } });
+  $e0.addEventListener("keydown", () => {
+    (($dirty |= 1, editing = false));
+    $flush();
+  });
+}
+
+export function $Leave($root) {
+  let editing = true;
+  let left = 0;
+  let $dirty = 0;
+  let $busy;
+  const $e0 = $root.querySelector("[data-r=xyfx0]");
+  const $t0 = document.createElement("template");
+  const $t1 = $root.querySelector("[data-t=xyfx1]");
+  const $e1 = $t1.content.firstElementChild;
+  const $s0 = [[$e0, $t0], [$e1, $t1]];
+  let $i0 = 0;
+  const $e2 = $root.querySelector("[data-r=xyfx2]");
+  const $e3 = $root.querySelector("[data-r=xyfx3]");
+  const $flush = () => {
+    if ($busy) return;
+    $busy = 1;
+    try {
+      do {
+        const $mask = $dirty;
+        $dirty = 0;
+        if ($mask & 1) {
+          const $n0 = (editing) ? 0 : 1;
+          if ($n0 !== $i0) {
+            $s0[$i0]?.[0].replaceWith($s0[$i0][1]);
+            $i0 = $n0;
+            $s0[$i0]?.[1].replaceWith($s0[$i0][0]);
+          }
+        }
+        if ($mask & 2) {
+          $e3.textContent = left;
+        }
+      } while ($dirty);
+    } finally {
+      $busy = 0;
+    }
+  };
+  $e0.addEventListener("blur", () => {
+    $e2.click();
+  });
+  $e0.addEventListener("keydown", () => {
+    (($dirty |= 1, editing = false));
+    $flush();
+  });
+  $e2.addEventListener("click", () => {
+    try {
+      ($dirty |= 2, left += 1); ($dirty |= 1, editing = false);
+    } finally {
+      $flush();
+    }
+  });
+}

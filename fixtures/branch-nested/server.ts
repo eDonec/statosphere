@@ -84,9 +84,30 @@ export function Picks({ rows }: { rows: { id: string }[] }, $ctx: RenderContext,
   );
 }
 
+export function Draft($props: unknown, $ctx: RenderContext, $load?: string) {
+  $ctx.used($file);
+  let editing = true;
+  let saves = 0;
+
+  return (
+    $h("<section class=\"draft\"", $c($ctx, "szqf", $file, [], [], $load), ">", $b($ctx, $file, "134:8", 0, [{ marker: "szqf0", last: 0, name: "input", start: 4112, end: 4267, html: () => $h("<input aria-label=\"Draft\" data-r=\"szqf0\">") }, { marker: "szqf1", last: 1, name: "span", start: 4270, end: 4287, html: () => $h("<span data-r=\"szqf1\">done</span>") }]), "<output data-r=\"szqf2\">", $t(saves), "</output></section>")
+  );
+}
+
+export function Leave($props: unknown, $ctx: RenderContext, $load?: string) {
+  $ctx.used($file);
+  let editing = true;
+  let left = 0;
+  const leave = undefined;
+
+  return (
+    $h("<section class=\"leave\"", $c($ctx, "xyfx", $file, [], [], $load), ">", $b($ctx, $file, "147:8", 0, [{ marker: "xyfx0", last: 0, name: "input", start: 4523, end: 4615, html: () => $h("<input aria-label=\"Note\" data-r=\"xyfx0\">") }, { marker: "xyfx1", last: 1, name: "em", start: 4618, end: 4631, html: () => $h("<em data-r=\"xyfx1\">gone</em>") }]), "<button data-r=\"xyfx2\">Leave</button><output data-r=\"xyfx3\">", $t(left), "</output></section>")
+  );
+}
+
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Loader({}, $ctx)), $t(Nested({}, $ctx)), $t(Saved({ start: true }, $ctx)), $t(Saved({ start: false }, $ctx)), $t(Rows({ rows: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }, $ctx)), $t(Cards({ twice: true }, $ctx)), $t(Rename({}, $ctx)), $t(Picks({ rows: [{ id: "a" }, { id: "b" }] }, $ctx)), "</main>")
+    $h("<main>", $t(Loader({}, $ctx)), $t(Nested({}, $ctx)), $t(Saved({ start: true }, $ctx)), $t(Saved({ start: false }, $ctx)), $t(Rows({ rows: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }, $ctx)), $t(Cards({ twice: true }, $ctx)), $t(Rename({}, $ctx)), $t(Picks({ rows: [{ id: "a" }, { id: "b" }] }, $ctx)), $t(Draft({}, $ctx)), $t(Leave({}, $ctx)), "</main>")
   );
 }

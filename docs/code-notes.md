@@ -186,7 +186,8 @@ Terms are defined in `SPEC.md` section 3.
 - `MarkedElement.count` counts from the root and `each` from the side in `scope`. Between a side and the `{…}` it sits in, nothing counts as a function or a component, so a side of a branch in the root's own markup is `one`.
 - `Conditional.constant` is the side the build shows in every instance, or `undefined`. `constantOf` knows literals, state with a literal initialiser, `!`, `&&`, `||`, `??` and comparisons; an object is known only to be truthy, and a derived constant is unknown. Read it through `initialSide`, which also asks the branches around it.
 - `planFlush` leaves the masks inside a branch out when every one equals the mask of its conditions.
-- A move can run a handler: Chromium fires `blur`, `focusout` and `change` inside `replaceWith` when the element has focus, and Firefox fires none. `FlushPlan.reentrant` is set when such a handler assigns state, or when client code may be called by code outside the component, and the flush then keeps the guard an effect needs.
+- A move can run a handler: Chromium fires `blur`, `focusout` and `change` inside `replaceWith` when the element has focus, and Firefox fires none. `FlushPlan.reentrant` is set in a component with a branch and such a handler, a run inside a function or an `async` run, or a client function given away as a value, and the flush then keeps the guard an effect needs.
+  The handler counts whatever it assigns: it can start a flush through an `await`, a client function or an event it sets off, such as the `click()` of another element.
 
 ## Emit
 

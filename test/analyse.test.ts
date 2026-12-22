@@ -659,6 +659,22 @@ files["branches/map-body.tsx"] = box([
   "  </ul>",
   ");",
 ]);
+const moving = (child: string, ...lines: string[]): string =>
+  box(["let n = $state(0);", ...lines, `return <div><button onClick={() => (n += 1)}>x</button>{n > 0 ? ${child} : <b>x</b>}</div>;`]);
+const save = "async function save() { n = 1; await 0; n = 2; }";
+const reentrantCases: readonly (readonly [string, string, boolean])[] = [
+  ["no handler a move can set off", moving("<input onInput={() => (n = 0)} />"), false],
+  ["an `async` blur handler", moving("<input onBlur={async () => { n = 0; await 0; n = 1; }} />"), true],
+  ["a blur handler that calls a client function that assigns", moving("<input onBlur={() => reset()} />", "const reset = () => { n = 0; };"), true],
+  ["a blur handler that calls an `async` client function", moving("<input onBlur={() => save()} />", save), true],
+  ["a named `async` blur handler", moving("<input onBlur={save} />", save), true],
+  ["a blur handler that clicks another element", moving("<input onBlur={() => other.click()} />", "const other = $ref<HTMLButtonElement>();").replace("<button", "<button ref={other}"), true],
+  ["an `async` client function given to `addEventListener`", moving("<input />", save, '$client(() => addEventListener("blur", save, true));'), true],
+  ["an `async` callback given to `addEventListener`", moving("<input />", '$client(() => addEventListener("blur", async () => { n = 1; await 0; }, true));'), true],
+];
+reentrantCases.forEach(([, source], index) => {
+  files[`branches/reentrant-${index}.tsx`] = source;
+});
 files["branches/uniform.tsx"] = branchBox("{n > 0 && <b>{n}</b>}<i>{n}</i>");
 
 const derivedBody = ["let n = $state(0);", "const d = $derived(n * 2);"];
@@ -1879,6 +1895,12 @@ describe("branches", () => {
       { mask: 4, conditional: 2, sides: [[{ mask: undefined, bindings: [2] }]] },
       { mask: 4, bindings: [3] },
     ]);
+  });
+
+  reentrantCases.forEach(([name, , expected], index) => {
+    test(`the flush ${expected ? "is" : "is not"} guarded with ${name}`, () => {
+      assert.equal(boxOf(`reentrant-${index}`).flush.reentrant, expected);
+    });
   });
 
   test("a side whose bindings read what its condition reads needs no mask", () => {
