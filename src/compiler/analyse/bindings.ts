@@ -135,6 +135,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const opening = parent.parent.parent as JsxTagged;
         const name = jsxAttributeName(parent);
         const lower = name.toLowerCase();
+        if (name === "use" || name === "load") refuse(work, parent, `State read in the \`${name}\` attribute, which only the build evaluates,`, "none");
         const tag = jsxTagName(opening);
         const tags = hostNames(work.tags, opening) ?? [];
         const isControl = (name: string): boolean => (lower === "value" || lower === "checked") && controls.has(name);

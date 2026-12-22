@@ -15,7 +15,9 @@ import type { Splice } from "../splice.ts";
 import {
   type Child,
   type Expression,
+  findJsxAttribute,
   isHostTag,
+  isJsxAttribute,
   isJsxElement,
   isJsxExpression,
   isJsxFragment,
@@ -175,14 +177,36 @@ function hostPieces(
   else pieces.push(() => writeCall(e, "$e", inner));
 }
 
+function positionOf(node: Node): string {
+  return literal(location(node.getSourceFile().text, "", node.getStart()).slice(1));
+}
+
+function writeLoad(e: ServerEmit, load: JsxAttribute): void {
+  e.helpers.add("$l");
+  e.out.insert("$l(");
+  writeValue(e, load);
+  e.out.insert(`, $file, ${positionOf(load)})`);
+}
+
+function writeUse(e: ServerEmit, use: JsxAttribute, load: JsxAttribute | undefined): void {
+  e.helpers.add("$use");
+  e.out.insert("$use($ctx, ");
+  writeValue(e, use);
+  e.out.insert(`, $file, ${use.getStart()}, ${positionOf(use)}`);
+  if (load !== undefined) {
+    e.out.insert(", ");
+    writeLoad(e, load);
+  }
+  e.out.insert(")");
+}
+
 function writeName(e: ServerEmit, opening: JsxTagged, names: readonly string[]): void {
   const { tagName } = opening;
   const at = tagName.getStart();
-  const position = location(opening.getSourceFile().text, "", at).slice(1);
   e.helpers.add("$n");
   e.out.insert("$n(");
   e.out.copy(at, tagName.end);
-  e.out.insert(`, [${names.map(literal).join(", ")}], $ctx, $file, ${literal(position)})`);
+  e.out.insert(`, [${names.map(literal).join(", ")}], $ctx, $file, ${positionOf(tagName)})`);
 }
 
 function contentPieces(
@@ -194,12 +218,15 @@ function contentPieces(
   pieces: Piece[],
 ): void {
   const skipsHandlers = e.live?.skipsHandlers(opening) === true;
+  const use = findJsxAttribute(opening, "use");
   for (const attribute of opening.attributes.properties) {
     if (isJsxSpreadAttribute(attribute)) continue;
-    if (skipsHandlers && /^on/i.test(jsxAttributeName(attribute))) continue;
+    const name = jsxAttributeName(attribute);
+    if (name === "use" || name === "load" || (skipsHandlers && /^on/i.test(name))) continue;
     attributePieces(e, attribute, tag, pieces);
   }
   pieces.push(...(e.live?.after(opening) ?? []));
+  if (use !== undefined) pieces.push(() => writeUse(e, use, findJsxAttribute(opening, "load")));
   pieces.push(">");
   if (voidElements.has(tag)) {
     const first = children[0];
@@ -303,7 +330,9 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
   e.out.insert("({");
   let count = 0;
   const separate = (): void => e.out.insert(count++ === 0 ? " " : ", ");
+  const load = findJsxAttribute(opening, "load");
   for (const attribute of opening.attributes.properties) {
+    if (isJsxAttribute(attribute) && jsxAttributeName(attribute) === "load") continue;
     separate();
     if (isJsxSpreadAttribute(attribute)) {
       e.out.insert("...");
@@ -320,7 +349,12 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
     childrenPieces(e, children, pieces, undefined);
     writeCall(e, "$h", pieces);
   }
-  e.out.insert(count === 0 ? "}, $ctx))" : " }, $ctx))");
+  e.out.insert(count === 0 ? "}, $ctx" : " }, $ctx");
+  if (load !== undefined) {
+    e.out.insert(", ");
+    writeLoad(e, load);
+  }
+  e.out.insert("))");
 }
 
 function flatten(children: readonly Child[]): Child[] {

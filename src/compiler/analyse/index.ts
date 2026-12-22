@@ -30,9 +30,11 @@ import { checkReserved, findBindings, setShapes } from "./bindings.ts";
 import { buildCaptures, checkCaptureTypes, type Names, resolveNames } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, setNested } from "./components.ts";
+import type { Facts } from "./facts.ts";
 import { delegateLoops, findHandlers, handlerProps } from "./events.ts";
 import { planFlush } from "./flush.ts";
 import { setIds } from "./ids.ts";
+import { checkLoad } from "./load.ts";
 import { numberMarkers } from "./markers.ts";
 import type {
   Assignment,
@@ -63,6 +65,7 @@ export interface AnalyseInput {
   rootLayout?: boolean;
   ids?: ReadonlyMap<string, string>;
   dev?: boolean;
+  facts?: ReadonlyMap<string, Facts>;
 }
 
 export interface Analysis {
@@ -208,8 +211,6 @@ const runeMilestones: Partial<Record<Rune, number>> = {
 
 const attributeMilestones: ReadonlyMap<string, number> = new Map([
   ["ref", 3],
-  ["use", 3],
-  ["load", 3],
   ["key", 4],
 ]);
 
@@ -324,6 +325,7 @@ export function analyse(input: AnalyseInput): Analysis {
   checkLiveTags(work);
   refuseOutsideHandlers(work);
   refuseLiveShapes(work);
+  checkLoad(work);
   readState(work);
   checkReserved(work);
   handlerProps(work);

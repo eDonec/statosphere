@@ -388,6 +388,83 @@ export function topLevelNames(statement: Statement): string[] {
   return [];
 }
 
+export interface ExportEdges {
+  own: ReadonlySet<string>;
+  names: readonly { specifier: string; imported: string; exported: string }[];
+  stars: readonly string[];
+}
+
+function ownExports(tree: SourceFile): Map<string, string | Node> {
+  const found = new Map<string, string | Node>();
+  const { declarations, lists } = moduleExports(tree);
+  for (const statement of declarations) {
+    const isDefault = (statement as { modifiers?: readonly Node[] }).modifiers?.some(({ kind }) => kind === SyntaxKind.DefaultKeyword);
+    const names = topLevelNames(statement);
+    if (isDefault === true) found.set("default", names[0] ?? statement);
+    else for (const name of names) found.set(name, name);
+  }
+  for (const { specifiers } of lists) {
+    for (const { local, node } of specifiers) if (isExportSpecifier(node)) found.set(node.name.text, local);
+  }
+  for (const statement of tree.statements) {
+    if (!isExportAssignment(statement) || statement.isExportEquals) continue;
+    found.set("default", isIdentifier(statement.expression) ? statement.expression.text : statement.expression);
+  }
+  return found;
+}
+
+export function componentFunctions(tree: SourceFile): Map<string, ComponentFunction> {
+  const local = new Map<string, ComponentFunction>();
+  for (const statement of tree.statements) {
+    const candidates = isVariableStatement(statement) ? statement.declarationList.declarations.map((d) => d.initializer) : [statement];
+    for (const candidate of candidates) {
+      if (candidate !== undefined && isComponentFunction(candidate)) local.set(functionNameOf(candidate) ?? "", candidate);
+    }
+  }
+  return local;
+}
+
+export function exportedComponents(tree: SourceFile): Map<string, ComponentFunction> {
+  const local = componentFunctions(tree);
+  const found = new Map<string, ComponentFunction>();
+  for (const [name, target] of ownExports(tree)) {
+    const fn = typeof target === "string" ? local.get(target) : undefined;
+    if (fn !== undefined) found.set(name, fn);
+  }
+  return found;
+}
+
+export function exportEdges(tree: SourceFile): ExportEdges {
+  const names: { specifier: string; imported: string; exported: string }[] = [];
+  const stars: string[] = [];
+  for (const statement of tree.statements) {
+    if (!isExportDeclaration(statement) || statement.isTypeOnly || statement.moduleSpecifier === undefined) continue;
+    if (!isStringLiteral(statement.moduleSpecifier)) continue;
+    const specifier = statement.moduleSpecifier.text;
+    const clause = statement.exportClause;
+    if (clause === undefined) stars.push(specifier);
+    else if (isNamedExports(clause)) {
+      for (const { isTypeOnly, propertyName, name } of clause.elements) {
+        if (!isTypeOnly) names.push({ specifier, imported: (propertyName ?? name).text, exported: name.text });
+      }
+    }
+  }
+  return { own: new Set(ownExports(tree).keys()), names, stars };
+}
+
+export function importedAs(tree: SourceFile, local: string): { specifier: string; name: string } | undefined {
+  for (const statement of tree.statements) {
+    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) continue;
+    const specifier = statement.moduleSpecifier.text;
+    if (statement.importClause?.name?.text === local) return { specifier, name: "default" };
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings === undefined || !isNamedImports(bindings)) continue;
+    const found = bindings.elements.find((element) => element.name.text === local);
+    if (found !== undefined) return { specifier, name: importedName(found) };
+  }
+  return undefined;
+}
+
 export function importStatementOf(tree: SourceFile, specifier: string): Statement | undefined {
   return tree.statements.find(
     (statement) =>

@@ -4,10 +4,14 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { pageEntry } from "../src/build/entry.ts";
 import { finalisePage } from "../src/build/finalise.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
+import { behaviourOf } from "../src/compiler/analyse/ids.ts";
 import type { ModuleModel } from "../src/compiler/analyse/model.ts";
+import { behaviourStub, isBehaviour } from "../src/compiler/plugin.ts";
 import { createSplice } from "../src/compiler/splice.ts";
+import { defaults } from "../src/config/defaults.ts";
 import type * as Render from "../src/render/index.ts";
 import { openEmitter } from "./helpers/emit.ts";
 import { repoRoot, writeSite } from "./helpers/site.ts";
@@ -22,6 +26,9 @@ const folders = readdirSync(fixturesRoot)
 const expectedFiles = new Set(["server.ts", "client.ts", "layout.server.ts"]);
 const helpersOf = (name: string): string[] =>
   readdirSync(join(fixturesRoot, name)).filter((file) => file.endsWith(".ts") && !expectedFiles.has(file)).sort();
+
+const helperOf = (name: string, file: string): string =>
+  isBehaviour(file) ? behaviourStub(behaviourOf({ file, root: "/", srcDir: "/" }).id, file) : (sources[`${name}/${file}`] as string);
 
 const sources: Record<string, string> = {};
 for (const name of folders) {
@@ -341,7 +348,7 @@ describe("feature fixtures", () => {
       const root = writeSite(`fixture-${name}`, {
         "server.ts": page.server.code,
         ...(layout === undefined ? {} : { "layout.server.ts": layout.server.code }),
-        ...Object.fromEntries(helpersOf(name).map((file) => [file, sources[`${name}/${file}`] as string])),
+        ...Object.fromEntries(helpersOf(name).map((file) => [file, helperOf(name, file)])),
       });
       const render = (await import(pathToFileURL(join(repoRoot, "dist", "render", "index.js")).href)) as typeof Render;
       const ctx = render.createContext(site);
@@ -366,6 +373,11 @@ describe("feature fixtures", () => {
         html = finished.html;
       }
       expectFile(join(folder, "page.html"), `${html}\n`);
+      const entryPath = join(folder, "entry.js");
+      if (existsSync(entryPath)) {
+        const chunks = new Map(done.usage.components.map(({ id }) => [id, `/_stato/${id}.js`]));
+        expectFile(entryPath, `${pageEntry(done.usage.components, chunks, defaults().load)}\n`);
+      }
       assert.deepEqual(unmatchedMarkers(html, page.client?.code ?? ""), [], "every data-r of page.html is looked up in client.ts");
     });
   }
@@ -433,6 +445,38 @@ describe("JSX types", () => {
     }
     return errors;
   };
+
+  const behaviours = {
+    "src/spin.client.ts": "export default (root: HTMLElement, props: { ms: number; label?: string }) => {\n  root.title = props.label ?? String(props.ms);\n  return () => root.remove();\n};\n",
+    "src/plain.client.ts": "export default (root: HTMLElement) => {\n  root.hidden = false;\n};\n",
+  };
+  const using = (jsx: string): string =>
+    `import plain from "./plain.client.js";\nimport spin from "./spin.client.js";\n\nexport default function Page() {\n  void plain, spin;\n  return ${jsx};\n}\n`;
+
+  test("use takes a behaviour or the result of with, whose argument is the behaviour's second parameter", () => {
+    assert.deepEqual(
+      typeCheck("jsx-types-behaviour", {
+        ...behaviours,
+        "src/page.tsx": using('<p use={plain}><b use={spin.with({ ms: 1 })} load="visible" /><i use={spin.with({ ms: 1, label: "x" })} load={{ media: "print" }} /></p>'),
+      }),
+      [],
+    );
+  });
+
+  for (const [name, jsx, code] of [
+    ["a prop of the wrong type", '<p use={spin.with({ ms: "1" })} />', "TS2322"],
+    ["a missing prop", "<p use={spin.with({})} />", "TS2741"],
+    ["a prop the behaviour does not take", "<p use={spin.with({ ms: 1, mss: 2 })} />", "TS2353"],
+    ["a with on a function that is no behaviour", "<p use={((a: string, b: number, c: number) => a + b + c).with(1)} />", "TS2684"],
+    ["a use that is no behaviour", '<p use="spin" />', "TS2322"],
+    ["a load that is no strategy", '<p use={plain} load="lazy" />', "TS2322"],
+  ] as const) {
+    test(`${name} is a type error`, () => {
+      const errors = typeCheck("jsx-types-behaviour", { ...behaviours, "src/page.tsx": using(jsx) });
+      assert.equal(errors.length, 1, errors.join("\n"));
+      assert.match(errors[0] ?? "", new RegExp(`^src/page\\.tsx.*${code}`));
+    });
+  }
 
   test("an author's file type-checks with HTML attribute names, aria-*, data-*, the runes and every child SPEC 7.4 allows", () => {
     const errors = typeCheck("jsx-types-pass", {

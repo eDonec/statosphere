@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { relative, resolve, sep } from "node:path";
+import { basename, relative, resolve, sep } from "node:path";
 import type { AnalyseInput, Work } from "./index.ts";
 
 export function idKey(
@@ -30,6 +30,14 @@ export function setIds(work: Work): void {
     const key = idKey(work.input, component);
     component.id = work.input.ids?.get(key) ?? componentId(key, component.name, 4, component.dev);
   }
+}
+
+export function behaviourOf(
+  input: Pick<AnalyseInput, "file" | "root" | "srcDir" | "dev" | "ids">,
+): { key: string; id: string; name: string } {
+  const name = basename(input.file).replace(/\..*$/, "");
+  const key = idKey(input, { name, exportName: "default" });
+  return { key, name, id: input.ids?.get(key) ?? componentId(key, name, 4, input.dev ?? false) };
 }
 
 export interface Registered {

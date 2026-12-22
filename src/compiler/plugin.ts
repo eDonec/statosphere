@@ -5,7 +5,10 @@ import { build as esbuild, type Loader, type PartialMessage, type Plugin, type P
 import type { Route } from "../router/routes.ts";
 import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
+import { type Facts, linkFacts, type ModuleFacts, moduleFacts } from "./analyse/facts.ts";
+import { behaviourOf } from "./analyse/ids.ts";
 import { type Analysis, analyse } from "./analyse/index.ts";
+import { readsFacts } from "./analyse/load.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { devModule, emitClient } from "./emit-client/index.ts";
 import { emitServer } from "./emit-server/index.ts";
@@ -59,6 +62,7 @@ export interface OutputAsset {
 export interface ServerRecord {
   modules: Map<string, ModuleRecord>;
   assets: Map<string, Uint8Array>;
+  behaviours: Set<string>;
   diagnostics: Diagnostic[];
 }
 
@@ -84,6 +88,7 @@ export interface LiveComponent {
   id: string;
   file: string;
   name: string;
+  behaviour?: true;
 }
 
 export interface ClientPluginOptions {
@@ -131,6 +136,14 @@ export function siblingFile(specifier: string, importer: string): string | undef
 
 export function isSiteModule(path: string): boolean {
   return siteModuleFilter.test(path) && !/\.d\.[cm]?ts$/.test(path) && !path.split(/[\\/]/).includes("node_modules");
+}
+
+export function isBehaviour(path: string): boolean {
+  return path.endsWith(".client.ts") && isSiteModule(path);
+}
+
+export function behaviourStub(id: string, file: string): string {
+  return `import { BehaviourReference } from "statosphere/render";\nexport default new BehaviourReference(${JSON.stringify(id)}, ${JSON.stringify(file)});\n`;
 }
 
 export function isTyped(path: string): boolean {
@@ -210,6 +223,35 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const pages = new Set(options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
   const direct = new Map<string, Promise<(string | undefined)[]>>();
+  const facts = new Map<string, ModuleFacts>();
+
+  const factsOf = (path: string): ModuleFacts => {
+    const known = facts.get(path) ?? moduleFacts(session.tree(path));
+    facts.set(path, known);
+    return known;
+  };
+
+  const importedFacts = async (path: string, specifiers: readonly string[]): Promise<Map<string, Facts>> => {
+    const files = new Map<string, string>();
+    const fileOf = (specifier: string, importer: string): string | undefined => files.get(`${importer}\n${specifier}`);
+    const follow = async (importer: string, asked: readonly string[]): Promise<void> => {
+      for (const specifier of asked) {
+        if (fileOf(specifier, importer) !== undefined) continue;
+        const file = await resolveSite(specifier, importer);
+        if (file === undefined) continue;
+        files.set(`${importer}\n${specifier}`, file);
+        const { names, stars } = factsOf(file);
+        await follow(file, [...names.map((name) => name.specifier), ...stars]);
+      }
+    };
+    await follow(path, specifiers);
+    const linked = new Map<string, Facts>();
+    for (const specifier of specifiers) {
+      const file = fileOf(specifier, path);
+      if (file !== undefined) linked.set(specifier, linkFacts(file, factsOf, fileOf));
+    }
+    return linked;
+  };
 
   const compile = async (path: string): Promise<Compiled | PartialMessage[]> => {
     const file = toRootPath(root, path);
@@ -222,7 +264,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (errors.length > 0) return errors.map(({ start, message }) => syntaxMessage(file, tree.text, start, message));
     const pageModule = pages.has(file);
     const rootLayout = file === options.rootLayout;
-    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout });
+    const usesFacts = readsFacts(tree);
+    const facts = usesFacts ? await importedFacts(path, runtimeImports(tree).filter((specifier) => !cssFilter.test(specifier))) : new Map<string, Facts>();
+    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts });
     const emitted = emitServer({
       file,
       sourceText: tree.text,
@@ -232,7 +276,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       rootLayout,
     });
     const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
-    const typed = analysis.model.tags.length > 0 || analysis.model.components.some((component) => component.live);
+    const typed = usesFacts || analysis.model.tags.length > 0 || analysis.model.components.some((component) => component.live);
     const compiled: Compiled = {
       ids,
       typed,
@@ -249,9 +293,11 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
 
   build.onStart(() => {
     direct.clear();
+    facts.clear();
     options.models.clear();
     record.modules.clear();
     record.assets.clear();
+    record.behaviours.clear();
     record.diagnostics.length = 0;
   });
 
@@ -341,9 +387,15 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
 
   build.onLoad({ filter: siteModuleFilter }, async (args) => {
     if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
+    const file = toRootPath(root, args.path);
+    if (isBehaviour(args.path)) {
+      record.behaviours.add(file);
+      record.modules.set(file, { component: true, imports: await clientCss(args.path, new Set()) });
+      const { id } = behaviourOf({ file, root, srcDir, ids: options.ids, dev: options.dev ?? false });
+      return { contents: behaviourStub(id, file), loader: "js", resolveDir: dirname(args.path) };
+    }
     const compiled = await compile(args.path);
     if ("length" in compiled) return { errors: compiled };
-    const file = toRootPath(root, args.path);
     options.models.set(file, compiled.analysis);
     record.modules.set(file, { component: compiled.component, imports: compiled.records });
     record.diagnostics.push(...compiled.diagnostics);
@@ -383,7 +435,10 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     if (component === undefined) throw new Error(`No live component has the id in ${args.path}.`);
     const module = resolve(root, component.file).split(sep).join("/");
     return {
-      contents: `export { $${component.name} as default } from ${JSON.stringify(module)};\n`,
+      contents:
+        component.behaviour === true
+          ? `import attach from ${JSON.stringify(module)};\nexport default (root) => attach(root, root.dataset.p && JSON.parse(root.dataset.p));\n`
+          : `export { $${component.name} as default } from ${JSON.stringify(module)};\n`,
       resolveDir: root,
       loader: "js",
     };

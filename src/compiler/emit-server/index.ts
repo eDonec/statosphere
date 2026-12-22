@@ -5,6 +5,7 @@ import { isUrlAttribute, rawTextElements } from "../html-tables.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
   type ComponentFunction,
+  findJsxAttribute,
   isBlock,
   isCallExpression,
   isComponentFunction,
@@ -55,6 +56,7 @@ function contextUse(node: Node, tags: readonly TagUse[], headNames: ReadonlySet<
   const names = hostNames(tags, node);
   if (names === undefined) return headNames.has(tag) ? `\`<${tag}>\`` : `The component call \`<${tag}>\``;
   if (names[0] !== tag) return `The tag \`<${tag}>\`, held in a variable,`;
+  if (findJsxAttribute(node, "use") !== undefined) return "The `use` attribute";
   for (const property of node.attributes.properties) {
     if (isJsxAttribute(property) && isUrlAttribute(jsxAttributeName(property).toLowerCase(), tag)) {
       return `The URL attribute \`${jsxAttributeName(property)}\` on \`<${tag}>\``;

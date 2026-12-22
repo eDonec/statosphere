@@ -1,10 +1,13 @@
-import { dirname, join } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { type Facts, linkFacts, moduleFacts } from "../../src/compiler/analyse/facts.ts";
 import { analyse } from "../../src/compiler/analyse/index.ts";
 import type { ModuleModel } from "../../src/compiler/analyse/model.ts";
 import type { Diagnostic } from "../../src/compiler/diagnostics/index.ts";
 import { type EmitClientResult, emitClient } from "../../src/compiler/emit-client/index.ts";
 import { type EmitServerResult, emitServer } from "../../src/compiler/emit-server/index.ts";
 import { createQueries } from "../../src/compiler/ts/queries.ts";
+import { runtimeImports } from "../../src/compiler/ts/nodes.ts";
 import { openSession, type Session } from "../../src/compiler/ts/session.ts";
 import { repoRoot, writeSite } from "./site.ts";
 
@@ -39,13 +42,24 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
   const root = writeSite(name, { ...files, "tsconfig.json": emitterTsconfig });
   const session = openSession(join(root, "tsconfig.json"));
   const queries = createQueries(session);
+  const fileOf = (specifier: string, importer: string): string | undefined => {
+    const path = resolve(dirname(importer), specifier);
+    return specifier.startsWith(".") && existsSync(path) ? path : undefined;
+  };
+  const factsOf = (path: string): ReadonlyMap<string, Facts> =>
+    new Map(
+      runtimeImports(session.tree(path)).flatMap((specifier): [string, Facts][] => {
+        const file = fileOf(specifier, path);
+        return file === undefined || !/\.tsx?$/.test(file) ? [] : [[specifier, linkFacts(file, (from) => moduleFacts(session.tree(from)), fileOf)]];
+      }),
+    );
   return {
     session,
     emit(path, options) {
       const tree = session.tree(join(root, path));
       const file = options?.file ?? path;
       const pageModule = options?.pageModule ?? true;
-      const analysis = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule, dev: options?.dev ?? false, rootLayout: options?.rootLayout ?? false });
+      const analysis = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule, dev: options?.dev ?? false, rootLayout: options?.rootLayout ?? false, facts: factsOf(join(root, path)) });
       const failed = analysis.diagnostics.some((d) => d.severity === "error");
       const model = failed ? undefined : analysis.model;
       const server = emitServer({
