@@ -251,6 +251,13 @@ export function runeOf(node: Node): Rune | undefined {
   return isIdentifier(callee) && runeNames.has(callee.text) ? (callee.text as Rune) : undefined;
 }
 
+// Whether a node makes its component live: a rune with client code, or an event handler on a tag `onHost` accepts.
+export function isLiveSyntax(node: Node, onHost: (opening: JsxTagged) => boolean): boolean {
+  const rune = runeOf(node);
+  if (rune === "$state" || rune === "$effect" || rune === "$client") return true;
+  return isTsJsxAttribute(node) && /^on/i.test(jsxAttributeName(node)) && onHost(node.parent.parent as JsxTagged);
+}
+
 export function isRuneCall(node: Node): node is CallExpression {
   return runeOf(node) !== undefined;
 }

@@ -12,6 +12,7 @@ import {
   isJsxFragment,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
+  isLiveSyntax,
   isPropertyAccessExpression,
   isPropertyAssignment,
   type JsxTagged,
@@ -67,8 +68,7 @@ function mayBeLive(tree: Node): boolean {
   let found = false;
   walk(tree, (node) => {
     if (found) return false;
-    const rune = runeOf(node);
-    if (rune === "$state" || rune === "$effect" || rune === "$client" || (isJsxAttribute(node) && /^on/i.test(jsxAttributeName(node)))) found = true;
+    if (isLiveSyntax(node, () => true)) found = true;
     return undefined;
   });
   return found;

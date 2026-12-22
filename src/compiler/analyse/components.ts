@@ -8,16 +8,13 @@ import {
   isComponentFunction,
   isFunctionDeclaration,
   isFunctionLikeDeclaration,
-  isJsxAttribute,
   isJsxElement,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
+  isLiveSyntax,
   isReturnStatement,
-  type JsxTagged,
-  jsxAttributeName,
   type Node,
   type ReturnStatement,
-  runeOf,
   unwrap,
   walk,
 } from "../ts/nodes.ts";
@@ -40,11 +37,7 @@ function isLive(work: Work, fn: ComponentFunction): boolean {
   let live = false;
   ownNodes(fn, (node) => {
     if (live) return false;
-    const rune = runeOf(node);
-    if (rune === "$state" || rune === "$effect" || rune === "$client") live = true;
-    else if (isJsxAttribute(node) && isHostElement(work.tags, node.parent.parent as JsxTagged) && /^on/i.test(jsxAttributeName(node))) {
-      live = true;
-    }
+    if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening))) live = true;
     return undefined;
   });
   return live;

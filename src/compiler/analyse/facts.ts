@@ -5,11 +5,8 @@ import {
   exportEdges,
   exportedComponents,
   isHostTag,
-  isJsxAttribute,
-  type JsxTagged,
-  jsxAttributeName,
+  isLiveSyntax,
   jsxTagName,
-  runeOf,
   type SourceFile,
 } from "../ts/nodes.ts";
 import { ownNodes } from "./components.ts";
@@ -27,17 +24,11 @@ interface Found {
   liveness: Liveness | undefined;
 }
 
-const liveRunes: ReadonlySet<string | undefined> = new Set(["$state", "$effect", "$client"]);
-
 function livenessOf(fn: ComponentFunction, components: ReadonlyMap<string, unknown>): Liveness {
   let found: Liveness = "static";
   ownNodes(fn, (node) => {
-    if (liveRunes.has(runeOf(node))) found = "live";
-    else if (isJsxAttribute(node) && /^on/i.test(jsxAttributeName(node))) {
-      const opening = node.parent.parent as JsxTagged;
-      if (isHostTag(opening)) found = "live";
-      else if (!components.has(jsxTagName(opening))) found = "unknown";
-    }
+    if (isLiveSyntax(node, isHostTag)) found = "live";
+    else if (isLiveSyntax(node, (opening) => !components.has(jsxTagName(opening)))) found = "unknown";
     return found === "live" ? false : undefined;
   });
   return found;
