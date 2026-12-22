@@ -45,7 +45,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       const tree = session.tree(join(root, path));
       const file = options?.file ?? path;
       const pageModule = options?.pageModule ?? true;
-      const analysis = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule, dev: options?.dev ?? false });
+      const analysis = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule, dev: options?.dev ?? false, rootLayout: options?.rootLayout ?? false });
       const failed = analysis.diagnostics.some((d) => d.severity === "error");
       const model = failed ? undefined : analysis.model;
       const server = emitServer({

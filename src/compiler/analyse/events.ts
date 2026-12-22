@@ -9,7 +9,6 @@ import {
   isBlock,
   isFunctionDeclaration,
   isFunctionExpression,
-  isHostTag,
   isIdentifier,
   isJsxAttribute,
   isJsxExpression,
@@ -31,6 +30,7 @@ import { assignsIn, callsMask, maskOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Handler, Range } from "./model.ts";
+import { isHostElement, oneAnswer } from "./tags.ts";
 
 const passiveEvents: ReadonlySet<string> = new Set(["scroll", "wheel", "touchstart", "touchmove"]);
 const stopping: ReadonlySet<string> = new Set(["stopPropagation", "stopImmediatePropagation"]);
@@ -80,10 +80,10 @@ function passedHandler(work: Work, attribute: JsxAttribute): void {
   reportAt(work, ss1201, attribute, jsxTagName(attribute.parent.parent as JsxTagged), jsxAttributeName(attribute));
 }
 
-function componentAttributes(component: ComponentWork): { attribute: JsxAttribute; value: Node }[] {
+function componentAttributes(work: Work, component: ComponentWork): { attribute: JsxAttribute; value: Node }[] {
   const found: { attribute: JsxAttribute; value: Node }[] = [];
   ownNodes(component.fn, (node) => {
-    if (!isJsxAttribute(node) || isHostTag(node.parent.parent as JsxTagged)) return undefined;
+    if (!isJsxAttribute(node) || isHostElement(work.tags, node.parent.parent as JsxTagged)) return undefined;
     const initialiser = node.initializer;
     if (initialiser === undefined || !isJsxExpression(initialiser) || initialiser.expression === undefined) return undefined;
     found.push({ attribute: node, value: unwrap(initialiser.expression) });
@@ -94,7 +94,7 @@ function componentAttributes(component: ComponentWork): { attribute: JsxAttribut
 
 export function handlerProps(work: Work): void {
   for (const component of work.components) {
-    for (const { attribute, value } of componentAttributes(component)) {
+    for (const { attribute, value } of componentAttributes(work, component)) {
       if (/^on/i.test(jsxAttributeName(attribute)) && (isArrowFunction(value) || isFunctionExpression(value))) {
         passedHandler(work, attribute);
       }
@@ -129,15 +129,17 @@ function inlineHandler(
 export function findHandlers(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
-    for (const { attribute, value } of componentAttributes(component)) {
+    for (const { attribute, value } of componentAttributes(work, component)) {
       const own = isIdentifier(value) ? names.get(value)?.own : undefined;
       if (own?.kind === "function" && own.fn.client) passedHandler(work, attribute);
     }
     for (const found of syntax.handlers) {
       const attribute = jsxAttributeName(found.attribute);
       const event = eventOf(attribute);
-      const tag = jsxTagName(found.attribute.parent.parent as JsxTagged);
-      if (alreadyFired(event.event, tag)) refuse(work, found.attribute, `A handler for \`${event.event}\` on \`<${tag}>\``, 3);
+      const opening = found.attribute.parent.parent as JsxTagged;
+      const fired = oneAnswer(work, opening, (tag) => alreadyFired(event.event, tag), `a \`${event.event}\` handler`);
+      if (fired === undefined) continue;
+      if (fired) refuse(work, found.attribute, `A handler for \`${event.event}\` on \`<${jsxTagName(opening)}>\``, 3);
       if (passiveEvents.has(event.event)) refuse(work, found.attribute, `A handler for \`${event.event}\``, 3);
       const value = found.value === undefined ? undefined : unwrap(found.value);
       let handler: Handler | undefined;

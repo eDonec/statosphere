@@ -139,7 +139,7 @@ export function isTyped(path: string): boolean {
 
 export interface Compiled {
   ids: string;
-  live: boolean;
+  typed: boolean;
   imports: readonly string[];
   records: readonly ModuleImport[];
   code: string;
@@ -221,21 +221,22 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const errors = session.syntaxErrors(path);
     if (errors.length > 0) return errors.map(({ start, message }) => syntaxMessage(file, tree.text, start, message));
     const pageModule = pages.has(file);
-    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids, dev: options.dev ?? false });
+    const rootLayout = file === options.rootLayout;
+    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout });
     const emitted = emitServer({
       file,
       sourceText: tree.text,
       tree,
       model: analysis.diagnostics.some((d) => d.severity === "error") ? undefined : analysis.model,
       pageModule,
-      rootLayout: file === options.rootLayout,
+      rootLayout,
     });
     const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
-    const live = analysis.model.components.some((component) => component.live);
+    const typed = analysis.model.tags.length > 0 || analysis.model.components.some((component) => component.live);
     const compiled: Compiled = {
       ids,
-      live,
-      imports: await importedFiles(path, live),
+      typed,
+      imports: await importedFiles(path, typed),
       records: await recordsOf(path, runtimeImports(tree), clientOnly),
       code: emitted.code,
       component: analysis.model.components.length > 0,

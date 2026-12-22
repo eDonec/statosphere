@@ -1,17 +1,18 @@
-import { isJsxElement, isJsxExpression, isJsxSelfClosingElement, isMapCallback, jsxTagName, type Node } from "../ts/nodes.ts";
+import { isJsxElement, isJsxExpression, isJsxSelfClosingElement, isMapCallback, type Node } from "../ts/nodes.ts";
 import { hostElementOf, isFunctionLike } from "./components.ts";
 import { type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
 import type { MarkedElement } from "./model.ts";
+import { hostNames } from "./tags.ts";
 
 function openingOf(element: Node): Node {
   return isJsxElement(element) ? element.openingElement : element;
 }
 
-export function isHtml(element: Node, root: HostElement): boolean {
+export function isHtml(work: Work, element: Node, root: HostElement): boolean {
   for (let current: Node = element; ; current = current.parent) {
-    const host = hostElementOf(current);
+    const host = hostElementOf(work, current);
     if (host !== undefined) {
-      const tag = jsxTagName(isJsxSelfClosingElement(host) ? host : host.openingElement);
+      const [tag] = hostNames(work.tags, isJsxSelfClosingElement(host) ? host : host.openingElement) ?? [];
       if (tag === "svg" || tag === "math") return false;
     }
     if (current === root) return true;
@@ -32,7 +33,7 @@ function countOf(work: Work, component: ComponentWork, element: Node): "one" | "
     if (isFunctionLike(current) && !isMapCallback(current)) {
       refuse(work, element, "A marked element inside a nested function that is not the inline callback of a `.map()` call", "none");
     }
-    if (hostElementOf(current) === undefined) count = "many";
+    if (hostElementOf(work, current) === undefined) count = "many";
   }
   return count;
 }
@@ -55,7 +56,7 @@ export function numberMarkers(work: Work): void {
         index: index?.name,
         indexReads: index?.reads ?? [],
         wrapper: isJsxExpression(element),
-        html: isHtml(element, root),
+        html: isHtml(work, element, root),
       };
       component.elements.push(marked);
       syntax.marked.set(element, marker);

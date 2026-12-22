@@ -1,5 +1,5 @@
 export interface CachedModule {
-  live: boolean;
+  typed: boolean;
   imports: readonly string[];
 }
 
@@ -30,7 +30,7 @@ export function createModelCache<T extends CachedModule>(): ModelCache<T> {
       const seen = new Set(files);
       for (const file of seen) for (const importer of importers.get(file) ?? []) seen.add(importer);
       const changed = new Set(files);
-      for (const file of seen) if (changed.has(file) || modules.get(file)?.live === true) modules.delete(file);
+      for (const file of seen) if (changed.has(file) || modules.get(file)?.typed === true) modules.delete(file);
     },
     imported: (file) => modules.has(file) || [...modules.values()].some((module) => module.imports.includes(file)),
     clear: () => modules.clear(),

@@ -3,8 +3,14 @@ export interface Range {
   end: number;
 }
 
+export interface TagUse {
+  opening: number;
+  names: readonly string[] | undefined;
+}
+
 export interface ModuleModel {
   file: string;
+  tags: readonly TagUse[];
   components: readonly ComponentModel[];
   clientImports: readonly Range[];
   clientScope: readonly Range[];

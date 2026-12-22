@@ -118,8 +118,17 @@ Terms are defined in `SPEC.md` section 3.
   A non-literal state initialiser is its own capture, whose slot follows the initialiser's position, even when a handler also reads the same name.
 - `clientOnlyImports` is decided by spelling: an import whose bound names are used inside `on*` attributes of live components and nowhere else in the file.
   Binding expressions and client functions stay in the server variant, so an import they use is never client-only.
-- Request B is one `session.types` call over the capture expressions, the binding expressions and the props parameter of each live component; `typesStep` in `index.ts` repeats it once when the compiler restarted during it, dropping the diagnostics the failed attempt added.
+- Request B, in a module with no tag held in a variable, is one `session.types` call over the capture expressions, the binding expressions and the props parameter of each live component; `typesStep` in `index.ts` repeats it once when the compiler restarted during it, dropping the diagnostics the failed attempt added.
   For `Counter` analyse makes eight requests: A, B and the six that prime the props type (five for the object, one for `number | undefined`); `test/analyse.test.ts` counts them by wrapping the API client's `apiRequest`.
+- A module with a tag that is not a lower-case name (`<Card>`, `<Heading>`, `<ui.Tag>`) makes its one `session.types` call first, in `findTags` (`analyse/tags.ts`), because whether a tag is a host element decides which components are live, and so which captures and bindings exist.
+  When the module holds a `$state` call or an `on*` attribute on any tag, the call also asks for every node request B could need (`nodesTypesStepMayAsk`), and `typesOf` in `index.ts` reads the answers from `Work.fetched`; only the nodes `typesStep` names are primed, so the extra nodes cost no further request.
+  A capture or binding expression of a new syntax kind must be added to `nodesTypesStepMayAsk`: `typesOf` asks again for a node it lacks, and the "one type request per module" tests in `test/analyse.test.ts` fail.
+- `Queries.tag` sorts the names of a union, because the order TypeScript lists its members in is not that of the source; it costs one request for each distinct union or intersection type.
+  A type parameter is refused even when its constraint is a list of names, `never` is refused, and `string & {}` is refused while a component with properties (`Card & { Body }`) is a component.
+- `ModuleModel.tags` holds one entry for each such tag, by the offset of its opening `<`: its names, or `undefined` for a component. `hostNames` and `isHostElement` in `tags.ts` are the one question every stage and emit-server ask; `isHostTag` answers for the spelling only.
+- `oneAnswer` in `tags.ts` runs a rule that reads the element's name over every name and reports `SS1013` when they differ. The rules any module can break run in `findTags`; the already-fired events, `value` and `checked`, and the text wrapper call it where the rule lives, and `checkLiveTags` asks about `<svg>` and `<math>` in a live component.
+  A reflected property is the exception: `disabled` on `"a" | "button"` becomes the attribute form, which is right for both, instead of `SS1013`.
+- `<Heading>` that names state or a derived constant is `SS1104`, because the `return` around it is a top-level statement; `const Heading = count > 1 ? "h1" : "h2"` is `SS1105`; inside a `{…}` it is the named refusal of a JSX expression that reads state and holds JSX.
 - `Counter`'s own id in the fixture is `vdir` (`input.tsx#Counter`) and on the reference site `uhwz` (`components/counter.tsx#Counter`); `Tabs` is `dyur` in the fixture and `tccl` on the reference site, and costs 15 requests (A, B and thirteen that prime its types).
 - A parameter or local of a `.map()` callback is an iteration name only when the callback sits in a JSX expression of the body and holds JSX (`isLoopCallback` in `captures.ts`); one inside a handler, a client function, a derived initialiser or a binding expression is ordinary client code, and its names are `local`.
 - A name of a `.map()` callback read in client code belongs to the marked element whose handler or binding reads it; it must be declared by that element's innermost `.map()` callback (`innerLoop` in `markers.ts`), or it is refusal 19.
@@ -178,7 +187,7 @@ Terms are defined in `SPEC.md` section 3.
 - Constant JSX text and constant attribute values keep a character reference such as `&amp;` or `&copy;` as written and escape a bare `&`, `<` and `>` (and `"` in an attribute), so no entity table is needed.
   A string that becomes a JavaScript value (a component prop, a URL attribute, a `<meta>` key) is decoded by `decodeReferences` as TypeScript decodes JSX strings: numeric references, and the 253 XHTML names of `jsxCharacterReferences` in `html-tables.ts`; any other name is left as written.
   That table was taken from Babel's JSX entity table, which holds the same 253 names TypeScript does.
-- The children of `<style>` and `<script>` (`rawTextElements` in `jsx.ts`) skip escaping and go to one `$r` call; constant text is passed decoded, because the browser does not decode references there.
+- The children of `<style>` and `<script>` (`rawTextElements` in `html-tables.ts`) skip escaping and go to one `$r` call; constant text is passed decoded, because the browser does not decode references there.
   `$r` joins every child before it looks for `</style`, `</script` or `<!--`, so a sequence split over two children is found, and reports `SS2006` into the page's usage record on the children's source range, so every bad element is listed, not only the first.
   An SVG `<style>` or `<script>` is treated the same, though inside `<svg>` the browser parses it as ordinary text: there a `<` would start a tag and a reference would be decoded, which nothing checks yet.
 - A constant attribute is written into the `$h` literal by `constantAttribute`, which follows the same table as `$a` in `src/render/attributes.ts`; the two must change together.
@@ -186,7 +195,11 @@ Terms are defined in `SPEC.md` section 3.
   A host element's attribute name is tested by `isUrlAttribute(name, tag)` in `html-tables.ts` in lower case and written to `$u` in lower case, so `<a HREF={u}>` is checked by `safeUrl`; `xlink:href` is in the table as the SVG form of `href`, and `data` is a URL attribute on `<object>` only, so `<div data={x}>` stays an ordinary attribute.
   Analyse (refusal 14) and both emit-server checks use the same function.
 - String literals are written with `JSON.stringify`, with U+E000 and U+E001 written as `\uE000` and `\uE001` (`literal` in `jsx.ts`), so a head token stays readable in an expected `server.ts`.
-- A tag is a host element when it is a namespaced name or an identifier that starts with a lower-case letter or holds a `-` (`isHostTag` in `nodes.ts`); anything else is a component, called with its tag copied from the source.
+- A tag is a host element by spelling when it is a namespaced name or an identifier that starts with a lower-case letter or holds a `-` (`isHostTag` in `nodes.ts`), and any other tag when the model gives it names; anything else is a component, called with its tag copied from the source.
+  With no model, because analyse reported an error, the spelling decides alone.
+- A tag held in a variable is written `$e($n(Heading, ["h1", "h2"], $ctx, $file, "4:6"), …)`: `$n` checks the value and `$e` writes the name in both tags around the parts, so the tag is evaluated once.
+  Not a local variable or an arrow function around the element: the first would be shared by concurrent `async` renders, the second would break an `await` in the children. A void element needs no `$e`.
+  The position is a line and a column, not an offset, because a render error has no source text to count lines in.
 - `<Head>` is any tag whose name is a local binding of `Head` imported, not type-only, from `statosphere`; fragments among its children are flattened, and each remaining child is one entry.
   A `<meta>` key comes from `name`, else `property`; an expression value gives `"meta:" + (value)`; a `<link>` is canonical only for a constant `rel` that is `canonical` in any case.
 - The head token goes after the last direct child of the first `<head>` element that is a `<meta>` with `charset` or a constant `name` of `viewport` (any case), else straight after `<head>`; `headToken` in `emit-server/head.ts` is the one copy of its text, which `src/build/finalise.ts` imports.
@@ -209,6 +222,8 @@ Terms are defined in `SPEC.md` section 3.
 - `SS2001` is about whole files, so it is reported at offset 0 of the later file, with an empty range.
 - `SS1010` is checked on host elements only, against `reactAttributeNames` in `html-tables.ts`, and its range is the attribute's name; its fix is the attribute as written with the HTML name in place of the React one.
   A name not in that table is left alone, upper-case letters or not.
+- `SS1013` is reported on the tag's name in the opening tag, once per tag; analyse stops there when the type is wrong, so other errors of the module show after it is fixed.
+  An import that does not resolve gives its component an error type, so `<Card>` from it is `SS1013` beside the resolver's own error.
 - `SS1011` covers the children that remain after JSX whitespace is removed, so `<br></br>` is not reported and `<br> </br>` is; its range runs from the first child to the last.
 - Emit goes on after `SS1010` or `SS1011`, so one run reports every such attribute and element in a module.
 - `SS2002` is found by the worker when it answers `paths` for a route with params whose module has no `paths` function; it crosses as `WorkerError.diagnostic`, and the pool returns it in the `diagnostics` of `paths()` instead of throwing. It is reported at offset 0 of the page file.
@@ -355,7 +370,7 @@ Terms are defined in `SPEC.md` section 3.
 - The server graph's entry list only grows while it settles.
   Before the next build of a warm graph, `settleAgain` drops modules the render entry no longer reaches, and after a failure starts again from the route files: otherwise the error of a module nothing imports any more would never clear.
 - Dev keeps its server modules in `node_modules/.cache/statosphere-dev/<port>/`, because `stato build` and `stato check` remove `node_modules/.cache/statosphere/` when they end.
-- The model cache (`src/compiler/analyse/cache.ts`) is told what changed and never compares text; `imports` holds type imports too, which esbuild's own graph does not, and for a live module every module below it, because a type-only or client-only module has no entry of its own in the cache.
+- The model cache (`src/compiler/analyse/cache.ts`) is told what changed and never compares text; `imports` holds type imports too, which esbuild's own graph does not, and for a module that asks for types (one with a live component or a tag that is not a lower-case name; `typed` in the cache) every module below it, because a type-only or client-only module has no entry of its own in the cache.
   A `.ts` file nothing imports may declare global types, so it clears the whole cache; `imports` also lists `.json` and JavaScript files, which may be imported for their types.
   Without a `cache` option the plugin compares source text, as a build does.
 - The CSS graph rebuilds on every edit to a module, whatever changed, and for a watched file no build reads when the site has plugins (`restyle` in `site.ts`), and `classify.ts` compares the built URLs, which hold a content hash: a plugin in `esbuildPlugins` may generate rules from class names in any module.

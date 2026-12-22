@@ -190,9 +190,9 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     routes,
   });
 
-  const shellOf = ({ config, routes, session }: Opened): string => {
+  const shellOf = ({ config, routes, session }: Opened, models: ServerBuild["models"]): string => {
     const layout = rootLayoutOf(config, root, routes);
-    return layout === undefined ? "" : layoutShell(session.tree(join(root, layout)));
+    return layout === undefined ? "" : layoutShell(session.tree(join(root, layout)), models.get(layout)?.model.tags ?? []);
   };
 
   const withFiles = (build: Omit<GoodBuild, "files">): GoodBuild => {
@@ -225,7 +225,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     known = new Set([...server.inputs, ...client.value.inputs, ...css.value.inputs]);
     report(client.value.diagnostics);
     if (stale) await renderer.load(server.entryUrl, siteInfo(current));
-    return withFiles({ config, routes, shell: shellOf(current), server, client: client.value, css: css.value });
+    return withFiles({ config, routes, shell: shellOf(current, server.models), server, client: client.value, css: css.value });
   };
 
   const stateOf = (build: GoodBuild) => ({

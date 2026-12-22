@@ -213,6 +213,8 @@ describe("the output of examples/site", () => {
       assert.equal(staticPageScripts(html), 0, path);
       if (/\sdata-c=/.test(html)) assert.equal(html.match(/<script type="module">/g)?.length, 1, path);
     }
+    const about = first.get("about/index.html")?.toString("utf8") ?? "";
+    assert.match(about, /<h1>About this site<\/h1>.*<h2>Where to go next<\/h2>/s);
     assert.equal(scriptElements(first.get("about/index.html")?.toString("utf8") ?? "<script>"), 0);
   });
 

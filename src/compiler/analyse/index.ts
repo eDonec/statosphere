@@ -6,7 +6,6 @@ import {
   type Expression,
   isExportAssignment,
   isFunctionDeclaration,
-  isHostTag,
   isJsxAttribute,
   isJsxSpreadAttribute,
   isParenthesizedExpression,
@@ -48,8 +47,10 @@ import type {
   ModuleModel,
   Range,
   StateVariable,
+  TagUse,
 } from "./model.ts";
 import { checkState, readState } from "./state.ts";
+import { checkLiveTags, findTags, isHostElement } from "./tags.ts";
 
 export interface AnalyseInput {
   file: string;
@@ -59,6 +60,7 @@ export interface AnalyseInput {
   session: Session;
   queries: Queries;
   pageModule: boolean;
+  rootLayout?: boolean;
   ids?: ReadonlyMap<string, string>;
   dev?: boolean;
 }
@@ -151,6 +153,8 @@ export interface ModuleWork {
 
 export interface Work {
   input: AnalyseInput;
+  tags: readonly TagUse[];
+  fetched: { generation: number; types: ReadonlyMap<Node, Type> } | undefined;
   components: ComponentWork[];
   diagnostics: Diagnostic[];
   module: ModuleWork;
@@ -215,7 +219,7 @@ function refuseNamed(work: Work): void {
     const milestone = rune === undefined ? undefined : runeMilestones[rune];
     if (milestone !== undefined) refuse(work, node, `A call of \`${rune}\``, milestone);
     if (isJsxSpreadAttribute(node)) {
-      if (isHostTag(node.parent.parent as JsxTagged)) refuse(work, node, "A spread attribute on a host element", "none");
+      if (isHostElement(work.tags, node.parent.parent as JsxTagged)) refuse(work, node, "A spread attribute on a host element", "none");
     } else if (isJsxAttribute(node)) {
       const name = jsxAttributeName(node);
       const at = attributeMilestones.get(name);
@@ -227,7 +231,7 @@ function refuseNamed(work: Work): void {
 
 function refuseOutsideHandlers(work: Work): void {
   walk(work.input.tree, (node) => {
-    if (!isJsxAttribute(node) || !isHostTag(node.parent.parent as JsxTagged)) return undefined;
+    if (!isJsxAttribute(node) || !isHostElement(work.tags, node.parent.parent as JsxTagged)) return undefined;
     const name = jsxAttributeName(node);
     if (!/^on/i.test(name) || work.components.some((component) => contains(component.fn, node))) return undefined;
     return refuse(work, node, `An \`${name}\` handler outside a component function`, "none");
@@ -266,6 +270,13 @@ function strip(component: ComponentWork): ComponentModel {
   return { ...rest, fn: rangeOf(fn) };
 }
 
+function typesOf(work: Work, nodes: readonly Node[]): ReadonlyMap<Node, Type> {
+  const { fetched, input } = work;
+  if (fetched?.generation === input.session.generation() && nodes.every((node) => fetched.types.has(node))) return fetched.types;
+  const answers = input.session.types(nodes);
+  return new Map(nodes.map((node, index) => [node, answers[index] as Type]));
+}
+
 function typesStep(
   work: Work,
   captureNodes: readonly Node[],
@@ -278,9 +289,8 @@ function typesStep(
   for (let attempt = 0; ; attempt += 1) {
     const generation = session.generation();
     try {
-      const answers = session.types(nodes);
-      const types = new Map<Node, Type>(nodes.map((node, index) => [node, answers[index] as Type]));
-      queries.prime(answers);
+      const types = typesOf(work, nodes);
+      queries.prime(nodes.map((node) => types.get(node) as Type));
       checkCaptureTypes(work, types);
       if (hasErrors(work)) return;
       setShapes(work, types);
@@ -296,17 +306,22 @@ function typesStep(
 export function analyse(input: AnalyseInput): Analysis {
   const work: Work = {
     input,
+    tags: [],
+    fetched: undefined,
     components: [],
     diagnostics: [],
     module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [] },
   };
   const finish = (): Analysis => ({
     source: input.tree.text,
-    model: { file: input.file, components: work.components.map(strip), ...work.module },
+    model: { file: input.file, tags: work.tags, components: work.components.map(strip), ...work.module },
     diagnostics: work.diagnostics,
   });
+  findTags(work);
+  if (hasErrors(work)) return finish();
   refuseNamed(work);
   findComponents(work);
+  checkLiveTags(work);
   refuseOutsideHandlers(work);
   refuseLiveShapes(work);
   readState(work);

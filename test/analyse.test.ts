@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { findComponents } from "../src/compiler/analyse/components.ts";
@@ -408,7 +408,7 @@ const reviewCoded: readonly (readonly [string, string, string, string])[] = [
   [
     "shorthand-node",
     box(["let n = $state(0);", "return <button onClick={() => (n = wrap.load())}>{n}</button>;"], "", [
-      'import { readFileSync } from "node:fs";',
+      'import { existsSync, readdirSync, readFileSync } from "node:fs";',
       "function load() {",
       '  return readFileSync("x", "utf8").length;',
       "}",
@@ -493,7 +493,7 @@ files["decisions/exports.tsx"] = box(
   ["let n = $state(0);", "return <button onClick={() => (n += 1)}>{n}</button>;"],
   "",
   [
-    'import { readFileSync } from "node:fs";',
+    'import { existsSync, readdirSync, readFileSync } from "node:fs";',
     'import { loadPosts } from "../lib/posts.ts";',
     "const base = 2;",
     "const unused = 9;",
@@ -658,6 +658,75 @@ prReviewCompiled.forEach(([, source], index) => {
   files[`pr4/compiled-${index}.tsx`] = source;
 });
 
+const page = (params: string, body: string, jsx: string): string =>
+  `import { Head } from "statosphere";\nvoid Head;\nconst Card = () => <p>Hi</p>;\nvoid Card;\nexport function Box(${params}) {\n${body}\n  return ${jsx};\n}\n`;
+
+const refusedTags: readonly (readonly [string, string, string, string, string])[] = [
+  ["any", "{ as: Tag }: { as: any }", "", "<Tag />", "is `any`"],
+  ["unknown", "{ as }: { as: unknown }", "  const Tag = as as unknown;", "<Tag />", "is `unknown`"],
+  ["error", "", "  const Tag = missing;", "<Tag />", "is `any`"],
+  ["mixed", "{ on }: { on: boolean }", '  const Tag = on ? "p" : Card;', "<Tag />", 'is `"p" | (() => '],
+  ["optional", '{ as: Tag }: { as?: "p" }', "", "<Tag />", 'is `"p" | undefined`'],
+  ["branded", "{ as: Tag }: { as: string & {} }", "", "<Tag />", "is `string & {}`"],
+  ["not-a-name", '{ as: Tag }: { as: "p onclick=x" }', "", "<Tag />", 'is `"p onclick=x"`'],
+  ["void", '{ as: Tag }: { as: "div" | "br" }', "", "<Tag />", "children and the closing tag"],
+  ["raw", '{ as: Tag }: { as: "style" | "script" }', "", "<Tag>x</Tag>", "the text inside them"],
+  ["url", '{ as: Tag }: { as: "object" | "div" }', "", '<Tag data="/x" />', "the `data` attribute"],
+  ["media", '{ as: Tag }: { as: "video" | "iframe" }', "", '<Tag src="/x" />', "the `src` attribute"],
+  ["fired", '{ as: Tag }: { as: "video" | "div" }', "", "<Tag onCanPlay={() => {}} />", "a `canplay` handler"],
+  ["wrapper", '{ as: Tag }: { as: "option" | "li" }', "  let n = $state(0);", "<div onClick={() => (n += 1)}><Tag>a {n}</Tag></div>", "text bound to state"],
+  ["foreign", '{ as: Tag }: { as: "svg" | "div" }', "", "<Tag onClick={() => {}} />", "the elements inside them"],
+  ["head-entry", '{ as: Tag }: { as: "meta" | "link" }', "", '<p><Head><Tag /></Head></p>', "an entry of `<Head>`"],
+];
+for (const [name, params, body, jsx] of refusedTags) files[`tags/${name}.tsx`] = page(params, body, jsx);
+
+const acceptedTags: readonly (readonly [string, string, string, string])[] = [
+  ["style-names", '{ as: Tag }: { as: "div" | "style" }', "", "<Tag />"],
+  ["object-alone", '{ as: Tag }: { as: "object" | "div" }', "", '<Tag title="x" />'],
+  ["video-click", '{ as: Tag }: { as: "video" | "div" }', "", "<Tag onClick={() => {}} />"],
+  ["option-alone", '{ as: Tag }: { as: "option" | "li" }', "  let n = $state(0);", "<div onClick={() => (n += 1)}><Tag>{n}</Tag></div>"],
+  ["compound", "{ as: Tag }: { as: (() => never) & { part: string } }", "", "<Tag />"],
+  ["maybe-component", "{ on }: { on: boolean }", "  const Tag = on ? Card : undefined;", "<Tag />"],
+];
+for (const [name, params, body, jsx] of acceptedTags) files[`tags/${name}.tsx`] = page(params, body, jsx);
+
+Object.assign(files, {
+  "tags/state.tsx": 'export function Box() {\n  let Tag = $state<"h1" | "h2">("h1");\n  return <div onClick={() => (Tag = "h2")}><Tag>x</Tag></div>;\n}\n',
+  "tags/derived.tsx":
+    'export function Box() {\n  let n = $state(0);\n  const Tag = $derived(n > 1 ? "h1" : "h2");\n  return <div onClick={() => (n += 1)}><Tag>x</Tag></div>;\n}\n',
+  "tags/plain.tsx":
+    'export function Box() {\n  let n = $state(0);\n  const Tag = n > 1 ? "h1" : "h2";\n  return <div onClick={() => (n += 1)}><Tag>x</Tag></div>;\n}\n',
+  "tags/state-in-expression.tsx":
+    'export function Box({ on }: { on: boolean }) {\n  let Tag = $state<"h1" | "h2">("h1");\n  return <div onClick={() => (Tag = "h2")}>{on && <Tag>x</Tag>}</div>;\n}\n',
+  "tags/live.tsx": [
+    'export function Box({ as: Tag, rows, p }: { as: "ul" | "ol"; rows: { id: string }[]; p: { step: number } }) {',
+    "  let n = $state(p.step);",
+    "  const twice = $derived(n * 2);",
+    '  return <Tag style={{ color: n > 1 ? "red" : "blue" }} onClick={() => (n += p.step)}>{rows.map((row) => <li title={row.id} hidden={n > 1} onClick={() => console.log(row.id)}>{twice}</li>)}</Tag>;',
+    "}",
+    "",
+  ].join("\n"),
+  "tags/reflected.tsx": [
+    'export function Box({ as: Tag }: { as: "a" | "button" }) {',
+    "  let off = $state(false);",
+    "  return <Tag disabled={off} onClick={() => (off = true)}>x</Tag>;",
+    "}",
+    "",
+  ].join("\n"),
+  "tags/spread.tsx": 'export function Box({ as: Tag, ...rest }: { as: "p" | "div" }) {\n  return <Tag {...rest} />;\n}\n',
+  "tags/reserved.tsx": 'export function Box({ as: Tag }: { as: "p" | "div" }) {\n  return <Tag data-c="x" />;\n}\n',
+});
+
+files["tags/layout.tsx"] = page('{ as: Tag }: { as: "body" | "div" }', "", "<Tag />");
+for (const name of readdirSync(join(repoRoot, "fixtures"))) {
+  const folder = join(repoRoot, "fixtures", name);
+  if (!existsSync(join(folder, "input.tsx"))) continue;
+  const outputs = ["server.ts", "client.ts", "layout.server.ts"];
+  for (const file of readdirSync(folder).filter((file) => /\.tsx?$/.test(file) && !outputs.includes(file))) {
+    files[`all/${name}/${file}`] = readFileSync(join(folder, file), "utf8");
+  }
+}
+
 const root = writeSite("analyse-unit", files);
 const session = openSession(join(root, "tsconfig.json"));
 const queries = createQueries(session);
@@ -670,6 +739,8 @@ function inputOf(file: string, pageModule = false): AnalyseInput {
 function workOf(file: string, pageModule = false): Work {
   return {
     input: inputOf(file, pageModule),
+    tags: [],
+    fetched: undefined,
     components: [],
     diagnostics: [],
     module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [] },
@@ -1418,4 +1489,90 @@ describe("process under the tsconfig of SPEC 5.2, with no Node types loaded", ()
   test("a name process declared in the module's own file is not Node", () => {
     assert.deepEqual(run("local.tsx").diagnostics, []);
   });
+});
+
+describe("tags held in a variable", () => {
+  for (const [name, , , , expected] of refusedTags) {
+    test(`SS1013: ${name}`, () => {
+      const { diagnostics } = analyse(inputOf(`tags/${name}.tsx`));
+      assert.deepEqual(diagnostics.map((d) => d.code), ["SS1013"]);
+      const [found] = diagnostics;
+      assert.ok(found?.message.includes(expected), found?.message);
+      assert.equal(files[`tags/${name}.tsx`]?.slice(found?.start, found?.end), "Tag");
+    });
+  }
+
+  for (const [name] of acceptedTags) {
+    test(`accepted: ${name}`, () => assert.deepEqual(analyse(inputOf(`tags/${name}.tsx`)).diagnostics, []));
+  }
+
+  test("<html>, <head> and <body> disagree with other names in the root layout only", () => {
+    const input = inputOf("tags/style-names.tsx");
+    assert.deepEqual(analyse({ ...input, rootLayout: true }).diagnostics, []);
+    assert.deepEqual(analyse(inputOf("tags/layout.tsx")).diagnostics, []);
+    const { diagnostics } = analyse({ ...inputOf("tags/layout.tsx"), rootLayout: true });
+    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1013"]);
+  });
+
+  test("a tag that is state or a derived constant is SS1104, one declared from state SS1105, and one inside an expression a named refusal", () => {
+    assert.deepEqual(analyse(inputOf("tags/state.tsx")).diagnostics.map((d) => d.code), ["SS1104"]);
+    assert.deepEqual(analyse(inputOf("tags/derived.tsx")).diagnostics.map((d) => d.code), ["SS1104"]);
+    assert.deepEqual(analyse(inputOf("tags/plain.tsx")).diagnostics.map((d) => d.code), ["SS1105"]);
+    assert.throws(() => analyse(inputOf("tags/state-in-expression.tsx")), /A JSX expression that reads state and holds JSX/);
+  });
+
+  test("the names are sorted, and a component has none", () => {
+    assert.deepEqual(analyse(inputOf("tags/live.tsx")).model.tags.map((tag) => tag.names), [["ol", "ul"]]);
+    assert.deepEqual(analyse(inputOf("tags/compound.tsx")).model.tags.map((tag) => tag.names), [undefined]);
+  });
+
+  test("it is the root of a live component, with its own bindings and handlers", () => {
+    const { model, diagnostics } = analyse(inputOf("tags/live.tsx"));
+    assert.deepEqual(diagnostics, []);
+    const [box] = model.components;
+    assert.equal(box?.live, true);
+    assert.equal(box?.nested, false);
+    assert.equal(box?.rootHtml, true);
+    assert.deepEqual(box?.bindings.map((b) => [b.element, b.target.kind]), [[-1, "style"], [0, "property"], [0, "text"]]);
+    assert.deepEqual(box?.handlers.map((h) => h.element), [-1, 0]);
+  });
+
+  test("a reflected property is used only when every name has it", () => {
+    const [box] = analyse(inputOf("tags/reflected.tsx")).model.components;
+    assert.deepEqual(box?.bindings.map((b) => b.target), [{ kind: "boolean", name: "disabled" }]);
+  });
+
+  test("a spread and a reserved attribute on it follow the rules of a host element", () => {
+    assert.throws(() => analyse(inputOf("tags/spread.tsx")), /A spread attribute on a host element/);
+    assert.deepEqual(analyse(inputOf("tags/reserved.tsx")).diagnostics.map((d) => d.code), ["SS1012"]);
+  });
+});
+
+describe("one type request per module", () => {
+  const typeCalls = (input: AnalyseInput): number => {
+    let calls = 0;
+    const counting = {
+      ...session,
+      types(nodes: Parameters<typeof session.types>[0]) {
+        calls += 1;
+        return session.types(nodes);
+      },
+    };
+    analyse({ ...input, session: counting, queries: createQueries(counting) });
+    return calls;
+  };
+
+  test("no request for a static module with no tag held in a variable", () => {
+    assert.equal(typeCalls(inputOf("found/static.tsx")), 0);
+  });
+
+  for (const file of ["tags/object-alone.tsx", "tags/live.tsx", "tags/reflected.tsx", "tags/option-alone.tsx", "refuse/component-spread.tsx"]) {
+    test(`one request for ${file}`, () => assert.equal(typeCalls(inputOf(file)), 1));
+  }
+
+  for (const name of readdirSync(join(repoRoot, "fixtures")).filter((folder) => folder !== "diagnostics").sort()) {
+    test(`at most one request for fixtures/${name}`, () => {
+      assert.ok(typeCalls(inputOf(`all/${name}/input.tsx`, true)) <= 1);
+    });
+  }
 });

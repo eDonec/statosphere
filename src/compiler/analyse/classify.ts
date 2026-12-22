@@ -14,7 +14,6 @@ import {
   isForOfStatement,
   isFunctionDeclaration,
   isFunctionExpression,
-  isHostTag,
   isIdentifier,
   isJsxAttribute,
   isJsxElementLike,
@@ -58,6 +57,7 @@ import {
   type Work,
 } from "./index.ts";
 import type { DerivedConstant, StateVariable } from "./model.ts";
+import { isHostElement } from "./tags.ts";
 
 export type Region =
   | { kind: "handler"; handler: HandlerSyntax; node: Node; nested: boolean }
@@ -172,7 +172,7 @@ function findHandlerSyntax(work: Work, component: ComponentWork): HandlerSyntax[
   ownNodes(component.fn, (node) => {
     if (!isJsxAttribute(node) || !/^on/i.test(jsxAttributeName(node))) return undefined;
     const opening = node.parent.parent as JsxTagged;
-    if (!isHostTag(opening)) return undefined;
+    if (!isHostElement(work.tags, opening)) return undefined;
     if (returned === undefined || !contains(returned, node)) {
       refuse(work, node, "A handler or binding on JSX outside the `return` of a live component", "none");
     }
@@ -315,10 +315,10 @@ function settleMasks(component: ComponentWork, names: Names): void {
   }
 }
 
-function jsxPlace(expression: JsxExpression): "child" | "host-attribute" | "component-attribute" {
+function jsxPlace(work: Work, expression: JsxExpression): "child" | "host-attribute" | "component-attribute" {
   const parent = expression.parent;
   if (!isJsxAttribute(parent)) return "child";
-  return isHostTag(parent.parent.parent as JsxTagged) ? "host-attribute" : "component-attribute";
+  return isHostElement(work.tags, parent.parent.parent as JsxTagged) ? "host-attribute" : "component-attribute";
 }
 
 function mapSourceReads(expression: JsxExpression, id: Identifier): boolean {
@@ -361,7 +361,7 @@ function checkBindingRegion(work: Work, component: ComponentWork, expression: Js
   if (expression.expression !== undefined && holdsJsx(expression.expression)) {
     refuse(work, id, "A JSX expression that reads state and holds JSX", 3);
   }
-  if (jsxPlace(expression) === "component-attribute") refuse(work, id, "State read in an attribute passed to a component", 6);
+  if (jsxPlace(work, expression) === "component-attribute") refuse(work, id, "State read in an attribute passed to a component", 6);
 }
 
 function checkAssignmentTiming(work: Work, region: Region, id: Identifier): void {
@@ -371,8 +371,8 @@ function checkAssignmentTiming(work: Work, region: Region, id: Identifier): void
   if (afterAwait(fn, id)) refuse(work, id, "State assigned after an `await`", 3);
 }
 
-function isComponentAttributeValue(region: Region, id: Identifier): boolean {
-  if (region.kind !== "jsx" || jsxPlace(region.expression) !== "component-attribute") return false;
+function isComponentAttributeValue(work: Work, region: Region, id: Identifier): boolean {
+  if (region.kind !== "jsx" || jsxPlace(work, region.expression) !== "component-attribute") return false;
   return region.expression.expression !== undefined && unwrap(region.expression.expression) === id;
 }
 
@@ -382,7 +382,7 @@ function checkPositions(work: Work, component: ComponentWork, names: Names, read
     if (target === undefined) continue;
     const client = isClientRegion(component, region, id);
     if (target.kind === "function") {
-      if (region.kind === "handler-value" || isComponentAttributeValue(region, id)) continue;
+      if (region.kind === "handler-value" || isComponentAttributeValue(work, region, id)) continue;
       if (!isCallee(id) && (client || region.kind === "derived" || target.fn.client)) {
         refuse(work, id, "A client function named anywhere but as a callee or as an `on*` value", 3);
       }
@@ -510,7 +510,7 @@ export function classify(work: Work, names: Names): void {
     const expressions = new Set<JsxExpression>();
     for (const { region } of reads) if (region.kind === "jsx") expressions.add(region.expression);
     for (const expression of expressions) {
-      if (expression.expression === undefined || jsxPlace(expression) === "component-attribute") continue;
+      if (expression.expression === undefined || jsxPlace(work, expression) === "component-attribute") continue;
       const found = maskOf(component, names, expression.expression);
       const mask = found.reads | callsMask(found.calls, "reads");
       if (mask === 0) continue;

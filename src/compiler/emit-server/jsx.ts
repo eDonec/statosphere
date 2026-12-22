@@ -1,10 +1,13 @@
-import type { Diagnostic } from "../diagnostics/index.ts";
+import type { TagUse } from "../analyse/model.ts";
+import { hostNames } from "../analyse/tags.ts";
+import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
 import ss1011 from "../diagnostics/ss1011.ts";
 import {
   booleanAttributes,
   jsxCharacterReferences,
   isUrlAttribute,
+  rawTextElements,
   reactAttributeNames,
   voidElements,
 } from "../html-tables.ts";
@@ -38,6 +41,7 @@ export interface ServerEmit {
   readonly helpers: Set<string>;
   readonly diagnostics: Diagnostic[];
   readonly headNames: ReadonlySet<string>;
+  readonly tags: readonly TagUse[];
   readonly headTarget: HeadTarget | undefined;
   readonly live: LiveParts | undefined;
   emitNode(node: Node): void;
@@ -72,8 +76,6 @@ function escapeConstant(raw: string, attribute: boolean): string {
 export function literal(text: string): string {
   return JSON.stringify(text).replace(/[\uE000\uE001]/g, (c) => `\\u${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
-
-export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"]);
 
 function merge(pieces: readonly Piece[]): Piece[] {
   const merged: Piece[] = [];
@@ -113,8 +115,9 @@ function nodePieces(e: ServerEmit, node: JsxNode, pieces: Piece[]): void {
   }
   const opening = openingOf(node);
   const children = isJsxElement(node) ? significant(node.children) : [];
-  if (isHostTag(opening)) {
-    hostPieces(e, node, opening, children, pieces);
+  const names = hostNames(e.tags, opening);
+  if (names !== undefined) {
+    hostPieces(e, node, opening, names, children, pieces);
   } else if (e.headNames.has(jsxTagName(opening))) {
     pieces.push(() => writeHead(e, flatten(children)));
   } else {
@@ -154,11 +157,42 @@ function hostPieces(
   e: ServerEmit,
   node: JsxElement | JsxSelfClosingElement,
   opening: JsxTagged,
+  names: readonly string[],
   children: readonly Child[],
   pieces: Piece[],
 ): void {
-  const tag = jsxTagName(opening);
-  pieces.push(`<${tag}`);
+  const tag = names[0] as string;
+  const isVoid = voidElements.has(tag);
+  if (isHostTag(opening)) {
+    pieces.push(`<${tag}`);
+    contentPieces(e, node, opening, tag, children, pieces);
+    if (!isVoid) pieces.push(`</${tag}>`);
+    return;
+  }
+  const inner: Piece[] = [() => writeName(e, opening, names)];
+  contentPieces(e, node, opening, tag, children, inner);
+  if (isVoid) pieces.push("<", ...inner);
+  else pieces.push(() => writeCall(e, "$e", inner));
+}
+
+function writeName(e: ServerEmit, opening: JsxTagged, names: readonly string[]): void {
+  const { tagName } = opening;
+  const at = tagName.getStart();
+  const position = location(opening.getSourceFile().text, "", at).slice(1);
+  e.helpers.add("$n");
+  e.out.insert("$n(");
+  e.out.copy(at, tagName.end);
+  e.out.insert(`, [${names.map(literal).join(", ")}], $ctx, $file, ${literal(position)})`);
+}
+
+function contentPieces(
+  e: ServerEmit,
+  node: JsxElement | JsxSelfClosingElement,
+  opening: JsxTagged,
+  tag: string,
+  children: readonly Child[],
+  pieces: Piece[],
+): void {
   const skipsHandlers = e.live?.skipsHandlers(opening) === true;
   for (const attribute of opening.attributes.properties) {
     if (isJsxSpreadAttribute(attribute)) continue;
@@ -177,15 +211,14 @@ function hostPieces(
         file: e.file,
         start: first.node.getStart(),
         end: last.node.end,
-        message: ss1011.message(tag),
-        fix: ss1011.fix(tag),
+        message: ss1011.message(jsxTagName(opening)),
+        fix: ss1011.fix(jsxTagName(opening)),
       });
     }
     return;
   }
   if (rawTextElements.has(tag)) rawTextPieces(e, tag, children, pieces);
   else childrenPieces(e, children, pieces, e.headTarget?.element === node ? e.headTarget : undefined);
-  pieces.push(`</${tag}>`);
 }
 
 function rawTextPieces(e: ServerEmit, tag: string, children: readonly Child[], pieces: Piece[]): void {
@@ -317,7 +350,7 @@ function writeHead(e: ServerEmit, children: readonly Child[]): void {
   children.forEach((child, index) => {
     if (index > 0) e.out.insert(", ");
     e.out.insert("[");
-    writeKey(e, headKey(child.node));
+    writeKey(e, headKey(e.tags, child.node));
     e.out.insert(", ");
     const pieces: Piece[] = [];
     childPieces(e, child, pieces);

@@ -47,9 +47,9 @@ describe("the change classifier", () => {
   }
 });
 
-test("the model cache drops a changed module and the live modules that reach it", () => {
+test("the model cache drops a changed module and the modules compiled from types that reach it", () => {
   const cache = createModelCache();
-  const add = (file: string, live: boolean, ...imports: string[]): void => cache.set(file, { live, imports });
+  const add = (file: string, typed: boolean, ...imports: string[]): void => cache.set(file, { typed, imports });
   add("types.ts", false);
   add("mid.tsx", false, "types.ts");
   add("live.tsx", true, "mid.tsx");
@@ -450,6 +450,23 @@ describe("the dev server after a failure or an unusual edit", () => {
     await project.after(() => project.write("src/price.ts", 'export type Price = string;\nexport const free: Price = "abc";\n'));
     assert.doesNotMatch(await chunk(), /\+\$(el|hit)\.dataset\.v/);
     await restore("src/price.ts");
+  });
+
+  test("an edit to the type of a tag held in a variable recompiles the static page that uses it", async () => {
+    await project.after(() => {
+      project.write("src/level.ts", 'export type Level = "h1" | "h2";\n');
+      project.write("src/levels.ts", 'export type { Level } from "./level.ts";\n');
+      project.write(
+        "src/pages/level.tsx",
+        'import type { Level } from "../levels.ts";\nconst Tag = "h2" as Level;\nexport default function Page() {\n  return <main><Tag>Level</Tag></main>;\n}\n',
+      );
+    });
+    assert.match((await text(project, "/level/")).body, /<h2>Level<\/h2>/);
+    const events = await project.after(() => project.edit("src/level.ts", '"h1" | "h2"', "string"));
+    assert.match(JSON.stringify(events), /SS1013/);
+    await project.after(() => project.edit("src/level.ts", "string", '"h1" | "h2"'));
+    assert.match((await text(project, "/level/")).body, /<h2>Level<\/h2>/);
+    await project.after(() => project.remove("src/pages/level.tsx"));
   });
 
   test("a stylesheet imported deep below a handler's module is linked", async () => {

@@ -1,6 +1,7 @@
-import type { ComponentModel, MarkedElement, ModuleModel } from "../analyse/model.ts";
+import type { ComponentModel, MarkedElement, ModuleModel, TagUse } from "../analyse/model.ts";
+import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
-import { isUrlAttribute } from "../html-tables.ts";
+import { isUrlAttribute, rawTextElements } from "../html-tables.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
   type ComponentFunction,
@@ -8,7 +9,6 @@ import {
   isCallExpression,
   isComponentFunction,
   isIdentifier,
-  isHostTag,
   isImportDeclaration,
   isJsxAttribute,
   isJsxElement,
@@ -26,7 +26,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { findHeadTarget } from "./head.ts";
-import { emitJsx, type LiveParts, literal, type Piece, rawTextElements, type ServerEmit } from "./jsx.ts";
+import { emitJsx, type LiveParts, literal, type Piece, type ServerEmit } from "./jsx.ts";
 import { markerParts, rootPart } from "./markers.ts";
 
 export interface EmitServerInput {
@@ -48,11 +48,13 @@ function fail(source: string, file: string, node: Node, message: string): never 
   throw new Error(`${location(source, file, node.getStart())}: ${message}`);
 }
 
-function contextUse(node: Node, headNames: ReadonlySet<string>): string | undefined {
+function contextUse(node: Node, tags: readonly TagUse[], headNames: ReadonlySet<string>): string | undefined {
   if (runeOf(node) === "$id") return "`$id()`";
   if (!isJsxOpeningElement(node) && !isJsxSelfClosingElement(node)) return undefined;
   const tag = jsxTagName(node);
-  if (!isHostTag(node)) return headNames.has(tag) ? `\`<${tag}>\`` : `The component call \`<${tag}>\``;
+  const names = hostNames(tags, node);
+  if (names === undefined) return headNames.has(tag) ? `\`<${tag}>\`` : `The component call \`<${tag}>\``;
+  if (names[0] !== tag) return `The tag \`<${tag}>\`, held in a variable,`;
   for (const property of node.attributes.properties) {
     if (isJsxAttribute(property) && isUrlAttribute(jsxAttributeName(property).toLowerCase(), tag)) {
       return `The URL attribute \`${jsxAttributeName(property)}\` on \`<${tag}>\``;
@@ -69,11 +71,12 @@ function refuseContextOutsideComponents(
   source: string,
   file: string,
   components: ReadonlySet<Node>,
+  tags: readonly TagUse[],
   headNames: ReadonlySet<string>,
 ): void {
   walk(tree, (node) => {
     if (components.has(node)) return false;
-    const use = contextUse(node, headNames);
+    const use = contextUse(node, tags, headNames);
     if (use !== undefined) {
       fail(source, file, node, `${use} needs the render context, so JSX that uses it must be inside a component function.`);
     }
@@ -115,6 +118,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
 
 export function emitServer(input: EmitServerInput): EmitServerResult {
   const { file, sourceText: source, tree } = input;
+  const tags = input.model?.tags ?? [];
 
   const imports = tree.statements.filter(isImportDeclaration);
   const insertions = new Map<number, string[]>();
@@ -131,7 +135,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     return undefined;
   });
   const headNames = headImportNames(tree);
-  refuseContextOutsideComponents(tree, source, file, new Set(components), headNames);
+  refuseContextOutsideComponents(tree, source, file, new Set(components), tags, headNames);
   for (const fn of components) {
     const params = fn.parameters;
     const first = params[0];
@@ -176,7 +180,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     helpers,
     diagnostics: [],
     headNames,
-    headTarget: input.rootLayout === true ? findHeadTarget(tree) : undefined,
+    tags,
+    headTarget: input.rootLayout === true ? findHeadTarget(tree, tags) : undefined,
     live,
     emitNode: (node) => emitNode(node),
   };

@@ -56,6 +56,9 @@ export function isUrlAttribute(lowerName: string, tag: string): boolean {
   return urlAttributes.has(lowerName) || (lowerName === "data" && tag === "object");
 }
 
+// SPEC.md section 7.4: the elements whose children are written as they are.
+export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"]);
+
 // SPEC.md section 21, media src.
 export const mediaElements: ReadonlySet<string> = new Set(["img", "video", "audio", "source", "track"]);
 

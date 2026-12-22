@@ -228,6 +228,30 @@ const emitter = openEmitter("fixtures-parse", {
     "}",
     "",
   ].join("\n"),
+  "unit/tag-outside.tsx": 'const Tag = "p";\nexport const note = <Tag>x</Tag>;\n',
+  "unit/tag-rules.tsx": [
+    'export function Box({ as: Line, by: Block }: { as: "br" | "hr"; by: "p" | "div" }) {',
+    "  return <Block className=\"x\"><Line>x</Line></Block>;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/tag-layout.tsx": [
+    'import { Head } from "statosphere";',
+    'const Top = "head";',
+    'const Meta = "meta";',
+    'const Title = "title";',
+    'const Css = "style";',
+    'const Pic = "img";',
+    "export default function Root() {",
+    "  return (",
+    "    <html>",
+    '      <Top><Meta charset="utf-8" /><Css>{"p > a {}"}</Css></Top>',
+    '      <body><Head><Title>T</Title></Head><Pic src="data:image/png;base64,AA" /></body>',
+    "    </html>",
+    "  );",
+    "}",
+    "",
+  ].join("\n"),
   "unit/not-component.tsx": [
     "export function Helper() {",
     "  return 1;",
@@ -708,5 +732,26 @@ describe("emit-client after the review", () => {
   test("a kept class that extends a Node class is SS1134", () => {
     const { diagnostics } = emitter.emit("unit/review-extends-node.tsx", { pageModule: false });
     assert.deepEqual(diagnostics.map((d) => d.code), ["SS1134"]);
+  });
+});
+
+describe("a tag held in a variable in emit-server", () => {
+  test("outside a component it is refused, because $n needs the render context", () => {
+    assert.throws(() => emitter.emit("unit/tag-outside.tsx"), /The tag `<Tag>`, held in a variable, needs the render context/);
+  });
+
+  test("SS1010 and SS1011 name the tag as written", () => {
+    const { diagnostics } = emitter.emit("unit/tag-rules.tsx");
+    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1010", "SS1011"]);
+    assert.match(diagnostics[1]?.message ?? "", /`<Line>` is a void element/);
+  });
+
+  test("the head token, a head key, raw text and a media URL follow the element's name", () => {
+    const { server, diagnostics } = emitter.emit("unit/tag-layout.tsx", { rootLayout: true });
+    assert.deepEqual(diagnostics, []);
+    assert.match(server.code, /" charset=\\"utf-8\\">\\uE000head\\uE001"/);
+    assert.match(server.code, /\$head\(\$ctx, \[\["title", /);
+    assert.match(server.code, /\$r\(\$ctx, "style", /);
+    assert.match(server.code, /\$u\("src", "data:image\/png;base64,AA", \$ctx, \$file, \d+, "img"\)/);
   });
 });

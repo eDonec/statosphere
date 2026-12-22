@@ -6,8 +6,10 @@ import type { Route } from "../src/router/routes.ts";
 import {
   $a,
   $c,
+  $e,
   $h,
   $head,
+  $n,
   $r,
   $t,
   $u,
@@ -554,5 +556,21 @@ describe("serialise, $c and $v", () => {
       { component: "abcd", fields: [], bytes: 0 },
       { component: "wxyz", fields: [], bytes: "[1,2]".length + Buffer.byteLength('["é"]') },
     ]);
+  });
+});
+
+describe("the name of a tag held in a variable", () => {
+  test("$n returns a member of the type and refuses any other value, naming the usage", () => {
+    const ctx = createContext(site);
+    assert.equal($n("h2", ["h1", "h2"], ctx, "src/a.tsx", "4:6"), "h2");
+    assert.throws(() => $n("script", ["h1", "h2"], ctx, "src/a.tsx", "4:6"), {
+      message: 'src/a.tsx:4:6: The value of this tag is "script", which its type does not allow. It can be "h1" or "h2".',
+    });
+    assert.throws(() => $n(undefined, ["h1"], ctx, "src/a.tsx", "4:6"), /is undefined, which its type does not allow\. It can be "h1"\.$/);
+  });
+
+  test("$e writes the name in both tags, around parts that may be promises", async () => {
+    assert.equal(await html($h($e("h1", ' id="a">', "x"))), '<h1 id="a">x</h1>');
+    assert.equal(await html($h($e("h1", ">", later("slow", 5), "x"))), "<h1>slowx</h1>");
   });
 });
