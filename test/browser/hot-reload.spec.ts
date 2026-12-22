@@ -541,9 +541,10 @@ test("a behaviour that returns no cleanup is not doubled by an edit", async ({ p
 test("what an instance set up before it threw at attach is undone", async ({ page }) => {
   await openProbe(page);
   const line = '    new BroadcastChannel("probe").onmessage = mark("channel");\n';
-  project.edit("src/components/probe.tsx", line, `${line}    if (all.calls) throw new Error("no attach");\n`);
-  await expect.poll(() => problems.filter((text) => text.includes("no attach")).length).toBe(2);
-  project.edit("src/components/probe.tsx", '    if (all.calls) throw new Error("no attach");\n', "");
+  const fail = '    if (all.calls) throw new Error("no attach " + name);\n';
+  project.edit("src/components/probe.tsx", line, `${line}${fail}`);
+  await expect.poll(() => problems.filter((text) => text.includes("no attach")).sort()).toEqual(["no attach one", "no attach two"]);
+  project.edit("src/components/probe.tsx", fail, "");
   await expect(page.locator("section[data-enhanced]")).toHaveCount(2);
   expect(await working(page)).toEqual([...each("one", "v1"), ...each("two", "v1"), ...others()].sort());
   expect(await isKept(page)).toBe(true);
