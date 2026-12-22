@@ -198,6 +198,16 @@ describe("safeUrl", () => {
     assert.equal(safeUrl("data:text/html,<b>", true), "#");
     assert.equal(safeUrl("javascript:alert(1)", true), "#");
   });
+
+  test("a first path segment that holds a colon is read as a scheme, and a colon further on is not", () => {
+    for (const url of ["a_b:c", "1:2", "foo:bar"]) assert.equal(safeUrl(url, false), "#", url);
+    for (const url of ["/a:b", "a/b:c", "?a:b", "#a:b", "//host:80/x"]) assert.equal(safeUrl(url, false), url, url);
+  });
+
+  test("leading control characters and spaces are skipped, and an allowed URL comes back unchanged", () => {
+    for (const url of ["\x01javascript:alert(1)", "\x00 \tjavascript:x"]) assert.equal(safeUrl(url, false), "#", JSON.stringify(url));
+    assert.equal(safeUrl("  https://example.com/", false), "  https://example.com/");
+  });
 });
 
 describe("$u", () => {
