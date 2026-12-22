@@ -1,0 +1,20 @@
+.carousel ul {
+  display: flex;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  list-style: none;
+}
+
+.carousel li {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  padding: 1.5rem;
+  scroll-snap-align: start;
+  background: #e8edf2;
+}
+
+.carousel:not([data-enhanced]) button {
+  visibility: hidden;
+}

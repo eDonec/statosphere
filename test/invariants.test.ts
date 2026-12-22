@@ -190,7 +190,7 @@ describe("the output of examples/site", () => {
     for (const name of names) removeSite(name);
   });
 
-  test("the build writes the five pages, 404.html, sitemap.xml, robots.txt and one stylesheet", () => {
+  test("the build writes the six pages, 404.html, sitemap.xml, robots.txt and one stylesheet", () => {
     const paths = [...first.keys()];
     assert.deepEqual(
       paths.filter((path) => !path.startsWith("_stato/")),
@@ -201,11 +201,13 @@ describe("the output of examples/site", () => {
         "blog/second-post/index.html",
         "blog/third-post/index.html",
         "index.html",
+        "media/index.html",
         "robots.txt",
         "sitemap.xml",
       ],
     );
     assert.equal(paths.filter((path) => /^_stato\/site-[A-Z0-9]{8}\.css$/.test(path)).length, 1);
+    assert.equal(paths.filter((path) => /^_stato\/clip-[A-Z0-9]{8}\.webm$/.test(path)).length, 1);
   });
 
   test("no page with no live component has a script or preload the compiler adds, and a page with one has one entry", () => {
@@ -284,7 +286,7 @@ describe("the output of examples/site", () => {
   test("every reserved attribute sits where its owner puts it, and the names of later milestones appear nowhere", () => {
     const pages = [...htmlFiles(first), ...fixturePages()];
     assert.ok(htmlFiles(first).some(([, html]) => / data-r="/.test(html)), "the site has a marked element");
-    for (const form of ["visible", "idle", "interact", "media:"]) assert.ok(pages.some(([, html]) => html.includes(` data-l="${form}`)), `a page has data-l="${form}"`);
+    for (const form of ["visible", "idle", "interact", "media:"]) assert.ok(htmlFiles(first).some(([, html]) => html.includes(` data-l="${form}`)), `the site has data-l="${form}"`);
     for (const [path, html] of pages) {
       assert.deepEqual(markerProblems(html), [], path);
       assert.deepEqual(reservedAttributes(html), [], path);

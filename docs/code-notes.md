@@ -499,6 +499,14 @@ Terms are defined in `SPEC.md` section 3.
 - `copySite(name, from, skip)` in `test/helpers/site.ts` leaves out the top-level entries named in `skip`; `test/invariants.test.ts` skips `node_modules`, `dist` and `package-lock.json` of `examples/site`, because the copy has its own `node_modules/statosphere` junction.
 - A feature folder may hold `entry.js`, the page entry for its usage record with `/_stato/<id>.js` as each chunk's URL and the default config.
   A `.client.ts` file in a feature folder is given to analyse as written and to the rendered page as the plugin's stub; `fixtures/behaviour` has a file that throws in Node, so running it would fail the test.
+- `examples/site/src/components/clip.webm` and its poster `clip.png` were made with these commands, run in that folder; the page imports both, so the build hashes them:
+  `ffmpeg -f lavfi -i testsrc=size=320x180:rate=10:duration=2 -an -c:v libvpx-vp9 -b:v 0 -crf 50 -pix_fmt yuv420p -threads 1 -map_metadata -1 -fflags +bitexact -flags:v +bitexact clip.webm`
+  `ffmpeg -f lavfi -i testsrc=size=320x180:rate=10:duration=2 -frames:v 1 -map_metadata -1 -fflags +bitexact -flags:v +bitexact clip.png`
+- The media page uses each component eagerly as well as lazily, so its entry imports every chunk statically and no request waits for a trigger there.
+  `test/browser/media.spec.ts` therefore checks the requests of lazy chunks on a copy of the site whose page has `<EagerMedia />` taken out; keep that tag on one line of `media.tsx`.
+- `media.spec.ts` replaces `play` and `pause` with recorders, because a headless browser may not decode the clip, holds the callbacks of `requestIdleCallback`, and holds the carousel's timer, recognised by its delay; the tests run both by hand, so none depends on time.
+- An `interact` root needs an element that takes focus before it attaches, or `focusin` never fires: on the media page the carousel's list has `tabindex="0"`, and the video's button is not hidden while it waits, except where the browser says scripting is off.
+- The carousel keeps its position in the list's scroll offset and nowhere in the DOM, so its timer cannot change the document between two snapshots of the parity test.
 
 ### Invariants over all output
 
@@ -514,6 +522,7 @@ Terms are defined in `SPEC.md` section 3.
   Why: the ceilings are the test of the compiler approach (SPEC 26); a miss is a finding for the owner, never an edited number.
   Enforced by `test/sizes.test.ts`, which builds the site once, finds the chunk from the entry's import, follows its static imports with `staticImports`, and measures `pageEntry` for the component alone with the built URL; guarded by the case beside it that feeds `staticImports` a `from` import, a bare import and a dynamic one.
   `Tabs` of SPEC 11.3 on the same site, its entry file plus its static imports, is at most 450 bytes; each component's chunk is found through the entry's id map, because the entry imports components in id order.
+  The entry of the media page, which attaches two components under all five strategies and imports both statically, is held to the same 900 bytes; the entry with five components measures the longer form, with a table of chunk URLs. The `AmbientVideo` chunk of that page imports nothing, and has no ceiling in the test yet.
   Measured in task 3 of M1: `Counter` 260 bytes, entry 181 bytes; in task 5: `Tabs` 356 bytes, and 423 bytes with `Tab.body` typed as JSX, which turns the ownership filter on; after the final review of M1, 449 bytes with the filter on (428 before the delegated lookup took the first own match on the event's path), and `Tabs` with the filter off still 356.
   Exceptions: none.
   Source: SPEC 25.1.
@@ -533,7 +542,7 @@ Terms are defined in `SPEC.md` section 3.
   Exceptions: none.
   Source: SPEC 16.6 and 23.2.
 - Every reserved attribute of SPEC 7.5 in an HTML file of the output sits where its owner puts it: `data-p`, `data-l` and `data-enhanced` only on an element with `data-c`; `data-l` with one of the values `visible`, `idle`, `interact` and `media:<query>`; `data-i` and `data-v` only on an element with `data-r`; every `data-r` value is the `data-c` value of some ancestor with `data-c` followed by digits only, not necessarily the nearest, since an element passed as children into another live component's root keeps its own instance's marker (owner decision of 2026-11-23); and `data-x`, `data-o`, `data-k`, `data-d` and `data-t`, which M3 to M6 write, appear on no element.
-  The test reads the fixture pages too, because `examples/site` may use no lazy component.
+  The media page of `examples/site` holds every form of `data-l`, which the test asserts; the fixture pages are read too, for the cases the site does not have.
   Attribute names are read from inside start tags only, ignoring case, and the content of `<script>` and `<style>` is skipped, so text and attribute values that mention a name do not count.
   Why: those attributes belong to the compiler and the page entry, and one in the wrong place would make client code attach to the wrong element or read another instance's data.
   Enforced by `markerProblems` (a small tag-stack walk, `elements`) and `reservedAttributes` over every `.html` file (`test/invariants.test.ts`); guarded by the guard cases beside them, which feed each misplaced attribute, a marker inside another live component's root, a marker of a root it does not sit in, a marker with a suffix, a marker with no root, a tag inside a script, and every later name in lower and upper case, inside text, inside a value and as a prefix of a longer name.
