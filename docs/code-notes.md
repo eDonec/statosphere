@@ -123,8 +123,10 @@ Terms are defined in `SPEC.md` section 3.
 - A module with a tag that is not a lower-case name (`<Card>`, `<Heading>`, `<ui.Tag>`) makes its one `session.types` call first, in `findTags` (`analyse/tags.ts`), because whether a tag is a host element decides which components are live, and so which captures and bindings exist.
   When the module holds a `$state` call or an `on*` attribute on any tag, the call also asks for every node request B could need (`nodesTypesStepMayAsk`), and `typesOf` in `index.ts` reads the answers from `Work.fetched`; only the nodes `typesStep` names are primed, so the extra nodes cost no further request.
   A capture or binding expression of a new syntax kind must be added to `nodesTypesStepMayAsk`: `typesOf` asks again for a node it lacks, and the "one type request per module" tests in `test/analyse.test.ts` fail.
-- `Queries.tag` sorts the names of a union, because the order TypeScript lists its members in is not that of the source; it costs one request for each distinct union or intersection type.
-  A type parameter is refused even when its constraint is a list of names, `never` is refused, and `string & {}` is refused while a component with properties (`Card & { Body }`) is a component.
+- `Queries.tags` sorts the names of a union, because the order TypeScript lists its members in is not that of the source; it costs one request for each distinct union or intersection type.
+  A tag whose type is a type parameter is judged by its base constraint (`T extends U` is followed to the constraint of `U`); no constraint is `SS1013`. A type answer does not hold the constraint, so `session.constraints` asks for those of every such tag of the module in one further batched request, sent only when the module has one.
+  Only a bare type parameter is judged so: `<Tag>` from `{ as: Tag = "h2" }: { as?: T }` has a union that holds `T`, which stays `SS1013`.
+  `never` is refused, and `string & {}` is refused while a component with properties (`Card & { Body }`) is a component.
 - `ModuleModel.tags` holds one entry for each such tag, by the offset of its opening `<`: its names, or `undefined` for a component. `hostNames` and `isHostElement` in `tags.ts` are the one question every stage and emit-server ask; `isHostTag` answers for the spelling only.
 - `oneAnswer` in `tags.ts` runs a rule that reads the element's name over every name and reports `SS1013` when they differ. The rules any module can break run in `findTags`; the already-fired events, `value` and `checked`, and the text wrapper call it where the rule lives, and `checkLiveTags` asks about `<svg>` and `<math>` in a live component.
   A reflected property is the exception: `disabled` on `"a" | "button"` becomes the attribute form, which is right for both, instead of `SS1013`.
@@ -491,5 +493,6 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by Biome's `noRestrictedImports` rule, with an override that turns it off for `src/compiler/ts/**` (`biome.json`); guarded by `test/invariants.test.ts`, which lints probe files in a temporary copy of the config.
   Exceptions: `src/compiler/ts/**`, the session's own folder.
   Source: design, "Choices made here that SPEC.md leaves open".
+- `biome.json` leaves out `.claude/worktrees`, where an agent's git worktree holds its own copy of `biome.json`, which Biome refuses as a second root configuration.
 - `biome.json` turns off Biome's formatter and its assist actions, because the repository uses no formatter and no tool rewrites the source's layout or import order.
 - `tsconfig.check.json` extends `tsconfig.json`, emits nothing, and allows `.ts` import extensions, because tests and scripts import `src/` files by their `.ts` path and Node runs them by stripping types.

@@ -31,6 +31,7 @@ export interface Session {
   declarations(nodes: readonly Node[], ownFile: string): readonly (readonly DeclarationSite[])[];
   unionMembers(type: Type): readonly Type[] | undefined;
   intersectionMembers(type: Type): readonly Type[] | undefined;
+  constraints(types: readonly Type[]): readonly (Type | undefined)[];
   properties(type: Type): TypeProperties;
   elementTypes(type: Type): readonly Type[] | undefined;
   generation(): number;
@@ -222,6 +223,10 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     intersectionMembers(type) {
       if (!type.isIntersectionType()) return undefined;
       return aboutType(() => type.getTypes());
+    },
+    constraints(types) {
+      if (types.length === 0) return [];
+      return aboutType(({ api, project }) => api.batch(...types.map((type) => project.checker.getBaseConstraintOfType.gen(type))));
     },
     properties(type) {
       return aboutType((current) => {

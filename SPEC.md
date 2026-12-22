@@ -390,11 +390,11 @@ const Heading = isH1 ? "h1" : "h2";
 
 `<Heading>` is written as that element, with its attributes and children.
 
-- The rule is decided by type. A tag that is a name or a property access, and not a lower-case name, is a host element when every member of its static type is a string literal, and a component when no member is. Where the name is declared does not matter: it may be a `const`, a prop or an import.
+- The rule is decided by type. A tag that is a name or a property access, and not a lower-case name, is a host element when every member of its static type is a string literal, and a component when no member is. Where the name is declared does not matter: it may be a `const`, a prop or an import. A tag whose type is a type parameter is judged by its constraint; a type parameter that is only one member of a union is not.
 - Such a tag is a host element for every rule. It may be the root of a live component, carry handlers, bindings, `ref` and `use`, and be a branch. A React attribute name on it is `SS1010`, and `load` on it without `use` is `SS1210`.
 - A rule that reads the element's name must give one answer for every member of the type. These rules are: void elements, the children of `<style>` and `<script>`, URL attributes (`data` on `<object>` and `src` on a media element included), the elements where a text wrapper or a branch is refused, the already-fired and passive event rules, and `<html>`, `<head>` and `<body>` in the root layout. Members that disagree, as in `"div" | "br"`, are `SS1013`.
-- A tag whose type is not a union of host element names is `SS1013`. That covers `string`, `any`, `unknown`, an error type, and a type that mixes names and components.
-- The tag's value is a build-time value, since the browser cannot rename an element. A tag that reads state or a derived constant is refused by the rules that already cover such a read: `SS1105`, or the positions of [section 26](#26-milestones).
+- A tag whose type is not a union of host element names is `SS1013`. That covers `string`, `any`, `unknown`, an error type, a type parameter with no constraint, and a type that mixes names and components.
+- The tag's value is a build-time value, since the browser cannot rename an element. A tag that reads state or a derived constant is refused by the rules that already cover such a read: `SS1104` when the tag is itself state or a derived constant, `SS1105` when it is a plain declaration that reads one, or the positions of [section 26](#26-milestones).
 - At render the value is checked against the members of the type. Any other value takes a cast to get there, and is a build error that names the usage. It has no `SS` code.
 
 ### 7.2 Attribute names

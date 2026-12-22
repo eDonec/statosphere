@@ -476,7 +476,9 @@ depends on a value or on a component's output:
     root. The same file holds the reference type.
 *   `$n(value, members, $ctx, $file, position)` in `src/render/html.ts` writes
     the name of a tag held in a variable, after checking the value against the
-    members of its type.
+    members of its type; `position` is `"line:column"`, since a render error
+    has no source text to count lines in. `$e(name, ...parts)` writes the
+    element around it, so the tag expression is evaluated once.
 
 **Where `paths` results live.** In the worker that ran the function. Props are
 passed to the page by reference and are never copied, as SPEC.md 6.2 requires.

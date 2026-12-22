@@ -4,7 +4,7 @@
     "enabled": false
   },
   "files": {
-    "includes": ["**", "!**/node_modules", "!**/dist", "!**/fixtures", "!**/examples", "!**/.tmp"]
+    "includes": ["**", "!**/node_modules", "!**/dist", "!**/fixtures", "!**/examples", "!**/.tmp", "!.claude/worktrees"]
   },
   "formatter": {
     "enabled": false

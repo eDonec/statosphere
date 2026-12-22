@@ -11,7 +11,7 @@ export type TagKind = readonly string[] | "component" | "other";
 
 export interface Queries {
   prime(types: readonly Type[]): void;
-  tag(type: Type): TagKind;
+  tags(types: readonly Type[]): readonly TagKind[];
   serialisable(type: Type): Verdict;
   shape(type: Type): Shape;
   holdsHtml(type: Type): boolean;
@@ -126,11 +126,19 @@ export function createQueries(session: Session): Queries {
         fetching = false;
       }
     },
-    tag(type) {
+    tags(types) {
       current();
-      const kind = tagKinds.get(type.id) ?? tagKind(type);
-      tagKinds.set(type.id, kind);
-      return kind;
+      const parameters = new Map(types.filter((type) => type.isTypeParameter() && !tagKinds.has(type.id)).map((type) => [type.id, type]));
+      const constraints = session.constraints([...parameters.values()]);
+      [...parameters.keys()].forEach((id, index) => {
+        const constraint = constraints[index];
+        tagKinds.set(id, constraint === undefined ? "other" : tagKind(constraint));
+      });
+      return types.map((type) => {
+        const kind = tagKinds.get(type.id) ?? tagKind(type);
+        tagKinds.set(type.id, kind);
+        return kind;
+      });
     },
     serialisable(type) {
       current();

@@ -22,7 +22,7 @@ import {
   significant,
   walk,
 } from "../ts/nodes.ts";
-import type { Type } from "../ts/queries.ts";
+import type { TagKind, Type } from "../ts/queries.ts";
 import { contains, hasErrors, liveComponents, reportAt, type Work } from "./index.ts";
 import type { TagUse } from "./model.ts";
 
@@ -122,9 +122,11 @@ function checkMembers(work: Work, opening: JsxTagged): void {
 
 function nameTags(work: Work, openings: readonly JsxTagged[], types: ReadonlyMap<Node, Type>): void {
   const { queries, session } = work.input;
-  work.tags = openings.map((opening) => {
-    const type = types.get(opening.tagName) as Type;
-    const kind = queries.tag(type);
+  const asked = openings.map((opening) => types.get(opening.tagName) as Type);
+  const kinds = queries.tags(asked);
+  work.tags = openings.map((opening, index) => {
+    const type = asked[index] as Type;
+    const kind = kinds[index] as TagKind;
     const at = opening.getStart();
     if (kind === "component") return { opening: at, names: undefined };
     if (kind !== "other" && kind.every((name) => elementName.test(name))) return { opening: at, names: kind };

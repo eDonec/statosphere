@@ -727,6 +727,26 @@ for (const name of readdirSync(join(repoRoot, "fixtures"))) {
   }
 }
 
+const generics: readonly (readonly [string, string, string, readonly string[] | undefined | "SS1013"])[] = [
+  ["names", 'T extends "h2" | "h1"', "T", ["h1", "h2"]],
+  ["through-another", 'U extends "ul" | "ol", T extends U', "T", ["ol", "ul"]],
+  ["component", "T extends () => never", "T", undefined],
+  ["unconstrained", "T", "T", "SS1013"],
+  ["mixed", 'T extends "h1" | (() => never)', "T", "SS1013"],
+  ["string", "T extends string", "T", "SS1013"],
+  ["void", 'T extends "br" | "div"', "T", "SS1013"],
+  ["defaulted", 'T extends "h1" | "h2"', "T | undefined", "SS1013"],
+];
+for (const [name, parameters, as] of generics) {
+  files[`generic/${name}.tsx`] = `export function Box<${parameters}>({ as: Tag }: { as: ${as} }) {\n  return <Tag />;\n}\n`;
+}
+files["generic/two.tsx"] = [
+  'export function Box<A extends "h1" | "h2", B extends () => never>({ a: One, b: Two }: { a: A; b: B }) {',
+  "  return <p><One>x</One><Two /><One>y</One></p>;",
+  "}",
+  "",
+].join("\n");
+
 const root = writeSite("analyse-unit", files);
 const session = openSession(join(root, "tsconfig.json"));
 const queries = createQueries(session);
@@ -1505,6 +1525,31 @@ describe("tags held in a variable", () => {
   for (const [name] of acceptedTags) {
     test(`accepted: ${name}`, () => assert.deepEqual(analyse(inputOf(`tags/${name}.tsx`)).diagnostics, []));
   }
+
+  for (const [name, parameters, as, expected] of generics) {
+    test(`<${parameters}> with a tag of type ${as} is judged by the constraint`, () => {
+      const { model, diagnostics } = analyse(inputOf(`generic/${name}.tsx`));
+      assert.deepEqual(diagnostics.map((d) => d.code), expected === "SS1013" ? ["SS1013"] : []);
+      if (expected !== "SS1013") assert.deepEqual(model.tags.map((tag) => tag.names), [expected]);
+    });
+  }
+
+  test("the constraints of a module are asked for in one request, and only when a tag has a type parameter", () => {
+    const asked = (file: string): number[] => {
+      const sizes: number[] = [];
+      const counting = {
+        ...session,
+        constraints(types: Parameters<typeof session.constraints>[0]) {
+          if (types.length > 0) sizes.push(types.length);
+          return session.constraints(types);
+        },
+      };
+      analyse({ ...inputOf(file), session: counting, queries: createQueries(counting) });
+      return sizes;
+    };
+    assert.deepEqual(asked("generic/two.tsx"), [2]);
+    assert.deepEqual(asked("tags/live.tsx"), []);
+  });
 
   test("<html>, <head> and <body> disagree with other names in the root layout only", () => {
     const input = inputOf("tags/style-names.tsx");
