@@ -1616,6 +1616,7 @@ The transform is the same. These are the only differences:
 | Readable component ids and markers                  | Short ids               |
 | Unminified chunks with source maps                  | Minified, no maps       |
 | Attach functions return a dispose function, and what an instance sets up is recorded | Nothing recorded        |
+| The functions and constructors listed in [18.3](#183-hot-reload) are replaced by wrappers for the whole page | The browser's own |
 | `$dev` is `true`; dev checks are present            | `$dev` branches removed |
 | State values are frozen ([8.2](#82-state))          | Not frozen              |
 | Entry is a served file that includes the dev client | Inline or hashed entry  |
@@ -1659,8 +1660,15 @@ Rules for `component`:
   | `Worker` | `terminate()` |
 
 - The instance's client code is its attach function and everything that runs from it: handlers, effects, `$client` bodies, the callbacks of what the table lists, and the code after an `await`. The author writes no cleanup for any of it.
-- The record exists in dev only. It wraps the functions and constructors of the table while client code runs and does nothing for code that is not an instance's. What the table does not list is not undone: a library's own state, a change to the document outside the root, a global the code wrote. After an edit to such a component, reload the page.
+- The record exists in dev only. The functions and constructors of the table are replaced once, when the dev client loads, for the life of the page, and pass straight through for code that is no instance's. `instanceof`, statics and subclassing work as before; `new WebSocket(url).constructor === WebSocket` is false in dev. What the table does not list is not undone: a library's own state, a change to the document outside the root, a global the code wrote. After an edit to such a component, reload the page.
 - Code after an `await` is recorded when its function is written in the component's body. It is not in a module-scope or imported function, in a `.client.ts` file, or in a function that holds `for await` or `await using` or is a generator. A callback given to something the table does not list, such as `.then` or `element.onclick`, is not recorded either, though an effect its flush runs is.
+- The edges are decided as follows:
+  - A function the page registered as a listener first and an instance registers again runs twice in dev, and one `removeEventListener` removes only the instance's copy.
+  - A listener function two instances share on one target belongs to the first.
+  - What instance code sets up for module state, as in `socket ??= new WebSocket(url)`, is undone with that instance.
+  - The `on…` handlers of a replaced instance's sockets, channels and workers no longer run.
+  - What a replaced instance sets up later is undone at once.
+  - A listener of the page's own that an instance triggers synchronously counts as that instance's.
 - A behaviour's call is recorded the same way. The cleanup a behaviour returns, if it returns one, runs first ([section 14](#14-behaviours-the-escape-hatch)).
 
 A lazy root is imported and attached on its trigger, as in a build. When the dev client applies an edit, it leaves a root that has not attached yet alone.
@@ -2188,6 +2196,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **An effect that throws.** It ends that flush, the effects after it in the pass do not run, and the next flush is not turned away, and handles the bits that were set before the throw ([8.10](#810-effect)).
 - **Effect loops in dev.** The hundredth consecutive pass of one flush reports `SS4002` and ends that flush, so the tab does not hang before the warning can be read ([8.10](#810-effect), [18.4](#184-dev-checks)).
 - **Cleanups.** An effect's cleanup runs before its next run and, in dev, when the instance is replaced. A `$client` body has none: returning a value from it is `SS1150`, and in dev the dev client records what an instance sets up and undoes it when hot reload replaces the instance (owner, 2026-12-22: the author does not write for hot reload) ([8.10](#810-effect), [10.1](#101-client), [18.3](#183-hot-reload)).
+- **Edges of the record in dev.** The wrappers stay for the life of the page and pass through for code that is no instance's. Which instance owns a shared listener, module state, a listener of the page's own and what a replaced instance does later is listed in the section ([18.3](#183-hot-reload)).
 - **Events that already fired.** The handler is called once, right after its listener is registered, with a new `Event`; nothing is dispatched ([9.2](#92-what-the-compiler-does-for-you)).
 - **Passive listeners.** The rule looks into a client function the handler names, and a delegated listener is passive only when every handler in it is ([9.2](#92-what-the-compiler-does-for-you)).
 - **Module-scope JSX in client code.** From M3 it is `SS1134`: the browser could build it only from an HTML string ([8.8](#88-captures), [16.4](#164-client-variant)).
