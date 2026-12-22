@@ -1,7 +1,8 @@
+import { join } from "node:path";
 import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 import { type DevProject, openDev } from "../helpers/dev.ts";
 import { hotFiles } from "../helpers/dev-site.ts";
-import { removeSite, writeSite } from "../helpers/site.ts";
+import { copySite, removeSite, repoRoot, writeSite } from "../helpers/site.ts";
 import { utilityFiles } from "../helpers/utility-css.ts";
 
 let project: DevProject;
@@ -195,5 +196,194 @@ test("an edit inside a template reaches the page", async ({ page }) => {
   await expect.poll(inside).toBe("<p>one</p>");
   project.edit("src/pages/index.tsx", "<p>one</p>", "<p>two</p>");
   await expect.poll(inside).toBe("<p>two</p>");
+  expect(await isKept(page)).toBe(true);
+});
+
+const lazyPage = `import { Counter } from "../components/counter.tsx";
+import mark from "../components/mark.client.ts";
+export default function Lazy() {
+  return (
+    <main>
+      <h1>Lazy</h1>
+      <Counter name="first" load="interact" />
+      <Counter name="second" load="interact" />
+      <p id="mark" use={mark.with({ word: "a" })}>mark</p>
+      <p id="late" use={mark.with({ word: "b" })} load={{ media: "(max-width: 400px)" }}>late</p>
+    </main>
+  );
+}
+`;
+const markFile = 'export default (root: HTMLElement, props: { word: string }) => {\n  root.title = "one " + props.word;\n};\n';
+
+async function openLazy(page: Page): Promise<void> {
+  await page.goto("about:blank");
+  project.write("src/components/mark.client.ts", markFile);
+  project.write("src/pages/lazy.tsx", lazyPage);
+  await expect.poll(async () => (await fetch(`${project.url}lazy/`)).status).toBe(200);
+  await page.goto(`${project.url}lazy/`);
+  await expect(page.locator("#mark")).toHaveAttribute("title", "one a");
+  problems = [];
+  await page.evaluate("globalThis.kept = true");
+}
+
+test("a lazy root waits for its trigger, is left alone by an edit until then, and then runs the newest code", async ({ page }) => {
+  await openLazy(page);
+  await page.locator("#first").evaluate((root) => Object.assign(root, { same: true }));
+  for (const [from, to] of [[1, 2], [2, 3], [3, 10]]) {
+    const seen = project.log.length;
+    project.edit("src/components/counter.tsx", `n += ${from}`, `n += ${to}`);
+    await expect.poll(() => project.log.length).toBeGreaterThan(seen);
+  }
+  project.edit("src/pages/lazy.tsx", "<h1>Lazy</h1>", "<h1>Later</h1>");
+  await expect(page.locator("h1")).toHaveText("Later");
+  await expect(page.locator("#first")).not.toHaveAttribute("data-enhanced");
+  expect(await page.locator("#first").evaluate((root) => "same" in root)).toBe(true);
+  await page.locator("#first").hover();
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await add(page);
+  await expect(count(page)).toHaveText("10");
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("an edit restarts a lazy root that has attached at once, and only that one", async ({ page }) => {
+  await openLazy(page);
+  await page.locator("#first").hover();
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await add(page);
+  await page.mouse.move(0, 0);
+  project.edit("src/components/counter.tsx", "n += 1", "n += 10");
+  await expect(count(page)).toHaveText("0");
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await expect(page.locator("#second")).not.toHaveAttribute("data-enhanced");
+  await page.locator("#first button").dispatchEvent("click");
+  await expect(count(page)).toHaveText("10");
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("an attached lazy root whose markup changes, alone or with its handler, is attached again at once", async ({ page }) => {
+  await openLazy(page);
+  await page.locator("#first").hover();
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await page.mouse.move(0, 0);
+  const steps = [["<output>", '<i class="mark">x</i><output>', "1"], ["<button onClick={() => (n += 1)}>Add</button>", '<button class="more" onClick={() => (n += 5)}>Add</button>', "5"]] as const;
+  for (const [from, to, total] of steps) {
+    project.edit("src/components/counter.tsx", from, to);
+    await expect(page.locator(total === "1" ? "#first .mark" : "#first .more")).toHaveCount(1);
+    await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+    await page.locator("#first button").dispatchEvent("click");
+    await expect(count(page)).toHaveText(total);
+    await expect(page.locator("#second")).not.toHaveAttribute("data-enhanced");
+  }
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("an edit to a behaviour with no cleanup runs it again, and a changed prop replaces its root", async ({ page }) => {
+  await openLazy(page);
+  project.edit("src/components/mark.client.ts", "one", "two");
+  await expect(page.locator("#mark")).toHaveAttribute("title", "two a");
+  await expect(page.locator("#late")).not.toHaveAttribute("title");
+  project.edit("src/pages/lazy.tsx", 'word: "a"', 'word: "c"');
+  await expect(page.locator("#mark")).toHaveAttribute("title", "two c");
+  await page.setViewportSize({ width: 390, height: 700 });
+  await expect(page.locator("#late")).toHaveAttribute("title", "two b");
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("a lazy root whose chunk was renamed with no event is fetched under its new name", async ({ page }) => {
+  await openLazy(page);
+  for (let move = 0; move < 3; move += 1) {
+    const seen = project.log.length;
+    project.edit("src/components/counter.tsx", "export function Counter", "\n\nexport function Counter");
+    await expect.poll(() => project.log.length).toBeGreaterThan(seen);
+  }
+  await page.waitForTimeout(200);
+  const missing = page.waitForResponse((response) => response.status() === 404);
+  await page.locator("#first").hover();
+  await missing;
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await add(page);
+  await expect(count(page)).toHaveText("1");
+  expect(await isKept(page)).toBe(true);
+});
+
+async function openMedia(page: Page): Promise<void> {
+  await page.goto("about:blank");
+  await project.close();
+  removeSite(site);
+  site = `${site}-media`;
+  project = await openDev(copySite(site, join(repoRoot, "examples", "site"), ["node_modules", "dist"]));
+  await page.addInitScript(`for (const name of ["play", "pause"]) HTMLMediaElement.prototype[name] = async () => {};`);
+  await page.goto(`${project.url}media/`);
+  problems = [];
+}
+
+test("an edit to AmbientVideo on the example site's media page swaps the attached ones and leaves a waiting one unattached", async ({ page }) => {
+  await openMedia(page);
+  const eager = page.locator("#eager figure");
+  const waiting = page.locator("#visible figure");
+  await expect(eager).toHaveAttribute("data-enhanced", "");
+  await eager.getByRole("button").click();
+  await expect(eager.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate("globalThis.kept = true");
+  await waiting.evaluate((root) => Object.assign(root, { same: true }));
+  project.edit("src/components/ambient-video.tsx", "(paused = !paused)", "(paused = true)");
+  await expect(eager.getByRole("button")).toHaveAttribute("aria-pressed", "false");
+  await expect(eager).toHaveAttribute("data-enhanced", "");
+  await expect(waiting).not.toHaveAttribute("data-enhanced");
+  expect(await waiting.evaluate((root) => "same" in root)).toBe(true);
+  await waiting.scrollIntoViewIfNeeded();
+  await expect(waiting).toHaveAttribute("data-enhanced", "");
+  for (const root of [eager, waiting]) {
+    for (let press = 0; press < 2; press += 1) await root.getByRole("button").click();
+    await expect(root.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  }
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("an edit to the error text of Signup on the example site's media page restarts a root whose error is in the document", async ({ page }) => {
+  await openMedia(page);
+  const eager = page.locator("#eager form");
+  const waiting = page.locator("#visible form");
+  await expect(eager).toHaveAttribute("data-enhanced", "");
+  await page.evaluate("globalThis.kept = true");
+  await eager.locator("input").press("Enter");
+  await expect(eager.getByRole("alert")).toHaveText('"" is not an email address');
+  project.edit("src/components/signup.tsx", "is not an email address", "has no @ sign");
+  await expect(page.locator("p.error")).toHaveCount(0);
+  await expect(eager).toHaveAttribute("data-enhanced", "");
+  await expect(waiting).not.toHaveAttribute("data-enhanced");
+  await waiting.scrollIntoViewIfNeeded();
+  await expect(waiting).toHaveAttribute("data-enhanced", "");
+  for (const root of [eager, waiting]) {
+    await root.locator("input").press("Enter");
+    await expect(root.getByRole("alert")).toHaveText('"" has no @ sign');
+    await root.locator("input").fill("ada@example.com");
+    await root.locator("input").press("Enter");
+    await expect(root.getByRole("alert")).toHaveCount(0);
+  }
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("a component that holds a branch of an enclosing component restarts both", async ({ page }) => {
+  project.edit("src/pages/index.tsx", '<p class="last">Last</p>', '<Tips />\n      <p class="last">Last</p>');
+  project.edit("src/pages/index.tsx", "import { Outer }", 'import { Tips } from "../components/tips.tsx";\nimport { Outer }');
+  const tips = page.locator(".tips");
+  await expect(tips).toHaveAttribute("data-enhanced", "");
+  await tips.locator(".tip").click();
+  await expect(tips.locator("em")).toHaveText("Hint");
+  project.edit("src/components/box.tsx", "shut = !shut", "shut = true");
+  await expect(tips.locator("em")).toHaveCount(0);
+  await tips.locator(".tip").click();
+  await expect(tips.locator("em")).toHaveText("Hint");
+  project.edit("src/components/tips.tsx", "<em>Hint</em>", "<em>Better</em>");
+  await expect(tips.locator("em")).toHaveCount(0);
+  await tips.locator(".tip").click();
+  await expect(tips.locator("em")).toHaveText("Better");
   expect(await isKept(page)).toBe(true);
 });

@@ -22,7 +22,44 @@ const panel = `export function Panel() {
 }
 `;
 
-const emitter = openEmitter("dev-emit", { "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
+const effects = `export function Watch() {
+  let n = $state(0);
+  $client(() => {
+    const t = setInterval(() => (n += 1), 1000);
+    return () => clearInterval(t);
+  });
+  $client(async () => {
+    await 0;
+    return () => {};
+  });
+  $effect(() => {
+    document.title = String(n);
+    return () => console.log("clean");
+  });
+  return <output>{n}</output>;
+}
+`;
+
+const events = readFileSync(join(repoRoot, "fixtures", "events", "input.tsx"), "utf8");
+
+const branches = `export function Panels({ rows }: { rows: string[] }) {
+  let open = $state(false);
+  let n = $state(0);
+  return (
+    <section>
+      <button onClick={() => { open = !open; n += 1; }}>Toggle</button>
+      {open && <p title="t">{n}</p>}
+      <ul>{rows.map((row) => <li>{row}{open ? <b>{n}</b> : <i>shut</i>}</li>)}</ul>
+    </section>
+  );
+}
+`;
+
+const emitter = openEmitter("dev-emit", {
+  "report.ts": "export function report(line: string): void {\n  console.log(line);\n}\n",
+  "events.tsx": events,
+  "branches.tsx": branches,
+  "effects.tsx": effects, "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
 after(() => {
   emitter.close();
   removeSite("dev-emit");
@@ -31,6 +68,15 @@ after(() => {
 const code = (file: string): string => emitter.emit(file, { dev: true }).client?.code ?? "";
 
 describe("the dev form of the client variant", () => {
+  test("a check on a binding inside a branch runs only while its side is in, and `$find` reports a side before it is used", () => {
+    const text = code("branches.tsx");
+    const id = emitter.emit("branches.tsx", { dev: true }).model?.components[0]?.id;
+    assert.ok(text.includes(`  $find("${id}", [[1, $t1]]);\n  const $e1 = $t1.content.firstElementChild;\n`));
+    assert.ok(text.includes(`  if ($on1) {\n    $same($e1, "${id}", 0, ($copy) => {\n      $copy.textContent = n;\n    });\n  }\n`));
+    assert.ok(text.includes(`    if ($i2 === 0) {\n      $same($e2, "${id}", 1, ($copy) => {\n        $copy.textContent = n;\n      });\n    }\n    return ($mask) => {`));
+    assert.ok(text.includes(`$find("${id}", [[0, $e0]]);`));
+  });
+
   test("ids are the component name and the build id, and markers have a dot", () => {
     const build = emitter.emit("counter.tsx").model?.components[0]?.id;
     const { model, server } = emitter.emit("counter.tsx", { dev: true });
@@ -50,6 +96,16 @@ describe("the dev form of the client variant", () => {
     }
   });
 
+  test("a passive listener has the signal beside `passive`, after `capture`", () => {
+    const text = code("events.tsx");
+    assert.match(text, /addEventListener\("wheel", \(e\) => \{[\s\S]*?\n {2}\}, \{ passive: true, signal: \$stop\.signal \}\);/);
+    assert.match(text, /addEventListener\("touchmove", \(\) => \{[\s\S]*?\n {2}\}, \{ capture: true, passive: true, signal: \$stop\.signal \}\);/);
+    assert.match(text, /\$root\.addEventListener\("wheel", \(\$ev\) => \{[\s\S]*?\n {2}\}, \{ passive: false, signal: \$stop\.signal \}\);/);
+    assert.ok(text.includes('$e0.addEventListener("load", $f0, { signal: $stop.signal });'));
+    assert.ok(text.includes('$el.addEventListener("load", $f0, { signal: $stop.signal });'));
+    assert.equal(text.split("signal: $stop.signal }").length, text.split("addEventListener(").length);
+  });
+
   test("state is frozen after it is declared and at the start of the flush", () => {
     const text = code("panel.tsx");
     assert.equal(text.split("$freeze([open, rows]);").length - 1, 2);
@@ -64,6 +120,25 @@ describe("the dev form of the client variant", () => {
     assert.match(text, /\$same\(\$e2, "Panel_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\$copy\.textContent = rows\.length;/);
     assert.equal(text.split("$shown($e1, ").length - 1, 2);
     assert.match(code("tabs.tsx"), /\.forEach\(\(\$el\) => \{\n\s+const i = \+\$el\.dataset\.i;\n\s+\$same\(\$el, /);
+  });
+
+  test("dispose ends the flush first and then runs every cleanup, the one a build leaves out of `$client` included", () => {
+    const text = code("effects.tsx");
+    assert.match(
+      text,
+      /\n {2}return \(\) => \{\n {4}\$stop\.abort\(\);\n {4}\$busy = 1;\n {4}\$c0\?\.\(\$c0 = undefined\);\n {4}\$u0\?\.\(\$u0 = undefined\);\n {2}\};\n\}\n$/,
+    );
+    assert.doesNotMatch(text, /\$c1/);
+    const build = emitter.emit("effects.tsx").client?.code ?? "";
+    assert.doesNotMatch(build, /clearInterval|\$c0/);
+    assert.match(build, /\$u0 = \(\) => console\.log\("clean"\);/);
+  });
+
+  test("a flush with effects freezes state at each pass and ends after the last pass the dev checks allow", () => {
+    const text = code("effects.tsx");
+    assert.match(text, /do \{\n {8}\$by = undefined;\n {8}\$freeze\(\[n\]\);/);
+    assert.match(text, /while \(\$dirty && !\$loop\("Watch_[a-z]{4}", \+\+\$pass, \$by\)\);/);
+    assert.match(text, /if \(\$dirty\) \$by \?\?= 0;/);
   });
 
   test("a build has none of it", () => {

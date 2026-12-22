@@ -9,7 +9,6 @@ import {
   isArrayLiteralExpression,
   isBinaryExpression,
   isConditionalExpression,
-  isHostTag,
   isIdentifier,
   isJsxAttribute,
   isJsxElement,
@@ -29,11 +28,13 @@ import {
   unwrap,
   walk,
 } from "../ts/nodes.ts";
+import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
 import { callsMask, maskOf } from "./classify.ts";
 import { type BindingSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { isHtml } from "./markers.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
+import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
 
 const controls: ReadonlySet<string> = new Set(["input", "select", "textarea"]);
 const reserved: ReadonlySet<string> = new Set(compilerAttributes);
@@ -41,7 +42,7 @@ const unwrappable: ReadonlySet<string> = new Set(["option", "textarea", "title"]
 
 export function checkReserved(work: Work): void {
   walk(work.input.tree, (node) => {
-    if (!isJsxAttribute(node) || !isHostTag(node.parent.parent as JsxTagged)) return undefined;
+    if (!isJsxAttribute(node) || !isHostElement(work.tags, node.parent.parent as JsxTagged)) return undefined;
     const name = jsxAttributeName(node);
     if (!reserved.has(name.toLowerCase())) return undefined;
     reportAt(work, ss1012, node.name, name);
@@ -105,9 +106,9 @@ function styleEntries(work: Work, component: ComponentWork, names: Names, nodes:
   }
 }
 
-function insideHead(expression: Node, heads: ReadonlySet<string>): boolean {
+function insideHead(work: Work, expression: Node, heads: ReadonlySet<string>): boolean {
   for (let current = expression.parent; current !== undefined && !isSourceFile(current); current = current.parent) {
-    if (isJsxElement(current) && !isHostTag(current.openingElement) && heads.has(jsxTagName(current.openingElement))) return true;
+    if (isJsxElement(current) && !isHostElement(work.tags, current.openingElement) && heads.has(jsxTagName(current.openingElement))) return true;
   }
   return false;
 }
@@ -125,8 +126,12 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
     const { syntax } = component;
     for (const found of syntax.bindings) {
       const { expression } = found;
-      if (heads.size > 0 && insideHead(expression, heads)) {
+      if (heads.size > 0 && insideHead(work, expression, heads)) {
         reportHead(work, names, expression);
+        continue;
+      }
+      if (found.branch !== undefined) {
+        checkBranchPosition(work, component, expression);
         continue;
       }
       const value = expression.expression as Expression;
@@ -135,11 +140,16 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const opening = parent.parent.parent as JsxTagged;
         const name = jsxAttributeName(parent);
         const lower = name.toLowerCase();
+        if (name === "use" || name === "load") refuse(work, parent, `State read in the \`${name}\` attribute, which only the build evaluates,`, "none");
         const tag = jsxTagName(opening);
-        if ((lower === "value" || lower === "checked") && controls.has(tag)) {
+        const tags = hostNames(work.tags, opening) ?? [];
+        const isControl = (name: string): boolean => (lower === "value" || lower === "checked") && controls.has(name);
+        const control = oneAnswer(work, opening, isControl, `\`${lower}\` bound to state`);
+        if (control === undefined) continue;
+        if (control) {
           refuse(work, parent, `\`${lower}\` bound to state on \`<${tag}>\``, 4);
         }
-        if (isUrlAttribute(lower, tag)) refuse(work, parent, `A URL attribute (\`${lower}\`) bound to state`, 5);
+        if (tags.some((name) => isUrlAttribute(lower, name))) refuse(work, parent, `A URL attribute (\`${lower}\`) bound to state`, 5);
         if (lower === "srcdoc") refuse(work, parent, "An `srcdoc` attribute bound to state", "none");
         const inner = unwrap(value);
         if (lower === "class") {
@@ -158,9 +168,12 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
       if (!isJsxElement(parent)) {
         refuse(work, expression, "A text binding that is not a child of a host element or of a component", "none");
       }
-      if (!isHostTag(parent.openingElement) || significant(parent.children).length !== 1) {
+      const host = isHostElement(work.tags, parent.openingElement);
+      if (!host || significant(parent.children).length !== 1) {
         const tag = jsxTagName(parent.openingElement);
-        if (!isHtml(expression, component.syntax.rootElement as HostElement) || unwrappable.has(tag)) {
+        const bare = host && oneAnswer(work, parent.openingElement, (name) => unwrappable.has(name), "text bound to state beside other children");
+        if (bare === undefined) continue;
+        if (bare || !isHtml(work, expression, component.syntax.rootElement as HostElement)) {
           refuse(work, expression, `A text binding that needs a \`<span>\` wrapper in \`<${tag}>\``, "none");
         }
         found.element = expression;
@@ -172,10 +185,10 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
   return nodes;
 }
 
-function attributeTarget(name: string, tag: string, html: boolean, shape: Shape): BindingTarget {
+function attributeTarget(name: string, tags: readonly string[], html: boolean, shape: Shape): BindingTarget {
   const lower = name.toLowerCase();
   const reflected = reflectedProperties.get(lower);
-  if (reflected !== undefined && html && shape === reflected.shape && (reflected.elements?.has(tag) ?? true)) {
+  if (reflected !== undefined && html && shape === reflected.shape && tags.every((tag) => reflected.elements?.has(tag) ?? true)) {
     return { kind: "property", name: reflected.property };
   }
   const aria = ariaProperties.get(lower);
@@ -199,7 +212,7 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
       if (target.kind === "style" && target.form === "string" && shape !== "string") refuseStyle(work, node);
       if (target.kind === "attribute") {
         const opening = (found.expression.parent as JsxAttribute).parent.parent as JsxTagged;
-        binding.target = attributeTarget(target.name, jsxTagName(opening), isHtml(found.element, root), shape);
+        binding.target = attributeTarget(target.name, hostNames(work.tags, opening) ?? [], isHtml(work, found.element, root), shape);
       }
     }
   }

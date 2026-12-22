@@ -5,6 +5,7 @@ import { parseCommandLine } from "./args.ts";
 import { build } from "./commands/build.ts";
 import { check } from "./commands/check.ts";
 import { dev } from "./commands/dev.ts";
+import { explain } from "./commands/explain.ts";
 import { preview } from "./commands/preview.ts";
 
 export interface Io {
@@ -17,15 +18,11 @@ const processIo: Io = {
   err: (line) => process.stderr.write(`${line}\n`),
 };
 
-const later: Readonly<Record<string, string>> = {
-  explain: "M3",
-};
-
 const names = ["dev", "build", "preview", "check", "explain"].join(", ");
 
 export async function main(argv: readonly string[], io: Io = processIo): Promise<number> {
   try {
-    const { command, flags } = parseCommandLine(argv);
+    const { command, positionals, flags } = parseCommandLine(argv);
     if (command === undefined) {
       io.err(`Usage: stato <command> [flags]. Commands: ${names}.`);
       return 1;
@@ -34,12 +31,8 @@ export async function main(argv: readonly string[], io: Io = processIo): Promise
     if (command === "build") return await build(process.cwd(), flags, io);
     if (command === "check") return await check(process.cwd(), flags, io);
     if (command === "preview") return await preview(process.cwd(), flags, io);
-    const milestone = Object.hasOwn(later, command) ? later[command] : undefined;
-    if (milestone === undefined) {
-      io.err(`Unknown command "${command}". Commands: ${names}.`);
-      return 1;
-    }
-    io.err(`stato ${command} arrives in ${milestone}.`);
+    if (command === "explain") return await explain(process.cwd(), positionals, flags, io);
+    io.err(`Unknown command "${command}". Commands: ${names}.`);
     return 1;
   } catch (error) {
     io.err(error instanceof Error ? error.message : String(error));

@@ -30,13 +30,13 @@ export interface Config {
   budgets?: Budgets;
   redirects?: Readonly<Record<string, string>>;
   links?: "error" | "warn" | "off";
-  load?: LoadOptions;
+  load?: Partial<LoadOptions>;
   speculation?: boolean;
   esbuildPlugins?: readonly Plugin[];
   workers?: number | "auto";
 }
 
-export type ResolvedConfig = Required<Config>;
+export type ResolvedConfig = Required<Omit<Config, "load">> & { load: LoadOptions };
 
 export function defineConfig(config: Config): Config {
   return config;

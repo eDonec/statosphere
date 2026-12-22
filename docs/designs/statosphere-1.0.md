@@ -315,8 +315,9 @@ component it records:
     mask.
 
 SPEC.md rules numbered `SS1xxx` are checked here, with four exceptions.
-`SS1010` and `SS1011` need only the syntax tree and are reported by
-emit-server, which exists a milestone before analyse. `SS1120` and `SS1320`
+`SS1010` and `SS1011` need only the syntax tree, or from M3 the model for a
+tag held in a variable, and are reported by emit-server, which exists a
+milestone before analyse. `SS1120` and `SS1320`
 depend on what a component outputs and are reported during render, as SPEC.md
 section 20 says. The code ranges are: `1xxx` compile errors, `2xxx` errors
 found while rendering, `3xxx` warnings, `4xxx` dev run-time checks.
@@ -325,8 +326,13 @@ Analyse needs a few facts about other modules: whether an imported component
 is live, which of its props are declared `Live`, whether an imported name is a
 store or a context. Each module therefore also produces a small **facts**
 record holding those answers. This is what lets a parent compile knowing only
-the child's declaration. M1 reads no fact across modules, so the facts record
-is built by the milestone that first needs one (M3 or M6). In M1 the models of
+the child's declaration. M1 reads no fact across modules. M3 builds the facts
+record, because `SS1210` is the first rule to read one. A module's facts are
+read from its syntax tree alone. Reading the other module's model instead
+would need types, and two modules that import each other would wait for one
+another. Analyse is synchronous and the plugin's resolver is not, so the
+plugin resolves a module's imports first, reads the facts of each, and hands
+analyse a map from import specifier to facts. In M1 the models of
 a build sit in one map that the server graph creates and returns, and the
 client build reads it, so no module is analysed twice.
 
@@ -336,7 +342,16 @@ changes. Facts alone are not a safe key, because analyse also reads types that
 come from other modules' bodies, such as the inferred return type of an
 imported function. A change to `tsconfig.json` or to an ambient declaration
 file drops every cached model. A one-shot build analyses each module once and
-needs no cache, so the cache is built with the dev server in M2.
+needs no cache, so the cache is built with the dev server in M2. A module that
+writes `load` on a component reads facts, so the cache treats it as it treats
+a module with a live component.
+
+A tag held in a variable (SPEC.md 7.1) is a host element or a component by its
+type. `analyse/tags.ts` adds each tag that is not a lower-case name to the
+module's one batched type request and records, per tag, the member names or
+that it is a component. It detects `SS1013`. The other stages and both
+emitters ask the model whether a tag is a host element; the test by spelling
+in `ts/nodes.ts` stays for lower-case names only.
 
 **3. Emit.** Each emitter takes the model and the original source text and
 writes new source text. It copies the author's code by source range and
@@ -349,7 +364,11 @@ can chain it.
     replaces `$state(x)` and `$derived(x)` with `x`, drops handlers, effects
     and `$client` bodies, and writes markers and captures into the HTML it
     produces. Every component gains a hidden second parameter, the render
-    context.
+    context. From M3 a live component also gains a hidden third parameter, the
+    load strategy of its usage, which `$c` writes on the root as `data-l`. It
+    is not a field of the render context, because a child rendered before its
+    parent's root would read its parent's strategy. The name of a tag held in
+    a variable is written through the render helper `$n`.
 *   **Emit-client** replaces each live component with an attach function and
     keeps the module-scope code those functions use.
 
@@ -376,6 +395,13 @@ The plugin also defines virtual modules: one entry module per live component
 that re-exports its attach function, the render entry that maps routes to page
 modules, and the internal helpers (`reconcile`, `safeUrl`, live props, live
 context, store), which resolve to files inside the package.
+
+**Behaviours.** A `.client.ts` import in the server graph loads a stub whose
+default export is the behaviour reference, because the file's code must never
+run at build time (SPEC.md 14). The behaviour has an entry in the server
+graph's registry, so the fifth-letter rule of SPEC.md 16.5 covers its id. In
+the client graph it is an entry like a live component, and that entry calls
+the file's default export with the root and the parsed props.
 
 **The server build keeps modules apart.** It does not produce one bundle.
 Every server-variant module is an entry point, and esbuild's code splitting
@@ -434,7 +460,25 @@ The **usage record** is everything the main process needs to finish the page:
 which live components rendered and with which load strategy, which stylesheet
 modules were used, the hoisted `<Head>` content, every internal link and its
 source attribute, the captures written, and any `SS2xxx` error found during
-render.
+render. From M3 `Usage.components` holds one entry per pair of id and load
+strategy the page rendered, and only the chunks an eager root loads are
+preloaded and counted as eager script.
+
+**Branches, behaviours and tags in render.** From M3 three helpers write what
+depends on a value or on a component's output:
+
+*   `$b` in `src/render/branch.ts` renders a branch. It receives both
+    renderings as functions of a branch context, wraps the inactive one in its
+    template, marks a component branch's element, and reports `SS1120` and
+    `SS1320`. It reads tags with a small scanner in `src/render/scan.ts`, not
+    with an HTML parser.
+*   `$use` in `src/render/behaviour.ts` writes the attributes of a behaviour's
+    root. The same file holds the reference type.
+*   `$n(value, members, $file, position)` in `src/render/html.ts` writes
+    the name of a tag held in a variable, after checking the value against the
+    members of its type; `position` is `"line:column"`, since a render error
+    has no source text to count lines in. `$e(name, ...parts)` writes the
+    element around it, so the tag expression is evaluated once.
 
 **Where `paths` results live.** In the worker that ran the function. Props are
 passed to the page by reference and are never copied, as SPEC.md 6.2 requires.
@@ -633,7 +677,7 @@ SPEC.md is edited to match in M0.
 | M0        | CLI, config, router, TypeScript session, emit-server for static JSX, server and CSS builds, render pool, page finaliser, writer |
 | M1        | Analyse, the module model, emit-client, the client build, the page entry, `stato check`             |
 | M2        | Dev server, watcher, change classifier, dev client, source maps                                     |
-| M3        | Branches, refs, effects, `$client`, load strategies, behaviours, `stato explain`                    |
+| M3        | Tags held in a variable, branches, refs, effects, `$client`, load strategies, behaviours, `stato explain`                    |
 | M4        | Projections, data islands, type-based capture narrowing, control bindings                           |
 | M5        | Client lists, the `reconcile` and `safeUrl` helpers, `$resource`                                    |
 | M6        | Live props, contexts, stores and their helpers                                                      |
@@ -1307,7 +1351,8 @@ What emit-server writes:
 *   **The hidden parameter** is named `$ctx`, has the type `RenderContext` and
     is the second parameter of every component function. A component written
     with no parameter gains `$props: unknown, $ctx: RenderContext`. JSX in a
-    function nested inside a component uses that component's `$ctx`.
+    function nested inside a component uses that component's `$ctx`. From M3
+    a live component has a hidden third parameter, its load strategy.
 *   **`$id()`** becomes `$ctx.id()`.
 *   **`<Head>`** is recognised by its import from `statosphere`, under any
     local name, and becomes a `$head` call. The key of a direct child is
@@ -1740,8 +1785,8 @@ context. It passes the root layout's result to `finish`.
 | -------------------------------------- | -- | ------------------------------------------------------------------------------------------------------- |
 | `src/compiler/analyse/model.ts`        | M1 | The types of the module model; the facts record joins it with `facts.ts`. The emitters and the fixture tests read these |
 | `src/compiler/analyse/index.ts`        | M1 | Runs the stages below in order for one module and returns its model and diagnostics, and its facts once `facts.ts` exists; throws the refusals by position of SPEC.md 26 |
-| `src/compiler/analyse/cache.ts`        | M2 | Holds compiled modules by file; recomputes one when its text changes or, when it holds a live component, when any module in its transitive imports does; drops everything when `tsconfig.json` or an ambient declaration file changes                 |
-| `src/compiler/analyse/facts.ts`        | M3 or M6, whichever first reads facts across modules | Builds a module's facts: which exports are components, which are live, their `Live` props, stores and contexts |
+| `src/compiler/analyse/cache.ts`        | M2 | Holds compiled modules by file; recomputes one when its text changes or, when it holds a live component or writes `load` on a component, when any module in its transitive imports does; drops everything when `tsconfig.json` or an ambient declaration file changes                 |
+| `src/compiler/analyse/facts.ts`        | M3 | Builds a module's facts from its syntax tree alone: which exports are components, which are live, their `Live` props, stores and contexts |
 | `src/compiler/analyse/components.ts`   | M1 | Finds components, decides live or static, checks the single-root rule                                   |
 | `src/compiler/analyse/classify.ts`     | M1 | Marks each statement and expression of a component body as server or client code                        |
 | `src/compiler/analyse/state.ts`        | M1 | `$state` and `$derived` declarations and their rules (`SS1100` to `SS1105`)                             |
@@ -1755,6 +1800,8 @@ context. It passes the root layout's result to `finish`.
 | `src/compiler/analyse/refs.ts`         | M3 | `$ref` and `$ref.all` and their rules                                                                   |
 | `src/compiler/analyse/effects.ts`      | M3 | `$effect` and `$client`: dependencies, order, cleanup                                                   |
 | `src/compiler/analyse/load.ts`         | M3 | The `load` attribute and `use` on host elements                                                         |
+| `src/compiler/analyse/tags.ts`         | M3 | Tags held in a variable: host element or component by type, the member names, and `SS1013`              |
+| `src/compiler/analyse/runs.ts`         | M3 | The runs of SPEC.md 8.11: nested functions, awaits, and the wrappers of client functions named as values |
 | `src/compiler/analyse/lists.ts`        | M4 | Recognises projections and client lists, their keys and row rules                                       |
 | `src/compiler/analyse/controls.ts`     | M4 | Control bindings on form elements and the `SS1142` type rule                                            |
 | `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
@@ -1767,7 +1814,7 @@ context. It passes the root layout's result to `finish`.
 | File                                      | M  | Purpose                                                                                            |
 | ----------------------------------------- | -- | -------------------------------------------------------------------------------------------------- |
 | `src/compiler/emit-server/index.ts`       | M0 | Writes a module's server variant from its model, or from the syntax tree alone for a static module. In M0 a module with a call to any rune other than `$id`, or with an `on*` attribute, is refused with a plain error saying live components arrive in M1; M1 replaces that error with the refusals by position of SPEC.md 26, thrown by `analyse/index.ts`. `$id` is the one rune M0 compiles (SPEC.md 7.6) |
-| `src/compiler/emit-server/jsx.ts`         | M0 | JSX to string concatenation with escaping calls; component calls with the render context; reports `SS1010` and `SS1011`, which need only the syntax tree           |
+| `src/compiler/emit-server/jsx.ts`         | M0 | JSX to string concatenation with escaping calls; component calls with the render context; reports `SS1010` and `SS1011`, which need only the syntax tree, or from M3 the model for a tag held in a variable |
 | `src/compiler/emit-server/head.ts`        | M0 | The head placeholder in the root layout and the hoisting of `<Head>` content                       |
 | `src/compiler/emit-server/markers.ts`     | M1 | Writes `data-c`, `data-r`, `data-i`, `data-v` and the capture attributes into the output; from M3 `data-l` and the attributes for `use` and behaviours; from M4 `data-o`, `data-x` and control bindings; from M6 build-time context providers           |
 | `src/compiler/emit-server/branches.ts`    | M3 | Active branch in place, inactive branch in a template with its bindings left out                   |
@@ -1796,7 +1843,7 @@ milestone that implements the rule.
 | M0        | 1010, 1011, 2001, 2002, 2003, 2004, 2010                                                                 |
 | M1        | 1001, 1002, 1003, 1012, 1030, 1031, 1100, 1101, 1102, 1103, 1104, 1105, 1131, 1132, 1133, 1134, 1200, 1201, 2020 |
 | M2        | 4001, 4003, 4004                                                                                         |
-| M3        | 4002, 1110, 1111, 1112, 1120, 1210, 1320, 1410                                                                 |
+| M3        | 1013, 1110, 1111, 1112, 1120, 1210, 1320, 1410, 4002                                                     |
 | M4        | 1130, 1142, 1300, 1301, 2040, 3020, 3030                                                                 |
 | M5        | 1310, 1311, 1312, 4005, 4006                                                                             |
 | M6        | 1140, 1141, 1400, 1420, 2030, 2050                                                                       |
@@ -1815,12 +1862,14 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/refs.ts`                        | 1110, 1111, 1112                           |
 | `analyse/events.ts`                      | 1200, 1201                                 |
 | `analyse/load.ts`                        | 1210, 1410                                 |
+| `analyse/tags.ts`                        | 1013                                       |
 | `analyse/lists.ts`                       | 1300, 1301, 1310, 1311, 1312               |
 | `analyse/controls.ts`                    | 1142                                       |
 | `analyse/live-props.ts`                  | 1140, 1141                                 |
 | `analyse/context.ts`                     | 1400                                       |
 | `analyse/stores.ts`                      | 1420                                       |
-| `render/context.ts` (at render)          | 1120, 1320, 2030, 2050                     |
+| `render/branch.ts` (at render)           | 1120, 1320                                 |
+| `render/context.ts` (at render)          | 2030, 2050                                 |
 | `render/serialize.ts` (at render)        | 2020, 3020                                 |
 | `router/discover.ts`                     | 2001                                       |
 | `build/worker.ts`                        | 2002                                       |
@@ -1837,13 +1886,16 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | File                       | M  | Purpose                                                                                                   |
 | -------------------------- | -- | --------------------------------------------------------------------------------------------------------- |
 | `src/render/index.ts`      | M0 | The `statosphere/render` entry: re-exports the helpers emitted server code calls, as the contract "Render helpers and emitted code" lists them |
-| `src/render/html.ts`       | M0 | Escaping, the value type that marks a string as already HTML, which `raw()` and rendered children return (SPEC.md 7.4), joining children, awaiting promises in source order, and the unescaped children of `<style>` and `<script>`, reporting `SS2006` |
+| `src/render/html.ts`       | M0 | Escaping, the value type that marks a string as already HTML, which `raw()` and rendered children return (SPEC.md 7.4), joining children, awaiting promises in source order, and the unescaped children of `<style>` and `<script>`, reporting `SS2006`; from M3 `$n`, the name of a tag held in a variable |
 | `src/render/attributes.ts` | M0 | Attribute encoding by kind, `class` and `style` forms, and the URL helper that applies `base`, the `.html` rewrite and `safeUrl`, and records each link |
-| `src/render/context.ts`    | M0 | The render context: context values, the id counter, the usage record, the branch flag, the parent marker; `createContext` and `finish`, which resolves the id and head tokens |
+| `src/render/context.ts`    | M0 | The render context: context values, the id counter, the usage record, the parent marker; `createContext` and `finish`, which resolves the id and head tokens |
 | `src/render/head.ts`       | M0 | The `Head` export, `$head`, and the replace-by-identity rule (SPEC.md 6.4), applied in document order when the page is finished |
 | `src/render/raw.ts`        | M0 | `raw()`                                                                                                   |
 | `src/render/keys.ts`       | M4 | Called by the list code emit-server writes: checks row keys are unique and valid (`SS2040`) and warns over 2000 rows (`SS3030`) |
 | `src/render/serialize.ts`  | M1 | Checks a captured value is JSON-serialisable (`SS2020`) and writes it for an attribute or a data island; holds `$c` and `$v`, the helpers that write a root's and a marked element's capture attributes |
+| `src/render/branch.ts`     | M3 | `$b`: renders both sides of a branch, wraps the inactive one in its template, marks a component branch's element, reports `SS1120` and `SS1320` |
+| `src/render/scan.ts`       | M3 | A small scanner over the tags of rendered HTML, for `branch.ts`                                           |
+| `src/render/behaviour.ts`  | M3 | The behaviour reference type and `$use`, which writes the attributes of a behaviour's root                |
 
 #### 9. `src/router/`
 
@@ -1929,6 +1981,10 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/sizes.test.ts`               | M1 | The byte ceilings of SPEC.md 25.1                                                                      |
 | `test/analyse.test.ts`             | M1 | Analyse by name: component discovery, bits, masks, markers, capture slots, module-scope reach, ids, the refusals by position and the request counts, so a wrong mask is not only a fixture diff |
 | `test/dev-emit.test.ts`            | M2 | The dev form of the client variant and its source map                                                  |
+| `test/explain.test.ts`             | M3 | `stato explain`: its parts in order, and the error for an unknown or ambiguous name                    |
+| `test/runs.test.ts`                | M3 | The emitted text of each kind of run and assignment of SPEC.md 8.11                                    |
+| `test/load.test.ts`                | M3 | Facts, the `load` attribute, `data-l` and the usage record per id and strategy                         |
+| `test/behaviour.test.ts`           | M3 | The behaviour stub, `$use`, its props and its client entry                                             |
 | `test/helpers/dev.ts`              | M2 | Starts `stato dev` on a test site and waits for its address                                            |
 | `test/helpers/dev-site.ts`, `edit-time.ts`, `utility-css.ts` | M2 | The sites the dev tests use, the edit timer, and a stand-in for a utility CSS plugin |
 | `docs/tailwind.md`                 | M2 | A recipe for Tailwind CSS through `esbuildPlugins`                                                     |
@@ -1947,6 +2003,9 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/ownership.spec.ts`   | M1 | Attaches the roots of `fixtures/ownership/page.html` with its `client.ts` and checks that elements passed as children into another live component still answer to the instance that rendered them |
 | `test/browser/parity.spec.ts`      | M2 | The parity test: the same pages from `stato dev` and from `stato preview` give the same DOM and the same behaviour |
 | `test/browser/dev-checks.spec.ts`  | M2 | Runs the browser-shaped diagnostics fixtures against `stato dev`                                       |
+| `test/browser/media.spec.ts`       | M3 | `AmbientVideo`, `Signup` and the carousel under each load strategy, on both hosts, with and without script |
+| `test/browser/entry.spec.ts`       | M3 | The trigger of each load strategy in the page entry                                                    |
+| `test/browser/reactivity.spec.ts`  | M3 | Attaches the expected `client.ts` of `branch-nested`, `effect` and `events` to their `page.html` and drives the branch, run and event rules |
 | `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
 
 #### 15. `fixtures/`
@@ -1961,7 +2020,7 @@ A diagnostics folder has one of three shapes:
 *   **Single file** (the compile-time codes): `trigger.tsx` and
     `near-miss.tsx`.
 *   **Project** (codes that need several files or config: `SS2001`, `SS2002`,
-    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, and from M7 `SS2060` and `SS3010`): `trigger/` and
+    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, from M3 `SS1120` and `SS1320`, and from M7 `SS2060` and `SS3010`): `trigger/` and
     `near-miss/`, each a small site with its own `stato.config.ts`.
 *   **Browser** (`SS4001` to `SS4006`): `trigger.tsx` and `near-miss.tsx`, run
     by `test/browser/dev-checks.spec.ts` against `stato dev`.
@@ -1971,7 +2030,7 @@ A diagnostics folder has one of three shapes:
 | M0        | `static-jsx`, `attributes`, `head`, `async-children`, `raw-text`                                            |
 | M1        | `counter`, `tabs`, `text-binding`, `derived`, `captures`, `delegation`, `bindings`, `ownership`, `exports`  |
 | M2        | none; M2 adds no compiler feature                                                                           |
-| M3        | `branch-signup`, `branch-nested`, `refs`, `effect`, `ambient-video`, `load-strategies`, `behaviour`         |
+| M3        | `branch-signup`, `branch-nested`, `refs`, `effect`, `ambient-video`, `load-strategies`, `behaviour`, `dynamic-tag`, `events` |
 | M4        | `projection`, `data-island`, `capture-narrowing`, `control-binding`                                         |
 | M5        | `client-list`, `client-list-branch`, `resource`                                                             |
 | M6        | `live-props`, `live-props-static-use`, `build-context`, `live-context`, `store`, `store-persist`            |
@@ -2000,6 +2059,7 @@ A diagnostics folder has one of three shapes:
 | `examples/site/src/components/ambient-video.tsx` | M3 | The `AmbientVideo` of SPEC.md 10.5, used with each load strategy          |
 | `examples/site/src/components/signup.tsx`        | M3 | The `Signup` of SPEC.md 8.7                                               |
 | `examples/site/src/components/carousel.client.ts` | M3 | A hand-written behaviour                                                 |
+| `examples/site/src/components/clip.webm`         | M3 | The video file `AmbientVideo` plays                                       |
 | `examples/site/src/pages/media.tsx`              | M3 | Hosts the video, the signup form and the carousel                         |
 | `examples/site/src/components/people-table.tsx`  | M4 | A sortable, filterable, paginated table                                   |
 | `examples/site/src/pages/people.tsx`             | M4 | Hosts the table                                                           |

@@ -1,6 +1,7 @@
+import type { TagUse } from "../analyse/model.ts";
+import { hostNames } from "../analyse/tags.ts";
 import {
   findJsxAttribute,
-  isHostTag,
   isJsxElement,
   isJsxSelfClosingElement,
   isStringLiteral,
@@ -8,7 +9,6 @@ import {
   type JsxChild,
   type JsxElement,
   type JsxSelfClosingElement,
-  jsxTagName,
   type SourceFile,
   walk,
 } from "../ts/nodes.ts";
@@ -27,35 +27,34 @@ function constantText(attribute: JsxAttribute | undefined): string | undefined {
   return value !== undefined && isStringLiteral(value) ? value.text : undefined;
 }
 
-function isHeadStart(child: JsxChild): boolean {
+function isHeadStart(tags: readonly TagUse[], child: JsxChild): boolean {
   if (!isJsxSelfClosingElement(child) && !isJsxElement(child)) return false;
   const opening = isJsxElement(child) ? child.openingElement : child;
-  if (!isHostTag(opening) || jsxTagName(opening) !== "meta") return false;
+  if (hostNames(tags, opening)?.[0] !== "meta") return false;
   if (findJsxAttribute(opening, "charset") !== undefined) return true;
   return constantText(findJsxAttribute(opening, "name"))?.toLowerCase() === "viewport";
 }
 
-export function findHeadTarget(tree: SourceFile): HeadTarget | undefined {
+export function findHeadTarget(tree: SourceFile, tags: readonly TagUse[]): HeadTarget | undefined {
   let target: HeadTarget | undefined;
   walk(tree, (node) => {
     if (target !== undefined) return false;
     if (!isJsxElement(node) && !isJsxSelfClosingElement(node)) return undefined;
     const opening = isJsxElement(node) ? node.openingElement : node;
-    if (!isHostTag(opening) || jsxTagName(opening) !== "head") return undefined;
+    if (hostNames(tags, opening)?.[0] !== "head") return undefined;
     const children = isJsxElement(node) ? node.children : [];
-    target = { element: node, after: children.filter(isHeadStart).at(-1) };
+    target = { element: node, after: children.filter((child) => isHeadStart(tags, child)).at(-1) };
     return false;
   });
   return target;
 }
 
-export function layoutShell(tree: SourceFile): string {
+export function layoutShell(tree: SourceFile, tags: readonly TagUse[]): string {
   const parts: string[] = [];
   walk(tree, (node) => {
     if (!isJsxElement(node) && !isJsxSelfClosingElement(node)) return undefined;
     const opening = isJsxElement(node) ? node.openingElement : node;
-    if (!isHostTag(opening)) return undefined;
-    const tag = jsxTagName(opening);
+    const tag = hostNames(tags, opening)?.[0];
     if (tag === "html" || tag === "body") parts.push(opening.getText());
     else if (tag === "head") parts.push(node.getText());
     return undefined;
@@ -63,11 +62,10 @@ export function layoutShell(tree: SourceFile): string {
   return parts.join("\n");
 }
 
-export function headKey(child: JsxChild): HeadKey {
+export function headKey(tags: readonly TagUse[], child: JsxChild): HeadKey {
   if (!isJsxSelfClosingElement(child) && !isJsxElement(child)) return null;
   const opening = isJsxElement(child) ? child.openingElement : child;
-  if (!isHostTag(opening)) return null;
-  const tag = jsxTagName(opening);
+  const tag = hostNames(tags, opening)?.[0];
   if (tag === "title") return "title";
   if (tag === "meta") {
     const attribute = findJsxAttribute(opening, "name") ?? findJsxAttribute(opening, "property");

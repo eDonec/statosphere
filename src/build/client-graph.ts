@@ -32,6 +32,9 @@ function chunkName(file: string): string {
 
 function entryName(component: LiveComponent, all: readonly LiveComponent[]): string {
   const name = chunkName(component.file);
+  if (component.behaviour === true) {
+    return all.some((other) => other !== component && chunkName(other.file) === name) ? `${name}_${component.id.toLowerCase()}` : name;
+  }
   const shared = all.filter((other) => other.file === component.file).length > 1;
   return shared ? `${name}_${component.name.toLowerCase()}` : name;
 }

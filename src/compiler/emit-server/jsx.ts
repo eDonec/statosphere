@@ -1,10 +1,13 @@
-import type { Diagnostic } from "../diagnostics/index.ts";
+import type { Conditional, TagUse } from "../analyse/model.ts";
+import { hostNames } from "../analyse/tags.ts";
+import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
 import ss1011 from "../diagnostics/ss1011.ts";
 import {
   booleanAttributes,
   jsxCharacterReferences,
   isUrlAttribute,
+  rawTextElements,
   reactAttributeNames,
   voidElements,
 } from "../html-tables.ts";
@@ -12,7 +15,9 @@ import type { Splice } from "../splice.ts";
 import {
   type Child,
   type Expression,
+  findJsxAttribute,
   isHostTag,
+  isJsxAttribute,
   isJsxElement,
   isJsxExpression,
   isJsxFragment,
@@ -28,6 +33,7 @@ import {
   type Node,
   significant,
 } from "../ts/nodes.ts";
+import { writeBranch } from "./branches.ts";
 import { type HeadKey, type HeadTarget, headKey, headToken } from "./head.ts";
 
 export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
@@ -38,8 +44,10 @@ export interface ServerEmit {
   readonly helpers: Set<string>;
   readonly diagnostics: Diagnostic[];
   readonly headNames: ReadonlySet<string>;
+  readonly tags: readonly TagUse[];
   readonly headTarget: HeadTarget | undefined;
   readonly live: LiveParts | undefined;
+  side: SideState;
   emitNode(node: Node): void;
 }
 
@@ -49,7 +57,16 @@ export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
   skipsHandlers(opening: JsxTagged): boolean;
   wrapper(expression: Node): readonly Piece[] | undefined;
+  branch(expression: Node): Conditional | undefined;
+  isBinding(expression: Node): boolean;
+  // The marker of a side that is a component, and the highest marker inside a side.
+  mark(marker: number, side: Node): readonly Piece[];
+  last(side: Node): number;
+  markerOf(marker: number, side: Node): string;
 }
+
+// What the build knows of the side being written: shown, left out of the page, or decided by `$on` at render.
+export type SideState = "on" | "off" | "either";
 
 const reference = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g;
 
@@ -73,8 +90,6 @@ export function literal(text: string): string {
   return JSON.stringify(text).replace(/[\uE000\uE001]/g, (c) => `\\u${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
-export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"]);
-
 function merge(pieces: readonly Piece[]): Piece[] {
   const merged: Piece[] = [];
   for (const piece of pieces) {
@@ -88,12 +103,16 @@ function merge(pieces: readonly Piece[]): Piece[] {
 function writeCall(e: ServerEmit, name: string, pieces: readonly Piece[]): void {
   e.helpers.add(name);
   e.out.insert(`${name}(`);
+  writePieces(e, pieces);
+  e.out.insert(")");
+}
+
+export function writePieces(e: ServerEmit, pieces: readonly Piece[]): void {
   merge(pieces).forEach((piece, index) => {
     if (index > 0) e.out.insert(", ");
     if (typeof piece === "string") e.out.insert(literal(piece));
     else piece();
   });
-  e.out.insert(")");
 }
 
 export function emitJsx(e: ServerEmit, node: JsxNode): void {
@@ -113,8 +132,9 @@ function nodePieces(e: ServerEmit, node: JsxNode, pieces: Piece[]): void {
   }
   const opening = openingOf(node);
   const children = isJsxElement(node) ? significant(node.children) : [];
-  if (isHostTag(opening)) {
-    hostPieces(e, node, opening, children, pieces);
+  const names = hostNames(e.tags, opening);
+  if (names !== undefined) {
+    hostPieces(e, node, opening, names, children, pieces);
   } else if (e.headNames.has(jsxTagName(opening))) {
     pieces.push(() => writeHead(e, flatten(children)));
   } else {
@@ -128,14 +148,21 @@ function childPieces(e: ServerEmit, child: Child, pieces: Piece[]): void {
     pieces.push(escapeConstant(child.text, false));
   } else if (isJsxExpression(node)) {
     const expression = node.expression as Expression;
+    const conditional = e.live?.branch(expression);
+    if (conditional !== undefined) {
+      pieces.push(() => writeBranch(e, expression, conditional));
+      return;
+    }
     const wrapper = e.live?.wrapper(node);
     if (wrapper !== undefined) pieces.push("<span", ...wrapper, ">");
-    pieces.push(() => {
-      e.helpers.add("$t");
-      e.out.insert("$t(");
-      e.emitNode(expression);
-      e.out.insert(")");
-    });
+    if (e.side !== "off" || e.live?.isBinding(expression) !== true) {
+      pieces.push(() => {
+        e.helpers.add("$t");
+        e.out.insert("$t(");
+        e.emitNode(expression);
+        e.out.insert(")");
+      });
+    }
     if (wrapper !== undefined) pieces.push("</span>");
   } else {
     nodePieces(e, node as JsxNode, pieces);
@@ -154,18 +181,74 @@ function hostPieces(
   e: ServerEmit,
   node: JsxElement | JsxSelfClosingElement,
   opening: JsxTagged,
+  names: readonly string[],
   children: readonly Child[],
   pieces: Piece[],
 ): void {
-  const tag = jsxTagName(opening);
-  pieces.push(`<${tag}`);
+  const tag = names[0] as string;
+  const isVoid = voidElements.has(tag);
+  if (isHostTag(opening)) {
+    pieces.push(`<${tag}`);
+    contentPieces(e, node, opening, tag, children, pieces);
+    if (!isVoid) pieces.push(`</${tag}>`);
+    return;
+  }
+  const inner: Piece[] = [() => writeName(e, opening, names)];
+  contentPieces(e, node, opening, tag, children, inner);
+  if (isVoid) pieces.push("<", ...inner);
+  else pieces.push(() => writeCall(e, "$e", inner));
+}
+
+export function positionOf(node: Node): string {
+  return literal(location(node.getSourceFile().text, "", node.getStart()).slice(1));
+}
+
+function writeLoad(e: ServerEmit, load: JsxAttribute): void {
+  e.helpers.add("$l");
+  e.out.insert("$l(");
+  writeValue(e, load);
+  e.out.insert(`, $file, ${positionOf(load)})`);
+}
+
+function writeUse(e: ServerEmit, use: JsxAttribute, load: JsxAttribute | undefined): void {
+  e.helpers.add("$use");
+  e.out.insert("$use($ctx, ");
+  writeValue(e, use);
+  e.out.insert(`, $file, ${use.getStart()}, ${positionOf(use)}`);
+  if (load !== undefined) {
+    e.out.insert(", ");
+    writeLoad(e, load);
+  }
+  e.out.insert(")");
+}
+
+function writeName(e: ServerEmit, opening: JsxTagged, names: readonly string[]): void {
+  const { tagName } = opening;
+  const at = tagName.getStart();
+  e.helpers.add("$n");
+  e.out.insert("$n(");
+  e.out.copy(at, tagName.end);
+  e.out.insert(`, [${names.map(literal).join(", ")}], $file, ${positionOf(tagName)})`);
+}
+
+function contentPieces(
+  e: ServerEmit,
+  node: JsxElement | JsxSelfClosingElement,
+  opening: JsxTagged,
+  tag: string,
+  children: readonly Child[],
+  pieces: Piece[],
+): void {
   const skipsHandlers = e.live?.skipsHandlers(opening) === true;
+  const use = findJsxAttribute(opening, "use");
   for (const attribute of opening.attributes.properties) {
     if (isJsxSpreadAttribute(attribute)) continue;
-    if (skipsHandlers && /^on/i.test(jsxAttributeName(attribute))) continue;
+    const name = jsxAttributeName(attribute);
+    if (name === "ref" || name === "use" || name === "load" || (skipsHandlers && /^on/i.test(name))) continue;
     attributePieces(e, attribute, tag, pieces);
   }
   pieces.push(...(e.live?.after(opening) ?? []));
+  if (use !== undefined) pieces.push(() => writeUse(e, use, findJsxAttribute(opening, "load")));
   pieces.push(">");
   if (voidElements.has(tag)) {
     const first = children[0];
@@ -177,15 +260,14 @@ function hostPieces(
         file: e.file,
         start: first.node.getStart(),
         end: last.node.end,
-        message: ss1011.message(tag),
-        fix: ss1011.fix(tag),
+        message: ss1011.message(jsxTagName(opening)),
+        fix: ss1011.fix(jsxTagName(opening)),
       });
     }
     return;
   }
   if (rawTextElements.has(tag)) rawTextPieces(e, tag, children, pieces);
   else childrenPieces(e, children, pieces, e.headTarget?.element === node ? e.headTarget : undefined);
-  pieces.push(`</${tag}>`);
 }
 
 function rawTextPieces(e: ServerEmit, tag: string, children: readonly Child[], pieces: Piece[]): void {
@@ -227,6 +309,8 @@ function attributePieces(e: ServerEmit, attribute: JsxAttribute, tag: string, pi
     });
   }
   const value = attribute.initializer;
+  const bound = value !== undefined && isJsxExpression(value) ? value.expression : undefined;
+  if (e.side === "off" && bound !== undefined && e.live?.isBinding(bound) === true) return;
   const lower = name.toLowerCase();
   if (isUrlAttribute(lower, tag)) {
     pieces.push(() => {
@@ -270,7 +354,9 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
   e.out.insert("({");
   let count = 0;
   const separate = (): void => e.out.insert(count++ === 0 ? " " : ", ");
+  const load = findJsxAttribute(opening, "load");
   for (const attribute of opening.attributes.properties) {
+    if (isJsxAttribute(attribute) && jsxAttributeName(attribute) === "load") continue;
     separate();
     if (isJsxSpreadAttribute(attribute)) {
       e.out.insert("...");
@@ -287,7 +373,12 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
     childrenPieces(e, children, pieces, undefined);
     writeCall(e, "$h", pieces);
   }
-  e.out.insert(count === 0 ? "}, $ctx))" : " }, $ctx))");
+  e.out.insert(count === 0 ? "}, $ctx" : " }, $ctx");
+  if (load !== undefined) {
+    e.out.insert(", ");
+    writeLoad(e, load);
+  }
+  e.out.insert("))");
 }
 
 function flatten(children: readonly Child[]): Child[] {
@@ -317,7 +408,7 @@ function writeHead(e: ServerEmit, children: readonly Child[]): void {
   children.forEach((child, index) => {
     if (index > 0) e.out.insert(", ");
     e.out.insert("[");
-    writeKey(e, headKey(child.node));
+    writeKey(e, headKey(e.tags, child.node));
     e.out.insert(", ");
     const pieces: Piece[] = [];
     childPieces(e, child, pieces);

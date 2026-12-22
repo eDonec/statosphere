@@ -22,7 +22,7 @@ function routeOf(file: string, parts: readonly string[], layouts: ReadonlySet<st
   if (name.endsWith(".tsx")) {
     base = name.slice(0, -".tsx".length);
     kind = folders.length === 0 && base === "404" ? "notFound" : "page";
-  } else if (name.endsWith(".ts") && !name.endsWith(".d.ts")) {
+  } else if (name.endsWith(".ts") && !name.endsWith(".d.ts") && !name.endsWith(".client.ts")) {
     base = name.slice(0, -".ts".length);
     if (!base.includes(".")) return undefined;
     kind = "file";

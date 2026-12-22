@@ -56,6 +56,9 @@ export function isUrlAttribute(lowerName: string, tag: string): boolean {
   return urlAttributes.has(lowerName) || (lowerName === "data" && tag === "object");
 }
 
+// SPEC.md section 7.4: the elements whose children are written as they are.
+export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"]);
+
 // SPEC.md section 21, media src.
 export const mediaElements: ReadonlySet<string> = new Set(["img", "video", "audio", "source", "track"]);
 
@@ -389,6 +392,26 @@ export const nonBubblingEvents: ReadonlySet<string> = new Set([
   "volumechange",
   "waiting",
 ]);
+
+const imageElements: ReadonlySet<string> = new Set(["img"]);
+const playedElements: ReadonlySet<string> = new Set(["video", "audio"]);
+
+export interface FiredEvent {
+  elements: ReadonlySet<string>;
+  test: readonly string[];
+}
+
+// SPEC.md section 9.2, from the HTML Living Standard, "The img element" (complete) and "Media elements, ready states".
+export const firedEvents: ReadonlyMap<string, FiredEvent> = new Map([
+  ["load", { elements: imageElements, test: ["complete", "naturalWidth > 0"] }],
+  ["error", { elements: imageElements, test: ["complete", "naturalWidth === 0"] }],
+  ["loadedmetadata", { elements: playedElements, test: ["readyState >= 1"] }],
+  ["loadeddata", { elements: playedElements, test: ["readyState >= 2"] }],
+  ["canplay", { elements: playedElements, test: ["readyState >= 3"] }],
+]);
+
+// SPEC.md section 9.2; the DOM Standard, "default passive value", lists the wheel and touch events.
+export const passiveEvents: ReadonlySet<string> = new Set(["scroll", "wheel", "touchstart", "touchmove"]);
 
 export interface ReflectedProperty {
   property: string;

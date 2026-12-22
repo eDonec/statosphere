@@ -1,0 +1,46 @@
+== component ==
+file: src/components/counter.tsx
+name: Counter
+id: uhwz
+live
+
+== markers ==
+0 button handler
+1 output binding
+2 button handler
+
+== captures ==
+0 instance start
+1 instance step
+
+== server ==
+import { $c, $h, $t, type RenderContext } from "statosphere/render";
+const $file = "src/components/counter.tsx";
+export function Counter({ start = 0, step = 1 }: { start?: number; step?: number }, $ctx: RenderContext, $load?: string) {
+  $ctx.used($file);
+  let count = start;
+
+  return (
+    $h("<div class=\"counter\"", $c($ctx, "uhwz", $file, [count, step], [107, 214], $load), "><button aria-label=\"Decrease\" data-r=\"uhwz0\">-</button><output data-r=\"uhwz1\">", $t(count), "</output><button aria-label=\"Increase\" data-r=\"uhwz2\">+</button></div>")
+  );
+}
+
+== client ==
+export function $Counter($root) {
+  const [$p0, step] = JSON.parse($root.dataset.p);
+  let count = $p0;
+  const $e1 = $root.querySelector("[data-r=uhwz1]");
+  const $flush = () => {
+    $e1.textContent = count;
+  };
+  $root.addEventListener("click", ($ev) => {
+    const $hit = $ev.target;
+    if ($hit.closest("[data-r=uhwz0]")) {
+      (count -= step);
+      $flush();
+    } else if ($hit.closest("[data-r=uhwz2]")) {
+      (count += step);
+      $flush();
+    }
+  });
+}

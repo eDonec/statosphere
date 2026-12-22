@@ -11,6 +11,7 @@ import { createServerGraph, rootLayoutOf, type ServerBuild, type ServerGraph } f
 import { createModelCache, type ModelCache } from "../compiler/analyse/cache.ts";
 import { type Diagnostic, format } from "../compiler/diagnostics/index.ts";
 import ss4001 from "../compiler/diagnostics/ss4001.ts";
+import ss4002 from "../compiler/diagnostics/ss4002.ts";
 import ss4003 from "../compiler/diagnostics/ss4003.ts";
 import ss4004 from "../compiler/diagnostics/ss4004.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
@@ -190,9 +191,9 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     routes,
   });
 
-  const shellOf = ({ config, routes, session }: Opened): string => {
+  const shellOf = ({ config, routes, session }: Opened, models: ServerBuild["models"]): string => {
     const layout = rootLayoutOf(config, root, routes);
-    return layout === undefined ? "" : layoutShell(session.tree(join(root, layout)));
+    return layout === undefined ? "" : layoutShell(session.tree(join(root, layout)), models.get(layout)?.model.tags ?? []);
   };
 
   const withFiles = (build: Omit<GoodBuild, "files">): GoodBuild => {
@@ -225,7 +226,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     known = new Set([...server.inputs, ...client.value.inputs, ...css.value.inputs]);
     report(client.value.diagnostics);
     if (stale) await renderer.load(server.entryUrl, siteInfo(current));
-    return withFiles({ config, routes, shell: shellOf(current), server, client: client.value, css: css.value });
+    return withFiles({ config, routes, shell: shellOf(current, server.models), server, client: client.value, css: css.value });
   };
 
   const stateOf = (build: GoodBuild) => ({
@@ -312,16 +313,15 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return files.filter((file) => file.path.endsWith(".js")).reduce((sum, file) => sum + file.contents.byteLength, 0);
   };
 
-  const explain = async (build: GoodBuild, live: readonly { id: string; load: string }[]): Promise<Record<string, Explained>> => {
+  const explain = async (build: GoodBuild, live: ReadonlySet<string>): Promise<Record<string, Explained>> => {
     const out: Record<string, Explained> = {};
-    for (const { id: component, load } of live) {
+    for (const component of live) {
       const found = findComponent(build.server.models, component);
       if (found === undefined) continue;
       out[component] = {
         name: found.component.name,
         file: found.analysis.model.file,
         bytes: await componentBytes(build, component),
-        load,
         captures: captureNames(found),
       };
     }
@@ -373,7 +373,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
             html,
             components: pageComponents(usage, build.client),
             errors,
-            ...(wanted === true ? { explain: await explain(build, usage.components) } : {}),
+            load: build.config.load,
+            ...(wanted === true ? { explain: await explain(build, new Set(usage.components.map((component) => component.id))) } : {}),
           };
           return { ok: true, page: entry === undefined ? html : finalise(entry), info };
         } catch (error) {
@@ -394,18 +395,25 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       const found = good === undefined ? undefined : findComponent(good.server.models, name);
       if (found === undefined) return undefined;
       const { analysis, component } = found;
-      const range = code === "SS4004" ? component.elements.find((e) => e.marker === index)?.opening : component.bindings[index]?.expression;
+      const range =
+        code === "SS4004"
+          ? component.elements.find((e) => e.marker === index)?.opening
+          : code === "SS4002"
+            ? component.effects[index]?.statement
+            : component.bindings[index]?.expression;
       if (range === undefined) return undefined;
       const [first = "", second = ""] = values;
       if (code === "SS4003" && !/^[\w -]+$/.test(first)) return undefined;
       const [message, fix] =
         code === "SS4001"
           ? [ss4001.message(first, second), ss4001.fix(first, second)]
-          : code === "SS4003"
-            ? [ss4003.message(first), ss4003.fix(first)]
-            : code === "SS4004"
-              ? [ss4004.message(component.name), ss4004.fix(component.name)]
-              : [];
+          : code === "SS4002"
+            ? [ss4002.message(component.name), ss4002.fix(component.name)]
+            : code === "SS4003"
+              ? [ss4003.message(first), ss4003.fix(first)]
+              : code === "SS4004"
+                ? [ss4004.message(component.name), ss4004.fix(component.name)]
+                : [];
       if (message === undefined || fix === undefined) return undefined;
       const diagnostic: Diagnostic = {
         code: code as Diagnostic["code"],

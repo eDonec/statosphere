@@ -3,8 +3,14 @@ export interface Range {
   end: number;
 }
 
+export interface TagUse {
+  opening: number;
+  names: readonly string[] | undefined;
+}
+
 export interface ModuleModel {
   file: string;
+  tags: readonly TagUse[];
   components: readonly ComponentModel[];
   clientImports: readonly Range[];
   clientScope: readonly Range[];
@@ -26,17 +32,67 @@ export interface ComponentModel {
   derived: readonly DerivedConstant[];
   clientFunctions: readonly ClientFunction[];
   elements: readonly MarkedElement[];
+  conditionals: readonly Conditional[];
   bindings: readonly Binding[];
   handlers: readonly Handler[];
   captures: readonly Capture[];
   assignments: readonly Assignment[];
+  runs: readonly Run[];
+  refs: readonly Ref[];
+  effects: readonly Effect[];
+  clients: readonly ClientBody[];
   flush: FlushPlan;
+}
+
+// A body that runs once at attach, or an effect's: how it is written in place, or that it must be called.
+export interface Lifecycle {
+  statement: Range;
+  fn: Range;
+  body: Range;
+  form: "expression" | "block" | "function";
+  async: boolean;
+  trailing: { statement: Range; value: Range } | undefined;
+  cleanup: "none" | "function" | "maybe";
+  calls: boolean;
+  assigns: number;
+  flushes: boolean;
+  guarded: boolean;
+}
+
+export interface Effect extends Lifecycle {
+  mask: number;
+}
+
+export type ClientBody = Lifecycle;
+
+export interface Ref {
+  name: string;
+  all: boolean;
+  elements: readonly number[];
+  reads: readonly { range: Range; shorthand: boolean }[];
+}
+
+export interface Run {
+  body: Range;
+  last: number | undefined;
+  guarded: boolean;
+  value: boolean;
+  awaits: readonly Range[];
 }
 
 export interface Assignment {
   range: Range;
   mask: number;
-  statement: boolean;
+  form: "set" | "prefix" | "postfix" | "pattern" | "loop";
+  name: string;
+  target: Range;
+  operator: string;
+  value: Range | undefined;
+  used: boolean;
+  late: boolean;
+  // `x = !x`, which no value leaves unchanged.
+  toggles: boolean;
+  interrupted: boolean;
 }
 
 export interface StateVariable {
@@ -67,6 +123,15 @@ export interface ClientFunction {
   name: string;
   declaration: Range;
   keyword: string | undefined;
+  values: readonly { range: Range; shorthand: boolean }[];
+  wrapper: Wrapper | undefined;
+}
+
+export interface Wrapper {
+  parameters: boolean;
+  callsThis: boolean;
+  value: boolean;
+  guarded: boolean;
 }
 
 export interface MarkedElement {
@@ -77,6 +142,26 @@ export interface MarkedElement {
   indexReads: readonly Range[];
   wrapper: boolean;
   html: boolean;
+  // The side of a branch this element is looked up from, and how many of it one such side holds.
+  scope: number | undefined;
+  each: "one" | "many";
+}
+
+export interface ConditionalTest {
+  condition: Range;
+  yes: number | ConditionalTest;
+  no: number | ConditionalTest;
+}
+
+// An expression that shows one of its sides at most. A test names a side by its position in `sides`, -1 for none.
+export interface Conditional {
+  site: Range;
+  test: ConditionalTest;
+  sides: readonly { marker: number; component: string | undefined }[];
+  mask: number;
+  scope: number | undefined;
+  each: "one" | "many";
+  constant: number | undefined;
 }
 
 export type BindingTarget =
@@ -111,10 +196,13 @@ export interface Handler {
   capture: boolean;
   delegated: boolean;
   source:
-    | { kind: "inline"; fn: Range; body: Range; parameter: string | undefined; spliced: boolean; functionExpression: boolean }
-    | { kind: "named"; name: string };
+    | { kind: "inline"; fn: Range; body: Range; parameter: string | undefined; spliced: boolean; functionExpression: boolean; takesEvent: boolean }
+    | { kind: "named"; name: string; readsThis: boolean };
   currentTargets: readonly Range[];
   assignsMask: number;
+  guarded: boolean;
+  passive: boolean;
+  fired: readonly string[] | undefined;
 }
 
 export interface Capture {
@@ -127,6 +215,21 @@ export interface Capture {
   shape: Shape;
 }
 
+export interface BindingBlock {
+  mask: number | undefined;
+  bindings: readonly number[];
+}
+
+export interface ConditionalBlock {
+  mask: number | undefined;
+  conditional: number;
+  sides: readonly (readonly FlushBlock[])[];
+}
+
+export type FlushBlock = BindingBlock | ConditionalBlock;
+
 export interface FlushPlan {
-  blocks: readonly { mask: number | undefined; bindings: readonly number[] }[];
+  blocks: readonly FlushBlock[];
+  // Moving a branch can start a run of this component in the middle of its own flush.
+  reentrant: boolean;
 }

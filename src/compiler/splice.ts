@@ -11,6 +11,26 @@ export interface Splice {
   finish(): { text: string; ranges: readonly CopiedRange[] };
 }
 
+export interface Choice<C> {
+  condition: C;
+  yes: number | Choice<C>;
+  no: number | Choice<C>;
+}
+
+// The number of the side a branch shows, as an expression that asks its conditions in order.
+export function writeIndex<C>(out: Splice, found: number | Choice<C>, write: (condition: C) => void): void {
+  if (typeof found === "number") {
+    out.insert(String(found));
+    return;
+  }
+  out.insert("(");
+  write(found.condition);
+  out.insert(") ? ");
+  writeIndex(out, found.yes, write);
+  out.insert(" : ");
+  writeIndex(out, found.no, write);
+}
+
 export function createSplice(source: string): Splice {
   const chunks: string[] = [];
   const ranges: CopiedRange[] = [];

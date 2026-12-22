@@ -1,6 +1,9 @@
 import type { ComponentModel, Handler, Range } from "../analyse/model.ts";
+import { passiveEvents } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, markerSelector, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
+import { listName } from "./branches.ts";
+import { writeRun } from "./flush.ts";
 
 function bodyRanges(handler: Handler): readonly Range[] {
   return handler.source.kind === "inline" ? [handler.source.fn] : [];
@@ -9,6 +12,32 @@ function bodyRanges(handler: Handler): readonly Range[] {
 function hitRewrites(handler: Handler): Rewrite[] {
   if (!handler.delegated) return [];
   return handler.currentTargets.map((range) => ({ ...range, write: (out: Splice) => out.insert("$hit", range.start) }));
+}
+
+function writeCall(out: Splice, component: ComponentModel, source: string, handler: Handler, depth: string, el: string): void {
+  const from = handler.source;
+  const extra = hitRewrites(handler);
+  if (from.kind === "named") {
+    out.insert(from.readsThis ? `${depth}${from.name}.call(${el}, $ev);\n` : `${depth}${from.name}($ev);\n`);
+  } else if (!from.spliced) {
+    out.insert(`${depth}(`);
+    copyCode(out, component, source, from.fn, extra);
+    out.insert(from.functionExpression ? `).call(${el}, $ev);\n` : ")($ev);\n");
+  } else {
+    if (handler.delegated && from.parameter !== undefined) out.insert(`${depth}const ${from.parameter} = $ev;\n`);
+    if (source[from.body.start] === "{") {
+      const inner = trimBlock(source, from.body);
+      if (inner.start < inner.end) {
+        out.insert(depth);
+        copyCode(out, component, source, inner, extra);
+        out.insert("\n");
+      }
+    } else {
+      out.insert(depth);
+      copyCode(out, component, source, from.body, extra);
+      out.insert(";\n");
+    }
+  }
 }
 
 function writeBody(
@@ -21,42 +50,18 @@ function writeBody(
   el: string,
 ): void {
   writeLoopLocals(out, component, source, handler.element, el, bodyRanges(handler), depth);
-  const from = handler.source;
-  const extra = hitRewrites(handler);
-  if (from.kind === "named") {
-    out.insert(`${depth}${from.name}($ev);\n`);
-  } else if (!from.spliced) {
-    out.insert(`${depth}(`);
-    copyCode(out, component, source, from.fn, extra);
-    out.insert(from.functionExpression ? `).call(${el}, $ev);\n` : ")($ev);\n");
-  } else {
-    if (handler.delegated && from.parameter !== undefined) out.insert(`${depth}const ${from.parameter} = $ev;\n`);
-    if (source[from.body.start] === "{") {
-      let start = from.body.start + 1;
-      let end = from.body.end - 1;
-      while (start < end && /\s/.test(source[start] as string)) start += 1;
-      while (end > start && /\s/.test(source[end - 1] as string)) end -= 1;
-      if (start < end) {
-        out.insert(depth);
-        copyCode(out, component, source, { start, end }, extra);
-        out.insert("\n");
-      }
-    } else {
-      out.insert(depth);
-      copyCode(out, component, source, from.body, extra);
-      out.insert(";\n");
-    }
-  }
-  if (flush && handler.assignsMask !== 0) out.insert(`${depth}$flush();\n`);
+  writeRun(out, depth, flush && handler.assignsMask !== 0, handler.guarded, false, (inner) => writeCall(out, component, source, handler, inner, el));
 }
 
 function selector(component: ComponentModel, handler: Handler): string {
   return markerSelector(component, handler.element);
 }
 
-function listenerOptions(component: ComponentModel, capture: boolean): string {
-  if (!component.dev) return capture ? ", true" : "";
-  return `, { ${capture ? "capture: true, " : ""}signal: $stop.signal }`;
+function listenerOptions(component: ComponentModel, event: string, capture: boolean, passive: boolean): string {
+  const listed = passiveEvents.has(event);
+  if (!component.dev && !listed) return capture ? ", true" : "";
+  const options = [...(capture ? ["capture: true"] : []), ...(listed ? [`passive: ${passive}`] : []), ...(component.dev ? ["signal: $stop.signal"] : [])];
+  return `, { ${options.join(", ")} }`;
 }
 
 function needsMatch(component: ComponentModel, handler: Handler): boolean {
@@ -66,6 +71,7 @@ function needsMatch(component: ComponentModel, handler: Handler): boolean {
 
 function writeDelegated(out: Splice, component: ComponentModel, source: string, event: string, flush: boolean): void {
   const group = component.handlers.filter((handler) => handler.delegated && handler.event === event);
+  const options = listenerOptions(component, event, false, group.every((handler) => handler.passive));
   const find = (sel: string): string => `$ev.composedPath().find(($el) => $el.matches?.(${sel}) && $own($el))`;
   out.insert(`${indent}$root.addEventListener(${JSON.stringify(event)}, ($ev) => {\n`);
   const [only] = group;
@@ -74,7 +80,7 @@ function writeDelegated(out: Splice, component: ComponentModel, source: string, 
     out.insert(`${indent.repeat(2)}const $hit = ${hit};\n`);
     out.insert(`${indent.repeat(2)}if ($hit) {\n`);
     writeBody(out, component, source, only, indent.repeat(3), flush, "$hit");
-    out.insert(`${indent.repeat(2)}}\n${indent}}${listenerOptions(component, false)});\n`);
+    out.insert(`${indent.repeat(2)}}\n${indent}}${options});\n`);
     return;
   }
   const matched = group.some((handler) => needsMatch(component, handler));
@@ -87,42 +93,90 @@ function writeDelegated(out: Splice, component: ComponentModel, source: string, 
     writeBody(out, component, source, handler, indent.repeat(3), flush, "$hit");
     out.insert(`${indent.repeat(2)}}`);
   });
-  out.insert(`\n${indent}}${listenerOptions(component, false)});\n`);
+  out.insert(`\n${indent}}${options});\n`);
 }
 
-function writeListener(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, target: string, depth: string, close: string): void {
-  const event = JSON.stringify(handler.event);
-  const phase = listenerOptions(component, handler.capture);
+function isShared(component: ComponentModel, name: string): boolean {
+  return component.clientFunctions.some((fn) => fn.name === name && fn.wrapper !== undefined);
+}
+
+function registeredName(component: ComponentModel, handler: Handler, flush: boolean): string | undefined {
+  if (handler.source.kind !== "named") return undefined;
+  const { name } = handler.source;
+  if (!flush || handler.assignsMask === 0) return name;
+  return isShared(component, name) ? `$w_${name}` : undefined;
+}
+
+function isCopied(component: ComponentModel, handler: Handler, flush: boolean): boolean {
   const from = handler.source;
-  const wrapped = flush && handler.assignsMask !== 0;
-  if (from.kind === "named" && !wrapped) {
-    out.insert(`${target}.addEventListener(${event}, ${from.name}${phase})${close}`);
-    return;
-  }
-  if (from.kind === "inline" && !from.spliced && !wrapped && !readsLoop(component, handler.element, bodyRanges(handler))) {
-    out.insert(`${target}.addEventListener(${event}, `);
+  return from.kind === "inline" && !from.spliced && !(flush && handler.assignsMask !== 0) && !readsLoop(component, handler.element, bodyRanges(handler));
+}
+
+function writeFunction(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, target: string, depth: string): void {
+  const from = handler.source;
+  if (from.kind === "inline" && isCopied(component, handler, flush)) {
     copyCode(out, component, source, from.fn);
-    out.insert(`${phase})${close}`);
     return;
   }
   const parameter = from.kind === "inline" && from.spliced ? (from.parameter ?? "") : "$ev";
-  out.insert(`${target}.addEventListener(${event}, (${parameter}) => {\n`);
+  out.insert(`(${parameter}) => {\n`);
   writeBody(out, component, source, handler, `${depth}${indent}`, flush, target);
-  out.insert(`${depth}}${phase})${close}`);
+  out.insert(`${depth}}`);
+}
+
+function writeListener(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, target: string, depth: string): void {
+  const name = registeredName(component, handler, flush);
+  out.insert(`${target}.addEventListener(${JSON.stringify(handler.event)}, `);
+  if (name === undefined) writeFunction(out, component, source, handler, flush, target, depth);
+  else out.insert(name);
+  out.insert(`${listenerOptions(component, handler.event, handler.capture, handler.passive)})`);
+}
+
+function takesEvent({ source }: Handler): boolean {
+  return source.kind === "named" || source.takesEvent;
+}
+
+function firedCall(component: ComponentModel, handler: Handler, flush: boolean, target: string, name: string): string {
+  if (takesEvent(handler)) return `$fire(${target}, ${JSON.stringify(handler.event)}, ${name})`;
+  const bound = handler.source.kind === "inline" && handler.source.functionExpression && isCopied(component, handler, flush);
+  return bound ? `${name}.call(${target})` : `${name}()`;
+}
+
+function writeFired(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, target: string, depth: string): void {
+  let name = registeredName(component, handler, flush);
+  if (name === undefined) {
+    name = `$f${component.handlers.indexOf(handler)}`;
+    out.insert(`${depth}const ${name} = `);
+    writeFunction(out, component, source, handler, flush, target, depth);
+    out.insert(";\n");
+  }
+  const test = (handler.fired ?? []).map((part) => `${target}.${part}`).join(" && ");
+  out.insert(`${depth}${target}.addEventListener(${JSON.stringify(handler.event)}, ${name}${listenerOptions(component, handler.event, handler.capture, handler.passive)});\n`);
+  out.insert(`${depth}if (${test}) ${firedCall(component, handler, flush, target, name)};\n`);
 }
 
 function writeDirect(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean): void {
-  const target = lookupName(handler.element);
-  if (elementOf(component, handler.element)?.count !== "many") {
-    out.insert(indent);
-    writeListener(out, component, source, handler, flush, target, indent, ";\n");
+  const target = listName(component, handler.element);
+  const many = elementOf(component, handler.element)?.count === "many";
+  if (handler.fired !== undefined) {
+    if (many) out.insert(`${indent}${target}.forEach(($el) => {\n`);
+    writeFired(out, component, source, handler, flush, many ? "$el" : target, many ? indent.repeat(2) : indent);
+    if (many) out.insert(`${indent}});\n`);
     return;
   }
-  out.insert(`${indent}${target}.forEach(($el) => `);
-  writeListener(out, component, source, handler, flush, "$el", indent, ");\n");
+  out.insert(many ? `${indent}${target}.forEach(($el) => ` : indent);
+  writeListener(out, component, source, handler, flush, many ? "$el" : target, indent);
+  out.insert(many ? ");\n" : ";\n");
+}
+
+function writeFire(out: Splice): void {
+  const element = "{ value: $el }";
+  out.insert(`${indent}const $fire = ($el, $type, $handler) =>\n`);
+  out.insert(`${indent.repeat(2)}$handler.call($el, Object.defineProperties(new Event($type), { target: ${element}, currentTarget: ${element} }));\n`);
 }
 
 export function writeListeners(out: Splice, component: ComponentModel, source: string, flush: boolean): void {
+  if (component.handlers.some((handler) => handler.fired !== undefined && takesEvent(handler))) writeFire(out);
   const written = new Set<string>();
   for (const handler of component.handlers) {
     if (!handler.delegated) {

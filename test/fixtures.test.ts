@@ -4,10 +4,14 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { pageEntry } from "../src/build/entry.ts";
 import { finalisePage } from "../src/build/finalise.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
+import { behaviourOf } from "../src/compiler/analyse/ids.ts";
 import type { ModuleModel } from "../src/compiler/analyse/model.ts";
+import { behaviourStub, isBehaviour } from "../src/compiler/plugin.ts";
 import { createSplice } from "../src/compiler/splice.ts";
+import { defaults } from "../src/config/defaults.ts";
 import type * as Render from "../src/render/index.ts";
 import { openEmitter } from "./helpers/emit.ts";
 import { repoRoot, writeSite } from "./helpers/site.ts";
@@ -22,6 +26,9 @@ const folders = readdirSync(fixturesRoot)
 const expectedFiles = new Set(["server.ts", "client.ts", "layout.server.ts"]);
 const helpersOf = (name: string): string[] =>
   readdirSync(join(fixturesRoot, name)).filter((file) => file.endsWith(".ts") && !expectedFiles.has(file)).sort();
+
+const helperOf = (name: string, file: string): string =>
+  isBehaviour(file) ? behaviourStub(behaviourOf({ file, root: "/", srcDir: "/" }).id, file) : (sources[`${name}/${file}`] as string);
 
 const sources: Record<string, string> = {};
 for (const name of folders) {
@@ -228,6 +235,30 @@ const emitter = openEmitter("fixtures-parse", {
     "}",
     "",
   ].join("\n"),
+  "unit/tag-outside.tsx": 'const Tag = "p";\nexport const note = <Tag>x</Tag>;\n',
+  "unit/tag-rules.tsx": [
+    'export function Box({ as: Line, by: Block }: { as: "br" | "hr"; by: "p" | "div" }) {',
+    "  return <Block className=\"x\"><Line>x</Line></Block>;",
+    "}",
+    "",
+  ].join("\n"),
+  "unit/tag-layout.tsx": [
+    'import { Head } from "statosphere";',
+    'const Top = "head";',
+    'const Meta = "meta";',
+    'const Title = "title";',
+    'const Css = "style";',
+    'const Pic = "img";',
+    "export default function Root() {",
+    "  return (",
+    "    <html>",
+    '      <Top><Meta charset="utf-8" /><Css>{"p > a {}"}</Css></Top>',
+    '      <body><Head><Title>T</Title></Head><Pic src="data:image/png;base64,AA" /></body>',
+    "    </html>",
+    "  );",
+    "}",
+    "",
+  ].join("\n"),
   "unit/not-component.tsx": [
     "export function Helper() {",
     "  return 1;",
@@ -261,14 +292,14 @@ function unmatchedMarkers(html: string, client: string): string[] {
   const wrappers = new Set([...html.matchAll(/<span data-r="([^"]+)">/g)].map((match) => match[1]));
   return [...html.matchAll(/ data-r="([^"]+)"/g)]
     .map((match) => match[1] as string)
-    .filter((marker) => !wrappers.has(marker) && !client.includes(`"[data-r=${marker}]"`));
+    .filter((marker) => !wrappers.has(marker) && !new RegExp(`[",]\\[data-[rt]=${marker}\\][",]`).test(client));
 }
 
 function slotDisagreements(model: ModuleModel, server: string, client: string): string[] {
   const found: string[] = [];
   for (const component of model.components.filter((c) => c.live)) {
     const instance = component.captures.filter((c) => c.scope === "instance").sort((a, b) => a.slot - b.slot);
-    const call = new RegExp(`\\$c\\(\\$ctx, "${component.id}", \\$file, \\[[\\s\\S]*?\\], \\[([0-9, ]*)\\]\\)`).exec(server);
+    const call = new RegExp(`\\$c\\(\\$ctx, "${component.id}", \\$file, \\[[\\s\\S]*?\\], \\[([0-9, ]*)\\], \\$load\\)`).exec(server);
     const written = call?.[1] === undefined || call[1] === "" ? [] : call[1].split(", ").map(Number);
     if (written.join() !== instance.map((c) => c.offset).join()) found.push(`${component.name}: $c writes offsets [${written}]`);
     const read = new RegExp(`export function \\$${component.name}\\(\\$root\\) \\{\\n  const \\[([^\\]]*)\\] = JSON\\.parse\\(\\$root\\.dataset\\.p\\);`).exec(client);
@@ -317,7 +348,7 @@ describe("feature fixtures", () => {
       const root = writeSite(`fixture-${name}`, {
         "server.ts": page.server.code,
         ...(layout === undefined ? {} : { "layout.server.ts": layout.server.code }),
-        ...Object.fromEntries(helpersOf(name).map((file) => [file, sources[`${name}/${file}`] as string])),
+        ...Object.fromEntries(helpersOf(name).map((file) => [file, helperOf(name, file)])),
       });
       const render = (await import(pathToFileURL(join(repoRoot, "dist", "render", "index.js")).href)) as typeof Render;
       const ctx = render.createContext(site);
@@ -342,7 +373,12 @@ describe("feature fixtures", () => {
         html = finished.html;
       }
       expectFile(join(folder, "page.html"), `${html}\n`);
-      assert.deepEqual(unmatchedMarkers(html, page.client?.code ?? ""), [], "every data-r of page.html is looked up in client.ts");
+      const entryPath = join(folder, "entry.js");
+      if (existsSync(entryPath)) {
+        const chunks = new Map(done.usage.components.map(({ id }) => [id, `/_stato/${id}.js`]));
+        expectFile(entryPath, `${pageEntry(done.usage.components, chunks, defaults().load)}\n`);
+      }
+      assert.deepEqual(unmatchedMarkers(html, page.client?.code ?? ""), [], "every data-r of page.html, or its template, is looked up in client.ts");
     });
   }
 });
@@ -409,6 +445,39 @@ describe("JSX types", () => {
     }
     return errors;
   };
+
+  const behaviours = {
+    "src/spin.client.ts": "export default (root: HTMLElement, props: { ms: number; label?: string }) => {\n  root.title = props.label ?? String(props.ms);\n  return () => root.remove();\n};\n",
+    "src/plain.client.ts": "export default (root: HTMLElement) => {\n  root.hidden = false;\n};\n",
+  };
+  const using = (jsx: string): string =>
+    `import plain from "./plain.client.js";\nimport spin from "./spin.client.js";\n\nfunction Card({ title }: { title: string }) {\n  return <p>{title}</p>;\n}\n\nexport default function Page() {\n  void plain, spin, Card;\n  return ${jsx};\n}\n`;
+
+  test("use takes a behaviour or the result of with, whose argument is the behaviour's second parameter", () => {
+    assert.deepEqual(
+      typeCheck("jsx-types-behaviour", {
+        ...behaviours,
+        "src/page.tsx": using('<p use={plain}><b use={spin.with({ ms: 1 })} load="visible" /><i use={spin.with({ ms: 1, label: "x" })} load={{ media: "print" }} /><Card title="a" load="visible" /><Card title="b" load={{ media: "print" }} /></p>'),
+      }),
+      [],
+    );
+  });
+
+  for (const [name, jsx, code] of [
+    ["a prop of the wrong type", '<p use={spin.with({ ms: "1" })} />', "TS2322"],
+    ["a missing prop", "<p use={spin.with({})} />", "TS2741"],
+    ["a prop the behaviour does not take", "<p use={spin.with({ ms: 1, mss: 2 })} />", "TS2353"],
+    ["a with on a function that is no behaviour", "<p use={((a: string, b: number, c: number) => a + b + c).with(1)} />", "TS2684"],
+    ["a use that is no behaviour", '<p use="spin" />', "TS2322"],
+    ["a load that is no strategy on a component", '<Card title="a" load="lazy" />', "TS2322"],
+    ["a load that is no strategy", '<p use={plain} load="lazy" />', "TS2322"],
+  ] as const) {
+    test(`${name} is a type error`, () => {
+      const errors = typeCheck("jsx-types-behaviour", { ...behaviours, "src/page.tsx": using(jsx) });
+      assert.equal(errors.length, 1, errors.join("\n"));
+      assert.match(errors[0] ?? "", new RegExp(`^src/page\\.tsx.*${code}`));
+    });
+  }
 
   test("an author's file type-checks with HTML attribute names, aria-*, data-*, the runes and every child SPEC 7.4 allows", () => {
     const errors = typeCheck("jsx-types-pass", {
@@ -633,7 +702,7 @@ describe("emit-server", () => {
 
   for (const [file, feature, ending] of [
     ["unit/key.tsx", "key", /it arrives in Milestone 4\.$/],
-    ["unit/ref.tsx", "ref", /it arrives in Milestone 3\.$/],
+    ["unit/ref.tsx", "ref", /no milestone builds it yet\.$/],
   ] as const) {
     test(`refuses ${feature} with an error naming what builds it`, () => {
       assert.throws(
@@ -708,5 +777,26 @@ describe("emit-client after the review", () => {
   test("a kept class that extends a Node class is SS1134", () => {
     const { diagnostics } = emitter.emit("unit/review-extends-node.tsx", { pageModule: false });
     assert.deepEqual(diagnostics.map((d) => d.code), ["SS1134"]);
+  });
+});
+
+describe("a tag held in a variable in emit-server", () => {
+  test("outside a component it is refused, because $n needs the render context", () => {
+    assert.throws(() => emitter.emit("unit/tag-outside.tsx"), /The tag `<Tag>`, held in a variable, needs the render context/);
+  });
+
+  test("SS1010 and SS1011 name the tag as written", () => {
+    const { diagnostics } = emitter.emit("unit/tag-rules.tsx");
+    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1010", "SS1011"]);
+    assert.match(diagnostics[1]?.message ?? "", /`<Line>` is a void element/);
+  });
+
+  test("the head token, a head key, raw text and a media URL follow the element's name", () => {
+    const { server, diagnostics } = emitter.emit("unit/tag-layout.tsx", { rootLayout: true });
+    assert.deepEqual(diagnostics, []);
+    assert.match(server.code, /" charset=\\"utf-8\\">\\uE000head\\uE001"/);
+    assert.match(server.code, /\$head\(\$ctx, \[\["title", /);
+    assert.match(server.code, /\$r\(\$ctx, "style", /);
+    assert.match(server.code, /\$u\("src", "data:image\/png;base64,AA", \$ctx, \$file, \d+, "img"\)/);
   });
 });

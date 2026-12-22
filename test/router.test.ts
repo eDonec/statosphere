@@ -135,6 +135,15 @@ describe("the SPEC 6.1 table", () => {
   }
 });
 
+test("a behaviour file under src/pages is not a route", () => {
+  const { routes, diagnostics } = discover("behaviour", ["index.tsx", "carousel.client.ts", "feed.xml.ts"]);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(
+    routes.map((r) => r.file),
+    ["src/pages/feed.xml.ts", "src/pages/index.tsx"],
+  );
+});
+
 test("a file or folder whose name starts with _ is not a route", () => {
   const { routes, diagnostics } = discover("underscore", [
     "index.tsx",

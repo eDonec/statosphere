@@ -1,14 +1,17 @@
-import type { ComponentModel, MarkedElement, ModuleModel } from "../analyse/model.ts";
+import type { ComponentModel, MarkedElement, ModuleModel, Range, TagUse } from "../analyse/model.ts";
+import { markerOf } from "../analyse/ids.ts";
+import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
-import { isUrlAttribute } from "../html-tables.ts";
+import { isUrlAttribute, rawTextElements } from "../html-tables.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
   type ComponentFunction,
+  findJsxAttribute,
   isBlock,
   isCallExpression,
   isComponentFunction,
+  isExpressionStatement,
   isIdentifier,
-  isHostTag,
   isImportDeclaration,
   isJsxAttribute,
   isJsxElement,
@@ -25,8 +28,9 @@ import {
   headImportNames,
   walk,
 } from "../ts/nodes.ts";
+import { writeRowBranch } from "./branches.ts";
 import { findHeadTarget } from "./head.ts";
-import { emitJsx, type LiveParts, literal, type Piece, rawTextElements, type ServerEmit } from "./jsx.ts";
+import { emitJsx, type LiveParts, literal, type Piece, type ServerEmit } from "./jsx.ts";
 import { markerParts, rootPart } from "./markers.ts";
 
 export interface EmitServerInput {
@@ -44,15 +48,20 @@ export interface EmitServerResult {
   diagnostics: readonly Diagnostic[];
 }
 
+const lifecycleRunes: ReadonlySet<string | undefined> = new Set(["$effect", "$client"]);
+
 function fail(source: string, file: string, node: Node, message: string): never {
   throw new Error(`${location(source, file, node.getStart())}: ${message}`);
 }
 
-function contextUse(node: Node, headNames: ReadonlySet<string>): string | undefined {
+function contextUse(node: Node, tags: readonly TagUse[], headNames: ReadonlySet<string>): string | undefined {
   if (runeOf(node) === "$id") return "`$id()`";
   if (!isJsxOpeningElement(node) && !isJsxSelfClosingElement(node)) return undefined;
   const tag = jsxTagName(node);
-  if (!isHostTag(node)) return headNames.has(tag) ? `\`<${tag}>\`` : `The component call \`<${tag}>\``;
+  const names = hostNames(tags, node);
+  if (names === undefined) return headNames.has(tag) ? `\`<${tag}>\`` : `The component call \`<${tag}>\``;
+  if (names[0] !== tag) return `The tag \`<${tag}>\`, held in a variable,`;
+  if (findJsxAttribute(node, "use") !== undefined) return "The `use` attribute";
   for (const property of node.attributes.properties) {
     if (isJsxAttribute(property) && isUrlAttribute(jsxAttributeName(property).toLowerCase(), tag)) {
       return `The URL attribute \`${jsxAttributeName(property)}\` on \`<${tag}>\``;
@@ -69,11 +78,12 @@ function refuseContextOutsideComponents(
   source: string,
   file: string,
   components: ReadonlySet<Node>,
+  tags: readonly TagUse[],
   headNames: ReadonlySet<string>,
 ): void {
   walk(tree, (node) => {
     if (components.has(node)) return false;
-    const use = contextUse(node, headNames);
+    const use = contextUse(node, tags, headNames);
     if (use !== undefined) {
       fail(source, file, node, `${use} needs the render context, so JSX that uses it must be inside a component function.`);
     }
@@ -87,6 +97,8 @@ function indentBefore(source: string, offset: number): string | undefined {
   return /^[ \t]*$/.test(lead) ? lead : undefined;
 }
 
+const isAt = (node: Node, range: Range): boolean => node.getStart() === range.start && node.end === range.end;
+
 function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<string>, source: string): LiveParts | undefined {
   const live = model?.components.filter((component) => component.live) ?? [];
   if (live.length === 0) return undefined;
@@ -94,6 +106,11 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
   const marked = new Map<number, [ComponentModel, MarkedElement]>(
     live.flatMap((component) => component.elements.map((element): [number, [ComponentModel, MarkedElement]] => [element.opening.start, [component, element]])),
   );
+  const bound = live.flatMap((component) => component.bindings).map(({ expression }) => expression);
+  const ownerOf = (node: Node): ComponentModel => {
+    const at = node.getStart();
+    return live.find(({ root }) => root.start <= at && at < root.end) as ComponentModel;
+  };
   return {
     after(opening: JsxTagged): readonly Piece[] {
       const at = opening.getStart();
@@ -110,11 +127,21 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const found = marked.get(expression.getStart());
       return found?.[1].wrapper === true ? markerParts(out, helpers, found[0], found[1], source) : undefined;
     },
+    branch: (expression: Node) => live.flatMap((component) => component.conditionals).find(({ site }) => isAt(expression, site)),
+    isBinding: (expression: Node) => bound.some((range) => isAt(expression, range)),
+    mark: (marker: number, side: Node) => {
+      const component = ownerOf(side);
+      return markerParts(out, helpers, component, component.elements.find((element) => element.marker === marker) as MarkedElement, source);
+    },
+    last: (side: Node) =>
+      Math.max(...ownerOf(side).elements.filter(({ opening }) => side.getStart() <= opening.start && opening.start < side.end).map(({ marker }) => marker)),
+    markerOf: (marker: number, side: Node) => markerOf(ownerOf(side), marker),
   };
 }
 
 export function emitServer(input: EmitServerInput): EmitServerResult {
   const { file, sourceText: source, tree } = input;
+  const tags = input.model?.tags ?? [];
 
   const imports = tree.statements.filter(isImportDeclaration);
   const insertions = new Map<number, string[]>();
@@ -131,8 +158,10 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     return undefined;
   });
   const headNames = headImportNames(tree);
-  refuseContextOutsideComponents(tree, source, file, new Set(components), headNames);
+  refuseContextOutsideComponents(tree, source, file, new Set(components), tags, headNames);
+  const liveStarts = new Set(input.model?.components.filter((component) => component.live).map((component) => component.fn.start));
   for (const fn of components) {
+    const context = liveStarts.has(fn.getStart()) ? "$ctx: RenderContext, $load?: string" : "$ctx: RenderContext";
     const params = fn.parameters;
     const first = params[0];
     if (first?.dotDotDotToken !== undefined) {
@@ -144,12 +173,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       );
     }
     if (first === undefined) {
-      insert(params.pos, "$props: unknown, $ctx: RenderContext");
+      insert(params.pos, `$props: unknown, ${context}`);
     } else if (source[params.pos - 1] === "(") {
-      insert(first.end, ", $ctx: RenderContext");
+      insert(first.end, `, ${context}`);
     } else {
       insert(first.getStart(), "(");
-      insert(first.end, ", $ctx: RenderContext)");
+      insert(first.end, `, ${context})`);
     }
     const body = fn.body;
     if (body === undefined) continue;
@@ -176,8 +205,10 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     helpers,
     diagnostics: [],
     headNames,
-    headTarget: input.rootLayout === true ? findHeadTarget(tree) : undefined,
+    tags,
+    headTarget: input.rootLayout === true ? findHeadTarget(tree, tags) : undefined,
     live,
+    side: "on",
     emitNode: (node) => emitNode(node),
   };
   if (live !== undefined) e.helpers.add("$c");
@@ -191,17 +222,37 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       const argument = node.arguments[0];
       return () => (argument === undefined ? out.insert("undefined") : emitNode(argument));
     }
+    if (rune === "$ref") return () => out.insert("undefined");
+    if (isExpressionStatement(node) && lifecycleRunes.has(runeOf(node.expression))) return () => {};
     if (isImportDeclaration(node) && clientOnly.has(node.getStart())) return () => {};
     return undefined;
   };
 
+  const emitPlain = (node: Node): void => {
+    const run = plain(node);
+    if (run === undefined) emitRange(node.getStart(), node.end, node);
+    else run();
+  };
+
+  const bindingInBranch = (node: Node): (() => void) | undefined => {
+    if (e.side === "on" || live?.isBinding(node) !== true) return undefined;
+    if (e.side === "off") return () => out.insert("null");
+    return () => {
+      out.insert("$on ? ");
+      emitPlain(node);
+      out.insert(" : null");
+    };
+  };
+
   const rewriteOf = (node: Node): (() => void) | undefined => {
+    const conditional = live?.branch(node);
+    if (conditional !== undefined) return () => writeRowBranch(e, node, conditional);
+    const binding = bindingInBranch(node);
+    if (binding !== undefined) return binding;
     if (!usedBodies.has(node)) return plain(node);
     return () => {
       out.insert("($ctx.used($file), ");
-      const run = plain(node);
-      if (run === undefined) emitRange(node.getStart(), node.end, node);
-      else run();
+      emitPlain(node);
       out.insert(")");
     };
   };

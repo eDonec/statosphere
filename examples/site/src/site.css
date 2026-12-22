@@ -37,3 +37,51 @@ h1 {
 .tabs:not([data-enhanced]) [role="tablist"] {
   display: none;
 }
+
+.media figure {
+  margin: 0 0 1rem;
+}
+
+.media video {
+  display: block;
+  width: 320px;
+  height: 180px;
+  margin-bottom: 0.5rem;
+}
+
+.media figure button::before {
+  content: "Pause";
+}
+
+.media figure button[aria-pressed="true"] {
+  color: #fdfdfb;
+  background: #1f2933;
+}
+
+.media figure:not([data-enhanced], [data-l="interact"]) button {
+  visibility: hidden;
+}
+
+@media (scripting: none) {
+  .media figure button {
+    visibility: hidden;
+  }
+}
+
+.media form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.media form .error {
+  order: 1;
+  flex-basis: 100%;
+  margin: 0;
+  color: #9b1c1c;
+}
+
+#visible {
+  margin-top: 60rem;
+}

@@ -20,7 +20,7 @@ export class PageContext implements RenderContext {
   readonly stylesheets = new Set<string>();
   readonly links: Link[] = [];
   readonly diagnostics: Diagnostic[] = [];
-  readonly components = new Map<string, number>();
+  readonly components = new Map<string, { loads: Set<string>; bytes: number }>();
 
   constructor(site: SiteInfo) {
     this.site = site;
@@ -33,6 +33,13 @@ export class PageContext implements RenderContext {
 
   used(file: string): void {
     this.stylesheets.add(file);
+  }
+
+  root(id: string, load: string | undefined, json: string | undefined): void {
+    const component = this.components.get(id) ?? { loads: new Set(), bytes: 0 };
+    component.loads.add(load?.replace(/:.*/s, "") ?? "eager");
+    component.bytes += Buffer.byteLength(json ?? "");
+    this.components.set(id, component);
   }
 }
 
@@ -73,17 +80,16 @@ export function finish(ctx: RenderContext, html: string): { html: string; usage:
       if (kind === "i") return n <= page.ids ? `s${ids.get(n)}` : whole;
       return n <= page.heads.length ? "" : whole;
     });
+  const components = [...page.components].sort(([a], [b]) => compare(a, b));
   const head = mergeHead([...heads].flatMap((n) => page.heads[n - 1] ?? []));
   return {
     html: resolve(html),
     usage: {
-      components: [...page.components.keys()].sort(compare).map((id) => ({ id, load: "eager" })),
+      components: components.flatMap(([id, { loads }]) => [...loads].sort(compare).map((load) => ({ id, load }))),
       stylesheets: [...page.stylesheets].sort(compare),
       head: resolve(head),
       links: [...page.links].sort(compareLinks),
-      captures: [...page.components]
-        .sort(([a], [b]) => compare(a, b))
-        .map(([component, bytes]) => ({ component, fields: [], bytes })),
+      captures: components.map(([component, { bytes }]) => ({ component, fields: [], bytes })),
       diagnostics: [...page.diagnostics],
     },
   };

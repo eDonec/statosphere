@@ -6,7 +6,6 @@ import {
   type Expression,
   isExportAssignment,
   isFunctionDeclaration,
-  isHostTag,
   isJsxAttribute,
   isJsxSpreadAttribute,
   isParenthesizedExpression,
@@ -23,33 +22,47 @@ import {
   runeOf,
   type SourceFile,
   type Statement,
+  type VariableDeclaration,
   walk,
 } from "../ts/nodes.ts";
 import type { Queries, Type } from "../ts/queries.ts";
 import type { Session } from "../ts/session.ts";
+import { type BranchForm, setConditionals } from "./branches.ts";
 import { checkReserved, findBindings, setShapes } from "./bindings.ts";
 import { buildCaptures, checkCaptureTypes, type Names, resolveNames } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, setNested } from "./components.ts";
+import type { Facts } from "./facts.ts";
 import { delegateLoops, findHandlers, handlerProps } from "./events.ts";
+import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
 import { setIds } from "./ids.ts";
+import { checkLoad } from "./load.ts";
 import { numberMarkers } from "./markers.ts";
 import type {
   Assignment,
   Binding,
   Capture,
+  ClientBody,
   ClientFunction,
   ComponentModel,
+  Conditional,
   DerivedConstant,
+  Effect,
   FlushPlan,
   Handler,
   MarkedElement,
   ModuleModel,
   Range,
+  Ref,
+  Run,
   StateVariable,
+  TagUse,
 } from "./model.ts";
+import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
+import { findRuns } from "./runs.ts";
 import { checkState, readState } from "./state.ts";
+import { checkLiveTags, findTags, isHostElement } from "./tags.ts";
 
 export interface AnalyseInput {
   file: string;
@@ -59,8 +72,10 @@ export interface AnalyseInput {
   session: Session;
   queries: Queries;
   pageModule: boolean;
+  rootLayout?: boolean;
   ids?: ReadonlyMap<string, string>;
   dev?: boolean;
+  facts?: ReadonlyMap<string, Facts>;
 }
 
 export interface Analysis {
@@ -79,12 +94,23 @@ export interface BodyFunction {
   client: boolean;
   reads: number;
   assigns: number;
+  run: number;
+  settles: boolean;
+  follows: boolean;
   calls: Set<BodyFunction>;
+}
+
+export interface RefWork extends Ref {
+  elements: number[];
+  reads: { range: Range; shorthand: boolean }[];
+  declaration: VariableDeclaration;
+  placed: { attribute: JsxAttribute; element: Node }[];
 }
 
 export type Own =
   | { kind: "state"; state: StateVariable }
   | { kind: "derived"; derived: DerivedConstant; initialiser: Node }
+  | { kind: "ref"; ref: RefWork }
   | { kind: "function"; fn: BodyFunction };
 
 export interface HandlerSyntax {
@@ -99,6 +125,7 @@ export interface BindingSyntax {
   reads: number;
   value?: Node;
   parts?: readonly Node[] | undefined;
+  branch?: BranchForm | undefined;
 }
 
 export interface ComponentSyntax {
@@ -110,6 +137,7 @@ export interface ComponentSyntax {
   own: Map<number, Own>;
   bodyFunctions: BodyFunction[];
   handlers: HandlerSyntax[];
+  lifecycle: LifecycleSyntax[];
   bindings: BindingSyntax[];
   handlerFor: Map<Handler, HandlerSyntax>;
   bindingFor: Map<Binding, BindingSyntax>;
@@ -134,10 +162,15 @@ export interface ComponentWork {
   derived: DerivedConstant[];
   clientFunctions: ClientFunction[];
   elements: MarkedElement[];
+  conditionals: Conditional[];
   bindings: Binding[];
   handlers: Handler[];
   captures: Capture[];
   assignments: Assignment[];
+  runs: Run[];
+  refs: RefWork[];
+  effects: Effect[];
+  clients: ClientBody[];
   flush: FlushPlan;
   syntax: ComponentSyntax;
 }
@@ -151,7 +184,10 @@ export interface ModuleWork {
 
 export interface Work {
   input: AnalyseInput;
+  tags: readonly TagUse[];
+  fetched: { generation: number; types: ReadonlyMap<Node, Type> } | undefined;
   components: ComponentWork[];
+  refAttributes: { attribute: JsxAttribute; value: Node }[];
   diagnostics: Diagnostic[];
   module: ModuleWork;
 }
@@ -193,19 +229,13 @@ export function liveComponents(work: Work): ComponentWork[] {
 }
 
 const runeMilestones: Partial<Record<Rune, number>> = {
-  $effect: 3,
-  $client: 3,
-  $ref: 3,
-  $use: 3,
+  $use: 6,
   $resource: 5,
   $context: 6,
   $store: 6,
 };
 
 const attributeMilestones: ReadonlyMap<string, number> = new Map([
-  ["ref", 3],
-  ["use", 3],
-  ["load", 3],
   ["key", 4],
 ]);
 
@@ -215,7 +245,7 @@ function refuseNamed(work: Work): void {
     const milestone = rune === undefined ? undefined : runeMilestones[rune];
     if (milestone !== undefined) refuse(work, node, `A call of \`${rune}\``, milestone);
     if (isJsxSpreadAttribute(node)) {
-      if (isHostTag(node.parent.parent as JsxTagged)) refuse(work, node, "A spread attribute on a host element", "none");
+      if (isHostElement(work.tags, node.parent.parent as JsxTagged)) refuse(work, node, "A spread attribute on a host element", "none");
     } else if (isJsxAttribute(node)) {
       const name = jsxAttributeName(node);
       const at = attributeMilestones.get(name);
@@ -227,7 +257,7 @@ function refuseNamed(work: Work): void {
 
 function refuseOutsideHandlers(work: Work): void {
   walk(work.input.tree, (node) => {
-    if (!isJsxAttribute(node) || !isHostTag(node.parent.parent as JsxTagged)) return undefined;
+    if (!isJsxAttribute(node) || !isHostElement(work.tags, node.parent.parent as JsxTagged)) return undefined;
     const name = jsxAttributeName(node);
     if (!/^on/i.test(name) || work.components.some((component) => contains(component.fn, node))) return undefined;
     return refuse(work, node, `An \`${name}\` handler outside a component function`, "none");
@@ -263,7 +293,29 @@ function refuseLiveShapes(work: Work): void {
 
 function strip(component: ComponentWork): ComponentModel {
   const { fn, syntax: _syntax, ...rest } = component;
-  return { ...rest, fn: rangeOf(fn) };
+  const refs = component.refs.map(({ name, all, elements, reads }) => ({ name, all, elements, reads }));
+  return { ...rest, refs, fn: rangeOf(fn) };
+}
+
+function typesOf(work: Work, nodes: readonly Node[]): ReadonlyMap<Node, Type> {
+  const { fetched, input } = work;
+  if (fetched?.generation === input.session.generation() && nodes.every((node) => fetched.types.has(node))) return fetched.types;
+  const answers = input.session.types(nodes);
+  return new Map(nodes.map((node, index) => [node, answers[index] as Type]));
+}
+
+// Types cannot move to a new compiler process, so a step that lost its process runs once more, without the diagnostics it had added.
+export function retryOnce(work: Work, step: () => void): void {
+  const { session } = work.input;
+  const reported = work.diagnostics.length;
+  const generation = session.generation();
+  try {
+    step();
+  } catch (error) {
+    if (session.generation() === generation) throw error;
+    work.diagnostics.length = reported;
+    step();
+  }
 }
 
 function typesStep(
@@ -272,53 +324,60 @@ function typesStep(
   bindingNodes: readonly Node[],
   props: ReadonlyMap<ComponentWork, Node>,
 ): void {
-  const { session, queries } = work.input;
   const nodes = [...captureNodes, ...bindingNodes, ...props.values()];
-  const reported = work.diagnostics.length;
-  for (let attempt = 0; ; attempt += 1) {
-    const generation = session.generation();
-    try {
-      const answers = session.types(nodes);
-      const types = new Map<Node, Type>(nodes.map((node, index) => [node, answers[index] as Type]));
-      queries.prime(answers);
-      checkCaptureTypes(work, types);
-      if (hasErrors(work)) return;
-      setShapes(work, types);
-      setNested(work, new Map([...props].map(([component, node]) => [component, types.get(node) as Type])));
-      return;
-    } catch (error) {
-      if (attempt > 0 || session.generation() === generation) throw error;
-      work.diagnostics.length = reported;
-    }
-  }
+  retryOnce(work, () => {
+    const types = typesOf(work, nodes);
+    work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
+    checkCaptureTypes(work, types);
+    if (hasErrors(work)) return;
+    setShapes(work, types);
+    setNested(work, new Map([...props].map(([component, node]) => [component, types.get(node) as Type])));
+  });
 }
 
 export function analyse(input: AnalyseInput): Analysis {
   const work: Work = {
     input,
+    tags: [],
+    fetched: undefined,
     components: [],
+    refAttributes: [],
     diagnostics: [],
     module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [] },
   };
   const finish = (): Analysis => ({
     source: input.tree.text,
-    model: { file: input.file, components: work.components.map(strip), ...work.module },
+    model: { file: input.file, tags: work.tags, components: work.components.map(strip), ...work.module },
     diagnostics: work.diagnostics,
   });
+  findTags(work);
+  if (hasErrors(work)) return finish();
   refuseNamed(work);
   findComponents(work);
+  checkLiveTags(work);
   refuseOutsideHandlers(work);
   refuseLiveShapes(work);
+  checkLoad(work);
   readState(work);
+  readLifecycle(work);
+  readRefs(work);
   checkReserved(work);
   handlerProps(work);
-  if (hasErrors(work) || liveComponents(work).length === 0) return finish();
+  if (hasErrors(work)) return finish();
+  if (liveComponents(work).length === 0) {
+    placeStaticRefs(work);
+    return finish();
+  }
 
   const nodes = candidates(work);
   const names: Names = resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName));
   classify(work, names);
   checkState(work, names);
   if (hasErrors(work)) return finish();
+  placeRefs(work, (id) => names.get(id)?.declaration);
+  if (hasErrors(work)) return finish();
+  findRuns(work, names);
+  findLifecycle(work, names);
   const bindingNodes = findBindings(work, names);
   findHandlers(work, names);
   if (hasErrors(work)) return finish();
@@ -333,6 +392,7 @@ export function analyse(input: AnalyseInput): Analysis {
   typesStep(work, captureNodes, bindingNodes, props);
   if (hasErrors(work)) return finish();
   numberMarkers(work);
+  setConditionals(work, names);
   setInlined(work);
   delegateLoops(work);
   planFlush(work);

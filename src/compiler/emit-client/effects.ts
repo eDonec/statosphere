@@ -1,0 +1,141 @@
+import type { ComponentModel, Effect, Lifecycle, Range } from "../analyse/model.ts";
+import type { Splice } from "../splice.ts";
+import { copyCode, indent, type Rewrite, trimBlock } from "./attach.ts";
+import { needsFlush, writeRun } from "./flush.ts";
+
+export function hasEffectsInFlush(component: ComponentModel): boolean {
+  return needsFlush(component) && component.effects.some((effect) => effect.mask !== 0);
+}
+
+export function isReentrant(component: ComponentModel): boolean {
+  if (needsFlush(component) && component.flush.reentrant) return true;
+  return hasEffectsInFlush(component) && (component.dev || component.effects.some((effect) => effect.calls || effect.assigns !== 0 || effect.cleanup !== "none"));
+}
+
+// Whether a flush may happen before step 7 of the attach order.
+export function isGated(component: ComponentModel): boolean {
+  if (!hasEffectsInFlush(component)) return false;
+  return component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
+}
+
+export function effectMask(component: ComponentModel): number {
+  return hasEffectsInFlush(component) ? component.effects.reduce((all, effect) => all | effect.mask, 0) : 0;
+}
+
+function firstBit(component: ComponentModel): number {
+  return 1 << component.states.length;
+}
+
+interface Result {
+  name: string;
+  entry: Lifecycle;
+}
+
+function resultOf(component: ComponentModel, entry: Lifecycle, name: string, kept: boolean): Result | undefined {
+  return entry.cleanup !== "none" && (kept || component.dev) ? { name, entry } : undefined;
+}
+
+function results(component: ComponentModel): Result[] {
+  const kept = hasEffectsInFlush(component);
+  return [
+    ...component.clients.map((entry, index) => resultOf(component, entry, `$c${index}`, false)),
+    ...component.effects.map((entry, index) => resultOf(component, entry, `$u${index}`, kept)),
+  ].filter((result) => result !== undefined);
+}
+
+export function lifecycleLocals(component: ComponentModel): string[] {
+  return [
+    ...(isReentrant(component) ? ["$busy"] : []),
+    ...(isGated(component) ? ["$live"] : []),
+    ...results(component).map(({ name }) => name),
+  ];
+}
+
+// The `return` a build leaves out: the cleanup of a body that never runs again.
+export function removedRanges(component: ComponentModel): Range[] {
+  const kept = results(component).map(({ entry }) => entry);
+  return [...component.clients, ...component.effects].flatMap((entry) =>
+    entry.trailing === undefined || kept.includes(entry) ? [] : [entry.trailing.statement],
+  );
+}
+
+function cleanupCall({ name, entry }: Result): string {
+  const call = `(${name} = undefined);`;
+  return entry.cleanup === "function" ? `${name}?.${call}` : `if (typeof ${name} === "function") ${name}${call}`;
+}
+
+function writeEntry(out: Splice, component: ComponentModel, source: string, entry: Lifecycle, result: Result | undefined, depth: string): void {
+  const target = result === undefined ? "" : `${result.name} = `;
+  const { trailing } = entry;
+  if (entry.form === "expression") {
+    if (result === undefined && entry.cleanup === "function") return;
+    out.insert(depth + target);
+    copyCode(out, component, source, entry.body);
+    out.insert(";\n");
+    return;
+  }
+  if (entry.form === "function") {
+    const without: Rewrite[] = trailing === undefined || result !== undefined ? [] : [{ ...trailing.statement, write: () => undefined }];
+    out.insert(`${depth}${target}(`);
+    copyCode(out, component, source, entry.fn, without);
+    out.insert(")();\n");
+    return;
+  }
+  const inner = trimBlock(source, entry.body, trailing?.statement.start);
+  if (inner.start < inner.end) {
+    out.insert(depth);
+    copyCode(out, component, source, inner);
+    out.insert("\n");
+  }
+  if (trailing === undefined || result === undefined) return;
+  out.insert(depth + target);
+  copyCode(out, component, source, trailing.value);
+  out.insert(";\n");
+}
+
+function writeOnce(out: Splice, component: ComponentModel, source: string, entry: Lifecycle, name: string): void {
+  const result = resultOf(component, entry, name, false);
+  const flushes = entry.flushes && needsFlush(component);
+  writeRun(out, indent, flushes, entry.guarded, entry.form === "block", (depth) => writeEntry(out, component, source, entry, result, depth));
+}
+
+export function writeClients(out: Splice, component: ComponentModel, source: string): void {
+  component.clients.forEach((entry, index) => {
+    writeOnce(out, component, source, entry, `$c${index}`);
+  });
+}
+
+export function writeFirstEffects(out: Splice, component: ComponentModel, source: string): void {
+  if (hasEffectsInFlush(component)) {
+    out.insert(`${indent}$dirty = ${isGated(component) ? "$live = " : ""}${firstBit(component)};\n${indent}$flush();\n`);
+    return;
+  }
+  component.effects.forEach((entry, index) => {
+    writeOnce(out, component, source, entry, `$u${index}`);
+  });
+}
+
+export function writeEffects(out: Splice, component: ComponentModel, source: string, depth: string): void {
+  if (!hasEffectsInFlush(component)) return;
+  component.effects.forEach((entry: Effect, index) => {
+    const result = resultOf(component, entry, `$u${index}`, true);
+    out.insert(`${depth}if (${isGated(component) ? "$live && " : ""}$mask & ${entry.mask | firstBit(component)}) {\n`);
+    if (result !== undefined) out.insert(`${depth}${indent}${cleanupCall(result)}\n`);
+    writeEntry(out, component, source, entry, result, depth + indent);
+    if (component.dev) out.insert(`${depth}${indent}if ($dirty) $by ??= ${index};\n`);
+    out.insert(`${depth}}\n`);
+  });
+}
+
+export function writeDispose(out: Splice, component: ComponentModel): void {
+  const cleanups = results(component);
+  if (cleanups.length === 0) {
+    out.insert(`${indent}return () => $stop.abort();\n`);
+    return;
+  }
+  const depth = indent.repeat(2);
+  out.insert(`${indent}return () => {\n${depth}$stop.abort();\n`);
+  if (isReentrant(component)) out.insert(`${depth}$busy = 1;\n`);
+  for (const result of cleanups) out.insert(`${depth}${cleanupCall(result)}\n`);
+  out.insert(`${indent}};\n`);
+}

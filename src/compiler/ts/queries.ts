@@ -7,8 +7,11 @@ export type { Type } from "typescript/sync";
 export type Verdict = "yes" | "html" | "promise" | "no" | "unknown";
 export type Shape = "string" | "number" | "boolean" | "general";
 
+export type TagKind = readonly string[] | "component" | "other";
+
 export interface Queries {
   prime(types: readonly Type[]): void;
+  tags(types: readonly Type[]): readonly TagKind[];
   serialisable(type: Type): Verdict;
   shape(type: Type): Shape;
   holdsHtml(type: Type): boolean;
@@ -23,6 +26,7 @@ interface Known {
 const maxDepth = 3;
 const accepted =
   TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.EnumLike;
+const notComponent = TypeFlags.AnyOrUnknown | TypeFlags.StringLike | TypeFlags.Never | TypeFlags.Instantiable;
 const rank: readonly Verdict[] = ["unknown", "html", "promise", "no", "yes"];
 const htmlFile = fileURLToPath(new URL("../../../dist/render/html.d.ts", import.meta.url));
 
@@ -40,6 +44,7 @@ function worst(verdicts: readonly Verdict[]): Verdict {
 
 export function createQueries(session: Session): Queries {
   const known = new Map<number, Known>();
+  const tagKinds = new Map<number, TagKind>();
   let generation = session.generation();
   let fetching = false;
 
@@ -47,6 +52,7 @@ export function createQueries(session: Session): Queries {
     if (session.generation() === generation) return;
     generation = session.generation();
     known.clear();
+    tagKinds.clear();
   };
 
   const about = (type: Type): Known => {
@@ -85,6 +91,18 @@ export function createQueries(session: Session): Queries {
     return worst(object.members.map((member) => verdict(member.type, depth + 1, true)));
   };
 
+  const mayBeComponent = (member: Type): boolean => {
+    if ((member.flags & notComponent) !== 0 || member.isErrorType()) return false;
+    return (session.intersectionMembers(member) ?? []).every(mayBeComponent);
+  };
+
+  const tagKind = (type: Type): TagKind => {
+    const members = session.unionMembers(type) ?? [type];
+    const names = members.flatMap((member) => (member.isStringLiteralType() ? [member.value] : []));
+    if (names.length === members.length) return [...new Set(names)].sort();
+    return members.every(mayBeComponent) ? "component" : "other";
+  };
+
   const shapeOf = (type: Type): Shape => {
     if ((type.flags & TypeFlags.AnyOrUnknown) !== 0) return "general";
     if ((type.flags & TypeFlags.Union) !== 0) {
@@ -107,6 +125,20 @@ export function createQueries(session: Session): Queries {
       } finally {
         fetching = false;
       }
+    },
+    tags(types) {
+      current();
+      const parameters = new Map(types.filter((type) => type.isTypeParameter() && !tagKinds.has(type.id)).map((type) => [type.id, type]));
+      const constraints = session.constraints([...parameters.values()]);
+      [...parameters.keys()].forEach((id, index) => {
+        const constraint = constraints[index];
+        tagKinds.set(id, constraint === undefined ? "other" : tagKind(constraint));
+      });
+      return types.map((type) => {
+        const kind = tagKinds.get(type.id) ?? tagKind(type);
+        tagKinds.set(type.id, kind);
+        return kind;
+      });
     },
     serialisable(type) {
       current();

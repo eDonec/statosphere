@@ -53,6 +53,17 @@ export function Outer() {
   );
 }
 `,
+  "src/components/tips.tsx": `import { Box } from "./box.tsx";
+export function Tips() {
+  let tip = $state(false);
+  return (
+    <aside class="tips">
+      <button class="tip" onClick={() => (tip = !tip)}>Tip</button>
+      <Box>{tip && <em>Hint</em>}</Box>
+    </aside>
+  );
+}
+`,
   "src/pages/index.tsx": `import { Counter } from "../components/counter.tsx";
 import { Outer } from "../components/outer.tsx";
 export default function Home() {

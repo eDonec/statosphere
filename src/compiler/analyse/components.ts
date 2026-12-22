@@ -8,23 +8,19 @@ import {
   isComponentFunction,
   isFunctionDeclaration,
   isFunctionLikeDeclaration,
-  isHostTag,
-  isJsxAttribute,
   isJsxElement,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
+  isLiveSyntax,
   isReturnStatement,
-  type JsxTagged,
-  jsxAttributeName,
-  jsxTagName,
   type Node,
   type ReturnStatement,
-  runeOf,
   unwrap,
   walk,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import { type ComponentSyntax, type ComponentWork, type HostElement, rangeOf, reportAt, type Work } from "./index.ts";
+import { hostNames, isHostElement } from "./tags.ts";
 
 export function isFunctionLike(node: Node): boolean {
   return isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node);
@@ -37,22 +33,19 @@ export function ownNodes(fn: ComponentFunction, visit: (node: Node) => boolean |
   });
 }
 
-function isLive(fn: ComponentFunction): boolean {
+function isLive(work: Work, fn: ComponentFunction): boolean {
   let live = false;
   ownNodes(fn, (node) => {
     if (live) return false;
-    if (runeOf(node) === "$state") live = true;
-    else if (isJsxAttribute(node) && isHostTag(node.parent.parent as JsxTagged) && /^on/i.test(jsxAttributeName(node))) {
-      live = true;
-    }
+    if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening))) live = true;
     return undefined;
   });
   return live;
 }
 
-export function hostElementOf(node: Node): HostElement | undefined {
-  if (isJsxElement(node) && isHostTag(node.openingElement)) return node;
-  if (isJsxSelfClosingElement(node) && isHostTag(node)) return node;
+export function hostElementOf(work: Work, node: Node): HostElement | undefined {
+  if (isJsxElement(node) && isHostElement(work.tags, node.openingElement)) return node;
+  if (isJsxSelfClosingElement(node) && isHostElement(work.tags, node)) return node;
   return undefined;
 }
 
@@ -78,6 +71,7 @@ function emptySyntax(): ComponentSyntax {
     own: new Map(),
     bodyFunctions: [],
     handlers: [],
+    lifecycle: [],
     bindings: [],
     handlerFor: new Map(),
     bindingFor: new Map(),
@@ -96,10 +90,10 @@ function checkRoot(work: Work, component: ComponentWork): void {
   const body = fn.body;
   const returned = body !== undefined && !isBlock(body) ? body : syntax.returns[0]?.expression;
   syntax.returned = returned === undefined ? undefined : unwrap(returned);
-  syntax.rootElement = syntax.returned === undefined ? undefined : hostElementOf(syntax.returned);
+  syntax.rootElement = syntax.returned === undefined ? undefined : hostElementOf(work, syntax.returned);
   if (syntax.rootElement !== undefined) {
     const root = syntax.rootElement;
-    const tag = jsxTagName(isJsxElement(root) ? root.openingElement : root);
+    const [tag] = hostNames(work.tags, isJsxElement(root) ? root.openingElement : root) ?? [];
     component.root = rangeOf(root);
     component.rootHtml = tag !== "svg" && tag !== "math";
     return;
@@ -116,7 +110,7 @@ export function findComponents(work: Work): void {
       name: functionNameOf(node) ?? "default",
       exportName: exportNameOf(node),
       fn: node,
-      live: isLive(node),
+      live: isLive(work, node),
       id: "",
       dev: work.input.dev ?? false,
       nested: false,
@@ -126,11 +120,16 @@ export function findComponents(work: Work): void {
       derived: [],
       clientFunctions: [],
       elements: [],
+      conditionals: [],
       bindings: [],
       handlers: [],
       captures: [],
       assignments: [],
-      flush: { blocks: [] },
+      runs: [],
+      refs: [],
+      effects: [],
+      clients: [],
+      flush: { blocks: [], reentrant: false },
       syntax: emptySyntax(),
     };
     work.components.push(component);
@@ -145,7 +144,7 @@ export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>): 
     let other: Node | undefined;
     ownNodes(component.fn, (node) => {
       if (other !== undefined) return false;
-      if ((isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) && !isHostTag(node)) other = node;
+      if ((isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) && !isHostElement(work.tags, node)) other = node;
       return undefined;
     });
     const type = props.get(component);

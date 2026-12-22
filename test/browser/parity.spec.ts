@@ -20,16 +20,21 @@ test.afterAll(async () => {
 const snapshot = `(() => {
   const root = document.documentElement.cloneNode(true);
   for (const extra of root.querySelectorAll('script[type="module"], link[rel="modulepreload"], stato-overlay')) extra.remove();
-  for (const element of root.querySelectorAll("[data-c], [data-r]")) {
-    for (const name of ["data-c", "data-r"]) {
-      const value = element.getAttribute(name);
-      if (value !== null) element.setAttribute(name, value.replace(/^\\w+_([a-z]+)\\.?/, "$1"));
+  const names = ["data-c", "data-r", "data-t"];
+  const normalise = (tree) => {
+    for (const element of tree.querySelectorAll("[data-c], [data-r], [data-t]")) {
+      for (const name of names) {
+        const value = element.getAttribute(name);
+        if (value !== null) element.setAttribute(name, value.replace(/^\\w+_([a-z]+)\\.?/, "$1"));
+      }
     }
-  }
+    for (const template of tree.querySelectorAll("template")) normalise(template.content);
+  };
+  normalise(root);
   return root.outerHTML;
 })()`;
 
-const steps: readonly { path: string; act: readonly ((page: Page) => Promise<void>)[] }[] = [
+const steps: readonly { path: string; wake?: (page: Page) => Promise<void>; act: readonly ((page: Page) => Promise<void>)[] }[] = [
   {
     path: "/",
     act: [
@@ -40,6 +45,29 @@ const steps: readonly { path: string; act: readonly ((page: Page) => Promise<voi
     ],
   },
   { path: "/about/", act: [] },
+  {
+    path: "/media/",
+    wake: async (page) => {
+      for (const root of ["#interact figure", "#interact .carousel", "#interact form"]) await page.locator(root).hover();
+      for (const root of ["#visible figure", "#visible .carousel", "#visible form"]) await page.locator(root).scrollIntoViewIfNeeded();
+    },
+    act: [
+      async (page) => page.getByRole("button", { name: "Pause the eager video" }).click(),
+      async (page) => page.getByRole("button", { name: "Pause the visible video" }).dblclick(),
+      async (page) => page.locator("#wide .next").click(),
+      ...["#eager", "#visible"].flatMap((section) => [
+        async (page: Page) => {
+          await page.locator(`${section} input`).press("Enter");
+          await expect(page.locator(`${section} form > p.error`)).toHaveText('"" is not an email address');
+        },
+        async (page: Page) => {
+          await page.locator(`${section} input`).fill("ada@example.com");
+          await page.locator(`${section} input`).press("Enter");
+          await expect(page.locator(`${section} p.error`)).toHaveCount(0);
+        },
+      ]),
+    ],
+  },
   { path: "/blog/second-post/", act: [] },
   { path: "/404.html", act: [] },
 ];
@@ -47,10 +75,11 @@ const steps: readonly { path: string; act: readonly ((page: Page) => Promise<voi
 test("the example site has the same document in dev and in a build, at load and after every interaction", async ({ context }) => {
   const built = await context.newPage();
   const dev = await context.newPage();
-  for (const { path, act } of steps) {
+  for (const { path, wake, act } of steps) {
     await built.goto(new URL(path, hostUrl(previewHost)).href);
     await dev.goto(new URL(path, project.url).href);
     for (const page of [built, dev]) {
+      await wake?.(page);
       const roots = await page.locator("[data-c]").count();
       await expect(page.locator("[data-c][data-enhanced]")).toHaveCount(roots);
     }

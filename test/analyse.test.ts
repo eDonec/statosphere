@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { findComponents } from "../src/compiler/analyse/components.ts";
@@ -11,19 +11,14 @@ import { emitterTsconfig } from "./helpers/emit.ts";
 import { repoRoot, writeSite } from "./helpers/site.ts";
 
 const refusals: readonly (readonly [string, string, string])[] = [
-  ["effect", "  $effect(() => {});", "2:3: A call of `$effect` is not compiled yet; it arrives in Milestone 3."],
-  ["client", "  $client(() => {});", "2:3: A call of `$client` is not compiled yet; it arrives in Milestone 3."],
-  ["ref-rune", "  const r = $ref();", "2:13: A call of `$ref` is not compiled yet; it arrives in Milestone 3."],
-  ["use-rune", "  $use(() => {});", "2:3: A call of `$use` is not compiled yet; it arrives in Milestone 3."],
+  ["use-rune", "  $use(() => {});", "2:3: A call of `$use` is not compiled yet; it arrives in Milestone 6."],
   ["resource", "  const r = $resource(() => 1);", "2:13: A call of `$resource` is not compiled yet; it arrives in Milestone 5."],
   ["context", "  const c = $context();", "2:13: A call of `$context` is not compiled yet; it arrives in Milestone 6."],
   ["store", "  const s = $store(0);", "2:13: A call of `$store` is not compiled yet; it arrives in Milestone 6."],
 ];
 
 const attributeRefusals: readonly (readonly [string, string, string])[] = [
-  ["ref", "<div ref={undefined} />", "3:15: The `ref` attribute is not compiled yet; it arrives in Milestone 3."],
-  ["use", "<div use={undefined} />", "3:15: The `use` attribute is not compiled yet; it arrives in Milestone 3."],
-  ["load", '<div load="idle" />', "3:15: The `load` attribute is not compiled yet; it arrives in Milestone 3."],
+  ["ref", "<div ref={undefined} />", "3:15: A `ref` attribute whose value is not the name of a ref of the same component is not compiled yet; no milestone builds it yet."],
   ["key", '<ul><li key="a">A</li></ul>', "3:18: The `key` attribute is not compiled yet; it arrives in Milestone 4."],
   ["spread", "<div {...props} />", "3:15: A spread attribute on a host element is not compiled yet; no milestone builds it yet."],
 ];
@@ -95,13 +90,6 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "$x = 1",
     "A declaration named `$x`",
     "reserved",
-  ],
-  [
-    "branch",
-    box(["let n = $state(0);", "return <div>{n > 0 && <b>yes</b>}<button onClick={() => (n += 1)}>+</button></div>;"]),
-    "n > 0",
-    "A JSX expression that reads state and holds JSX",
-    3,
   ],
   [
     "map-state",
@@ -190,56 +178,17 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "A marked element inside a nested function that is not the inline callback of a `.map()` call",
     "none",
   ],
-  [
-    "assign-nested",
-    box(["let n = $state(0);", "return <button onClick={() => setTimeout(() => (n += 1), 10)}>+</button>;"]),
-    "n += 1",
-    "State assigned inside a function nested in client code",
-    3,
-  ],
-  [
-    "assign-await",
-    box(["let n = $state(0);", "return <button onClick={async () => { await Promise.resolve(); n += 1; }}>+</button>;"]),
-    "n += 1",
-    "State assigned after an `await`",
-    3,
-  ],
-  [
-    "function-named",
-    box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={() => setTimeout(inc, 10)}>+</button>;"]),
-    "inc, 10",
-    "A client function named anywhere but as a callee or as an `on*` value",
-    3,
-  ],
-  [
-    "img-load",
-    box(["let n = $state(0);", 'return <div><img src="/a.png" onLoad={() => (n += 1)} /></div>;']),
-    "onLoad",
-    "A handler for `load` on `<img>`",
-    3,
-  ],
-  [
-    "video-canplay",
-    box(["let n = $state(0);", "return <div><video onCanPlay={() => (n += 1)} /></div>;"]),
-    "onCanPlay",
-    "A handler for `canplay` on `<video>`",
-    3,
-  ],
-  ...(["scroll", "wheel", "touchstart", "touchmove"] as const).map(
-    (event): readonly [string, string, string, string, number] => {
-      const attribute = `on${event.replace("touch", "Touch").replace(/^./, (c) => c.toUpperCase())}`;
-      return [
-        `passive-${event}`,
-        box(["let n = $state(0);", `return <div ${attribute}={() => (n += 1)}>{n}</div>;`]),
-        attribute,
-        `A handler for \`${event}\``,
-        3,
-      ];
-    },
-  ),
 ];
 
 const compiled: readonly (readonly [string, string])[] = [
+  ["an assignment in a nested callback", box(["let n = $state(0);", "return <button onClick={() => setTimeout(() => (n += 1), 10)}>+</button>;"])],
+  ["an assignment after an `await`", box(["let n = $state(0);", "return <button onClick={async () => { await Promise.resolve(); n += 1; }}>+</button>;"])],
+  ["a client function passed as a value", box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={() => setTimeout(inc, 10)}>+</button>;"])],
+  ["a postfix update through `!` in a nested callback", box(["let n = $state(0);", "return <button onClick={() => setTimeout(() => { n!++; }, 10)}>+</button>;"])],
+  ["a client function called in a nested callback", box(["let n = $state(0);", "const inc = () => (n += 1);", "return <button onClick={() => setTimeout(() => inc(), 1000)}>{n}</button>;"])],
+  ["a client function called in a `then` callback", box(["let n = $state(\"\");", "const done = (t: string) => (n = t);", "return <button onClick={() => fetch(\"/\").then((r) => r.text()).then((t) => done(t))}>{n}</button>;"])],
+  ["a client function called after an `await`", box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={async () => { await Promise.resolve(); inc(); }}>{n}</button>;"])],
+  ["a client function that calls another in a nested callback", box(["let n = $state(0);", "const inc = () => (n += 1);", "const twice = () => { inc(); inc(); };", "return <button onClick={() => setTimeout(() => twice(), 10)}>{n}</button>;"])],
   ["mixed text, with the wrapper", box(["let n = $state(0);", "return <p>Count: {n}</p>;"])],
   ["text as a direct child of a component, with the wrapper", box(["let n = $state(0);", "return <div onClick={() => (n += 1)}><Card>{n}</Card></div>;"], "", card)],
   ["a derived constant read in client code", box(["let n = $state(0);", "const d = $derived(n * 2);", "return <button onClick={() => console.log(d)}>+</button>;"])],
@@ -253,6 +202,11 @@ const compiled: readonly (readonly [string, string])[] = [
   ["nested elements that handle the same event", box(["let n = $state(0);", "return <div onClick={() => (n += 1)}><button onClick={() => (n -= 1)}>-</button></div>;"])],
   ["a shorthand property in client code", box(["let n = $state(0);", "const d = $derived(n + 1);", "return <button onClick={() => console.log({ n, d })}>+</button>;"])],
   ["a client function declared beside other names", box(["let n = $state(0);", "const inc = () => (n += 1), dec = () => (n -= 1);", "return <button onClick={() => { inc(); dec(); }}>{n}</button>;"])],
+  ["a handler for an event that already fired", box(["let n = $state(0);", 'return <div><img src="/a.png" onLoad={() => (n += 1)} /><video onCanPlay={() => (n += 1)} /></div>;'])],
+  ...["Scroll", "Wheel", "TouchStart", "TouchMove"].map((event): readonly [string, string] => [
+    `a \`${event.toLowerCase()}\` handler`,
+    box(["let n = $state(0);", `return <div on${event}={() => (n += 1)}>{n}</div>;`]),
+  ]),
 ];
 
 const coded: readonly (readonly [string, string, string, string])[] = [
@@ -350,42 +304,26 @@ const escapes: readonly (readonly [string, string, boolean])[] = [
   ["a plain member read of the event", "console.log(e.currentTarget, e.type)", true],
 ];
 
-const reviewRefusals: readonly (readonly [string, string, string, string, number])[] = [
-  [
-    "non-null-nested",
-    box(["let n = $state(0);", "return <button onClick={() => setTimeout(() => { n!++; }, 10)}>+</button>;"]),
-    "n!++",
-    "State assigned inside a function nested in client code",
-    3,
-  ],
-  [
-    "call-nested",
-    box(["let n = $state(0);", "const inc = () => (n += 1);", "return <button onClick={() => setTimeout(() => inc(), 1000)}>{n}</button>;"]),
-    "inc(), 1000",
-    "State assigned inside a function nested in client code",
-    3,
-  ],
-  [
-    "call-then",
-    box(["let n = $state(\"\");", "const done = (t: string) => (n = t);", "return <button onClick={() => fetch(\"/\").then((r) => r.text()).then((t) => done(t))}>{n}</button>;"]),
-    "done(t)",
-    "State assigned inside a function nested in client code",
-    3,
-  ],
-  [
-    "call-await",
-    box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={async () => { await Promise.resolve(); inc(); }}>{n}</button>;"]),
-    "inc(); }",
-    "State assigned after an `await`",
-    3,
-  ],
-  [
-    "call-transitive",
-    box(["let n = $state(0);", "const inc = () => (n += 1);", "const twice = () => { inc(); inc(); };", "return <button onClick={() => setTimeout(() => twice(), 10)}>{n}</button>;"]),
-    "twice(), 10",
-    "State assigned inside a function nested in client code",
-    3,
-  ],
+const passives: readonly (readonly [string, string, boolean, boolean])[] = [
+  ["a handler that takes no event", "{() => (n += 1)}", true, false],
+  ["a handler that reads the event", "{(e) => (n += e.deltaY)}", true, false],
+  ["a handler that calls `stopPropagation`", "{(e) => { e.stopPropagation(); n += 1; }}", true, true],
+  ["a handler that calls `preventDefault`", "{(e) => { e.preventDefault(); n += 1; }}", false, false],
+  ["a handler that assigns `returnValue`", "{(e) => { e.returnValue = false; n += 1; }}", false, false],
+  ["a handler that assigns `returnValue` through a type assertion", "{(e) => { (e as WheelEvent).returnValue = false; }}", false, true],
+  ["a handler that assigns `returnValue` in a pattern", "{(e) => { [e.returnValue] = [false]; }}", false, false],
+  ["a handler that reads `returnValue`", "{(e) => { if (e.returnValue) n += 1; }}", true, false],
+  ["a client function that assigns `returnValue`", "{cancel}", false, true],
+  ["a handler that calls `preventDefault` in a nested function", "{(e) => [1].forEach(() => e.preventDefault())}", false, false],
+  ["a handler that passes the event elsewhere", "{(e) => console.log(e)}", false, true],
+  ["a handler that destructures the event", "{({ deltaY }) => (n += deltaY)}", false, true],
+  ["a handler that reads `arguments`", "{function () { arguments[0].preventDefault(); }}", false, false],
+  ["a client function that reads the event", "{read}", true, true],
+  ["a client function that calls `preventDefault`", "{stop}", false, true],
+  ["a client function that passes the event elsewhere", "{pass}", false, true],
+  ["a client function with a `this` parameter that calls `preventDefault`", "{held}", false, true],
+  ["a function expression with a `this` parameter that calls `preventDefault`", "{function (this: HTMLElement, e) { e.preventDefault(); }}", false, false],
+  ["a function expression with a `this` parameter that passes the event elsewhere", "{function (this: HTMLElement, e) { console.log(e); }}", false, true],
 ];
 
 const reviewCompiled: readonly (readonly [string, string])[] = [
@@ -408,7 +346,7 @@ const reviewCoded: readonly (readonly [string, string, string, string])[] = [
   [
     "shorthand-node",
     box(["let n = $state(0);", "return <button onClick={() => (n = wrap.load())}>{n}</button>;"], "", [
-      'import { readFileSync } from "node:fs";',
+      'import { existsSync, readdirSync, readFileSync } from "node:fs";',
       "function load() {",
       '  return readFileSync("x", "utf8").length;',
       "}",
@@ -449,10 +387,34 @@ const reviewCoded: readonly (readonly [string, string, string, string])[] = [
 ];
 
 for (const [name, source] of Object.entries(review)) files[`review/${name}.tsx`] = source;
+const wheels: Readonly<Record<string, string>> = {
+  "{read}": "const read = (e: WheelEvent) => (n += e.deltaY);",
+  "{stop}": "function stop(e: WheelEvent) { e.preventDefault(); }",
+  "{held}": "function held(this: HTMLElement, e: WheelEvent) { e.preventDefault(); }",
+  "{cancel}": "function cancel(e: WheelEvent) { e.returnValue &&= false; }",
+  "{pass}": "function pass(e: WheelEvent) { console.log(e); }",
+};
+passives.forEach(([, handler], index) => {
+  files[`review/passive-${index}.tsx`] = box([
+    "let n = $state(0);",
+    wheels[handler] ?? "",
+    `return <div><p onWheel=${handler}>a</p><p onWheel={() => (n -= 1)} onClick={() => (n = 0)}>{n}</p></div>;`,
+  ]);
+});
+files["review/fired.tsx"] = box(
+  [
+    "let n = $state(0);",
+    "return (",
+    '  <div><img src="/a.png" onLoad={() => (n = 1)} onError={() => (n = 2)} onLoadCapture={() => (n = 3)} onAbort={() => (n = 4)} />',
+    "    <Tag onLoadedMetadata={() => (n = 5)} onLoadedData={() => (n = 6)} onCanPlay={() => (n = 7)} onPlay={() => (n = 8)} />",
+    '    <iframe src="/a/" onLoad={() => (n = 9)} /></div>',
+    ");",
+  ],
+  '{ as: Tag }: { as: "video" | "audio" }',
+);
 escapes.forEach(([, form], index) => {
   files[`review/escape-${index}.tsx`] = twoClicks(form);
 });
-for (const [name, source] of reviewRefusals) files[`review/refuse-${name}.tsx`] = source;
 reviewCompiled.forEach(([, source], index) => {
   files[`review/compiled-${index}.tsx`] = source;
 });
@@ -493,7 +455,7 @@ files["decisions/exports.tsx"] = box(
   ["let n = $state(0);", "return <button onClick={() => (n += 1)}>{n}</button>;"],
   "",
   [
-    'import { readFileSync } from "node:fs";',
+    'import { existsSync, readdirSync, readFileSync } from "node:fs";',
     'import { loadPosts } from "../lib/posts.ts";',
     "const base = 2;",
     "const unused = 9;",
@@ -623,6 +585,98 @@ const final = {
 };
 for (const [name, source] of Object.entries(final)) files[`final/${name}.tsx`] = source;
 
+const branchBox = (child: string, state = "let n = $state(0);"): string => box([state, `return <div onClick={() => { n = 1; }}>${child}</div>;`]);
+const formRefused = "A JSX expression that reads state and holds JSX";
+const branchRefusals: readonly (readonly [string, string, string, string])[] = [
+  ["or", branchBox("{n || <b>x</b>}"), "n ||", formRefused],
+  ["nullish", branchBox("{n ?? <b>x</b>}"), "n ??", formRefused],
+  ["text-side", branchBox('{n ? <b>x</b> : "none"}'), "n ?", formRefused],
+  ["fragment-side", branchBox("{n ? <><b>x</b></> : null}"), "n ?", formRefused],
+  ["array", branchBox("{[n, <b>x</b>]}"), "n, <b>", formRefused],
+  ["map-body-fragment", branchBox("{[1, 2].map((x) => (n === x ? <><b>x</b></> : null))}"), "n ===", formRefused],
+  ["map-body-statements", branchBox("{[1, 2].map((x) => { const on = x > 1; return on && n === x && <b>x</b>; })}"), "n ===", formRefused],
+  ["map-body-around", branchBox("{n > 1 && [1, 2].map((x) => n === x && <b>x</b>)}"), "n > 1", formRefused],
+  ["map-body-textarea", branchBox("<textarea>{[1, 2].map((x) => n === x && <b>x</b>)}</textarea>"), "{[1, 2]", "A branch as a child of `<textarea>`"],
+  ["and-or", branchBox("{n && (n > 1 || <b>x</b>)}"), "n &&", formRefused],
+  ["jsx-condition", branchBox("{[n, <b>x</b>].length > 1 && <i>y</i>}"), "n, <b>", formRefused],
+  ["svg", branchBox("<svg>{n > 0 && <g />}</svg>"), "{n > 0", "A branch inside `<svg>` or `<math>`"],
+  ["textarea", branchBox("<textarea>{n > 0 && <b>x</b>}</textarea>"), "{n > 0", "A branch as a child of `<textarea>`"],
+  [
+    "ref-all",
+    box(["let n = $state(0);", "const all = $ref.all<HTMLElement>();", "return <div onClick={() => { n = all.length; }}>{n > 0 && <p><b ref={all}>x</b></p>}</div>;"]),
+    "ref={all}",
+    "A `$ref.all` on an element inside a branch",
+  ],
+];
+for (const [name, source] of branchRefusals) files[`branches/refuse-${name}.tsx`] = source;
+
+const knownCases: readonly (readonly [string, string, number | undefined])[] = [
+  ["{n && <b>x</b>}", "let n = $state(0);", -1],
+  ["{!n && <b>x</b>}", "let n = $state(0);", 0],
+  ["{(n) ? (<b>x</b>) : <i>y</i>}", "let n = $state(-1);", 0],
+  ["{n === 0 ? null : n === 1 ? <b>x</b> : <i>y</i>}", "let n = $state(1);", 0],
+  ["{n === 0 ? null : n === 1 ? <b>x</b> : <i>y</i>}", "let n = $state(2);", 1],
+  ["{n ? <b>x</b> : undefined}", 'let n: unknown = $state("");', -1],
+  ["{n === null || n === undefined ? <b>x</b> : false}", "let n = $state<unknown>();", 0],
+  ["{(n ?? 3) >= 3 && <b>x</b>}", "let n = $state<number | null>(null);", 0],
+  ["{n && <b>x</b>}", "let n: unknown = $state([]);", 0],
+  ["{n !== 0 && n < 5 && <b>x</b>}", "let n = $state(3);", 0],
+  ["{n + 1 > 0 && <b>x</b>}", "let n = $state(0);", undefined],
+  ["{n && (n > 1 ? <b>x</b> : <i>y</i>)}", "let n = $state(0);", -1],
+  ["{n && (n > 1 ? <b>x</b> : <i>y</i>)}", "let n = $state(1);", 1],
+  ["{n > 1 ? <b>x</b> : n && <i>y</i>}", "let n = $state(1);", 1],
+  ["{n && <b>x</b>}", "let n = $state(Math.random());", undefined],
+  ["{n > 0 && d && <b>x</b>}", "let n = $state(1); const d = $derived(n > 0);", undefined],
+  ["{n > 0 && d && <b>x</b>}", "let n = $state(0); const d = $derived(n > 0);", -1],
+];
+knownCases.forEach(([child, state], index) => {
+  files[`branches/known-${index}.tsx`] = branchBox(child, state);
+});
+files["branches/nested.tsx"] = box(
+  [
+    "let a = $state(true);",
+    "let b = $state(false);",
+    "let c = $state(0);",
+    "const close = $ref<HTMLButtonElement>();",
+    "return (",
+    "  <div onClick={() => { a = !a; b = !b; c = close ? 1 : 2; }}>",
+    "    {a && <p title={String(c)}>{b ? <b>{c}</b> : <Card v={1} />}<button ref={close} onBlur={() => (c = 3)}>x</button></p>}",
+    "    <ul>{[1, 2].map((x) => <li>{c === x && <i>{c}</i>}</li>)}</ul>",
+    "    <u>{c}</u>",
+    "  </div>",
+    ");",
+  ],
+  "",
+  card,
+);
+files["branches/map-body.tsx"] = box([
+  "let n = $state(0);",
+  "return (",
+  "  <ul onClick={() => { n = 1; }}>",
+  "    {[1, 2].map((x, i) => (n === x ? <li>{n}</li> : <li title={String(i)}>no</li>))}",
+  "    {[[1], [2]].map((x) => { return n > 0 && (n > x.length ? <li>a</li> : <li>b</li>); })}",
+  "    {[...[1].map((x) => n === x && <li>c</li>), ...[2].map((x) => n > x && <li>d</li>)]}",
+  "  </ul>",
+  ");",
+]);
+const moving = (child: string, ...lines: string[]): string =>
+  box(["let n = $state(0);", ...lines, `return <div><button onClick={() => (n += 1)}>x</button>{n > 0 ? ${child} : <b>x</b>}</div>;`]);
+const save = "async function save() { n = 1; await 0; n = 2; }";
+const reentrantCases: readonly (readonly [string, string, boolean])[] = [
+  ["no handler a move can set off", moving("<input onInput={() => (n = 0)} />"), false],
+  ["an `async` blur handler", moving("<input onBlur={async () => { n = 0; await 0; n = 1; }} />"), true],
+  ["a blur handler that calls a client function that assigns", moving("<input onBlur={() => reset()} />", "const reset = () => { n = 0; };"), true],
+  ["a blur handler that calls an `async` client function", moving("<input onBlur={() => save()} />", save), true],
+  ["a named `async` blur handler", moving("<input onBlur={save} />", save), true],
+  ["a blur handler that clicks another element", moving("<input onBlur={() => other.click()} />", "const other = $ref<HTMLButtonElement>();").replace("<button", "<button ref={other}"), true],
+  ["an `async` client function given to `addEventListener`", moving("<input />", save, '$client(() => addEventListener("blur", save, true));'), true],
+  ["an `async` callback given to `addEventListener`", moving("<input />", '$client(() => addEventListener("blur", async () => { n = 1; await 0; }, true));'), true],
+];
+reentrantCases.forEach(([, source], index) => {
+  files[`branches/reentrant-${index}.tsx`] = source;
+});
+files["branches/uniform.tsx"] = branchBox("{n > 0 && <b>{n}</b>}<i>{n}</i>");
+
 const derivedBody = ["let n = $state(0);", "const d = $derived(n * 2);"];
 const callBody = ["let n = $state(0);", "const total = () => n + 1;"];
 const prReviewRefusals: readonly (readonly [string, string, string, string, number | "none"])[] = [
@@ -645,10 +699,10 @@ const prReviewRefusals: readonly (readonly [string, string, string, string, numb
   ],
   ["derived-map", box(["let n = $state(0);", "const d = $derived([n]);", "return <ul onClick={() => n++}>{d.map((x) => <li>{x}</li>)}</ul>;"]), "d.map", "A `.map()` whose source reads state", 4],
   ["call-map", box(["let n = $state(0);", "const rows = () => [n];", "return <ul onClick={() => n++}>{rows().map((x) => <li>{x}</li>)}</ul>;"]), "rows().map", "A `.map()` whose source reads state", 4],
-  ["derived-branch", box([...derivedBody, "return <div onClick={() => n++}>{d > 0 && <b>yes</b>}</div>;"]), "d > 0", "A JSX expression that reads state and holds JSX", 3],
-  ["call-branch", box([...callBody, "return <div onClick={() => n++}>{total() > 0 && <b>yes</b>}</div>;"]), "total() > 0", "A JSX expression that reads state and holds JSX", 3],
 ];
 const prReviewCompiled: readonly (readonly [string, string])[] = [
+  ["a derived constant in the condition of a branch", box([...derivedBody, "return <div onClick={() => n++}>{d > 0 && <b>yes</b>}</div>;"])],
+  ["a body function in the condition of a branch", box([...callBody, "return <div onClick={() => n++}>{total() > 0 && <b>yes</b>}</div>;"])],
   ["a derived constant in a host attribute", box([...derivedBody, "const total = () => n + 1;", "return <div onClick={() => n++}><b title={String(d)}>{total()}</b></div>;"])],
   ["a derived constant in a child expression", box([...derivedBody, "const total = () => n + 1;", "return <div onClick={() => n++}><b>{d}</b><i>{String(total())}</i></div>;"])],
   ["a body function that reads no state, passed a call to a component", box(["let n = $state(0);", "const two = () => 2;", "return <div onClick={() => n++}><Card v={two()} />{n}</div>;"], "", card)],
@@ -656,6 +710,157 @@ const prReviewCompiled: readonly (readonly [string, string])[] = [
 for (const [name, source] of prReviewRefusals) files[`pr4/refuse-${name}.tsx`] = source;
 prReviewCompiled.forEach(([, source], index) => {
   files[`pr4/compiled-${index}.tsx`] = source;
+});
+
+const page = (params: string, body: string, jsx: string): string =>
+  `import { Head } from "statosphere";\nvoid Head;\nconst Card = () => <p>Hi</p>;\nvoid Card;\nexport function Box(${params}) {\n${body}\n  return ${jsx};\n}\n`;
+
+const refusedTags: readonly (readonly [string, string, string, string, string])[] = [
+  ["any", "{ as: Tag }: { as: any }", "", "<Tag />", "is `any`"],
+  ["unknown", "{ as }: { as: unknown }", "  const Tag = as as unknown;", "<Tag />", "is `unknown`"],
+  ["error", "", "  const Tag = missing;", "<Tag />", "is `any`"],
+  ["mixed", "{ on }: { on: boolean }", '  const Tag = on ? "p" : Card;', "<Tag />", 'is `"p" | (() => '],
+  ["optional", '{ as: Tag }: { as?: "p" }', "", "<Tag />", 'is `"p" | undefined`'],
+  ["branded", "{ as: Tag }: { as: string & {} }", "", "<Tag />", "is `string & {}`"],
+  ["upper-case", '{ as: Tag }: { as: "p" | "sCRIPT" }', "", "<Tag>x</Tag>", 'is `"p" | "sCRIPT"`'],
+  ["not-a-name", '{ as: Tag }: { as: "p onclick=x" }', "", "<Tag />", 'is `"p onclick=x"`'],
+  ["void", '{ as: Tag }: { as: "div" | "br" }', "", "<Tag />", "children and the closing tag"],
+  ["raw", '{ as: Tag }: { as: "style" | "script" }', "", "<Tag>x</Tag>", "the text inside them"],
+  ["url", '{ as: Tag }: { as: "object" | "div" }', "", '<Tag data="/x" />', "the `data` attribute"],
+  ["media", '{ as: Tag }: { as: "video" | "iframe" }', "", '<Tag src="/x" />', "the `src` attribute"],
+  ["fired", '{ as: Tag }: { as: "video" | "div" }', "", "<Tag onCanPlay={() => {}} />", "a `canplay` handler"],
+  ["wrapper", '{ as: Tag }: { as: "option" | "li" }', "  let n = $state(0);", "<div onClick={() => (n += 1)}><Tag>a {n}</Tag></div>", "text bound to state"],
+  ["foreign", '{ as: Tag }: { as: "svg" | "div" }', "", "<Tag onClick={() => {}} />", "the elements inside them"],
+  ["head-entry", '{ as: Tag }: { as: "meta" | "link" }', "", '<p><Head><Tag /></Head></p>', "an entry of `<Head>`"],
+];
+for (const [name, params, body, jsx] of refusedTags) files[`tags/${name}.tsx`] = page(params, body, jsx);
+
+const acceptedTags: readonly (readonly [string, string, string, string])[] = [
+  ["style-names", '{ as: Tag }: { as: "div" | "style" }', "", "<Tag />"],
+  ["object-alone", '{ as: Tag }: { as: "object" | "div" }', "", '<Tag title="x" />'],
+  ["video-click", '{ as: Tag }: { as: "video" | "div" }', "", "<Tag onClick={() => {}} />"],
+  ["option-alone", '{ as: Tag }: { as: "option" | "li" }', "  let n = $state(0);", "<div onClick={() => (n += 1)}><Tag>{n}</Tag></div>"],
+  ["compound", "{ as: Tag }: { as: (() => never) & { part: string } }", "", "<Tag />"],
+  ["maybe-component", "{ on }: { on: boolean }", "  const Tag = on ? Card : undefined;", "<Tag />"],
+];
+for (const [name, params, body, jsx] of acceptedTags) files[`tags/${name}.tsx`] = page(params, body, jsx);
+
+Object.assign(files, {
+  "tags/state.tsx": 'export function Box() {\n  let Tag = $state<"h1" | "h2">("h1");\n  return <div onClick={() => (Tag = "h2")}><Tag>x</Tag></div>;\n}\n',
+  "tags/derived.tsx":
+    'export function Box() {\n  let n = $state(0);\n  const Tag = $derived(n > 1 ? "h1" : "h2");\n  return <div onClick={() => (n += 1)}><Tag>x</Tag></div>;\n}\n',
+  "tags/plain.tsx":
+    'export function Box() {\n  let n = $state(0);\n  const Tag = n > 1 ? "h1" : "h2";\n  return <div onClick={() => (n += 1)}><Tag>x</Tag></div>;\n}\n',
+  "tags/state-in-expression.tsx":
+    'export function Box({ on }: { on: boolean }) {\n  let Tag = $state<"h1" | "h2">("h1");\n  return <div onClick={() => (Tag = "h2")}>{on && <Tag>x</Tag>}</div>;\n}\n',
+  "tags/live.tsx": [
+    'export function Box({ as: Tag, rows, p }: { as: "ul" | "ol"; rows: { id: string }[]; p: { step: number } }) {',
+    "  let n = $state(p.step);",
+    "  const twice = $derived(n * 2);",
+    '  return <Tag style={{ color: n > 1 ? "red" : "blue" }} onClick={() => (n += p.step)}>{rows.map((row) => <li title={row.id} hidden={n > 1} onClick={() => console.log(row.id)}>{twice}</li>)}</Tag>;',
+    "}",
+    "",
+  ].join("\n"),
+  "tags/reflected.tsx": [
+    'export function Box({ as: Tag }: { as: "a" | "button" }) {',
+    "  let off = $state(false);",
+    "  return <Tag disabled={off} onClick={() => (off = true)}>x</Tag>;",
+    "}",
+    "",
+  ].join("\n"),
+  "tags/spread.tsx": 'export function Box({ as: Tag, ...rest }: { as: "p" | "div" }) {\n  return <Tag {...rest} />;\n}\n',
+  "tags/reserved.tsx": 'export function Box({ as: Tag }: { as: "p" | "div" }) {\n  return <Tag data-c="x" />;\n}\n',
+});
+
+files["tags/layout.tsx"] = page('{ as: Tag }: { as: "body" | "div" }', "", "<Tag />");
+for (const name of readdirSync(join(repoRoot, "fixtures"))) {
+  const folder = join(repoRoot, "fixtures", name);
+  if (!existsSync(join(folder, "input.tsx"))) continue;
+  const outputs = ["server.ts", "client.ts", "layout.server.ts"];
+  for (const file of readdirSync(folder).filter((file) => /\.tsx?$/.test(file) && !outputs.includes(file))) {
+    files[`all/${name}/${file}`] = readFileSync(join(folder, file), "utf8");
+  }
+}
+
+const generics: readonly (readonly [string, string, string, readonly string[] | undefined | "SS1013"])[] = [
+  ["names", 'T extends "h2" | "h1"', "T", ["h1", "h2"]],
+  ["through-another", 'U extends "ul" | "ol", T extends U', "T", ["ol", "ul"]],
+  ["component", "T extends () => never", "T", undefined],
+  ["unconstrained", "T", "T", "SS1013"],
+  ["mixed", 'T extends "h1" | (() => never)', "T", "SS1013"],
+  ["string", "T extends string", "T", "SS1013"],
+  ["void", 'T extends "br" | "div"', "T", "SS1013"],
+  ["defaulted", 'T extends "h1" | "h2"', "T | undefined", "SS1013"],
+];
+for (const [name, parameters, as] of generics) {
+  files[`generic/${name}.tsx`] = `export function Box<${parameters}>({ as: Tag }: { as: ${as} }) {\n  return <Tag />;\n}\n`;
+}
+files["generic/two.tsx"] = [
+  'export function Box<A extends "h1" | "h2", B extends () => never>({ a: One, b: Two }: { a: A; b: B }) {',
+  "  return <p><One>x</One><Two /><One>y</One></p>;",
+  "}",
+  "",
+].join("\n");
+
+const refForm = "A call of `$ref` that is not the whole initialiser of a `const` at the top level of a component body";
+const refValue = "A `ref` attribute whose value is not the name of a ref of the same component";
+const inBox = (line: string, jsx = "<button onClick={() => (n += 1)}>{n}</button>"): string => box(["let n = $state(0);", line, `return ${jsx};`]);
+const pressing = (handler: string): string => box(["let n = $state(0);", `return <button onClick={${handler}}>{n}</button>;`]);
+const lifecycleRefusals: readonly (readonly [string, string, string, string])[] = [
+  ["effect-nested", inBox("if (true) $effect(() => {});"), "$effect", "A call of `$effect` that is not a statement at the top level of a component body"],
+  ["effect-value", inBox("const e = $effect(() => {});"), "$effect", "A call of `$effect` that is not a statement at the top level of a component body"],
+  ["client-outside", "$client(() => {});\nexport function Box() {\n  return <p />;\n}\n", "$client", "A call of `$client` that is not a statement at the top level of a component body"],
+  ["effect-named", inBox("const run = () => {}; $effect(run);"), "run);", "A call of `$effect` whose argument is not one inline function"],
+  ["client-empty", inBox("$client();"), "$client", "A call of `$client` whose argument is not one inline function"],
+  ["effect-async", inBox("$effect(async () => {});"), "async", "An `async` function given to `$effect`"],
+  ["effect-generator", inBox("$effect(function* () {});"), "function*", "A generator function given to `$effect`"],
+  ["ref-let", inBox("let r = $ref();", "<p ref={r}>{n}</p>"), "$ref()", refForm],
+  ["ref-part", inBox("const r = [$ref()];"), "$ref()", refForm],
+  ["ref-component", box(["const r = $ref();", "return <div><Card ref={r} /></div>;"], "", card), "ref=", "A `ref` attribute on a component"],
+  ["ref-other-value", inBox('const r = "x";', "<p ref={r}>{n}</p>"), "ref=", refValue],
+  ["ref-static-value", box(['const r = "x";', "return <p ref={r} />;"]), "ref=", refValue],
+  ["ref-outside-return", box(["const r = $ref();", "$client(() => r.focus());", "const p = <p ref={r} />;", "return <div>{p}</div>;"]), "ref=", "A `ref` on JSX outside the `return` of a live component"],
+  ["generator", pressing("() => { function* g() { n = 1; yield 1; } g(); }"), "function*", "A generator function in client code that can assign state"],
+  ["for-await", pressing("async () => { for await (const x of []) n = Number(x); }"), "for await", "A `for await` loop in client code that can assign state"],
+  ["class-field", pressing("() => { class A { x = (n = 1); } new A(); }"), "n = 1", "State assigned in a class field"],
+  ["named-in-build", inBox("const inc = () => (n += 1); const all = [inc];", "<button onClick={inc}>{all.length}</button>"), "inc];", "A client function named as a value in code the build evaluates"],
+];
+for (const [name, source] of lifecycleRefusals) files[`lifecycle/refuse-${name}.tsx`] = source;
+Object.assign(files, {
+  "lifecycle/effect.tsx": box(["$effect(() => {});", "return <p>x</p>;"]),
+  "lifecycle/client.tsx": box(["$client(() => {});", "return <p>x</p>;"]),
+  "lifecycle/client-async.tsx": box(["$client(async () => {", "  await 0;", "});", "return <p>x</p>;"]),
+  "lifecycle/ref.tsx": box(["const r = $ref();", "return <p ref={r}>x</p>;"]),
+  "lifecycle/masks.tsx": box(
+    [
+      "let a = $state(0);",
+      "let b = $state(0);",
+      "let c = $state(0);",
+      "const twice = $derived(b * 2);",
+      "const show = () => twice;",
+      "$effect(() => console.log(a));",
+      "$effect(() => { show(); return () => console.log(1); });",
+      "$effect(() => { setTimeout(() => console.log(c)); });",
+      "$effect(() => { if (a) c = 1; });",
+      "$effect(() => {});",
+      "return <button onClick={() => { a += 1; b += 1; }}>{a}</button>;",
+    ],
+  ),
+  "lifecycle/refs.tsx": box(
+    [
+      "const root = $ref();",
+      "const one = $ref();",
+      "const many = $ref.all();",
+      "const unread = $ref();",
+      "$client(() => console.log(root, { one }, many.length));",
+      "return <div ref={root}><b ref={one} /><i ref={many} /><u ref={unread} /><i ref={many} /></div>;",
+    ],
+  ),
+  "lifecycle/ref-twice.tsx": box(["const r = $ref();", "return <div><b ref={r} /><i ref={r} /></div>;"]),
+  "lifecycle/ref-called.tsx": box(["const r = $ref<HTMLElement>();", "const wide = () => r.clientWidth;", "$client(() => console.log(wide()));", "const w = wide();", "return <div ref={r}>{w}</div>;"]),
+  "lifecycle/ref-named.tsx": box(["const r = $ref<HTMLElement>();", "const wide = () => r.clientWidth;", "const all = () => [1].map(wide);", "$client(() => console.log(all()));", "const w = all();", "return <div ref={r}>{w}</div>;"]),
+  "lifecycle/ref-static-read.tsx": box(["const r = $ref<HTMLElement>();", "return <div ref={r}>{r.title}</div>;"]),
+  "lifecycle/jsx.tsx": ["const icon = <b>x</b>;", box(["$client(() => console.log(icon));", "return <p>x</p>;"])].join("\n"),
 });
 
 const root = writeSite("analyse-unit", files);
@@ -670,7 +875,10 @@ function inputOf(file: string, pageModule = false): AnalyseInput {
 function workOf(file: string, pageModule = false): Work {
   return {
     input: inputOf(file, pageModule),
+    tags: [],
+    fetched: undefined,
     components: [],
+    refAttributes: [],
     diagnostics: [],
     module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [] },
   };
@@ -739,7 +947,7 @@ describe("component discovery", () => {
     assert.equal(text.slice(card.fn.start, card.fn.end), text.trimEnd());
     assert.equal(card.id, "");
     assert.equal(card.nested, false);
-    assert.deepEqual(card.flush, { blocks: [] });
+    assert.deepEqual(card.flush, { blocks: [], reentrant: false });
   });
 });
 
@@ -795,8 +1003,8 @@ describe("named refusals 7 to 24", () => {
     });
   }
 
-  test("the 24 rows hold 38 cases, with refusals 1 to 6", () => {
-    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 38);
+  test("the rows that are left hold 23 cases, with refusals 1 to 6", () => {
+    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 23);
   });
 });
 
@@ -889,7 +1097,7 @@ describe("the model of Counter", () => {
         [2, "click", true, 1, "(count += step)"],
       ],
     );
-    assert.deepEqual(counter?.flush, { blocks: [{ mask: undefined, bindings: [0] }] });
+    assert.deepEqual(counter?.flush, { blocks: [{ mask: undefined, bindings: [0] }], reentrant: false });
   });
 
   test("costs two batched requests and the six that prime its props type", () => {
@@ -1128,7 +1336,7 @@ describe("the flush plan of fixtures/derived", () => {
 
   test("a component whose bindings all read one mask has one block with no mask", () => {
     const [counter] = analyse({ ...inputOf("counter/input.tsx", true), srcDir: join(root, "counter") }).model.components;
-    assert.deepEqual(counter?.flush, { blocks: [{ mask: undefined, bindings: [0] }] });
+    assert.deepEqual(counter?.flush, { blocks: [{ mask: undefined, bindings: [0] }], reentrant: false });
   });
 });
 
@@ -1201,6 +1409,31 @@ describe("review fixes", () => {
     });
   });
 
+  passives.forEach(([name, , passive, direct], index) => {
+    test(`${name} ${passive ? "gets a passive listener" : "gets a listener that is not passive"}`, () => {
+      const { box, diagnostics } = modelOf(`passive-${index}`);
+      assert.deepEqual(diagnostics, []);
+      assert.deepEqual(box?.handlers.map((h) => [h.event, h.passive, h.delegated]), [["wheel", passive, !direct], ["wheel", true, true], ["click", false, false]]);
+    });
+  });
+
+  test("a handler has the test for its event having fired only on the elements of SPEC 9.2", () => {
+    const { box, diagnostics } = modelOf("fired");
+    assert.deepEqual(diagnostics, []);
+    const loaded = ["complete", "naturalWidth > 0"];
+    assert.deepEqual(box?.handlers.map((h) => [h.event, h.fired]), [
+      ["load", loaded],
+      ["error", ["complete", "naturalWidth === 0"]],
+      ["load", loaded],
+      ["abort", undefined],
+      ["loadedmetadata", ["readyState >= 1"]],
+      ["loadeddata", ["readyState >= 2"]],
+      ["canplay", ["readyState >= 3"]],
+      ["play", undefined],
+      ["load", undefined],
+    ]);
+  });
+
   test("a props type the walk cannot look inside may hold Html, so the ownership filter is on", () => {
     assert.equal(modelOf("intersection").box?.nested, true);
     assert.equal(modelOf("typeParameter").box?.nested, true);
@@ -1222,15 +1455,6 @@ describe("review fixes", () => {
     assert.deepEqual(diagnostics.map((d) => d.code), ["SS1132"]);
     assert.match(diagnostics[0]?.message ?? "", /comes from `process\.env`\./);
   });
-
-  for (const [name, , marker, what, milestone] of reviewRefusals) {
-    test(`refuses ${name}`, () => {
-      const file = `review/refuse-${name}.tsx`;
-      assert.throws(() => analyse(inputOf(file)), {
-        message: `${at(file, marker)}: ${what} is not compiled yet; it arrives in Milestone ${milestone}.`,
-      });
-    });
-  }
 
   reviewCompiled.forEach(([name], index) => {
     test(`compiles ${name}`, () => {
@@ -1343,7 +1567,7 @@ describe("the final review of Milestone 1", () => {
   test("a client function named as a value in server code is refused, and a server function is not", () => {
     const file = "final/serverValue.tsx";
     assert.throws(() => analyse(inputOf(file)), {
-      message: `${at(file, "inc);")}: A client function named anywhere but as a callee or as an \`on*\` value is not compiled yet; it arrives in Milestone 3.`,
+      message: `${at(file, "inc);")}: A client function named as a value in code the build evaluates is not compiled yet; no milestone builds it yet.`,
     });
     assert.deepEqual(modelOf("serverFunctionValue").diagnostics, []);
   });
@@ -1417,5 +1641,276 @@ describe("process under the tsconfig of SPEC 5.2, with no Node types loaded", ()
 
   test("a name process declared in the module's own file is not Node", () => {
     assert.deepEqual(run("local.tsx").diagnostics, []);
+  });
+});
+
+describe("tags held in a variable", () => {
+  for (const [name, , , , expected] of refusedTags) {
+    test(`SS1013: ${name}`, () => {
+      const { diagnostics } = analyse(inputOf(`tags/${name}.tsx`));
+      assert.deepEqual(diagnostics.map((d) => d.code), ["SS1013"]);
+      const [found] = diagnostics;
+      assert.ok(found?.message.includes(expected), found?.message);
+      assert.equal(files[`tags/${name}.tsx`]?.slice(found?.start, found?.end), "Tag");
+    });
+  }
+
+  for (const [name] of acceptedTags) {
+    test(`accepted: ${name}`, () => assert.deepEqual(analyse(inputOf(`tags/${name}.tsx`)).diagnostics, []));
+  }
+
+  for (const [name, parameters, as, expected] of generics) {
+    test(`<${parameters}> with a tag of type ${as} is judged by the constraint`, () => {
+      const { model, diagnostics } = analyse(inputOf(`generic/${name}.tsx`));
+      assert.deepEqual(diagnostics.map((d) => d.code), expected === "SS1013" ? ["SS1013"] : []);
+      if (expected !== "SS1013") assert.deepEqual(model.tags.map((tag) => tag.names), [expected]);
+    });
+  }
+
+  test("the constraints of a module are asked for in one request, and only when a tag has a type parameter", () => {
+    const asked = (file: string): number[] => {
+      const sizes: number[] = [];
+      const counting = {
+        ...session,
+        constraints(types: Parameters<typeof session.constraints>[0]) {
+          if (types.length > 0) sizes.push(types.length);
+          return session.constraints(types);
+        },
+      };
+      analyse({ ...inputOf(file), session: counting, queries: createQueries(counting) });
+      return sizes;
+    };
+    assert.deepEqual(asked("generic/two.tsx"), [2]);
+    assert.deepEqual(asked("tags/live.tsx"), []);
+  });
+
+  test("<html>, <head> and <body> disagree with other names in the root layout only", () => {
+    const input = inputOf("tags/style-names.tsx");
+    assert.deepEqual(analyse({ ...input, rootLayout: true }).diagnostics, []);
+    assert.deepEqual(analyse(inputOf("tags/layout.tsx")).diagnostics, []);
+    const { diagnostics } = analyse({ ...inputOf("tags/layout.tsx"), rootLayout: true });
+    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1013"]);
+  });
+
+  test("a tag that is state or a derived constant is SS1104, one declared from state SS1105, and one inside an expression a named refusal", () => {
+    assert.deepEqual(analyse(inputOf("tags/state.tsx")).diagnostics.map((d) => d.code), ["SS1104"]);
+    assert.deepEqual(analyse(inputOf("tags/derived.tsx")).diagnostics.map((d) => d.code), ["SS1104"]);
+    assert.deepEqual(analyse(inputOf("tags/plain.tsx")).diagnostics.map((d) => d.code), ["SS1105"]);
+    assert.throws(() => analyse(inputOf("tags/state-in-expression.tsx")), /A JSX expression that reads state and holds JSX/);
+  });
+
+  test("the names are sorted, and a component has none", () => {
+    assert.deepEqual(analyse(inputOf("tags/live.tsx")).model.tags.map((tag) => tag.names), [["ol", "ul"]]);
+    assert.deepEqual(analyse(inputOf("tags/compound.tsx")).model.tags.map((tag) => tag.names), [undefined]);
+  });
+
+  test("it is the root of a live component, with its own bindings and handlers", () => {
+    const { model, diagnostics } = analyse(inputOf("tags/live.tsx"));
+    assert.deepEqual(diagnostics, []);
+    const [box] = model.components;
+    assert.equal(box?.live, true);
+    assert.equal(box?.nested, false);
+    assert.equal(box?.rootHtml, true);
+    assert.deepEqual(box?.bindings.map((b) => [b.element, b.target.kind]), [[-1, "style"], [0, "property"], [0, "text"]]);
+    assert.deepEqual(box?.handlers.map((h) => h.element), [-1, 0]);
+  });
+
+  test("a reflected property is used only when every name has it", () => {
+    const [box] = analyse(inputOf("tags/reflected.tsx")).model.components;
+    assert.deepEqual(box?.bindings.map((b) => b.target), [{ kind: "boolean", name: "disabled" }]);
+  });
+
+  test("a spread and a reserved attribute on it follow the rules of a host element", () => {
+    assert.throws(() => analyse(inputOf("tags/spread.tsx")), /A spread attribute on a host element/);
+    assert.deepEqual(analyse(inputOf("tags/reserved.tsx")).diagnostics.map((d) => d.code), ["SS1012"]);
+  });
+});
+
+describe("one type request per module", () => {
+  const typeCalls = (input: AnalyseInput): number => {
+    let calls = 0;
+    const counting = {
+      ...session,
+      types(nodes: Parameters<typeof session.types>[0]) {
+        calls += 1;
+        return session.types(nodes);
+      },
+    };
+    analyse({ ...input, session: counting, queries: createQueries(counting) });
+    return calls;
+  };
+
+  test("no request for a static module with no tag held in a variable", () => {
+    assert.equal(typeCalls(inputOf("found/static.tsx")), 0);
+  });
+
+  for (const file of ["tags/object-alone.tsx", "tags/live.tsx", "tags/reflected.tsx", "tags/option-alone.tsx", "refuse/component-spread.tsx"]) {
+    test(`one request for ${file}`, () => assert.equal(typeCalls(inputOf(file)), 1));
+  }
+
+  for (const name of readdirSync(join(repoRoot, "fixtures")).filter((folder) => folder !== "diagnostics").sort()) {
+    test(`at most one request for fixtures/${name}`, () => {
+      assert.ok(typeCalls(inputOf(`all/${name}/input.tsx`, true)) <= 1);
+    });
+  }
+});
+
+describe("refs, effects, `$client` and runs", () => {
+  const boxOf = (name: string) => {
+    const file = `lifecycle/${name}.tsx`;
+    const { model, diagnostics } = analyse(inputOf(file));
+    const component = model.components.find((c) => c.name === "Box");
+    assert.ok(component);
+    return { component, diagnostics, slice: (range: { start: number; end: number }) => (files[file] as string).slice(range.start, range.end) };
+  };
+
+  for (const [name, , marker, what] of lifecycleRefusals) {
+    test(`refuses ${name}`, () => {
+      const file = `lifecycle/refuse-${name}.tsx`;
+      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
+    });
+  }
+
+  test("`$effect` and `$client` make a component live, and `$ref` does not", () => {
+    assert.deepEqual(
+      ["effect", "client", "client-async", "ref"].map((name) => boxOf(name).component.live),
+      [true, true, true, false],
+    );
+  });
+
+  test("an effect depends on the state its body reads, through derived constants, client functions and nested functions", () => {
+    const { component } = boxOf("masks");
+    assert.deepEqual(component.effects.map((e) => [e.mask, e.assigns, e.calls, e.cleanup]), [
+      [1, 0, true, "maybe"],
+      [2, 0, true, "function"],
+      [4, 0, true, "none"],
+      [1, 4, false, "none"],
+      [0, 0, false, "none"],
+    ]);
+  });
+
+  test("only a ref client code reads marks its element, and the root is -1", () => {
+    const { component, slice } = boxOf("refs");
+    assert.deepEqual(component.refs.map((r) => [r.name, r.all, r.elements, r.reads.map(({ range, shorthand }) => [slice(range), shorthand])]), [
+      ["root", false, [-1], [["root", false]]],
+      ["one", false, [0], [["one", true]]],
+      ["many", true, [1, 2], [["many", false]]],
+      ["unread", false, [], []],
+    ]);
+    assert.equal(component.elements.length, 3);
+  });
+
+  test("a ref on two elements is SS1110 at the second", () => {
+    const { diagnostics } = boxOf("ref-twice");
+    assert.deepEqual(diagnostics.map((d) => [d.code, d.start]), [["SS1110", (files["lifecycle/ref-twice.tsx"] as string).lastIndexOf("ref=")]]);
+  });
+
+  test("a ref read by the build is SS1111, in a static component and through a client function the build calls", () => {
+    assert.deepEqual(boxOf("ref-static-read").diagnostics.map((d) => d.code), ["SS1111"]);
+    const { diagnostics } = boxOf("ref-called");
+    assert.deepEqual(diagnostics.map((d) => [d.code, d.start]), [["SS1111", (files["lifecycle/ref-called.tsx"] as string).indexOf("wide();\n")]]);
+    assert.deepEqual(boxOf("ref-named").diagnostics.map((d) => [d.code, d.start]), [["SS1111", (files["lifecycle/ref-named.tsx"] as string).indexOf("all();\n")]]);
+  });
+
+  test("client code that reads module-scope JSX is SS1134", () => {
+    const { diagnostics } = boxOf("jsx");
+    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1134"]);
+    assert.match(diagnostics[0]?.message ?? "", /`icon`, a module-scope declaration that holds JSX/);
+    assert.match(diagnostics[0]?.fix ?? "", /client code cannot create HTML/);
+  });
+});
+
+describe("branches", () => {
+  const boxOf = (name: string) => {
+    const { model, diagnostics } = analyse(inputOf(`branches/${name}.tsx`));
+    assert.deepEqual(diagnostics, []);
+    const component = model.components.find((c) => c.name === "Box");
+    assert.ok(component);
+    return component;
+  };
+
+  for (const [name, , marker, what] of branchRefusals) {
+    test(`refuses ${name}`, () => {
+      const file = `branches/refuse-${name}.tsx`;
+      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
+    });
+  }
+
+  knownCases.forEach(([child, state, constant], index) => {
+    test(`the case of ${child} with ${state} is ${constant}`, () => {
+      assert.deepEqual(boxOf(`known-${index}`).conditionals.map((c) => c.constant), [constant]);
+    });
+  });
+
+  test("a branch records its sides, its mask, the side around it and how many copies there are", () => {
+    const { conditionals, elements, refs } = boxOf("nested");
+    assert.deepEqual(
+      conditionals.map((c) => [c.sides.map((side) => [side.marker, side.component]), c.mask, c.scope, c.each, c.constant]),
+      [
+        [[[0, undefined]], 1, undefined, "one", 0],
+        [[[1, undefined], [2, "Card"]], 2, 0, "one", 1],
+        [[[4, undefined]], 4, undefined, "many", undefined],
+      ],
+    );
+    assert.deepEqual(elements.map((e) => [e.marker, e.scope, e.each, e.count]), [
+      [0, undefined, "one", "one"],
+      [1, 0, "one", "one"],
+      [2, 0, "one", "one"],
+      [3, 0, "one", "one"],
+      [4, undefined, "many", "many"],
+      [5, undefined, "one", "one"],
+    ]);
+    assert.deepEqual(refs.map((ref) => ref.elements), [[3]]);
+  });
+
+  test("a conditional that is the whole body of a `.map()` callback is a branch with one copy for each row", () => {
+    const { conditionals, elements, captures } = boxOf("map-body");
+    const text = files["branches/map-body.tsx"] as string;
+    assert.deepEqual(
+      conditionals.map((c) => [text.slice(c.site.start, c.site.end), c.sides.map((side) => side.marker), c.mask, c.scope, c.each, c.constant]),
+      [
+        ["(n === x ? <li>{n}</li> : <li title={String(i)}>no</li>)", [0, 1], 1, undefined, "many", undefined],
+        ["n > 0 && (n > x.length ? <li>a</li> : <li>b</li>)", [2, 3], 1, undefined, "many", -1],
+        ["n === x && <li>c</li>", [4], 1, undefined, "many", undefined],
+        ["n > x && <li>d</li>", [5], 1, undefined, "many", undefined],
+      ],
+    );
+    assert.deepEqual(elements.map((e) => [e.marker, e.count]), [0, 1, 2, 3, 4, 5].map((marker) => [marker, "many"]));
+    assert.deepEqual(captures.map((c) => [c.scope, c.element]), [["iteration", 0], ["iteration", 2], ["iteration", 4], ["iteration", 5]]);
+  });
+
+  test("the flush plan keeps document order and puts what a side holds inside its block", () => {
+    const { flush } = boxOf("nested");
+    assert.equal(flush.reentrant, true);
+    assert.deepEqual(flush.blocks, [
+      {
+        mask: 1,
+        conditional: 0,
+        sides: [
+          [
+            { mask: 4, bindings: [0] },
+            { mask: 2, conditional: 1, sides: [[{ mask: 4, bindings: [1] }], []] },
+          ],
+        ],
+      },
+      { mask: 4, conditional: 2, sides: [[{ mask: undefined, bindings: [2] }]] },
+      { mask: 4, bindings: [3] },
+    ]);
+  });
+
+  reentrantCases.forEach(([name, , expected], index) => {
+    test(`the flush ${expected ? "is" : "is not"} guarded with ${name}`, () => {
+      assert.equal(boxOf(`reentrant-${index}`).flush.reentrant, expected);
+    });
+  });
+
+  test("a side whose bindings read what its condition reads needs no mask", () => {
+    assert.deepEqual(boxOf("uniform").flush, {
+      blocks: [
+        { mask: undefined, conditional: 0, sides: [[{ mask: undefined, bindings: [0] }]] },
+        { mask: undefined, bindings: [1] },
+      ],
+      reentrant: false,
+    });
   });
 });

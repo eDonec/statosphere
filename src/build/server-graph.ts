@@ -1,7 +1,7 @@
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type BuildContext, context, type Metafile } from "esbuild";
-import { fiveLetterIds, idKey } from "../compiler/analyse/ids.ts";
+import { behaviourOf, fiveLetterIds, idKey } from "../compiler/analyse/ids.ts";
 import type { ModelCache } from "../compiler/analyse/cache.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
@@ -31,6 +31,7 @@ export interface ServerBuild {
   diagnostics: readonly Diagnostic[];
   components: readonly LiveComponent[];
   models: ReadonlyMap<string, Analysis>;
+  codes: ReadonlyMap<string, string>;
 }
 
 interface Registered extends LiveComponent {
@@ -81,7 +82,7 @@ export function createServerGraph(
 ): ServerGraph {
   const absRoot = resolve(root);
   const store = dev?.store ?? createModuleStore(cacheDir(absRoot));
-  const record: ServerRecord = { modules: new Map(), assets: new Map(), diagnostics: [] };
+  const record: ServerRecord = { modules: new Map(), codes: new Map(), assets: new Map(), behaviours: new Set(), diagnostics: [] };
   const srcDir = resolve(absRoot, config.srcDir);
   const models = new Map<string, Analysis>();
   const ids = new Map<string, string>();
@@ -103,6 +104,9 @@ export function createServerGraph(
     ...(dev === undefined ? {} : { dev: true, cache: dev.cache }),
   });
 
+  const behaviours = (): Registered[] =>
+    [...record.behaviours].map((file) => ({ ...behaviourOf({ file, root: absRoot, srcDir, ids, dev: dev !== undefined }), file, behaviour: true }));
+
   const registry = (): Registered[] =>
     [...models.values()]
       .flatMap(({ model }) =>
@@ -115,6 +119,7 @@ export function createServerGraph(
             key: idKey({ file: model.file, root: absRoot, srcDir }, component),
           })),
       )
+      .concat(behaviours())
       .sort((a, b) => byCodeUnit(a.id, b.id) || byCodeUnit(a.key, b.key));
 
   const routeFiles = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort();
@@ -209,6 +214,7 @@ export function createServerGraph(
         diagnostics: [...record.diagnostics].sort(compareDiagnostics),
         components: registry().map(({ key: _key, ...component }) => component),
         models: new Map([...models].sort(([a], [b]) => byCodeUnit(a, b))),
+        codes: new Map(record.codes),
       };
     },
     async close() {

@@ -235,7 +235,7 @@ export default defineConfig({
 | `budgets`        | see 25        | Byte limits that fail the build                                                                          |
 | `redirects`      | `{}`          | Map of old path to new path or URL                                                                       |
 | `links`          | `"error"`     | What to do about a broken internal link: `"error"`, `"warn"`, `"off"`                                    |
-| `load`           | see 10.3      | `visibleMargin`, `idleTimeout`                                                                           |
+| `load`           | see 10.3      | `{ visibleMargin, idleTimeout }`: a margin in the syntax of `IntersectionObserver`'s `rootMargin` (lengths in `px` or `%`), and a whole number of milliseconds of at least 0 |
 | `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links                                   |
 | `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin    |
 | `workers`        | `"auto"`      | The most render workers a build opens, a whole number of at least 1. `"auto"` allows one per processor less one ([section 17.1](#171-steps)) |
@@ -258,13 +258,23 @@ Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` 
 
 `stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1`. On `localhost` it listens on both `127.0.0.1` and `::1`. With `--host`, a request whose `Host` header names another host is refused: `--host localhost` accepts `localhost`, `127.0.0.1` and `[::1]`, and `--host 0.0.0.0` or `--host ::` accepts those and the addresses of the machine's own network interfaces, so another device on the network can open the preview by IP address.
 
+`stato explain <name>` takes a component's name, or `<file>#<name>` when two components share it. It takes `--config`. A behaviour is not a component and is not explained. A name that is unknown or ambiguous is an error that lists the candidates as `<file>#<name>`. Where one file declares the name twice, the first in source order is explained and a note on standard error says so. The command does not render. It prints these parts in this order, each under a line `== <title> ==`:
+
+| Title       | Holds                                                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `component` | The file, the name, the id, and `live` or `static`                                                                     |
+| `markers`   | One line per marker: its number, the tag, and `binding`, `handler`, `ref` or `branch` for what uses it                 |
+| `captures`  | One line per capture: its slot, its scope and the expression as written                                                |
+| `server`    | The server module as a build emits it, before esbuild                                                                  |
+| `client`    | The client module, for a live component                                                                                |
+
 The binary is `stato`. An unrelated npm package already owns the name `stato`, so `npx stato` would run that package. The `statosphere` package therefore also exposes a `statosphere` binary, and docs write `npx statosphere` for one-off runs and `stato` inside package scripts.
 
 ## 6. Pages and routing
 
 ### 6.1 Files to routes
 
-Routes come from files under `src/pages/`. A name starting with `_` is never a route.
+Routes come from files under `src/pages/`. A name starting with `_` is never a route, and neither is a `.client.ts` file, which is a behaviour ([section 14](#14-behaviours-the-escape-hatch)).
 
 | File                            | Route                       | Output (`urls: "directory"`) | Output (`urls: "file"`) |
 | ------------------------------- | --------------------------- | ---------------------------- | ----------------------- |
@@ -361,7 +371,7 @@ Version 1 has no built-in internationalisation. The supported pattern is a `[loc
 
 A component is a function from props to JSX. It may be `async`. Components are used only through JSX; calling one as a plain function is unsupported, because the compiler threads a hidden render context through JSX calls.
 
-A component is **live** when its body declares `$state` or uses another rune that produces client code, or writes an `on*` handler on a host element, or when it declares a live prop ([8.12](#812-live-props)). `$derived` alone does not make a component live: a derived constant that no client code reads compiles to nothing ([8.3](#83-derived-constants)). `use` does not make a component live: the element it is written on becomes a root of its own ([section 14](#14-behaviours-the-escape-hatch)). Otherwise it is **static** and leaves no trace in the browser.
+A component is **live** when its body declares `$state`, calls `$effect` or `$client`, or uses another rune that produces client code, or writes an `on*` handler on a host element, or when it declares a live prop ([8.12](#812-live-props)). `$derived` alone does not make a component live: a derived constant that no client code reads compiles to nothing ([8.3](#83-derived-constants)). `$ref` alone does not either, and a ref that no client code reads compiles to nothing ([8.5](#85-refs)). `use` does not make a component live: the element it is written on becomes a root of its own ([section 14](#14-behaviours-the-escape-hatch)). Otherwise it is **static** and leaves no trace in the browser.
 
 A live component:
 
@@ -369,6 +379,24 @@ A live component:
 - **must** be declared at the top level of its module, have one `return`, and write its handlers and bindings in the JSX of that `return`. A live component declared inside another function, one with several `return` statements, and a handler or binding on JSX outside the `return` are refused until a milestone builds them ([section 26](#26-milestones)).
 - **must not** be `async` if client code reads a value computed after an `await` that the compiler cannot capture (`SS1002`). Awaiting and then capturing a plain value is fine. The rule is decided by type: `SS1002` is client code reading a build-time value whose static type has a `then` property.
 - may accept `children` and other JSX-valued props. These are rendered at build time and placed as opaque HTML. Client code cannot read them (`SS1003`). The rule is decided by type: `SS1003` is a capture whose type holds `Html`, the type of rendered JSX.
+
+**Tags held in a variable.** A JSX tag may be a name whose value is a host element's name:
+
+```tsx
+const Heading = isH1 ? "h1" : "h2";
+
+<Heading class="title">{text}</Heading>
+```
+
+`<Heading>` is written as that element, with its attributes and children.
+
+- The rule is decided by type. A tag that is a name or a property access, and not a lower-case name, is a host element when every member of its static type is a string literal, and a component when no member is. Where the name is declared does not matter: it may be a `const`, a prop or an import. A tag whose type is a type parameter is judged by its constraint; a type parameter that is only one member of a union is not.
+- Such a tag is a host element for every rule. It may be the root of a live component, carry handlers, bindings, `ref` and `use`, and be a branch. A React attribute name on it is `SS1010`, and `load` on it without `use` is `SS1210`.
+- A rule that reads the element's name must give one answer for every member of the type. These rules are: void elements, the children of `<style>` and `<script>`, URL attributes (`data` on `<object>` and `src` on a media element included), the elements where a text wrapper or a branch is refused, the already-fired and passive event rules, and `<html>`, `<head>` and `<body>` in the root layout. Members that disagree, as in `"div" | "br"`, are `SS1013`.
+- A member name is written in lower case, as the HTML tables are. A name with an upper-case letter, such as the SVG name `linearGradient`, is `SS1013`; write such an element directly.
+- A tag whose type is not a union of host element names is `SS1013`. That covers `string`, `any`, `unknown`, an error type, a type parameter with no constraint, and a type that mixes names and components.
+- The tag's value is a build-time value, since the browser cannot rename an element. A tag that reads state or a derived constant is refused by the rules that already cover such a read: `SS1104` when the tag is itself state or a derived constant, `SS1105` when it is a plain declaration that reads one, or the positions of [section 26](#26-milestones).
+- At render the value is checked against the members of the type. Any other value takes a cast to get there, and is a build error that names the usage. It has no `SS` code.
 
 ### 7.2 Attribute names
 
@@ -409,7 +437,7 @@ The compiler owns these names. Writing one by hand is `SS1012`.
 | Attribute       | On                   | Holds                                                  |
 | --------------- | -------------------- | ------------------------------------------------------ |
 | `data-c`        | root                 | Component id                                           |
-| `data-p`        | root                 | Instance captures, as JSON                             |
+| `data-p`        | root                 | Instance captures, or a behaviour's props, as JSON     |
 | `data-l`        | root                 | Load strategy, when not eager                          |
 | `data-x`        | root                 | Ids of the live contexts this root provides            |
 | `data-o`        | root                 | Marker of the parent that passes this root a live prop |
@@ -418,10 +446,14 @@ The compiler owns these names. Writing one by hand is `SS1012`.
 | `data-v`        | marked element       | Per-iteration captures                                 |
 | `data-k`        | list row             | Row key                                                |
 | `data-d`        | `<script>` in root   | Data island                                            |
-| `data-t`        | `<template>` in root | Row or branch template                                 |
+| `data-t`        | `<template>` in root | Row or branch template; for a branch, its marker       |
 | `data-enhanced` | root                 | Set by the page entry after a successful attach        |
 
 `data-enhanced` may be read in CSS and in tests. It must not be written by hand.
+
+`data-l` holds `visible`, `idle`, `interact`, or `media:` followed by the media query. The page entry reads the query from the attribute.
+
+The element of a branch is a marked element like any other. It carries `data-r`, with `data-i` and `data-v` in a loop, in the document and inside its template alike, and its `<template>` carries the same marker as `data-t` ([8.7](#87-conditional-rendering)).
 
 Templates and data islands are children of the element they sit in. They render nothing, but structural selectors such as `:last-child` and `:nth-child` count them.
 
@@ -457,6 +489,7 @@ let rows = $state<Row[]>([]);
 - Assigning with `=`, `+=`, `++` and the other assignment operators triggers a flush. Assignment is allowed only in client code (`SS1101`).
 - State is **replaced, never mutated**. `rows.push(x)` and `user.name = "x"` are `SS1102` with the fix in the message (`rows = [...rows, x]`). The check sees mutations written on the state variable itself. One made through an alias, or inside a function the value is passed to, is not caught at compile time; in dev, state values are frozen, deeply through plain objects and arrays, when they are initialised and at the end of each run, so it throws there.
 - Assigning a value that is `Object.is`-equal to the current one does nothing. The compiler emits the check only where an effect could observe the difference: a binding writes the same value to the DOM again, which cannot be seen.
+- An effect could observe the difference when it reads the state variable, directly or through derived constants and client functions. There an assignment compiles to `Object.is(x, <assignment>) || ($dirty |= bit)`, for `=`, the compound operators and the prefix forms. A postfix form whose value is used keeps the old value in a temporary. A destructuring assignment, and the head of a `for…of` or `for…in`, always sets the bit. So does `x = !x`, which no value leaves unchanged, with no check.
 - A component may declare at most 31 state variables (`SS1103`). The flush uses one bit per variable.
 - State cannot be exported, returned or passed to a non-JSX function as a reference. Reading it passes its current value.
 
@@ -533,10 +566,13 @@ const tabs = $ref.all<HTMLButtonElement>();
 {items.map((item) => <button ref={tabs}>{item.label}</button>)}
 ```
 
-- `$ref<T>()` names one element. Using it on an element inside a loop is `SS1110`.
-- `$ref.all<T>()` names every element it is placed on, as an array in document order.
-- A ref is readable only in client code (`SS1111`). It compiles to one `querySelector` or `querySelectorAll` at attach.
+- `$ref()` and `$ref.all()` are the whole initialiser of a `const` at the top level of a component body. `ref={name}` goes on a host element, the root included, and its value is the name of a ref of the same component. Any other form, and `ref` on a component, is refused ([section 26](#26-milestones)).
+- `$ref<T>()` names one element. Using it on an element inside a loop, or on more than one element, is `SS1110`.
+- `$ref.all<T>()` names every element it is placed on, as an array in document order. On an element inside a branch it is refused ([section 26](#26-milestones)).
+- A ref is readable only in client code. A read anywhere the build evaluates is `SS1111`: a top-level statement, a binding expression, the initialiser of a derived constant or a server-only function. A binding also runs at build time, where the ref has no element.
+- A ref compiles to one `querySelector` or `querySelectorAll` at attach.
 - A ref placed on no element is `SS1112`.
+- A `$ref` whose element the build did not render is `null` in the browser: one under a build-time condition, in children a component did not render, or in a branch position that has no copy. Its type stays `T`.
 
 ### 8.6 Text bindings
 
@@ -556,16 +592,19 @@ Text bindings set text only. There is no way to set HTML from client code. A tex
 
 `{cond && <X />}` and `{cond ? <A /> : <B />}`, where `cond` reads state:
 
-- **Only the active branch is evaluated.** At build time the active branch is rendered in place. An inactive branch is written into a `<template data-t>` at the same position, with its build-time content in full and its bindings left out.
+- **The forms.** A side of the second form may be `null`, `undefined` or `false`, or another conditional of the same form, in either side and to any depth: `{loading ? <A /> : error ? <B /> : <C />}`. The two forms mix into one chain: `a && (b ? <A /> : <B />)`, and a ternary with an `&&` side. Any other side is a JSX element; a fragment is not, and no condition holds JSX. In a chain at most one side is in the document. The conditions are evaluated in order, each only when those before it chose its side. Any other expression that reads state and holds JSX is refused ([section 26](#26-milestones)).
+- **The positions.** A branch may sit anywhere a marked element may: reached through host elements only, inside a `.map()` callback, as the whole body of such a callback (an expression body or a single `return`, as in `rows.map((r) => picked === r.id ? <A /> : <B />)`), among the children of a component, under a build-time condition, and inside another branch. Where [8.8](#88-captures) says "zero or several", the instance owns one copy of the branch for each place the build rendered it. Each copy has its own element and its own placeholder and moves on its own, and a condition in a loop reads that copy's index and captures. A branch is refused inside `<svg>` or `<math>`, where the HTML parser does not make a `<template>` element, and as a child of `<textarea>` or `<title>`, whose children are text.
+- **Only the active branch is evaluated.** At build time the active branch is rendered in place. An inactive branch is written into a `<template data-t>` at the same position, with its build-time content in full and its bindings left out. Build-time content is therefore evaluated whether or not the side is shown: in `{user && open && <p>{user.name}</p>}`, where `user` is a prop and `open` is state, `user.name` is read at build even when `user` is absent, and the build error names the branch. Put what a build-time value guards outside the branch: `{user && <div>{open && <p>{user.name}</p>}</div>}`.
 - **A branch's bindings run only while its condition holds**, at build time and in the flush. A branch may therefore read what its condition guarantees: `{error && <p>{error.message}</p>}` never evaluates `error.message` without an error.
 - The flush moves the branch's element into the document when its condition becomes true and out when it becomes false. It is the same node every time. Nothing is cloned, and a control inside it keeps its value. An element that had focus loses it when it moves out.
-- When a branch moves in, its bindings run before the bindings that follow it.
-- A branch that moves out leaves an empty `<template>` in its place, so it can return to the same position. For a branch that was inactive at build, that is the template it shipped in. For one that was active at build, the chunk creates the placeholder.
-- Each branch must be one host element, or one component whose output is one host element (`SS1120`, reported at build render with the component name). The compiler adds the marker to that element.
+- When a branch moves in, every binding inside it runs, whatever state changed, since they were skipped while it was out. They run before the bindings that follow it.
+- A branch that moves out leaves an empty `<template>` in its place, so it can return to the same position. For a branch that was inactive at build, that is the template it shipped in. For one that was active at build, the chunk creates the placeholder, a bare `<template>` with no attribute.
+- Each branch must be one host element, or one component whose output is one host element (`SS1120`, reported at build render with the component name). The compiler adds the marker to that element as `data-r`, in the document and inside the template alike, and writes the same marker on the `<template>` as `data-t`. Without `data-r`, a delegated handler on the element would never match once the branch moved in.
 - The compiler's lookups reach into the template, so markers and refs inside a branch resolve at attach whether or not the branch is active. A ref to such an element is a real element that is outside the document while the branch is inactive.
-- A branch must not contain a live root (a live component or a behaviour), and must not receive, through `children` or a JSX-valued prop, an element that another component binds. The page entry and other components cannot reach into a template. This is reported at build render, whichever branch is active (`SS1320`).
+- A branch must not contain a live root (a live component or a behaviour), and must not receive, through `children` or a JSX-valued prop, an element that another component binds. The page entry and other components cannot reach into a template. This is reported at build render (`SS1320`). Both sides are rendered at build time, the inactive one into its template, so `SS1120` and `SS1320` are found whichever branch is active. A branch contains such an element when its HTML holds a `data-c`, or a `data-r` or `data-t` of another component. So a branch that another component renders inside its own inactive branch, through `children`, is `SS1320` too.
+- A side that is a component whose one element already carries a marker of this component, because it was passed in as `children`, is a build error at render that names the usage. It has no `SS` code.
 - Conditions nest. Bindings in an inner branch run only while every enclosing condition holds.
-- A branch that is text is a text binding.
+- A conditional that holds no JSX, such as `{open ? "Hide" : "Show"}`, is a text binding.
 
 An inactive branch is outside the document. It is not displayed whatever the site's CSS says, it is not in the accessibility tree, and its images are not fetched. Its build-time content is still in the HTML source, so do not use a branch to hold content that should not ship.
 
@@ -598,29 +637,32 @@ The branch is inactive at build, so it ships in a template and `error.message` i
 ```html
 <form data-c="g">
   <input type="email" data-r="g0">
-  <template data-t="g1"><p class="error" role="alert"></p></template>
+  <template data-t="g1"><p class="error" role="alert" data-r="g1"></p></template>
   <button>Sign up</button>
 </form>
 ```
 
 ```js
 export default (r) => {
+  let e = null;
+  function s(ev) {
+    ev.preventDefault();
+    e = i.value.includes("@") ? null : { message: `"${i.value}" is not an email address` };
+  }
   const i = r.querySelector("[data-r=g0]");
   const t = r.querySelector("[data-t=g1]"), p = t.content.firstElementChild;
-  let e = null, on = false;
+  let on = false;
   const u = () => {
     if (!!e !== on) (on = !on) ? t.replaceWith(p) : p.replaceWith(t);
     if (on) p.textContent = e.message;
   };
-  r.addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    e = i.value.includes("@") ? null : { message: `"${i.value}" is not an email address` };
-    u();
-  });
+  r.addEventListener("submit", (ev) => { s(ev); u(); });
 };
 ```
 
-`error` starts as a literal `null`, so the compiler knows the branch is inactive in every instance and emits only that case. When the initial state can differ between instances, the chunk looks for the element in the document first and creates the placeholder template itself.
+`error` starts as a literal `null`, so the compiler knows the branch is inactive in every instance and emits only that case. It does so when the condition is constant at build time: an expression of state variables with literal initialisers, literals, `!`, `&&`, `||`, `??` and the comparison operators. For any other condition the initial state can differ between instances, so the chunk looks for the element in the document first and creates the placeholder template itself.
+
+The JavaScript drawn here and in [10.5](#105-worked-example) was corrected from the emitted output when Milestone 3 measured the two chunks.
 
 ### 8.8 Captures
 
@@ -655,7 +697,7 @@ Rules:
 - **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. The check follows the value through direct `const` and `let` initialisers in the component body and through a destructuring of `process.env`; it does not follow a value passed in as a prop or held at module scope. `stato build --report` and `stato explain` list every captured field. The build warns when one instance captures more than 10 KB (`SS3020`).
 - Assigning to a captured value from client code is `SS1133`. Make it state.
 - Client code that references `process`, a `node:` module or a module that imports one fails with `SS1134`. A bare specifier that is also the name of a Node built-in, such as `events` or `buffer`, is resolved like any other package first: when a package of that name is installed it is bundled, and the import is a Node module only when none is.
-- **Module-scope names are bundled as code, not captured as values.** The declaration goes into the chunk and its initialiser runs again in the browser. An initialiser that only the build can run, because it uses `await`, reads a file or reaches anything the previous rule refuses, is `SS1134` when client code reads the name. To use such a value in client code, read it into a local in the component body: it is then a capture, narrowed and checked like any other.
+- **Module-scope names are bundled as code, not captured as values.** The declaration goes into the chunk and its initialiser runs again in the browser. An initialiser that only the build can run, because it uses `await`, reads a file, holds JSX or reaches anything the previous rule refuses, is `SS1134` when client code reads the name. To use such a value in client code, read it into a local in the component body: it is then a capture, narrowed and checked like any other.
 - Bundled module-scope data is not narrowed. An imported JSON file read by client code ships whole and counts towards the chunk budget ([25.2](#252-site-budgets)).
 - The build and the browser each have their own copy of a module. A module-scope variable assigned in client code is plain shared JavaScript: it is not state and triggers no flush.
 
@@ -680,11 +722,13 @@ $effect(() => {
 });
 ```
 
+- `$effect(fn)` is an expression statement at the top level of a component body, and `fn` is an inline arrow function or function expression that is neither `async` nor a generator. Any other form is refused ([section 26](#26-milestones)). A function's name in place of `fn` would hide the reads the next rules depend on.
 - Runs once at attach, then after any flush in which state it reads changed.
 - Its dependencies are the state, derived constants, live props, contexts, stores and resources it reads lexically, including through client functions it calls. They are fixed at compile time; a read hidden behind a dynamic call is not tracked.
-- It may return a function. That function runs before the next run of the same effect.
-- It may assign state. That causes another flush pass. A hundred consecutive passes is `SS4002` in dev; production has no guard.
+- It may return a function. That function, the cleanup, runs before the next run of the same effect. In dev it also runs when hot reload replaces the instance. A build keeps it where the effect can run again.
+- It may assign state. That causes another flush pass. In dev the hundredth consecutive pass of one flush reports `SS4002` and ends that flush; production has no guard.
 - Effects run after all bindings in the pass, in source order.
+- An effect or a cleanup that throws ends that flush. The effects after it in the pass do not run and are not kept for later, and the error propagates as it would in plain code. The next flush is not turned away, and handles the bits that were set before the throw.
 
 ### 8.11 Flush timing
 
@@ -693,9 +737,13 @@ A flush happens at the end of each **run** of client code:
 - when an event handler returns,
 - when a `$client` body returns,
 - when a callback created in client code and passed elsewhere returns (an observer callback, a timer, a promise continuation),
-- before each `await` and at the end of an `async` function.
+- before each `await` of an `async` function, and when it settles, whether it returns or throws.
 
 Several assignments in one run produce one flush. Client functions called directly do not flush on their own; the run that called them does.
+
+A nested function in client code that can assign state is a run each time it is called, so it flushes each time it returns. That includes a synchronous callback, such as one given to `forEach`. A generator function or a `for await` loop that can assign state is refused ([section 26](#26-milestones)).
+
+A client function may be named as a value in client code, as in `addEventListener("resize", measure)`. When it can assign state, the value is a wrapper that calls it and flushes. There is one wrapper per function, the same object at every use, so `removeEventListener` finds it. In code the build evaluates, a client function named as a value is refused.
 
 Three rules cover what happens inside a run:
 
@@ -708,6 +756,8 @@ Order inside a flush: bindings in document order, each derived constant computed
 A binding expression and the initialiser of a derived constant also run once at build time, so a state assignment written in one is `SS1101`.
 
 At attach, bindings are **not** run, because the HTML already shows the initial state. The exceptions are control bindings ([8.9](#89-form-controls)), persisted stores and live contexts, whose browser value may differ from the build-time one. A live prop the parent has already pushed is another ([8.12](#812-live-props)).
+
+A run may happen during attach, before effects first run: the synchronous part of a `$client` body, or a handler called for an event that already fired. Its flush updates bindings as any flush does and runs no effect. Each effect then runs for the first time at step 7 of [10.2](#102-attach-order), once.
 
 ### 8.12 Live props
 
@@ -822,7 +872,7 @@ An inline arrow function whose body is an expression, or a block with no `return
 
 **Events that do not bubble** are always attached directly: `focus`, `blur`, `mouseenter`, `mouseleave`, `pointerenter`, `pointerleave`, `load`, `error`, `scroll`, `scrollend`, `toggle`, `beforetoggle`, `invalid`, `cancel`, `close` and all media events.
 
-**Events that already fired.** An image may have loaded before the script attached. For these events the compiler checks the element's state at attach and, if the event already happened, calls the handler once with an `Event` of that type whose `target` is the element:
+**Events that already fired.** An image may have loaded before the script attached. For these events the compiler checks the element's state at attach and, if the event already happened, calls the handler once, right after its listener is registered, with a new `Event` of that type whose `target` and `currentTarget` are the element (no event is made for a handler written in place that takes no parameter and does not read `arguments`):
 
 | Event            | Element          | Already fired when               |
 | ---------------- | ---------------- | -------------------------------- |
@@ -832,7 +882,12 @@ An inline arrow function whose body is an expression, or a block with no `return
 | `loadeddata`     | `video`, `audio` | `readyState >= 2`                |
 | `canplay`        | `video`, `audio` | `readyState >= 3`                |
 
-**Passive listeners.** `scroll`, `wheel`, `touchstart` and `touchmove` handlers are registered passive unless the handler body calls `preventDefault` or passes the event elsewhere.
+The listener stays registered. No event is dispatched, so listeners the author added by hand do not run a second time.
+
+- The test reads the element's state as the table gives it and nothing more. An `<img>` with no `src` is complete with no width, so its `onError` is called at attach. Where a browser has set the state and still holds the event in its queue, the handler runs at attach and again for the event; write such a handler so that a second call does no harm.
+- The call is part of attaching: a handler that throws there ends that component's attach, as any error in it does ([10.2](#102-attach-order)).
+
+**Passive listeners.** `scroll`, `wheel`, `touchstart` and `touchmove` handlers are registered passive unless the handler, or the client function it names, calls `preventDefault` on the event, assigns its `returnValue`, or passes the event elsewhere. A delegated listener is passive only when every handler in it is. For these four events the option is always written, `passive: true` or `passive: false`, because browsers make such a listener on `<html>` and `<body>` passive when the option is absent.
 
 ### 9.3 Listeners outside the component
 
@@ -852,9 +907,11 @@ $client(() => {
 });
 ```
 
+- `$client(fn)` is an expression statement at the top level of a component body, and `fn` is an inline arrow function or function expression. Any other form is refused ([section 26](#26-milestones)).
 - Runs once per instance, at attach, after refs resolve and before effects first run.
 - May be `async`.
-- May return a cleanup function. Cleanup runs only in dev, when hot reload replaces the instance. The production build removes a trailing `return` of a function literal.
+- May return a cleanup function. Cleanup runs only in dev, when hot reload replaces the instance. The production build removes a trailing `return` of a function literal from the body.
+- An `async` body has no cleanup. What its promise resolves to is ignored, in dev too, because the instance may be replaced before it settles.
 - Several `$client` calls run in source order.
 
 Observers, timers, `matchMedia` and `window` listeners are plain browser code inside `$client`.
@@ -898,7 +955,10 @@ A component that throws during attach is reported with `reportError` and skipped
 
 - Module scripts run after parsing, so no component ever waits for `DOMContentLoaded`.
 - `load` is evaluated at build time and may differ per usage. It is not passed to the component.
-- `load` on a static component is `SS1210`.
+- A value that is none of the above is a build error at render that names the usage. It has no `SS` code, because `stato check` reports it first as a type error.
+- `load` on a component needs the compiler to find that component: a component function declared in the module, or imported from a site module by a named, renamed or default import, through `export … from` and `export *` re-exports. On a tag it cannot follow (a member expression, a local alias such as `const V = Video`, a package component) `load` is refused ([section 26](#26-milestones)). A component whose only client code is a handler or a binding on a tag held in a variable is live by a type, which another module cannot read from its syntax; `load` on such a component is refused by position too.
+- `load` on a static component is `SS1210`, and so is `load` on a host element without `use`.
+- A component used with two strategies on one page, one of them eager, is imported statically, once. Its lazy roots still wait for their trigger.
 - Only the strategies a page uses appear in its entry.
 - `"interact"` does not replay the event that triggered the import. A first tap on a touch device can arrive before the chunk does. Use it for hover and keyboard paths, not where the first tap must count.
 - A root that provides a live context to components on the page must be eager (`SS2030`).
@@ -939,12 +999,27 @@ Production chunk, unminified:
 
 ```js
 export default (r) => {
-  let v = false, p = false;
+  let v = false, p = false, d = 0, busy, live;
   const el = r.querySelector("[data-r=v0]"), b = r.querySelector("[data-r=v1]");
-  const fx = () => { if (v && !p) el.play(); else el.pause(); };
-  new IntersectionObserver(([e]) => { v = e.isIntersecting; fx(); }).observe(el);
-  b.addEventListener("click", () => { p = !p; b.ariaPressed = p; fx(); });
-  fx();
+  const u = () => {
+    if (busy) return;
+    busy = 1;
+    try {
+      do {
+        const m = d;
+        d = 0;
+        if (m & 2) b.ariaPressed = p;
+        if (live && m & 7) { if (v && !p) el.play(); else el.pause(); }
+      } while (d);
+    } finally { busy = 0; }
+  };
+  b.addEventListener("click", () => { d |= 2, p = !p; u(); });
+  {
+    const io = new IntersectionObserver(([e]) => u(Object.is(v, v = e.isIntersecting) || (d |= 1)));
+    io.observe(el);
+  }
+  d = live = 4;
+  u();
 };
 ```
 
@@ -1312,9 +1387,13 @@ import carousel from "./carousel.client.ts";
 ```
 
 - A `.client.ts` file default-exports `(root, props) => void | (() => void)`. The returned cleanup is used in dev only.
-- Imported from a component, it is a reference. Its code never runs at build time.
-- `use={ref}` or `use={ref.with(props)}` goes on a host element. `props` must be JSON-serialisable and is written to `data-p`.
-- The element becomes a root: it gets `data-c`, takes `load`, and receives `data-enhanced`.
+- The import may name the file with or without its `.ts` ending. With the ending, `stato check` needs `allowImportingTsExtensions` in the site's `tsconfig.json`, which the config of [5.2](#52-tsconfigjson) does not set; without it, write `"./carousel.client"`.
+- Imported from a component, it is a reference. Its code never runs at build time. Only the default export is a reference: a named import from a `.client.ts` file in server code fails the server build with esbuild's own "No matching export".
+- The stylesheets it imports are linked on the pages that render it, as for any import only client code uses ([15.1](#151-css)).
+- `use={ref}` or `use={ref.with(props)}` goes on a host element. `props` must be JSON-serialisable and is written to `data-p` as the JSON of that one value, checked at render like a capture (`SS2020`). Without `.with` there is no `data-p`.
+- `.with` type-checks through a method that the package's global types add to function types. Its argument is checked against the behaviour's second parameter. `use` accepts a behaviour function or the result of `with`.
+- `use` on a component is refused ([section 26](#26-milestones)). A `use` value that is not a behaviour reference at render is a build error with no `SS` code.
+- The element becomes a root: it gets `data-c`, takes `load`, and receives `data-enhanced`. Its id is that of [16.5](#165-component-ids-and-markers) with the export name `default`. The page entry calls the default export with the root and the parsed props.
 - `use` on the root of a live component is `SS1410`.
 - A behaviour must not write HTML strings. This is kept by lint guidance, not by the compiler.
 - A behaviour's markup must be usable before it attaches ([section 22](#22-accessibility-and-no-javascript-behaviour)).
@@ -1364,7 +1443,7 @@ Parsing and type queries use TypeScript 7, the native compiler, through its prog
 
 The API talks to the native compiler in another process. The compiler therefore asks for a module's types in one batched request, not one request per node. Types are required for capture narrowing, serialisability checks, attribute encoding and recognising stores and contexts across modules, so the compiler holds a full `Program`.
 
-Where a rule needs a type and the compiler finds `any`, `unknown` or an error type, it refuses with that rule's diagnostic (`SS1130`, `SS1131`, `SS1142`) and never guesses. The dev server does not report type errors in general, but one that blocks emit surfaces this way.
+Where a rule needs a type and the compiler finds `any`, `unknown` or an error type, it refuses with that rule's diagnostic (`SS1013`, `SS1130`, `SS1131`, `SS1142`) and never guesses. The dev server does not report type errors in general, but one that blocks emit surfaces this way.
 
 Packages are external to the server graph and are not compiled, with one exception. A package whose `package.json` sets `"statosphere": true` ships TSX source. It is bundled and compiled with the site in both graphs, and its components, stores and contexts behave like the project's own. Such a package exports `.tsx` files, not built JavaScript, and lists `statosphere` as a peer dependency.
 
@@ -1377,7 +1456,7 @@ For each component module:
 3. **Classify** every statement and expression of each component body as server or client ([8.1](#81-the-model) to [8.3](#83-derived-constants)). Build the dependency graph: which bindings, derived constants and effects read which state.
 4. **Resolve captures** and their projections ([8.8](#88-captures)).
 5. **Assign markers** to elements that carry a binding, a handler, a ref, a list, a conditional branch or a live prop pass.
-6. **Plan the flush**: one bit per state variable, one group per binding or effect with its dependency mask. Groups with identical masks merge. A component with one group has no mask.
+6. **Plan the flush**: one bit per state variable, one group per binding or effect with its dependency mask. Groups with identical masks merge. A component with one group has no mask, unless it has an effect: a component with an effect always has a dirty variable, because an effect runs only when state it reads changed.
 7. **Plan events**: delegation, direct listeners, already-fired checks, passive flags.
 8. **Emit the server variant.**
 9. **Emit the client variant.**
@@ -1387,8 +1466,8 @@ For each component module:
 
 - JSX compiles to string concatenation with escaping calls. There is no JSX runtime function per element.
 - A value that is already HTML is a branded object, so strings are escaped exactly once.
-- Each component takes a hidden second parameter, the render context. It carries context values, the id counter, and what the page has used: live components and their load strategies, CSS modules, and `<Head>` content. It also carries the parent's marker to write on a child's root as `data-o`, and whether the render is inside a conditional branch, which is how `SS1320` is found.
-- `$state(x)` and `$derived(x)` become `x`. Handlers, `$client` and `$effect` are removed. `$ref` becomes nothing.
+- Each component takes a hidden second parameter, the render context. It carries context values, the id counter, and what the page has used: live components and their load strategies, CSS modules, and `<Head>` content. It also carries the parent's marker to write on a child's root as `data-o`. The load strategy of each usage reaches that instance's root, which carries it as `data-l`. Both sides of a branch are rendered, and `SS1320` is found in the HTML of each: a root, or a marker of another component ([8.7](#87-conditional-rendering)).
+- `$state(x)` and `$derived(x)` become `x`. Handlers, `$client` and `$effect` are removed. `$ref(…)` becomes `undefined`.
 - Bindings evaluate once with initial state. Those inside an inactive branch are left out ([8.7](#87-conditional-rendering)).
 - Captures are validated and serialised here. JSON placed in an attribute is attribute-escaped; JSON in a data island has `<` written as `<`.
 - Imports used only by removed client code are pruned. The stylesheets those imports reach are still recorded, so the page links them ([15.1](#151-css)).
@@ -1397,7 +1476,7 @@ For each component module:
 
 - The component function is replaced by an attach function with the signature `(root) => void`. In dev it returns a dispose function.
 - Only the module-scope declarations and imports that client code reaches are kept, each with the declarations its own initialiser reads. An exported module-scope declaration is kept too when it is inert: its reach meets no import and no call, `new` or tagged template evaluated when the module loads, nor anything a reached declaration may not hold (`await`, `process`, a Node name, JSX). So client code of another module can import a constant or a function from a module that holds a live component, and esbuild drops the ones nothing imports. An export that is not inert, and a re-export (`export … from`), is left out, and a client import of it fails the build. A bare top-level statement is never kept, because esbuild keeps any declaration whose initialiser is a call, and a module-scope `fetch` or file read would otherwise ship and run in the browser. A side-effect import (`import "./x"`) in a component module is server-only.
-- A reached declaration whose initialiser uses `await`, reads `process` or calls into a Node module is `SS1134` at the read in client code ([8.8](#88-captures)). An import of a bare built-in name that no installed package satisfies is found by the client build and reported at the import.
+- A reached declaration whose initialiser uses `await`, reads `process`, calls into a Node module or holds JSX is `SS1134` at the read in client code ([8.8](#88-captures)). An import of a bare built-in name that no installed package satisfies is found by the client build and reported at the import.
 - A site module that client code imports is bundled as it is written, and its own module-scope code runs in the browser. `SS1134` covers a Node import anywhere in that graph and nothing else.
 - Generated names start with `$`. A declaration whose name starts with `$` in a module that holds a live component is refused.
 - State variables become locals. Assignments set the dirty bit; run boundaries call the flush.
@@ -1410,8 +1489,9 @@ For each component module:
 - In a build, each live component gets an id of four letters, taken from a hash of its module path relative to `srcDir` (or its package name and path inside the package) and its export name (its function name when it is not exported). An id therefore depends only on the component itself: adding or removing another component changes no existing id, chunk or page. If two components collide, both take a fifth letter from their hashes; two ids still equal at five letters stop the build with an error that names both components. A marker is the id followed by a decimal number, so ids and markers cannot be confused.
 - The examples in this document use one-letter ids for readability.
 - In dev, the id is the component name, `_` and the letters of its build id (`Counter_uhwz`), and a marker is the id, a dot and the number (`Counter_uhwz.1`).
+- A behaviour's id is made the same way, with the export name `default`. In dev it starts with the file's base name up to the first dot (`carousel_abcd`).
 - An element has at most one marker. All of its bindings, handlers and refs share it. The root has no marker: its bindings and handlers use the attach function's parameter.
-- The compiler's attributes follow the author's: `data-c` then `data-p` on a root; `data-r`, `data-i`, `data-v` on a marked element.
+- The compiler's attributes follow the author's: `data-c`, `data-p`, then `data-l` on a root; `data-r`, `data-i`, `data-v` on a marked element.
 - Marker numbers follow source order.
 
 ### 16.6 Determinism
@@ -1464,18 +1544,18 @@ Everything under `_stato/` has a content hash in its name and never changes once
 The entry is generated per page from what that page rendered.
 
 - **No live component, no behaviour:** no entry and no `<script>` added by the compiler. A `<script>` the author writes in JSX, such as `<script type="application/ld+json">`, is the author's own markup and is written as it stands ([7.4](#74-children-and-escaping)).
-- **Eager components:** static imports and one pass over `[data-c]:not([data-l])` in document order ([section 4](#4-at-a-glance)). When every component of the page is eager, the pass is over `[data-c]` with the `try` inside the loop and no `m` function; the `m` function below arrives with the first lazy strategy on the page.
+- **Eager components:** static imports and one pass over `[data-c]:not([data-l])` in document order ([section 4](#4-at-a-glance)). When every component of the page is eager, the pass is over `[data-c]` with the `try` inside the loop and no `A` function; the `A` function below arrives with the first lazy strategy on the page.
+- **Both on one page:** a component used eagerly and lazily is imported statically, once, and its lazy roots still wait for their trigger ([10.3](#103-load-strategies)).
 - **Lazy strategies:** only the code for the strategies present. For example, with one `visible` component:
 
 ```html
 <script type="module">
-const m = (f, r) => { try { f(r); r.dataset.enhanced = ""; } catch (e) { reportError(e); } };
-const io = new IntersectionObserver((es) => es.forEach((e) => {
-  if (!e.isIntersecting) return;
-  io.unobserve(e.target);
-  import("/_stato/ambient_video-1A2B3C4D.js").then((x) => m(x.default, e.target));
-}), { rootMargin: "200px" });
-document.querySelectorAll("[data-l=visible]").forEach((r) => io.observe(r));
+const L = { v: "/_stato/ambient_video-1A2B3C4D.js" },
+  A = (f, r) => { try { f(r); r.dataset.enhanced = ""; } catch (e) { reportError(e); } },
+  F = async (r) => A((await import(L[r.dataset.c])).default, r),
+  Q = (s, f) => document.querySelectorAll(s).forEach(f);
+Q("[data-l^=v]", (r) => new IntersectionObserver((s, o) =>
+  s.some((e) => e.isIntersecting) && (o.disconnect(), F(r)), { rootMargin: "200px" }).observe(r));
 </script>
 ```
 
@@ -1512,7 +1592,7 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 
 ### 17.7 Report
 
-`stato build` prints, per page: HTML bytes, script bytes (raw and gzip), the chunks referenced, and the captures written. `--report json` prints one JSON document to standard output in place of the text report: `{ "pages": [{ "url", "file", "htmlBytes", "scriptBytes", "scriptGzipBytes", "chunks", "captures" }] }`, with pages in route order. Everything else the build prints goes to standard error.
+`stato build` prints, per page: HTML bytes, script bytes (raw and gzip), the chunks referenced, and the captures written. The script bytes are what the page loads before any lazy trigger: the entry and the chunks of eager roots. The chunks are listed eager first, then lazy. `--report json` prints one JSON document to standard output in place of the text report: `{ "pages": [{ "url", "file", "htmlBytes", "scriptBytes", "scriptGzipBytes", "chunks", "captures" }] }`, with pages in route order. Everything else the build prints goes to standard error.
 
 ## 18. Dev server
 
@@ -1527,7 +1607,7 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 - It compiles every live component, whether or not a page renders it. It does not run the checks that need the whole site: `SS2005`, `SS2010`, and `SS2003` between two dynamic routes.
 - A page asked for by another form of its URL (`/about`, `/about/index.html`) is redirected to its own URL. An unknown path gets the 404 page.
 - The watcher ignores `node_modules`, `outDir`, and names that start with a dot, except `.env` files.
-- The dev client, about 500 lines with its overlay and checks, is served at `/_stato/dev.js` and loaded only in dev.
+- The dev client, about 600 lines with its overlay and checks, is served at `/_stato/dev.js` and loaded only in dev.
 
 ### 18.2 What differs from a build
 
@@ -1537,7 +1617,7 @@ The transform is the same. These are the only differences:
 | --------------------------------------------------- | ----------------------- |
 | Readable component ids and markers                  | Short ids               |
 | Unminified chunks with source maps                  | Minified, no maps       |
-| Attach functions return a dispose function          | Cleanup removed         |
+| Attach functions return a dispose function          | `$client` cleanup removed |
 | `$dev` is `true`; dev checks are present            | `$dev` branches removed |
 | State values are frozen ([8.2](#82-state))          | Not frozen              |
 | Entry is a served file that includes the dev client | Inline or hashed entry  |
@@ -1570,6 +1650,9 @@ Rules for `component`:
 
 - A component has changed when the code of its chunks has. Source maps and hashed file names do not count, so moving a component within its file keeps its state.
 - When its root holds elements that an enclosing live component rendered, that component's root is restored too.
+- Disposing an instance runs the cleanups its `$client` bodies and effects returned.
+
+A lazy root is imported and attached on its trigger, as in a build. When the dev client applies an edit, it leaves a root that has not attached yet alone.
 
 While there are errors, pages come from the last good build with the overlay over them. Before the first good build, every page is an error page that reloads when one arrives.
 
@@ -1582,7 +1665,7 @@ These run only in dev and are reported as warnings, in the console and in a pane
 | Code     | Check                                                                                     |
 | -------- | ----------------------------------------------------------------------------------------- |
 | `SS4001` | A binding's value computed in the browser from initial state differs from the server HTML |
-| `SS4002` | An effect loop: 100 flush passes in one run                                               |
+| `SS4002` | An effect loop: the hundredth consecutive pass of one flush, which ends there             |
 | `SS4003` | An element toggled with `hidden` is still displayed                                       |
 | `SS4004` | A marker or data island the chunk expects is missing from the DOM                         |
 | `SS4005` | A client-list key is duplicated or missing at run time                                    |
@@ -1669,6 +1752,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1010` | React attribute name (`className`, `htmlFor`, [7.2](#72-attribute-names)) on a host element; use the HTML name |
 | `SS1011` | Children on a void element                                                                        |
 | `SS1012` | A reserved `data-*` attribute written by hand                                                     |
+| `SS1013` | A tag held in a variable whose type is not a union of host element names, or whose members a rule treats differently ([7.1](#71-components)) |
 | `SS1030` | A binding inside `<Head>`                                                                         |
 | `SS1031` | `raw()` called from client code                                                                   |
 | `SS1100` | `$state` not declared with `let`, or `$derived` not with `const`, at the top level of a component |
@@ -1677,7 +1761,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1103` | More than 31 state variables in one component                                                     |
 | `SS1104` | A top-level statement reads state or a derived constant                                           |
 | `SS1105` | A plain top-level declaration reads state; use `$derived`                                         |
-| `SS1110` | `$ref` used inside a loop; use `$ref.all`                                                         |
+| `SS1110` | `$ref` used inside a loop or on more than one element; use `$ref.all`                             |
 | `SS1111` | A ref read in server code                                                                         |
 | `SS1112` | A ref that is placed on no element                                                                |
 | `SS1120` | A conditional branch is not a single host element                                                 |
@@ -1691,7 +1775,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1142` | State bound to `value` or `checked` has a type the control cannot hold                            |
 | `SS1200` | A handler that is neither an inline function nor a client function                                |
 | `SS1201` | A handler passed as a prop to another component                                                   |
-| `SS1210` | `load` on a static component                                                                      |
+| `SS1210` | `load` on a static component, or on a host element without `use`                                  |
 | `SS1300` | A projection or client-list row is not a host element                                             |
 | `SS1301` | A projection or client-list row has no `key`                                                      |
 | `SS1310` | A client-list row uses something that cannot run in the browser                                   |
@@ -1750,6 +1834,8 @@ SS1102  src/components/cart.tsx:14:5
   ```css
   .counter:not([data-enhanced]) button { display: none; }
   ```
+
+  A root with `load="interact"` is the exception: its controls stay visible, because the first focus or pointer on one of them is what loads the chunk. Hide them under `@media (scripting: none)` only.
 
 - Collapsed states should also key on `[data-enhanced]`, so content is expanded when the script never arrives.
 - A conditional branch that is inactive at build is not part of the no-script page. Content that must be readable without script is rendered in the document and collapsed with CSS as above, not put in a branch.
@@ -1836,11 +1922,11 @@ These are tests in the framework's repository. Sizes are minified, before compre
 | `Counter` chunk ([section 4](#4-at-a-glance))                 | 300 bytes      |
 | `Tabs` chunk ([11.3](#113-tabs-loops-markers-and-delegation)) | 450 bytes      |
 
-Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 449 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. The rows below are still design targets:
+Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 449 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. Of the rows below, Milestone 3 measured `AmbientVideo` and `Signup`; the others are still design targets:
 
 | Artefact                                                      | Ceiling        |
 | ------------------------------------------------------------- | -------------- |
-| `AmbientVideo` chunk ([10.5](#105-worked-example))            | 350 bytes      |
+| `AmbientVideo` chunk ([10.5](#105-worked-example))            | 400 bytes      |
 | `Signup` chunk ([8.7](#87-conditional-rendering))             | 450 bytes      |
 | `Stepper` and `Badge` chunks ([8.12](#812-live-props))        | 300, 150 bytes |
 | Sortable, filterable table chunk                              | 1200 bytes     |
@@ -1854,6 +1940,8 @@ Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 by
 A component's size is the byte length of its entry file plus every chunk that file imports statically. An entry's size is the byte length of the text inside its `<script>` element.
 
 Milestone 1 measured the rows of the first table; each later row is measured, and corrected if need be, by the milestone that builds its artefact.
+
+Measured in Milestone 3 on the reference site (2026-12-22, esbuild 0.28.2): 394 bytes for `AmbientVideo`, 401 bytes for `Signup`, and 833 bytes for the entry of the media page, which has three components under all five strategies; an entry with five different components, one per strategy, is 899 bytes. `AmbientVideo` was first given 350 bytes. The rules of [8.2](#82-state), [8.10](#810-effect) and [8.11](#811-flush-timing) cost it the re-entry guard, the further pass and the `Object.is` check, about 60 bytes, so its ceiling was corrected to 400 (owner: the rules win over the first figure).
 
 ### 25.2 Site budgets
 
@@ -1888,7 +1976,7 @@ Estimates are for one person and are rough. Each milestone ends with its exit te
 | M0  | CLI skeleton with both binaries, config, routing, layouts, `<Head>`, static build, CSS and assets, link check, `urls: "file"`, report. The TypeScript 7 layer: project session, batched type queries, source splicing, string JSX | 4     | A static multi-page site builds, has no `<script>` and passes on both reference hosts                                                                      |
 | M1  | Compiler core: `$state`, `$derived`, bindings, text bindings, handlers, loops with index and delegation, captures, markers, page entry                                                                    | 6     | `Counter` and `Tabs` work in browsers and meet their ceilings                                                                                              |
 | M2  | Dev server: incremental builds, events, HTML diff, component swap, overlay, source maps, dev checks, frozen state, compiler process restart                                                               | 3     | Parity test passes; edits hold the 300 ms target on the example site                                                                                       |
-| M3  | Conditional branches, `$ref`, `$effect`, `$client`, the run and flush rules ([8.11](#811-flush-timing)), event rules ([section 9](#9-events)), load strategies, behaviours, `stato explain`               | 5     | `AmbientVideo`, `Signup` and one ported hand-written behaviour work with every strategy                                                                    |
+| M3  | Tags held in a variable ([7.1](#71-components)), conditional branches, `$ref`, `$effect`, `$client`, the run and flush rules ([8.11](#811-flush-timing)), event rules ([section 9](#9-events)), load strategies, behaviours, `stato explain`               | 5     | `AmbientVideo`, `Signup` and one ported hand-written behaviour work with every strategy                                                                    |
 | M4  | Projections, data islands, capture narrowing by type, control bindings                                                                                                                                    | 3     | The table example filters, sorts and paginates under its ceiling                                                                                           |
 | M5  | Client lists, `reconcile`, branches in rows, `safeUrl`, `$resource`                                                                                                                                       | 5     | A product list refetches, reorders with focus kept, and survives hostile API data                                                                          |
 | M6  | Live props, build-time context, live context, stores with `persist`, `version`, `migrate` and `reflect`                                                                                                   | 5     | `Stepper` and `Badge` meet their ceilings; a configurator and a persisted cart work across pages, with no flash on the theme and a store migration applied |
@@ -1905,7 +1993,7 @@ Each diagnostic code is built in the milestone that builds its feature.
 | State, assigned | Directly in the body of an inline handler or a client function: not inside a function nested in it, and not after an `await` |
 | Client function, named | As the callee of a call in client code, or as the whole value of an `on*` attribute on a host element |
 
-A use in any other position is refused, with the `SS` code that covers it where one exists. Milestone 1 refuses these by name:
+A use in any other position is refused, with the `SS` code that covers it where one exists. The two tables are the state at Milestone 1. It refuses these by name:
 
 | Refused in Milestone 1 | Built by |
 | ---------------------- | -------- |
@@ -1919,6 +2007,19 @@ A use in any other position is refused, with the `SS` code that covers it where 
 | A spread attribute on a host element; a live component declared inside another function, or with more than one `return`, or with a handler or binding on JSX outside its `return`; a `class`, `style` or text binding outside the forms of [8.4](#84-bindings) and [8.6](#86-text-bindings); a derived constant with a pattern outside [8.3](#83-derived-constants); client code that reads a name of an outer loop's callback; a marked element inside a nested function that is not the inline callback of a `.map()` call; `srcdoc` bound to state; an `on*` handler on a host element outside every component function | not assigned |
 | A declaration whose name starts with `$` in a module with a live component. Its error says the names are reserved for the compiler, since no milestone lifts it | never: the names are reserved |
 | JSX in a module-scope declaration that client code reads. Until then the client build fails with esbuild's own error, a known limit of M1 | M3 |
+
+**From Milestone 3.** The rows built by M3 are built, except `$use`, which arrives with contexts in M6. JSX in a module-scope declaration that client code reads is `SS1134`. The allowed positions grow to match: state and derived constants may be read in every function of client code, effects and `$client` bodies included, and in the condition of a branch; state may be assigned in every function of client code, after an `await` too; a client function may be named as a value in client code. Milestone 3 still refuses these by position, and no milestone is assigned to them:
+
+- An expression that reads state and holds JSX in a form other than those of [8.7](#87-conditional-rendering): `||`, `??`, an array, or a side that is none of those 8.7 allows, such as text. A `.map()` call whose source reads state is refused too, until M4.
+- A branch inside `<svg>` or `<math>`, or as a child of `<textarea>` or `<title>`.
+- `$effect` or `$client` outside the forms of [8.10](#810-effect) and [10.1](#101-client), and an `async` or generator function given to `$effect`.
+- `$ref` or `$ref.all` outside the form of [8.5](#85-refs), `ref` on a component or with a value that is not a ref, and `$ref.all` on an element inside a branch.
+- A generator function or a `for await` loop in client code that can assign state.
+- State read in the value of `use` or `load`, which the build alone evaluates.
+- State assigned in a class field initialiser in client code.
+- A `ref` that client code reads, on JSX outside the `return` of a live component.
+- A client function named as a value in code the build evaluates.
+- `load` on a tag the compiler cannot follow ([10.3](#103-load-strategies)), and `use` on a component.
 
 1.0 is M0 to M6, about 31 weeks. M7 and M8 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
@@ -2013,7 +2114,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **One delegated listener.** Two fixed elements that handle the same event share one listener on the root, and the chunk of section 4 is drawn that way: 260 bytes against 291 for two direct listeners ([4](#4-at-a-glance), [9.2](#92-what-the-compiler-does-for-you)).
 - **Named and nested handlers.** A handler that names a client function gets a direct listener. Elements that handle the same event and nest in the JSX all get direct listeners. An inline arrow with an expression body or a simple block is spliced into the listener ([9.1](#91-handlers), [9.2](#92-what-the-compiler-does-for-you)).
 - **Shape of a live component.** Declared at the top level of its module, with one `return` that holds its handlers and bindings ([7.1](#71-components)).
-- **What makes a component live.** Declaring `$state`, or an `on*` handler on a host element. `$derived` alone does not ([7.1](#71-components)).
+- **What makes a component live.** Declaring `$state`, calling `$effect` or `$client`, or an `on*` handler on a host element. `$derived` or `$ref` alone does not, and a ref no client code reads compiles to nothing ([7.1](#71-components)).
 - **`SS1002` and `SS1003` by type.** `SS1002` is a build-time value whose static type has a `then` property; `SS1003` is a capture whose type holds `Html` ([7.1](#71-components), [20](#20-diagnostics)).
 - **Literal initialisers.** A number, string, boolean, `null`, or an array or object literal of those is inlined and not captured ([8.2](#82-state)).
 - **The `Object.is` check.** Emitted only where an effect could observe the difference ([8.2](#82-state)).
@@ -2029,7 +2130,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Module scope in the client variant.** Only what client code reaches is kept; an initialiser only the build can run is `SS1134`; an imported site module is bundled as written; names that start with `$` are reserved in a module with a live component ([16.4](#164-client-variant)).
 - **The ownership check.** On unless the component's JSX holds host elements only and its props hold no `Html` ([16.4](#164-client-variant)).
 - **Ids and markers.** The root has no marker. A colliding pair takes a fifth letter; a pair still equal is a build error ([16.5](#165-component-ids-and-markers)).
-- **The eager entry.** With eager components only, the `try` sits in the loop and there is no `m` function: 181 bytes against 199 ([17.3](#173-page-entry)).
+- **The eager entry.** With eager components only, the `try` sits in the loop and there is no attach helper (`A` in 17.3): 181 bytes against 199 ([17.3](#173-page-entry)).
 - **A pattern on `$state`.** `let { a, b } = $state(...)` is `SS1100`; a state variable is one name ([8.2](#82-state)).
 - **`SS1104` and derived constants.** A top-level statement that reads a derived constant is `SS1104`, like one that reads state ([8.3](#83-derived-constants), [20](#20-diagnostics)).
 - **Reserved `$` names.** The refusal of a `$`-prefixed declaration in a module with a live component has its own text, because no milestone lifts it ([26](#26-milestones)).
@@ -2065,3 +2166,43 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Errors in dev.** Pages come from the last good build, under the overlay ([18.3](#183-hot-reload)).
 - **Syntax errors.** TypeScript's message, at its place in the source, in a build and in dev; the parser's recovered tree is never compiled ([20](#20-diagnostics)).
 - **`SS4002`.** Built in M3 with `$effect`, by the rule that each code is built with its feature ([26](#26-milestones)).
+- **Form of `$effect` and `$client`.** An expression statement at the top level of a component body, given an inline function. The function of `$effect` is not `async` and not a generator ([8.10](#810-effect), [10.1](#101-client)).
+- **Form and placement of refs.** A `const` at the top level of a component body, named by `ref` on a host element of the same component, the root included. A `$ref` on two elements is `SS1110`, like one in a loop; one whose element the build did not render is `null`, and its type stays `T` ([8.5](#85-refs)).
+- **Where a ref may be read.** Only in client code. A read in a binding or in the initialiser of a derived constant is `SS1111`, because both also run at build time ([8.5](#85-refs)).
+- **Form of the `Object.is` check.** Emitted for an assignment to state that some effect reads, directly or through derived constants and client functions. The rule wins over a byte ceiling: a chunk that misses its ceiling because of it is measured, and the ceiling is proposed for correction ([8.2](#82-state)).
+- **Nested functions flush.** A nested function in client code that can assign state flushes each time it returns, a synchronous callback included. An `async` function flushes before each `await` and when it settles ([8.11](#811-flush-timing)).
+- **Client functions as values.** One wrapper per function that can assign state, the same object at every use, so `removeEventListener` finds it ([8.11](#811-flush-timing)).
+- **Runs during attach.** They flush bindings and run no effect; effects first run at step 7, once each ([8.11](#811-flush-timing), [10.2](#102-attach-order)).
+- **An effect that throws.** It ends that flush, the effects after it in the pass do not run, and the next flush is not turned away, and handles the bits that were set before the throw ([8.10](#810-effect)).
+- **Effect loops in dev.** The hundredth consecutive pass of one flush reports `SS4002` and ends that flush, so the tab does not hang before the warning can be read ([8.10](#810-effect), [18.4](#184-dev-checks)).
+- **Cleanups.** Both kinds run in dev when the instance is replaced. A build keeps an effect's cleanup and removes that of a `$client` body. An `async` `$client` body has none ([8.10](#810-effect), [10.1](#101-client)).
+- **Events that already fired.** The handler is called once, right after its listener is registered, with a new `Event`; nothing is dispatched ([9.2](#92-what-the-compiler-does-for-you)).
+- **Passive listeners.** The rule looks into a client function the handler names, and a delegated listener is passive only when every handler in it is ([9.2](#92-what-the-compiler-does-for-you)).
+- **Module-scope JSX in client code.** From M3 it is `SS1134`: the browser could build it only from an HTML string ([8.8](#88-captures), [16.4](#164-client-variant)).
+- **Lazy roots in dev.** Imported and attached on their trigger, as in a build. A root that has not attached yet is left alone when an edit is applied ([18.3](#183-hot-reload)).
+- **Branch forms.** `&&` and the ternary, with chains to any depth, and `null`, `undefined` or `false` as a side. Any other expression that holds JSX is refused ([8.7](#87-conditional-rendering)).
+- **Branch positions.** Anywhere a marked element may sit, `.map()` callbacks and the children of a component included, with one independent copy per place the build rendered. Refused inside `<svg>` and `<math>`, and as a child of `<textarea>` or `<title>` ([8.7](#87-conditional-rendering)).
+- **Markers of a branch.** Its element carries `data-r` in the document and in the template alike, and its `<template>` carries the same marker as `data-t` ([7.5](#75-reserved-attributes), [8.7](#87-conditional-rendering)).
+- **When a branch's initial case is known.** When its condition is constant at build time; any other condition looks in the document first ([8.7](#87-conditional-rendering)).
+- **Checking both sides of a branch.** Both are rendered at build time, so `SS1120` and `SS1320` are found whichever is active ([8.7](#87-conditional-rendering), [16.3](#163-server-variant)).
+- **A branch that moves in.** Every binding inside it runs, whatever state changed ([8.7](#87-conditional-rendering)).
+- **The value of `data-l`.** `visible`, `idle`, `interact`, or `media:` and the query, which the page entry reads from the attribute ([7.5](#75-reserved-attributes)).
+- **`load` values and tags.** An unknown value is a build error at render with no `SS` code. The compiler must be able to find the component `load` is written on; a host element without `use` is `SS1210` ([10.3](#103-load-strategies)).
+- **Eager and lazy use of one component.** One static import; the lazy roots still wait for their trigger ([10.3](#103-load-strategies), [17.3](#173-page-entry)).
+- **The `load` option.** `visibleMargin` has the syntax of `rootMargin`, each length in `px` or `%` as browsers require, and `idleTimeout` is a whole number of milliseconds of at least 0 ([5.3](#53-statoconfigts)).
+- **Build-time content in a side that is not shown.** It is evaluated; the build error names the branch ([8.7](#87-conditional-rendering)).
+- **Events that already fired, at the edges.** An `<img>` with no `src` gets `onError`; a queued event can give a second call; a handler that throws ends the attach ([9.2](#92-what-the-compiler-does-for-you)).
+- **The passive option is always written** for `scroll`, `wheel`, `touchstart` and `touchmove`, and an assignment to `returnValue` counts as cancelling ([9.2](#92-what-the-compiler-does-for-you)).
+- **A handler may type its event more narrowly.** `onSubmit={(e: SubmitEvent) => …}` passes `stato check`: the handler type compares its parameter both ways ([9.1](#91-handlers)).
+- **The import of a behaviour.** With or without the `.ts` ending; the first needs `allowImportingTsExtensions` under `stato check` ([14](#14-behaviours-the-escape-hatch)).
+- **A control on an `interact` root.** It stays visible before the root attaches, since it is what receives the first focus ([22](#22-accessibility-and-no-javascript-behaviour)).
+- **A behaviour file under `src/pages/`.** A `.client.ts` file is never a route ([6.1](#61-files-to-routes)).
+- **Lazy chunks in the report.** `chunks` lists a page's eager chunks and then its lazy ones; the script bytes count only what an eager root loads ([17.7](#177-report)).
+- **`load={undefined}`.** It is the default, eager ([10.3](#103-load-strategies)).
+- **Ids, props and imports of a behaviour.** Its id uses the export name `default`, its `data-p` is the JSON of the props given to `.with`, only its default export is a reference, and its stylesheets are linked like those of a client-only import ([14](#14-behaviours-the-escape-hatch), [16.5](#165-component-ids-and-markers)).
+- **Typing `.with`.** The package's global types add a `with` method to function types, so a behaviour stays a plain function ([14](#14-behaviours-the-escape-hatch)).
+- **Wrong uses of `use`.** On a component it is refused; a value that is not a behaviour reference is a build error at render ([14](#14-behaviours-the-escape-hatch)).
+- **`stato explain`.** It takes a name or `<file>#<name>`, does not render, and prints the component, its markers and captures, its server module as emitted, before esbuild, and its client module ([5.4](#54-cli)).
+- **Tags held in a variable.** A tag whose static type is a union of host element names is that host element, for every rule. The type decides, not the declaration ([7.1](#71-components)).
+- **`SS1013`.** A tag in a variable whose type is not a union of host element names, or whose members a rule treats differently. A value outside the type at render is a build error with no `SS` code ([7.1](#71-components), [20](#20-diagnostics)).
+- **State in a tag.** The tag's value is a build-time value, because the browser cannot rename an element ([7.1](#71-components)).

@@ -30,6 +30,8 @@ export interface Session {
   typeToString(type: Type): string;
   declarations(nodes: readonly Node[], ownFile: string): readonly (readonly DeclarationSite[])[];
   unionMembers(type: Type): readonly Type[] | undefined;
+  intersectionMembers(type: Type): readonly Type[] | undefined;
+  constraints(types: readonly Type[]): readonly (Type | undefined)[];
   properties(type: Type): TypeProperties;
   elementTypes(type: Type): readonly Type[] | undefined;
   generation(): number;
@@ -162,7 +164,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     index(tree);
     return nodes.map((node) => {
       const found = byKey.get(nodeKey(node));
-      if (found === undefined) throw new Error(`${file} changed on disk while the TypeScript compiler restarted.`);
+      if (found === undefined) throw new Error(`${file} changed after its nodes were fetched; ask for its tree again.`);
       return found;
     });
   };
@@ -218,6 +220,14 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       if (!type.isUnionType()) return undefined;
       return aboutType(() => type.getTypes());
     },
+    intersectionMembers(type) {
+      if (!type.isIntersectionType()) return undefined;
+      return aboutType(() => type.getTypes());
+    },
+    constraints(types) {
+      if (types.length === 0) return [];
+      return aboutType(({ api, project }) => api.batch(...types.map((type) => project.checker.getBaseConstraintOfType.gen(type))));
+    },
     properties(type) {
       return aboutType((current) => {
         const checker = current.project.checker;
@@ -264,6 +274,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
         const project = snapshot.getConfiguredProject(config);
         if (project === undefined) throw new Error(`TypeScript did not reopen the project ${config}.`);
         state = { api: current.api, snapshot, project };
+        generation += 1;
       });
     },
     close() {

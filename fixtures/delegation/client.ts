@@ -42,9 +42,12 @@ export function $Events($root) {
   $root.addEventListener("click", ($ev) => {
     let $hit;
     if (($hit = $ev.target.closest("[data-r=vowp5]"))) {
-      const e = $ev;
-      ($dirty |= 1, n -= 1); ($dirty |= 2, last = $hit.title);
-      $flush();
+      try {
+        const e = $ev;
+        ($dirty |= 1, n -= 1); ($dirty |= 2, last = $hit.title);
+      } finally {
+        $flush();
+      }
     } else if (($hit = $ev.target.closest("[data-r=vowp6]"))) {
       (($dirty |= 2, last = "plain"));
       $flush();

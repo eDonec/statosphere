@@ -1,9 +1,11 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { markerOf } from "../analyse/ids.ts";
-import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range } from "../analyse/model.ts";
+import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range, Ref } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
+import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
+import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeListeners } from "./events.ts";
-import { hasDirty, needsFlush, writeChecks, writeFlush, writeFreeze } from "./flush.ts";
+import { flushRewrites, hasDirty, needsFlush, usesOld, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
 
 export const indent = "  ";
 
@@ -42,44 +44,42 @@ function derivedRewrites(derived: DerivedConstant, source: string): Rewrite[] {
 }
 
 function componentRewrites(component: ComponentModel, source: string): Rewrite[] {
-  const rewrites: Rewrite[] = [];
+  const rewrites = flushRewrites(component, source);
   for (const capture of component.captures) {
     const local = captureLocal(component, capture, source);
     for (const read of capture.reads) if (source.slice(read.start, read.end) !== local) rewrites.push(replace(read, local));
   }
   for (const derived of component.derived) rewrites.push(...derivedRewrites(derived, source));
-  if (hasDirty(component)) {
-    for (const assignment of component.assignments) {
-      const [open, close] = assignment.statement ? [`{ $dirty |= ${assignment.mask}; `, " }"] : [`($dirty |= ${assignment.mask}, `, ")"];
-      rewrites.push({
-        ...assignment.range,
-        write(out, copy) {
-          out.insert(open, assignment.range.start);
-          copy(assignment.range);
-          out.insert(close);
-        },
-      });
-    }
+  for (const ref of component.refs) {
+    for (const read of ref.reads) rewrites.push(replace(read.range, `${read.shorthand ? `${ref.name}: ` : ""}${refLocal(component, ref)}`));
   }
   return rewrites;
 }
 
 export function copyCode(out: Splice, component: ComponentModel, source: string, range: Range, extra: readonly Rewrite[] = []): void {
   const all = [...componentRewrites(component, source), ...extra];
-  const copy = (outer: Range, skip: Rewrite | undefined): void => {
+  const copy = (outer: Range, skip: readonly Rewrite[]): void => {
     const inside = all
-      .filter((rewrite) => rewrite !== skip && outer.start <= rewrite.start && rewrite.end <= outer.end)
+      .filter((rewrite) => !skip.includes(rewrite) && outer.start <= rewrite.start && rewrite.end <= outer.end)
       .sort((a, b) => a.start - b.start || b.end - a.end);
     let cursor = outer.start;
     for (const rewrite of inside) {
       if (rewrite.start < cursor) continue;
       out.copy(cursor, rewrite.start);
-      rewrite.write(out, (inner) => copy(inner, inner.start === rewrite.start && inner.end === rewrite.end ? rewrite : undefined));
+      rewrite.write(out, (inner) => copy(inner, inner.start === rewrite.start && inner.end === rewrite.end ? [...skip, rewrite] : []));
       cursor = rewrite.end;
     }
     out.copy(cursor, outer.end);
   };
-  copy(range, undefined);
+  copy(range, []);
+}
+
+export function trimBlock(source: string, body: Range, limit = body.end - 1): Range {
+  let start = body.start + 1;
+  let end = limit;
+  while (start < end && /\s/.test(source[start] as string)) start += 1;
+  while (end > start && /\s/.test(source[end - 1] as string)) end -= 1;
+  return { start, end };
 }
 
 export function lookupName(marker: number): string {
@@ -98,6 +98,12 @@ export function readsLoop(component: ComponentModel, marker: number, ranges: rea
   if (element === undefined) return false;
   const inside = within(ranges);
   return element.indexReads.some(inside) || iterationCaptures(component, marker).some((c) => c.reads.some(inside));
+}
+
+// Whether both groups of ranges need the same loop local.
+export function shareLoop(component: ComponentModel, marker: number, one: readonly Range[], other: readonly Range[]): boolean {
+  const both = (reads: readonly Range[]): boolean => reads.some(within(one)) && reads.some(within(other));
+  return both(elementOf(component, marker)?.indexReads ?? []) || both(iterationCaptures(component, marker).flatMap((c) => c.reads));
 }
 
 export function writeLoopLocals(
@@ -164,32 +170,76 @@ function writeClientFunctions(out: Splice, component: ComponentModel, source: st
   }
 }
 
-export function markerSelector(component: ComponentModel, marker: number): string {
+export function selectorText(component: ComponentModel, marker: number): string {
   const name = markerOf(component, marker);
-  return JSON.stringify(component.dev ? `[data-r="${name}"]` : `[data-r=${name}]`);
+  return component.dev ? `[data-r="${name}"]` : `[data-r=${name}]`;
 }
 
-function lookups(component: ComponentModel, flush: boolean): number[] {
-  if (component.dev) return component.elements.map((element) => element.marker);
-  const used = new Set<number>();
-  if (flush) for (const binding of component.bindings) used.add(binding.element);
-  for (const handler of component.handlers) if (!handler.delegated) used.add(handler.element);
-  used.delete(-1);
-  return [...used].sort((a, b) => a - b);
+export function markerSelector(component: ComponentModel, marker: number): string {
+  return JSON.stringify(selectorText(component, marker));
 }
 
-function writeLookups(out: Splice, component: ComponentModel, flush: boolean): void {
-  const markers = lookups(component, flush);
-  const owned = component.nested && (markers.length > 0 || component.handlers.some((handler) => handler.delegated));
-  if (owned) out.insert(`${indent}const $own = ($el) => $el.closest("[data-c=${component.id}]") === $root;\n`);
-  for (const marker of markers) {
-    const many = elementOf(component, marker)?.count === "many";
-    const selector = markerSelector(component, marker);
-    let lookup: string;
-    if (!component.nested) lookup = `$root.${many ? "querySelectorAll" : "querySelector"}(${selector})`;
-    else lookup = `[...$root.querySelectorAll(${selector})].${many ? "filter" : "find"}($own)`;
-    out.insert(`${indent}const ${lookupName(marker)} = ${lookup};\n`);
+function refLocal(component: ComponentModel, ref: Ref): string {
+  const marker = ref.elements[0] ?? -1;
+  return ref.all || elementOf(component, marker)?.count === "many" ? `$r_${ref.name}` : lookupName(marker);
+}
+
+function readRefs(component: ComponentModel): Ref[] {
+  const removed = within(removedRanges(component));
+  return component.refs.filter((ref) => ref.reads.some(({ range }) => !removed(range)));
+}
+
+function writeRefs(out: Splice, component: ComponentModel, refs: readonly Ref[]): void {
+  for (const ref of refs) {
+    const markers = [...ref.elements].filter((marker) => marker !== -1).sort((a, b) => a - b);
+    const selector = JSON.stringify(markers.map((marker) => selectorText(component, marker)).join(","));
+    let value: string;
+    if (!ref.all) {
+      const marker = markers[0] ?? -1;
+      const scope = elementOf(component, marker)?.scope;
+      if (copiesAround(component, marker) !== undefined) value = `${listName(component, marker)}[0] ?? null`;
+      else value = `${search(component, scope, selector, false)}${component.nested && scope === undefined ? " ?? null" : ""}`;
+    } else if (markers.length === 0) value = "[$root]";
+    else {
+      const own = component.nested ? search(component, undefined, selector, true) : `[...${search(component, undefined, selector, true)}]`;
+      value = ref.elements.includes(-1) ? `[$root, ...${own}]` : own;
+    }
+    out.insert(`${indent}const ${refLocal(component, ref)} = ${value};\n`);
   }
+}
+
+function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]): Pick<Lookups, "used" | "listed"> {
+  const used = new Set<number>(component.dev ? component.elements.map((element) => element.marker) : []);
+  if (flush) {
+    for (const binding of component.bindings) used.add(binding.element);
+    for (const { sides } of component.conditionals) for (const { marker } of sides) used.add(marker);
+  }
+  const outside = new Set(component.handlers.filter((handler) => !handler.delegated).map((handler) => handler.element));
+  const inside: number[] = [];
+  for (const ref of refs) {
+    const marker = ref.elements[0] ?? -1;
+    if (ref.all) continue;
+    if (refLocal(component, ref).startsWith("$e") || copiesAround(component, marker) !== undefined) outside.add(marker);
+    else inside.push(marker);
+  }
+  const listed = new Set([...outside].filter((marker) => copiesAround(component, marker) !== undefined));
+  for (const marker of outside) used.add(marker);
+  used.delete(-1);
+  for (const marker of [...used, ...inside]) {
+    for (let side = elementOf(component, marker)?.scope; side !== undefined; side = elementOf(component, side)?.scope) used.add(side);
+  }
+  return { used, listed };
+}
+
+function writeLookups(out: Splice, component: ComponentModel, source: string, flush: boolean): void {
+  const refs = readRefs(component);
+  const { used, listed } = lookups(component, flush, refs);
+  const named = refs.filter((ref) => refLocal(component, ref).startsWith("$r_"));
+  const owned = component.nested && (used.size > 0 || named.length > 0 || component.handlers.some((handler) => handler.delegated));
+  if (owned) out.insert(`${indent}const $own = ($el) => $el.closest("[data-c=${component.id}]") === $root;\n`);
+  for (const marker of [...listed].sort((a, b) => a - b)) out.insert(`${indent}const $l${marker} = [];\n`);
+  writeLookupsIn({ out, component, source, used, listed }, undefined, indent);
+  writeRefs(out, component, named);
 }
 
 export function writeAttach(out: Splice, component: ComponentModel, source: string): void {
@@ -200,14 +250,19 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeState(out, component);
   if (component.dev) writeFreeze(out, component, indent);
   const flush = needsFlush(component);
-  if (flush && hasDirty(component)) out.insert(`${indent}let $dirty = 0;\n`);
+  if (hasDirty(component)) out.insert(`${indent}let $dirty = 0;\n`);
+  const locals = [...lifecycleLocals(component), ...(usesOld(component) ? ["$old"] : [])];
+  if (locals.length > 0) out.insert(`${indent}let ${locals.join(", ")};\n`);
   writeDerived(out, component, source);
   writeClientFunctions(out, component, source);
-  writeLookups(out, component, flush);
+  if (flush) writeWrappers(out, component);
+  writeLookups(out, component, source, flush);
   if (flush) writeFlush(out, component, source);
   if (component.dev) writeChecks(out, component, source);
   writeListeners(out, component, source, flush);
-  if (component.dev) out.insert(`${indent}return () => $stop.abort();\n`);
+  writeClients(out, component, source);
+  writeFirstEffects(out, component, source);
+  if (component.dev) writeDispose(out, component);
   out.insert("}\n");
   out.glue(undefined);
 }

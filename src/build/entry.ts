@@ -1,4 +1,7 @@
+import type { ResolvedConfig } from "../config/define.ts";
 import { byCodeUnit } from "../router/routes.ts";
+
+export type LoadConfig = ResolvedConfig["load"];
 
 function importName(index: number): string {
   const letter = String.fromCharCode(97 + (index % 26));
@@ -9,19 +12,58 @@ function scriptString(text: string): string {
   return JSON.stringify(text).replaceAll("<", "\\u003c");
 }
 
+const strategies: readonly { name: string; code(load: LoadConfig): string }[] = [
+  {
+    name: "visible",
+    code: ({ visibleMargin }) =>
+      `Q("[data-l^=v]",r=>new IntersectionObserver((s,o)=>s.some(e=>e.isIntersecting)&&(o.disconnect(),F(r)),{rootMargin:${scriptString(visibleMargin)}}).observe(r));`,
+  },
+  {
+    name: "idle",
+    code: ({ idleTimeout }) => `Q("[data-l^=id]",r=>(self.requestIdleCallback||(f=>setTimeout(f,${idleTimeout})))(()=>F(r)));`,
+  },
+  {
+    name: "interact",
+    code: () =>
+      'Q("[data-l^=in]",r=>{let n;["pointerenter","focusin","touchstart"].map(t=>r.addEventListener(t,()=>n||(n=F(r)),{once:true}))});',
+  },
+  {
+    name: "media",
+    code: () => 'Q("[data-l^=m]",r=>{const q=matchMedia(r.dataset.l.slice(6));(q.onchange=()=>q.matches&&(q.onchange=null,F(r)))()});',
+  },
+];
+
 export function pageEntry(
   components: readonly { id: string; load: string }[],
   chunks: ReadonlyMap<string, string>,
+  load: LoadConfig,
 ): string | undefined {
   if (components.length === 0) return undefined;
-  const lazy = components.find((component) => component.load !== "eager");
-  if (lazy !== undefined) throw new Error(`The load strategy "${lazy.load}" arrives in Milestone 3.`);
-  const sorted = [...components].sort((a, b) => byCodeUnit(a.id, b.id));
-  const imports = sorted.map((component, index) => {
-    const chunk = chunks.get(component.id);
-    if (chunk === undefined) throw new Error(`The client build wrote no chunk for the component ${component.id}.`);
-    return `import ${importName(index)} from${scriptString(chunk)};`;
-  });
-  const map = sorted.map((component, index) => `${component.id}:${importName(index)}`).join(",");
-  return `${imports.join("")}const M={${map}};for(const r of document.querySelectorAll("[data-c]"))try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}`;
+  const chunkOf = (id: string): string => {
+    const chunk = chunks.get(id);
+    if (chunk === undefined) throw new Error(`The client build wrote no chunk for the component ${id}.`);
+    return scriptString(chunk);
+  };
+  const idsOf = (wanted: (load: string) => boolean): string[] =>
+    [...new Set(components.filter((component) => wanted(component.load)).map(({ id }) => id))].sort(byCodeUnit);
+  const eager = idsOf((strategy) => strategy === "eager");
+  const lazy = idsOf((strategy) => strategy !== "eager");
+  const imports = eager.map((id, index) => `import ${importName(index)} from${chunkOf(id)};`).join("");
+  const map = `M={${eager.map((id, index) => `${id}:${importName(index)}`).join(",")}}`;
+  if (lazy.length === 0) {
+    return `${imports}const ${map};for(const r of document.querySelectorAll("[data-c]"))try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}`;
+  }
+  const urls = lazy.filter((id) => !eager.includes(id)).map((id) => `${id}:${chunkOf(id)}`);
+  const imported = "(await import(L[r.dataset.c])).default";
+  const fetched = urls.length === 0 ? "M[r.dataset.c]" : urls.length === lazy.length ? imported : `M[r.dataset.c]||${imported}`;
+  return [
+    imports,
+    "const ",
+    eager.length === 0 ? "" : `${map},`,
+    urls.length === 0 ? "" : `L={${urls.join(",")}},`,
+    'A=(f,r)=>{try{f(r);r.dataset.enhanced=""}catch(e){reportError(e)}},',
+    `F=async r=>A(${fetched},r),Q=(s,f)=>document.querySelectorAll(s).forEach(f);`,
+    eager.length === 0 ? "" : 'Q("[data-c]:not([data-l])",r=>A(M[r.dataset.c],r));',
+    ...strategies.filter(({ name }) => components.some((component) => component.load === name)).map(({ code }) => code(load)),
+  ].join("");
 }

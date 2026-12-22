@@ -30,19 +30,19 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
-import { assignmentOf, isCallee, isPureWrite, type Region, regionOf } from "./classify.ts";
+import { assignmentOf, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
 import { ownNodes } from "./components.ts";
 import { type ComponentWork, contains, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { DerivedConstant } from "./model.ts";
 
-function declarationOf(call: CallExpression): VariableDeclaration | undefined {
+export function declarationOf(call: CallExpression): VariableDeclaration | undefined {
   let node: Node = call;
   while (isParenthesizedExpression(node.parent)) node = node.parent;
   const parent = node.parent;
   return isVariableDeclaration(parent) && parent.initializer === node ? parent : undefined;
 }
 
-function atTopLevel(component: ComponentWork, declaration: VariableDeclaration): boolean {
+export function atTopLevel(component: ComponentWork, declaration: VariableDeclaration): boolean {
   const body = component.fn.body;
   const list = declaration.parent;
   return (
@@ -54,7 +54,7 @@ function atTopLevel(component: ComponentWork, declaration: VariableDeclaration):
   );
 }
 
-function keyword(declaration: VariableDeclaration): "let" | "const" | "other" {
+export function keyword(declaration: VariableDeclaration): "let" | "const" | "other" {
   const flags = declaration.parent.flags;
   if ((flags & NodeFlags.Const) !== 0 && (flags & NodeFlags.Using) === 0) return "const";
   if ((flags & NodeFlags.Let) !== 0 && (flags & NodeFlags.Using) === 0) return "let";
@@ -244,8 +244,7 @@ function mutation(work: Work, id: Identifier): { range: Node; method: string; fi
 }
 
 function isServer(region: Region): boolean {
-  if (region.kind === "handler" || region.kind === "handler-value") return false;
-  return !(region.kind === "function" && region.fn.client);
+  return !isClientCode(region);
 }
 
 function plainDeclaration(region: Region, id: Identifier): VariableDeclaration | undefined {
@@ -262,7 +261,7 @@ export function checkState(work: Work, names: Names): void {
     ownNodes(component.fn, (node) => {
       if (!isIdentifier(node)) return undefined;
       const own = names.get(node)?.own;
-      if (own === undefined) return undefined;
+      if (own === undefined || own.kind === "ref") return undefined;
       const region = regionOf(component, node);
       if (own.kind === "function") {
         if (isCallee(node) && isServer(region) && own.fn.assigns !== 0) {

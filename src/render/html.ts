@@ -18,7 +18,7 @@ export function escapeAttribute(text: string): string {
   return escapeText(text).replaceAll('"', "&quot;");
 }
 
-function join(parts: readonly Part[]): string | Promise<string> {
+export function join(parts: readonly Part[]): string | Promise<string> {
   if (!parts.some((part) => typeof part !== "string")) return parts.join("");
   return Promise.all(parts).then((done) => done.join(""));
 }
@@ -34,6 +34,18 @@ export function $t(child: unknown): Part {
   if (child instanceof Promise) return child.then($t);
   if (Array.isArray(child)) return join(child.map($t));
   return escapeText(String(child));
+}
+
+export function $n(value: unknown, members: readonly string[], file: string, position: string): string {
+  const found = members.find((member) => member === value);
+  if (found !== undefined) return found;
+  const given = typeof value === "string" ? JSON.stringify(value) : typeof value;
+  const allowed = members.map((member) => JSON.stringify(member)).join(" or ");
+  throw new Error(`${file}:${position}: The value of this tag is ${given}, which its type does not allow. It can be ${allowed}.`);
+}
+
+export function $e(name: string, ...parts: readonly Part[]): Part {
+  return join([`<${name}`, ...parts, `</${name}>`]);
 }
 
 function rawPart(child: unknown): Part {
