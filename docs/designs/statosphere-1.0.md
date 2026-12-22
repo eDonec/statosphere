@@ -1984,6 +1984,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/analyse.test.ts`             | M1 | Analyse by name: component discovery, bits, masks, markers, capture slots, module-scope reach, ids, the refusals by position and the request counts, so a wrong mask is not only a fixture diff |
 | `test/dev-emit.test.ts`            | M2 | The dev form of the client variant and its source map                                                  |
 | `test/explain.test.ts`             | M3 | `stato explain`: its parts in order, and the error for an unknown or ambiguous name                    |
+| `test/record.test.ts`              | M3 | The record of `src/dev/browser/record.ts` against a scope of its own: the current instance, what leaves the record and what dispose undoes |
 | `test/runs.test.ts`                | M3 | The emitted text of each kind of run and assignment of SPEC.md 8.11                                    |
 | `test/load.test.ts`                | M3 | Facts, the `load` attribute, `data-l` and the usage record per id and strategy                         |
 | `test/behaviour.test.ts`           | M3 | The behaviour stub, `$use`, its props and its client entry                                             |
