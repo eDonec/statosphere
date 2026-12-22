@@ -195,7 +195,7 @@ export interface Handler {
   delegated: boolean;
   source:
     | { kind: "inline"; fn: Range; body: Range; parameter: string | undefined; spliced: boolean; functionExpression: boolean }
-    | { kind: "named"; name: string };
+    | { kind: "named"; name: string; readsThis: boolean };
   currentTargets: readonly Range[];
   assignsMask: number;
   guarded: boolean;

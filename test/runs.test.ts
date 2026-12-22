@@ -22,6 +22,8 @@ const cases: readonly (readonly [string, string, readonly string[]])[] = [
   ["a wrapper is one object at every use", box("() => { addEventListener('x', bump); removeEventListener('x', bump); }", [bump]), ["const $w_bump = () => ", "addEventListener('x', $w_bump); removeEventListener('x', $w_bump)"]],
   ["a wrapper named by a shorthand property", box("() => { console.log({ bump }); }", [bump]), ["{ bump: $w_bump }"]],
   ["a wrapper keeps `this`", box("() => addEventListener('x', on)", ["function on() { n += 1; console.log(this); }"]), ["const $w_on = function () { try { return on.call(this); } finally { $flush(); } };"]],
+  ["a wrapper keeps the `this` an arrow reads", box("() => addEventListener('x', on)", ["function on() { n += 1; [1].map(() => console.log(this)); }"]), ["return on.call(this); }"]],
+  ["a wrapper leaves out the `this` of another function", box("() => addEventListener('x', on)", ["function on() { n += 1; [1].map(function () { console.log(this); }); }"]), ["return on(); }"]],
   ["state no effect reads is not compared", box("() => { s = 'a'; }", [effect]), ["($dirty |= 2, s = 'a')"]],
   ["state an effect reads is compared", box("() => { n = 1; }", [effect]), ["(Object.is(n, n = 1) || ($dirty |= 1))"]],
   ["a postfix form whose value is used", box("() => { console.log(n++, ++n); }", [effect]), ["($old = n++, Object.is($old, n) || ($dirty |= 1), $old), (Object.is(n, ++n) || ($dirty |= 1), n)"]],

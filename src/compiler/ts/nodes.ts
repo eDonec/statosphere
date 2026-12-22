@@ -215,6 +215,18 @@ export function unwrap(node: Node): Node {
   return inner;
 }
 
+// Whether a function that is not an arrow uses the `this` it is called with, in an arrow inside it too.
+export function readsThis(fn: Node): boolean {
+  if (isArrowFunction(fn)) return false;
+  let found = false;
+  walk(fn, (node) => {
+    if (found || (node !== fn && !isArrowFunction(node) && (isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node)))) return false;
+    if (node.kind === SyntaxKind.ThisKeyword) found = true;
+    return undefined;
+  });
+  return found;
+}
+
 export function isJsxElementLike(node: Node): node is JsxElement | JsxSelfClosingElement | JsxFragment {
   return isJsxElement(node) || isJsxSelfClosingElement(node) || isJsxFragment(node);
 }

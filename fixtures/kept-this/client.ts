@@ -43,3 +43,21 @@ export function $Pair($root) {
     }
   });
 }
+
+export function $Mark($root) {
+  let marks = 0;
+  function mark(this: HTMLElement) {
+    const toggle = () => this.classList.toggle("on");
+    toggle();
+    marks += 1;
+  }
+  const $e0 = $root.querySelector("[data-r=hgng0]");
+  const $e1 = $root.querySelector("[data-r=hgng1]");
+  const $flush = () => {
+    $e1.textContent = marks;
+  };
+  $e0.addEventListener("click", ($ev) => {
+    mark.call($e0, $ev);
+    $flush();
+  });
+}

@@ -36,6 +36,7 @@ import {
   isVoidExpression,
   isWrapper,
   type Node,
+  readsThis,
   SyntaxKind,
   unwrap,
   walk,
@@ -379,14 +380,13 @@ function setWrappers(component: ComponentWork, names: Names): void {
     const entry = component.clientFunctions.find((client) => client.name === fn.name);
     if (entry === undefined || fn.run === 0 || fn.settles) continue;
     entry.values = ids.map((id) => ({ range: rangeOf(id), shorthand: isShorthandPropertyAssignment(id.parent) }));
-    let [callsThis, returns] = [false, isArrowFunction(fn.fn) && !isBlock(fn.fn.body)];
+    let returns = isArrowFunction(fn.fn) && !isBlock(fn.fn.body);
     let parameters = isFunctionLikeDeclaration(fn.fn) && fn.fn.parameters.length > 0;
     ownLevel(fn.fn, (node) => {
-      if (node.kind === SyntaxKind.ThisKeyword) callsThis = !isArrowFunction(fn.fn);
       if (isIdentifier(node) && node.text === "arguments") parameters = true;
       if (isReturnStatement(node) && node.expression !== undefined) returns = true;
     });
-    entry.wrapper = { parameters, callsThis, value: returns && !ids.every((id) => isDiscarded(names, id)), guarded: fn.follows };
+    entry.wrapper = { parameters, callsThis: readsThis(fn.fn), value: returns && !ids.every((id) => isDiscarded(names, id)), guarded: fn.follows };
   }
 }
 

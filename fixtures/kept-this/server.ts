@@ -26,9 +26,24 @@ export function Pair($props: unknown, $ctx: RenderContext, $load?: string) {
   );
 }
 
+export function Mark($props: unknown, $ctx: RenderContext, $load?: string) {
+  $ctx.used($file);
+  let marks = 0;
+
+  function mark(this: HTMLElement) {
+    const toggle = () => this.classList.toggle("on");
+    toggle();
+    marks += 1;
+  }
+
+  return (
+    $h("<div class=\"mark\"", $c($ctx, "hgng", $file, [], [], $load), "><button data-r=\"hgng0\">Mark</button><output data-r=\"hgng1\">", $t(marks), "</output></div>")
+  );
+}
+
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Switch({}, $ctx)), $t(Rows({ items: ["a", "b"] }, $ctx)), $t(Pair({}, $ctx)), "</main>")
+    $h("<main>", $t(Switch({}, $ctx)), $t(Rows({ items: ["a", "b"] }, $ctx)), $t(Pair({}, $ctx)), $t(Mark({}, $ctx)), "</main>")
   );
 }

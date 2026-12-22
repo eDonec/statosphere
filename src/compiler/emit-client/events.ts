@@ -18,7 +18,7 @@ function writeCall(out: Splice, component: ComponentModel, source: string, handl
   const from = handler.source;
   const extra = hitRewrites(handler);
   if (from.kind === "named") {
-    out.insert(`${depth}${from.name}($ev);\n`);
+    out.insert(from.readsThis ? `${depth}${from.name}.call(${el}, $ev);\n` : `${depth}${from.name}($ev);\n`);
   } else if (!from.spliced) {
     out.insert(`${depth}(`);
     copyCode(out, component, source, from.fn, extra);

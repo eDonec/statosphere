@@ -33,12 +33,30 @@ export function Pair() {
   );
 }
 
+export function Mark() {
+  let marks = $state(0);
+
+  function mark(this: HTMLElement) {
+    const toggle = () => this.classList.toggle("on");
+    toggle();
+    marks += 1;
+  }
+
+  return (
+    <div class="mark">
+      <button onClick={mark}>Mark</button>
+      <output>{marks}</output>
+    </div>
+  );
+}
+
 export default function Page() {
   return (
     <main>
       <Switch />
       <Rows items={["a", "b"]} />
       <Pair />
+      <Mark />
     </main>
   );
 }
