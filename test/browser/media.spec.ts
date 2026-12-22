@@ -15,13 +15,14 @@ interface Trigger {
 const kinds = [
   { kind: "AmbientVideo", root: "figure", chunk: "ambient_video" },
   { kind: "the carousel", root: ".carousel", chunk: "carousel_client" },
+  { kind: "Signup", root: "form", chunk: "signup" },
 ] as const;
 
 const triggers: readonly Trigger[] = [
   { section: "visible", when: "it scrolls into view", fire: (_, root) => root.scrollIntoViewIfNeeded() },
   { section: "idle", when: "the browser is idle", fire: (page) => page.evaluate("held.splice(0).forEach((run) => run())") },
   { section: "interact", when: "the pointer enters it", fire: (_, root) => root.hover() },
-  { section: "interact", when: "the focus enters it", fire: (_, root) => root.locator("button:visible, ul").first().focus() },
+  { section: "interact", when: "the focus enters it", fire: (_, root) => root.locator("input, button:visible, ul").first().focus() },
   { section: "wide", when: "the window grows to match", fire: (page) => page.setViewportSize({ width: 900, height: 700 }) },
 ];
 
@@ -81,7 +82,7 @@ for (const host of referenceHosts) {
     test("the eager roots attach at once, from chunks requested once with no preload, and no other root does", async ({ page }) => {
       await open(page, url());
       for (const { root } of kinds) await expect(page.locator(`#eager ${root}`)).toHaveAttribute("data-enhanced", "");
-      expect(await enhanced(page)).toEqual(["eager", "eager"]);
+      expect(await enhanced(page)).toEqual(["eager", "eager", "eager"]);
       for (const { chunk } of kinds) expect(requestsOf(chunk), chunk).toBe(1);
       await expect(page.locator("link[rel=modulepreload]")).toHaveCount(0);
     });
@@ -145,7 +146,54 @@ for (const host of referenceHosts) {
         await root.getByRole("button", { name: "Previous" }).click();
         await expect.poll(slide).toBe(1);
       });
+
+      test(`Signup in #${section} moves its error in and out, and the input keeps its value and focus`, async ({ page }) => {
+        await open(page, url());
+        const root = page.locator(`#${section} form`);
+        const input = root.locator("input");
+        const error = page.locator("p.error");
+        await expect(page.locator("#eager form")).toHaveAttribute("data-enhanced", "");
+        await expect(error).toHaveCount(0);
+        await wake(page, section, root);
+        await expect(error).toHaveCount(0);
+        await input.press("Enter");
+        await expect(root.getByRole("alert")).toHaveText('"" is not an email address');
+        await expect(input).toBeFocused();
+        await root.evaluate((form) => form.setAttribute("novalidate", ""));
+        const submitted = [
+          { address: "ada", message: '"ada" is not an email address' },
+          { address: "ada@example.com", message: undefined },
+          { address: "example.com", message: '"example.com" is not an email address' },
+          { address: "ada@example.com", message: undefined },
+        ];
+        for (const { address, message } of submitted) {
+          await input.fill(address);
+          await input.press("Enter");
+          await expect(root.getByRole("alert")).toHaveText(message === undefined ? [] : [message]);
+          await expect(error).toHaveCount(message === undefined ? 0 : 1);
+          await expect(input).toHaveValue(address);
+          await expect(input).toBeFocused();
+        }
+        expect(new URL(page.url()).search).toBe("");
+      });
     }
+
+    test("the first focus of the input in #interact attaches Signup, and what is typed right after lands in it", async ({ page }) => {
+      await open(page, url());
+      const root = page.locator("#interact form");
+      const input = root.locator("input");
+      await expect(page.locator("#eager form")).toHaveAttribute("data-enhanced", "");
+      await expect(root).not.toHaveAttribute("data-enhanced");
+      await input.focus();
+      await page.keyboard.type("ada@example.com");
+      await expect(root).toHaveAttribute("data-enhanced", "");
+      await expect(input).toHaveValue("ada@example.com");
+      await expect(input).toBeFocused();
+      await input.fill("");
+      await input.press("Enter");
+      await expect(root.getByRole("alert")).toHaveText('"" is not an email address');
+      await expect(input).toBeFocused();
+    });
   });
 
   test.describe(`${host.name}, without script`, () => {
@@ -169,9 +217,26 @@ for (const host of referenceHosts) {
         await slide.scrollIntoViewIfNeeded();
         await expect(slide).toBeInViewport({ ratio: 0.9 });
       }
-      await expect(page.locator("main button:visible")).toHaveCount(0);
+      await expect(page.locator("main button:visible")).toHaveText(Array(5).fill("Sign up"));
+      await expect(page.locator("form input:visible")).toHaveCount(5);
+      await expect(page.locator("form > template[data-t]")).toHaveCount(5);
+      await expect(page.locator("p.error")).toHaveCount(0);
+      await expect(page.getByText("is not an email address")).toHaveCount(0);
       await expect(page.locator("[data-enhanced]")).toHaveCount(0);
       expect(requested.filter((path) => path.endsWith(".js"))).toEqual([]);
+      expect(problems).toEqual([]);
+    });
+
+    test("the form submits to the page it is on", async ({ page }) => {
+      watch(page);
+      await page.goto(url());
+      const input = page.locator("#eager form input");
+      await input.fill("ada@example.com");
+      const [response] = await Promise.all([page.waitForResponse((response) => response.request().isNavigationRequest()), input.press("Enter")]);
+      expect(response.status()).toBe(200);
+      expect(response.request().method()).toBe("GET");
+      expect(new URL(response.url()).pathname).toBe("/media/");
+      await expect(page.locator("h1")).toHaveText("Load strategies");
       expect(problems).toEqual([]);
     });
   });
@@ -213,4 +278,29 @@ test.describe("the media page without its eager section", () => {
       });
     }
   }
+
+  test("what is typed in the input in #interact while the chunk of Signup is on its way stays in it", async ({ page }) => {
+    let release = (): void => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/_stato/signup-*.js", async (route) => {
+      await released;
+      await route.continue();
+    });
+    await open(page, new URL("/media/", server.url).href);
+    const root = page.locator("#interact form");
+    const input = root.locator("input");
+    const asked = page.waitForRequest("**/_stato/signup-*.js");
+    await input.focus();
+    await asked;
+    await page.keyboard.type("ada@");
+    await expect(root).not.toHaveAttribute("data-enhanced");
+    release();
+    await expect(root).toHaveAttribute("data-enhanced", "");
+    await page.keyboard.type("example.com");
+    await expect(input).toHaveValue("ada@example.com");
+    await expect(input).toBeFocused();
+    expect(problems).toEqual([]);
+  });
 });

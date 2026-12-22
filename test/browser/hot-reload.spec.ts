@@ -310,7 +310,7 @@ test("a lazy root whose chunk was renamed with no event is fetched under its new
   expect(await isKept(page)).toBe(true);
 });
 
-test("an edit to AmbientVideo on the example site's media page swaps the attached ones and leaves a waiting one unattached", async ({ page }) => {
+async function openMedia(page: Page): Promise<void> {
   await page.goto("about:blank");
   await project.close();
   removeSite(site);
@@ -319,6 +319,10 @@ test("an edit to AmbientVideo on the example site's media page swaps the attache
   await page.addInitScript(`for (const name of ["play", "pause"]) HTMLMediaElement.prototype[name] = async () => {};`);
   await page.goto(`${project.url}media/`);
   problems = [];
+}
+
+test("an edit to AmbientVideo on the example site's media page swaps the attached ones and leaves a waiting one unattached", async ({ page }) => {
+  await openMedia(page);
   const eager = page.locator("#eager figure");
   const waiting = page.locator("#visible figure");
   await expect(eager).toHaveAttribute("data-enhanced", "");
@@ -336,6 +340,31 @@ test("an edit to AmbientVideo on the example site's media page swaps the attache
   for (const root of [eager, waiting]) {
     for (let press = 0; press < 2; press += 1) await root.getByRole("button").click();
     await expect(root.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  }
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("an edit to the error text of Signup on the example site's media page restarts a root whose error is in the document", async ({ page }) => {
+  await openMedia(page);
+  const eager = page.locator("#eager form");
+  const waiting = page.locator("#visible form");
+  await expect(eager).toHaveAttribute("data-enhanced", "");
+  await page.evaluate("globalThis.kept = true");
+  await eager.locator("input").press("Enter");
+  await expect(eager.getByRole("alert")).toHaveText('"" is not an email address');
+  project.edit("src/components/signup.tsx", "is not an email address", "has no @ sign");
+  await expect(page.locator("p.error")).toHaveCount(0);
+  await expect(eager).toHaveAttribute("data-enhanced", "");
+  await expect(waiting).not.toHaveAttribute("data-enhanced");
+  await waiting.scrollIntoViewIfNeeded();
+  await expect(waiting).toHaveAttribute("data-enhanced", "");
+  for (const root of [eager, waiting]) {
+    await root.locator("input").press("Enter");
+    await expect(root.getByRole("alert")).toHaveText('"" has no @ sign');
+    await root.locator("input").fill("ada@example.com");
+    await root.locator("input").press("Enter");
+    await expect(root.getByRole("alert")).toHaveCount(0);
   }
   expect(await isKept(page)).toBe(true);
   expect(problems).toEqual([]);
