@@ -387,3 +387,176 @@ test("a component that holds a branch of an enclosing component restarts both", 
   await expect(tips.locator("em")).toHaveText("Better");
   expect(await isKept(page)).toBe(true);
 });
+
+const probeFile = `const all = globalThis as unknown as { calls: string[]; made?: number };
+export function Probe({ name }: { name: string }) {
+  let n = $state(0);
+  const box = $ref<HTMLElement>();
+  const mark = (what: string) => {
+    all.made = (all.made ?? 0) + 1;
+    const id = all.made;
+    return () => { all.calls.push([name, what, "v1", id].join(" ")); };
+  };
+  $client(() => {
+    addEventListener("ping", mark("listener"));
+    setInterval(mark("interval"), 10);
+    let first = true;
+    const seen = mark("observer");
+    const io = new IntersectionObserver(() => {
+      seen();
+      if (first) setInterval(mark("inner"), 10);
+      first = false;
+    });
+    io.observe(box);
+    matchMedia("(max-width: 500px)").addEventListener("change", mark("media"));
+    new BroadcastChannel("probe").onmessage = mark("channel");
+  });
+  $effect(() => {
+    if (n > 0) setInterval(mark("effect"), 10);
+  });
+  return (
+    <section ref={box} class={name}>
+      <button class="click" onClick={() => { setInterval(mark("click"), 10); }}>Click</button>
+      <button class="late" onClick={async () => { await fetch("/late"); setInterval(mark("late"), 10); }}>Late</button>
+      <button class="failed" onClick={async () => { try { await Promise.reject(1); } catch { setInterval(mark("failed"), 10); } }}>Failed</button>
+      <button class="then" onClick={() => { fetch("/").then(() => { n += 1; }); }}>Then</button>
+      <output>{n}</output>
+    </section>
+  );
+}
+`;
+const wireFile = `export default (root: HTMLElement) => {
+  const all = globalThis as unknown as { calls: string[]; made: number };
+  all.made += 1;
+  const id = all.made;
+  addEventListener("ping", () => all.calls.push("wire listener v1 " + id));
+  setInterval(() => all.calls.push("wire interval v1 " + id), 10);
+};
+`;
+const probePage = `import { Probe } from "../components/probe.tsx";
+import wire from "../components/wire.client.ts";
+export default function Page() {
+  return (
+    <main>
+      <script>{"globalThis.calls = []; globalThis.made = 0; setInterval(() => calls.push('page interval v0 0'), 10);"}</script>
+      <Probe name="one" />
+      <Probe name="two" />
+      <p use={wire}>wire</p>
+    </main>
+  );
+}
+`;
+const recorded = ["channel", "inner", "interval", "listener", "media", "observer"];
+
+async function openProbe(page: Page): Promise<void> {
+  await page.goto("about:blank");
+  project.write("src/components/wire.client.ts", wireFile);
+  project.write("src/components/probe.tsx", probeFile);
+  project.write("src/pages/probe.tsx", probePage);
+  await expect.poll(async () => (await fetch(`${project.url}probe/`)).status).toBe(200);
+  await page.goto(`${project.url}probe/`);
+  await expect(page.locator("[data-c][data-enhanced]")).toHaveCount(3);
+  problems = [];
+  await page.evaluate("globalThis.kept = true");
+}
+
+// What still answers: `<who> <what> <version>` once for each separate thing that does.
+async function working(page: Page): Promise<string[]> {
+  await page.evaluate("calls.length = 0; dispatchEvent(new Event('ping')); new BroadcastChannel('probe').postMessage(1);");
+  for (const width of [450, 900]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.evaluate("for (const root of document.querySelectorAll('section')) root.style.display = root.style.display === 'none' ? '' : 'none';");
+    await page.waitForTimeout(80);
+  }
+  const calls = (await page.evaluate("calls")) as string[];
+  return [...new Set(calls)].map((call) => call.slice(0, call.lastIndexOf(" "))).sort();
+}
+
+const each = (who: string, version: string, extra: readonly string[] = []): string[] => [...recorded, ...extra].map((what) => `${who} ${what} ${version}`);
+const others = (version = "v1"): string[] => ["page interval v0", `wire interval ${version}`, `wire listener ${version}`];
+
+async function toVersion(page: Page, from: number, file = "probe.tsx", who = "one"): Promise<void> {
+  project.edit(`src/components/${file}`, `v${from}`, `v${from + 1}`);
+  await expect.poll(async () => ((await page.evaluate("calls")) as string[]).some((call) => call.startsWith(`${who} interval v${from + 1}`))).toBe(true);
+  await expect(page.locator("[data-c][data-enhanced]")).toHaveCount(3);
+}
+
+test("three edits leave one of each thing a `$client` body set up, and a page's own interval", async ({ page }) => {
+  await openProbe(page);
+  expect(await working(page)).toEqual([...each("one", "v1"), ...each("two", "v1"), ...others()].sort());
+  for (const from of [1, 2, 3]) await toVersion(page, from);
+  expect(await working(page)).toEqual([...each("one", "v4"), ...each("two", "v4"), ...others()].sort());
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("an edit undoes what a handler, the code after an `await` and an effect started", async ({ page }) => {
+  await page.route("**/late", (route) => route.fulfill({ body: "" }));
+  await openProbe(page);
+  const started = ["click", "effect", "failed", "late"];
+  for (const name of ["click", "late", "failed", "then"]) await page.locator(`.one .${name}`).click();
+  await expect(page.locator(".one output")).toHaveText("1");
+  await expect.poll(() => working(page)).toEqual([...each("one", "v1", started), ...each("two", "v1"), ...others()].sort());
+  await toVersion(page, 1);
+  expect(await working(page)).toEqual([...each("one", "v2"), ...each("two", "v2"), ...others()].sort());
+  expect(await isKept(page)).toBe(true);
+});
+
+test("an instance replaced while it waits starts nothing when it goes on", async ({ page }) => {
+  let answer = (): void => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route("**/late", async (route) => {
+    await held;
+    await route.fulfill({ body: "" });
+  });
+  await openProbe(page);
+  await page.locator(".one .late").click();
+  await toVersion(page, 1);
+  const answered = page.waitForResponse("**/late");
+  answer();
+  await answered;
+  expect(await working(page)).toEqual([...each("one", "v2"), ...each("two", "v2"), ...others()].sort());
+});
+
+test("an instance that is not replaced keeps what it set up", async ({ page }) => {
+  await openProbe(page);
+  await page.locator(".one .click").click();
+  project.edit("src/pages/probe.tsx", 'name="two"', 'name="three"');
+  await expect(page.locator(".three")).toHaveAttribute("data-enhanced", "");
+  expect(await working(page)).toEqual([...each("one", "v1", ["click"]), ...each("three", "v1"), ...others()].sort());
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("a behaviour that returns no cleanup is not doubled by an edit", async ({ page }) => {
+  await openProbe(page);
+  for (const from of [1, 2]) {
+    project.edit("src/components/wire.client.ts", `listener v${from}`, `listener v${from + 1}`);
+    await toVersion(page, from, "wire.client.ts", "wire");
+  }
+  expect(await working(page)).toEqual([...each("one", "v1"), ...each("two", "v1"), ...others("v3")].sort());
+  expect(await isKept(page)).toBe(true);
+});
+
+test("what an instance set up before it threw at attach is undone", async ({ page }) => {
+  await openProbe(page);
+  const line = '    new BroadcastChannel("probe").onmessage = mark("channel");\n';
+  project.edit("src/components/probe.tsx", line, `${line}    if (all.calls) throw new Error("no attach");\n`);
+  await expect.poll(() => problems.filter((text) => text.includes("no attach")).length).toBe(2);
+  project.edit("src/components/probe.tsx", '    if (all.calls) throw new Error("no attach");\n', "");
+  await expect(page.locator("section[data-enhanced]")).toHaveCount(2);
+  expect(await working(page)).toEqual([...each("one", "v1"), ...each("two", "v1"), ...others()].sort());
+  expect(await isKept(page)).toBe(true);
+});
+
+test("the wrapped constructors are still the browser's own to the code that uses them", async ({ page }) => {
+  const answers = await page.evaluate(`[
+    new IntersectionObserver(() => {}) instanceof IntersectionObserver,
+    Object.keys(IntersectionObserver.prototype).includes("observe"),
+    PerformanceObserver.supportedEntryTypes.length > 0,
+    WebSocket.CLOSED === 3,
+    new (class extends MutationObserver {})(() => {}) instanceof MutationObserver,
+    typeof setTimeout(() => {}, 0) === "number",
+  ]`);
+  expect(answers).toEqual([true, true, true, true, true, true]);
+});

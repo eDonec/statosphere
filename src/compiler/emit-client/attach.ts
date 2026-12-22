@@ -5,8 +5,7 @@ import type { Splice } from "../splice.ts";
 import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeListeners } from "./events.ts";
-import { awaitRewrites, waitRewrites } from "./record.ts";
-import { flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
+import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
 
 export const indent = "  ";
 
