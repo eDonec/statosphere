@@ -129,6 +129,7 @@ export function validateConfig(value: unknown): ResolvedConfig {
   for (const [option, fallback] of Object.entries(filled)) {
     resolved[option] = value[option] ?? fallback;
   }
-  resolved.load = { ...filled.load, ...(value.load ?? {}) };
+  const { visibleMargin, idleTimeout } = (value.load ?? {}) as Partial<Defaults["load"]>;
+  resolved.load = { visibleMargin: visibleMargin ?? filled.load.visibleMargin, idleTimeout: idleTimeout ?? filled.load.idleTimeout };
   return resolved as unknown as ResolvedConfig;
 }

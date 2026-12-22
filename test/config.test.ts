@@ -182,7 +182,8 @@ test("an option of a later milestone accepts only its default", () => {
 test("load takes a margin and a timeout, and a key left out keeps its default", () => {
   const site = "https://example.com";
   assert.deepEqual(validateConfig({ site }).load, { visibleMargin: "200px", idleTimeout: 2000 });
-  assert.deepEqual(validateConfig({ site, load: { idleTimeout: 0 } }).load, { visibleMargin: "200px", idleTimeout: 0 });
+  assert.deepEqual(validateConfig(defineConfig({ site, load: { idleTimeout: 0 } })).load, { visibleMargin: "200px", idleTimeout: 0 });
+  assert.deepEqual(validateConfig({ site, load: { visibleMargin: undefined, idleTimeout: undefined } }).load, { visibleMargin: "200px", idleTimeout: 2000 });
   for (const visibleMargin of ["0px", "10%", "-20px 5.5%", "1px 2px 3px", " 1px  2px 3px 4% "]) {
     assert.deepEqual(validateConfig({ site, load: { visibleMargin } }).load, { visibleMargin, idleTimeout: 2000 });
   }
