@@ -223,6 +223,10 @@ Terms are defined in `SPEC.md` section 3.
   A `$client` body keeps its block, so its names cannot meet the component's.
 - A flush that throws resets `$busy` and leaves `$dirty`, as the sketch in the milestone file does: what an effect assigned before the throw has not reached the page, and the next flush writes it.
 - `copyCode` puts run and `await` rewrites before assignments, because they can span the same range and the first of equal ranges is the outer one.
+  In dev the order is the body of a waiting function (`waitRewrites`), the runs, the `await`s (`awaitRewrites`), then the rest.
+- The dev form names the running instance to the dev client: `const $me = $instance();` comes first in attach, the flush is `$me.bind(…)`, and an `async` function with an `await` (`ComponentModel.waits`) becomes `{ const $run = $me.enter(); try { … } finally { $run.leave(); } }` with each `await x` written `$run.back(await $run.leave(x))`.
+  A rejected `await` skips `back`, so a `catch` or `finally` block it can lead to starts with `$run.back();`. That rewrite covers the block's `{`, because an empty range is dropped when another rewrite starts at the same place.
+  Nothing here adds a promise or a tick, so dev keeps the order of a build.
 - Emit-server writes `undefined` for a `$ref` call, because `const video;` is a syntax error, and drops `$effect` and `$client` statements and every `ref` attribute.
 - A spliced inline handler keeps its parameter as the listener's parameter when direct, and gets `const <parameter> = $ev;` in its branch when delegated.
   A handler that is not spliced is copied whole and called as `(<function>)($ev);`, or passed to `addEventListener` as it is when no flush follows and it reads no loop value.
@@ -320,6 +324,9 @@ Terms are defined in `SPEC.md` section 3.
   A probe with no errors is never returned: for a dependency with `"browser": { "fs": false }` it holds the non-absolute path `fs`, which esbuild refuses from a plugin, so the hook returns `undefined` and esbuild resolves the import itself, bundling an installed package and giving a disabled module its empty module, as a plain browser build does.
   `nodeImport` passes a bare specifier as the second argument of `ss1134.fix`, whose fix then says to install a browser package of that name or remove the import; every other `SS1134` keeps the fix that says to read the value into a local.
   Because the client build finds it, `stato build` reports an unsatisfied bare built-in only for a live component some page renders; `stato check` passes every live component to `buildClient`, so it covers them all.
+- `SS1150` is found in `readLifecycle` from syntax alone, before anything needs a type: each `return` with a value at the body's own level, or the function an expression body is, parentheses removed.
+  TypeScript does not report these: `$client` takes `(() => void) | (() => Promise<void>)`, and a function that returns something is assignable to one that returns `void`.
+  `() => void | Promise<void>` would not do: `void` in a union loses that rule, so an expression body such as `() => items.push(1)`, which SPEC 10.1 allows, would be a type error.
 - `SS1201` is reported on the whole attribute, with the component's tag and the prop name.
 
 ## Render
@@ -485,6 +492,20 @@ Terms are defined in `SPEC.md` section 3.
 - In dev a component whose handlers assign state has a `$flush` even with no binding, so state is always frozen at the end of a run.
 - In dev a component with effects in its flush always gets the guard and the loop, and `$loop` ends the flush at the hundredth pass with `SS4002`. The index it reports is the first effect of that pass after which a bit was set.
   Dispose sets `$busy` before it runs the cleanups, so a cleanup that assigns state starts no flush in the instance that is going away.
+- `src/dev/browser/record.ts` replaces the functions and constructors of SPEC 18.3 with `Proxy` objects once, when the dev client's module is evaluated, which is before any chunk's: a chunk may keep `setTimeout` in a module-scope constant.
+  With no current instance a call goes straight to the browser's own function. Prototypes of the constructors are left as they are; `disconnect`, `observe`, `close`, `terminate` and the `on…` handlers are own properties of the one object made for an instance.
+- The current instance is set only while its code is on the call stack, and each entry gives back the one before it, so a click inside a handler returns to the outer instance.
+  Handlers, `$client` bodies and callbacks need nothing emitted, because they run inside attach or inside a callback registered there. The flush is bound to its instance, because a flush can also start from a promise callback, and its effects are the instance's.
+- After an `await`, code is the instance's when the function is written in the component's body: a handler, a `$client` body, a client function or a function nested in them.
+  It is not in an `async` function at module scope, in an imported module or in a `.client.ts` file, which are copied or bundled as written, nor in a function with a `for await` or `await using`, or in an `async` generator, which also stop where no call can be written; the part before the first `await` is.
+  A callback given to something the table does not list is not the instance's either: `.then`, `queueMicrotask`, `element.onclick = …`, a library's own events.
+- A listener of the page's own that an instance sets off synchronously, with `click()` or `dispatchEvent`, runs on that instance's stack, so what it sets up then is recorded as the instance's.
+- A listener is found again by target, type, capture and the author's function, so `removeEventListener` works from any code and a second registration is ignored, as the browser does.
+  The browser cannot say what is already registered: a function that code of no instance registered first and an instance registers again runs twice in dev, and a function two instances share belongs to the first.
+- The record holds a listener's target weakly, and no function it keeps may close over the target or the listener, or an element removed from the page would live as long as the instance; a `FinalizationRegistry` drops the entry.
+  Closures made in one function share one scope, so such a function is made in a function of its own (`undoOf`, `dropOf`).
+- An observer is recorded while it observes: `disconnect()` drops it and a later `observe()` records it again. One whose last target was given to `unobserve` stays until `disconnect()` or dispose.
+- What a replaced instance still sets up, when an `await` it was in comes back, is undone at once.
 - `ownersReach` reads `data-t` as well as `data-r`: a branch of an outer component that is hidden inside an inner root leaves only its template there.
 - `$find` for a side of a branch runs right after its lookup, before the template's content is read, so a missing side is `SS4004` and not a `TypeError` with no explanation.
 
@@ -545,6 +566,9 @@ Terms are defined in `SPEC.md` section 3.
 - The `type="email"` input of `Signup` has the browser's own validation: an address with no `@` never reaches the submit handler, and only an empty one shows the error.
   `media.spec.ts` submits the empty address first and then puts `novalidate` on the form for the other bad ones; the parity and hot-reload tests submit the empty one only.
   Submit the form with Enter in the input, never a click on the button, which would take the focus, and only once the root has `data-enhanced`, because before that the form really submits: a GET to the page it is on, with no address, since the input has no `name`.
+- `test/record.test.ts` imports `src/dev/browser/record.ts` by a computed URL, because `tsconfig.check.json` has no DOM library, and gives `install` a scope of its own, so the test runner's timers stay as they are.
+- The recording tests in `test/browser/hot-reload.spec.ts` give each thing a component sets up its own number and count which numbers still answer, so none depends on how often a timer runs.
+  An edit to a component replaces every instance, so the test of an instance that stays changes a prop of the other one in the page.
 - The parity snapshot rewrites the markers of `data-c`, `data-r` and `data-t` to one form for dev and build, inside every `<template>` too, because `querySelectorAll` does not enter a template and `outerHTML` writes its content.
 - The carousel keeps its position in the list's scroll offset and nowhere in the DOM, so its timer cannot change the document between two snapshots of the parity test.
 
