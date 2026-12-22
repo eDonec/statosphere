@@ -1366,6 +1366,7 @@ import carousel from "./carousel.client.ts";
 ```
 
 - A `.client.ts` file default-exports `(root, props) => void | (() => void)`. The returned cleanup is used in dev only.
+- The import may name the file with or without its `.ts` ending. With the ending, `stato check` needs `allowImportingTsExtensions` in the site's `tsconfig.json`, which the config of [5.2](#52-tsconfigjson) does not set; without it, write `"./carousel.client"`.
 - Imported from a component, it is a reference. Its code never runs at build time. Only the default export is a reference: a named import from a `.client.ts` file in server code fails the server build with esbuild's own "No matching export".
 - The stylesheets it imports are linked on the pages that render it, as for any import only client code uses ([15.1](#151-css)).
 - `use={ref}` or `use={ref.with(props)}` goes on a host element. `props` must be JSON-serialisable and is written to `data-p` as the JSON of that one value, checked at render like a capture (`SS2020`). Without `.with` there is no `data-p`.
@@ -1814,6 +1815,8 @@ SS1102  src/components/cart.tsx:14:5
   .counter:not([data-enhanced]) button { display: none; }
   ```
 
+  A root with `load="interact"` is the exception: its controls stay visible, because the first focus or pointer on one of them is what loads the chunk. Hide them under `@media (scripting: none)` only.
+
 - Collapsed states should also key on `[data-enhanced]`, so content is expanded when the script never arrives.
 - A conditional branch that is inactive at build is not part of the no-script page. Content that must be readable without script is rendered in the document and collapsed with CSS as above, not put in a branch.
 - Prefer native elements, which work with no script: `<details>` (with `name` for exclusive groups), `<dialog>`, `popover`, form validation, scroll snap.
@@ -2164,6 +2167,8 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **`load` values and tags.** An unknown value is a build error at render with no `SS` code. The compiler must be able to find the component `load` is written on; a host element without `use` is `SS1210` ([10.3](#103-load-strategies)).
 - **Eager and lazy use of one component.** One static import; the lazy roots still wait for their trigger ([10.3](#103-load-strategies), [17.3](#173-page-entry)).
 - **The `load` option.** `visibleMargin` has the syntax of `rootMargin`, each length in `px` or `%` as browsers require, and `idleTimeout` is a whole number of milliseconds of at least 0 ([5.3](#53-statoconfigts)).
+- **The import of a behaviour.** With or without the `.ts` ending; the first needs `allowImportingTsExtensions` under `stato check` ([14](#14-behaviours-the-escape-hatch)).
+- **A control on an `interact` root.** It stays visible before the root attaches, since it is what receives the first focus ([22](#22-accessibility-and-no-javascript-behaviour)).
 - **A behaviour file under `src/pages/`.** A `.client.ts` file is never a route ([6.1](#61-files-to-routes)).
 - **Lazy chunks in the report.** `chunks` lists a page's eager chunks and then its lazy ones; the script bytes count only what an eager root loads ([17.7](#177-report)).
 - **`load={undefined}`.** It is the default, eager ([10.3](#103-load-strategies)).
