@@ -1,6 +1,6 @@
 import { conditionalOf, conditionsOf, initialSide, sideIndex } from "../analyse/branches.ts";
 import type { ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
-import type { Splice } from "../splice.ts";
+import { type Splice, writeIndex } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, markerSelector, readsLoop, selectorText, shareLoop, writeLoopLocals } from "./attach.ts";
 import { writeBlocks, writeCheck } from "./flush.ts";
 
@@ -175,19 +175,6 @@ function isMasked(block: ConditionalBlock): boolean {
 
 type CopyRange = (range: Range) => void;
 
-function writeIndex(out: Splice, copy: CopyRange, found: number | ConditionalTest): void {
-  if (typeof found === "number") {
-    out.insert(String(found));
-    return;
-  }
-  out.insert("(");
-  copy(found.condition);
-  out.insert(") ? ");
-  writeIndex(out, copy, found.yes);
-  out.insert(" : ");
-  writeIndex(out, copy, found.no);
-}
-
 function writeShows(out: Splice, copy: CopyRange, found: number | ConditionalTest): void {
   if (typeof found === "number") {
     out.insert(String(found === 0));
@@ -222,7 +209,7 @@ function writeMove(out: Splice, component: ComponentModel, source: string, condi
   }
   const [next, now, sides, inner] = [`$n${first}`, `$i${first}`, `$s${first}`, depth + indent];
   out.insert(`${depth}const ${next} = `);
-  writeIndex(out, copy, conditional.test);
+  writeIndex(out, conditional.test, copy);
   out.insert(`;\n${depth}if (${next} !== ${now}) {\n`);
   if (fresh !== "") out.insert(`${inner}${fresh}\n`);
   out.insert(`${inner}${sides}[${now}]?.[0].replaceWith(${sides}[${now}][1]);\n${inner}${now} = ${next};\n`);

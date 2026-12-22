@@ -1,21 +1,9 @@
 import { branchForm, type SideElement, type Test } from "../analyse/branches.ts";
 import { holdsAwait } from "../analyse/captures.ts";
 import type { Conditional } from "../analyse/model.ts";
+import { writeIndex } from "../splice.ts";
 import { isJsxElement, jsxTagName, type Node } from "../ts/nodes.ts";
 import { emitJsx, literal, positionOf, type ServerEmit, type SideState, writePieces } from "./jsx.ts";
-
-function writeIndex(e: ServerEmit, found: number | Test): void {
-  if (typeof found === "number") {
-    e.out.insert(String(found));
-    return;
-  }
-  e.out.insert("(");
-  e.emitNode(found.condition);
-  e.out.insert(") ? ");
-  writeIndex(e, found.yes);
-  e.out.insert(" : ");
-  writeIndex(e, found.no);
-}
 
 function writeActive(e: ServerEmit, conditional: Conditional, test: Test): void {
   if (e.side === "off" || conditional.constant === -1) {
@@ -23,7 +11,7 @@ function writeActive(e: ServerEmit, conditional: Conditional, test: Test): void 
     return;
   }
   if (e.side === "either") e.out.insert("$on ? ");
-  writeIndex(e, conditional.constant ?? test);
+  writeIndex(e.out, conditional.constant ?? test, e.emitNode);
   if (e.side === "either") e.out.insert(" : -1");
 }
 
