@@ -19,7 +19,7 @@ import {
   type TypeNode,
 } from "../src/compiler/ts/nodes.ts";
 import { openSession } from "../src/compiler/ts/session.ts";
-import { additions, controls, prefixes, removals, renames, types } from "./jsx-attribute-exceptions.ts";
+import { additions, eventNames, eventTypes, prefixes, removals, renames, types, unheardEvents } from "./jsx-attribute-exceptions.ts";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 
@@ -37,8 +37,10 @@ const header = [
   "  // biome-ignore lint/suspicious/noConfusingVoidType: a behaviour returns nothing or its cleanup",
   "  type Behaviour<Props = never> = (root: never, props: Props) => void | (() => void);",
   '  type BehaviourReference = import("../../dist/render/behaviour.js").BehaviourReference;',
-  "  type Handler = { handle(event: Event): void }[\"handle\"];",
-  "  type ControlHandler<Control> = { handle(event: Event & { readonly currentTarget: Control }): void }[\"handle\"];",
+  "  type Handler<Type = Event, Target = EventTarget | null> = { handle(event: Type & { readonly currentTarget: Target }): void }[\"handle\"];",
+  "  type Handlers<Target, Events = HandlerEvents> = {",
+  `    [Name in keyof Events & string as Name | \`\${Name}Capture\`]?: Handler<Events[Name], Target>;`,
+  "  };",
   '  type Child = import("../../dist/index.js").Children;',
   '  type Element = import("../../dist/render/html.js").Html;',
   "  type ElementType = keyof IntrinsicElements | ((props: never) => Child);",
@@ -55,7 +57,6 @@ const header = [
   "    load?: Load;",
   "    ref?: globalThis.Element | readonly globalThis.Element[];",
   "    use?: Behaviour | BehaviourReference;",
-  `    [handler: \`on\${Capitalize<string>}\`]: Handler | undefined;`,
   `    [data: \`data-\${string}\`]: Value;`,
   "  }",
   "  interface OpenAttributes extends Reserved {",
@@ -168,6 +169,47 @@ function propertyKey(name: string): string {
   return /^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name);
 }
 
+function eventsOf(lib: DomLib, map: string): Map<string, string> {
+  const events = new Map<string, string>();
+  for (const declaration of lib.interfaces.get(map) ?? []) {
+    for (const member of declaration.members) {
+      if (!isPropertySignatureDeclaration(member) || member.type === undefined) continue;
+      events.set(member.name.getText().replace(/^"(.*)"$/, "$1"), member.type.getText());
+    }
+  }
+  if (events.size === 0) throw new Error(`lib.dom.d.ts has no events in ${map}.`);
+  return events;
+}
+
+const eventInterfaces = [
+  { name: "HandlerEvents", base: undefined, maps: ["ElementEventMap", "GlobalEventHandlersEventMap"] },
+  { name: "MediaHandlerEvents", base: "HandlerEvents", maps: ["HTMLMediaElementEventMap"] },
+  { name: "VideoHandlerEvents", base: "MediaHandlerEvents", maps: ["HTMLVideoElementEventMap"] },
+];
+
+const eventsOfTag: Readonly<Record<string, string>> = { audio: "MediaHandlerEvents", video: "VideoHandlerEvents" };
+
+function generateEvents(lib: DomLib): string[] {
+  const names = new Map(eventNames.map((name) => [name.toLowerCase(), name]));
+  const found = new Set<string>();
+  const lines: string[] = [];
+  for (const { name, base, maps } of eventInterfaces) {
+    lines.push(`  interface ${name}${base === undefined ? "" : ` extends ${base}`} {`);
+    const members: string[] = [];
+    for (const [event, type] of maps.flatMap((map) => [...eventsOf(lib, map)])) {
+      found.add(event);
+      if (unheardEvents.includes(event)) continue;
+      const written = names.get(event);
+      if (written === undefined) throw new Error(`The exception table has no name for the event ${event}.`);
+      members.push(`    on${written}: ${eventTypes[event] ?? type};`);
+    }
+    lines.push(...members.sort(compare), "  }");
+  }
+  const stale = [...names.keys(), ...Object.keys(eventTypes), ...unheardEvents].filter((event) => !found.has(event));
+  if (stale.length > 0) throw new Error(`The exception table no longer matches lib.dom.d.ts: event ${stale.join(", event ")}.`);
+  return lines;
+}
+
 function generate(lib: DomLib): string {
   const own = new Map<string, Map<string, string>>();
   const parents = new Map<string, string[]>();
@@ -208,9 +250,7 @@ function generate(lib: DomLib): string {
 
   const html = tagsOf(lib, "HTMLElementTagNameMap");
   const htmlTags = new Set(html.map(([tag]) => tag));
-  const open = [...tagsOf(lib, "SVGElementTagNameMap"), ...tagsOf(lib, "MathMLElementTagNameMap")]
-    .map(([tag]) => tag)
-    .filter((tag) => !htmlTags.has(tag));
+  const open = [...tagsOf(lib, "SVGElementTagNameMap"), ...tagsOf(lib, "MathMLElementTagNameMap")].filter(([tag]) => !htmlTags.has(tag));
   for (const [, element] of html) collect(element);
 
   const stale = [
@@ -221,7 +261,6 @@ function generate(lib: DomLib): string {
     ...Object.keys(additions)
       .filter((name) => !own.has(name))
       .map((name) => `additions for ${name}`),
-    ...controls.filter((name) => (own.get(name)?.size ?? 0) === 0).map((name) => `control ${name}`),
     ...Object.keys(types)
       .filter((attribute) => ![...own.values()].some((attributes) => attributes.has(attribute)))
       .map((attribute) => `type for ${attribute}`),
@@ -238,7 +277,7 @@ function generate(lib: DomLib): string {
   };
   const typeName = (name: string): string => (name.endsWith("Attributes") ? name : `${name}Attributes`);
 
-  const lines = [...header];
+  const lines = [...header, ...generateEvents(lib)];
   for (const name of [...own.keys()].sort(compare)) {
     const attributes = own.get(name);
     if (attributes === undefined || attributes.size === 0) continue;
@@ -247,17 +286,18 @@ function generate(lib: DomLib): string {
     for (const attribute of [...attributes.keys()].sort(compare)) {
       lines.push(`    ${propertyKey(attribute)}?: ${attributes.get(attribute)};`);
     }
-    if (controls.includes(name)) {
-      for (const handler of ["onChange", "onInput"]) lines.push(`    ${handler}?: ControlHandler<${name}>;`);
-    }
     lines.push("  }");
   }
+  const handlers = (tag: string, element: string): string => {
+    const events = eventsOfTag[tag];
+    return `Handlers<${element}${events === undefined ? "" : `, ${events}`}>`;
+  };
   const entries: [string, string][] = [
     ...html.map(([tag, element]): [string, string] => {
       const bearers = bearersOf(element).map(typeName);
-      return [tag, bearers.length > 0 ? bearers.join(" & ") : "Reserved"];
+      return [tag, [...(bearers.length > 0 ? bearers : ["Reserved"]), handlers(tag, element)].join(" & ")];
     }),
-    ...open.map((tag): [string, string] => [tag, "OpenAttributes"]),
+    ...open.map(([tag, element]): [string, string] => [tag, `OpenAttributes & ${handlers(tag, element)}`]),
   ];
   lines.push("  interface IntrinsicElements {");
   for (const [tag, type] of entries.sort(([a], [b]) => compare(a, b))) lines.push(`    ${propertyKey(tag)}: ${type};`);
