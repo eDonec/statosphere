@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { after, describe, test } from "node:test";
+import { openEmitter } from "./helpers/emit.ts";
+import { removeSite } from "./helpers/site.ts";
+
+const row = "{ id: number; name: string; team: { title: string; size: number }; when: Date; tags: string[] }";
+const list = (chain: string, before = "", rest = ""): string =>
+  [
+    `interface Row ${row}`,
+    "export function Box({ rows, label }: { rows: Row[]; label: string }) {",
+    '  let q = $state("");',
+    "  let n = $state(0);",
+    `  ${before}`,
+    `  return <ul onClick={() => { q = "a"; n += 1; }}>{${chain}.map((row) => <li key={row.id}>{row.name}</li>)}${rest}</ul>;`,
+    "}",
+    "",
+  ].join("\n");
+const control = (body: string, before = ""): string =>
+  ["export function Box() {", '  let s = $state("");', "  let n = $state(0);", `  ${before}`, `  return <form>${body}</form>;`, "}", ""].join("\n");
+const input = "<input value={s} onInput={(e) => (s = e.currentTarget.value)} />";
+
+const narrowed: readonly (readonly [string, string, object | undefined])[] = [
+  ["the fields the callbacks read", list("rows.filter((r) => r.name.includes(q) && r.team.size > n)"), { name: true, team: { size: true } }],
+  ["a destructured callback", list("rows.filter(({ name, id: key }) => name === q || key === n)"), { name: true, id: true }],
+  ["an array that is only cut", list("rows.slice(0, n)"), {}],
+  ["the whole item when it is given away", list("rows.filter((r) => String(r) === q)").replace("when: Date; ", ""), undefined],
+  ["a derived projection and its length", list("shown", "const shown = $derived(rows.filter((r) => r.name === q));", "<b>{shown.length}</b>"), { name: true }],
+];
+
+const texts: readonly (readonly [string, string, readonly string[], readonly string[]])[] = [
+  ["a projection whose rows can lose focus makes the flush reentrant", list("rows.slice(n)").replace("<li ", "<li onBlur={() => (n += 1)} "), ["$busy = 1;"], []],
+  ["a projection looks its data up in the island", list("rows.slice(n)"), [ 'querySelectorAll("[data-d]")].at(-1).textContent'], ["dataset.p", "$busy"]],
+  ["a derived projection read twice is computed once in a pass", list("shown", "const shown = $derived(rows.slice(n));", "<b>{shown.length}</b>"), ["$c_shown = 0;", "($c_shown ||= $d_shown())"], []],
+  ["a first link that reads no state stays in the build", list("rows.filter((r) => r.tags.length > 0).slice(n)"), [".slice(n)"], ["tags"]],
+  ["state alone is read back and synced", control(input), ["if (s !== (s = $e0.value)) $flush();", 'addEventListener("pageshow", $sync);'], []],
+  ["a control that is only written has its own bit beside an effect", control(`${input}<input type="checkbox" checked={s === "a"} /><b onClick={() => (n += 1)}>{n}</b>`, "$effect(() => { document.title = s; });"), ["$dirty |= 8;", "$dirty |= 4;"], []],
+  ["a number is written only when it differs", control('<input type="number" value={n} onInput={(e) => (n = +e.currentTarget.value)} />'), ["n !== (n = +$e0.value)"], []],
+];
+
+const emitter = openEmitter("lists", Object.fromEntries([...narrowed, ...texts].map(([, source], index) => [`${index}.tsx`, source])));
+after(() => {
+  emitter.close();
+  removeSite("lists");
+});
+
+describe("the fields captured of a projected array", () => {
+  narrowed.forEach(([name, , fields], index) => {
+    test(name, () => {
+      const { model, diagnostics } = emitter.emit(`${index}.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics, []);
+      const component = model?.components[0];
+      const source = component?.captures.find(({ slot }) => slot === component.projections[0]?.capture);
+      assert.ok(source);
+      assert.deepEqual(source.pick?.fields, fields);
+    });
+  });
+});
+
+describe("the client code of lists and controls", () => {
+  texts.forEach(([name, , present, absent], index) => {
+    test(name, () => {
+      const { client, diagnostics } = emitter.emit(`${narrowed.length + index}.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics, []);
+      for (const part of present) assert.ok(client?.code.includes(part), `${part}\nis not in\n${client?.code}`);
+      for (const part of absent) assert.ok(!client?.code.includes(part), `${part}\nis in\n${client?.code}`);
+    });
+  });
+
+  test("in dev, `pageshow` stops with the instance", () => {
+    const { client } = emitter.emit(`${narrowed.length + 4}.tsx`, { pageModule: false, dev: true });
+    assert.ok(client?.code.includes('addEventListener("pageshow", $sync, { signal: $stop.signal });'));
+  });
+});

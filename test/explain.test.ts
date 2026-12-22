@@ -124,6 +124,13 @@ describe("stato explain", { concurrency: false }, () => {
     assert.equal(part(note.out, "client"), undefined);
   });
 
+  test("names the rows of a projection and the fields captured of its array", async () => {
+    const { code, out, err } = await run(reference("explain-people"), "PeopleTable");
+    assert.equal(code, 0, err);
+    assert.match(part(out, "markers") ?? "", /^\d+ tr row$/m);
+    assert.match(part(out, "captures") ?? "", /^0 instance people, of each item \{ .*name.* \}$/m);
+  });
+
   test("tells two components of one name apart by file, and renders nothing", async () => {
     const card = (text: string): string => `export function Card() {\n  return <p>${text}</p>;\n}\n`;
     const root = site("explain-shared", {
