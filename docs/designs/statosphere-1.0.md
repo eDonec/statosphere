@@ -1825,7 +1825,7 @@ context. It passes the root layout's result to `finish`.
 | `src/compiler/emit-client/bindings.ts`    | M1 | One statement per binding, by kind; from M4 control bindings                                                                 |
 | `src/compiler/emit-client/events.ts`      | M1 | Listener registration and delegation (SPEC.md 9.2); from M3 already-fired calls and passive listeners |
 | `src/compiler/emit-client/branches.ts`    | M3 | Moving a branch in and out, the placeholder, guarded bindings                                      |
-| `src/compiler/emit-client/effects.ts`     | M3 | Effects, `$client` bodies, dev-only cleanup                                                        |
+| `src/compiler/emit-client/effects.ts`     | M3 | Effects and their cleanups, `$client` bodies                                                       |
 | `src/compiler/emit-client/lists.ts`       | M4 | Projection recomputation; in M5 the fill function and the call to `reconcile`                      |
 | `src/compiler/emit-client/resource.ts`    | M5 | The inline code of a resource: request, abort, stale-result check                                  |
 | `src/compiler/emit-client/live-props.ts`  | M6 | The parent's push and the child's receive                                                          |
@@ -1843,7 +1843,7 @@ milestone that implements the rule.
 | M0        | 1010, 1011, 2001, 2002, 2003, 2004, 2010                                                                 |
 | M1        | 1001, 1002, 1003, 1012, 1030, 1031, 1100, 1101, 1102, 1103, 1104, 1105, 1131, 1132, 1133, 1134, 1200, 1201, 2020 |
 | M2        | 4001, 4003, 4004                                                                                         |
-| M3        | 1013, 1110, 1111, 1112, 1120, 1210, 1320, 1410, 4002                                                     |
+| M3        | 1013, 1110, 1111, 1112, 1120, 1150, 1210, 1320, 1410, 4002                                                     |
 | M4        | 1130, 1142, 1300, 1301, 2040, 3020, 3030                                                                 |
 | M5        | 1310, 1311, 1312, 4005, 4006                                                                             |
 | M6        | 1140, 1141, 1400, 1420, 2030, 2050                                                                       |
@@ -1860,6 +1860,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/classify.ts`                    | 1031                                       |
 | `analyse/state.ts`                       | 1100 to 1105                               |
 | `analyse/refs.ts`                        | 1110, 1111, 1112                           |
+| `analyse/effects.ts`                     | 1150                                       |
 | `analyse/events.ts`                      | 1200, 1201                                 |
 | `analyse/load.ts`                        | 1210, 1410                                 |
 | `analyse/tags.ts`                        | 1013                                       |
@@ -1945,6 +1946,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/dev/browser/client.ts` | M2 | The dev client that runs in the browser: keeps the last server HTML, applies the `html` diff, swaps components and stylesheets |
 | `src/dev/browser/overlay.ts` | M2 | The error overlay and the `?explain` overlay, in the browser                                                |
 | `src/dev/browser/checks.ts` | M2 | The dev-only run-time checks that emitted code calls (`SS4001` to `SS4006`), and state freezing             |
+| `src/dev/browser/record.ts` | M3 | Records what an instance's client code sets up (listeners, timers, observers, sockets, workers) and undoes it on dispose (SPEC.md 18.3) |
 
 #### 12. `src/client/`: helpers that reach the browser
 
