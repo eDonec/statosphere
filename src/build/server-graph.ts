@@ -31,6 +31,7 @@ export interface ServerBuild {
   diagnostics: readonly Diagnostic[];
   components: readonly LiveComponent[];
   models: ReadonlyMap<string, Analysis>;
+  codes: ReadonlyMap<string, string>;
 }
 
 interface Registered extends LiveComponent {
@@ -81,7 +82,7 @@ export function createServerGraph(
 ): ServerGraph {
   const absRoot = resolve(root);
   const store = dev?.store ?? createModuleStore(cacheDir(absRoot));
-  const record: ServerRecord = { modules: new Map(), assets: new Map(), behaviours: new Set(), diagnostics: [] };
+  const record: ServerRecord = { modules: new Map(), codes: new Map(), assets: new Map(), behaviours: new Set(), diagnostics: [] };
   const srcDir = resolve(absRoot, config.srcDir);
   const models = new Map<string, Analysis>();
   const ids = new Map<string, string>();
@@ -213,6 +214,7 @@ export function createServerGraph(
         diagnostics: [...record.diagnostics].sort(compareDiagnostics),
         components: registry().map(({ key: _key, ...component }) => component),
         models: new Map([...models].sort(([a], [b]) => byCodeUnit(a, b))),
+        codes: new Map(record.codes),
       };
     },
     async close() {
