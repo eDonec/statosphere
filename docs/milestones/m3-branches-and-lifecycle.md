@@ -202,7 +202,7 @@ Analyse is synchronous and the plugin's resolver is not, so the plugin resolves 
 
 ### The page entry with lazy strategies
 
-The entry keeps the M1 form when every component of the page is eager. Otherwise it holds the `m` function of 17.3, the static imports of the eager components, one dynamic import per lazy component, and one block per strategy present, in the order visible, idle, interact, media. The margin and the timeout come from the config. The dev entry imports the eager chunks and gives the dev client the URL of each lazy one, and the client applies the same strategies (F16). The dev client's `restoreStale`, `attachAll` and `dispose` are changed for roots that have not attached and for a behaviour that returns no cleanup.
+The entry keeps the M1 form when every component of the page is eager. Otherwise it holds the attach helper of 17.3 (`A` as built), the static imports of the eager components, one shared `import()` over a table of the lazy chunks' URLs (as built: one dynamic import per lazy component measured 1193 bytes for five), and one block per strategy present, in the order visible, idle, interact, media. The margin and the timeout come from the config. The dev entry imports the eager chunks and gives the dev client the URL of each lazy one, and the client applies the same strategies (F16). The dev client's `restoreStale`, `attachAll` and `dispose` are changed for roots that have not attached and for a behaviour that returns no cleanup.
 
 ## Target files
 

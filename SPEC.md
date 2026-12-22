@@ -661,7 +661,7 @@ export default (r) => {
 
 `error` starts as a literal `null`, so the compiler knows the branch is inactive in every instance and emits only that case. It does so when the condition is constant at build time: an expression of state variables with literal initialisers, literals, `!`, `&&`, `||`, `??` and the comparison operators. For any other condition the initial state can differ between instances, so the chunk looks for the element in the document first and creates the placeholder template itself.
 
-The JavaScript drawn here and in [10.5](#105-worked-example) is corrected from the emitted output when Milestone 3 measures the two chunks.
+The JavaScript drawn here and in [10.5](#105-worked-example) was corrected from the emitted output when Milestone 3 measured the two chunks.
 
 ### 8.8 Captures
 
@@ -1466,7 +1466,7 @@ For each component module:
 - JSX compiles to string concatenation with escaping calls. There is no JSX runtime function per element.
 - A value that is already HTML is a branded object, so strings are escaped exactly once.
 - Each component takes a hidden second parameter, the render context. It carries context values, the id counter, and what the page has used: live components and their load strategies, CSS modules, and `<Head>` content. It also carries the parent's marker to write on a child's root as `data-o`. The load strategy of each usage reaches that instance's root, which carries it as `data-l`. Both sides of a branch are rendered, and `SS1320` is found in the HTML of each: a root, or a marker of another component ([8.7](#87-conditional-rendering)).
-- `$state(x)` and `$derived(x)` become `x`. Handlers, `$client` and `$effect` are removed. `$ref` becomes nothing.
+- `$state(x)` and `$derived(x)` become `x`. Handlers, `$client` and `$effect` are removed. `$ref(…)` becomes `undefined`.
 - Bindings evaluate once with initial state. Those inside an inactive branch are left out ([8.7](#87-conditional-rendering)).
 - Captures are validated and serialised here. JSON placed in an attribute is attribute-escaped; JSON in a data island has `<` written as `<`.
 - Imports used only by removed client code are pruned. The stylesheets those imports reach are still recorded, so the page links them ([15.1](#151-css)).
@@ -1606,7 +1606,7 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 - It compiles every live component, whether or not a page renders it. It does not run the checks that need the whole site: `SS2005`, `SS2010`, and `SS2003` between two dynamic routes.
 - A page asked for by another form of its URL (`/about`, `/about/index.html`) is redirected to its own URL. An unknown path gets the 404 page.
 - The watcher ignores `node_modules`, `outDir`, and names that start with a dot, except `.env` files.
-- The dev client, about 500 lines with its overlay and checks, is served at `/_stato/dev.js` and loaded only in dev.
+- The dev client, about 600 lines with its overlay and checks, is served at `/_stato/dev.js` and loaded only in dev.
 
 ### 18.2 What differs from a build
 
@@ -1921,7 +1921,7 @@ These are tests in the framework's repository. Sizes are minified, before compre
 | `Counter` chunk ([section 4](#4-at-a-glance))                 | 300 bytes      |
 | `Tabs` chunk ([11.3](#113-tabs-loops-markers-and-delegation)) | 450 bytes      |
 
-Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 449 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. The rows below are still design targets:
+Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 449 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. Of the rows below, Milestone 3 measured `AmbientVideo` and `Signup`; the others are still design targets:
 
 | Artefact                                                      | Ceiling        |
 | ------------------------------------------------------------- | -------------- |
@@ -2128,7 +2128,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Module scope in the client variant.** Only what client code reaches is kept; an initialiser only the build can run is `SS1134`; an imported site module is bundled as written; names that start with `$` are reserved in a module with a live component ([16.4](#164-client-variant)).
 - **The ownership check.** On unless the component's JSX holds host elements only and its props hold no `Html` ([16.4](#164-client-variant)).
 - **Ids and markers.** The root has no marker. A colliding pair takes a fifth letter; a pair still equal is a build error ([16.5](#165-component-ids-and-markers)).
-- **The eager entry.** With eager components only, the `try` sits in the loop and there is no `m` function: 181 bytes against 199 ([17.3](#173-page-entry)).
+- **The eager entry.** With eager components only, the `try` sits in the loop and there is no attach helper (`A` in 17.3): 181 bytes against 199 ([17.3](#173-page-entry)).
 - **A pattern on `$state`.** `let { a, b } = $state(...)` is `SS1100`; a state variable is one name ([8.2](#82-state)).
 - **`SS1104` and derived constants.** A top-level statement that reads a derived constant is `SS1104`, like one that reads state ([8.3](#83-derived-constants), [20](#20-diagnostics)).
 - **Reserved `$` names.** The refusal of a `$`-prefixed declaration in a module with a live component has its own text, because no milestone lifts it ([26](#26-milestones)).

@@ -229,7 +229,7 @@ export function liveComponents(work: Work): ComponentWork[] {
 }
 
 const runeMilestones: Partial<Record<Rune, number>> = {
-  $use: 3,
+  $use: 6,
   $resource: 5,
   $context: 6,
   $store: 6,
