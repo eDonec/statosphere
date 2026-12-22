@@ -41,7 +41,7 @@ function report(ctx: RenderContext, file: string, side: Side, code: typeof ss112
   diagnostics.push({ code, severity: "error", file, start: side.start, end: side.end, message, fix });
 }
 
-function write(ctx: RenderContext, file: string, side: Side, on: boolean, html: string): string {
+function write(ctx: RenderContext, file: string, at: string, side: Side, on: boolean, html: string): string {
   const found = scan(html);
   const shape = shapeOf(found);
   const part = foreignPart(found, side);
@@ -51,19 +51,42 @@ function write(ctx: RenderContext, file: string, side: Side, on: boolean, html: 
   const root = found.top[0];
   if (side.mark !== undefined && root !== undefined && shape === undefined && part === undefined) {
     if (root.attributes.has("data-r")) {
-      throw new Error(`${file}: \`<${side.name}>\` is a branch and returns an element that this component already binds, and an element has one marker. Write that element as the branch itself.`);
+      throw new Error(`${file}:${at}: \`<${side.name}>\` is a branch and returns an element that this component already binds, and an element has one marker. Write that element as the branch itself.`);
     }
     text = html.slice(0, root.end) + side.mark.join("") + html.slice(root.end);
   }
   return on ? text : `<template data-t="${side.marker}">${text}</template>`;
 }
 
-export function $b(ctx: RenderContext, file: string, active: number, sides: readonly Side[]): Part {
+class HiddenSideError extends Error {}
+
+function hiddenError(error: unknown, file: string, at: string, side: Side): unknown {
+  if (error instanceof HiddenSideError) return error;
+  const reason = error instanceof Error ? error.message : String(error);
+  const found = new HiddenSideError(
+    `${file}:${at}: \`<${side.name}>\` in this branch could not be rendered: ${reason.replace(/\.$/, "")}. A side is rendered by the build whether or not it is shown, so everything it reads must have a value while it is hidden too, as in \`user?.name\`.`,
+    { cause: error },
+  );
+  const frames = error instanceof Error ? /\n {4}at [\s\S]*$/.exec(error.stack ?? "")?.[0] : undefined;
+  if (frames !== undefined) found.stack = `Error: ${found.message}${frames}`;
+  return found;
+}
+
+export function $b(ctx: RenderContext, file: string, at: string, active: number, sides: readonly Side[]): Part {
   return join(
     sides.map((side, index) => {
       const on = index === active;
-      const html = side.html(on);
-      return html instanceof Html ? write(ctx, file, side, on, html.html) : html.then((done) => write(ctx, file, side, on, done.html));
+      const fail = (error: unknown): never => {
+        throw on ? error : hiddenError(error, file, at, side);
+      };
+      let html: Html | Promise<Html>;
+      try {
+        html = side.html(on);
+      } catch (error) {
+        return fail(error);
+      }
+      const done = ({ html }: Html): string => write(ctx, file, at, side, on, html);
+      return html instanceof Html ? done(html) : html.then(done, fail);
     }),
   );
 }

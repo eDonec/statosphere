@@ -199,7 +199,7 @@ function hostPieces(
   else pieces.push(() => writeCall(e, "$e", inner));
 }
 
-function positionOf(node: Node): string {
+export function positionOf(node: Node): string {
   return literal(location(node.getSourceFile().text, "", node.getStart()).slice(1));
 }
 

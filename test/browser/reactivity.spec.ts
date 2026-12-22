@@ -200,7 +200,7 @@ test.describe("events that already fired", () => {
 
 test.describe("branches", () => {
   let errors: string[];
-  const roots = { ".loader": "Loader", ".nested": "Nested", ".saved": "Saved", ".saved ~ .saved": "Saved", ".rows": "Rows", ".cards": "Cards", ".rename": "Rename" };
+  const roots = { ".loader": "Loader", ".nested": "Nested", ".saved": "Saved", ".saved ~ .saved": "Saved", ".rows": "Rows", ".cards": "Cards", ".rename": "Rename", ".picks": "Picks" };
   test.beforeEach(async ({ page }) => {
     errors = await attach(page, "branch-nested", roots);
   });
@@ -296,6 +296,33 @@ test.describe("branches", () => {
     await cards.getByRole("button", { name: "Close" }).click();
     await expect(cards.locator("article p")).toHaveCount(0);
     await expect(cards.locator("u")).toHaveCount(1);
+  });
+
+  test("a conditional that is a row's whole body moves the row itself, and `&&` before a ternary is one chain", async ({ page }) => {
+    const picks = page.locator(".picks");
+    const rows = picks.locator("ol > li");
+    await expect(rows).toHaveText(["a", "b0"]);
+    await picks.getByRole("button", { name: "Add" }).click();
+    await expect(rows).toHaveText(["a", "b1"]);
+    await rows.nth(0).getByRole("button").click();
+    await expect(rows).toHaveText(["a1", "b"]);
+    expect(await tagsOf(page, ".picks ol")).toEqual(["li", "template", "template", "li"]);
+    await rows.nth(1).getByRole("button").click();
+    await expect(rows).toHaveText(["a", "b1"]);
+    expect(await tagsOf(page, ".picks ul")).toEqual(["template", "template", "template", "template"]);
+    await expect(picks.locator(":scope > i")).toHaveCount(0);
+    await picks.getByRole("button", { name: "Open" }).click();
+    expect(await tagsOf(page, ".picks ul")).toEqual(["li", "template", "template", "article"]);
+    await expect(picks.locator("ul > li")).toHaveAttribute("title", "1 over 0");
+    await expect(picks.locator(":scope > i")).toHaveText("1");
+    await picks.getByRole("button", { name: "Add" }).click();
+    await expect(picks.locator("ul > li")).toHaveText(["a", "b"]);
+    await expect(picks.locator("ul > li").nth(1)).toHaveAttribute("title", "2 over 1");
+    await expect(picks.locator(":scope > b")).toHaveText("many");
+    await expect(picks.locator(":scope > i")).toHaveCount(0);
+    await picks.getByRole("button", { name: "Open" }).click();
+    expect(await tagsOf(page, ".picks ul")).toEqual(["template", "template", "template", "template"]);
+    await expect(picks.locator(":scope > b")).toHaveText("many");
   });
 
   test("a blur that a move sets off waits for the flush to end", async ({ page, browserName }) => {

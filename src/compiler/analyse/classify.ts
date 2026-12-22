@@ -41,11 +41,12 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { DeclarationSite } from "../ts/session.ts";
-import { type BranchForm, branchForm, conditionsOf } from "./branches.ts";
+import { type BranchForm, branchForms, conditionsOf } from "./branches.ts";
 import type { Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import type { LifecycleSyntax } from "./effects.ts";
 import {
+  type BindingSyntax,
   type BodyFunction,
   type ComponentWork,
   contains,
@@ -218,12 +219,16 @@ export function isClientCode(region: Region): boolean {
   return region.kind === "handler" || region.kind === "handler-value" || region.kind === "lifecycle";
 }
 
+// The binding or branch of a JSX expression whose client code holds this node.
+export function bindingAt(component: ComponentWork, expression: JsxExpression, node: Node): BindingSyntax | undefined {
+  return component.syntax.bindings.find((b) => b.expression === expression && (b.parts?.some((part) => contains(part, node)) ?? true));
+}
+
 export function isClientRegion(component: ComponentWork, region: Region, node: Node): boolean {
   if (isClientCode(region)) return true;
   if (region.kind === "derived") return region.derived.reads.length > 0;
   if (region.kind !== "jsx") return false;
-  const binding = component.syntax.bindings.find((b) => b.expression === region.expression);
-  return binding !== undefined && (binding.parts?.some((part) => contains(part, node)) ?? true);
+  return bindingAt(component, region.expression, node) !== undefined;
 }
 
 interface Read {
@@ -356,16 +361,15 @@ function checkBindingRegion(work: Work, component: ComponentWork, expression: Js
     refuse(work, id, "A handler or binding on JSX outside the `return` of a live component", "none");
   }
   if (mapSourceReads(expression, id)) refuse(work, id, "A `.map()` whose source reads state", 4);
-  const branch = component.syntax.bindings.find((b) => b.expression === expression)?.branch;
-  const isCondition = branch?.conditions.some((condition) => contains(condition, id)) === true;
+  const isCondition = bindingAt(component, expression, id)?.branch !== undefined;
   if (!isCondition && expression.expression !== undefined && holdsJsx(expression.expression)) {
     refuse(work, id, "A JSX expression that reads state and holds JSX", "none");
   }
   if (jsxPlace(work, expression) === "component-attribute") refuse(work, id, "State read in an attribute passed to a component", 6);
 }
 
-function branchOf(work: Work, expression: JsxExpression): BranchForm | undefined {
-  return expression.expression === undefined || jsxPlace(work, expression) !== "child" ? undefined : branchForm(expression.expression);
+function branchesOf(work: Work, expression: JsxExpression): BranchForm[] {
+  return expression.expression === undefined || jsxPlace(work, expression) !== "child" ? [] : branchForms(expression.expression);
 }
 
 function isComponentAttributeValue(work: Work, region: Region, id: Identifier): boolean {
@@ -488,15 +492,16 @@ export function classify(work: Work, names: Names): void {
     for (const { region } of reads) if (region.kind === "jsx") expressions.add(region.expression);
     for (const expression of expressions) {
       if (expression.expression === undefined || jsxPlace(work, expression) === "component-attribute") continue;
-      const branch = branchOf(work, expression);
-      let mask = 0;
-      for (const node of branch?.conditions ?? [expression.expression]) {
-        const found = maskOf(component, names, node);
-        mask |= found.reads | callsMask(found.calls, "reads");
-      }
-      if (mask === 0) continue;
-      const element = branch?.sides[0] ?? hostOf(expression);
-      syntax.bindings.push({ expression, element, reads: mask, parts: branch?.conditions ?? styleParts(component, names, expression), branch });
+      const readsOf = (nodes: readonly Node[]): number =>
+        nodes.reduce((mask, node) => {
+          const found = maskOf(component, names, node);
+          return mask | found.reads | callsMask(found.calls, "reads");
+        }, 0);
+      const branches = branchesOf(work, expression).map((branch) => ({ branch, reads: readsOf(branch.conditions) })).filter(({ reads }) => reads !== 0);
+      for (const { branch, reads } of branches) syntax.bindings.push({ expression, element: branch.sides[0] as Node, reads, parts: branch.conditions, branch });
+      const mask = readsOf([expression.expression]);
+      if (branches.length > 0 || mask === 0) continue;
+      syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });
     }
     const roots = markClientCode(component, names);
     checkPositions(work, component, names, reads);

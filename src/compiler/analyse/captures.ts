@@ -33,7 +33,7 @@ import {
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
-import { assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
+import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import {
   type ComponentWork,
@@ -299,7 +299,7 @@ interface Found {
 function elementOfRead(component: ComponentWork, node: Node): Node | undefined {
   const region = regionOf(component, node);
   if (region.kind === "handler") return region.handler.element;
-  if (region.kind === "jsx") return component.syntax.bindings.find((b) => b.expression === region.expression)?.element;
+  if (region.kind === "jsx") return bindingAt(component, region.expression, node)?.element;
   return undefined;
 }
 
