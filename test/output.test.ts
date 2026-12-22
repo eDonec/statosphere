@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { after, before, describe, test } from "node:test";
@@ -11,7 +11,7 @@ import type { SiteInfo } from "../src/build/protocol.ts";
 import { jsonReport, textReport } from "../src/build/report.ts";
 import { buildCss, type CssBuild, type ModuleRecords, planCss } from "../src/build/css-graph.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
-import { siblingFile, statoPlugin } from "../src/compiler/plugin.ts";
+import { createSiblingCache, siblingFile, statoPlugin } from "../src/compiler/plugin.ts";
 import { createSiteResolve } from "../src/compiler/site-resolve.ts";
 import { createQueries } from "../src/compiler/ts/queries.ts";
 import { openSession } from "../src/compiler/ts/session.ts";
@@ -300,6 +300,28 @@ describe("how a module's imports are found", () => {
     for (const specifier of ["../lib/folder", "../lib/rewritten.js", "../lib/EXACT.ts", "../lib/missing", "#lib/aliased", "exact.ts", "..", "../lib/"]) {
       assert.equal(siblingFile(specifier, importer), undefined, specifier);
     }
+  });
+
+  test("a file found is kept until files come, go or change, and never kept where the watcher does not look", (t) => {
+    const root = writeSite("output-siblings", { "src/a.tsx": "", "src/b.ts": "", ".made/c.ts": "", "node_modules/d/d.ts": "" });
+    sites.push("output-siblings");
+    const importer = join(root, "src", "a.tsx");
+    const siblings = createSiblingCache(root);
+    const asked = t.mock.method(realpathSync, "native");
+    const lookups = (specifier: string): number => {
+      const before = asked.mock.callCount();
+      siblings.find(specifier, importer);
+      return asked.mock.callCount() - before;
+    };
+    assert.deepEqual([lookups("./b"), lookups("./b")], [1, 0]);
+    siblings.invalidate([importer]);
+    assert.equal(lookups("./b"), 0);
+    siblings.invalidate([join(root, "src", "b.ts")]);
+    assert.deepEqual([lookups("./b"), lookups("./b")], [1, 0]);
+    writeFileSync(join(root, "src", "b.tsx"), "");
+    siblings.clear();
+    assert.equal(siblings.find("./b", importer), join(root, "src", "b.tsx"));
+    for (const specifier of ["../.made/c.ts", "../node_modules/d/d.ts"]) assert.deepEqual([lookups(specifier), lookups(specifier)], [1, 1], specifier);
   });
 
   test("a site whose relative imports name their files never asks esbuild to resolve one", async () => {

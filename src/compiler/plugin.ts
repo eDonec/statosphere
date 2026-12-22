@@ -83,6 +83,7 @@ export interface ServerPluginOptions {
   ids: ReadonlyMap<string, string>;
   dev?: boolean;
   cache?: ModelCache<Compiled>;
+  siblings?: SiblingCache;
 }
 
 export interface LiveComponent {
@@ -133,6 +134,35 @@ export function siblingFile(specifier: string, importer: string): string | undef
   const base = resolve(dirname(importer), specifier);
   const file = [base, `${base}.tsx`, `${base}.ts`].find((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
   return file !== undefined && upperDrive(realpathSync.native(file)) === upperDrive(file) ? file : undefined;
+}
+
+export interface SiblingCache {
+  find(specifier: string, importer: string): string | undefined;
+  invalidate(files: readonly string[]): void;
+  clear(): void;
+}
+
+export function createSiblingCache(root: string): SiblingCache {
+  const found = new Map<string, string>();
+  const watched = (file: string): boolean => {
+    const path = toRootPath(root, file);
+    return !isAbsolute(path) && !/(^|\/)(\.|node_modules\/)/.test(path);
+  };
+  return {
+    find(specifier, importer) {
+      const key = `${dirname(importer)}\n${specifier}`;
+      const known = found.get(key);
+      if (known !== undefined) return known;
+      const file = siblingFile(specifier, importer);
+      if (file !== undefined && watched(file)) found.set(key, file);
+      return file;
+    },
+    invalidate(files) {
+      const changed = new Set(files.map((file) => resolve(file)));
+      for (const [key, file] of found) if (changed.has(file)) found.delete(key);
+    },
+    clear: () => found.clear(),
+  };
 }
 
 export function isSiteModule(path: string): boolean {
@@ -223,6 +253,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const { root, srcDir, record, session, queries } = options;
   const pages = new Set(options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
+  const siblings = options.siblings ?? createSiblingCache(root);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
   const facts = new Map<string, ModuleFacts>();
 
@@ -294,6 +325,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
 
   build.onStart(() => {
     direct.clear();
+    if (options.siblings === undefined) siblings.clear();
     facts.clear();
     options.models.clear();
     record.modules.clear();
@@ -323,7 +355,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const resolveFile = async (specifier: string, importer: string): Promise<string | undefined> => {
     const claimed = await options.siteResolve.claim(specifier, importer);
     if (claimed !== undefined) return claimed.file;
-    const sibling = options.siteResolve.standard() ? siblingFile(specifier, importer) : undefined;
+    const sibling = options.siteResolve.standard() ? siblings.find(specifier, importer) : undefined;
     if (sibling !== undefined) return sibling;
     const resolved = await build.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
     return resolved.errors.length > 0 || resolved.external || resolved.namespace !== "file" ? undefined : resolved.path;

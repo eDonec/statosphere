@@ -15,7 +15,7 @@ import ss4002 from "../compiler/diagnostics/ss4002.ts";
 import ss4003 from "../compiler/diagnostics/ss4003.ts";
 import ss4004 from "../compiler/diagnostics/ss4004.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
-import { type Compiled, isSiteModule, isTyped, publicPath, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
+import { type Compiled, createSiblingCache, isSiteModule, isTyped, publicPath, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
 import { openSession, type Session, type SessionOptions } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { configFileName, readConfig } from "../config/load.ts";
@@ -74,6 +74,7 @@ interface Graphs {
   configInputs: ReadonlySet<string>;
   session: Session;
   cache: ModelCache<Compiled>;
+  siblings: SiblingCache;
   client: ClientGraph;
   css: CssGraph;
 }
@@ -163,10 +164,10 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   };
 
   const withServer = (graphs: Graphs): Opened => {
-    const { config, session, cache } = graphs;
+    const { config, session, cache, siblings } = graphs;
     const { routes, diagnostics } = discoverRoutes(join(root, config.srcDir, "pages"), root);
     report(diagnostics);
-    return { ...graphs, routes, server: createServerGraph(config, routes, session, root, { store, cache }) };
+    return { ...graphs, routes, server: createServerGraph(config, routes, session, root, { store, cache, siblings }) };
   };
 
   const open = async (): Promise<Opened> => {
@@ -176,7 +177,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const client = createClientGraph({ config, root, session, sourceMaps: true, devUrl: `${devPrefix(config)}dev.js` });
     const css = createCssGraph(config, root);
     try {
-      return withServer({ config, configInputs: new Set(inputs), session, cache: createModelCache<Compiled>(), client, css });
+      return withServer({ config, configInputs: new Set(inputs), session, cache: createModelCache<Compiled>(), siblings: createSiblingCache(root), client, css });
     } catch (error) {
       session.close();
       throw error;
@@ -256,6 +257,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const ambient = files.some((file) => /\.d\.[cm]?ts$/.test(file) || (isSiteModule(file) && !imported(file)));
     const inside = files.some(imported);
     const outside = all.some((path, index) => !imported(files[index] ?? "") && !(isSiteModule(path) && !changed.includes(path)));
+    if (added.length + removed.length > 0) opened.siblings.clear();
+    else opened.siblings.invalidate(changed);
     if (moved || ambient) opened.cache.clear();
     else opened.cache.invalidate(files);
     opened.session.changed(changed.filter(typed), [...added, ...removed].filter(typed));

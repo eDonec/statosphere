@@ -43,6 +43,7 @@ The exit test of this milestone's row in `SPEC.md` section 26, broken into check
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
+| `npm run bench`, on an idle machine: cold start, edits and full build of the bench site | the targets of `SPEC.md` 25.3 | |
 
 ## Walked
 
