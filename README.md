@@ -6,7 +6,11 @@ StatoSphere is a compiler and build tool that turns JSX and TypeScript into plai
 
 ## Status
 
-Milestones 0 to 2 are built: the static build, the compiler core and the dev server. A multi-page site builds with `stato build`, is served with `stato preview` and is developed with `stato dev`, which applies an edit to the open page and keeps the state of the components it did not change. A component that declares `$state` or handles an event gets one small script: state, derived constants, bindings, text bindings, handlers with delegation, loops and captures compile, and a page with no such component has no `<script>` added. `stato check` reports TypeScript's errors and the compiler's without writing output. What is not compiled yet (branches on state, `$effect`, `$ref`, `$client`, lists on state, live props, stores) is refused with an error that names its milestone. `stato explain` arrives in Milestone 3.
+Milestones 0 to 3 are built: the static build, the compiler core, the dev server, and what completes a self-contained interactive component. A multi-page site builds with `stato build`, is served with `stato preview` and is developed with `stato dev`, which applies an edit to the open page and keeps the state of the components it did not change.
+
+A component that declares `$state`, calls `$effect` or `$client`, or handles an event gets one small script. State, derived constants, bindings, handlers with delegation, loops, captures, `$ref`, `$effect`, `$client` and branches on state compile. `load` picks when a component's script is fetched: at once, when it becomes visible, when the browser is idle, on the first interaction or when a media query matches. A hand-written behaviour in a `.client.ts` file attaches to an element with `use`. A page with no such component or behaviour has no `<script>` added.
+
+`stato check` reports TypeScript's errors and the compiler's without writing output, and `stato explain` prints what one component compiles to. What is not compiled yet is refused with an error that says so and names its milestone where it has one, such as lists on state, `value` and `checked` bound to state, URLs bound to state, `$resource`, live props, contexts and stores.
 
 ## Using it
 
@@ -17,6 +21,7 @@ npx statosphere dev               # serves the site on http://localhost:5173 and
 npx statosphere build             # writes dist/ and prints the size report
 npx statosphere build --report json
 npx statosphere check             # TypeScript's errors and the compiler's, no output written
+npx statosphere explain Counter   # one component's markers, captures, server module and client module
 npx statosphere preview           # serves dist/ on http://localhost:4173
 npx statosphere preview --level 2 # emulates a host that serves 404.html and gzip
 ```
@@ -42,7 +47,7 @@ npm run verify            # build, check, lint, test and test:browser, in that o
 | `npm run lint` | Biome |
 | `npm test` | The `node:test` files under `test/`. Needs `npm run build` first |
 | `npm run bench` | Generates the bench site and measures the dev server and a full build against `SPEC.md` 25.3 |
-| `npm run test:browser` | Playwright, over `examples/site` on `python3 -m http.server` and `busybox httpd`, with and without script. A missing host program is skipped locally and is an error on CI |
+| `npm run test:browser` | Playwright, over `examples/site` on `python3 -m http.server`, `busybox httpd` and `stato preview`, with and without script, and over `stato dev`. A missing host program is skipped locally and is an error on CI |
 
 `UPDATE_FIXTURES=1 npm test` (in PowerShell, `$env:UPDATE_FIXTURES=1; npm test`) rewrites the expected fixture files. Run it only on purpose and read the whole diff before keeping it.
 
