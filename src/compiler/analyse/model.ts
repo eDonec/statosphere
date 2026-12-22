@@ -178,6 +178,8 @@ export interface Handler {
   currentTargets: readonly Range[];
   assignsMask: number;
   guarded: boolean;
+  passive: boolean;
+  fired: readonly string[] | undefined;
 }
 
 export interface Capture {

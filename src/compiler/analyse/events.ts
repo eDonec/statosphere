@@ -1,6 +1,6 @@
 import ss1200 from "../diagnostics/ss1200.ts";
 import ss1201 from "../diagnostics/ss1201.ts";
-import { nonBubblingEvents } from "../html-tables.ts";
+import { firedEvents, nonBubblingEvents, passiveEvents } from "../html-tables.ts";
 import {
   type ArrowFunction,
   type FunctionExpression,
@@ -9,6 +9,7 @@ import {
   isBlock,
   isFunctionDeclaration,
   isFunctionExpression,
+  isFunctionLikeDeclaration,
   isIdentifier,
   isJsxAttribute,
   isJsxExpression,
@@ -27,19 +28,17 @@ import {
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
-import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, reportAt, type Work } from "./index.ts";
 import type { Handler, Range } from "./model.ts";
 import { namedRun, ownRun } from "./runs.ts";
 import { isHostElement, oneAnswer } from "./tags.ts";
 
-const passiveEvents: ReadonlySet<string> = new Set(["scroll", "wheel", "touchstart", "touchmove"]);
 const stopping: ReadonlySet<string> = new Set(["stopPropagation", "stopImmediatePropagation"]);
 const pointerCaptureEvents: ReadonlySet<string> = new Set(["gotpointercapture", "lostpointercapture"]);
 
-function alreadyFired(event: string, tag: string): boolean {
-  if (tag === "img") return event === "load" || event === "error";
-  if (tag === "video" || tag === "audio") return event === "loadedmetadata" || event === "loadeddata" || event === "canplay";
-  return false;
+function firedTest(event: string, tag: string): readonly string[] | false {
+  const fired = firedEvents.get(event);
+  return fired?.elements.has(tag) === true && fired.test;
 }
 
 export function spliceable(fn: ArrowFunction | FunctionExpression, except?: Node): boolean {
@@ -74,6 +73,18 @@ function eventUse(fn: ArrowFunction | FunctionExpression, parameter: string): { 
     else if (member.name.text === "currentTarget") currentTargets.push(rangeOf(member));
   }
   return { escapes, currentTargets };
+}
+
+function mayPreventDefault(fn: Node): boolean {
+  if (!isFunctionLikeDeclaration(fn) || fn.body === undefined) return true;
+  const event = fn.parameters[0]?.name;
+  if (event !== undefined && !isIdentifier(event)) return true;
+  return [...identifiersIn(fn.body)].some((id) => {
+    if (id.text === "arguments") return true;
+    if (id.text !== event?.text) return false;
+    const member = id.parent;
+    return !isPropertyAccessExpression(member) || member.expression !== id || member.name.text === "preventDefault";
+  });
 }
 
 function passedHandler(work: Work, attribute: JsxAttribute): void {
@@ -121,6 +132,8 @@ function inlineHandler(
     currentTargets: use.currentTargets,
     assignsMask: run.flushes ? run.assigns : 0,
     guarded: run.guarded,
+    passive: passiveEvents.has(event.event) && !mayPreventDefault(fn),
+    fired: undefined,
   };
   if (use.escapes) direct.add(handler);
   return handler;
@@ -137,10 +150,8 @@ export function findHandlers(work: Work, names: Names): void {
       const attribute = jsxAttributeName(found.attribute);
       const event = eventOf(attribute);
       const opening = found.attribute.parent.parent as JsxTagged;
-      const fired = oneAnswer(work, opening, (tag) => alreadyFired(event.event, tag), `a \`${event.event}\` handler`);
+      const fired = oneAnswer(work, opening, (tag) => firedTest(event.event, tag), `a \`${event.event}\` handler`);
       if (fired === undefined) continue;
-      if (fired) refuse(work, found.attribute, `A handler for \`${event.event}\` on \`<${jsxTagName(opening)}>\``, 3);
-      if (passiveEvents.has(event.event)) refuse(work, found.attribute, `A handler for \`${event.event}\``, 3);
       const value = found.value === undefined ? undefined : unwrap(found.value);
       let handler: Handler | undefined;
       if (value !== undefined && (isArrowFunction(value) || isFunctionExpression(value))) {
@@ -158,6 +169,8 @@ export function findHandlers(work: Work, names: Names): void {
             currentTargets: [],
             assignsMask: run.flushes ? run.assigns : 0,
             guarded: run.guarded,
+            passive: passiveEvents.has(event.event) && !mayPreventDefault(own.fn.fn),
+            fired: undefined,
           };
           syntax.direct.add(handler);
         }
@@ -166,6 +179,7 @@ export function findHandlers(work: Work, names: Names): void {
         reportAt(work, ss1200, found.value ?? found.attribute, attribute);
         continue;
       }
+      if (fired !== false) handler.fired = fired;
       if (handler.capture || nonBubblingEvents.has(handler.event)) syntax.direct.add(handler);
       component.handlers.push(handler);
       syntax.handlerFor.set(handler, found);

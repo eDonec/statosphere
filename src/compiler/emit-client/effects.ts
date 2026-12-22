@@ -13,7 +13,8 @@ export function isReentrant(component: ComponentModel): boolean {
 
 // Whether a flush may happen before step 7 of the attach order.
 export function isGated(component: ComponentModel): boolean {
-  return hasEffectsInFlush(component) && component.clients.some((client) => client.calls || client.assigns !== 0);
+  if (!hasEffectsInFlush(component)) return false;
+  return component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
 }
 
 export function effectMask(component: ComponentModel): number {

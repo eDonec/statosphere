@@ -40,7 +40,12 @@ const effects = `export function Watch() {
 }
 `;
 
-const emitter = openEmitter("dev-emit", { "effects.tsx": effects, "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
+const events = readFileSync(join(repoRoot, "fixtures", "events", "input.tsx"), "utf8");
+
+const emitter = openEmitter("dev-emit", {
+  "report.ts": "export function report(line: string): void {\n  console.log(line);\n}\n",
+  "events.tsx": events,
+  "effects.tsx": effects, "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
 after(() => {
   emitter.close();
   removeSite("dev-emit");
@@ -66,6 +71,15 @@ describe("the dev form of the client variant", () => {
       const all = code(file).split("addEventListener(").length - 1;
       assert.equal(code(file).split("signal: $stop.signal }").length - 1, all, file);
     }
+  });
+
+  test("a passive listener has the signal beside `passive`, after `capture`", () => {
+    const text = code("events.tsx");
+    assert.match(text, /addEventListener\("wheel", \(e\) => \{[\s\S]*?\n {2}\}, \{ passive: true, signal: \$stop\.signal \}\);/);
+    assert.match(text, /addEventListener\("touchmove", \(\) => \{[\s\S]*?\n {2}\}, \{ capture: true, passive: true, signal: \$stop\.signal \}\);/);
+    assert.ok(text.includes('$e0.addEventListener("load", $f0, { signal: $stop.signal });'));
+    assert.ok(text.includes('$el.addEventListener("load", $f0, { signal: $stop.signal });'));
+    assert.equal(text.split("signal: $stop.signal }").length, text.split("addEventListener(").length);
   });
 
   test("state is frozen after it is declared and at the start of the flush", () => {

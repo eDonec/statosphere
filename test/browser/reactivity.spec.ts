@@ -10,10 +10,15 @@ interface Harness {
 
 const fixture = (name: string, file: string): string => readFileSync(join(import.meta.dirname, "..", "..", "fixtures", name, file), "utf8");
 
-async function attach(page: Page, name: string, components: Readonly<Record<string, string>>): Promise<string[]> {
+async function attach(
+  page: Page,
+  name: string,
+  components: Readonly<Record<string, string>>,
+  waitUntil: "load" | "domcontentloaded" = "load",
+): Promise<string[]> {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.setContent(`<!doctype html><title>${name}</title><body>${fixture(name, "page.html")}</body>`);
+  await page.setContent(`<!doctype html><title>${name}</title><body>${fixture(name, "page.html")}</body>`, { waitUntil });
   const { transform } = await import("esbuild");
   const source = fixture(name, "client.ts").replace(/^import .*$/m, "").replaceAll("export function", "function");
   const { code } = await transform(source, { loader: "ts" });
@@ -112,4 +117,83 @@ test("refs are the elements the build marked, in document order, and `null` for 
   await expect(page.locator(".fields")).toHaveAttribute("title", "a b one two");
   expect(await (await logged).args()[0]?.jsonValue()).toEqual({ note: null });
   expect(errors).toEqual([]);
+});
+
+test.describe("events that already fired", () => {
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const origin = "http://images.test/";
+  const picture = { ".picture": "Picture" };
+
+  async function serve(page: Page, photo: () => Promise<{ status?: number; body?: Buffer }>): Promise<void> {
+    await page.route(`${origin}**`, async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/") return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>x</title>" });
+      return route.fulfill({ contentType: "image/png", ...(path === "/photo.png" ? await photo() : { body: pixel }) });
+    });
+    await page.goto(origin);
+  }
+
+  test("an image that had loaded gets its handler called once, and the effects first run after it", async ({ page }) => {
+    await serve(page, async () => ({ body: pixel }));
+    const errors = await attach(page, "events", { ...picture, ".thumbs": "Thumbs" });
+    await expect(page.locator(".picture output")).toHaveText("loaded");
+    await expect(page.locator(".thumbs output")).toHaveText("2");
+    expect(await logOf(page)).toEqual(["load true photo", "effect loaded", "a 0", "b 1"]);
+    expect(errors).toEqual([]);
+  });
+
+  test("an image that loads after attach gets one call, from the browser", async ({ page }) => {
+    let send = (): void => {};
+    const held = new Promise<void>((resolve) => { send = resolve; });
+    await serve(page, async () => {
+      await held;
+      return { body: pixel };
+    });
+    await attach(page, "events", picture, "domcontentloaded");
+    expect(await logOf(page)).toEqual(["effect waiting"]);
+    send();
+    await expect(page.locator(".picture output")).toHaveText("loaded");
+    expect(await logOf(page)).toEqual(["load true photo", "effect loaded"]);
+  });
+
+  test("an image that had failed gets `error`", async ({ page }) => {
+    await serve(page, async () => ({ status: 404 }));
+    await attach(page, "events", picture);
+    await expect(page.locator(".picture output")).toHaveText("broken");
+    expect(await logOf(page)).toEqual(["error true", "effect broken"]);
+  });
+
+  test("a media element gets the events its ready state has passed, with the element as `this`", async ({ page }) => {
+    await page.addInitScript(() => {
+      const { HTMLMediaElement } = globalThis as unknown as { HTMLMediaElement: { prototype: object } };
+      Object.defineProperty(HTMLMediaElement.prototype, "readyState", { get: () => 2 });
+    });
+    await serve(page, async () => ({ body: pixel }));
+    await attach(page, "events", { ".clip": "Clip" });
+    await expect(page.locator(".clip output")).toHaveText("2");
+    expect(await logOf(page)).toEqual(["VIDEO"]);
+  });
+
+  test("a passive listener cannot prevent the default, and one whose handler calls `preventDefault` can", async ({ page }) => {
+    await serve(page, async () => ({ body: pixel }));
+    await attach(page, "events", { ".zoom": "Zoom", ".pads": "Pads" });
+    const prevented = (selector: string, type: string): Promise<boolean> =>
+      page.locator(selector).evaluate((element, type) => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "deltaY", {
+          get() {
+            event.preventDefault();
+            return 4;
+          },
+        });
+        (element as unknown as EventTarget).dispatchEvent(event);
+        return event.defaultPrevented;
+      }, type);
+    expect(await prevented(".zoom p", "wheel")).toBe(false);
+    await expect(page.locator(".zoom p")).toHaveText("5");
+    expect(await prevented(".pads button:nth-of-type(1)", "wheel")).toBe(true);
+    await expect(page.locator(".pads output")).toHaveText("held");
+    expect(await prevented(".pads button:nth-of-type(3)", "touchstart")).toBe(true);
+    await expect(page.locator(".pads output")).toHaveText("hold");
+  });
 });
