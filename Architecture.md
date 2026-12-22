@@ -10,7 +10,7 @@ StatoSphere is one npm package, `statosphere`, that will compile JSX and TypeScr
 - `typescript`: `>=7.1.0-beta <7.1.0-c || >=7.1.0-rc <7.1.0-s || >=7.1.0`, the native compiler.
 - `esbuild`: `^0.28.2`.
 
-Last updated: 2026-12-21.
+Last updated: 2026-12-22.
 
 ## Repository layout
 
@@ -53,7 +53,7 @@ Last updated: 2026-12-21.
 | ------- | ---------- | ------------------------- |
 | Main process | The `stato` or `statosphere` binary | |
 | TypeScript compiler | The TypeScript session, through `typescript/sync` | The project's `tsconfig.json`, file change notices, node handles in and types out |
-| Render workers | The render pool, from one up to the `workers` option as work waits, at most one per route; in dev the renderer, one, kept across rebuilds and recycled | The render entry's file URL and the site values in; `paths` params, page HTML with its usage record, and non-HTML route bodies out; errors as plain data |
+| Render workers | The render pool, from one (or one per dynamic route, at most four) up to the `workers` option as work waits, at most one per route; in dev the renderer, one, kept across rebuilds and recycled | The render entry's file URL and the site values in; `paths` params, page HTML with its usage record, and non-HTML route bodies out; errors as plain data |
 | esbuild | Config loading, the server graph, the client graph and the CSS build | Source in through the plugin (`src/compiler/plugin.ts`), which hands esbuild the server variant of each module, or in the client build the client variant of each module with a live component; bundled code, CSS and assets out |
 
 ## Build graphs

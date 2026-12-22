@@ -214,7 +214,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     known = new Set([...known, ...server.inputs]);
     report(server.diagnostics);
     const stale = server.entryUrl !== good?.server.entryUrl || good.routes !== routes;
-    if (stale) renderer.prepare(server.entryUrl);
+    renderer.prepare(server.entryUrl);
     const settled = await Promise.allSettled([
       current.client.rebuild({ components: server.components, models: server.models }),
       current.css.rebuild(routes, server.modules),

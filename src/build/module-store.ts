@@ -10,6 +10,7 @@ export interface ModuleStore {
 }
 
 const versionsKept = 3;
+const writtenAtOnce = 64;
 
 export function createModuleStore(dir: string): ModuleStore {
   const present = new Set<string>();
@@ -23,8 +24,11 @@ export function createModuleStore(dir: string): ModuleStore {
       await cleaning;
       const fresh = files.filter((file) => !present.has(file.path));
       for (const folder of new Set(fresh.map((file) => dirname(join(dir, file.path))))) await mkdir(folder, { recursive: true });
-      await Promise.all(fresh.map((file) => writeFile(join(dir, file.path), file.contents)));
-      for (const file of fresh) present.add(file.path);
+      for (let at = 0; at < fresh.length; at += writtenAtOnce) {
+        const batch = fresh.slice(at, at + writtenAtOnce);
+        await Promise.all(batch.map((file) => writeFile(join(dir, file.path), file.contents)));
+        for (const file of batch) present.add(file.path);
+      }
       versions.push(new Set(files.map((file) => file.path)));
       if (versions.length > versionsKept) versions.shift();
       const kept = new Set([pinned, ...versions].flatMap((version) => [...version]));

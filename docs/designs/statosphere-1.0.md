@@ -448,7 +448,7 @@ one worker, or one per dynamic route up to four, because a dynamic route cannot
 move once its `paths` has run. While routes still wait after as long as the
 first load took, it doubles, up to the `workers` option. A free worker takes
 the next waiting route, dynamic routes first. All
-pages of one route render in the worker that ran that route's `paths`, so
+pages of a dynamic route render in the worker that ran its `paths`, so
 `paths` runs once per build. Work is uneven when one route holds most of the
 pages. The result does not depend on which worker rendered a page: `$id()`
 counts per page, and component ids come from a hash of the component's path

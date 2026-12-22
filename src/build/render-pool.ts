@@ -180,6 +180,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
   let started: Promise<void> | undefined;
   let planned: readonly PlannedPage[] | undefined;
   let join: ((lane: Lane) => void) | undefined;
+  let closed = false;
   const opened: Lane[] = [];
   const lanes: Lane[] = [];
   const home = new Map<Route, Lane>();
@@ -208,11 +209,17 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
     const waiting = new Set([...routes.filter((route) => route.params.length > 0), ...routes.filter((route) => route.params.length === 0)]);
     const free = (): Route[] => [...waiting].filter((route) => route.params.length === 0 || !home.has(route));
     const next = (lane: Lane): Route | undefined => {
-      const own = [...waiting].find((route) => route.params.length > 0 && home.get(route) === lane);
-      if (own !== undefined) return own;
-      return lane.stopped && lanes.some((other) => !other.stopped) ? undefined : free()[0];
+      let first: Route | undefined;
+      for (const route of waiting) {
+        const bound = route.params.length > 0 ? home.get(route) : undefined;
+        if (bound === lane) return route;
+        if (bound === undefined) first ??= route;
+        if (route.params.length === 0) break;
+      }
+      return lane.stopped && lanes.some((other) => !other.stopped) ? undefined : first;
     };
     const grow = (): void => {
+      if (closed) return;
       const more = Math.min(opened.length, most - opened.length, free().length);
       for (let i = 0; i < more; i += 1) open().catch(() => undefined);
     };
@@ -342,6 +349,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
     },
 
     async close() {
+      closed = true;
       await Promise.all(opened.map((lane) => lane.terminate()));
     },
   };

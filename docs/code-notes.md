@@ -285,7 +285,7 @@ Terms are defined in `SPEC.md` section 3.
 - The link check (`linkResolves` in `links.ts`) removes the query and fragment, then accepts a path whose decoded form, without its leading `/`, is a file the build writes or a public file; a path under `<base><assetsDir>/` is compared without `base`, as `$u` records it.
   Otherwise the path must match a page by `matchRoute`, whose output file is written, so `/about` without the trailing `/` matches `about.tsx` like `/about/`.
   A folder path is not resolved to an `index.html` under `public/`.
-- `write.ts` retries a rename of the output folder for about two seconds on Windows, which refuses it while another program, such as a virus scanner, has a file of the folder open.
+- `write.ts` retries a rename of the output folder for a little over a second on Windows, which refuses it while another program, such as a virus scanner, has a file of the folder open.
 - `write.ts` copies `public/` into `<outDir>.stato-new` first and then writes the build's own files. A public file with the path of a built file never reaches that step: `publicClashes` reports `SS2005` on it first, at offset 0 of the public file, naming the page or route file that writes the same path, or the CSS build or an imported asset.
   The comparison is by exact path, before the link check; a stylesheet bundle that no page links is not written and so does not clash.
   When the rename of the new folder fails, the old folder is renamed back to `outDir` before the error is thrown.
@@ -306,7 +306,7 @@ Terms are defined in `SPEC.md` section 3.
 - The plugin records each site module's runtime imports (`runtimeImports` in `nodes.ts`: imports and `export ... from`, type-only ones left out) in source order, resolving module imports with `resolveSite`, and records whether the module has a component function.
   `resolveSite` first tries `siblingFile`: a relative specifier that names a regular file as written, or with `.tsx` and then `.ts` added (the start of esbuild's own order), is taken from disk, because each `build.resolve` call cost about 6 ms on the 200-component benchmark site.
   Everything else goes to `build.resolve`: packages, `paths` aliases, folders, `.js` written for `.ts`, and any file whose real path differs from the one asked for (a link, or another letter case on Windows, the drive letter aside, because a shell may give it in lower case).
-  With plugins in `esbuildPlugins`, `site-resolve.ts` wraps each one to record its `onResolve` callbacks, and `claim` runs those whose filter matches, in esbuild's order, before the disk is asked: a claimed import is the plugin's answer, an unclaimed one goes to `siblingFile`.
+  With plugins in `esbuildPlugins`, `site-resolve.ts` wraps each one to record its `onResolve` callbacks, and `claim` runs those whose filter matches, in esbuild's order, before the disk is asked: a claimed import is the plugin's answer, an answer without a path ends the search as it does in esbuild, an unclaimed one goes to `siblingFile`.
   A plugin that changes `resolveExtensions`, `preserveSymlinks` or `external` in `initialOptions` switches `siblingFile` off (`standard`), because esbuild then resolves by other rules.
   Records, assets and diagnostics are sorted by path before `rebuild` returns them, because esbuild loads modules in parallel.
 - A client-only import (`clientOnlyImports`) never loads in the server build, so the importer's record carries, right after that import, the CSS imports the plugin finds by reading the import graph below it (`clientCss`: `session.tree`, `runtimeImports`, `resolveSite`) in source order, stopping at a module that holds a component function (`holdsComponent` in `nodes.ts`); the helpers get no record of their own, since every record is a server entry.
@@ -363,7 +363,7 @@ Terms are defined in `SPEC.md` section 3.
 - On Windows each top folder is watched recursively and the root on its own; on Linux every folder is watched on its own, because Node's recursive mode there misses a file replaced by a rename.
   A folder that is itself touched gets a new watcher there: the old one stays with the deleted folder when it was replaced.
   `watch.ts` never trusts the event's kind: it compares each touched path's times, size and inode with what it saw last.
-- `module-store.ts` writes the new files in parallel and deletes the old ones after `write` has returned, because an edit to a component renames every module that imports it: 41 files on the bench site, 55 ms one by one. The next `write` waits for the deletion.
+- `module-store.ts` writes the new files 64 at a time, so a large site does not run out of file handles, and deletes the old ones after `write` has returned, because an edit to a component renames every module that imports it: 41 files on the bench site, 55 ms one by one. The next `write` waits for the deletion.
 - Timed edits (`test/helpers/edit-time.ts`) never repeat a text: the worker keeps modules it has loaded, so going back to an earlier text skips the import and looks about 100 ms faster than a real edit.
 - `entry.js?t=<n>` answers `location.reload()` for a page the server no longer remembers, such as a tab restored after a restart.
 - Browsers open at most six connections to one host over HTTP 1.1 and each open page holds one for events, so a seventh tab of the same dev server waits.

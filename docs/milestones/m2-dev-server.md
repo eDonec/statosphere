@@ -77,6 +77,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | E25 | B | Owner's decision, 2026-12-22: on a site with plugins, an edit to a watched file no build reads rebuilds the CSS too. It builds while the new worker loads, so the edit takes no longer | Leave the stylesheet stale until the next module edit |
 | E26 | S | Owner's decision, 2026-12-22: the targets of 25.3 hold with plugins. Each import is offered to the plugins' own `onResolve` callbacks and found on disk when none claims it; module files are written in parallel; the worker imports them while the client and CSS builds run; the watcher acts 10 ms after the last event | Use the disk only without plugins: a cold start of 7 to 8 s on the bench site |
 | E27 | B | Owner's decision, 2026-12-22: the number of render workers grows with the work, and the config option `workers` sets the most | A fixed number: on the bench site one worker renders in 0.4 s and 23 in 0.95 s, while a site with slow `paths` needs many |
+| E28 | S | `stato build` retries the swap of the output folder on Windows for a little over a second | Fail at once: Windows refuses the rename while another program has a file of the folder open, and two bench builds in a row failed that way |
 
 ## Design
 
@@ -178,8 +179,8 @@ They use a small stand-in plugin defined in the tests, not Tailwind. It loads a 
 | `npm run verify` on CI, Node 22.18.0 and Node 24 | passes | passed on both, run 50911868764 of pull request 5: 682 unit tests, 211 browser tests, none skipped but the bench, which `npm test` leaves out |
 | Parity test, `stato dev` against `stato preview`, three browsers | same DOM | same DOM |
 | Edit to updated browser on `examples/site`, 95th percentile | under 300 ms | markup 134 ms, component 116 ms, stylesheet 107 ms, on the owner's Windows 11 desktop; at most 80 ms on CI |
-| Edit to updated browser on the bench site, 95th percentile (25.3) | under 300 ms | 223 and 234 ms without plugins, 260 ms with a utility CSS plugin and a plugin that sees every import, same machine. The figures first recorded here, 211 to 248 ms, came from edits that returned to an earlier text, which the worker had already loaded; with a new text each time, before the parallel writes and the early import, an edit took about 335 ms without plugins and 380 ms with them to the event alone |
-| Dev server cold start to first page on the bench site (25.3) | under 3 s | 1.2 to 1.6 s with and without plugins, same machine. One early run, on files written moments before, took 8.0 s; it could not be repeated |
+| Edit to updated browser on the bench site, 95th percentile (25.3) | under 300 ms | 193 ms without plugins, 220 and 226 ms with a utility CSS plugin and a plugin that sees every import, in two runs each, same machine; earlier runs of the same day gave up to 234 and 263 ms. The figures first recorded here, 211 to 248 ms, came from edits that returned to an earlier text, which the worker had already loaded; with a new text each time, before the parallel writes and the early import, an edit took about 335 ms without plugins and 380 ms with them to the event alone |
+| Dev server cold start to first page on the bench site (25.3) | under 3 s | 1.1 to 1.6 s with and without plugins, same machine. One early run, on files written moments before, took 8.0 s; it could not be repeated |
 | `Counter`, `Tabs` and page entry in a build | 260, 356 and 181 bytes, as in M1 | 260, 356 and 181 bytes |
 | Codes with a trigger and a near miss | 3 of 3 | 3 of 3, in three browsers |
 | The compiler process is killed between two edits | the next edit is applied | applied in 177 ms, by a new process |
@@ -216,7 +217,7 @@ One final review of the whole diff followed. It confirmed the fixes above and ga
 
 - A plugin that changes esbuild's own resolve options (`resolveExtensions`, `preserveSymlinks`, `external`) puts every relative import on the slow path, about 6 ms each. So does an import through a `paths` alias of `tsconfig.json`, with or without plugins.
 - A plugin's own time counts toward the targets: one that reads 200 files on each edit adds that time to every edit.
-- An edit to a file no build reads takes about 375 ms to a rendered page on the bench site, over the target, because the new worker imports every module again.
+- **For the owner:** an edit to a file no build reads takes about 315 ms to a rendered page on the bench site, 338 ms at the 95th percentile, with or without plugins. That is over the target, because the new worker imports every module again. The bench does not time this kind of edit.
 - A project opened through a link, such as a junction, takes that slower import path too.
 - Each open page holds one connection for events, and a browser opens at most six to one host, so a seventh tab waits.
 - `SS4002` is built in M3, with `$effect`.

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { after, before, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { build as esbuild, type Plugin } from "esbuild";
+import { build as esbuild, type OnResolveArgs, type Plugin } from "esbuild";
 import { pageEntry } from "../src/build/entry.ts";
 import { type BuildResult, build } from "../src/build/index.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
@@ -257,6 +257,16 @@ describe("how a module's imports are found", () => {
     assert.deepEqual(await first("imports-pass", (build) => build.onResolve({ filter: /.*/ }, () => null)), exact);
     assert.deepEqual(await first("imports-warned", (build) => build.onResolve({ filter: /exact/ }, () => ({ warnings: [{ text: "seen" }] }))), exact);
     assert.deepEqual(await first("imports-other-namespace", (build) => build.onResolve({ filter: /exact/, namespace: "other" }, () => ({ path: "x", namespace: "other" }))), exact);
+    const swapped = { kind: "module", file: "src/lib/swapped.ts" };
+    const toSwapped = (args: OnResolveArgs) => ({ path: join(args.resolveDir, "../lib/swapped.ts") });
+    const followed = (name: string, answer: object | undefined) =>
+      first(name, (build) => {
+        build.onResolve({ filter: /exact/ }, () => answer);
+        build.onResolve({ filter: /exact/ }, toSwapped);
+      });
+    assert.deepEqual(await followed("imports-empty-answer", {}), exact);
+    assert.deepEqual(await followed("imports-no-answer", undefined), swapped);
+    assert.deepEqual(await first("imports-any-namespace", (build) => build.onResolve({ filter: /exact/, namespace: "" }, toSwapped)), swapped);
     const swap: Plugin["setup"] = async (build) => {
       await Promise.resolve();
       build.onResolve({ filter: /exact/ }, async (args) => {
@@ -265,7 +275,7 @@ describe("how a module's imports are found", () => {
         return { path };
       });
     };
-    assert.deepEqual(await first("imports-nested", swap), { kind: "module", file: "src/lib/swapped.ts" });
+    assert.deepEqual(await first("imports-nested", swap), swapped);
   });
 
   test("resolvers that change esbuild's own options leave every import to esbuild", async () => {

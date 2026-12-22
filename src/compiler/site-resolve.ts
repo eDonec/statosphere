@@ -23,7 +23,7 @@ const resolveOptions = ({ initialOptions }: PluginBuild): string =>
 
 function fileOf(result: OnResolveResult): string | undefined {
   const failed = (result.errors?.length ?? 0) > 0;
-  return failed || result.external === true || (result.namespace ?? "file") !== "file" ? undefined : result.path;
+  return failed || result.external === true || (result.namespace || "file") !== "file" ? undefined : result.path;
 }
 
 export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
@@ -51,7 +51,7 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
     standard: () => !watched.some(({ altered }) => altered),
     async claim(specifier, importer) {
       for (const { filter, namespace, callback } of watched.flatMap(({ resolvers }) => resolvers)) {
-        if ((namespace ?? "file") !== "file" || !filter.test(specifier)) continue;
+        if ((namespace || "file") !== "file" || !filter.test(specifier)) continue;
         let result: OnResolveResult | null | undefined;
         try {
           result = await callback({
@@ -68,6 +68,7 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
         }
         if (!result) continue;
         if (result.path || result.external === true || (result.errors?.length ?? 0) > 0) return { file: fileOf(result) };
+        return undefined;
       }
       return undefined;
     },
