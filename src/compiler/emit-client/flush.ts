@@ -18,7 +18,7 @@ export function hasDirty(component: ComponentModel): boolean {
 }
 
 function passesValue(component: ComponentModel): boolean {
-  return component.runs.some((run) => run.value || run.awaits.length > 0) || component.clientFunctions.some(({ wrapper }) => wrapper?.value === true);
+  return component.runs.some((run) => run.value || run.awaits.length > 0) || component.clientFunctions.some(({ wrapper }) => wrapper?.value === true && !wrapper.guarded);
 }
 
 function writeValue(out: Splice, component: ComponentModel, source: string, binding: Binding): void {

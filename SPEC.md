@@ -258,7 +258,7 @@ Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` 
 
 `stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1`. On `localhost` it listens on both `127.0.0.1` and `::1`. With `--host`, a request whose `Host` header names another host is refused: `--host localhost` accepts `localhost`, `127.0.0.1` and `[::1]`, and `--host 0.0.0.0` or `--host ::` accepts those and the addresses of the machine's own network interfaces, so another device on the network can open the preview by IP address.
 
-`stato explain <name>` takes a component's name, or `<file>#<name>` when two components share it. It takes `--config`. A behaviour is not a component and is not explained. A name that is unknown or ambiguous is an error that lists the candidates as `<file>#<name>`. The command does not render. It prints these parts in this order, each under a line `== <title> ==`:
+`stato explain <name>` takes a component's name, or `<file>#<name>` when two components share it. It takes `--config`. A behaviour is not a component and is not explained. A name that is unknown or ambiguous is an error that lists the candidates as `<file>#<name>`. Where one file declares the name twice, the first in source order is explained and a note on standard error says so. The command does not render. It prints these parts in this order, each under a line `== <title> ==`:
 
 | Title       | Holds                                                                                                                  |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -602,6 +602,7 @@ Text bindings set text only. There is no way to set HTML from client code. A tex
 - Each branch must be one host element, or one component whose output is one host element (`SS1120`, reported at build render with the component name). The compiler adds the marker to that element as `data-r`, in the document and inside the template alike, and writes the same marker on the `<template>` as `data-t`. Without `data-r`, a delegated handler on the element would never match once the branch moved in.
 - The compiler's lookups reach into the template, so markers and refs inside a branch resolve at attach whether or not the branch is active. A ref to such an element is a real element that is outside the document while the branch is inactive.
 - A branch must not contain a live root (a live component or a behaviour), and must not receive, through `children` or a JSX-valued prop, an element that another component binds. The page entry and other components cannot reach into a template. This is reported at build render (`SS1320`). Both sides are rendered at build time, the inactive one into its template, so `SS1120` and `SS1320` are found whichever branch is active. A branch contains such an element when its HTML holds a `data-c`, or a `data-r` or `data-t` of another component. So a branch that another component renders inside its own inactive branch, through `children`, is `SS1320` too.
+- A side that is a component whose one element already carries a marker of this component, because it was passed in as `children`, is a build error at render that names the usage. It has no `SS` code.
 - Conditions nest. Bindings in an inner branch run only while every enclosing condition holds.
 - A conditional that holds no JSX, such as `{open ? "Hide" : "Show"}`, is a text binding.
 
@@ -724,7 +725,7 @@ $effect(() => {
 - `$effect(fn)` is an expression statement at the top level of a component body, and `fn` is an inline arrow function or function expression that is neither `async` nor a generator. Any other form is refused ([section 26](#26-milestones)). A function's name in place of `fn` would hide the reads the next rules depend on.
 - Runs once at attach, then after any flush in which state it reads changed.
 - Its dependencies are the state, derived constants, live props, contexts, stores and resources it reads lexically, including through client functions it calls. They are fixed at compile time; a read hidden behind a dynamic call is not tracked.
-- It may return a function. That function, the cleanup, runs before the next run of the same effect. In dev it also runs when hot reload replaces the instance. A build keeps it.
+- It may return a function. That function, the cleanup, runs before the next run of the same effect. In dev it also runs when hot reload replaces the instance. A build keeps it where the effect can run again.
 - It may assign state. That causes another flush pass. In dev the hundredth consecutive pass of one flush reports `SS4002` and ends that flush; production has no guard.
 - Effects run after all bindings in the pass, in source order.
 - An effect or a cleanup that throws ends that flush. The effects after it in the pass do not run and are not kept for later, and the error propagates as it would in plain code. The next flush is not turned away, and handles the bits that were set before the throw.
@@ -2014,6 +2015,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 - `$effect` or `$client` outside the forms of [8.10](#810-effect) and [10.1](#101-client), and an `async` or generator function given to `$effect`.
 - `$ref` or `$ref.all` outside the form of [8.5](#85-refs), `ref` on a component or with a value that is not a ref, and `$ref.all` on an element inside a branch.
 - A generator function or a `for await` loop in client code that can assign state.
+- State read in the value of `use` or `load`, which the build alone evaluates.
 - State assigned in a class field initialiser in client code.
 - A `ref` that client code reads, on JSX outside the `return` of a live component.
 - A client function named as a value in code the build evaluates.
