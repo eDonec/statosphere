@@ -137,6 +137,7 @@ Terms are defined in `SPEC.md` section 3.
 - `findRuns` in `runs.ts` lists the functions that flush by themselves: every function nested in client code that can assign state, and every `async` function with an `await`. Its masks are a function's own (`BodyFunction.run`), stopping at nested functions, because those flush; the closed `assigns` mask stays for `SS1101`.
   An `async` function with an `await` flushes itself, so its callers count it as assigning nothing. One with no `await` runs like a synchronous function and leaves the flush to its caller.
 - A run gets `try … finally` only when `evaluatesAfter` finds something evaluated after one of its assignments. It walks up from the assignment and says yes for every parent it does not know, loops and calls included, so a missing case costs bytes and never a flush.
+  A later statement does not count when it is a plain assignment to state of a literal, a name already held, or a `!`, strict comparison or conditional of those (`cannotThrow`), because nothing in it can throw.
   An assignment anywhere in a `try` statement with a `finally` counts too, the `finally` block included: once that block ends, a `return` or an error it interrupted goes on, and what is written after the statement is not reached.
   An `await` flushes first only when an assignment can come before it, in the text or through a loop around both.
 - The value of a nested arrow function's expression body is passed through the flush (`$flush(<value>)`) unless a callback-discarding global of `discardingGlobals` takes the function, because only those are known to ignore it.
@@ -196,6 +197,13 @@ Terms are defined in `SPEC.md` section 3.
 - A move can run a handler: Chromium fires `blur`, `focusout` and `change` inside `replaceWith` when the element has focus, and Firefox fires none. `FlushPlan.reentrant` is set in a component with a branch and such a handler, a run inside a function or an `async` run, or a client function given away as a value, and the flush then keeps the guard an effect needs.
   The handler counts whatever it assigns: it can start a flush through an `await`, a client function or an event it sets off, such as the `click()` of another element.
 
+- `lists.ts` in `analyse` recognises a projection from its `.map()` back to the array it starts from (`rootOf`), through derived constants that are chains themselves. A first link that reads no state is part of the source, so the build evaluates it and its result is what is captured.
+  The source is a capture even when it is a module-scope name, which any other read would bundle.
+- `fieldsOfItems` follows every use of the source and answers `undefined`, for the whole item, at the first use it cannot follow. The names a destructured callback binds are in `nodesTypesStepMayAsk`, because their types are asked in the one request of the module.
+- `bounded` in `ts/queries.ts` decides whether a capture can pass 2048 bytes: strings, template types and arrays can, literals and numbers cannot, an object is as its properties are. It is asked only of types the capture check has accepted, because only those are primed.
+- A projection makes the flush reentrant under the same conditions as a branch: a row that is moved can lose the focus and run a handler.
+- A control that is only written gets a dirty bit after the effects' own when the component has an effect that reads state, so that `pageshow` writes it without running the effect again. With 30 states or more it keeps the bits of its state.
+
 ## Emit
 
 - `emitServer({ file, sourceText, tree, model, pageModule, rootLayout })` in `emit-server/index.ts` returns `{ code, ranges, diagnostics }`; `file` is the root-relative path with `/` separators, written once as `$file`, and `pageModule` makes the default export a component whatever its name.
@@ -212,12 +220,17 @@ Terms are defined in `SPEC.md` section 3.
 - A `many` element's flush statements run in one `forEach` per run of adjacent bindings on that element; the callback starts with `const <index> = +$el.dataset.i;` only when one of those statements reads the index, and with the `data-v` locals only when one reads an iteration capture.
   An iteration capture's local is the author's name for a bare name and `$p<marker>_<slot>` for a chain, so it never shadows an instance capture's `$p<slot>`.
   When the conditions of a branch and the bindings on its first side need the same one, it is read once for both (`sharedLoop`): for a branch in a row, once for each copy, where the copy looks its side up, because `data-i` and `data-v` never change; for a branch inside such a side, at the start of its block, unless what the side holds has masks of its own and so stands outside that block.
-- A delegated listener with one handler is written as `const $hit = $ev.target.closest(selector); if ($hit) …`, as the `Tabs` example shows; with several it sets `$hit` to `$ev.target` and tests each handler's selector with `$hit.closest` in source order, as the `Counter` example shows, unless `needsMatch` is true for one of them (it reads the loop or `currentTarget`, or is a kept `function` expression) or the ownership filter is on, in which case each branch assigns `$hit` from its own lookup.
+- A delegated listener with one handler is written as `const $hit = $ev.target.closest(selector); if ($hit) …`, as the `Tabs` example shows; with two it sets `$hit` to `$ev.target` and tests each handler's selector with `$hit.closest` in source order, as the `Counter` example shows, unless `needsMatch` is true for one of them (it reads the loop or `currentTarget`, or is a kept `function` expression) or the ownership filter is on, in which case each branch that needs `$hit` assigns it from its own lookup.
+  With three or more, the lookups share `$in`, a local function that takes the marker number (`anyMarker` in `attach.ts`); `$one` does the same for three or more plain lookups on the root. Neither is written with the ownership filter on. `withLookups` in `test/fixtures.test.ts` expands both before it compares markers.
   With the ownership filter on, the lookup is `$ev.composedPath().find(($el) => $el.matches?.(selector) && $own($el))` in both forms: the nearest element from the target upwards that matches and belongs to this instance, so a click that bubbles out of a nested instance of the same component still reaches the outer instance's own element, as a direct listener would (SPEC 9.2). `matches?.` skips the document and the window at the end of the path.
 - Copied code goes through one rewrite list (`copyCode` in `emit-client/attach.ts`): capture reads, derived reads, state assignments when the plan has masks, and a delegated handler's `currentTarget` reads.
   A rewrite may hold others: an assignment is written `($dirty |= <bits>, <assignment>)` (`(<assignment>, $dirty |= <bits>)` when it is `late`; a loop whose head assigns sets the bit first in its body) and an inlined derived read `(<initialiser>)<accessor>`, each with its inside copied through the same list.
   State an effect reads is compared with `Object.is` first, except in `x = !x` (`Assignment.toggles`), which always changes it.
 - A derived constant that is read and not inlined becomes `const $d_<name> = () => (<initialiser>)<accessor>;` for each name it binds, after the dirty variable and before the client functions; a read becomes `$d_<name>()`, and a shorthand property `{ d }` becomes `{ d: $d_d() }`.
+- A projection (`emit-client/lists.ts`) finds a row by the place of its item in the source: `$o<n>` holds the place in the page of the row of each source item. The rows on show are kept in a `Set`, and a placed row is deleted from it, so the first child of the list that is in the set is always the next place to fill. Static siblings and hidden rows are walked past and never moved.
+- A derived projection that a flush reads more than once is `($c_<name> ||= $d_<name>())`, with `$c_<name> = 0;` at the start of a pass. An array is always truthy, so an empty result is kept too. Code outside the flush calls `$d_<name>()`.
+- `$sync` (`emit-client/controls.ts`) reads the controls back into state and flushes, after the `$client` bodies and again at `pageshow`. Measured on 2026-12-22 with Playwright's browsers: on back navigation Chromium restores the values between `load` and `pageshow` and fires no `input` or `change`; Firefox and WebKit restore them before a module script runs. On reload only Firefox restored them. In a build the listener is never removed, like every other.
+- A number control is written only when `+value` differs from the state, or typing `1.` would be cut to `1`. A `<select>` is written after the bindings of its options.
 - With masks, `let $dirty = 0;` follows the state, and the flush starts `const $mask = $dirty; $dirty = 0;` and writes one `if ($mask & <mask>) { … }` per block (`hasDirty` in `emit-client/flush.ts`).
 - Effects are written inside the flush, each under its mask and the bit after the last state's, which attach sets once to run them all (`emit-client/effects.ts`). An effect that reads no state, or whose component never flushes, is written once at the end of attach instead, and a build then leaves its cleanup out.
   `$busy` and the loop are written only when an effect holds a call, can assign state or has a cleanup (which the flush calls), or when `FlushPlan.reentrant` is set (see "Analyse"), and `$live` only when a `$client` body could flush before the first run of the effects, or a handler has a `fired` test: such a handler can flush whatever its mask is, through an `await` or an event it sets off.
@@ -356,6 +369,11 @@ Terms are defined in `SPEC.md` section 3.
 - `$b` in `branch.ts` writes every side of a branch, the active one in place and each other one in `<template data-t>`, and reports `SS1120` and `SS1320` from the HTML of both, so a side that is never shown is checked too. A side that throws while it is hidden is reported with the place of the branch and the reason it was rendered at all; one that throws while shown keeps its own error. It reads tags with `scan`, which knows void, foreign and text elements and is not an HTML parser.
   `scan` never searches a lower-cased copy of the HTML: `İ` (U+0130) becomes two characters in lower case, so every place after one would be off.
 - A marker above `last`, the highest marker the side's source holds, comes from another instance of the same component, and is `SS1320` like any other live root.
+
+- `$island` makes one object per call of a live component, passed to its root and its rows: `$c` decides where the captures go, `$list` adds the places of its rows, and `$d`, around the children of the root, writes the script last. A stack in the context would mix siblings up when one of them awaits.
+- `<` in an island is written `\u003c`, so the data can neither close the script nor open a comment in it.
+- In a branch that is not shown, `$list` gets `null` for the shown rows: the chain is not evaluated, because what guards it may be false, and every row is written in source order with none hidden. The first flush that shows the branch puts them right.
+- `SS3020` measures the instance captures and not the places of rows, which a list of 2000 rows would pass alone.
 
 ## Router
 
@@ -513,6 +531,9 @@ Terms are defined in `SPEC.md` section 3.
 - `ownersReach` reads `data-t` as well as `data-r`: a branch of an outer component that is hidden inside an inner root leaves only its template there.
 - `$find` for a side of a branch runs right after its lookup, before the template's content is read, so a missing side is `SS4004` and not a `TypeError` with no explanation.
 
+- `<script data-d>` is data and never runs, so `runs` lets hot reload insert and replace it with its root; any other script reloads the page.
+- An island that is missing is `SS4004` with the index -1, reported at the root of the component.
+
 ### The static server
 
 - `src/dev/static.ts` splits the request path on `/` and percent-decodes each segment on its own, so `%2F` and `%5C` can never join two segments; a segment that is `.` or `..`, or holds `/`, `\` or a NUL (and on Windows a `:`), makes the request a 404, and empty segments are dropped.
@@ -579,6 +600,8 @@ Terms are defined in `SPEC.md` section 3.
   The repository is mounted at its own path, because the test sites link to it by absolute path, and `--user` keeps what the run writes in the repository yours. It uses the `node_modules` and `dist` of the machine, so it needs Linux x64 and `npm run build` first.
 - The parity snapshot rewrites the markers of `data-c`, `data-r` and `data-t` to one form for dev and build, inside every `<template>` too, because `querySelectorAll` does not enter a template and `outerHTML` writes its content.
 - The carousel keeps its position in the list's scroll offset and nowhere in the DOM, so its timer cannot change the document between two snapshots of the parity test.
+
+- `test/helpers/attach.ts` loads a fixture's `page.html` in a browser page and attaches its `client.ts`; its `before` runs between the two, which is how `lists.spec.ts` stands in for a value the browser restored.
 
 ### Invariants over all output
 
