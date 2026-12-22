@@ -488,7 +488,7 @@ let rows = $state<Row[]>([]);
 - Assigning with `=`, `+=`, `++` and the other assignment operators triggers a flush. Assignment is allowed only in client code (`SS1101`).
 - State is **replaced, never mutated**. `rows.push(x)` and `user.name = "x"` are `SS1102` with the fix in the message (`rows = [...rows, x]`). The check sees mutations written on the state variable itself. One made through an alias, or inside a function the value is passed to, is not caught at compile time; in dev, state values are frozen, deeply through plain objects and arrays, when they are initialised and at the end of each run, so it throws there.
 - Assigning a value that is `Object.is`-equal to the current one does nothing. The compiler emits the check only where an effect could observe the difference: a binding writes the same value to the DOM again, which cannot be seen.
-- An effect could observe the difference when it reads the state variable, directly or through derived constants and client functions. There an assignment compiles to `Object.is(x, <assignment>) || ($dirty |= bit)`, for `=`, the compound operators and the prefix forms. A postfix form whose value is used keeps the old value in a temporary. A destructuring assignment, and the head of a `for…of` or `for…in`, always sets the bit.
+- An effect could observe the difference when it reads the state variable, directly or through derived constants and client functions. There an assignment compiles to `Object.is(x, <assignment>) || ($dirty |= bit)`, for `=`, the compound operators and the prefix forms. A postfix form whose value is used keeps the old value in a temporary. A destructuring assignment, and the head of a `for…of` or `for…in`, always sets the bit. So does `x = !x`, which no value leaves unchanged, with no check.
 - A component may declare at most 31 state variables (`SS1103`). The flush uses one bit per variable.
 - State cannot be exported, returned or passed to a non-JSX function as a reference. Reading it passes its current value.
 
@@ -869,7 +869,7 @@ An inline arrow function whose body is an expression, or a block with no `return
 
 **Events that do not bubble** are always attached directly: `focus`, `blur`, `mouseenter`, `mouseleave`, `pointerenter`, `pointerleave`, `load`, `error`, `scroll`, `scrollend`, `toggle`, `beforetoggle`, `invalid`, `cancel`, `close` and all media events.
 
-**Events that already fired.** An image may have loaded before the script attached. For these events the compiler checks the element's state at attach and, if the event already happened, calls the handler once, right after its listener is registered, with a new `Event` of that type whose `target` and `currentTarget` are the element:
+**Events that already fired.** An image may have loaded before the script attached. For these events the compiler checks the element's state at attach and, if the event already happened, calls the handler once, right after its listener is registered, with a new `Event` of that type whose `target` and `currentTarget` are the element (no event is made for a handler written in place that takes no parameter and does not read `arguments`):
 
 | Event            | Element          | Already fired when               |
 | ---------------- | ---------------- | -------------------------------- |
