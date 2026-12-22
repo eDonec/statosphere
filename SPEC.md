@@ -725,7 +725,7 @@ $effect(() => {
 - It may return a function. That function, the cleanup, runs before the next run of the same effect. In dev it also runs when hot reload replaces the instance. A build keeps it.
 - It may assign state. That causes another flush pass. In dev the hundredth consecutive pass of one flush reports `SS4002` and ends that flush; production has no guard.
 - Effects run after all bindings in the pass, in source order.
-- An effect or a cleanup that throws ends that flush. The effects after it in the pass do not run and are not kept for later, and the error propagates as it would in plain code. The next flush starts clean.
+- An effect or a cleanup that throws ends that flush. The effects after it in the pass do not run and are not kept for later, and the error propagates as it would in plain code. The next flush is not turned away, and handles the bits that were set before the throw.
 
 ### 8.11 Flush timing
 
@@ -1990,6 +1990,8 @@ A use in any other position is refused, with the `SS` code that covers it where 
 - `$effect` or `$client` outside the forms of [8.10](#810-effect) and [10.1](#101-client), and an `async` or generator function given to `$effect`.
 - `$ref` or `$ref.all` outside the form of [8.5](#85-refs), `ref` on a component or with a value that is not a ref, and `$ref.all` on an element inside a branch.
 - A generator function or a `for await` loop in client code that can assign state.
+- State assigned in a class field initialiser in client code.
+- A `ref` that client code reads, on JSX outside the `return` of a live component.
 - A client function named as a value in code the build evaluates.
 - `load` on a tag the compiler cannot follow ([10.3](#103-load-strategies)), and `use` on a component.
 
@@ -2145,7 +2147,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Nested functions flush.** A nested function in client code that can assign state flushes each time it returns, a synchronous callback included. An `async` function flushes before each `await` and when it settles ([8.11](#811-flush-timing)).
 - **Client functions as values.** One wrapper per function that can assign state, the same object at every use, so `removeEventListener` finds it ([8.11](#811-flush-timing)).
 - **Runs during attach.** They flush bindings and run no effect; effects first run at step 7, once each ([8.11](#811-flush-timing), [10.2](#102-attach-order)).
-- **An effect that throws.** It ends that flush, the effects after it in the pass do not run, and the next flush starts clean ([8.10](#810-effect)).
+- **An effect that throws.** It ends that flush, the effects after it in the pass do not run, and the next flush is not turned away, and handles the bits that were set before the throw ([8.10](#810-effect)).
 - **Effect loops in dev.** The hundredth consecutive pass of one flush reports `SS4002` and ends that flush, so the tab does not hang before the warning can be read ([8.10](#810-effect), [18.4](#184-dev-checks)).
 - **Cleanups.** Both kinds run in dev when the instance is replaced. A build keeps an effect's cleanup and removes that of a `$client` body. An `async` `$client` body has none ([8.10](#810-effect), [10.1](#101-client)).
 - **Events that already fired.** The handler is called once, right after its listener is registered, with a new `Event`; nothing is dispatched ([9.2](#92-what-the-compiler-does-for-you)).

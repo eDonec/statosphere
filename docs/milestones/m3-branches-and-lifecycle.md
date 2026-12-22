@@ -72,7 +72,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | F13 | B | Client code that reads a module-scope declaration holding JSX is `SS1134`: the value is one only the build can compute | Compile the JSX for the browser: it would need HTML from a string, which 21 forbids |
 | F14 | B | At attach, runs that happen before step 7 of 10.2 (the synchronous part of a `$client` body, a handler called for an event that already fired) flush bindings as any run does, and effects first run at step 7, once each | Let those flushes run effects: an effect would run before "effects first run" and then again |
 
-| F15 | B | An effect or a cleanup that throws ends that flush: the effects after it in the pass do not run, their bits are not set again, and the error propagates as in plain code. The next flush starts clean | Run the remaining effects in a `try`: every flush would pay for it |
+| F15 | B | An effect or a cleanup that throws ends that flush: the effects after it in the pass do not run, their bits are not set again, and the error propagates as in plain code. The next flush is not turned away, and handles the bits that were set before the throw | Run the remaining effects in a `try`: every flush would pay for it |
 | F16 | B | In dev a lazy root is imported and attached on its trigger, as in a build. The dev client leaves a root that has not attached yet alone when it applies an edit, unless the root's own server HTML changed, in which case it is replaced like any markup | Import every chunk at once in dev: the strategies could not be tried out, and parity would not hold |
 
 ### Branches
@@ -134,6 +134,8 @@ These are refused with a plain error by position, ending "no milestone builds it
 - `$effect` or `$client` outside the form of F2; an `async` or generator function given to `$effect`.
 - `$ref` or `$ref.all` outside the form of F3; `ref` on a component or with a value that is not a ref; `$ref.all` on an element inside a branch.
 - A generator function or a `for await` loop in client code that can assign state.
+- State assigned in a class field initialiser in client code.
+- A `ref` that client code reads, on JSX outside the `return` of a live component.
 - A client function named as a value in code the build evaluates.
 - `load` on a tag the compiler cannot follow, or on a component that is live only through a tag held in a variable; `use` on a component tag.
 
