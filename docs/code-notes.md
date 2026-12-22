@@ -35,6 +35,7 @@ Terms are defined in `SPEC.md` section 3.
 - `stato explain` prints the parts on standard output and everything else on standard error.
   The `server` part is `ServerBuild.codes`, the text the plugin handed to esbuild, and the `client` part is `emitClient` on the same model, so both hold the whole module, its other components included.
 - `stato explain` knows only the modules the server build loads, so a component no page reaches is an unknown name.
+  Two components of one name in one file have one `<file>#<name>`: it is listed once, and explaining it gives the first in source order with a note on standard error that the name is declared again.
 - Under `markers`, a text wrapper shows as `span`, a side of a branch that is a component shows that component's name, and what the root carries is not listed, because the root has no marker.
   Under `captures`, line breaks in an expression become one space, and the slots of `iteration` captures start at 0 for each marked element.
 - `load` is the one option whose object is merged key by key with its default, because SPEC 10.3 gives each of the two keys a default of its own.
@@ -151,6 +152,7 @@ Terms are defined in `SPEC.md` section 3.
 - `Queries.tags` sorts the names of a union, because the order TypeScript lists its members in is not that of the source; it costs one request for each distinct union or intersection type.
   A tag whose type is a type parameter is judged by its base constraint (`T extends U` is followed to the constraint of `U`); no constraint is `SS1013`. A type answer does not hold the constraint, so `session.constraints` asks for those of every such tag of the module in one further batched request, sent only when the module has one.
   Only a bare type parameter is judged so: `<Tag>` from `{ as: Tag = "h2" }: { as?: T }` has a union that holds `T`, which stays `SS1013`.
+  A name with an upper-case letter is refused, because the element tables are asked in lower case; that takes in SVG names such as `linearGradient`, which can still be written as tags.
   `never` is refused, and `string & {}` is refused while a component with properties (`Card & { Body }`) is a component.
 - `ModuleModel.tags` holds one entry for each such tag, by the offset of its opening `<`: its names, or `undefined` for a component. `hostNames` and `isHostElement` in `tags.ts` are the one question every stage and emit-server ask; `isHostTag` answers for the spelling only.
 - `oneAnswer` in `tags.ts` runs a rule that reads the element's name over every name and reports `SS1013` when they differ. The rules any module can break run in `findTags`; the already-fired events, `value` and `checked`, and the text wrapper call it where the rule lives, and `checkLiveTags` asks about `<svg>` and `<math>` in a live component.

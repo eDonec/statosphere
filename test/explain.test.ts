@@ -147,6 +147,36 @@ describe("stato explain", { concurrency: false }, () => {
     );
   });
 
+  test("lists two components of one name in one file once, explains the first and says the name is declared twice", async () => {
+    const root = site("explain-twice", {
+      "src/pages/index.tsx":
+        "function Row() {\n  return <p>first</p>;\n}\nfunction List() {\n  const Row = () => <b>second</b>;\n  return <div><Row /></div>;\n}\nexport default function Page() {\n  return <main><Row /><List /></main>;\n}\n",
+    });
+    const unknown = await run(root, "Rows");
+    assert.equal(unknown.code, 1);
+    assert.equal(
+      unknown.err,
+      'No component of a page is named "Rows". Name one of these:\n  src/pages/index.tsx#Row\n  src/pages/index.tsx#List\n  src/pages/index.tsx#Page\n',
+    );
+    for (const name of ["Row", "src/pages/index.tsx#Row"]) {
+      const { code, out, err } = await run(root, name);
+      assert.equal(code, 0, err);
+      assert.equal(part(out, "component"), "file: src/pages/index.tsx\nname: Row\nid: none\nstatic");
+      assert.equal(err, '"Row" is declared 2 times in src/pages/index.tsx. This is the first; rename the other to explain it.\n');
+    }
+  });
+
+  test("explains the live one of two components of one name when it is the first", async () => {
+    const root = site("explain-twice-live", {
+      "src/pages/index.tsx":
+        "export function Row() {\n  let n = $state(0);\n  return <button onClick={() => (n += 1)}>{n}</button>;\n}\nfunction List() {\n  const Row = () => <b>second</b>;\n  return <div><Row /></div>;\n}\nexport default function Page() {\n  return <main><Row /><List /></main>;\n}\n",
+    });
+    const { code, out, err } = await run(root, "Row");
+    assert.equal(code, 0, err);
+    assert.match(part(out, "component") ?? "", /\nlive$/);
+    assert.match(err, /^"Row" is declared 2 times/);
+  });
+
   test("does not explain a behaviour", async () => {
     const root = reference("explain-behaviour");
     for (const name of ["carousel", "src/components/carousel.client.ts", "src/components/carousel.client.ts#default"]) {

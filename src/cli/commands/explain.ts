@@ -61,7 +61,8 @@ export async function explain(cwd: string, names: readonly string[], flags: Flag
   if (server === undefined) return 1;
 
   const all = [...server.models.values()].flatMap((analysis) => analysis.model.components.map((component): Found => ({ analysis, component })));
-  const matches = all.filter((found) => found.component.name === name || nameOf(found) === name);
+  const listed = all.filter((found, index) => all.findIndex((other) => nameOf(other) === nameOf(found)) === index);
+  const matches = listed.filter((found) => found.component.name === name || nameOf(found) === name);
   const [found] = matches;
   if (found === undefined || matches.length > 1) {
     const behaviour = server.components.find((live) => live.behaviour === true && (live.name === name || live.file === name || `${live.file}#default` === name));
@@ -70,8 +71,13 @@ export async function explain(cwd: string, names: readonly string[], flags: Flag
       return 1;
     }
     const problem = found === undefined ? `No component of a page is named "${name}".` : `More than one component is named "${name}".`;
-    io.err([`${problem} Name one of these:`, ...(found === undefined ? all : matches).map((candidate) => `  ${nameOf(candidate)}`)].join("\n"));
+    io.err([`${problem} Name one of these:`, ...(found === undefined ? listed : matches).map((candidate) => `  ${nameOf(candidate)}`)].join("\n"));
     return 1;
+  }
+  const times = all.filter((other) => nameOf(other) === nameOf(found)).length;
+  if (times > 1) {
+    const { model } = found.analysis;
+    io.err(`"${found.component.name}" is declared ${times} times in ${model.file}. This is the first; rename the ${times > 2 ? "others" : "other"} to explain ${times > 2 ? "them" : "it"}.`);
   }
   const parts = partsOf(found, server.codes.get(found.analysis.model.file) ?? "");
   io.out(parts.map(([title, text]) => `== ${title} ==\n${text === "" ? "" : `${text.trimEnd()}\n`}`).join("\n").trimEnd());
