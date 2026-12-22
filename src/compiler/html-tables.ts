@@ -375,8 +375,13 @@ export const nonBubblingEvents: ReadonlySet<string> = new Set([
   "abort",
   "canplay",
   "canplaythrough",
+  "command",
+  "contextlost",
+  "contextrestored",
+  "cuechange",
   "durationchange",
   "emptied",
+  "encrypted",
   "ended",
   "loadeddata",
   "loadedmetadata",
@@ -386,6 +391,7 @@ export const nonBubblingEvents: ReadonlySet<string> = new Set([
   "playing",
   "progress",
   "ratechange",
+  "resize",
   "seeked",
   "seeking",
   "stalled",
@@ -393,6 +399,7 @@ export const nonBubblingEvents: ReadonlySet<string> = new Set([
   "timeupdate",
   "volumechange",
   "waiting",
+  "waitingforkey",
 ]);
 
 const imageElements: ReadonlySet<string> = new Set(["img"]);

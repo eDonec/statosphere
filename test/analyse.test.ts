@@ -289,6 +289,13 @@ const escapes: readonly (readonly [string, string, boolean])[] = [
   ["a plain member read of the event", "console.log(e.currentTarget, e.type)", true],
 ];
 
+const unbubbled = [["onCommand", "dialog"], ["onContextLost", "canvas"], ["onContextRestored", "canvas"], ["onCueChange", "track"], ["onEncrypted", "video"], ["onResize", "video"], ["onWaitingForKey", "video"]] as const;
+
+for (const [event, tag] of unbubbled) {
+  const element = tag === "track" ? `<video><track ${event}={() => (n += 1)} /></video>` : `<${tag} ${event}={() => (n += 1)}></${tag}>`;
+  files[`review/unbubbled-${event}.tsx`] = box(["let n = $state(0);", `return <div>{n}${element}${element}</div>;`]);
+}
+
 const passives: readonly (readonly [string, string, boolean, boolean])[] = [
   ["a handler that takes no event", "{() => (n += 1)}", true, false],
   ["a handler that reads the event", "{(e) => (n += e.deltaY)}", true, false],
@@ -1407,6 +1414,14 @@ describe("review fixes", () => {
       assert.deepEqual(box?.handlers.map((h) => h.delegated), [delegated, true]);
     });
   });
+
+  for (const [event, tag] of unbubbled) {
+    test(`two elements with ${event} each get a listener of their own`, () => {
+      const { box, diagnostics } = modelOf(`unbubbled-${event}`);
+      assert.deepEqual(diagnostics, []);
+      assert.deepEqual(box?.handlers.map((h) => h.delegated), [false, false], tag);
+    });
+  }
 
   passives.forEach(([name, , passive, direct], index) => {
     test(`${name} ${passive ? "gets a passive listener" : "gets a listener that is not passive"}`, () => {
