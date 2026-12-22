@@ -725,7 +725,7 @@ $effect(() => {
 - `$effect(fn)` is an expression statement at the top level of a component body, and `fn` is an inline arrow function or function expression that is neither `async` nor a generator. Any other form is refused ([section 26](#26-milestones)). A function's name in place of `fn` would hide the reads the next rules depend on.
 - Runs once at attach, then after any flush in which state it reads changed.
 - Its dependencies are the state, derived constants, live props, contexts, stores and resources it reads lexically, including through client functions it calls. They are fixed at compile time; a read hidden behind a dynamic call is not tracked.
-- It may return a function. That function, the cleanup, runs before the next run of the same effect. In dev it also runs when hot reload replaces the instance. A build keeps it where the effect can run again.
+- It may return a function. That function, the cleanup, runs before the next run of the same effect. In dev it also runs when hot reload replaces the instance. A build keeps it where the effect can run again. An effect has a cleanup and a `$client` body has none ([10.1](#101-client)), because only an effect runs again in a built page.
 - It may assign state. That causes another flush pass. In dev the hundredth consecutive pass of one flush reports `SS4002` and ends that flush; production has no guard.
 - Effects run after all bindings in the pass, in source order.
 - An effect or a cleanup that throws ends that flush. The effects after it in the pass do not run and are not kept for later, and the error propagates as it would in plain code. The next flush is not turned away, and handles the bits that were set before the throw.
@@ -903,15 +903,14 @@ A static page has a short life: the HTML arrives, each live component attaches o
 $client(() => {
   const io = new IntersectionObserver(([entry]) => (inView = entry.isIntersecting));
   io.observe(video);
-  return () => io.disconnect();
 });
 ```
 
 - `$client(fn)` is an expression statement at the top level of a component body, and `fn` is an inline arrow function or function expression. Any other form is refused ([section 26](#26-milestones)).
 - Runs once per instance, at attach, after refs resolve and before effects first run.
 - May be `async`.
-- May return a cleanup function. Cleanup runs only in dev, when hot reload replaces the instance. The production build removes a trailing `return` of a function literal from the body.
-- An `async` body has no cleanup. What its promise resolves to is ignored, in dev too, because the instance may be replaced before it settles.
+- It returns nothing. A built page never removes an instance, so a cleanup would have no caller; in dev, hot reload undoes what the instance set up by itself ([18.3](#183-hot-reload)). A `return` with a value in the body, or an expression body that is a function, is `SS1150`. An expression body that is anything else, such as a call, is allowed and its value is ignored.
+- What the promise of an `async` body resolves to is ignored.
 - Several `$client` calls run in source order.
 
 Observers, timers, `matchMedia` and `window` listeners are plain browser code inside `$client`.
@@ -978,7 +977,6 @@ export function AmbientVideo({ src, poster, label }: Props) {
   $client(() => {
     const io = new IntersectionObserver(([entry]) => (inView = entry.isIntersecting));
     io.observe(video);
-    return () => io.disconnect();
   });
 
   $effect(() => {
@@ -1386,7 +1384,7 @@ import carousel from "./carousel.client.ts";
 <div use={carousel.with({ interval: 4000 })} load="visible">…</div>
 ```
 
-- A `.client.ts` file default-exports `(root, props) => void | (() => void)`. The returned cleanup is used in dev only.
+- A `.client.ts` file default-exports `(root, props) => void | (() => void)`. The returned cleanup is used in dev only, and is optional there too: hot reload undoes what the call set up ([18.3](#183-hot-reload)).
 - The import may name the file with or without its `.ts` ending. With the ending, `stato check` needs `allowImportingTsExtensions` in the site's `tsconfig.json`, which the config of [5.2](#52-tsconfigjson) does not set; without it, write `"./carousel.client"`.
 - Imported from a component, it is a reference. Its code never runs at build time. Only the default export is a reference: a named import from a `.client.ts` file in server code fails the server build with esbuild's own "No matching export".
 - The stylesheets it imports are linked on the pages that render it, as for any import only client code uses ([15.1](#151-css)).
@@ -1617,7 +1615,7 @@ The transform is the same. These are the only differences:
 | --------------------------------------------------- | ----------------------- |
 | Readable component ids and markers                  | Short ids               |
 | Unminified chunks with source maps                  | Minified, no maps       |
-| Attach functions return a dispose function          | `$client` cleanup removed |
+| Attach functions return a dispose function, and what an instance sets up is recorded | Nothing recorded        |
 | `$dev` is `true`; dev checks are present            | `$dev` branches removed |
 | State values are frozen ([8.2](#82-state))          | Not frozen              |
 | Entry is a served file that includes the dev client | Inline or hashed entry  |
@@ -1650,7 +1648,19 @@ Rules for `component`:
 
 - A component has changed when the code of its chunks has. Source maps and hashed file names do not count, so moving a component within its file keeps its state.
 - When its root holds elements that an enclosing live component rendered, that component's root is restored too.
-- Disposing an instance runs the cleanups its `$client` bodies and effects returned.
+- Disposing an instance runs the cleanups its effects returned, and then undoes what the instance set up, which the dev client recorded while the instance's client code ran:
+
+  | Set up with | Undone with |
+  | ----------- | ----------- |
+  | `addEventListener` on any target, and `addListener` on a media query list | `removeEventListener`, `removeListener` |
+  | `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` | the matching `clear…` or `cancel…` |
+  | `IntersectionObserver`, `ResizeObserver`, `MutationObserver`, `PerformanceObserver` | `disconnect()` |
+  | `WebSocket`, `EventSource`, `BroadcastChannel` | `close()` |
+  | `Worker` | `terminate()` |
+
+- The instance's client code is its attach function and everything that runs from it: handlers, effects, `$client` bodies, the callbacks of what the table lists, and the code after an `await`. The author writes no cleanup for any of it.
+- The record exists in dev only. It wraps the functions and constructors of the table while client code runs and does nothing for code that is not an instance's. What the table does not list is not undone: a library's own state, a change to the document outside the root, a global the code wrote. After an edit to such a component, reload the page.
+- A behaviour's call is recorded the same way. The cleanup a behaviour returns, if it returns one, runs first ([section 14](#14-behaviours-the-escape-hatch)).
 
 A lazy root is imported and attached on its trigger, as in a build. When the dev client applies an edit, it leaves a root that has not attached yet alone.
 
@@ -1773,6 +1783,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1140` | A prop that reads state passed to a component prop not declared `Live`                            |
 | `SS1141` | A live prop assigned in the component that receives it                                            |
 | `SS1142` | State bound to `value` or `checked` has a type the control cannot hold                            |
+| `SS1150` | A `$client` body returns a value                                                                  |
 | `SS1200` | A handler that is neither an inline function nor a client function                                |
 | `SS1201` | A handler passed as a prop to another component                                                   |
 | `SS1210` | `load` on a static component, or on a host element without `use`                                  |
@@ -2175,7 +2186,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Runs during attach.** They flush bindings and run no effect; effects first run at step 7, once each ([8.11](#811-flush-timing), [10.2](#102-attach-order)).
 - **An effect that throws.** It ends that flush, the effects after it in the pass do not run, and the next flush is not turned away, and handles the bits that were set before the throw ([8.10](#810-effect)).
 - **Effect loops in dev.** The hundredth consecutive pass of one flush reports `SS4002` and ends that flush, so the tab does not hang before the warning can be read ([8.10](#810-effect), [18.4](#184-dev-checks)).
-- **Cleanups.** Both kinds run in dev when the instance is replaced. A build keeps an effect's cleanup and removes that of a `$client` body. An `async` `$client` body has none ([8.10](#810-effect), [10.1](#101-client)).
+- **Cleanups.** An effect's cleanup runs before its next run and, in dev, when the instance is replaced. A `$client` body has none: returning a value from it is `SS1150`, and in dev the dev client records what an instance sets up and undoes it when hot reload replaces the instance (owner, 2026-12-22: the author does not write for hot reload) ([8.10](#810-effect), [10.1](#101-client), [18.3](#183-hot-reload)).
 - **Events that already fired.** The handler is called once, right after its listener is registered, with a new `Event`; nothing is dispatched ([9.2](#92-what-the-compiler-does-for-you)).
 - **Passive listeners.** The rule looks into a client function the handler names, and a delegated listener is passive only when every handler in it is ([9.2](#92-what-the-compiler-does-for-you)).
 - **Module-scope JSX in client code.** From M3 it is `SS1134`: the browser could build it only from an HTML string ([8.8](#88-captures), [16.4](#164-client-variant)).
