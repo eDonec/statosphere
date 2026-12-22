@@ -1982,6 +1982,9 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/analyse.test.ts`             | M1 | Analyse by name: component discovery, bits, masks, markers, capture slots, module-scope reach, ids, the refusals by position and the request counts, so a wrong mask is not only a fixture diff |
 | `test/dev-emit.test.ts`            | M2 | The dev form of the client variant and its source map                                                  |
 | `test/explain.test.ts`             | M3 | `stato explain`: its parts in order, and the error for an unknown or ambiguous name                    |
+| `test/runs.test.ts`                | M3 | The emitted text of each kind of run and assignment of SPEC.md 8.11                                    |
+| `test/load.test.ts`                | M3 | Facts, the `load` attribute, `data-l` and the usage record per id and strategy                         |
+| `test/behaviour.test.ts`           | M3 | The behaviour stub, `$use`, its props and its client entry                                             |
 | `test/helpers/dev.ts`              | M2 | Starts `stato dev` on a test site and waits for its address                                            |
 | `test/helpers/dev-site.ts`, `edit-time.ts`, `utility-css.ts` | M2 | The sites the dev tests use, the edit timer, and a stand-in for a utility CSS plugin |
 | `docs/tailwind.md`                 | M2 | A recipe for Tailwind CSS through `esbuildPlugins`                                                     |
