@@ -138,7 +138,6 @@ export interface DerivedConstant {
   expression: Range;
   mask: number;
   inlined: boolean;
-  // The reads of a projection that share the array of one flush.
   shared: readonly DerivedRead[];
   reads: readonly DerivedRead[];
 }
@@ -195,14 +194,11 @@ export interface Conditional {
 }
 
 export interface Projection {
-  // The marker of its rows.
   element: number;
-  // The `.map()` call, what it is called on, its row and the build-time array it starts from.
   site: Range;
   list: Range;
   row: Range;
   source: Range;
-  // Whether the list is written with `?.`, so that it can be missing.
   optional: boolean;
   mask: number;
   scope: number | undefined;

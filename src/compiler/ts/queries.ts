@@ -16,7 +16,6 @@ export interface Queries {
   serialisable(type: Type, property?: boolean): Verdict;
   // Of a serialisable type: whether every value has about the same size as JSON, with no `string` and no array in it.
   bounded(type: Type): boolean;
-  // The members of a union of string literals, or undefined for any other type.
   literals(type: Type): readonly string[] | undefined;
   shape(type: Type): Shape;
   holdsHtml(type: Type): boolean;

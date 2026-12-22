@@ -1061,7 +1061,7 @@ const shown = $derived(
 A projection is a build-time array followed by any chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` whose arguments read state, ending in a `.map()` in JSX. The chain is written inline in JSX or in a `$derived`, and may start from another `$derived` that is itself such a chain, so a page of the filtered rows is `shown.slice(from, from + size)`. `.sort()` and `.reverse()` mutate and are `SS1102`.
 
 - The array is a name, or a chain of property reads, that holds a build-time value or a module-scope value.
-- A first link that reads no state belongs to the build: in `people.filter((p) => !p.retired).filter(…)` the rows start from the first filter, and what it leaves out reaches neither the page nor the island. A `$derived` that reads no state is such a link too, unless other client code reads it: like any derived constant it is then computed in the browser, from the whole array. A plain `const` is the better place for a build-only filter.
+- A first link that reads no state belongs to the build: in `people.filter((p) => !p.retired).filter(…)` the rows start from the first filter, and what it leaves out reaches neither the page nor the island. A `$derived` that reads no state is such a link too. Other client code of the component may then read neither that `$derived` nor the whole of the array behind it: both are refused, because they would ship what the build left out. A plain `const` has no such limit and is the better place for a build-only filter.
 - The `.map()` is the whole of a `{…}` child, and its callback is written in place and returns the row.
 - The component's `return` reaches the projection through host elements and through branches with one copy. In a loop, in the children of a component, and inside `<svg>` or `<math>` it is refused.
 
@@ -1479,6 +1479,7 @@ For each component module:
 - JSX compiles to string concatenation with escaping calls. There is no JSX runtime function per element.
 - A value that is already HTML is a branded object, so strings are escaped exactly once.
 - Each component takes a hidden second parameter, the render context. It carries context values, the id counter, and what the page has used: live components and their load strategies, CSS modules, and `<Head>` content. It also carries the parent's marker to write on a child's root as `data-o`. The load strategy of each usage reaches that instance's root, which carries it as `data-l`. Both sides of a branch are rendered, and `SS1320` is found in the HTML of each: a root, or a marker of another component ([8.7](#87-conditional-rendering)).
+- A live component takes up to two more hidden parameters: the load strategy of its usage and, when it may have a data island, the object that carries the data of the instance to the end of its root.
 - `$state(x)` and `$derived(x)` become `x`. Handlers, `$client` and `$effect` are removed. `$ref(…)` becomes `undefined`.
 - Bindings evaluate once with initial state. Those inside an inactive branch are left out ([8.7](#87-conditional-rendering)).
 - Captures are validated and serialised here. JSON placed in an attribute is attribute-escaped; JSON in a data island has `<` written as `<`.
@@ -1792,7 +1793,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1031` | `raw()` called from client code                                                                   |
 | `SS1100` | `$state` not declared with `let`, or `$derived` not with `const`, at the top level of a component |
 | `SS1101` | State assigned in server code                                                                     |
-| `SS1102` | State mutated in place                                                                            |
+| `SS1102` | State, or the array of a projection, mutated in place                                             |
 | `SS1103` | More than 31 state variables in one component                                                     |
 | `SS1104` | A top-level statement reads state or a derived constant                                           |
 | `SS1105` | A plain top-level declaration reads state; use `$derived`                                         |
@@ -1874,6 +1875,7 @@ SS1102  src/components/cart.tsx:14:5
   A root with `load="interact"` is the exception: its controls stay visible, because the first focus or pointer on one of them is what loads the chunk. Hide them under `@media (scripting: none)` only.
 
 - Collapsed states should also key on `[data-enhanced]`, so content is expanded when the script never arrives.
+- A row a projection hides at build has the `hidden` attribute. Show it with `:not([data-enhanced]) tr[hidden] { display: table-row; }`, or the like for its element, so that every row is readable when the script never arrives.
 - A conditional branch that is inactive at build is not part of the no-script page. Content that must be readable without script is rendered in the document and collapsed with CSS as above, not put in a branch.
 - Prefer native elements, which work with no script: `<details>` (with `name` for exclusive groups), `<dialog>`, `popover`, form validation, scroll snap.
 - The compiler does not add ARIA. Authors write `role`, `aria-*` and `tabindex`, and bindings keep them in sync.
@@ -2064,6 +2066,8 @@ A use in any other position is refused, with the `SS` code that covers it where 
 
 - A `.map()` over a value that depends on state and is not a chain of [11.1](#111-projections), such as `.flatMap()` or a call that returns an array.
 - `value` bound to state on a file input.
+- A third parameter on the callback of a projection, a projection that is not a child of a host element, and one in a component whose root cannot hold a `<script>`.
+- Client code that reads the whole of an array the build cuts before a projection starts from it, or a `$derived` with no state that a projection starts from ([11.1](#111-projections)).
 - A projection in a loop, in the children of a component, inside `<svg>` or `<math>`, or in a branch with several copies.
 - `hidden` on the row of a projection, and a `key` that reads state.
 

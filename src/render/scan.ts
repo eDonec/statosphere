@@ -5,7 +5,6 @@ export interface Tag {
   attributes: ReadonlyMap<string, string>;
   // Where an attribute can be added: before the `>` or `/>` that ends the tag.
   end: number;
-  // Inside a `<template>`, whose contents are not in the page.
   inert: boolean;
 }
 

@@ -59,7 +59,6 @@ export function isUrlAttribute(lowerName: string, tag: string): boolean {
 // SPEC.md section 7.4: the elements whose children are written as they are.
 export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"]);
 
-// Controls that hold a value HTML has no attribute for.
 export const valueElements: ReadonlySet<string> = new Set(["select", "textarea"]);
 
 // SPEC.md section 21, media src.

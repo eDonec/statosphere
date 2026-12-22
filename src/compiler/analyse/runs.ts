@@ -145,7 +145,6 @@ function isInert(names: Names, value: Node): boolean {
   return isLiteralInitialiser(node);
 }
 
-// An assignment of a constant or of a value already held, which always completes.
 function cannotThrow(names: Names, statement: Node): boolean {
   if (!isExpressionStatement(statement)) return false;
   const node = unwrap(statement.expression);

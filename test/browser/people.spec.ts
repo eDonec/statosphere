@@ -52,6 +52,7 @@ for (const host of [...referenceHosts, previewHost]) {
       test("shows every row", async ({ page }) => {
         await open(page);
         expect((await names(page)).slice(0, 5)).toEqual(["Ada Lovelace", "Alan Turing", "Annie Easley", "Barbara Liskov", "Donald Knuth"]);
+        expect(await names(page)).toHaveLength(12);
         await expect(page.getByRole("searchbox")).toBeHidden();
       });
     });

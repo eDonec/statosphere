@@ -7,7 +7,6 @@ export function hasControls({ controls }: ComponentModel): boolean {
   return controls.reads.length > 0 || controls.written !== 0;
 }
 
-// Chromium puts the values of a restored page back after the script ran and before `pageshow`, with no event.
 export function writeSync(out: Splice, component: ComponentModel): void {
   if (!hasControls(component)) return;
   const { reads, written } = component.controls;

@@ -105,6 +105,7 @@ With a plain error by position, ending "no milestone builds it yet":
 
 - A `.map()` over a derived value that is not a chain of P1, such as `.flatMap()` or a call that returns an array.
 - A projection in a position of P3; `hidden` on its row; `key` that reads state; `value` bound to state on a file input.
+- A client read of the whole of an array the build cuts before a projection starts from it, or of a state-free `$derived` a projection starts from.
 
 A `.map()` over state is refused with "it arrives in Milestone 5".
 
@@ -145,7 +146,7 @@ The rows marked M4 in the design, the M1 to M3 files those rows extend, and the 
 | Code or fixture folder | SPEC section | Notes |
 | ---------------------- | ------------ | ----- |
 | `SS1130` | 8.8 | Trigger: a key of type `string`. Near miss: a union of literals |
-| `SS1142` | 8.9 | Trigger: `string \| undefined` bound to `value`. Near miss: `string` |
+| `SS1142` | 8.9 | Trigger: `string \| null` bound to `value`. Near miss: `string` |
 | `SS1300` | 11.1 | Trigger: a row that is a component. Near miss: a host element around it |
 | `SS1301` | 11.1 | Trigger: a row with no `key`. Near miss: with one |
 | `SS2040` | 11.1 | Project shape. Trigger: two rows with one key. Near miss: distinct keys |
@@ -203,7 +204,15 @@ Three lenses read the finished diff. Every finding below was reproduced, fixed, 
 - **Correctness.** Two derived constants in a row made build-only code client code, which shipped every row; a `<select>` root never got its island; a module-scope array read inside its own chain was a second copy; the controls were read after the `$client` bodies, against `SPEC.md` 10.2; a missing array written with `?.` threw at the first flush; a control that is not `type="number"` showed "NaN" while a visitor typed `-5`.
 - **Size.** About 40 lines of duplication removed.
 
-Two findings became rules in `SPEC.md` 11.1 instead of code, and are for the owner to confirm: a state-free `$derived` that other client code reads is computed in the browser from the whole array, and the item of a row is a copy, so it is never `===` to an item of the projected array.
+One finding became a rule in `SPEC.md` 11.1 instead of code, for the owner to confirm: the item of a row is a copy, so it is never `===` to an item of the projected array.
+
+One final review of the result found, and each is fixed with a test:
+
+- After a list error the rest of the module was judged half analysed, so a missing `key` could be reported as something else.
+- `data?.rows` followed by a line break or by a computed key still threw when `data` was missing.
+- An array read whole beside a source the build cuts was a second copy and shipped the rows left out. Both that and a read of a state-free `$derived` source are now refused.
+- `.sort()` in a derived chain missed `SS1102`; a void root written with a closing tag lost its captures; a `PUBLIC_` variable destructured at module scope was `SS1132`; a number literal key got the wrong fix text for `SS1130`.
+- The people page kept seven rows hidden when its script failed to load.
 
 ## Walked
 

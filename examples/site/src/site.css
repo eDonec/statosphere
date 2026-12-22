@@ -127,8 +127,6 @@ h1 {
   visibility: hidden;
 }
 
-@media (scripting: none) {
-  .people tr[hidden] {
-    display: table-row !important;
-  }
+.people:not([data-enhanced]) tr[hidden] {
+  display: table-row !important;
 }

@@ -411,7 +411,6 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
   }
   for (const entry of syntax.lifecycle) queue.push(entry.fn);
   for (const binding of syntax.bindings) queue.push(...(binding.parts ?? [binding.expression]));
-  // The build alone evaluates the array a projection starts from.
   const sources = syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [list.source]));
   const seen = new Set<Node>();
   for (let node = queue.shift(); node !== undefined; node = queue.shift()) {
@@ -437,7 +436,6 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
 
 const holds = (outer: Range, inner: Range): boolean => outer.start <= inner.start && inner.end <= outer.end;
 
-// The reads of a projection inside the flush, which computes it once. A derived constant only the flush reads is part of it.
 function sharedReads(component: ComponentWork, derived: DerivedConstant): DerivedRead[] {
   const inFlush = [
     ...component.bindings.map(({ expression }) => expression),
