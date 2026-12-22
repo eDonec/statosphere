@@ -14,7 +14,7 @@ type Tree = ReadonlyMap<string, Buffer>;
 
 const exampleSite = join(repoRoot, "examples", "site");
 
-const laterNames = ["data-x", "data-o", "data-k", "data-d"];
+const laterNames = ["data-x", "data-o", "data-k"];
 
 function scriptElements(html: string): number {
   return html.match(/<script[\s/>]/gi)?.length ?? 0;
@@ -69,6 +69,11 @@ function markerProblems(html: string): string[] {
     }
     for (const name of ["data-i", "data-v"]) {
       if (has(name) && !has("data-r")) problems.push(`<${element.tag} ${name}> without data-r`);
+    }
+    if (has("data-d")) {
+      const root = element.ancestors.at(-1)?.attributes;
+      if (element.tag !== "script" || element.attributes.get("type") !== "application/json") problems.push(`<${element.tag} data-d> is not a JSON script`);
+      if (root?.has("data-c") !== true || root.has("data-p")) problems.push(`<${element.tag} data-d> is not the only data of the root it is a child of`);
     }
     const load = element.attributes.get("data-l");
     if (load !== undefined && !/^(visible|idle|interact|media:.*\S.*)$/s.test(load)) problems.push(`<${element.tag} data-l="${load}"> is no load strategy`);
@@ -287,7 +292,7 @@ describe("the output of examples/site", () => {
 
   test("every reserved attribute sits where its owner puts it, and the names of later milestones appear nowhere", () => {
     const pages = [...htmlFiles(first), ...fixturePages()];
-    for (const name of ["data-r", "data-t"]) assert.ok(pages.some(([, html]) => html.includes(` ${name}="`)), `a page has ${name}`);
+    for (const form of ['data-r="', 'data-t="', "data-d>"]) assert.ok(pages.some(([, html]) => html.includes(` ${form}`)), `a page has ${form}`);
     for (const form of ["visible", "idle", "interact", "media:"]) assert.ok(pages.some(([, html]) => html.includes(` data-l="${form}`)), `the site has data-l="${form}"`);
     const templates = elements(first.get("media/index.html")?.toString("utf8") ?? "").filter(({ attributes }) => attributes.has("data-t"));
     assert.deepEqual(templates.map(({ tag }) => tag), Array(5).fill("template"));
@@ -297,7 +302,13 @@ describe("the output of examples/site", () => {
     }
   });
 
-  test("the marker scan finds data-p, data-l, data-enhanced, data-i and data-v without their owner, and a data-r or data-t of no root it sits in", () => {
+  test("the marker scan finds data-p, data-l, data-enhanced, data-i and data-v without their owner, a data-r or data-t of no root it sits in, and a data-d out of place", () => {
+    const island = '<script type="application/json" data-d>[1]</script>';
+    const misplaced = "<script data-d> is not the only data of the root it is a child of";
+    assert.deepEqual(markerProblems(`<div data-c="abcd"><b>b</b>${island}</div>`), []);
+    assert.deepEqual(markerProblems(`<div data-c="abcd" data-p="[1]">${island}</div>`), [misplaced]);
+    assert.deepEqual(markerProblems(`<div data-c="abcd"><p>${island}</p></div>${island}`), [misplaced, misplaced]);
+    assert.deepEqual(markerProblems('<div data-c="abcd"><p data-d></p><script data-d></script></div>'), ["<p data-d> is not a JSON script", "<script data-d> is not a JSON script"]);
     assert.deepEqual(markerProblems('<div data-c="abcd" data-p="[1]" data-enhanced><b data-r="abcd0" data-i="0" data-v="x">b</b></div>'), []);
     assert.deepEqual(markerProblems('<div data-c="abcd"><div data-c="wxyz"><i data-r="wxyz12">i</i></div><br><b data-r="abcd1">b</b></div>'), []);
     assert.deepEqual(markerProblems('<div data-c="abcd"><div data-c="wxyz"><i data-r="abcd2">i</i></div></div>'), []);
@@ -334,7 +345,7 @@ describe("the output of examples/site", () => {
       assert.deepEqual(reservedAttributes(`<p title="${name}=1">${name}="2"</p>`), []);
     }
     assert.deepEqual(reservedAttributes('<a data-cc="1" data-count href="/">x</a><b data-c="x" data-r="x0">b</b>'), []);
-    assert.deepEqual([...laterNames, "data-c", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-enhanced"].sort(), [...compilerAttributes].sort());
+    assert.deepEqual([...laterNames, "data-c", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-enhanced"].sort(), [...compilerAttributes].sort());
     assert.deepEqual(reservedAttributes("<input data-k disabled>"), ["<input data-k>"]);
   });
 });

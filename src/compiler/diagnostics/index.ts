@@ -17,6 +17,7 @@ import ss1110 from "./ss1110.ts";
 import ss1111 from "./ss1111.ts";
 import ss1112 from "./ss1112.ts";
 import ss1120 from "./ss1120.ts";
+import ss1130 from "./ss1130.ts";
 import ss1131 from "./ss1131.ts";
 import ss1132 from "./ss1132.ts";
 import ss1133 from "./ss1133.ts";
@@ -27,6 +28,8 @@ import ss1200 from "./ss1200.ts";
 import ss1201 from "./ss1201.ts";
 import ss1210 from "./ss1210.ts";
 import ss1410 from "./ss1410.ts";
+import ss1300 from "./ss1300.ts";
+import ss1301 from "./ss1301.ts";
 import ss1320 from "./ss1320.ts";
 import ss2001 from "./ss2001.ts";
 import ss2002 from "./ss2002.ts";
@@ -36,6 +39,9 @@ import ss2005 from "./ss2005.ts";
 import ss2006 from "./ss2006.ts";
 import ss2010 from "./ss2010.ts";
 import ss2020 from "./ss2020.ts";
+import ss2040 from "./ss2040.ts";
+import ss3020 from "./ss3020.ts";
+import ss3030 from "./ss3030.ts";
 import ss4001 from "./ss4001.ts";
 import ss4002 from "./ss4002.ts";
 import ss4003 from "./ss4003.ts";
@@ -80,6 +86,7 @@ const all: readonly DiagnosticDefinition[] = [
   ss1111,
   ss1112,
   ss1120,
+  ss1130,
   ss1131,
   ss1132,
   ss1133,
@@ -90,6 +97,8 @@ const all: readonly DiagnosticDefinition[] = [
   ss1201,
   ss1210,
   ss1410,
+  ss1300,
+  ss1301,
   ss1320,
   ss2001,
   ss2002,
@@ -99,6 +108,9 @@ const all: readonly DiagnosticDefinition[] = [
   ss2006,
   ss2010,
   ss2020,
+  ss2040,
+  ss3020,
+  ss3030,
   ss4001,
   ss4002,
   ss4003,

@@ -35,11 +35,15 @@ export class PageContext implements RenderContext {
     this.stylesheets.add(file);
   }
 
-  root(id: string, load: string | undefined, json: string | undefined): void {
+  root(id: string, load: string | undefined): void {
     const component = this.components.get(id) ?? { loads: new Set(), bytes: 0 };
     component.loads.add(load?.replace(/:.*/s, "") ?? "eager");
-    component.bytes += Buffer.byteLength(json ?? "");
     this.components.set(id, component);
+  }
+
+  captured(id: string, bytes: number): void {
+    const component = this.components.get(id);
+    if (component !== undefined) component.bytes += bytes;
   }
 }
 

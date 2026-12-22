@@ -1,5 +1,5 @@
 export function $Events($root) {
-  const [label] = JSON.parse($root.dataset.p);
+  const [label] = JSON.parse($root.dataset.p ?? $root.querySelector("[data-d]").textContent);
   let n = 0;
   let last = "none";
   let $dirty = 0;

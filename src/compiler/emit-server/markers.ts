@@ -1,6 +1,6 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { markerOf } from "../analyse/ids.ts";
-import type { ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
+import type { Capture, ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { literal, type Piece } from "./jsx.ts";
 
@@ -16,6 +16,16 @@ function copyChain(out: Splice, source: string, range: Range): void {
   }
   out.copy(range.start + cursor, range.end);
   if (links > 0) out.insert(" ?? null");
+}
+
+function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built }: Capture): void {
+  if (pick !== undefined) {
+    helpers.add("$pick");
+    out.insert("$pick(");
+  }
+  if (built) out.copy(expression.start, expression.end);
+  else copyChain(out, source, expression);
+  if (pick !== undefined) out.insert(`, ${JSON.stringify(pick.fields)}${pick.each ? ", true" : ""})`);
 }
 
 export function markerParts(
@@ -40,7 +50,7 @@ export function markerParts(
       out.insert(`$v($ctx, ${literal(dataVForm(captures.map((c) => c.shape)))}, $file, [`);
       captures.forEach((capture, at) => {
         if (at > 0) out.insert(", ");
-        copyChain(out, source, capture.expression);
+        writeCapture(out, helpers, source, capture);
       });
       out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}])`);
     });
@@ -48,14 +58,14 @@ export function markerParts(
   return parts;
 }
 
-export function rootPart(out: Splice, component: ComponentModel, source: string): void {
+export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): void {
   const captures = component.captures.filter((capture) => capture.scope === "instance").sort((a, b) => a.slot - b.slot);
   out.insert(`$c($ctx, ${literal(component.id)}, $file, [`);
   captures.forEach((capture, index) => {
     if (index > 0) out.insert(", ");
     const state = component.states.find((s) => s.capture === capture.slot);
     if (state !== undefined) out.insert(state.name, capture.expression.start);
-    else copyChain(out, source, capture.expression);
+    else writeCapture(out, helpers, source, capture);
   });
-  out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load)`);
+  out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" ? "" : ", $data"})`);
 }

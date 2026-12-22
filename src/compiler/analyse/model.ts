@@ -24,6 +24,7 @@ export interface ComponentModel {
   fn: Range;
   live: boolean;
   id: string;
+  island: Island;
   dev: boolean;
   nested: boolean;
   root: Range;
@@ -33,6 +34,7 @@ export interface ComponentModel {
   clientFunctions: readonly ClientFunction[];
   elements: readonly MarkedElement[];
   conditionals: readonly Conditional[];
+  projections: readonly Projection[];
   bindings: readonly Binding[];
   handlers: readonly Handler[];
   captures: readonly Capture[];
@@ -59,6 +61,9 @@ export interface ControlRead {
   property: string;
   number: boolean;
 }
+
+// Where the instance captures are: `data-p`, a data island, or the island in an instance with many bytes of them.
+export type Island = "never" | "auto" | "always";
 
 // A body that runs once at attach, or an effect's: how it is written in place, or that it must be called.
 export interface Lifecycle {
@@ -133,6 +138,8 @@ export interface DerivedConstant {
   expression: Range;
   mask: number;
   inlined: boolean;
+  // The reads of a projection that share the array of one flush.
+  shared: readonly DerivedRead[];
   reads: readonly DerivedRead[];
 }
 
@@ -187,6 +194,20 @@ export interface Conditional {
   constant: number | undefined;
 }
 
+export interface Projection {
+  // The marker of its rows.
+  element: number;
+  // The `.map()` call, what it is called on, its row and the build-time array it starts from.
+  site: Range;
+  list: Range;
+  row: Range;
+  source: Range;
+  // The slot of the capture that holds the source.
+  capture: number;
+  mask: number;
+  scope: number | undefined;
+}
+
 export type BindingTarget =
   | { kind: "property"; name: string }
   | { kind: "aria"; property: string }
@@ -236,6 +257,14 @@ export interface Capture {
   reads: readonly Range[];
   offset: number;
   shape: Shape;
+  // The fields that are kept of the value, or of each of its items; undefined for all of it.
+  pick: { each: boolean; fields: Fields } | undefined;
+  // An expression the build evaluates, or a module-scope name: client code reads it under a generated name.
+  built: boolean;
+}
+
+export interface Fields {
+  readonly [name: string]: true | Fields;
 }
 
 export interface BindingBlock {
@@ -249,7 +278,12 @@ export interface ConditionalBlock {
   sides: readonly (readonly FlushBlock[])[];
 }
 
-export type FlushBlock = BindingBlock | ConditionalBlock;
+export interface ProjectionBlock {
+  mask: number | undefined;
+  projection: number;
+}
+
+export type FlushBlock = BindingBlock | ConditionalBlock | ProjectionBlock;
 
 export interface FlushPlan {
   blocks: readonly FlushBlock[];

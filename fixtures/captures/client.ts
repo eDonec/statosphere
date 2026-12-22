@@ -1,7 +1,7 @@
 const prefix = "#";
 
 export function $Captures($root) {
-  const [$p0, $p1, $p2, whole, $p4] = JSON.parse($root.dataset.p);
+  const [$p0, $p1, $p2, whole, $p4] = JSON.parse($root.dataset.p ?? $root.querySelector("[data-d]").textContent);
   let msg = $p0;
   let count = 0;
   const $e8 = $root.querySelector("[data-r=iuak8]");

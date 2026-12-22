@@ -18,7 +18,7 @@ export const emitterTsconfig = JSON.stringify({
     noEmit: true,
     module: "nodenext",
     moduleResolution: "nodenext",
-    lib: ["es2022", "dom"],
+    lib: ["es2023", "dom"],
     types: ["node"],
     typeRoots: [join(repoRoot, "node_modules", "@types")],
   },

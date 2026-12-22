@@ -33,6 +33,7 @@ import type { Names } from "./captures.ts";
 import { callsMask, maskOf } from "./classify.ts";
 import { inputType, isControl } from "./controls.ts";
 import { type BindingSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import { checkListPosition } from "./lists.ts";
 import { isHtml } from "./markers.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
@@ -132,6 +133,10 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
       }
       if (found.branch !== undefined) {
         checkBranchPosition(work, component, expression);
+        continue;
+      }
+      if (found.list !== undefined) {
+        checkListPosition(work, component, expression);
         continue;
       }
       const value = expression.expression as Expression;

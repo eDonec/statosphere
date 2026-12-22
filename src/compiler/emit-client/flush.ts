@@ -5,11 +5,12 @@ import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, write
 import { bindingStatement } from "./bindings.ts";
 import { copiesAround, sharedLoop, sideTest, writeConditionalBlock } from "./branches.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
+import { writeProjection } from "./lists.ts";
 
 const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
-  const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.effects.some((effect) => effect.mask !== 0);
+  const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.projections.length > 0 || component.effects.some((effect) => effect.mask !== 0);
   const { reads, written } = component.controls;
   return updates && (component.assignments.length > 0 || reads.length > 0 || written !== 0);
 }
@@ -136,7 +137,9 @@ function writeBlock(out: Splice, component: ComponentModel, source: string, indi
 
 export function writeBlocks(out: Splice, component: ComponentModel, source: string, blocks: readonly FlushBlock[], mask: string, depth: string): void {
   for (const block of blocks) {
-    if (!("bindings" in block)) {
+    if ("projection" in block) {
+      writeProjection(out, component, source, block, mask, depth);
+    } else if ("sides" in block) {
       writeConditionalBlock(out, component, source, block, mask, depth);
     } else if (block.mask === undefined) {
       writeBlock(out, component, source, block.bindings, depth);
@@ -151,6 +154,7 @@ export function writeBlocks(out: Splice, component: ComponentModel, source: stri
 function writePass(out: Splice, component: ComponentModel, source: string, depth: string): void {
   if (component.dev) writeFreeze(out, component, depth);
   if (hasDirty(component)) out.insert(`${depth}const $mask = $dirty;\n${depth}$dirty = 0;\n`);
+  for (const derived of component.derived) if (derived.shared.length > 0) out.insert(`${depth}$c_${derived.names[0]} = 0;\n`);
   writeBlocks(out, component, source, component.flush.blocks, "$mask", depth);
   writeEffects(out, component, source, depth);
 }

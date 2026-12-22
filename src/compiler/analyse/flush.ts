@@ -2,11 +2,11 @@ import { sideOf } from "./branches.ts";
 import { type ComponentWork, liveComponents, type Work } from "./index.ts";
 import type { Binding, ConditionalBlock, FlushBlock } from "./model.ts";
 
-// The events Chromium fires in the middle of moving an element that has focus out of the document.
+// The events Chromium fires in the middle of moving an element that has focus.
 const removalEvents: ReadonlySet<string> = new Set(["blur", "change", "focusout"]);
 
 function movesRunHandlers(component: ComponentWork): boolean {
-  if (component.conditionals.length === 0) return false;
+  if (component.conditionals.length === 0 && component.projections.length === 0) return false;
   return (
     component.handlers.some((handler) => removalEvents.has(handler.event)) ||
     component.runs.length > 0 ||
@@ -24,11 +24,16 @@ function blocksOf(component: ComponentWork, scope: number | undefined, masked: b
   const items = [
     ...component.bindings.map((binding, index) => ({ at: placeInFlush(component, binding), side: sideOf(component, binding.element), binding, index })),
     ...component.conditionals.map((conditional, index) => ({ at: conditional.site.start, side: conditional.scope, conditional, index })),
+    ...component.projections.map((projection, index) => ({ at: projection.site.start, side: projection.scope, projection, index })),
   ];
   const blocks: FlushBlock[] = [];
   for (const item of items.filter(({ side }) => side === scope).sort((a, b) => a.at - b.at)) {
     if ("conditional" in item) {
       blocks.push(conditionalBlock(component, item.index, masked));
+      continue;
+    }
+    if ("projection" in item) {
+      blocks.push({ mask: masked ? item.projection.mask : undefined, projection: item.index });
       continue;
     }
     const mask = masked ? item.binding.mask : undefined;
@@ -40,7 +45,7 @@ function blocksOf(component: ComponentWork, scope: number | undefined, masked: b
 }
 
 function masksIn(blocks: readonly FlushBlock[]): (number | undefined)[] {
-  return blocks.flatMap((block) => ("bindings" in block ? [block.mask] : [block.mask, ...block.sides.flatMap(masksIn)]));
+  return blocks.flatMap((block) => ("sides" in block ? [block.mask, ...block.sides.flatMap(masksIn)] : [block.mask]));
 }
 
 function conditionalBlock(component: ComponentWork, index: number, masked: boolean): ConditionalBlock {
@@ -53,7 +58,7 @@ function conditionalBlock(component: ComponentWork, index: number, masked: boole
 
 export function planFlush(work: Work): void {
   for (const component of liveComponents(work)) {
-    const masks = new Set([...component.bindings, ...component.conditionals].map(({ mask }) => mask));
+    const masks = new Set([...component.bindings, ...component.conditionals, ...component.projections].map(({ mask }) => mask));
     const reentrant = movesRunHandlers(component);
     const masked = masks.size > 1 || reentrant || component.effects.some((effect) => effect.mask !== 0);
     component.flush = { blocks: blocksOf(component, undefined, masked), reentrant };

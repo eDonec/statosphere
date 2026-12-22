@@ -27,5 +27,5 @@ export function $use(ctx: RenderContext, value: unknown, file: string, start: nu
   stateOf(ctx).used(value.file);
   const { id, given } = value;
   const json = given.length === 0 ? undefined : serialiseAll(ctx, given, file, [start])?.slice(1, -1);
-  return rootAttributes(ctx, id, json, load);
+  return rootAttributes(ctx, id, json, load, file, start);
 }

@@ -1,4 +1,4 @@
-import type { Conditional, TagUse } from "../analyse/model.ts";
+import type { Conditional, Projection, TagUse } from "../analyse/model.ts";
 import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
@@ -35,6 +35,7 @@ import {
   significant,
 } from "../ts/nodes.ts";
 import { writeBranch } from "./branches.ts";
+import { writeList } from "./lists.ts";
 import { type HeadKey, type HeadTarget, headKey, headToken } from "./head.ts";
 
 export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
@@ -57,6 +58,10 @@ export type Piece = string | (() => void);
 export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
   skipsHandlers(opening: JsxTagged): boolean;
+  // Whether this root ends with the data of its instance.
+  island(opening: JsxTagged): boolean;
+  projection(expression: Node): [Projection, number] | undefined;
+  isRow(element: Node): boolean;
   wrapper(expression: Node): readonly Piece[] | undefined;
   branch(expression: Node): Conditional | undefined;
   isBinding(expression: Node): boolean;
@@ -108,7 +113,15 @@ export function writePieces(e: ServerEmit, pieces: readonly Piece[]): void {
 export function emitJsx(e: ServerEmit, node: JsxNode): void {
   const pieces: Piece[] = [];
   nodePieces(e, node, pieces);
+  const key = !isJsxFragment(node) && e.live?.isRow(node) === true ? findJsxAttribute(openingOf(node), "key") : undefined;
+  if (key !== undefined) {
+    e.helpers.add("$row");
+    e.out.insert("$row(");
+    writeValue(e, key);
+    e.out.insert(", ");
+  }
   writeCall(e, "$h", pieces);
+  if (key !== undefined) e.out.insert(")");
 }
 
 function openingOf(node: JsxElement | JsxSelfClosingElement): JsxTagged {
@@ -141,6 +154,11 @@ function childPieces(e: ServerEmit, child: Child, pieces: Piece[]): void {
     const conditional = e.live?.branch(expression);
     if (conditional !== undefined) {
       pieces.push(() => writeBranch(e, expression, conditional));
+      return;
+    }
+    const projection = e.live?.projection(expression);
+    if (projection !== undefined) {
+      pieces.push(() => writeList(e, expression, ...projection));
       return;
     }
     const wrapper = e.live?.wrapper(node);
@@ -235,7 +253,7 @@ function contentPieces(
   for (const attribute of opening.attributes.properties) {
     if (isJsxSpreadAttribute(attribute)) continue;
     const name = jsxAttributeName(attribute);
-    if (name === "key" || name === "ref" || name === "use" || name === "load" || (attribute === held) || (skipsHandlers && /^on/i.test(name))) continue;
+    if (name === "key" || name === "ref" || name === "use" || name === "load" || attribute === held || (skipsHandlers && /^on/i.test(name))) continue;
     attributePieces(e, attribute, tag, pieces);
   }
   pieces.push(...(e.live?.after(opening) ?? []));
@@ -259,7 +277,11 @@ function contentPieces(
   }
   if (rawTextElements.has(tag)) rawTextPieces(e, tag, children, pieces);
   else if (held !== undefined) heldPieces(e, held, tag, children, pieces);
-  else childrenPieces(e, children, pieces, e.headTarget?.element === node ? e.headTarget : undefined);
+  else if (e.live?.island(opening) === true) {
+    const inner: Piece[] = [() => e.out.insert("$data")];
+    childrenPieces(e, children, inner, undefined);
+    pieces.push(() => writeCall(e, "$d", inner));
+  } else childrenPieces(e, children, pieces, e.headTarget?.element === node ? e.headTarget : undefined);
 }
 
 function heldValue(opening: JsxTagged): JsxAttribute | undefined {
