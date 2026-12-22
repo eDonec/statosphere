@@ -73,7 +73,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | F14 | B | At attach, runs that happen before step 7 of 10.2 (the synchronous part of a `$client` body, a handler called for an event that already fired) flush bindings as any run does, and effects first run at step 7, once each | Let those flushes run effects: an effect would run before "effects first run" and then again |
 
 | F15 | B | An effect or a cleanup that throws ends that flush: the effects after it in the pass do not run, their bits are not set again, and the error propagates as in plain code. The next flush starts clean | Run the remaining effects in a `try`: every flush would pay for it |
-| F16 | B | In dev a lazy root is imported and attached on its trigger, as in a build. The dev client leaves a root that has not attached yet alone when it applies an edit | Import every chunk at once in dev: the strategies could not be tried out, and parity would not hold |
+| F16 | B | In dev a lazy root is imported and attached on its trigger, as in a build. The dev client leaves a root that has not attached yet alone when it applies an edit, unless the root's own server HTML changed, in which case it is replaced like any markup | Import every chunk at once in dev: the strategies could not be tried out, and parity would not hold |
 
 ### Branches
 
@@ -92,7 +92,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | - | ---- | -------- | --------------------------------------- |
 | H1 | B | `data-l` holds `visible`, `idle`, `interact`, or `media:` followed by the query. The page entry reads the query from the attribute | The query in the entry, keyed by root: the entry would grow with every usage |
 | H2 | B | A `load` value that is none of 10.3's is a build error at render that names the usage. It has no `SS` code, as TypeScript reports it first under `stato check` | A new code: adding one is an owner decision, and the type already refuses it |
-| H3 | B | `load` on a component tag needs the compiler to find the component: a component function declared in the module, or imported from a site module by a named, renamed or default import, through `export … from` and `export *` re-exports. On a static component it is `SS1210`. `load` on a host element without `use` is `SS1210` too. On a tag the compiler cannot follow (a member expression, a local alias such as `const V = Video`, a package component) it is refused by position | Decide at render: a static component has no root to carry `data-l`, and the error would come without a place in the source |
+| H3 | B | `load` on a component tag needs the compiler to find the component: a component function declared in the module, or imported from a site module by a named, renamed or default import, through `export … from` and `export *` re-exports. On a static component it is `SS1210`. `load` on a host element without `use` is `SS1210` too. On a tag the compiler cannot follow (a member expression, a local alias such as `const V = Video`, a package component) it is refused by position A component whose only client code is a handler or a binding on a tag held in a variable is live by a type, which another module cannot read from its syntax; `load` on such a component is refused by position too. The root's attributes are written `data-c`, `data-p`, `data-l` | Decide at render: a static component has no root to carry `data-l`, and the error would come without a place in the source |
 | H4 | B | A component used with two strategies on one page, one of them eager, is imported statically once; its lazy roots still wait for their trigger | Attach them at once: `load` is per usage (10.3) |
 | H5 | B | The config option `load` is `{ visibleMargin, idleTimeout }`: a margin in the syntax of `IntersectionObserver`'s `rootMargin`, and a whole number of milliseconds of at least 0 | none; 5.3 names the two keys and M3 fixes their types |
 | H6 | B | A behaviour's id is the id of 16.5 with the export name `default`; its dev id starts with the file's base name up to the first dot (`carousel_abcd`). Its `data-p` holds the JSON of the props given to `.with`, checked at render like a capture (`SS2020`), and is left out without `.with`. Its entry in the client graph calls the default export with the root and the parsed props. A named import from a `.client.ts` file in server code fails the server build with esbuild's own "No matching export", since only the default export is a reference. The stylesheets a behaviour imports are linked on the pages that render it, as for client-only imports (15.1) | Props as a one-entry array, like captures: a behaviour has one props value and 14 says it "is written to `data-p`" |
@@ -135,7 +135,7 @@ These are refused with a plain error by position, ending "no milestone builds it
 - `$ref` or `$ref.all` outside the form of F3; `ref` on a component or with a value that is not a ref; `$ref.all` on an element inside a branch.
 - A generator function or a `for await` loop in client code that can assign state.
 - A client function named as a value in code the build evaluates.
-- `load` on a tag the compiler cannot follow; `use` on a component tag.
+- `load` on a tag the compiler cannot follow, or on a component that is live only through a tag held in a variable; `use` on a component tag.
 
 ## Design
 
