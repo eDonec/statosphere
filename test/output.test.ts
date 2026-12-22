@@ -12,6 +12,7 @@ import { jsonReport, textReport } from "../src/build/report.ts";
 import { buildCss, type CssBuild, type ModuleRecords, planCss } from "../src/build/css-graph.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
 import { siblingFile, statoPlugin } from "../src/compiler/plugin.ts";
+import { createSiteResolve } from "../src/compiler/site-resolve.ts";
 import { createQueries } from "../src/compiler/ts/queries.ts";
 import { openSession } from "../src/compiler/ts/session.ts";
 import type { ResolvedConfig } from "../src/config/define.ts";
@@ -249,6 +250,31 @@ describe("how a module's imports are found", () => {
     assert.deepEqual(imports?.[0], { kind: "module", file: "src/lib/swapped.ts" });
   });
 
+  test("an import a site plugin does not claim is recorded without esbuild, and what a plugin claims, refuses or changes is followed", async () => {
+    const site: Record<string, string> = { "src/lib/swapped.ts": 'export const exact = "swapped";\n' };
+    const first = async (name: string, setup: Plugin["setup"]) => (await recorded(name, site, [{ name, setup }]))?.[0];
+    const exact = { kind: "module", file: "src/lib/exact.ts" };
+    assert.deepEqual(await first("imports-pass", (build) => build.onResolve({ filter: /.*/ }, () => null)), exact);
+    assert.deepEqual(await first("imports-warned", (build) => build.onResolve({ filter: /exact/ }, () => ({ warnings: [{ text: "seen" }] }))), exact);
+    assert.deepEqual(await first("imports-other-namespace", (build) => build.onResolve({ filter: /exact/, namespace: "other" }, () => ({ path: "x", namespace: "other" }))), exact);
+    const swap: Plugin["setup"] = async (build) => {
+      await Promise.resolve();
+      build.onResolve({ filter: /exact/ }, async (args) => {
+        if (args.pluginData === "asked") return undefined;
+        const { path } = await build.resolve("../lib/swapped.ts", { kind: args.kind, importer: args.importer, resolveDir: args.resolveDir, pluginData: "asked" });
+        return { path };
+      });
+    };
+    assert.deepEqual(await first("imports-nested", swap), { kind: "module", file: "src/lib/swapped.ts" });
+  });
+
+  test("resolvers that change esbuild's own options leave every import to esbuild", async () => {
+    const resolvers = createSiteResolve([{ name: "extensions", setup: (build) => void Object.assign(build.initialOptions, { resolveExtensions: [".ts", ".tsx"] }) }]);
+    assert.equal(resolvers.standard(), true);
+    await esbuild({ stdin: { contents: "" }, write: false, plugins: [...resolvers.plugins] });
+    assert.equal(resolvers.standard(), false);
+  });
+
   test("a relative import that names its file is found without esbuild, and any other is left to it", () => {
     const root = writeSite("output-direct", { ...importCases, "src/lib/both.ts": 'export const both = "ts";\n' });
     sites.push("output-direct");
@@ -271,8 +297,9 @@ describe("how a module's imports are found", () => {
     sites.push("output-no-resolve");
     const session = openSession(join(root, "tsconfig.json"));
     const asked: string[] = [];
-    const run = async (resolveDirectly: boolean): Promise<string[]> => {
+    const run = async (sitePlugins: readonly Plugin[]): Promise<string[]> => {
       asked.length = 0;
+      const siteResolve = createSiteResolve(sitePlugins);
       const stato = statoPlugin({
         mode: "server",
         root,
@@ -283,7 +310,7 @@ describe("how a module's imports are found", () => {
         queries: createQueries(session),
         base: "/",
         assetsDir: "_stato",
-        resolveDirectly,
+        siteResolve,
         record: { modules: new Map(), assets: new Map(), diagnostics: [] },
         models: new Map(),
         ids: new Map(),
@@ -299,12 +326,15 @@ describe("how a module's imports are found", () => {
         },
       };
       const entryPoints = [join(root, "src/pages/_layout.tsx")];
-      await esbuild({ entryPoints, bundle: true, write: false, format: "esm", packages: "external", plugins: [counted] });
+      await esbuild({ entryPoints, bundle: true, write: false, format: "esm", packages: "external", plugins: [counted, ...siteResolve.plugins] });
       return [...asked];
     };
     try {
-      assert.deepEqual(await run(true), []);
-      assert.deepEqual(await run(false), ["../components/Nav.tsx"]);
+      assert.deepEqual(await run([]), []);
+      const idle: Plugin = { name: "idle", setup: (build) => build.onResolve({ filter: /.*/ }, () => undefined) };
+      assert.deepEqual(await run([idle]), []);
+      const extensions: Plugin = { name: "extensions", setup: (build) => void Object.assign(build.initialOptions, { resolveExtensions: [".tsx", ".ts"] }) };
+      assert.deepEqual(await run([extensions]), ["../components/Nav.tsx"]);
     } finally {
       session.close();
     }

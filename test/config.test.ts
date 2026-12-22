@@ -58,6 +58,7 @@ test("a config with only site gets every default of SPEC 5.3", () => {
     load: { visibleMargin: "200px", idleTimeout: 2000 },
     speculation: false,
     esbuildPlugins: [],
+    workers: "auto",
   });
 });
 
@@ -145,6 +146,12 @@ test("urls file is accepted", () => {
 test("esbuild plugins are kept", () => {
   const plugin = { name: "x", setup() {} };
   assert.deepEqual(validateConfig({ site: "https://example.com", esbuildPlugins: [plugin] }).esbuildPlugins, [plugin]);
+});
+
+test("workers is auto or a whole number of at least 1", () => {
+  const site = "https://example.com";
+  for (const workers of ["auto", 1, 6] as const) assert.equal(validateConfig({ site, workers }).workers, workers);
+  for (const workers of [0, -1, 1.5, "4", null, Number.NaN]) refusal({ site, workers }, "workers");
 });
 
 test("an option of a later milestone accepts only its default", () => {

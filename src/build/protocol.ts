@@ -2,6 +2,7 @@ import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import type { Route } from "../router/routes.ts";
 
 export type Request =
+  | { id: number; kind: "import"; url: string }
   | { id: number; kind: "load"; url: string; site: SiteInfo }
   | { id: number; kind: "paths"; route: string }
   | { id: number; kind: "render"; route: string; index: number }
@@ -22,6 +23,7 @@ export interface BuiltPage {
 }
 
 export type Response =
+  | { id: number; ok: true; kind: "import" }
   | { id: number; ok: true; kind: "load"; heap: number }
   | { id: number; ok: true; kind: "paths"; params: readonly Record<string, string>[]; ms?: number }
   | { id: number; ok: true; kind: "render"; html: string; usage: Usage }

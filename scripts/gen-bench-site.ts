@@ -124,6 +124,7 @@ export default function Post({ props }: PageProps<typeof paths>) {
 };
 
 const layoutSource = `import type { LayoutProps } from "statosphere";
+import "../site.css";
 
 export default function Layout({ children }: LayoutProps) {
   return (
@@ -174,6 +175,7 @@ export default defineConfig({
 `,
 );
 
+write("src/site.css", "@utilities;\nbody { margin: 0; }\n");
 write("src/pages/_layout.tsx", layoutSource);
 
 for (let i = 0; i < componentCount; i++) {

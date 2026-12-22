@@ -322,6 +322,21 @@ describe("a CSS plugin that reads class names in other files, in dev", () => {
     assert.deepEqual(types(await project.after(() => project.edit(side, "side<", "other<"))), ["html"]);
   });
 
+  test("an edit to a scanned file no module imports rebuilds the stylesheet and reloads", async () => {
+    await project.after(() => project.write("src/notes.md", "Nothing yet\n"));
+    assert.doesNotMatch(await css(), /u-teal/);
+    assert.deepEqual(types(await project.after(() => project.write("src/notes.md", "Now u-teal\n"))), ["reload"]);
+    assert.match(await css(), /\.u-teal/);
+  });
+
+  test("a plugin error after such an edit is shown, and fixing the file clears it with a reload", async () => {
+    const good = await css();
+    assert.deepEqual(types(await project.after(() => project.write("src/notes.md", "u-throw\n"))), ["error"]);
+    assert.equal(await css(), good);
+    assert.deepEqual(types(await project.after(() => project.write("src/notes.md", "u-olive\n"))), ["reload"]);
+    assert.match(await css(), /\.u-olive/);
+  });
+
   for (const [how, name, message] of [
     ["thrown", "u-throw", /the utilities plugin threw/],
     ["returned", "u-fail", /the utilities plugin failed/],

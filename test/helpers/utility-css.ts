@@ -10,7 +10,7 @@ const utilities = {
       if (!text.includes("@utilities")) return undefined;
       const found = new Set();
       for (const file of readdirSync(src, { recursive: true })) {
-        if (!/\\.tsx?$/.test(file)) continue;
+        if (!/\\.(tsx?|md)$/.test(file)) continue;
         for (const [, name] of readFileSync(join(src, file), "utf8").matchAll(/\\bu-([a-z]+)\\b/g)) found.add(name);
       }
       if (found.has("throw")) throw new Error("the utilities plugin threw");
@@ -21,7 +21,14 @@ const utilities = {
   },
 };
 
-export default { site: "https://example.com", esbuildPlugins: [utilities] };
+const seeing = {
+  name: "seeing",
+  setup(build) {
+    build.onResolve({ filter: /.*/ }, () => undefined);
+  },
+};
+
+export default { site: "https://example.com", esbuildPlugins: [utilities, seeing] };
 `;
 
 export const utilityFiles: Readonly<Record<string, string>> = {

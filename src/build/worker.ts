@@ -123,7 +123,7 @@ function serve(port: MessagePort): void {
   };
 
   const contextOf = (request: Request): string => {
-    if (request.kind === "load") return "Loading the render entry failed";
+    if (request.kind === "load" || request.kind === "import") return "Loading the render entry failed";
     const route = loaded?.site.routes.find((candidate) => candidate.pattern === request.route);
     const named = route === undefined ? `\`${request.route}\`` : `\`${route.pattern}\` (${route.file})`;
     if (request.kind === "paths") return `\`paths\` of the route ${named} failed`;
@@ -137,6 +137,9 @@ function serve(port: MessagePort): void {
   const answer = async (request: Request): Promise<Response> => {
     const { id } = request;
     switch (request.kind) {
+      case "import":
+        await import(request.url);
+        return { id, ok: true, kind: "import" };
       case "load": {
         const imported = (await import(request.url)) as { routes?: RenderEntry };
         if (imported.routes === undefined) throw new Error(`\`${request.url}\` exports no \`routes\`.`);

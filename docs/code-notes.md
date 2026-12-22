@@ -285,6 +285,7 @@ Terms are defined in `SPEC.md` section 3.
 - The link check (`linkResolves` in `links.ts`) removes the query and fragment, then accepts a path whose decoded form, without its leading `/`, is a file the build writes or a public file; a path under `<base><assetsDir>/` is compared without `base`, as `$u` records it.
   Otherwise the path must match a page by `matchRoute`, whose output file is written, so `/about` without the trailing `/` matches `about.tsx` like `/about/`.
   A folder path is not resolved to an `index.html` under `public/`.
+- `write.ts` retries a rename of the output folder for about two seconds on Windows, which refuses it while another program, such as a virus scanner, has a file of the folder open.
 - `write.ts` copies `public/` into `<outDir>.stato-new` first and then writes the build's own files. A public file with the path of a built file never reaches that step: `publicClashes` reports `SS2005` on it first, at offset 0 of the public file, naming the page or route file that writes the same path, or the CSS build or an imported asset.
   The comparison is by exact path, before the link check; a stylesheet bundle that no page links is not written and so does not clash.
   When the rename of the new folder fails, the old folder is renamed back to `outDir` before the error is thrown.
@@ -305,7 +306,8 @@ Terms are defined in `SPEC.md` section 3.
 - The plugin records each site module's runtime imports (`runtimeImports` in `nodes.ts`: imports and `export ... from`, type-only ones left out) in source order, resolving module imports with `resolveSite`, and records whether the module has a component function.
   `resolveSite` first tries `siblingFile`: a relative specifier that names a regular file as written, or with `.tsx` and then `.ts` added (the start of esbuild's own order), is taken from disk, because each `build.resolve` call cost about 6 ms on the 200-component benchmark site.
   Everything else goes to `build.resolve`: packages, `paths` aliases, folders, `.js` written for `.ts`, and any file whose real path differs from the one asked for (a link, or another letter case on Windows, the drive letter aside, because a shell may give it in lower case).
-  `resolveDirectly` is off when the site has `esbuildPlugins`, because a site plugin may redirect a relative import or change esbuild's resolve options.
+  With plugins in `esbuildPlugins`, `site-resolve.ts` wraps each one to record its `onResolve` callbacks, and `claim` runs those whose filter matches, in esbuild's order, before the disk is asked: a claimed import is the plugin's answer, an unclaimed one goes to `siblingFile`.
+  A plugin that changes `resolveExtensions`, `preserveSymlinks` or `external` in `initialOptions` switches `siblingFile` off (`standard`), because esbuild then resolves by other rules.
   Records, assets and diagnostics are sorted by path before `rebuild` returns them, because esbuild loads modules in parallel.
 - A client-only import (`clientOnlyImports`) never loads in the server build, so the importer's record carries, right after that import, the CSS imports the plugin finds by reading the import graph below it (`clientCss`: `session.tree`, `runtimeImports`, `resolveSite`) in source order, stopping at a module that holds a component function (`holdsComponent` in `nodes.ts`); the helpers get no record of their own, since every record is a server entry.
 - `module-store.ts` deletes only files it wrote itself, because `loadConfig` puts its temporary bundle in the same folder.
@@ -313,8 +315,10 @@ Terms are defined in `SPEC.md` section 3.
   `planCss` builds those reduced lists for every chain and every own list ahead of the render, because the CSS build runs before the pages say which components they used; `unique` drops the empty and the repeated ones.
   Each page's own CSS is an entry even when its module has no component, and a page links each URL once.
 - Two CSS entries with the same output name that bundle to the same bytes get one output path, and esbuild's metafile names only one of them as its `entryPoint`; `buildCss` builds each entry left without an output again on its own, which gives the same path, and throws when that path is not among the files written, or when a page asks for an entry with no stylesheet.
-- `createRenderPool({ entryUrl, site, workers, renderTimeoutMs })` in `render-pool.ts`: `paths()` loads the render entry in every worker, runs `paths` for every HTML route and returns `{ pages, diagnostics }`; `render()` and `renderFiles()` refuse to run until a `paths()` has returned no diagnostic, so `renderFile` is never sent before every `paths` answer; `close()` terminates the workers.
-- The pool starts `min(workers, routes)` workers and sends every request of the route at position `i` of `site.routes` to worker `i mod count`, so a route's pages render where its `paths` ran and its props stay there by reference.
+- `createRenderPool({ entryUrl, site, workers, maxWorkers, renderTimeoutMs })` in `render-pool.ts`: `paths()` loads the render entry in the first workers, runs `paths` for every HTML route and returns `{ pages, diagnostics }`; `render()` and `renderFiles()` refuse to run until a `paths()` has returned no diagnostic, so `renderFile` is never sent before every `paths` answer; `close()` terminates the workers.
+- `share` hands routes to workers: each free worker takes the next waiting route, and a route with params stays with the worker that ran its `paths` (`home`), so its props stay there by reference. A route without params may render elsewhere; `paths` is then asked again there, which runs no site code.
+  Every `loadMs`, the time the first load took, the pool doubles while unbound routes wait, up to `maxWorkers`: waiting that long already cost as much as opening a worker. A worker that fails to load is left out, because the others do its work. `workers` opens that many at once and is for tests.
+- Worker output is written to stderr chunk by chunk and not piped, because each pipe adds listeners to `process.stderr` and Node warns above ten.
   Each worker has one request in flight at a time, so `renderTimeoutMs` counts from when a request is sent, not from when it was queued; a worker that times out is terminated, and every later request to it fails naming its own route.
 - Results and failures are read with `Promise.allSettled` and reported in route order, then `paths` order, so the error a build reports does not depend on which worker finished first.
 - A site error crosses as `WorkerError` data; the pool throws an `Error` whose message is the worker's (the page URL, the route pattern and its file, then the original message) and whose `stack` is the original stack.
@@ -342,7 +346,9 @@ Terms are defined in `SPEC.md` section 3.
 ### `stato dev`
 
 - `src/dev/site.ts` runs updates, page renders and closing one after another (`serial`), so a render never meets a half-loaded build: a render is two worker messages, `paths` then `render`, and a `load` between them would lose the page index.
-- The render worker loads a new entry only after the server, client and CSS builds have all succeeded, and a server build with an error writes nothing to the module store.
+- The render worker switches to a new entry only after the server, client and CSS builds have all succeeded.
+  It imports the entry's modules as soon as the server build has written them (`renderer.prepare`, the `import` message), which runs their module-scope code but changes no page; a failed import is ignored there, because the `load` that follows reports it.
+  A server build with an error writes nothing to the module store.
   Pages therefore come from the last good build for as long as there are errors.
   The module store belongs to the dev site and outlives a reopened server graph; `pin` keeps the files of the last good build past the three versions kept, because a new worker loads them again.
 - `server.ts` waits for `settled` before it matches a route, so a page asked for during a rebuild is looked up in the build that results from it.
@@ -352,11 +358,13 @@ Terms are defined in `SPEC.md` section 3.
 - The model cache (`src/compiler/analyse/cache.ts`) is told what changed and never compares text; `imports` holds type imports too, which esbuild's own graph does not, and for a live module every module below it, because a type-only or client-only module has no entry of its own in the cache.
   A `.ts` file nothing imports may declare global types, so it clears the whole cache; `imports` also lists `.json` and JavaScript files, which may be imported for their types.
   Without a `cache` option the plugin compares source text, as a build does.
-- The CSS graph rebuilds on every edit to a module, whatever changed, and `classify.ts` compares the built URLs, which hold a content hash: a plugin in `esbuildPlugins` may generate rules from class names in any module.
+- The CSS graph rebuilds on every edit to a module, whatever changed, and for a watched file no build reads when the site has plugins (`restyle` in `site.ts`), and `classify.ts` compares the built URLs, which hold a content hash: a plugin in `esbuildPlugins` may generate rules from class names in any module.
 - A component's `code` (`src/build/client-graph.ts`) is a hash of its chunk and the chunks it imports, without the source map comment and without the hash in each imported file name; esbuild hashes the source map into the name, so names change when a component only moves down a line.
 - On Windows each top folder is watched recursively and the root on its own; on Linux every folder is watched on its own, because Node's recursive mode there misses a file replaced by a rename.
   A folder that is itself touched gets a new watcher there: the old one stays with the deleted folder when it was replaced.
   `watch.ts` never trusts the event's kind: it compares each touched path's times, size and inode with what it saw last.
+- `module-store.ts` writes the new files in parallel and deletes the old ones after `write` has returned, because an edit to a component renames every module that imports it: 41 files on the bench site, 55 ms one by one. The next `write` waits for the deletion.
+- Timed edits (`test/helpers/edit-time.ts`) never repeat a text: the worker keeps modules it has loaded, so going back to an earlier text skips the import and looks about 100 ms faster than a real edit.
 - `entry.js?t=<n>` answers `location.reload()` for a page the server no longer remembers, such as a tab restored after a restart.
 - Browsers open at most six connections to one host over HTTP 1.1 and each open page holds one for events, so a seventh tab of the same dev server waits.
 

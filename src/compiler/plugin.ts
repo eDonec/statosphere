@@ -9,6 +9,7 @@ import { type Analysis, analyse } from "./analyse/index.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { devModule, emitClient } from "./emit-client/index.ts";
 import { emitServer } from "./emit-server/index.ts";
+import type { SiteResolve } from "./site-resolve.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import { allImports, holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
 import type { Queries } from "./ts/queries.ts";
@@ -71,7 +72,7 @@ export interface ServerPluginOptions {
   queries: Queries;
   base: string;
   assetsDir: string;
-  resolveDirectly: boolean;
+  siteResolve: SiteResolve;
   record: ServerRecord;
   models: Map<string, Analysis>;
   ids: ReadonlyMap<string, string>;
@@ -271,7 +272,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   );
 
   const resolveFile = async (specifier: string, importer: string): Promise<string | undefined> => {
-    const sibling = options.resolveDirectly ? siblingFile(specifier, importer) : undefined;
+    const claimed = await options.siteResolve.claim(specifier, importer);
+    if (claimed !== undefined) return claimed.file;
+    const sibling = options.siteResolve.standard() ? siblingFile(specifier, importer) : undefined;
     if (sibling !== undefined) return sibling;
     const resolved = await build.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
     return resolved.errors.length > 0 || resolved.external || resolved.namespace !== "file" ? undefined : resolved.path;

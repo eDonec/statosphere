@@ -10,6 +10,7 @@ export interface RenderPoolOptions {
   entryUrl: string;
   site: SiteInfo;
   workers?: number;
+  maxWorkers?: number;
   renderTimeoutMs?: number;
 }
 
@@ -46,6 +47,8 @@ export interface RenderPool {
 
 export const defaultRenderTimeoutMs = 30000;
 
+const openAtFirst = 4;
+
 export function defaultWorkers(): number {
   return Math.max(1, availableParallelism() - 1);
 }
@@ -58,6 +61,7 @@ export type Answer = Exclude<Response, { ok: false }>;
 export type Outcome = { ok: true; answer: Answer } | { ok: false; error: WorkerError };
 
 export interface Lane {
+  readonly stopped: boolean;
   send(payload: Payload, label: string): Promise<Outcome>;
   terminate(): Promise<void>;
 }
@@ -72,8 +76,7 @@ interface Pending {
 
 export function openLane(timeoutMs: number, nextId: () => number): Lane {
   const worker = new Worker(workerUrl, { stdout: true, stderr: true });
-  worker.stdout.pipe(process.stderr, { end: false });
-  worker.stderr.pipe(process.stderr, { end: false });
+  for (const stream of [worker.stdout, worker.stderr]) stream.on("data", (chunk) => process.stderr.write(chunk));
   let pending: Pending | undefined;
   let stopped: string | undefined;
   let queue: Promise<unknown> = Promise.resolve();
@@ -115,6 +118,9 @@ export function openLane(timeoutMs: number, nextId: () => number): Lane {
     });
 
   return {
+    get stopped() {
+      return stopped !== undefined;
+    },
     send(payload, label) {
       const next = queue.then(run(payload, label), run(payload, label));
       queue = next.catch(() => undefined);
@@ -163,32 +169,87 @@ function clash(route: Route, args: Parameters<typeof ss2003.message>[1]): Diagno
 export function createRenderPool(options: RenderPoolOptions): RenderPool {
   const { site, entryUrl } = options;
   const timeoutMs = options.renderTimeoutMs ?? defaultRenderTimeoutMs;
-  const wanted = options.workers ?? defaultWorkers();
+  const wanted = options.workers ?? options.maxWorkers ?? defaultWorkers();
   if (!Number.isInteger(wanted) || wanted < 1) throw new Error("`workers` must be a whole number of at least 1.");
   if (!(timeoutMs > 0)) throw new Error("`renderTimeoutMs` must be a number above 0.");
-  const count = Math.max(1, Math.min(wanted, site.routes.length));
+  const most = Math.max(1, Math.min(wanted, site.routes.length));
+  const withParams = site.routes.filter((route) => route.params.length > 0).length;
+  const first = options.workers === undefined ? Math.max(1, Math.min(most, withParams, openAtFirst)) : most;
   let id = 0;
-  let lanes: Lane[] | undefined;
+  let loadMs = 0;
   let started: Promise<void> | undefined;
   let planned: readonly PlannedPage[] | undefined;
-  const laneOf = new Map(site.routes.map((route, index) => [route.pattern, index % count]));
+  let join: ((lane: Lane) => void) | undefined;
+  const opened: Lane[] = [];
+  const lanes: Lane[] = [];
+  const home = new Map<Route, Lane>();
+
+  const open = async (): Promise<void> => {
+    const lane = openLane(timeoutMs, () => ++id);
+    opened.push(lane);
+    const outcome = await lane.send({ kind: "load", url: entryUrl, site }, "Loading the render entry");
+    if (!outcome.ok) throw thrown(outcome.error);
+    lanes.push(lane);
+    join?.(lane);
+  };
 
   const start = (): Promise<void> => {
     started ??= (async () => {
-      const open = Array.from({ length: count }, () => openLane(timeoutMs, () => ++id));
-      lanes = open;
-      const settled = await Promise.allSettled(
-        open.map((lane) => lane.send({ kind: "load", url: entryUrl, site }, "Loading the render entry")),
-      );
-      answersOf(settled, () => undefined);
+      const from = performance.now();
+      const loads = await Promise.allSettled(Array.from({ length: first }, open));
+      for (const load of loads) if (load.status === "rejected") throw load.reason;
+      loadMs = performance.now() - from;
     })();
     return started;
   };
 
-  const send = (route: Route, payload: Payload, label: string): Promise<Outcome> => {
-    const lane = lanes?.[laneOf.get(route.pattern) ?? 0];
-    if (lane === undefined) return Promise.reject(new Error("The render pool has not started."));
-    return lane.send(payload, label);
+  const share = async (routes: readonly Route[], work: (lane: Lane, route: Route) => Promise<unknown>): Promise<void> => {
+    if (routes.length === 0) return;
+    const waiting = new Set([...routes.filter((route) => route.params.length > 0), ...routes.filter((route) => route.params.length === 0)]);
+    const free = (): Route[] => [...waiting].filter((route) => route.params.length === 0 || !home.has(route));
+    const next = (lane: Lane): Route | undefined => {
+      const own = [...waiting].find((route) => route.params.length > 0 && home.get(route) === lane);
+      if (own !== undefined) return own;
+      return lane.stopped && lanes.some((other) => !other.stopped) ? undefined : free()[0];
+    };
+    const grow = (): void => {
+      const more = Math.min(opened.length, most - opened.length, free().length);
+      for (let i = 0; i < more; i += 1) open().catch(() => undefined);
+    };
+    const timer = setInterval(grow, Math.max(1, loadMs));
+    let left = routes.length;
+    await new Promise<void>((resolve, reject) => {
+      const drain = async (lane: Lane): Promise<void> => {
+        for (let route = next(lane); route !== undefined; route = next(lane)) {
+          waiting.delete(route);
+          await work(lane, route);
+          left -= 1;
+        }
+        if (left === 0) resolve();
+      };
+      join = (lane) => void drain(lane).catch(reject);
+      for (const lane of [...lanes]) join(lane);
+    }).finally(() => {
+      join = undefined;
+      clearInterval(timer);
+    });
+  };
+
+  const settle = async <T extends { route: Route }>(items: readonly T[], send: (lane: Lane, item: T) => Promise<Outcome>): Promise<PromiseSettledResult<Outcome>[]> => {
+    const byRoute = new Map<Route, number[]>();
+    for (const [index, { route }] of items.entries()) byRoute.set(route, [...(byRoute.get(route) ?? []), index]);
+    const settled: PromiseSettledResult<Outcome>[] = [];
+    await share([...byRoute.keys()], async (lane, route) => {
+      const indexes = byRoute.get(route) ?? [];
+      const found = await Promise.allSettled(indexes.map((index) => send(lane, items[index] as T)));
+      for (const [at, index] of indexes.entries()) settled[index] = found[at] as PromiseSettledResult<Outcome>;
+    });
+    return settled;
+  };
+
+  const askPaths = (lane: Lane, route: Route): Promise<Outcome> => {
+    home.set(route, lane);
+    return lane.send({ kind: "paths", route: route.pattern }, `\`paths\` of the route ${named(route)}`);
   };
 
   const ready = (): readonly PlannedPage[] => {
@@ -200,9 +261,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
     async paths() {
       await start();
       const routes = site.routes.filter((route) => route.kind !== "file");
-      const settled = await Promise.allSettled(
-        routes.map((route) => send(route, { kind: "paths", route: route.pattern }, `\`paths\` of the route ${named(route)}`)),
-      );
+      const settled = await settle(routes.map((route) => ({ route })), (lane, { route }) => askPaths(lane, route));
       const diagnostics: Diagnostic[] = [];
       const lists: (readonly Readonly<Record<string, string>>[])[] = [];
       for (const result of settled) {
@@ -253,15 +312,13 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
 
     async render() {
       const pages = ready();
-      const settled = await Promise.allSettled(
-        pages.map((page) =>
-          send(
-            page.route,
-            { kind: "render", route: page.route.pattern, index: page.index },
-            `Rendering the page ${page.url} of the route ${named(page.route)}`,
-          ),
-        ),
-      );
+      const settled = await settle(pages, (lane, page) => {
+        if (page.route.params.length === 0 && home.get(page.route) !== lane) void askPaths(lane, page.route).catch(() => undefined);
+        return lane.send(
+          { kind: "render", route: page.route.pattern, index: page.index },
+          `Rendering the page ${page.url} of the route ${named(page.route)}`,
+        );
+      });
       return answersOf(settled, (answer, index) => {
         const page = pages[index] as PlannedPage;
         if (answer.kind !== "render") throw new Error(`The render worker answered ${answer.kind} for ${page.url}.`);
@@ -274,10 +331,8 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
         .filter((page) => page.route.kind === "page")
         .map((page) => ({ route: page.route.pattern, url: page.url, params: page.params }));
       const routes = site.routes.filter((route) => route.kind === "file");
-      const settled = await Promise.allSettled(
-        routes.map((route) =>
-          send(route, { kind: "renderFile", route: route.pattern, pages: built }, `Rendering the route ${named(route)}`),
-        ),
+      const settled = await settle(routes.map((route) => ({ route })), (lane, { route }) =>
+        lane.send({ kind: "renderFile", route: route.pattern, pages: built }, `Rendering the route ${named(route)}`),
       );
       return answersOf(settled, (answer, index) => {
         const route = routes[index] as Route;
@@ -287,9 +342,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
     },
 
     async close() {
-      const open = lanes ?? [];
-      lanes = [];
-      await Promise.all(open.map((lane) => lane.terminate()));
+      await Promise.all(opened.map((lane) => lane.terminate()));
     },
   };
 }

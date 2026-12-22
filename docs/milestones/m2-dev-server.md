@@ -74,16 +74,15 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | E22 | S | The edit-time check of the exit test runs in Chromium as the last Playwright project, alone. The large bench runs by `npm run bench` | Run it beside the other browser tests: they would compete for the processor and make the figure meaningless |
 | E23 | B | Owner's decision during M2: utility CSS frameworks work through `esbuildPlugins` in build and in dev. Every edit to a module in the graphs reruns the CSS build with the user's plugins, whatever file changed, and the `css` event is decided by comparing the built stylesheets | Rerun it only for a `.css` edit: a plugin's output can change when only a `.tsx` file did |
 | E24 | S | Dev keeps its server modules in `node_modules/.cache/statosphere-dev/<port>/` | The build's folder: `stato build` and `stato check` remove it, which would break a running dev server |
-
-### Open: a scanned file outside the graphs
-
-A watched file that no build reads recycles the worker and sends `reload`; the CSS is not rebuilt. A plugin may scan such a file, a Markdown file for example, and its stylesheet then stays stale until the next edit of a module. The code follows this text until the owner decides. Rebuilding the CSS there too costs, with Tailwind 4.3.5, about 25 ms on a site of 3 modules and 55 ms on one of 203 (95th percentile 37 and 58). On the small site such an edit takes about 85 ms to its event and 35 ms to render the page again, so it would stay well under 300 ms. On the bench site it takes about 80 ms to its event and 295 ms for the first page, because the new worker imports every module again: about 375 ms already, over the target before any CSS is built. The CSS could be built while the new worker loads, so its cost need not add to that. The change would touch `SPEC.md` 18.1 and the `reload` row of 18.3, the classifier table and the watcher's row in the design, and the table above.
+| E25 | B | Owner's decision, 2026-12-22: on a site with plugins, an edit to a watched file no build reads rebuilds the CSS too. It builds while the new worker loads, so the edit takes no longer | Leave the stylesheet stale until the next module edit |
+| E26 | S | Owner's decision, 2026-12-22: the targets of 25.3 hold with plugins. Each import is offered to the plugins' own `onResolve` callbacks and found on disk when none claims it; module files are written in parallel; the worker imports them while the client and CSS builds run; the watcher acts 10 ms after the last event | Use the disk only without plugins: a cold start of 7 to 8 s on the bench site |
+| E27 | B | Owner's decision, 2026-12-22: the number of render workers grows with the work, and the config option `workers` sets the most | A fixed number: on the bench site one worker renders in 0.4 s and 23 in 0.95 s, while a site with slow `paths` needs many |
 
 ## Design
 
 ### From a saved file to the browser
 
-1. The watcher collects changes for 50 ms and compares each touched path with the size and time it last saw, giving lists of added, changed and removed files.
+1. The watcher collects changes until 10 ms pass without an event, at most 50 ms, and compares each touched path with the size and time it last saw, giving lists of added, changed and removed files.
 2. `site.update(changes)` decides how much to redo:
 
    | Changed | Work |
@@ -92,10 +91,10 @@ A watched file that no build reads recycles the worker and sends `reload`; the C
    | A site module added or removed | The server graph is opened again with the new routes; `reload` when the route list changed |
    | A file in one of the three graphs | Incremental rebuild; the classifier picks the events |
    | A `.d.ts` file, or a `.ts` file no module imports | Every cached model is dropped, all is rebuilt and the worker is recycled; `reload` |
-   | Any other watched file | The worker is recycled; `reload`. Nothing is rebuilt |
+   | Any other watched file | The worker is recycled and the CSS is rebuilt when the site has plugins; `reload`. Nothing else is rebuilt |
 
 3. The TypeScript session is told, the model cache drops what is stale, and the server graph rebuilds.
-4. The client and CSS graphs rebuild together, on every such edit. A user plugin's `onLoad` therefore always runs again. The worker loads the new render entry only when all three succeeded, so pages keep coming from the last good build.
+4. The client and CSS graphs rebuild together, on every such edit. A user plugin's `onLoad` therefore always runs again. The worker imports the new modules meanwhile, and switches to the new render entry only when all three succeeded, so pages keep coming from the last good build.
 5. The classifier compares the new build with the last good one and the events go out.
 
 Page requests wait for a rebuild in progress. An error thrown while a page renders belongs to that page: its request gets an error page, or the overlay when the dev client asked, and the next good fetch clears it.
@@ -179,8 +178,8 @@ They use a small stand-in plugin defined in the tests, not Tailwind. It loads a 
 | `npm run verify` on CI, Node 22.18.0 and Node 24 | passes | passed on both, run 50911868764 of pull request 5: 682 unit tests, 211 browser tests, none skipped but the bench, which `npm test` leaves out |
 | Parity test, `stato dev` against `stato preview`, three browsers | same DOM | same DOM |
 | Edit to updated browser on `examples/site`, 95th percentile | under 300 ms | markup 134 ms, component 116 ms, stylesheet 107 ms, on the owner's Windows 11 desktop; at most 80 ms on CI |
-| Edit to updated browser on the bench site, 95th percentile (25.3) | under 300 ms | 211 to 248 ms in four runs, same machine, no plugin |
-| Dev server cold start to first page on the bench site (25.3) | under 3 s | 1.3 to 1.6 s, same machine, no plugin. An earlier run, on files written moments before, took 8.0 s; it could not be repeated |
+| Edit to updated browser on the bench site, 95th percentile (25.3) | under 300 ms | 223 and 234 ms without plugins, 260 ms with a utility CSS plugin and a plugin that sees every import, same machine. The figures first recorded here, 211 to 248 ms, came from edits that returned to an earlier text, which the worker had already loaded; with a new text each time, before the parallel writes and the early import, an edit took about 335 ms without plugins and 380 ms with them to the event alone |
+| Dev server cold start to first page on the bench site (25.3) | under 3 s | 1.2 to 1.6 s with and without plugins, same machine. One early run, on files written moments before, took 8.0 s; it could not be repeated |
 | `Counter`, `Tabs` and page entry in a build | 260, 356 and 181 bytes, as in M1 | 260, 356 and 181 bytes |
 | Codes with a trigger and a near miss | 3 of 3 | 3 of 3, in three browsers |
 | The compiler process is killed between two edits | the next edit is applied | applied in 177 ms, by a new process |
@@ -215,8 +214,10 @@ One final review of the whole diff followed. It confirmed the fixes above and ga
 
 ### Known limits
 
-- With any plugin in `esbuildPlugins`, relative imports are resolved by esbuild and not from disk, because a plugin may redirect them. On the bench site a cold start then takes 7 to 8 s and the rebuild after a page edit about 310 ms, over the targets of 25.3; without a plugin they take about 1.3 s and 185 ms. The example site and a small Tailwind site stay near 100 ms. Whether to do better is the owner's decision.
-- A project opened through a link, such as a junction, takes the slower import path of the first limit too.
+- A plugin that changes esbuild's own resolve options (`resolveExtensions`, `preserveSymlinks`, `external`) puts every relative import on the slow path, about 6 ms each. So does an import through a `paths` alias of `tsconfig.json`, with or without plugins.
+- A plugin's own time counts toward the targets: one that reads 200 files on each edit adds that time to every edit.
+- An edit to a file no build reads takes about 375 ms to a rendered page on the bench site, over the target, because the new worker imports every module again.
+- A project opened through a link, such as a junction, takes that slower import path too.
 - Each open page holds one connection for events, and a browser opens at most six to one host, so a seventh tab waits.
 - `SS4002` is built in M3, with `$effect`.
 

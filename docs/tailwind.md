@@ -69,6 +69,6 @@ A CSS file that a component imports is built on its own. If it uses `@apply` or 
 - **The utilities are one site-wide stylesheet, even with `css: "split"`.** Tailwind writes every utility class any file uses into `site.css`, and every page links that file because the root layout imports it. Only the CSS files of components are split per page.
 - Tailwind reads files as plain text, so a class name must appear whole. `"text-" + colour` is not found.
 - In dev, a new class and its rule reach the page together, without a reload. An error from Tailwind is shown over the page until it is fixed.
-- If you widen `source()` to files that no module imports, such as Markdown, an edit to such a file reloads the page in dev but does not rebuild the CSS. The next edit to a module, or a restart, brings the stylesheet up to date.
+- If you widen `source()` to files that no module imports, such as Markdown, an edit to such a file rebuilds the CSS and reloads the page.
 
 Tailwind's own documentation covers [source detection](https://tailwindcss.com/docs/detecting-classes-in-source-files) and [`@reference`](https://tailwindcss.com/docs/functions-and-directives).

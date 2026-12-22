@@ -15,31 +15,29 @@ export function createModuleStore(dir: string): ModuleStore {
   const present = new Set<string>();
   const versions: ReadonlySet<string>[] = [];
   let pinned: ReadonlySet<string> = new Set();
+  let cleaning: Promise<unknown> = Promise.resolve();
 
   return {
     dir,
     async write(files) {
+      await cleaning;
       const fresh = files.filter((file) => !present.has(file.path));
-      for (const file of fresh) {
-        const target = join(dir, file.path);
-        await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, file.contents);
-        present.add(file.path);
-      }
+      for (const folder of new Set(fresh.map((file) => dirname(join(dir, file.path))))) await mkdir(folder, { recursive: true });
+      await Promise.all(fresh.map((file) => writeFile(join(dir, file.path), file.contents)));
+      for (const file of fresh) present.add(file.path);
       versions.push(new Set(files.map((file) => file.path)));
       if (versions.length > versionsKept) versions.shift();
       const kept = new Set([pinned, ...versions].flatMap((version) => [...version]));
-      for (const path of [...present]) {
-        if (kept.has(path)) continue;
-        await rm(join(dir, path), { force: true });
-        present.delete(path);
-      }
+      const old = [...present].filter((path) => !kept.has(path));
+      for (const path of old) present.delete(path);
+      cleaning = Promise.allSettled(old.map((path) => rm(join(dir, path), { force: true })));
       return fresh.map((file) => file.path).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     },
     pin() {
       pinned = versions.at(-1) ?? pinned;
     },
     async remove() {
+      await cleaning;
       pinned = new Set();
       present.clear();
       versions.length = 0;

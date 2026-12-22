@@ -12,6 +12,7 @@ export class PageProblem extends Error {
 }
 
 export interface Renderer {
+  prepare(entryUrl: string): void;
   load(entryUrl: string, site: SiteInfo): Promise<void>;
   page(route: Route, params: Readonly<Record<string, string>>): Promise<{ html: string; usage: Usage } | undefined>;
   file(route: Route): Promise<string | Uint8Array>;
@@ -32,6 +33,8 @@ export function createRenderer(log: (line: string) => void): Renderer {
   const recycle = async (): Promise<void> => {
     const old = lane;
     lane = undefined;
+    loads = 0;
+    heap = 0;
     await old?.terminate();
   };
 
@@ -49,10 +52,16 @@ export function createRenderer(log: (line: string) => void): Renderer {
     throw thrown(outcome.error);
   };
 
+  const opened = (): Lane => {
+    lane ??= openLane(defaultRenderTimeoutMs, () => ++id);
+    return lane;
+  };
+
+  const worn = (): boolean => loads >= maxLoads || heap > maxHeapBytes;
+
   const start = async (target: { url: string; site: SiteInfo }): Promise<Lane> => {
-    const fresh = lane === undefined;
-    const open = lane ?? openLane(defaultRenderTimeoutMs, () => ++id);
-    lane = open;
+    const fresh = loads === 0;
+    const open = opened();
     try {
       const answer = await answered(open, { kind: "load", url: target.url, site: target.site }, "Loading the render entry");
       heap = answer.kind === "load" ? answer.heap : 0;
@@ -67,7 +76,7 @@ export function createRenderer(log: (line: string) => void): Renderer {
 
   const ready = async (): Promise<{ open: Lane; site: SiteInfo }> => {
     if (wanted === undefined) throw new Error("The renderer has no build to render.");
-    return { open: lane ?? (await start(wanted)), site: wanted.site };
+    return { open: lane !== undefined && loads > 0 ? lane : await start(wanted), site: wanted.site };
   };
 
   const paths = async (open: Lane, route: Route): Promise<readonly Readonly<Record<string, string>>[]> => {
@@ -82,8 +91,12 @@ export function createRenderer(log: (line: string) => void): Renderer {
   };
 
   return {
+    prepare(url) {
+      if (!worn()) opened().send({ kind: "import", url }, "Loading the render entry").catch(() => undefined);
+    },
+
     async load(url, site) {
-      if (lane !== undefined && (loads >= maxLoads || heap > maxHeapBytes)) {
+      if (loads > 0 && worn()) {
         log(`Restarting the render worker after ${loads} rebuilds, with ${Math.round(heap / 1024 / 1024)} MB of heap in use.`);
         await recycle();
       }

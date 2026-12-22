@@ -441,7 +441,13 @@ passed to the page by reference and are never copied, as SPEC.md 6.2 requires.
 Only the list of params crosses to the main process, which needs it to name the
 output files.
 
-In `stato build` the pool holds several workers, sized to the machine. All
+In `stato build` the pool grows with the work. Each worker imports the whole
+site, so on a quick site a second one costs more than it saves: rendering the
+generated site took 0.4 s with one worker and 0.95 s with 23. The pool opens
+one worker, or one per dynamic route up to four, because a dynamic route cannot
+move once its `paths` has run. While routes still wait after as long as the
+first load took, it doubles, up to the `workers` option. A free worker takes
+the next waiting route, dynamic routes first. All
 pages of one route render in the worker that ran that route's `paths`, so
 `paths` runs once per build. Work is uneven when one route holds most of the
 pages. The result does not depend on which worker rendered a page: `$id()`
@@ -484,7 +490,9 @@ Four consequences follow:
     `node_modules` as a change to the site's data: the worker is recycled and
     the browser gets `reload`. Recycling, not only dropping `paths` results,
     is needed because the data may be held at module scope. This is slower
-    than it needs to be and never shows stale content.
+    than it needs to be and never shows stale content. When the site has
+    `esbuildPlugins` the CSS is rebuilt too, while the new worker loads the
+    site, because a plugin may scan such a file for class names.
 
 ### Finishing a page without an HTML parser
 
@@ -523,10 +531,10 @@ components, and only the loader code for the strategies that page used.
  server build (incremental)
      │
      ▼
- client build (incremental), CSS build
+ client build (incremental), CSS build; the render worker imports the new modules
      │  all three succeeded
      ▼
- render worker loads the new version
+ render worker switches to the new version
      │
      ▼
  change classifier ──► event stream ──► dev client in the browser
@@ -616,6 +624,7 @@ SPEC.md is edited to match in M0.
 | 26: the exit tests of M7 and M8 say "deploys"                        | M7: "The example site, using one source package, runs at host levels 0, 1 and 2". M8: "A new user builds the tutorial site from the docs alone and uploads it by hand" |
 | 5.3, 19.3, 24: other mentions of `stato deploy`                      | Removed with it: the `deploy` option row in 5.3, "`stato deploy` skips it" in 19.3 and the `deploy/` folder in the tree of 24 |
 | 24: development adds a browser test driver "and nothing more"        | Also adds `@types/node`, types only. `tsc` cannot check code that imports `node:fs` without it               |
+| 5.3: no option for the number of render workers                       | `workers`, by default `"auto"`: the most a build opens, the number growing with the work                    |
 
 ### How the plan maps to the milestones
 
@@ -854,7 +863,7 @@ unless an entry says it is open.
 | ---- | --------------------- |
 | Compiled chunks miss the byte ceilings | Decided at the end of M1 on `Counter` and `Tabs`. At or under the ceiling: continue. Up to 25 percent over: the ceiling in SPEC.md 25.1 is raised to the measured size with the cause recorded, and work continues. More than 25 percent over: work stops and the emitted code's design is revisited before M2. The 25 percent line is the owner's to change |
 | The TypeScript 7.1 API changes in a later beta | Only `src/compiler/ts/` imports `typescript`, and a lint rule enforces that. The version range admits no nightly build. A fresh install can break until StatoSphere is updated; the owner accepts this |
-| The edit loop misses 300 ms | The worker's share is measured: 50 ms on a light site, 56 ms on one with heavy module-scope work. The compiler's share is not measured until M2. If the whole loop misses at M2, the measured parts say where the time goes |
+| The edit loop misses 300 ms | The worker's share is measured: 50 ms on a light site, 56 ms on one with heavy module-scope work. The whole loop was measured at M2 (see the milestone file): under the target with and without plugins, after the module files were written in parallel and the worker imported them early |
 | The dev worker's memory grows | One file per module keeps growth to the edited modules: 175 MB after 50 edits in the heaviest case measured. Recycled after 50 rebuilds or 512 MB. Each recycle is logged with the heap size |
 | A slow `paths` reruns when a component on its page is edited | The dev server reports any `paths` call over 100 ms and points to the module-scope pattern of SPEC.md 12.1 |
 | An edit to a module that most of the site imports reloads most of the site | Accepted. It costs what one bundle per rebuild cost on every edit |
@@ -1200,6 +1209,7 @@ export function format(diagnostic: Diagnostic, sourceText: string): string;
 
 // src/build/protocol.ts: messages between the main process and a render worker
 export type Request =
+  | { id: number; kind: "import"; url: string }
   | { id: number; kind: "load"; url: string; site: SiteInfo }
   | { id: number; kind: "paths"; route: string }
   | { id: number; kind: "render"; route: string; index: number }
@@ -1215,12 +1225,13 @@ export interface BuiltPage {
   params: Readonly<Record<string, string>>;
 }
 export type Response =
+  | { id: number; ok: true; kind: "import" }
   | { id: number; ok: true; kind: "load" }
   | { id: number; ok: true; kind: "paths"; params: readonly Record<string, string>[] }
   | { id: number; ok: true; kind: "render"; html: string; usage: Usage }
   | { id: number; ok: true; kind: "renderFile"; body: string | Uint8Array }
   | { id: number; ok: false; error: WorkerError };
-/** `load` gives the file URL of the newest render entry and the site values; later requests use both. `index` in a render request is the position of the page in its route's `paths` result. `pages` lists every built page in route order, then `paths` order; the worker passes it to the route's function as `routes`, with `site` from the `load` request. */
+/** `import` imports a render entry ahead of its `load` and changes nothing else. `load` gives the file URL of the newest render entry and the site values; later requests use both. `index` in a render request is the position of the page in its route's `paths` result. `pages` lists every built page in route order, then `paths` order; the worker passes it to the route's function as `routes`, with `site` from the `load` request. */
 export interface Usage {
   components: readonly { id: string; load: string }[];
   stylesheets: readonly string[];
@@ -1409,6 +1420,7 @@ export interface Config {
   target?: string;
   links?: "error" | "warn" | "off";
   esbuildPlugins?: readonly import("esbuild").Plugin[];
+  workers?: number | "auto";
   // scripts, entry, csp, budgets, redirects, load and speculation: typed as SPEC.md 5.3 gives them
 }
 export type ResolvedConfig = Required<Config>;
@@ -1455,7 +1467,7 @@ export interface BuildOptions {
   /** The project folder that holds the config file. */
   root: string;
   configPath?: string;
-  /** Worker count. Default: `os.availableParallelism() - 1`, at least 1. */
+  /** Exactly this many workers, at most one per route. Default: the pool grows, up to the config's `workers`. */
   workers?: number;
   /** How long a worker may take to answer one request. Default: 30000. */
   renderTimeoutMs?: number;
@@ -1502,10 +1514,10 @@ export interface CssBuild {
 export function buildCss(config: ResolvedConfig, root: string, routes: readonly Route[], modules: ReadonlyMap<string, ModuleRecord>): Promise<CssBuild>;
 
 // src/build/render-pool.ts
-/** Starts min(workers, route count) workers; route i renders in worker i mod count. The worker file is resolved as dist/build/worker.js from both src/ and dist/, so it always uses the dist copy of the render helpers. */
-export function createRenderPool(options: { entryUrl: string; site: SiteInfo; workers?: number; renderTimeoutMs?: number }): RenderPool;
+/** Opens `workers` workers at once when given, otherwise grows from one up to `maxWorkers`, by default `os.availableParallelism() - 1`; never more than one per route. A dynamic route renders in the worker that ran its `paths`. The worker file is resolved as dist/build/worker.js from both src/ and dist/, so it always uses the dist copy of the render helpers. */
+export function createRenderPool(options: { entryUrl: string; site: SiteInfo; workers?: number; maxWorkers?: number; renderTimeoutMs?: number }): RenderPool;
 export interface RenderPool {
-  /** Loads the render entry in every worker and runs every `paths`. SS2002 and SS2003 come back in `diagnostics`. */
+  /** Loads the render entry in the first workers and runs every `paths`. SS2002 and SS2003 come back in `diagnostics`. */
   paths(): Promise<{ pages: readonly PlannedPage[]; diagnostics: readonly Diagnostic[] }>;
   /** Refused until a `paths()` has returned no diagnostic. */
   render(): Promise<readonly RenderedPage[]>;
@@ -1538,8 +1550,8 @@ export interface PageProps<F = undefined> {
 export interface LayoutProps { children: Children; params: Record<string, string>; url: URL; }
 ```
 
-`workers` and `renderTimeoutMs` are options of `build()` only. They are not
-config options and have no CLI flag; the tests use them.
+`workers` and `renderTimeoutMs` are options of `build()` for the tests, and have
+no CLI flag. The config option `workers` is the most workers a build opens.
 
 **How a page is rendered.** The worker calls the page's default export with
 its props and a new context. It then calls each layout from the innermost to
@@ -1718,6 +1730,7 @@ context. It passes the root layout's result to `finish`.
 | `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the media elements whose `src` admits `data:image/` and `blob:` (`img`, `video`, `audio`, `source`, `track`; 21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), from M1 the non-bubbling events (9.2), the reflected properties and ARIA properties of the binding statements (8.4) and the compiler's own attributes (7.5), and from M3 the already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
 | `src/compiler/splice.ts`            | M0 | Builds output text by copying source ranges and inserting generated text, recording each copied range        |
 | `src/compiler/sourcemap.ts`         | M2 | Turns the recorded ranges into a source map                                                                  |
+| `src/compiler/site-resolve.ts`      | M2 | Records the `onResolve` callbacks of the site's plugins and asks them about one import, so that an import no plugin claims is found on disk |
 | `src/compiler/plugin.ts`            | M0 | The esbuild plugin: picks the variant by build mode, defines the virtual modules, strips CSS imports from the server and client graphs and records them; resolves imported assets to hashed URLs (SPEC.md 15.2) with esbuild's `file` loader for `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, `.mp4`, `.webm`, `.mp3` and `.pdf`, other types being the job of `esbuildPlugins`; keeps packages external in the server build (SPEC.md 17.1); sets `$dev` to `false` in builds so esbuild removes its branches (SPEC.md 18.2); from M7 compiles source packages marked `"statosphere": true` |
 | `src/compiler/diagnostics/index.ts` | M0 | The diagnostic type, the registry of codes, and the formatter that prints the code frame and the fix         |
 
@@ -1850,7 +1863,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/css-graph.ts`    | M0 | The CSS build, the site-wide order, and each page's subset                                                 |
 | `src/build/protocol.ts`     | M0 | The message types between the main process and a render worker, including the usage record                 |
 | `src/build/worker.ts`       | M0 | The worker's entry: imports the newest render entry by its file URL, reports `SS2002`, answers `paths`, `render` and `renderFile` |
-| `src/build/render-pool.ts`  | M0 | Starts and ends workers. A build uses `os.availableParallelism() - 1` workers, at least one; dev uses one, through `src/dev/renderer.ts`, which holds the recycle rules. Routes go to workers in turn, in route order, and all pages of a route go to the worker that ran its `paths`. Turns a worker crash or a 30-second timeout in a build into a build error naming the route. Reports `SS2003`. (The recycle limits rest on the spike's memory figures; the 30 seconds is a starting value.) |
+| `src/build/render-pool.ts`  | M0 | Starts and ends workers. A build grows from one worker up to the config's `workers`; dev uses one, through `src/dev/renderer.ts`, which holds the recycle rules. A free worker takes the next waiting route, and all pages of a dynamic route go to the worker that ran its `paths`. Turns a worker crash or a 30-second timeout in a build into a build error naming the route. Reports `SS2003`. (The recycle limits rest on the spike's memory figures; the 30 seconds is a starting value.) |
 | `src/build/paths-store.ts`  | M0 | Runs inside the worker: keeps each route's `paths` result by reference together with the page module that produced it, and reuses it while that module is still the one the render entry exports; reports the time of a `paths` call over 100 ms |
 | `src/build/finalise.ts`     | M0 | Replaces the head placeholder with the tags a page needs, in the order of SPEC.md 6.3; writes `modulepreload` links (SPEC.md 17.3); from M6 the blocking inline script for store `reflect` (SPEC.md 13.3); from M7 the `speculation` rules (SPEC.md 5.3)                      |
 | `src/build/links.ts`        | M0 | Checks recorded internal links against pages, the other files the build writes, public files and redirects |
@@ -1871,9 +1884,9 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/dev/static.ts`    | M0 | A file server with host levels 0, 1 and 2 (SPEC.md 19.1), used by `stato preview`, with the defaults `--port` 4173, `--host` `localhost` and `--level` 1. In M0 level 2 adds the custom 404 page and gzip; headers and redirects arrive in M7 with the manifest                                          |
 | `src/dev/server.ts`    | M2 | The HTTP server: renders the requested page, serves chunks and stylesheets from memory, handles `?nojs` and `?explain`; checks the `Host` header of every request, sends no cross-origin headers, confines served paths to the project, warns when `--host` is not `localhost` |
 | `src/dev/site.ts`      | M2 | The warm site: config, routes, session, the three graphs and the renderer, and one rebuild from a batch of changes to a list of events |
-| `src/dev/renderer.ts`  | M2 | The one long-lived render worker: loads each new render entry, renders one page or file on request, is recycled after 50 rebuilds, above 512 MB of heap, after 30 seconds with no answer, or on an outside change |
+| `src/dev/renderer.ts`  | M2 | The one long-lived render worker: imports a new render entry while the client and CSS builds run, switches to it when they succeed, renders one page or file on request, is recycled after 50 rebuilds, above 512 MB of heap, after 30 seconds with no answer, or on an outside change |
 | `src/dev/page.ts`      | M2 | The data a page sends to the dev client, its entry module, the error page and what `?explain` shows                                                    |
-| `src/dev/watch.ts`     | M2 | File watching, recursive on Windows and macOS and folder by folder on Linux, where Node's recursive mode misses files replaced by a rename. Changes are collected for 50 ms after the first event and handled as one batch, with duplicates removed (starting value). A change to a project file outside the import graph, the output folder and `node_modules` recycles the worker and sends `reload`                                                                |
+| `src/dev/watch.ts`     | M2 | File watching, recursive on Windows and macOS and folder by folder on Linux, where Node's recursive mode misses files replaced by a rename. Changes are collected until 10 ms pass without an event, at most 50 ms, and handled as one batch, with duplicates removed. A change to a project file outside the import graph, the output folder and `node_modules` recycles the worker, rebuilds the CSS when the site has plugins, and sends `reload`                                                                |
 | `src/dev/classify.ts`  | M2 | The change classifier: compares hashes before and after a rebuild and picks the events                      |
 | `src/dev/events.ts`    | M2 | The Server-Sent Events endpoint                                                                             |
 | `src/dev/browser/tsconfig.json` | M2 | Compiles this folder for the browser with the DOM library. The dev server bundles `client.ts` with esbuild at start and serves it at `/_stato/dev.js` (SPEC.md 18.1) |

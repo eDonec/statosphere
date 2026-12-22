@@ -15,6 +15,7 @@ import {
   statoPlugin,
   toRootPath,
 } from "../compiler/plugin.ts";
+import { createSiteResolve } from "../compiler/site-resolve.ts";
 import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
@@ -84,6 +85,7 @@ export function createServerGraph(
   const srcDir = resolve(absRoot, config.srcDir);
   const models = new Map<string, Analysis>();
   const ids = new Map<string, string>();
+  const siteResolve = createSiteResolve(config.esbuildPlugins);
   const plugin = statoPlugin({
     mode: "server",
     root: absRoot,
@@ -94,7 +96,7 @@ export function createServerGraph(
     queries: createQueries(session),
     base: config.base,
     assetsDir: config.assetsDir,
-    resolveDirectly: config.esbuildPlugins.length === 0,
+    siteResolve,
     record,
     models,
     ids,
@@ -139,7 +141,7 @@ export function createServerGraph(
       write: false,
       metafile: true,
       logLevel: "silent",
-      plugins: [plugin, ...config.esbuildPlugins],
+      plugins: [plugin, ...siteResolve.plugins],
     });
 
   const settle = async () => {

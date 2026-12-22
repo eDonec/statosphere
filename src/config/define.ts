@@ -33,6 +33,7 @@ export interface Config {
   load?: LoadOptions;
   speculation?: boolean;
   esbuildPlugins?: readonly Plugin[];
+  workers?: number | "auto";
 }
 
 export type ResolvedConfig = Required<Config>;

@@ -78,6 +78,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       entryUrl: server.entryUrl,
       site,
       ...(options.workers === undefined ? {} : { workers: options.workers }),
+      ...(config.workers === "auto" ? {} : { maxWorkers: config.workers }),
       ...(options.renderTimeoutMs === undefined ? {} : { renderTimeoutMs: options.renderTimeoutMs }),
     });
     const planned = await pool.paths();

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { promisify } from "node:util";
@@ -209,6 +209,8 @@ describe("the server graph", () => {
         assert.ok(own);
         footers.push(own);
       }
+      const end = Date.now() + 5000;
+      while (listFiles(site.cache).includes(footers[0] ?? "") && Date.now() < end) await new Promise((done) => setTimeout(done, 10));
       const onDisk = new Set(listFiles(site.cache));
       assert.deepEqual(
         footers.map((file) => onDisk.has(file)),
@@ -422,7 +424,7 @@ interface RenderOutcome {
 async function renderOf(
   name: string,
   extra?: Readonly<Record<string, string>>,
-  options: { workers?: number; renderTimeoutMs?: number } = {},
+  options: { workers?: number; maxWorkers?: number; renderTimeoutMs?: number } = {},
 ): Promise<RenderOutcome> {
   const site = open(name, extra, undefined, renderSite);
   try {
@@ -650,6 +652,58 @@ describe("the render workers", () => {
       one.files.map((f) => [f.file, f.body]),
     );
   });
+
+  const threadPages = (count: number, waitMs: number): Record<string, string> =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [
+        `src/pages/t${i}.tsx`,
+        `import { threadId } from "node:worker_threads";\nexport default async function Page() {\n  await new Promise((done) => setTimeout(done, ${waitMs}));\n  return <main>thread {threadId}.</main>;\n}\n`,
+      ]),
+    );
+  const threadsOf = (outcome: RenderOutcome): Set<string> =>
+    new Set(outcome.pages.flatMap((page) => /thread (?:<!--.*?-->)?(\d+)/.exec(page.html)?.[1] ?? []));
+
+  test("a site whose pages render quickly is rendered by one worker", async () => {
+    assert.equal(threadsOf(await renderOf("workers-quick", threadPages(6, 0))).size, 1);
+  });
+
+  test("workers are added while slow pages wait, up to the most allowed, and pages keep their order", async () => {
+    const slow = threadPages(8, 400);
+    const grown = await renderOf("workers-grown", slow, { maxWorkers: 3 });
+    assert.equal(threadsOf(grown).size, 3);
+    assert.match(pageOf(grown, "/blog/beta/").html, /<p>beta:true:1<\/p>/);
+    const single = await renderOf("workers-single", threadPages(3, 400), { maxWorkers: 1 });
+    assert.equal(threadsOf(single).size, 1);
+    assert.deepEqual(grown.pages.map((p) => p.url).filter((url) => /t[0-2]/.test(url)), single.pages.map((p) => p.url).filter((url) => /t[0-2]/.test(url)));
+  });
+
+  test("workers are added while slow paths wait", async () => {
+    const slow = Object.fromEntries(
+      Array.from({ length: 6 }, (_, i) => [
+        `src/pages/s${i}/[slug].tsx`,
+        `import { threadId } from "node:worker_threads";\nexport const paths = async () => {\n  await new Promise((done) => setTimeout(done, 400));\n  return [{ params: { slug: "a" } }];\n};\nexport default function Page() {\n  return <main>thread {threadId}.</main>;\n}\n`,
+      ]),
+    );
+    assert.equal(threadsOf(await renderOf("workers-slow-paths", slow, { maxWorkers: 6 })).size, 6);
+  });
+
+  test("a stuck page fails the build by name while the other workers finish", async () => {
+    const stuck = { ...threadPages(4, 0), "src/pages/stuck.tsx": "export default async function Stuck() {\n  await new Promise(() => {});\n  return <main />;\n}\n" };
+    await assert.rejects(renderOf("workers-stuck", stuck, { maxWorkers: 3, renderTimeoutMs: 600 }), /src\/pages\/stuck\.tsx[\s\S]*600 ms/);
+  });
+
+  test("more than ten workers print no listener warning", async () => {
+    const warnings: string[] = [];
+    const listen = (warning: Error): void => void warnings.push(warning.name);
+    process.on("warning", listen);
+    try {
+      await renderOf("workers-many", threadPages(12, 0), { workers: 12 });
+      await new Promise((done) => setImmediate(done));
+    } finally {
+      process.off("warning", listen);
+    }
+    assert.deepEqual(warnings, []);
+  });
 });
 
 const layoutOf = (inner: string): string =>
@@ -866,6 +920,32 @@ describe("the build", () => {
     assert.ok(written.includes("index.html"));
     assert.equal(existsSync(join(root, "dist.stato-new")), false);
     assert.equal(existsSync(join(root, "dist.stato-old")), false);
+  });
+
+  test("the config option workers is the most render workers a build opens", async () => {
+    const pages = Array.from({ length: 4 }, (_, i) => `src/pages/slow${i}.tsx`);
+    const page = 'import { threadId } from "node:worker_threads";\nexport default async function Page() {\n  await new Promise((done) => setTimeout(done, 300));\n  return <main>{threadId}</main>;\n}\n';
+    const threads = async (workers: string): Promise<number> => {
+      const root = siteOf(`config-workers-${workers.replace(/\W/g, "")}`, {
+        "stato.config.ts": `export default { site: "https://example.com", workers: ${workers} };\n`,
+        ...Object.fromEntries(pages.map((file) => [file, page])),
+      });
+      assert.equal((await build({ root })).ok, true);
+      return new Set(pages.map((_, i) => /<main>(.*?)<\/main>/.exec(readFileSync(join(root, "dist", `slow${i}`, "index.html"), "utf8"))?.[1])).size;
+    };
+    assert.equal(await threads("1"), 1);
+    assert.equal(await threads("2"), 2);
+  });
+
+  test("an output folder another program holds for a moment on Windows is still replaced", { skip: process.platform !== "win32" }, async () => {
+    const root = siteOf("held-folder");
+    assert.equal((await build({ root, workers: 1 })).ok, true);
+    const handle = openSync(join(root, "dist", "index.html"), "r");
+    const second = build({ root, workers: 1 });
+    while (!existsSync(join(root, "dist.stato-new", "index.html"))) await new Promise((done) => setTimeout(done, 1));
+    await new Promise((done) => setTimeout(done, 200));
+    closeSync(handle);
+    assert.equal((await second).ok, true);
   });
 
   test("a build that finds only the old folder of a crash between the two renames restores it as outDir", async () => {

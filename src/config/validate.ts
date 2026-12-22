@@ -48,6 +48,9 @@ const plugins: Check = (value) => {
     : message;
 };
 
+const aWorkerCount: Check = (value) =>
+  value === "auto" || (Number.isInteger(value) && Number(value) >= 1) ? undefined : 'must be "auto" or a whole number of at least 1';
+
 const checks: Readonly<Record<string, Check>> = {
   site: anOrigin,
   base: aBase,
@@ -60,6 +63,7 @@ const checks: Readonly<Record<string, Check>> = {
   target: aString,
   links: oneOf("error", "warn", "off"),
   esbuildPlugins: plugins,
+  workers: aWorkerCount,
 };
 
 const later: Readonly<Record<string, string>> = {

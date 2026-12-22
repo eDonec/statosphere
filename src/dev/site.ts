@@ -195,11 +195,26 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return layout === undefined ? "" : layoutShell(session.tree(join(root, layout)));
   };
 
+  const withFiles = (build: Omit<GoodBuild, "files">): GoodBuild => {
+    const files = [...build.server.assets, ...build.css.files, ...build.client.files];
+    return { ...build, files: new Map(files.map((file) => [file.path, file.contents])) };
+  };
+
+  const restyle = async (current: Opened, build: GoodBuild): Promise<GoodBuild> => {
+    renderer.prepare(build.server.entryUrl);
+    if (current.config.esbuildPlugins.length === 0) return build;
+    const css = await current.css.rebuild(build.routes, build.server.modules);
+    known = new Set([...known, ...css.inputs]);
+    return withFiles({ ...build, css });
+  };
+
   const compile = async (current: Opened): Promise<GoodBuild> => {
     const { config, routes } = current;
     const server = await current.server.rebuild();
     known = new Set([...known, ...server.inputs]);
     report(server.diagnostics);
+    const stale = server.entryUrl !== good?.server.entryUrl || good.routes !== routes;
+    if (stale) renderer.prepare(server.entryUrl);
     const settled = await Promise.allSettled([
       current.client.rebuild({ components: server.components, models: server.models }),
       current.css.rebuild(routes, server.modules),
@@ -209,9 +224,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     if (css.status === "rejected") throw css.reason;
     known = new Set([...server.inputs, ...client.value.inputs, ...css.value.inputs]);
     report(client.value.diagnostics);
-    if (server.entryUrl !== good?.server.entryUrl || good.routes !== routes) await renderer.load(server.entryUrl, siteInfo(current));
-    const files = new Map([...server.assets, ...css.value.files, ...client.value.files].map((file) => [file.path, file.contents]));
-    return { config, routes, shell: shellOf(current), server, client: client.value, css: css.value, files };
+    if (stale) await renderer.load(server.entryUrl, siteInfo(current));
+    return withFiles({ config, routes, shell: shellOf(current), server, client: client.value, css: css.value });
   };
 
   const stateOf = (build: GoodBuild) => ({
@@ -264,6 +278,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       reload ||= outside || before === undefined;
       if (outside) await renderer.recycle();
       if (!rebuild && before !== undefined && errors.length === 0) {
+        good = await restyle(current, before);
+        older = before.files;
         reload = false;
         version += 1;
         return [{ type: "reload" }];

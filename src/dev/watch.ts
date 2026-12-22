@@ -18,6 +18,7 @@ export interface Watcher {
   close(): void;
 }
 
+const quietMs = 10;
 const collectMs = 50;
 const recursive = process.platform !== "linux";
 
@@ -49,6 +50,7 @@ export function watchProject(options: WatchOptions): Watcher {
   const watchers = new Map<string, FSWatcher>();
   const touched = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
+  let latest = 0;
   let closed = false;
   const skip = (path: string): boolean => ignored(root, options.outDir(), path);
 
@@ -65,7 +67,9 @@ export function watchProject(options: WatchOptions): Watcher {
   const touch = (path: string): void => {
     if (closed || (path !== root && skip(path))) return;
     touched.add(path);
-    timer ??= setTimeout(flush, collectMs);
+    if (timer === undefined) latest = performance.now() + collectMs;
+    clearTimeout(timer);
+    timer = setTimeout(flush, Math.max(0, Math.min(quietMs, latest - performance.now())));
   };
 
   const listen = (dir: string, deep: boolean): void => {

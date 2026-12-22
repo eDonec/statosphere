@@ -38,6 +38,7 @@ Last updated: 2026-12-21.
 | Emit-client | `src/compiler/emit-client/` | Writes the client variant of a module with a live component by splicing its source: the module-scope code client code reaches, and one attach function `$<Name>(root)` per live component with its captures, state, lookups, flush function and listeners |
 | Splice | `src/compiler/splice.ts` | Builds output text from copied source ranges and generated text, recording each copied range |
 | Source maps | `src/compiler/sourcemap.ts` | Turns the copied ranges into a source map, for dev chunks and `stato build --sourcemap` |
+| Site resolve | `src/compiler/site-resolve.ts` | Asks the site's esbuild plugins whether they claim an import, so any other is found on disk |
 | Types | `src/types/` | The hand-written public type entry, the rune globals, the JSX runtime module and the generated element and attribute types |
 | HTML tables | `src/compiler/html-tables.ts` | The hand-kept HTML lists the compiler and the render helpers share |
 | Render helpers | `src/render/` | The code emitted server modules call: escaping, attributes, URLs, `<Head>`, ids, the capture attributes `$c` (`data-c` and `data-p` on a live root) and `$v` (`data-v` in a loop) with `serialise`, which checks and writes a captured value, and `finish`, which resolves a page's tokens into its HTML and usage record |
@@ -52,7 +53,7 @@ Last updated: 2026-12-21.
 | ------- | ---------- | ------------------------- |
 | Main process | The `stato` or `statosphere` binary | |
 | TypeScript compiler | The TypeScript session, through `typescript/sync` | The project's `tsconfig.json`, file change notices, node handles in and types out |
-| Render workers | The render pool, as many as the machine allows less one, at most one per route; in dev the renderer, one, kept across rebuilds and recycled | The render entry's file URL and the site values in; `paths` params, page HTML with its usage record, and non-HTML route bodies out; errors as plain data |
+| Render workers | The render pool, from one up to the `workers` option as work waits, at most one per route; in dev the renderer, one, kept across rebuilds and recycled | The render entry's file URL and the site values in; `paths` params, page HTML with its usage record, and non-HTML route bodies out; errors as plain data |
 | esbuild | Config loading, the server graph, the client graph and the CSS build | Source in through the plugin (`src/compiler/plugin.ts`), which hands esbuild the server variant of each module, or in the client build the client variant of each module with a live component; bundled code, CSS and assets out |
 
 ## Build graphs
@@ -71,7 +72,7 @@ The server build runs first; the CSS build uses the stylesheet imports it record
 
 `stato check`: load the config; discover the routes; open the session and print TypeScript's own diagnostics; build the server graph, with its id collision check, and the client chunks for every live component; print the compiler's diagnostics. Nothing is rendered and nothing is written to `outDir`, so codes found at render are not reported.
 
-`stato dev`: listen; open the config, the session and the three graphs; build; render a page when it is requested. A saved file: collect changes for 50 ms; tell the session and drop stale models; rebuild the server graph, then the client and CSS graphs together; load the new render entry in the worker; compare with the last good build and send `css`, `html`, `component` or `reload` over the event stream. The page fetches its new HTML and applies the difference. A file no graph reads only recycles the worker and sends `reload`. While there are errors, pages come from the last good build. Server modules sit in `node_modules/.cache/statosphere-dev/<port>/`, everything else in memory.
+`stato dev`: listen; open the config, the session and the three graphs; build; render a page when it is requested. A saved file: collect changes until they pause, at most 50 ms; tell the session and drop stale models; rebuild the server graph, then the client and CSS graphs together while the worker imports the new modules; switch the worker to the new render entry; compare with the last good build and send `css`, `html`, `component` or `reload` over the event stream. The page fetches its new HTML and applies the difference. A file no graph reads recycles the worker, rebuilds the CSS when the site has plugins, and sends `reload`. While there are errors, pages come from the last good build. Server modules sit in `node_modules/.cache/statosphere-dev/<port>/`, everything else in memory.
 
 ## Public surface
 

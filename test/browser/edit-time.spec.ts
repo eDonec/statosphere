@@ -16,11 +16,11 @@ test("an edit to the example site reaches the browser within 300 ms at the 95th 
       page,
       project,
       [
-        { name: "markup", file: "src/pages/index.tsx", from: "StatoSphere example site</h1>", to: "Edited</h1>", done: 'document.querySelector("h1").textContent === "Edited"' },
-        { name: "component", file: "src/components/counter.tsx", from: "count -= step", to: "count -= step + step", done: restarted, undone: restarted },
-        { name: "stylesheet", file: "src/site.css", from: "rgb(26, 54, 93)", to: "rgb(1, 2, 3)", done: 'getComputedStyle(document.querySelector("h1")).color === "rgb(1, 2, 3)"' },
+        { name: "markup", file: "src/pages/index.tsx", from: "StatoSphere example site</h1>", to: (n) => `Edited ${n}</h1>`, done: (n) => `document.querySelector("h1").textContent === "Edited ${n}"` },
+        { name: "component", file: "src/components/counter.tsx", from: "count -= step", to: (n) => `count -= step + ${n}`, done: () => restarted },
+        { name: "stylesheet", file: "src/site.css", from: "rgb(26, 54, 93)", to: (n) => `rgb(1, 2, ${n})`, done: (n) => `getComputedStyle(document.querySelector("h1")).color === "rgb(1, 2, ${n})"` },
       ],
-      10,
+      20,
     );
     console.log(summary(times));
     expect(percentile(Object.values(times).flat(), 0.95)).toBeLessThan(300);
