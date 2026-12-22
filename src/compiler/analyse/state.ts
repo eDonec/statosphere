@@ -24,6 +24,7 @@ import {
   isWrapper,
   type Node,
   NodeFlags,
+  type PropertyAccessExpression,
   runeOf,
   SyntaxKind,
   type VariableDeclaration,
@@ -155,6 +156,7 @@ export function readState(work: Work): void {
         expression: initialiser,
         mask: 0,
         inlined: false,
+        shared: [],
         reads: [],
       };
       component.derived.push(derived);
@@ -208,6 +210,12 @@ function methodFix(work: Work, name: string, method: string, call: CallExpressio
     default:
       return `${name} = <a new array>;`;
   }
+}
+
+export function reportMutating(work: Work, call: CallExpression, callee: PropertyAccessExpression): void {
+  const method = callee.name.text;
+  const fix = `${source(work, callee.expression)}.${method === "sort" ? `toSorted(${argumentsText(work, call)})` : "toReversed()"}`;
+  reportAt(work, ss1102, call, undefined, `\`${method}\``, fix);
 }
 
 function mutation(work: Work, id: Identifier): { range: Node; method: string; fix: string } | undefined {

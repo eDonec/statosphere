@@ -3,6 +3,7 @@ import { markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range, Ref } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
+import { islandText, orderNames, writeRowMaps } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeControlFlush, writeControlReads } from "./controls.ts";
 import { writeListeners } from "./events.ts";
@@ -20,7 +21,7 @@ export function captureLocal(component: ComponentModel, capture: Capture, source
   const text = source.slice(capture.expression.start, capture.expression.end);
   if (capture.scope === "iteration") return text.includes(".") ? `$p${capture.element}_${capture.slot}` : text;
   const fromState = component.states.some((state) => state.capture === capture.slot);
-  return fromState || text.includes(".") ? `$p${capture.slot}` : text;
+  return capture.built || fromState || text.includes(".") ? `$p${capture.slot}` : text;
 }
 
 function replace(range: Range, text: string): Rewrite {
@@ -32,6 +33,7 @@ function derivedRewrites(derived: DerivedConstant, source: string): Rewrite[] {
     const name = derived.names[read.name] ?? source.slice(read.range.start, read.range.end);
     const accessor = derived.accessors[read.name] ?? "";
     const label = read.shorthand ? `${name}: ` : "";
+    if (derived.shared.includes(read)) return replace(read.range, `${label}($c_${name} ||= $d_${name}())`);
     if (!derived.inlined) return replace(read.range, `${label}$d_${name}()`);
     return {
       ...read.range,
@@ -135,8 +137,10 @@ export function writeLoopLocals(
 function writeCaptures(out: Splice, component: ComponentModel, source: string): void {
   const captures = component.captures.filter((capture) => capture.scope === "instance").sort((a, b) => a.slot - b.slot);
   if (captures.length === 0) return;
-  const locals = captures.map((capture) => captureLocal(component, capture, source));
-  out.insert(`${indent}const [${locals.join(", ")}] = JSON.parse($root.dataset.p);\n`);
+  const locals = [...captures.map((capture) => captureLocal(component, capture, source)), ...orderNames(component)];
+  const text = islandText(component);
+  if (component.dev && component.island !== "never") out.insert(`${indent}$find(${JSON.stringify(component.id)}, [[-1, ${text.replace(/\.textContent$/, "")}]]);\n`);
+  out.insert(`${indent}const [${locals.join(", ")}] = JSON.parse(${text});\n`);
 }
 
 function writeState(out: Splice, component: ComponentModel): void {
@@ -155,6 +159,7 @@ function writeState(out: Splice, component: ComponentModel): void {
 function writeDerived(out: Splice, component: ComponentModel, source: string): void {
   for (const derived of component.derived) {
     if (derived.reads.length === 0 || derived.inlined) continue;
+    if (derived.shared.length > 0) out.insert(`${indent}let $c_${derived.names[0]};\n`);
     derived.names.forEach((name, index) => {
       if (!derived.reads.some((read) => read.name === index)) return;
       out.insert(`${indent}const $d_${name} = () => (`, derived.declaration.start);
@@ -215,6 +220,7 @@ function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]
   if (flush) {
     for (const binding of component.bindings) used.add(binding.element);
     for (const { sides } of component.conditionals) for (const { marker } of sides) used.add(marker);
+    for (const { element } of component.projections) used.add(element);
   }
   const outside = new Set(component.handlers.filter((handler) => !handler.delegated).map((handler) => handler.element));
   const inside: number[] = [];
@@ -259,6 +265,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeClientFunctions(out, component, source);
   if (flush) writeWrappers(out, component);
   writeLookups(out, component, source, flush);
+  if (flush) writeRowMaps(out, component, source);
   if (flush) writeFlush(out, component, source);
   if (component.dev) writeChecks(out, component, source);
   writeControlReads(out, component);

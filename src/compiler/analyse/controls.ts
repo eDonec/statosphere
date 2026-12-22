@@ -53,6 +53,7 @@ function contentsMask(component: ComponentWork, select: Range): number {
   const inside = [
     ...component.bindings.map(({ expression, mask }) => ({ ...expression, mask })),
     ...component.conditionals.map(({ site, mask }) => ({ ...site, mask })),
+    ...component.projections.map(({ site, mask }) => ({ ...site, mask })),
   ];
   return inside.filter(({ start, end }) => select.start < start && end < select.end).reduce((all, { mask }) => all | mask, 0);
 }

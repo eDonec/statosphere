@@ -1,6 +1,7 @@
+import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { type RenderContext, stateOf } from "./context.ts";
-import { escapeAttribute } from "./html.ts";
+import { escapeAttribute, join, type Part } from "./html.ts";
 
 type Refused = { bad: string; found: string };
 export type Serialised = { json: string } | Refused;
@@ -68,6 +69,49 @@ export function serialiseAll(ctx: RenderContext, values: readonly unknown[], fil
   return ok ? JSON.stringify(values) : undefined;
 }
 
+const islandFrom = 2048;
+const warnFrom = 10240;
+
+// The captured data of one instance, from its root's attributes to the end of its root.
+export interface Island {
+  mode: "auto" | "always";
+  // The place in the source of every row of a projection, in the order of the page.
+  orders: number[][];
+  write(html: string): string;
+}
+
+export function $island(mode: Island["mode"]): Island {
+  return { mode, orders: [], write: (html) => html };
+}
+
+export function $d(data: Island, ...children: readonly Part[]): Part {
+  const html = join(children);
+  return typeof html === "string" ? data.write(html) : html.then(data.write);
+}
+
+export type Fields = { readonly [name: string]: true | Fields };
+
+function pick(value: unknown, fields: Fields): unknown {
+  if (value === null || value === undefined) return value;
+  return Object.fromEntries(
+    Object.entries(fields).flatMap(([name, inner]): [string, unknown][] => {
+      const found = (value as Record<string, unknown>)[name];
+      return found === undefined ? [] : [[name, inner === true ? found : pick(found, inner)]];
+    }),
+  );
+}
+
+export function $pick(value: unknown, fields: Fields, each = false): unknown {
+  return each && Array.isArray(value) ? value.map((item) => pick(item, fields)) : pick(value, fields);
+}
+
+function measure(ctx: RenderContext, file: string, at: number, json: string): void {
+  const bytes = Buffer.byteLength(json);
+  const page = stateOf(ctx);
+  if (bytes <= warnFrom || page.diagnostics.some((d) => d.code === ss3020.code && d.file === file && d.start === at)) return;
+  page.diagnostics.push({ code: ss3020.code, severity: ss3020.severity, file, start: at, end: at, message: ss3020.message(bytes), fix: ss3020.fix(bytes) });
+}
+
 const strategies: readonly unknown[] = ["visible", "idle", "interact"];
 
 export function $l(value: unknown, file: string, position: string): string | undefined {
@@ -81,8 +125,12 @@ export function $l(value: unknown, file: string, position: string): string | und
   );
 }
 
-export function rootAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined): string {
-  stateOf(ctx).root(id, load, json);
+export function rootAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number): string {
+  stateOf(ctx).root(id, load);
+  if (json !== undefined) {
+    stateOf(ctx).captured(id, Buffer.byteLength(json));
+    measure(ctx, file, at, json);
+  }
   const data = json === undefined ? "" : ` data-p="${escapeAttribute(json)}"`;
   const strategy = load === undefined ? "" : ` data-l="${escapeAttribute(load)}"`;
   return ` data-c="${escapeAttribute(id)}"${data}${strategy}`;
@@ -95,8 +143,21 @@ export function $c(
   values: readonly unknown[],
   offsets: readonly number[],
   load?: string,
+  data?: Island,
 ): string {
-  return rootAttributes(ctx, id, values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets), load);
+  const json = values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets);
+  const at = offsets[0] ?? 0;
+  if (data === undefined || json === undefined || (data.mode === "auto" && Buffer.byteLength(json) <= islandFrom)) {
+    return rootAttributes(ctx, id, json, load, file, at);
+  }
+  measure(ctx, file, at, json);
+  data.write = (html) => {
+    const all = [json.slice(0, -1), ...data.orders.map((order) => JSON.stringify(order))].join(",");
+    const text = `${all}]`;
+    stateOf(ctx).captured(id, Buffer.byteLength(text));
+    return `${html}<script type="application/json" data-d>${text.replaceAll("<", "\\u003c")}</script>`;
+  };
+  return rootAttributes(ctx, id, undefined, load, file, at);
 }
 
 export function $v(

@@ -12,7 +12,12 @@ export type TagKind = readonly string[] | "component" | "other";
 export interface Queries {
   prime(types: readonly Type[]): void;
   tags(types: readonly Type[]): readonly TagKind[];
-  serialisable(type: Type): Verdict;
+  // `property` accepts `undefined`, which JSON leaves out of an object.
+  serialisable(type: Type, property?: boolean): Verdict;
+  // Of a serialisable type: whether every value has about the same size as JSON, with no `string` and no array in it.
+  bounded(type: Type): boolean;
+  // The members of a union of string literals, or undefined for any other type.
+  literals(type: Type): readonly string[] | undefined;
   shape(type: Type): Shape;
   holdsHtml(type: Type): boolean;
 }
@@ -96,11 +101,14 @@ export function createQueries(session: Session): Queries {
     return (session.intersectionMembers(member) ?? []).every(mayBeComponent);
   };
 
+  const literalsOf = (members: readonly Type[]): readonly string[] | undefined => {
+    const names = members.flatMap((member) => (member.isStringLiteralType() ? [member.value] : []));
+    return names.length === members.length ? [...new Set(names)].sort() : undefined;
+  };
+
   const tagKind = (type: Type): TagKind => {
     const members = session.unionMembers(type) ?? [type];
-    const names = members.flatMap((member) => (member.isStringLiteralType() ? [member.value] : []));
-    if (names.length === members.length) return [...new Set(names)].sort();
-    return members.every(mayBeComponent) ? "component" : "other";
+    return literalsOf(members) ?? (members.every(mayBeComponent) ? "component" : "other");
   };
 
   const shapeOf = (type: Type): Shape => {
@@ -114,6 +122,13 @@ export function createQueries(session: Session): Queries {
     if ((type.flags & TypeFlags.NumberLike) !== 0) return "number";
     if ((type.flags & TypeFlags.BooleanLike) !== 0) return "boolean";
     return "general";
+  };
+
+  const boundedType = (type: Type, depth: number): boolean => {
+    if ((type.flags & TypeFlags.Union) !== 0) return (about(type).members ?? []).every((member) => boundedType(member, depth));
+    if (!type.isObjectType()) return (type.flags & TypeFlags.StringLike) === 0 || type.isStringLiteralType();
+    const { object } = about(type);
+    return object !== undefined && depth < maxDepth && object.members.every((member) => boundedType(member.type, depth + 1));
   };
 
   return {
@@ -140,9 +155,17 @@ export function createQueries(session: Session): Queries {
         return kind;
       });
     },
-    serialisable(type) {
+    serialisable(type, property = false) {
       current();
-      return verdict(type, 0, false);
+      return verdict(type, 0, property);
+    },
+    bounded(type) {
+      current();
+      return boundedType(type, 0);
+    },
+    literals(type) {
+      current();
+      return literalsOf((type.flags & TypeFlags.Union) === 0 ? [type] : (about(type).members ?? []));
     },
     shape(type) {
       current();

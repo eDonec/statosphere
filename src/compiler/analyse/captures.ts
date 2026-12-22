@@ -1,6 +1,7 @@
 import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1002 from "../diagnostics/ss1002.ts";
 import ss1003 from "../diagnostics/ss1003.ts";
+import ss1130 from "../diagnostics/ss1130.ts";
 import ss1131 from "../diagnostics/ss1131.ts";
 import ss1132 from "../diagnostics/ss1132.ts";
 import ss1133 from "../diagnostics/ss1133.ts";
@@ -46,6 +47,7 @@ import {
   reportAt,
   type Work,
 } from "./index.ts";
+import { fieldsOfItems, holdsIsland } from "./lists.ts";
 import { innerLoop } from "./markers.ts";
 import type { Capture, ComponentModel, Range, Shape } from "./model.ts";
 
@@ -149,20 +151,42 @@ export function resolveNames(
   return names;
 }
 
+// A read of one field, by its path. A computed key ends the path, and its type names the fields.
+export interface FieldRead {
+  path: readonly string[];
+  key: Node | undefined;
+  node: Node;
+}
+
+export interface CapturedFields {
+  each: boolean;
+  reads: readonly FieldRead[];
+}
+
 interface Read {
   id: Identifier;
   chain: Node;
   path: readonly string[];
+  key?: Node | undefined;
+  // The array a projection starts from, with the fields read of its items, or undefined for the whole of each.
+  source?: { items: readonly FieldRead[] | undefined };
 }
 
-function chainOf(work: Work, id: Identifier): { chain: Node; path: string[] } {
+// The whole access that starts at a name, computed keys included.
+export function accessedFrom(id: Node): Node {
+  let node = id;
+  while ((isPropertyAccessExpression(node.parent) || isElementAccessExpression(node.parent)) && node.parent.expression === node) node = node.parent;
+  return node;
+}
+
+export function chainOf(work: Work, id: Identifier): { chain: Node; path: string[]; key: Node | undefined } {
   const text = work.input.tree.text;
   let chain: Node = id;
   const path: string[] = [];
   for (;;) {
     const parent = chain.parent;
     if (isElementAccessExpression(parent) && parent.expression === chain) {
-      refuse(work, parent, "A computed key on a captured value", 4);
+      return { chain, path, key: parent.argumentExpression };
     }
     if (!isPropertyAccessExpression(parent) || parent.expression !== chain) break;
     const between = text.slice(chain.end, parent.name.getStart());
@@ -174,7 +198,7 @@ function chainOf(work: Work, id: Identifier): { chain: Node; path: string[] } {
     chain = (chain as PropertyAccessExpression).expression;
     path.pop();
   }
-  return { chain, path };
+  return { chain, path, key: undefined };
 }
 
 function isProcessEnv(node: Node): boolean {
@@ -294,6 +318,23 @@ interface Found {
   first: number;
   capture: Omit<Capture, "slot">;
   node: Node;
+  fields?: CapturedFields | undefined;
+  sources?: readonly Node[];
+}
+
+// The fields client code reads of a value it captures, or undefined when it needs the whole value.
+function fieldsRead(reads: readonly Read[], depth: number): CapturedFields | undefined {
+  const deeper = reads.filter(({ path }) => path.length > depth);
+  const here = reads.filter(({ path }) => path.length === depth);
+  if (here.some(({ key, source }) => key === undefined && source === undefined)) return undefined;
+  const sources = here.filter(({ source }) => source !== undefined);
+  if (sources.length === 0) {
+    if (here.every(({ key }) => key === undefined)) return undefined;
+    return { each: false, reads: reads.map(({ chain, path, key }) => ({ path: path.slice(depth), key, node: key === undefined ? chain : chain.parent })) };
+  }
+  const lengths = deeper.every(({ path }) => path.length === depth + 1 && path[depth] === "length");
+  if (sources.length < here.length || !lengths || sources.some(({ source }) => source?.items === undefined)) return undefined;
+  return { each: true, reads: sources.flatMap(({ source }) => source?.items ?? []) };
 }
 
 function elementOfRead(component: ComponentWork, node: Node): Node | undefined {
@@ -317,17 +358,8 @@ function isIndexOf(loop: ArrowFunction | FunctionExpression, start: number): boo
 
 function chainCaptures(groups: Iterable<Read[]>, scope: Capture["scope"]): Found[] {
   const found: Found[] = [];
-  const base = { scope, element: undefined, shape: "general" as const };
+  const base = { scope, element: undefined, shape: "general" as const, pick: undefined, built: false };
   for (const reads of groups) {
-    const first = reads[0] as Read;
-    if (reads.some((read) => read.path.length === 0)) {
-      found.push({
-        first: first.id.getStart(),
-        capture: { ...base, expression: rangeOf(first.id), reads: reads.map((read) => rangeOf(read.id)), offset: first.id.getStart() },
-        node: first.id,
-      });
-      continue;
-    }
     const chains: Read[] = [];
     for (const read of [...reads].sort((a, b) => a.path.length - b.path.length)) {
       if (!chains.some((kept) => kept.path.every((part, index) => read.path[index] === part))) chains.push(read);
@@ -346,6 +378,8 @@ function chainCaptures(groups: Iterable<Read[]>, scope: Capture["scope"]): Found
         first: firstRead.id.getStart(),
         capture: { ...base, expression: rangeOf(kept.chain), reads: mine.map(prefix), offset: firstRead.id.getStart() },
         node: kept.chain,
+        fields: fieldsRead(mine, kept.path.length),
+        sources: mine.filter(({ source }) => source !== undefined).map(({ chain }) => chain),
       });
     }
   }
@@ -358,15 +392,42 @@ function addGrouped<K>(groups: Map<K, Read[]>, key: K, read: Read): void {
   groups.set(key, list);
 }
 
+// The arrays of projections that are no name of the instance: an expression, or a module-scope array, is one capture for each text.
+function builtSources(work: Work, component: ComponentWork, names: Names, sources: readonly Node[]): Found[] {
+  const text = (node: Node): string => work.input.tree.text.slice(node.getStart(), node.end);
+  const groups = new Map<string, Node[]>();
+  for (const source of sources) groups.set(text(source), [...(groups.get(text(source)) ?? []), source]);
+  return [...groups.values()].flatMap((group): Found[] => {
+    const node = group[0] as Node;
+    const variable = envIn(component, names, node, new Set());
+    if (variable !== undefined) {
+      reportAt(work, ss1132, node, text(node), variable);
+      return [];
+    }
+    const items = group.map((source) => fieldsOfItems(work, component, names, source));
+    const whole = items.some((fields) => fields === undefined);
+    const reads = group.map(rangeOf);
+    const capture = { scope: "instance" as const, element: undefined, expression: rangeOf(node), reads, offset: node.getStart(), shape: "general" as const, pick: undefined, built: true };
+    return [{ first: node.getStart(), capture, node, fields: whole ? undefined : { each: true, reads: items.flatMap((fields) => fields ?? []) }, sources: group }];
+  });
+}
+
 function componentCaptures(work: Work, component: ComponentWork, names: Names, bundled: Identifier[]): void {
   const { syntax } = component;
   const root = syntax.rootElement as HostElement;
   const instance = new Map<number, Read[]>();
   const iteration = new Map<Node, Map<number, Read[]>>();
   const secrets = new Set<number>();
+  const sources = [...new Set(syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [list.source])))];
+  const isPlain = (source: Node): boolean => {
+    let base = source;
+    while (isPropertyAccessExpression(base)) base = base.expression;
+    return isIdentifier(base) && names.get(base)?.class === "instance";
+  };
+  const built = sources.filter((source) => !isPlain(source));
   for (const id of clientIdentifiers(component)) {
     const name = names.get(id);
-    if (name === undefined) continue;
+    if (name === undefined || built.some((source) => contains(source, id))) continue;
     if (name.class === "node") {
       reportAt(work, ss1134, id, nodeName(work, id, name));
       continue;
@@ -377,9 +438,9 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       reportAt(work, ss1133, id, id.text);
       continue;
     }
-    const { chain, path } = chainOf(work, id);
-    if (chain !== id && assignmentOf(chain) !== undefined) {
-      reportAt(work, ss1133, chain, id.text);
+    const { chain, path, key: computed } = chainOf(work, id);
+    if (assignmentOf(accessedFrom(id)) !== undefined) {
+      reportAt(work, ss1133, accessedFrom(id), id.text);
       continue;
     }
     const key = name.declaration?.start ?? id.getStart();
@@ -392,7 +453,8 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       continue;
     }
     if (name.class === "instance") {
-      addGrouped(instance, key, { id, chain, path });
+      const source = sources.includes(chain) ? { items: fieldsOfItems(work, component, names, chain) } : undefined;
+      addGrouped(instance, key, { id, chain, path, key: computed, ...(source && { source }) });
       continue;
     }
     const element = elementOfRead(component, id);
@@ -407,11 +469,11 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       continue;
     }
     const groups = iteration.get(element) ?? new Map<number, Read[]>();
-    addGrouped(groups, key, { id, chain, path });
+    addGrouped(groups, key, { id, chain, path, key: computed });
     iteration.set(element, groups);
   }
 
-  const found = chainCaptures(instance.values(), "instance");
+  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built)];
   for (const [state, call] of syntax.stateCalls) {
     const argument = call.arguments[0];
     if (argument === undefined || isLiteralInitialiser(argument)) continue;
@@ -422,7 +484,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     }
     found.push({
       first: argument.getStart(),
-      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general" },
+      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, built: false },
       node: argument,
     });
   }
@@ -432,6 +494,8 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       const capture: Capture = { ...entry.capture, slot };
       component.captures.push(capture);
       syntax.captureNodes.set(capture, entry.node);
+      if (entry.fields !== undefined) syntax.captureFields.set(capture, entry.fields);
+      for (const source of entry.sources ?? []) syntax.sources.set(source, capture);
       if (element !== undefined) syntax.captureElements.set(capture, element);
       if (element !== undefined) return;
       const state = component.states.find((s) => s.initialiser.start === capture.expression.start && capture.reads.length === 0);
@@ -578,22 +642,75 @@ export function buildCaptures(work: Work, names: Names): readonly Node[] {
   for (const component of liveComponents(work)) componentCaptures(work, component, names, bundled);
   reach(work, names, bundled);
   clientOnlyImports(work);
-  return liveComponents(work).flatMap((component) => [...component.syntax.captureNodes.values()]);
+  return liveComponents(work).flatMap(({ syntax }) => [
+    ...syntax.captureNodes.values(),
+    ...[...syntax.captureFields.values()].flatMap(({ reads }) => reads.flatMap(({ node, key }) => (key === undefined ? [node] : [node, key]))),
+  ]);
+}
+
+type Tree = { [name: string]: true | Tree };
+
+function addField(tree: Tree, path: readonly string[]): void {
+  const [name, ...rest] = path;
+  if (name === undefined || tree[name] === true) return;
+  if (rest.length === 0) tree[name] = true;
+  else {
+    const inner = tree[name] ?? {};
+    tree[name] = inner;
+    addField(inner, rest);
+  }
+}
+
+// The fields by name, or undefined once SS1130 is reported for a key.
+function namedFields(work: Work, types: ReadonlyMap<Node, Type>, reads: readonly FieldRead[]): Tree | undefined {
+  const fields: Tree = {};
+  let ok = true;
+  for (const { path, key } of reads) {
+    const type = key === undefined ? undefined : types.get(key);
+    const last = type === undefined ? [undefined] : work.input.queries.literals(type);
+    if (last === undefined) {
+      const text = work.input.tree.text.slice(key?.getStart(), key?.end);
+      reportAt(work, ss1130, key as Node, text, work.input.session.typeToString(type as Type));
+      ok = false;
+    }
+    for (const name of last ?? []) addField(fields, name === undefined ? path : [...path, name]);
+  }
+  return ok ? fields : undefined;
+}
+
+export function setIslands(work: Work): void {
+  for (const component of liveComponents(work)) {
+    const holds = holdsIsland(work, component);
+    if (component.projections.length > 0) {
+      if (!holds) refuse(work, component.syntax.rootElement as HostElement, "A component with a projection whose root cannot hold a `<script>`", "none");
+      component.island = "always";
+    } else if (holds && component.syntax.unbounded) component.island = "auto";
+  }
 }
 
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>): void {
   const { queries, session, tree } = work.input;
   for (const component of liveComponents(work)) {
     for (const [capture, node] of component.syntax.captureNodes) {
-      const type = types.get(node);
-      if (type === undefined) continue;
-      const verdict = queries.serialisable(type);
-      capture.shape = queries.shape(type);
-      if (verdict === "yes") continue;
-      const chain = tree.text.slice(capture.expression.start, capture.expression.end);
-      if (verdict === "promise") reportAt(work, ss1002, node, chain);
-      else if (verdict === "html") reportAt(work, ss1003, node, chain);
-      else reportAt(work, ss1131, node, chain, session.typeToString(type));
+      const read = component.syntax.captureFields.get(capture);
+      const checked = read === undefined ? [node] : read.reads.map((field) => field.node);
+      const fields = read === undefined ? undefined : namedFields(work, types, read.reads);
+      if (read !== undefined && fields === undefined) continue;
+      if (read !== undefined && fields !== undefined) capture.pick = { each: read.each, fields };
+      for (const found of checked) {
+        const type = types.get(found);
+        if (type === undefined) continue;
+        const verdict = queries.serialisable(type, read !== undefined);
+        if (read === undefined) capture.shape = queries.shape(type);
+        if (verdict === "yes") {
+          if (capture.scope === "instance" && !queries.bounded(type)) component.syntax.unbounded = true;
+          continue;
+        }
+        const chain = tree.text.slice(found.getStart(), found.end);
+        if (verdict === "promise") reportAt(work, ss1002, found, chain);
+        else if (verdict === "html") reportAt(work, ss1003, found, chain);
+        else reportAt(work, ss1131, found, chain, session.typeToString(type));
+      }
     }
   }
 }

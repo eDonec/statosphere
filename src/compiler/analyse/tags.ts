@@ -3,8 +3,10 @@ import { isUrlAttribute, mediaElements, rawTextElements, valueElements, voidElem
 import {
   headImportNames,
   identifiersIn,
+  isBindingElement,
   isCallExpression,
   isComponentFunction,
+  isElementAccessExpression,
   isHostTag,
   isJsxAttribute,
   isJsxElement,
@@ -78,7 +80,9 @@ function nodesTypesStepMayAsk(work: Work): Node[] {
   const { tree, pageModule } = work.input;
   const found: Node[] = [...identifiersIn(tree)];
   walk(tree, (node) => {
-    if (isPropertyAccessExpression(node)) found.push(node);
+    if (isPropertyAccessExpression(node)) found.push(node, node.expression);
+    else if (isElementAccessExpression(node)) found.push(node, node.expression, node.argumentExpression);
+    else if (isBindingElement(node) && node.name !== undefined) found.push(node.name);
     else if (isJsxExpression(node) && node.expression !== undefined) found.push(node.expression);
     else if (isPropertyAssignment(node)) found.push(node.initializer);
     else if (runeOf(node) === "$state" && isCallExpression(node) && node.arguments[0] !== undefined) found.push(node.arguments[0]);

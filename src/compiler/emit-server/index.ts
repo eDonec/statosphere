@@ -1,4 +1,4 @@
-import type { ComponentModel, MarkedElement, ModuleModel, Range, TagUse } from "../analyse/model.ts";
+import type { ComponentModel, MarkedElement, ModuleModel, Projection, Range, TagUse } from "../analyse/model.ts";
 import { markerOf } from "../analyse/ids.ts";
 import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
@@ -26,6 +26,7 @@ import {
   type SourceFile,
   significant,
   headImportNames,
+  unwrapAll,
   walk,
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
@@ -115,7 +116,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     after(opening: JsxTagged): readonly Piece[] {
       const at = opening.getStart();
       const root = roots.get(at);
-      if (root !== undefined) return [() => rootPart(out, root, source)];
+      if (root !== undefined) return [() => rootPart(out, helpers, root, source)];
       const found = marked.get(at);
       return found === undefined ? [] : markerParts(out, helpers, found[0], found[1], source);
     },
@@ -123,6 +124,16 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const at = opening.getStart();
       return live.some((component) => component.root.start <= at && at < component.root.end);
     },
+    island: (opening: JsxTagged) => (roots.get(opening.getStart())?.island ?? "never") !== "never",
+    projection(expression: Node): [Projection, number] | undefined {
+      const inner = unwrapAll(expression);
+      for (const { projections } of live) {
+        const slot = projections.findIndex(({ site }) => isAt(inner, site));
+        if (slot !== -1) return [projections[slot] as Projection, slot];
+      }
+      return undefined;
+    },
+    isRow: (element: Node) => live.some(({ projections }) => projections.some(({ row }) => isAt(element, row))),
     wrapper(expression: Node): readonly Piece[] | undefined {
       const found = marked.get(expression.getStart());
       return found?.[1].wrapper === true ? markerParts(out, helpers, found[0], found[1], source) : undefined;
@@ -159,9 +170,13 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   });
   const headNames = headImportNames(tree);
   refuseContextOutsideComponents(tree, source, file, new Set(components), tags, headNames);
-  const liveStarts = new Set(input.model?.components.filter((component) => component.live).map((component) => component.fn.start));
+  const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component.island]));
+  let islands = false;
   for (const fn of components) {
-    const context = liveStarts.has(fn.getStart()) ? "$ctx: RenderContext, $load?: string" : "$ctx: RenderContext";
+    const island = liveStarts.get(fn.getStart());
+    const data = island === undefined || island === "never" ? "" : `, $data = $island(${literal(island)})`;
+    if (data !== "") islands = true;
+    const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${data}`;
     const params = fn.parameters;
     const first = params[0];
     if (first?.dotDotDotToken !== undefined) {
@@ -212,6 +227,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     emitNode: (node) => emitNode(node),
   };
   if (live !== undefined) e.helpers.add("$c");
+  if (islands) e.helpers.add("$island");
   const clientOnly = new Set((input.model?.clientOnlyImports ?? []).map((range) => range.start));
 
   const plain = (node: Node): (() => void) | undefined => {

@@ -94,8 +94,8 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "map-state",
     box(['let items = $state(["a"]);', "return <ul>{items.map((item) => <li>{item}</li>)}</ul>;"]),
     "items.map",
-    "A `.map()` whose source reads state",
-    4,
+    "A `.map()` over an array held in state",
+    5,
   ],
   [
     "live-prop",
@@ -155,13 +155,6 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "{ a = 2 }",
     "A derived constant with a pattern that has defaults, nesting, renaming or a rest element",
     "none",
-  ],
-  [
-    "computed-key",
-    box(["let n = $state(0);", "return <button onClick={() => (n = p[k])}>{n}</button>;"], "{ p, k }: { p: Record<string, number>; k: string }"),
-    "p[k]",
-    "A computed key on a captured value",
-    4,
   ],
   [
     "nested-function",
@@ -671,6 +664,7 @@ files["branches/uniform.tsx"] = branchBox("{n > 0 && <b>{n}</b>}<i>{n}</i>");
 
 const derivedBody = ["let n = $state(0);", "const d = $derived(n * 2);"];
 const callBody = ["let n = $state(0);", "const total = () => n + 1;"];
+const notChain = "A `.map()` over a value that is not a chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` on a build-time array";
 const prReviewRefusals: readonly (readonly [string, string, string, string, number | "none"])[] = [
   ["derived-prop", box([...derivedBody, "return <div onClick={() => n++}><Card v={d} /></div>;"], "", card), "d} />", "State read in an attribute passed to a component", 6],
   ["call-prop", box([...callBody, "return <div onClick={() => n++}><Card v={total()} /></div>;"], "", card), "total()} />", "State read in an attribute passed to a component", 6],
@@ -689,8 +683,8 @@ const prReviewRefusals: readonly (readonly [string, string, string, string, numb
     "A handler or binding on JSX outside the `return` of a live component",
     "none",
   ],
-  ["derived-map", box(["let n = $state(0);", "const d = $derived([n]);", "return <ul onClick={() => n++}>{d.map((x) => <li>{x}</li>)}</ul>;"]), "d.map", "A `.map()` whose source reads state", 4],
-  ["call-map", box(["let n = $state(0);", "const rows = () => [n];", "return <ul onClick={() => n++}>{rows().map((x) => <li>{x}</li>)}</ul>;"]), "rows().map", "A `.map()` whose source reads state", 4],
+  ["derived-map", box(["let n = $state(0);", "const d = $derived([n]);", "return <ul onClick={() => n++}>{d.map((x) => <li>{x}</li>)}</ul>;"]), "d.map", notChain, "none"],
+  ["call-map", box(["let n = $state(0);", "const rows = () => [n];", "return <ul onClick={() => n++}>{rows().map((x) => <li>{x}</li>)}</ul>;"]), "rows().map", notChain, "none"],
 ];
 const prReviewCompiled: readonly (readonly [string, string])[] = [
   ["a derived constant in the condition of a branch", box([...derivedBody, "return <div onClick={() => n++}>{d > 0 && <b>yes</b>}</div>;"])],
@@ -1008,8 +1002,8 @@ describe("named refusals 7 to 24", () => {
     });
   }
 
-  test("the rows that are left hold 21 cases, with refusals 1 to 6", () => {
-    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 21);
+  test("the rows that are left hold 20 cases, with refusals 1 to 6", () => {
+    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 20);
   });
 });
 

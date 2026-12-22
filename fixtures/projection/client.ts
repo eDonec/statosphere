@@ -1,0 +1,133 @@
+export function $People($root) {
+  const [$p0, $o2] = JSON.parse($root.querySelector("[data-d]").textContent);
+  let query = "";
+  let by = "name";
+  let page = 0;
+  let $dirty = 0;
+  let $c_shown;
+  const $d_shown = () => ($p0.filter((p) => p.name.toLowerCase().includes(query)).toSorted((a, b) => a[by].localeCompare(b[by])));
+  const $e0 = $root.querySelector("[data-r=jmko0]");
+  const $e2 = $root.querySelectorAll("[data-r=jmko2]");
+  const $e3 = $root.querySelector("[data-r=jmko3]");
+  const $e4 = $root.querySelector("[data-r=jmko4]");
+  const $row2 = new Map($o2.map(($i, $n) => [$p0[$i], $e2[$n]]));
+  const $flush = () => {
+    const $mask = $dirty;
+    $dirty = 0;
+    $c_shown = 0;
+    if ($mask & 1) {
+      $e0.value = query;
+    }
+    if ($mask & 7) {
+      const $in2 = new Set((($c_shown ||= $d_shown()).slice(page * 2, page * 2 + 2)).map(($i) => $row2.get($i)));
+      let $at2 = $e2[0]?.parentNode.firstElementChild;
+      $e2.forEach(($el) => ($el.hidden = !$in2.has($el)));
+      $in2.forEach(($el) => {
+        while (!$in2.has($at2)) $at2 = $at2.nextElementSibling;
+        if ($el === $at2) $at2 = $at2.nextElementSibling;
+        else $at2.before($el);
+      });
+    }
+    if ($mask & 2) {
+      $e2.forEach(($el) => {
+        const $p2_0 = $el.dataset.v;
+        $el.className = [(by === "team" && $p2_0 === "Core") && "core"].filter(Boolean).join(" ");
+      });
+    }
+    if ($mask & 3) {
+      $e3.textContent = ($c_shown ||= $d_shown()).length;
+    }
+    if ($mask & 7) {
+      $e4.disabled = (page + 1) * 2 >= ($c_shown ||= $d_shown()).length;
+    }
+  };
+  if (query !== (query = $e0.value)) $dirty |= 1;
+  $e0.addEventListener("input", (e) => {
+    try {
+      ($dirty |= 1, query = e.currentTarget.value); ($dirty |= 4, page = 0);
+    } finally {
+      $flush();
+    }
+  });
+  $root.addEventListener("click", ($ev) => {
+    let $hit;
+    if (($hit = $ev.target.closest("[data-r=jmko1]"))) {
+      (($dirty |= 2, by = "team"));
+      $flush();
+    } else if (($hit = $ev.target.closest("[data-r=jmko2]"))) {
+      const i = +$hit.dataset.i;
+      (($dirty |= 4, page = i));
+      $flush();
+    } else if (($hit = $ev.target.closest("[data-r=jmko4]"))) {
+      (($dirty |= 4, page += 1));
+      $flush();
+    }
+  });
+  if ($dirty) $flush();
+}
+
+export function $Rows($root) {
+  const [people, $o0] = JSON.parse($root.querySelector("[data-d]").textContent);
+  let down = false;
+  const $e0 = $root.querySelectorAll("[data-r=rkjr0]");
+  const $row0 = new Map($o0.map(($i, $n) => [people[$i], $e0[$n]]));
+  const $flush = () => {
+    const $in0 = new Set(people.toSorted((a, b) => (down ? b.id - a.id : a.id - b.id)).map(($i) => $row0.get($i)));
+    let $at0 = $e0[0]?.parentNode.firstElementChild;
+    $e0.forEach(($el) => ($el.hidden = !$in0.has($el)));
+    $in0.forEach(($el) => {
+      while (!$in0.has($at0)) $at0 = $at0.nextElementSibling;
+      if ($el === $at0) $at0 = $at0.nextElementSibling;
+      else $at0.before($el);
+    });
+  };
+  $root.addEventListener("click", () => {
+    (down = !down);
+    $flush();
+  });
+}
+
+export function $Colours($root) {
+  const [$p0, $o3] = JSON.parse($root.querySelector("[data-d]").textContent);
+  let open = false;
+  let last = false;
+  let $dirty = 0;
+  const $t2 = $root.querySelector("[data-t=ecne2]");
+  const $e2 = $t2.content.firstElementChild;
+  let $on2 = false;
+  const $e3 = $e2.querySelectorAll("[data-r=ecne3]");
+  const $row3 = new Map($o3.map(($i, $n) => [$p0[$i], $e3[$n]]));
+  const $flush = () => {
+    const $mask = $dirty;
+    $dirty = 0;
+    let $m2 = $mask;
+    if ($mask & 1) {
+      if (!!(open) !== $on2) {
+        $m2 = -1;
+        ($on2 = !$on2) ? $t2.replaceWith($e2) : $e2.replaceWith($t2);
+      }
+    }
+    if ($on2) {
+      if ($m2 & 2) {
+        const $in3 = new Set($p0.slice(last ? 1 : 0).map(($i) => $row3.get($i)));
+        let $at3 = $e3[0]?.parentNode.firstElementChild;
+        $e3.forEach(($el) => ($el.hidden = !$in3.has($el)));
+        $in3.forEach(($el) => {
+          while (!$in3.has($at3)) $at3 = $at3.nextElementSibling;
+          if ($el === $at3) $at3 = $at3.nextElementSibling;
+          else $at3.before($el);
+        });
+      }
+    }
+  };
+  $root.addEventListener("click", ($ev) => {
+    const $hit = $ev.target;
+    if ($hit.closest("[data-r=ecne0]")) {
+      (($dirty |= 1, open = !open));
+      $flush();
+    } else if ($hit.closest("[data-r=ecne1]")) {
+      (($dirty |= 2, last = !last));
+      $flush();
+    }
+  });
+}

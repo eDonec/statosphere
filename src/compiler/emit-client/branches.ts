@@ -104,7 +104,7 @@ function writeSides(look: Lookups, conditional: Conditional, depth: string, decl
 
 function blockOf(blocks: readonly FlushBlock[], index: number): ConditionalBlock | undefined {
   for (const block of blocks) {
-    if ("bindings" in block) continue;
+    if (!("sides" in block)) continue;
     if (block.conditional === index) return block;
     const inner = block.sides.map((side) => blockOf(side, index)).find((found) => found !== undefined);
     if (inner !== undefined) return inner;

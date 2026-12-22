@@ -31,7 +31,6 @@ import {
   type JsxTagged,
   jsxAttributeName,
   importedName,
-  mapCallbackOf,
   type Node,
   NodeFlags,
   type Statement,
@@ -58,7 +57,8 @@ import {
   reportAt,
   type Work,
 } from "./index.ts";
-import type { DerivedConstant, Range, StateVariable } from "./model.ts";
+import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
+import { isChain, listForm } from "./lists.ts";
 import { isHostElement } from "./tags.ts";
 
 export type Region =
@@ -324,13 +324,6 @@ function jsxPlace(work: Work, expression: JsxExpression): "child" | "host-attrib
   return isHostElement(work.tags, parent.parent.parent as JsxTagged) ? "host-attribute" : "component-attribute";
 }
 
-function mapSourceReads(expression: JsxExpression, id: Identifier): boolean {
-  const inner = expression.expression === undefined ? undefined : unwrap(expression.expression);
-  if (inner === undefined || !isCallExpression(inner) || mapCallbackOf(inner) === undefined) return false;
-  const callee = inner.expression;
-  return contains(callee, id) && !contains(inner.arguments[0] as Node, id);
-}
-
 function styleParts(component: ComponentWork, names: Names, expression: JsxExpression): Node[] | undefined {
   const parent = expression.parent;
   const value = expression.expression === undefined ? undefined : unwrap(expression.expression);
@@ -360,9 +353,10 @@ function checkBindingRegion(work: Work, component: ComponentWork, expression: Js
   if (returned === undefined || !contains(returned, expression)) {
     refuse(work, id, "A handler or binding on JSX outside the `return` of a live component", "none");
   }
-  if (mapSourceReads(expression, id)) refuse(work, id, "A `.map()` whose source reads state", 4);
-  const isCondition = bindingAt(component, expression, id)?.branch !== undefined;
-  if (!isCondition && expression.expression !== undefined && holdsJsx(expression.expression)) {
+  const parent = expression.parent;
+  if (isJsxAttribute(parent) && jsxAttributeName(parent) === "key") refuse(work, id, "State read in a `key`", "none");
+  const found = bindingAt(component, expression, id);
+  if (found?.branch === undefined && found?.list === undefined && expression.expression !== undefined && holdsJsx(expression.expression)) {
     refuse(work, id, "A JSX expression that reads state and holds JSX", "none");
   }
   if (jsxPlace(work, expression) === "component-attribute") refuse(work, id, "State read in an attribute passed to a component", 6);
@@ -439,21 +433,47 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
   return roots;
 }
 
+// The build alone evaluates the array a projection starts from.
+function dropBuildReads(component: ComponentWork): void {
+  const sources = component.syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [rangeOf(list.source)]));
+  if (sources.length === 0) return;
+  for (const derived of component.derived) derived.reads = derived.reads.filter(({ range }) => !sources.some((source) => holds(source, range)));
+}
+
+const holds = (outer: Range, inner: Range): boolean => outer.start <= inner.start && inner.end <= outer.end;
+
+// The reads of a projection inside the flush, which computes it once. A derived constant only the flush reads is part of it.
+function sharedReads(component: ComponentWork, derived: DerivedConstant): DerivedRead[] {
+  const inFlush = [
+    ...component.bindings.map(({ expression }) => expression),
+    ...component.conditionals.flatMap(({ test }) => conditionsOf(test)),
+    ...component.projections.map(({ list }) => list),
+  ];
+  const flushed = ({ range }: DerivedRead): boolean =>
+    inFlush.some((part) => holds(part, range)) || component.derived.some((outer) => holds(outer.expression, range) && outer.reads.every(flushed));
+  return derived.reads.filter(flushed);
+}
+
 function hasLoopLocals(component: ComponentWork, marker: number): boolean {
   const element = component.elements.find((e) => e.marker === marker);
   if (element?.count !== "many") return false;
   return element.index !== undefined || component.captures.some((c) => c.scope === "iteration" && c.element === marker);
 }
 
-export function setInlined(work: Work): void {
+export function setInlined(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     for (const derived of component.derived) {
       const [read] = derived.reads;
-      const holds = (range: Range): boolean => read !== undefined && range.start <= read.range.start && read.range.end <= range.end;
       const element =
-        component.bindings.find(({ expression }) => holds(expression))?.element ??
-        component.conditionals.find(({ test }) => conditionsOf(test).some(holds))?.sides[0]?.marker;
-      derived.inlined = derived.reads.length === 1 && element !== undefined && !hasLoopLocals(component, element);
+        component.bindings.find(({ expression }) => read !== undefined && holds(expression, read.range))?.element ??
+        component.conditionals.find(({ test }) => conditionsOf(test).some((condition) => read !== undefined && holds(condition, read.range)))?.sides[0]?.marker;
+      const once = element === undefined ? component.projections.some(({ list }) => read !== undefined && holds(list, read.range)) : !hasLoopLocals(component, element);
+      const many = component.elements.find(({ marker }) => marker === element)?.count === "many";
+      const chain = isChain(component, names, derived);
+      derived.inlined = derived.reads.length === 1 && once && !(chain && many);
+      if (!chain || derived.inlined) continue;
+      const shared = sharedReads(component, derived);
+      if (shared.length > 1 || many) derived.shared = shared;
     }
   }
 }
@@ -501,9 +521,16 @@ export function classify(work: Work, names: Names): void {
       for (const { branch, reads } of branches) syntax.bindings.push({ expression, element: branch.sides[0] as Node, reads, parts: branch.conditions, branch });
       const mask = readsOf([expression.expression]);
       if (branches.length > 0 || mask === 0) continue;
+      const list = jsxPlace(work, expression) === "child" ? listForm(work, component, names, expression) : undefined;
+      if (list === "reported") return;
+      if (list !== undefined) {
+        syntax.bindings.push({ expression, element: list.row, reads: readsOf([list.list]), parts: [list.list], list });
+        continue;
+      }
       syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });
     }
     const roots = markClientCode(component, names);
+    dropBuildReads(component);
     checkPositions(work, component, names, reads);
     reportRaw(work, names, roots);
     for (const fn of syntax.bodyFunctions) {

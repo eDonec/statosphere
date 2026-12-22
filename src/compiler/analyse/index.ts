@@ -29,7 +29,7 @@ import type { Queries, Type } from "../ts/queries.ts";
 import type { Session } from "../ts/session.ts";
 import { type BranchForm, setConditionals } from "./branches.ts";
 import { checkReserved, findBindings, setShapes } from "./bindings.ts";
-import { buildCaptures, checkCaptureTypes, type Names, resolveNames } from "./captures.ts";
+import { buildCaptures, type CapturedFields, checkCaptureTypes, type Names, resolveNames, setIslands } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, setNested } from "./components.ts";
 import type { Facts } from "./facts.ts";
@@ -38,6 +38,7 @@ import { checkControls, findControls } from "./controls.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
 import { setIds } from "./ids.ts";
+import { type ListForm, setProjections } from "./lists.ts";
 import { checkLoad } from "./load.ts";
 import { numberMarkers } from "./markers.ts";
 import type {
@@ -53,8 +54,10 @@ import type {
   Effect,
   FlushPlan,
   Handler,
+  Island,
   MarkedElement,
   ModuleModel,
+  Projection,
   Range,
   Ref,
   Run,
@@ -129,6 +132,7 @@ export interface BindingSyntax {
   value?: Node;
   parts?: readonly Node[] | undefined;
   branch?: BranchForm | undefined;
+  list?: ListForm | undefined;
   control?: boolean;
 }
 
@@ -147,6 +151,10 @@ export interface ComponentSyntax {
   bindingFor: Map<Binding, BindingSyntax>;
   captureNodes: Map<Capture, Node>;
   captureElements: Map<Capture, Node>;
+  captureFields: Map<Capture, CapturedFields>;
+  sources: Map<Node, Capture>;
+  // A capture has no bound on its size.
+  unbounded: boolean;
   loopIndex: Map<Node, { name: string; reads: Range[] }>;
   marked: Map<Node, number>;
   direct: Set<Handler>;
@@ -158,6 +166,7 @@ export interface ComponentWork {
   fn: ComponentFunction;
   live: boolean;
   id: string;
+  island: Island;
   dev: boolean;
   nested: boolean;
   root: Range;
@@ -167,6 +176,7 @@ export interface ComponentWork {
   clientFunctions: ClientFunction[];
   elements: MarkedElement[];
   conditionals: Conditional[];
+  projections: Projection[];
   bindings: Binding[];
   handlers: Handler[];
   captures: Capture[];
@@ -392,8 +402,10 @@ export function analyse(input: AnalyseInput): Analysis {
   if (hasErrors(work)) return finish();
   numberMarkers(work);
   setConditionals(work, names);
+  setProjections(work);
+  setIslands(work);
   findControls(work, names);
-  setInlined(work);
+  setInlined(work, names);
   delegateLoops(work);
   planFlush(work);
   setIds(work);

@@ -68,6 +68,7 @@ export function numberMarkers(work: Work): void {
     const root = syntax.rootElement as HostElement;
     const elements = new Set<Node>();
     for (const side of branchSites(component).keys()) elements.add(side);
+    for (const { list } of syntax.bindings) if (list !== undefined) elements.add(list.row);
     for (const found of syntax.bindingFor.values()) if (found.element !== root) elements.add(found.element);
     for (const found of syntax.handlerFor.values()) if (found.element !== root) elements.add(found.element);
     for (const ref of component.refs) {
