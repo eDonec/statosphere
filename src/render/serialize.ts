@@ -11,6 +11,7 @@ function nameOf(value: unknown): string {
   if (typeof value === "bigint") return `${value}n`;
   if (typeof value === "function") return "a function";
   if (typeof value === "symbol") return "a symbol";
+  if (value === null || typeof value === "boolean") return String(value);
   const name = (value as object).constructor?.name;
   return name === undefined || name === "" ? "an object of an unnamed class" : `a ${name}`;
 }
@@ -47,7 +48,7 @@ export function serialise(value: unknown): Serialised {
   return found ?? { json: JSON.stringify(value) };
 }
 
-function serialiseAll(ctx: RenderContext, values: readonly unknown[], file: string, offsets: readonly number[]): string | undefined {
+export function serialiseAll(ctx: RenderContext, values: readonly unknown[], file: string, offsets: readonly number[]): string | undefined {
   let ok = true;
   values.forEach((value, index) => {
     const found = walkValue(value, "", false);
@@ -67,21 +68,35 @@ function serialiseAll(ctx: RenderContext, values: readonly unknown[], file: stri
   return ok ? JSON.stringify(values) : undefined;
 }
 
+const strategies: readonly unknown[] = ["visible", "idle", "interact"];
+
+export function $l(value: unknown, file: string, position: string): string | undefined {
+  if (value === undefined || value === "eager") return undefined;
+  if (strategies.includes(value)) return value as string;
+  const media = typeof value === "object" && value !== null && "media" in value ? value.media : undefined;
+  if (typeof media === "string" && media.trim() !== "") return `media:${media}`;
+  const given = value !== null && typeof value === "object" ? "an object with no media query" : typeof value === "string" ? JSON.stringify(value) : nameOf(value);
+  throw new Error(
+    `${file}:${position}: The value of \`load\` is ${given}, which is not a load strategy. It can be "eager", "visible", "idle", "interact" or { media: "(...)" }.`,
+  );
+}
+
+export function rootAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined): string {
+  stateOf(ctx).root(id, load, json);
+  const data = json === undefined ? "" : ` data-p="${escapeAttribute(json)}"`;
+  const strategy = load === undefined ? "" : ` data-l="${escapeAttribute(load)}"`;
+  return ` data-c="${escapeAttribute(id)}"${data}${strategy}`;
+}
+
 export function $c(
   ctx: RenderContext,
   id: string,
   file: string,
   values: readonly unknown[],
   offsets: readonly number[],
+  load?: string,
 ): string {
-  const page = stateOf(ctx);
-  const json = values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets);
-  if (json === undefined) {
-    page.components.set(id, page.components.get(id) ?? 0);
-    return ` data-c="${escapeAttribute(id)}"`;
-  }
-  page.components.set(id, (page.components.get(id) ?? 0) + Buffer.byteLength(json));
-  return ` data-c="${escapeAttribute(id)}" data-p="${escapeAttribute(json)}"`;
+  return rootAttributes(ctx, id, values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets), load);
 }
 
 export function $v(

@@ -51,6 +51,17 @@ const plugins: Check = (value) => {
 const aWorkerCount: Check = (value) =>
   value === "auto" || (Number.isInteger(value) && Number(value) >= 1) ? undefined : 'must be "auto" or a whole number of at least 1';
 
+const loadOptions: Check = (value) => {
+  if (!isRecord(value)) return "must be an object with visibleMargin, idleTimeout or both";
+  const { visibleMargin = "0px", idleTimeout = 0, ...rest } = value;
+  const [unknown] = Object.keys(rest);
+  if (unknown !== undefined) return `has no key "${unknown}": its keys are visibleMargin and idleTimeout`;
+  if (typeof visibleMargin !== "string" || !/^\s*[+-]?(\d+|\d*\.\d+)(px|%)(\s+[+-]?(\d+|\d*\.\d+)(px|%)){0,3}\s*$/.test(visibleMargin)) {
+    return 'takes a visibleMargin of one to four lengths in px or %, such as "200px" or "10% 0px"';
+  }
+  return Number.isSafeInteger(idleTimeout) && Number(idleTimeout) >= 0 ? undefined : "takes an idleTimeout that is a whole number of milliseconds of at least 0";
+};
+
 const checks: Readonly<Record<string, Check>> = {
   site: anOrigin,
   base: aBase,
@@ -64,6 +75,7 @@ const checks: Readonly<Record<string, Check>> = {
   links: oneOf("error", "warn", "off"),
   esbuildPlugins: plugins,
   workers: aWorkerCount,
+  load: loadOptions,
 };
 
 const later: Readonly<Record<string, string>> = {
@@ -72,7 +84,6 @@ const later: Readonly<Record<string, string>> = {
   csp: "M7",
   budgets: "M7",
   redirects: "M7",
-  load: "M3",
   speculation: "M7",
 };
 
@@ -118,5 +129,7 @@ export function validateConfig(value: unknown): ResolvedConfig {
   for (const [option, fallback] of Object.entries(filled)) {
     resolved[option] = value[option] ?? fallback;
   }
+  const { visibleMargin, idleTimeout } = (value.load ?? {}) as Partial<Defaults["load"]>;
+  resolved.load = { visibleMargin: visibleMargin ?? filled.load.visibleMargin, idleTimeout: idleTimeout ?? filled.load.idleTimeout };
   return resolved as unknown as ResolvedConfig;
 }

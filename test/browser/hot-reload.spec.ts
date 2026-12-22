@@ -197,3 +197,114 @@ test("an edit inside a template reaches the page", async ({ page }) => {
   await expect.poll(inside).toBe("<p>two</p>");
   expect(await isKept(page)).toBe(true);
 });
+
+const lazyPage = `import { Counter } from "../components/counter.tsx";
+import mark from "../components/mark.client.ts";
+export default function Lazy() {
+  return (
+    <main>
+      <h1>Lazy</h1>
+      <Counter name="first" load="interact" />
+      <Counter name="second" load="interact" />
+      <p id="mark" use={mark.with({ word: "a" })}>mark</p>
+      <p id="late" use={mark.with({ word: "b" })} load={{ media: "(max-width: 400px)" }}>late</p>
+    </main>
+  );
+}
+`;
+const markFile = 'export default (root: HTMLElement, props: { word: string }) => {\n  root.title = "one " + props.word;\n};\n';
+
+async function openLazy(page: Page): Promise<void> {
+  await page.goto("about:blank");
+  project.write("src/components/mark.client.ts", markFile);
+  project.write("src/pages/lazy.tsx", lazyPage);
+  await expect.poll(async () => (await fetch(`${project.url}lazy/`)).status).toBe(200);
+  await page.goto(`${project.url}lazy/`);
+  await expect(page.locator("#mark")).toHaveAttribute("title", "one a");
+  problems = [];
+  await page.evaluate("globalThis.kept = true");
+}
+
+test("a lazy root waits for its trigger, is left alone by an edit until then, and then runs the newest code", async ({ page }) => {
+  await openLazy(page);
+  await page.locator("#first").evaluate((root) => Object.assign(root, { same: true }));
+  for (const [from, to] of [[1, 2], [2, 3], [3, 10]]) {
+    const seen = project.log.length;
+    project.edit("src/components/counter.tsx", `n += ${from}`, `n += ${to}`);
+    await expect.poll(() => project.log.length).toBeGreaterThan(seen);
+  }
+  project.edit("src/pages/lazy.tsx", "<h1>Lazy</h1>", "<h1>Later</h1>");
+  await expect(page.locator("h1")).toHaveText("Later");
+  await expect(page.locator("#first")).not.toHaveAttribute("data-enhanced");
+  expect(await page.locator("#first").evaluate((root) => "same" in root)).toBe(true);
+  await page.locator("#first").hover();
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await add(page);
+  await expect(count(page)).toHaveText("10");
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("an edit restarts a lazy root that has attached at once, and only that one", async ({ page }) => {
+  await openLazy(page);
+  await page.locator("#first").hover();
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await add(page);
+  await page.mouse.move(0, 0);
+  project.edit("src/components/counter.tsx", "n += 1", "n += 10");
+  await expect(count(page)).toHaveText("0");
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await expect(page.locator("#second")).not.toHaveAttribute("data-enhanced");
+  await page.locator("#first button").dispatchEvent("click");
+  await expect(count(page)).toHaveText("10");
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("an attached lazy root whose markup changes, alone or with its handler, is attached again at once", async ({ page }) => {
+  await openLazy(page);
+  await page.locator("#first").hover();
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await page.mouse.move(0, 0);
+  const steps = [["<output>", '<i class="mark">x</i><output>', "1"], ["<button onClick={() => (n += 1)}>Add</button>", '<button class="more" onClick={() => (n += 5)}>Add</button>', "5"]] as const;
+  for (const [from, to, total] of steps) {
+    project.edit("src/components/counter.tsx", from, to);
+    await expect(page.locator(total === "1" ? "#first .mark" : "#first .more")).toHaveCount(1);
+    await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+    await page.locator("#first button").dispatchEvent("click");
+    await expect(count(page)).toHaveText(total);
+    await expect(page.locator("#second")).not.toHaveAttribute("data-enhanced");
+  }
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("an edit to a behaviour with no cleanup runs it again, and a changed prop replaces its root", async ({ page }) => {
+  await openLazy(page);
+  project.edit("src/components/mark.client.ts", "one", "two");
+  await expect(page.locator("#mark")).toHaveAttribute("title", "two a");
+  await expect(page.locator("#late")).not.toHaveAttribute("title");
+  project.edit("src/pages/lazy.tsx", 'word: "a"', 'word: "c"');
+  await expect(page.locator("#mark")).toHaveAttribute("title", "two c");
+  await page.setViewportSize({ width: 390, height: 700 });
+  await expect(page.locator("#late")).toHaveAttribute("title", "two b");
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("a lazy root whose chunk was renamed with no event is fetched under its new name", async ({ page }) => {
+  await openLazy(page);
+  for (let move = 0; move < 3; move += 1) {
+    const seen = project.log.length;
+    project.edit("src/components/counter.tsx", "export function Counter", "\n\nexport function Counter");
+    await expect.poll(() => project.log.length).toBeGreaterThan(seen);
+  }
+  await page.waitForTimeout(200);
+  const missing = page.waitForResponse((response) => response.status() === 404);
+  await page.locator("#first").hover();
+  await missing;
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await add(page);
+  await expect(count(page)).toHaveText("1");
+  expect(await isKept(page)).toBe(true);
+});

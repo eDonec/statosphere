@@ -1,6 +1,6 @@
 import { $c, $h, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
-export function Fields({ rows, hint }: { rows: string[]; hint: boolean }, $ctx: RenderContext) {
+export function Fields({ rows, hint }: { rows: string[]; hint: boolean }, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   let seen = 0;
   const root = undefined;
@@ -13,7 +13,7 @@ export function Fields({ rows, hint }: { rows: string[]; hint: boolean }, $ctx: 
   const focusField = () => field.focus();
 
   return (
-    $h("<section class=\"fields\"", $c($ctx, "mrtw", $file, [], []), "><input aria-label=\"Name\" data-r=\"mrtw0\">", $t(hint && $h("<p data-r=\"mrtw1\">Hint</p>")), "<ul>", $t(rows.map((row) => $h("<li data-r=\"mrtw2\">", $t(row), "</li>"))), "</ul><i>unread</i><b data-r=\"mrtw3\">one</b><em data-r=\"mrtw4\">two</em><button data-r=\"mrtw5\">Focus</button><button data-r=\"mrtw6\">Count</button><button data-r=\"mrtw7\">Join</button><output data-r=\"mrtw8\">", $t(seen), "</output></section>")
+    $h("<section class=\"fields\"", $c($ctx, "mrtw", $file, [], [], $load), "><input aria-label=\"Name\" data-r=\"mrtw0\">", $t(hint && $h("<p data-r=\"mrtw1\">Hint</p>")), "<ul>", $t(rows.map((row) => $h("<li data-r=\"mrtw2\">", $t(row), "</li>"))), "</ul><i>unread</i><b data-r=\"mrtw3\">one</b><em data-r=\"mrtw4\">two</em><button data-r=\"mrtw5\">Focus</button><button data-r=\"mrtw6\">Count</button><button data-r=\"mrtw7\">Join</button><output data-r=\"mrtw8\">", $t(seen), "</output></section>")
   );
 }
 

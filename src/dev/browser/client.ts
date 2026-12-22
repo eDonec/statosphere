@@ -3,35 +3,46 @@ import { type ShownError, showErrors, showLabels } from "./overlay.ts";
 
 export { $find, $freeze, $loop, $same, $shown } from "./checks.ts";
 
-type Attach = (root: Element) => () => void;
+type Attach = (root: Element) => unknown;
 
 interface PageInfo {
   server: string;
   version: number;
   html: string;
-  components: Readonly<Record<string, { url: string; code: string }>>;
+  components: Readonly<Record<string, { url: string; code: string; eager: boolean }>>;
+  load?: { visibleMargin: string; idleTimeout: number };
   errors: readonly ShownError[];
-  explain?: Readonly<Record<string, { name: string; file: string; bytes: number; load: string; captures: readonly string[] }>>;
+  explain?: Readonly<Record<string, { name: string; file: string; bytes: number; captures: readonly string[] }>>;
 }
 
 interface Instance {
   id: string;
   code: string;
-  dispose: () => void;
+  dispose: unknown;
+}
+
+interface Attacher {
+  url: string;
+  code: string;
+  attach: Attach | undefined;
 }
 
 class Lost extends Error {}
 
-const attachers = new Map<string, { code: string; attach: Attach }>();
+const attachers = new Map<string, Attacher>();
 const instances = new Map<Element, Instance>();
+const waiting = new Map<Element, AbortController>();
 const pairs = new WeakMap<Node, Node>();
 let server = document;
 let version = 0;
 let failed = false;
+let queue: Promise<void> = Promise.resolve();
+let strategies = { visibleMargin: "0px", idleTimeout: 0 };
 
 const parse = (html: string): Document => new DOMParser().parseFromString(html, "text/html");
 const elementOf = (node: Node): Element | undefined => (node.nodeType === Node.ELEMENT_NODE ? (node as Element) : undefined);
 const isRoot = (node: Node): boolean => elementOf(node)?.hasAttribute("data-c") === true;
+const isAttached = (root: Element): boolean => instances.has(pairs.get(root) as Element);
 const holds = (node: Node, tag: string): boolean => node.nodeName === tag || (elementOf(node)?.querySelector(tag) ?? null) !== null;
 const same = (a: Node, b: Node): boolean => a.isEqualNode(b) && (!holds(a, "TEMPLATE") || elementOf(a)?.outerHTML === elementOf(b)?.outerHTML);
 
@@ -66,40 +77,119 @@ function carry(from: Node, to: Node): void {
   });
 }
 
+function enqueue(work: () => void | Promise<void>): Promise<void> {
+  queue = queue.then(async () => {
+    try {
+      await work();
+    } catch (error) {
+      if (!(error instanceof Lost)) console.error(error);
+      location.reload();
+    }
+  });
+  return queue;
+}
+
 function dispose(within: Node): void {
-  for (const [root, instance] of instances) {
+  for (const [root, { dispose: cleanup }] of instances) {
     if (root !== within && !within.contains(root)) continue;
-    instance.dispose();
+    if (typeof cleanup === "function") cleanup();
     instances.delete(root);
+  }
+  for (const [root, stop] of waiting) {
+    if (root !== within && !within.contains(root)) continue;
+    stop.abort();
+    waiting.delete(root);
   }
 }
 
 function attachRoot(root: Element): void {
   const id = root.getAttribute("data-c") ?? "";
-  const component = attachers.get(id);
-  if (component === undefined) return;
+  const { attach, code = "" } = attachers.get(id) ?? {};
+  if (attach === undefined) return;
   try {
-    instances.set(root, { id, code: component.code, dispose: component.attach(root) });
+    instances.set(root, { id, code, dispose: attach(root) });
     root.setAttribute("data-enhanced", "");
   } catch (error) {
-    instances.set(root, { id, code: component.code, dispose: () => undefined });
+    instances.set(root, { id, code, dispose: undefined });
     reportError(error);
   }
 }
 
-function attachAll(within: Element | Document): void {
-  const roots = [...within.querySelectorAll("[data-c]")];
-  if (within instanceof Element && isRoot(within)) roots.unshift(within);
-  for (const root of roots) attachRoot(root);
+async function fetchAttacher(id: string): Promise<void> {
+  for (let refreshed = false; ; ) {
+    const wanted = attachers.get(id);
+    if (wanted === undefined || wanted.attach !== undefined) return;
+    try {
+      const { default: attach } = (await import(wanted.url)) as { default: Attach };
+      if (attachers.get(id) === wanted) attachers.set(id, { ...wanted, attach });
+    } catch (error) {
+      if (refreshed) throw error;
+      refreshed = true;
+      await enqueue(refresh);
+    }
+  }
 }
 
-function insert(node: Node, parent: Node, before: Node | null): void {
+function attachLater(root: Element, load: string): void {
+  const stop = new AbortController();
+  const { signal } = stop;
+  waiting.set(root, stop);
+  let started = false;
+  const start = async (): Promise<void> => {
+    if (started || signal.aborted) return;
+    started = true;
+    try {
+      await fetchAttacher(root.getAttribute("data-c") ?? "");
+    } catch (error) {
+      reportError(error);
+      return;
+    }
+    if (signal.aborted) return;
+    waiting.delete(root);
+    stop.abort();
+    attachRoot(root);
+  };
+  if (load === "visible") {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void start();
+      },
+      { rootMargin: strategies.visibleMargin },
+    );
+    observer.observe(root);
+    signal.addEventListener("abort", () => observer.disconnect());
+  } else if (load === "idle") {
+    if ("requestIdleCallback" in window) requestIdleCallback(() => void start());
+    else setTimeout(start, strategies.idleTimeout);
+  } else if (load === "interact") {
+    for (const type of ["pointerenter", "focusin", "touchstart"]) root.addEventListener(type, start, { signal });
+  } else {
+    const query = matchMedia(load.slice("media:".length));
+    const check = (): void => {
+      if (query.matches) void start();
+    };
+    query.addEventListener("change", check, { signal });
+    check();
+  }
+}
+
+function attachAll(within: Element | Document, resumed: ReadonlySet<Node | undefined> = new Set()): void {
+  const roots = [...within.querySelectorAll("[data-c]")];
+  if (within instanceof Element && isRoot(within)) roots.unshift(within);
+  for (const root of roots) {
+    const load = root.getAttribute("data-l");
+    if (load === null || resumed.has(root)) attachRoot(root);
+    else attachLater(root, load);
+  }
+}
+
+function insert(node: Node, parent: Node, before: Node | null, resumed: readonly Node[] = []): void {
   if (holds(node, "SCRIPT")) throw new Lost();
   const live = document.importNode(node, true);
   parent.insertBefore(live, before);
   pair(node, live);
   const element = elementOf(live);
-  if (element !== undefined) attachAll(element);
+  if (element !== undefined) attachAll(element, new Set(resumed.map((root) => pairs.get(root))));
 }
 
 function remove(node: Node): void {
@@ -108,19 +198,33 @@ function remove(node: Node): void {
   live.parentNode?.removeChild(live);
 }
 
-function replace(from: Node, to: Node): void {
+function replace(from: Node, to: Node, resumed: readonly Node[] = []): void {
   const live = liveOf(from);
   const parent = live.parentNode;
   if (parent === null || holds(from, "SCRIPT")) throw new Lost();
   const after = live.nextSibling;
   dispose(live);
   parent.removeChild(live);
-  insert(to, parent, after);
+  insert(to, parent, after, resumed);
 }
 
 function syncAttributes(from: Element, to: Element, live: Element): void {
   for (const name of from.getAttributeNames()) if (!to.hasAttribute(name)) live.removeAttribute(name);
   for (const { name, value } of to.attributes) if (from.getAttribute(name) !== value) live.setAttribute(name, value);
+}
+
+function rootsIn(node: Node): Element[] {
+  const element = elementOf(node);
+  if (element === undefined) return [];
+  return [...(isRoot(element) ? [element] : []), ...element.querySelectorAll("[data-c]")];
+}
+
+function attachedIn(from: Node, to: Node): Element[] {
+  const before = rootsIn(from);
+  return rootsIn(to).filter((root, index) => {
+    const old = before[index];
+    return old !== undefined && old.getAttribute("data-c") === root.getAttribute("data-c") && isAttached(old);
+  });
 }
 
 function patch(from: Node, to: Node): void {
@@ -132,7 +236,7 @@ function patch(from: Node, to: Node): void {
   const a = elementOf(from);
   const b = elementOf(to);
   if (from.nodeName !== to.nodeName || isRoot(from) || isRoot(to) || ["NOSCRIPT", "TEMPLATE"].includes(from.nodeName)) {
-    replace(from, to);
+    replace(from, to, attachedIn(from, to));
     return;
   }
   const live = liveOf(from);
@@ -161,10 +265,14 @@ function patch(from: Node, to: Node): void {
 
 async function load(components: PageInfo["components"]): Promise<void> {
   await Promise.all(
-    Object.entries(components).map(async ([id, { url, code }]) => {
-      if (attachers.get(id)?.code === code) return;
+    Object.entries(components).map(async ([id, { url, code, eager }]) => {
+      const { attach, code: old } = attachers.get(id) ?? {};
+      if (attach === undefined ? !eager : old === code) {
+        attachers.set(id, { url, code, attach });
+        return;
+      }
       const module = (await import(url)) as { default: Attach };
-      attachers.set(id, { code, attach: module.default });
+      attachers.set(id, { url, code, attach: module.default });
       forgetReports(id);
     }),
   );
@@ -175,7 +283,7 @@ function ownersReach(root: Element): Element {
     const marker = element.getAttribute("data-r");
     if (marker === null) continue;
     const owner = element.closest(`[data-c="${marker.slice(0, marker.lastIndexOf("."))}"]`);
-    if (owner !== null && owner !== root && owner.contains(root)) return ownersReach(owner);
+    if (owner !== null && owner !== root && owner.contains(root) && isAttached(owner)) return ownersReach(owner);
   }
   return root;
 }
@@ -185,11 +293,11 @@ function restoreStale(): void {
   for (const root of server.querySelectorAll("[data-c]")) {
     const component = attachers.get(root.getAttribute("data-c") ?? "");
     const instance = instances.get(pairs.get(root) as Element);
-    if (component !== undefined && instance?.code !== component.code) roots.add(ownersReach(root));
+    if (component !== undefined && instance !== undefined && instance.code !== component.code) roots.add(ownersReach(root));
   }
   for (const root of roots) {
     if ([...roots].some((other) => other !== root && other.contains(root))) continue;
-    replace(root, root);
+    replace(root, root, attachedIn(root, root));
   }
 }
 
@@ -228,19 +336,13 @@ function swapStylesheets(changes: readonly { from: string; to: string }[]): void
 
 function listen(id: string, page: PageInfo): void {
   const source = new EventSource(new URL("events", import.meta.url));
-  let queue: Promise<unknown> = Promise.resolve();
   const on = <T>(type: string, handle: (data: T & { server: string; version: number }) => void | Promise<void>): void => {
     source.addEventListener(type, (event) => {
       const data = JSON.parse((event as MessageEvent<string>).data);
-      queue = queue.then(async () => {
+      void enqueue(async () => {
         if (data.server !== id) return location.reload();
         if (page.html === "" && (type !== "error" || data.version !== page.version)) return location.reload();
-        try {
-          await handle(data);
-        } catch (error) {
-          if (!(error instanceof Lost)) console.error(error);
-          location.reload();
-        }
+        await handle(data);
       });
     });
   };
@@ -253,7 +355,7 @@ function listen(id: string, page: PageInfo): void {
   on("html", refresh);
   on<{ components: readonly { id: string; url: string; code: string }[] }>("component", async (data) => {
     const used = data.components.filter(({ id: changed }) => attachers.has(changed));
-    await load(Object.fromEntries(used.map((component) => [component.id, component])));
+    await load(Object.fromEntries(used.map((component) => [component.id, { ...component, eager: false }])));
     restoreStale();
     version = data.version;
   });
@@ -267,13 +369,13 @@ function listen(id: string, page: PageInfo): void {
 function explain(info: NonNullable<PageInfo["explain"]>): void {
   const draw = (): void => {
     showLabels(
-      [...instances].flatMap(([element, { id }]) => {
-        const about = info[id];
+      [...instances.keys(), ...waiting.keys()].flatMap((element) => {
+        const about = info[element.getAttribute("data-c") ?? ""];
         if (about === undefined) return [];
         const captured = element.getAttribute("data-p");
         const values = captured === null ? [] : (JSON.parse(captured) as unknown[]);
         const captures = values.map((value, index) => `\n  ${about.captures[index] ?? index}: ${JSON.stringify(value).slice(0, 80)}`);
-        return [{ element, text: `${about.name}  ${about.bytes} bytes, load ${about.load}, ${captured?.length ?? 0} captured${captures.join("")}` }];
+        return [{ element, text: `${about.name}  ${about.bytes} bytes, load ${element.getAttribute("data-l") ?? "eager"}, ${captured?.length ?? 0} captured${captures.join("")}` }];
       }),
     );
   };
@@ -290,7 +392,8 @@ export function start(page: PageInfo, attach: Readonly<Record<string, Attach>>):
   if (page.html !== "") {
     server = parse(page.html);
     pair(server.documentElement, document.documentElement);
-    for (const [id, fn] of Object.entries(attach)) attachers.set(id, { code: page.components[id]?.code ?? "", attach: fn });
+    strategies = page.load ?? strategies;
+    for (const [id, { url, code }] of Object.entries(page.components)) attachers.set(id, { url, code, attach: attach[id] });
     attachAll(document);
     if (page.explain !== undefined) explain(page.explain);
   }

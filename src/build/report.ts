@@ -47,12 +47,13 @@ export function jsonReport(report: Report): string {
 export function pageScript(
   entry: string | undefined,
   chunks: readonly { path: string; contents: Uint8Array }[],
+  lazy: readonly { path: string }[] = [],
 ): Pick<PageReport, "scriptBytes" | "scriptGzipBytes" | "chunks"> {
   if (entry === undefined) return { scriptBytes: 0, scriptGzipBytes: 0, chunks: [] };
   const bytes = Buffer.concat([Buffer.from(entry), ...chunks.map((chunk) => chunk.contents)]);
   return {
     scriptBytes: bytes.byteLength,
     scriptGzipBytes: gzipSync(bytes, { level: 9 }).byteLength,
-    chunks: chunks.map((chunk) => chunk.path),
+    chunks: [...chunks, ...lazy].map((chunk) => chunk.path),
   };
 }

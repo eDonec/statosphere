@@ -1,9 +1,16 @@
+interface Function {
+  with<Props>(this: JSX.Behaviour<Props>, props: NoInfer<Props>): JSX.BehaviourReference;
+}
+
 declare namespace JSX {
   type Value = string | number | boolean | null | undefined;
   type Class = Value | readonly Class[] | { readonly [name: string]: boolean | null | undefined };
   type Style = string | { readonly [property: string]: string | number | boolean | null | undefined };
   type Key = string | number;
   type Load = "eager" | "visible" | "idle" | "interact" | { readonly media: string };
+  // biome-ignore lint/suspicious/noConfusingVoidType: a behaviour returns nothing or its cleanup
+  type Behaviour<Props = never> = (root: never, props: Props) => void | (() => void);
+  type BehaviourReference = import("../../dist/render/behaviour.js").BehaviourReference;
   type Handler = (event: Event) => void;
   type Child = import("../../dist/index.js").Children;
   type Element = import("../../dist/render/html.js").Html;
@@ -20,7 +27,7 @@ declare namespace JSX {
     key?: Key;
     load?: Load;
     ref?: globalThis.Element | readonly globalThis.Element[];
-    use?: unknown;
+    use?: Behaviour | BehaviourReference;
     [handler: `on${Capitalize<string>}`]: Handler | undefined;
     [data: `data-${string}`]: Value;
   }

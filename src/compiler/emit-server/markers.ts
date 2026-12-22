@@ -57,5 +57,5 @@ export function rootPart(out: Splice, component: ComponentModel, source: string)
     if (state !== undefined) out.insert(state.name, capture.expression.start);
     else copyChain(out, source, capture.expression);
   });
-  out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}])`);
+  out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load)`);
 }

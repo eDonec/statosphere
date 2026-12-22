@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { after, before, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { build as esbuild, type OnResolveArgs, type Plugin } from "esbuild";
+import { build as esbuild, type OnResolveArgs, type Plugin, transformSync } from "esbuild";
 import { pageEntry } from "../src/build/entry.ts";
 import { type BuildResult, build } from "../src/build/index.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
@@ -321,7 +321,7 @@ describe("how a module's imports are found", () => {
         base: "/",
         assetsDir: "_stato",
         siteResolve,
-        record: { modules: new Map(), assets: new Map(), diagnostics: [] },
+        record: { modules: new Map(), assets: new Map(), behaviours: new Set(), diagnostics: [] },
         models: new Map(),
         ids: new Map(),
       });
@@ -843,10 +843,12 @@ describe("the page entry, preloads and script bytes", () => {
     assert.match(textReport(result.report), new RegExp(`index\\.html\\s+\\d+ B HTML\\s+${page.scriptBytes} B script`));
   });
 
+  const { load } = validateConfig({ site: "https://example.com" });
+
   test("pageEntry: none for a page with no live component, the fixed template for one, and names in id order for two", () => {
-    assert.equal(pageEntry([], new Map()), undefined);
+    assert.equal(pageEntry([], new Map(), load), undefined);
     assert.equal(
-      pageEntry([{ id: "uhwz", load: "eager" }], new Map([["uhwz", "/_stato/counter-4F1A2B3C.js"]])),
+      pageEntry([{ id: "uhwz", load: "eager" }], new Map([["uhwz", "/_stato/counter-4F1A2B3C.js"]]), load),
       'import a from"/_stato/counter-4F1A2B3C.js";const M={uhwz:a};for(const r of document.querySelectorAll("[data-c]"))try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}',
     );
     assert.equal(
@@ -859,8 +861,63 @@ describe("the page entry, preloads and script bytes", () => {
           ["dyur", "/_stato/tabs-1.js"],
           ["zzzz", "/a</script>/z.js"],
         ]),
+        load,
       ),
       'import a from"/_stato/tabs-1.js";import b from"/a\\u003c/script>/z.js";const M={dyur:a,zzzz:b};for(const r of document.querySelectorAll("[data-c]"))try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}',
     );
+  });
+
+  const attach = 'A=(f,r)=>{try{f(r);r.dataset.enhanced=""}catch(e){reportError(e)}},';
+  const query = "Q=(s,f)=>document.querySelectorAll(s).forEach(f);";
+  const chunks = new Map(
+    ["counter", "ambient_video", "tabs", "carousel_client", "tooltip"].map((name, index) => [`aaa${index}`, `/_stato/${name}-4F1A2B3C.js`]),
+  );
+  const blocks = {
+    visible: /^Q\("\[data-l\^=v\]",r=>new IntersectionObserver\(.*rootMargin:"200px"[^;]*;$/,
+    idle: /^Q\("\[data-l\^=id\]",.*requestIdleCallback.*setTimeout\(f,2000\)[^;]*;$/,
+    interact: /^Q\("\[data-l\^=in\]",.*"pointerenter","focusin","touchstart".*;$/,
+    media: /^Q\("\[data-l\^=m\]",.*matchMedia\(r\.dataset\.l\.slice\(6\)\).*;$/,
+  };
+
+  test("pageEntry writes one dynamic import and only the block of the strategy present", () => {
+    for (const [name, block] of Object.entries(blocks)) {
+      const entry = pageEntry([{ id: "aaa0", load: name }], chunks, load) ?? "";
+      const start = `const L={aaa0:"/_stato/counter-4F1A2B3C.js"},${attach}F=async r=>A((await import(L[r.dataset.c])).default,r),${query}`;
+      assert.ok(entry.startsWith(start), entry);
+      assert.match(entry.slice(start.length), block);
+      transformSync(entry, { format: "esm" });
+      const marks = { visible: "IntersectionObserver", idle: "requestIdleCallback", interact: "pointerenter", media: "matchMedia" };
+      for (const [other, mark] of Object.entries(marks)) assert.equal(entry.includes(mark), other === name, `${mark} in the entry of ${name}`);
+    }
+  });
+
+  test("pageEntry with every strategy attaches the eager roots first, then writes the blocks in a fixed order", () => {
+    const names = ["eager", "visible", "idle", "interact", "media"];
+    const all = pageEntry(names.map((name, index) => ({ id: `aaa${index}`, load: name })).reverse(), chunks, load) ?? "";
+    transformSync(all, { format: "esm" });
+    assert.ok(all.startsWith('import a from"/_stato/counter-4F1A2B3C.js";const M={aaa0:a},L={aaa1:'));
+    assert.ok(all.includes('Q("[data-c]:not([data-l])",r=>A(M[r.dataset.c],r));'));
+    const places = ["^=v]", "^=id]", "^=in]", "^=m]"].map((text) => all.indexOf(text));
+    assert.ok(places[0] !== -1 && places.join() === [...places].sort((a, b) => a - b).join(), places.join());
+  });
+
+  test("pageEntry imports a component used eagerly and lazily once, statically", () => {
+    const entry = pageEntry([{ id: "aaa0", load: "eager" }, { id: "aaa0", load: "idle" }, { id: "aaa0", load: "visible" }], chunks, load) ?? "";
+    assert.equal(entry.split("/_stato/counter-4F1A2B3C.js").length, 2);
+    assert.ok(entry.includes("F=async r=>A(M[r.dataset.c],r)"));
+    assert.ok(!entry.includes("import("));
+    const mixed = pageEntry([{ id: "aaa0", load: "eager" }, { id: "aaa0", load: "idle" }, { id: "aaa1", load: "idle" }], chunks, load) ?? "";
+    assert.ok(mixed.includes('L={aaa1:"/_stato/ambient_video-4F1A2B3C.js"},'));
+    assert.ok(mixed.includes("A(M[r.dataset.c]||(await import(L[r.dataset.c])).default,r)"));
+  });
+
+  test("pageEntry keeps its own names apart from those of many imports, and escapes every URL and the margin", () => {
+    const many = Array.from({ length: 60 }, (_, index) => `b${String(index).padStart(3, "0")}`);
+    const urls = new Map(many.map((id) => [id, `/a</script>/${id}.js`]));
+    const uses = many.flatMap((id) => ["eager", "visible", "idle", "interact", "media"].map((name) => ({ id, load: name })));
+    const entry = pageEntry([...uses, { id: "lazy", load: "idle" }], new Map([...urls, ["lazy", "/a</script>/l.js"]]), { ...load, visibleMargin: "0px" }) ?? "";
+    transformSync(entry, { format: "esm" });
+    assert.ok(!entry.includes("</script"));
+    assert.ok(entry.includes('rootMargin:"0px"'));
   });
 });

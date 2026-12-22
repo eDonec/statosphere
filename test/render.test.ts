@@ -9,6 +9,7 @@ import {
   $e,
   $h,
   $head,
+  $l,
   $n,
   $r,
   $t,
@@ -540,6 +541,40 @@ describe("serialise, $c and $v", () => {
         ["SS2020", 9, "The value captured here is not JSON: found undefined."],
       ],
     );
+  });
+
+  test("$l gives the text of data-l, nothing for eager, and refuses any other value, naming the usage", () => {
+    const l = (value: unknown): string | undefined => $l(value, "src/a.tsx", "3:7");
+    assert.equal(l(undefined), undefined);
+    assert.equal(l("eager"), undefined);
+    for (const name of ["visible", "idle", "interact"]) assert.equal(l(name), name);
+    assert.equal(l({ media: "(width > 40rem)" }), "media:(width > 40rem)");
+    for (const [value, given] of [
+      ["lazy", '"lazy"'],
+      ["media:(width > 1px)", '"media:(width > 1px)"'],
+      [null, "null"],
+      [true, "true"],
+      [{ media: " " }, "an object with no media query"],
+      [{ media: 1 }, "an object with no media query"],
+      [["visible"], "an object with no media query"],
+    ] as const) {
+      assert.throws(() => l(value), (error: Error) => error.message.startsWith(`src/a.tsx:3:7: The value of \`load\` is ${given}, `), given);
+    }
+  });
+
+  test("$c writes data-l after data-c and data-p, and finish lists one entry per component and strategy", () => {
+    const ctx = createContext(site);
+    assert.equal($c(ctx, "wxyz", "src/b.tsx", [1], [0], "media:(width > 1px)"), ' data-c="wxyz" data-p="[1]" data-l="media:(width &gt; 1px)"');
+    assert.equal($c(ctx, "wxyz", "src/b.tsx", [], [], "media:print"), ' data-c="wxyz" data-l="media:print"');
+    $c(ctx, "wxyz", "src/b.tsx", [2], [0]);
+    $c(ctx, "abcd", "src/a.tsx", [], [], "visible");
+    const { usage } = finish(ctx, "");
+    assert.deepEqual(usage.components, [
+      { id: "abcd", load: "visible" },
+      { id: "wxyz", load: "eager" },
+      { id: "wxyz", load: "media" },
+    ]);
+    assert.deepEqual(usage.captures.map(({ component, bytes }) => [component, bytes]), [["abcd", 0], ["wxyz", 6]]);
   });
 
   test("finish lists each component once, eager, sorted by id, with the bytes of data-p its instances wrote", () => {

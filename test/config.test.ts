@@ -165,7 +165,6 @@ test("an option of a later milestone accepts only its default", () => {
       csp: defaults.csp,
       budgets: defaults.budgets,
       redirects: {},
-      load: defaults.load,
       speculation: false,
     }),
     defaults,
@@ -176,10 +175,21 @@ test("an option of a later milestone accepts only its default", () => {
   refusal({ site, csp: { ...defaults.csp, "connect-src": "'self' https://api.example.com" } }, "csp");
   refusal({ site, budgets: { ...defaults.budgets, component: 1 } }, "budgets");
   refusal({ site, redirects: { "/old/": "/new/" } }, "redirects");
-  refusal({ site, load: { visibleMargin: "0px", idleTimeout: 2000 } }, "load");
   refusal({ site, speculation: true }, "speculation");
   assert.throws(() => validateConfig({ site, scripts: "inline" }), /M7/);
-  assert.throws(() => validateConfig({ site, load: {} }), /M3/);
+});
+
+test("load takes a margin and a timeout, and a key left out keeps its default", () => {
+  const site = "https://example.com";
+  assert.deepEqual(validateConfig({ site }).load, { visibleMargin: "200px", idleTimeout: 2000 });
+  assert.deepEqual(validateConfig(defineConfig({ site, load: { idleTimeout: 0 } })).load, { visibleMargin: "200px", idleTimeout: 0 });
+  assert.deepEqual(validateConfig({ site, load: { visibleMargin: undefined, idleTimeout: undefined } }).load, { visibleMargin: "200px", idleTimeout: 2000 });
+  for (const visibleMargin of ["0px", "10%", "-20px 5.5%", "1px 2px 3px", " 1px  2px 3px 4% "]) {
+    assert.deepEqual(validateConfig({ site, load: { visibleMargin } }).load, { visibleMargin, idleTimeout: 2000 });
+  }
+  for (const visibleMargin of ["", "0", "200", "2em", "1px,2px", "1px 2px 3px 4px 5px", 200, null]) refusal({ site, load: { visibleMargin } }, "load");
+  for (const idleTimeout of [-1, 1.5, "2000", null, Number.NaN, Number.POSITIVE_INFINITY]) refusal({ site, load: { idleTimeout } }, "load");
+  for (const load of ["visible", null, [], { margin: "1px" }]) refusal({ site, load }, "load");
 });
 
 test("a stato.config.ts written in TypeScript loads", async () => {

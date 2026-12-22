@@ -313,16 +313,15 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return files.filter((file) => file.path.endsWith(".js")).reduce((sum, file) => sum + file.contents.byteLength, 0);
   };
 
-  const explain = async (build: GoodBuild, live: readonly { id: string; load: string }[]): Promise<Record<string, Explained>> => {
+  const explain = async (build: GoodBuild, live: ReadonlySet<string>): Promise<Record<string, Explained>> => {
     const out: Record<string, Explained> = {};
-    for (const { id: component, load } of live) {
+    for (const component of live) {
       const found = findComponent(build.server.models, component);
       if (found === undefined) continue;
       out[component] = {
         name: found.component.name,
         file: found.analysis.model.file,
         bytes: await componentBytes(build, component),
-        load,
         captures: captureNames(found),
       };
     }
@@ -374,7 +373,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
             html,
             components: pageComponents(usage, build.client),
             errors,
-            ...(wanted === true ? { explain: await explain(build, usage.components) } : {}),
+            load: build.config.load,
+            ...(wanted === true ? { explain: await explain(build, new Set(usage.components.map((component) => component.id))) } : {}),
           };
           return { ok: true, page: entry === undefined ? html : finalise(entry), info };
         } catch (error) {

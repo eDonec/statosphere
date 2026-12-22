@@ -5,6 +5,7 @@ import { isUrlAttribute, rawTextElements } from "../html-tables.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
   type ComponentFunction,
+  findJsxAttribute,
   isBlock,
   isCallExpression,
   isComponentFunction,
@@ -58,6 +59,7 @@ function contextUse(node: Node, tags: readonly TagUse[], headNames: ReadonlySet<
   const names = hostNames(tags, node);
   if (names === undefined) return headNames.has(tag) ? `\`<${tag}>\`` : `The component call \`<${tag}>\``;
   if (names[0] !== tag) return `The tag \`<${tag}>\`, held in a variable,`;
+  if (findJsxAttribute(node, "use") !== undefined) return "The `use` attribute";
   for (const property of node.attributes.properties) {
     if (isJsxAttribute(property) && isUrlAttribute(jsxAttributeName(property).toLowerCase(), tag)) {
       return `The URL attribute \`${jsxAttributeName(property)}\` on \`<${tag}>\``;
@@ -139,7 +141,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   });
   const headNames = headImportNames(tree);
   refuseContextOutsideComponents(tree, source, file, new Set(components), tags, headNames);
+  const liveStarts = new Set(input.model?.components.filter((component) => component.live).map((component) => component.fn.start));
   for (const fn of components) {
+    const context = liveStarts.has(fn.getStart()) ? "$ctx: RenderContext, $load?: string" : "$ctx: RenderContext";
     const params = fn.parameters;
     const first = params[0];
     if (first?.dotDotDotToken !== undefined) {
@@ -151,12 +155,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       );
     }
     if (first === undefined) {
-      insert(params.pos, "$props: unknown, $ctx: RenderContext");
+      insert(params.pos, `$props: unknown, ${context}`);
     } else if (source[params.pos - 1] === "(") {
-      insert(first.end, ", $ctx: RenderContext");
+      insert(first.end, `, ${context}`);
     } else {
       insert(first.getStart(), "(");
-      insert(first.end, ", $ctx: RenderContext)");
+      insert(first.end, `, ${context})`);
     }
     const body = fn.body;
     if (body === undefined) continue;
