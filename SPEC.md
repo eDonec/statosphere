@@ -415,10 +415,11 @@ The same rules apply at build time and to bindings in the browser.
 | `data-*`                                     | present, empty | absent    | absent              | string            |
 | Everything else                              | present, empty | absent    | absent              | string            |
 
+- HTML has no `value` attribute on `<select>` and `<textarea>`. At build time `value` on a `<select>` marks the matching `<option>` as `selected`, and `value` on a `<textarea>` is written as its text. A `<textarea>` with both `value` and children is a build error with no `SS` code.
 - `hidden` is an HTML boolean, so `hidden="until-found"` renders as `hidden`.
 - `class` accepts a string, an array (falsy entries dropped, nested arrays flattened) or an object of `name: boolean`.
 - `style` accepts a string or an object. In the object form, keys are CSS property names as written in CSS, including custom properties: `style={{ "--progress": pct }}`.
-- `key` is consumed by the compiler ([section 11](#11-lists)). `ref`, `use` and `load` are reserved ([sections 8.5](#85-refs), [14](#14-behaviours-the-escape-hatch), [10.3](#103-load-strategies)).
+- `key` is consumed by the compiler ([section 11](#11-lists)): it is removed from the output on every tag, components included, and is required only on the rows of [section 11](#11-lists). A `key` that reads state is refused. `ref`, `use` and `load` are reserved ([sections 8.5](#85-refs), [14](#14-behaviours-the-escape-hatch), [10.3](#103-load-strategies)).
 
 ### 7.4 Children and escaping
 
@@ -681,20 +682,21 @@ A captured value is serialised into the HTML at build time and read back at atta
 | Instance values over 2 KB in total | A data island: `<script type="application/json" data-d>` inside the root |
 | Loop index                         | `data-i` on the marked element                                           |
 | Other per-iteration values         | `data-v` on the marked element                                           |
-| Row data for a projection          | A data island, one entry per row ([section 11.1](#111-projections))      |
+| Row data for a projection          | A data island, one entry per source row ([section 11.1](#111-projections)) |
 
 `data-v` holds the raw text when the capture is one `string`, the decimal form when it is one `number`, and a JSON array otherwise. The compiler reads the static type to choose.
 
 - **Capture order** is the source order of the first read in client code. Two reads of the same chain share one slot. A state initialiser that is not a literal ([8.2](#82-state)) is one capture of its whole value.
-- **Before Milestone 4** every instance capture goes to `data-p`, whatever its size; the data island arrives with M4.
+- **When there is an island.** The limit is 2048 bytes of UTF-8 JSON, measured for each instance. Only a component with a capture whose type has no bound on its size, one that holds a `string` or an array, can pass it, and only its chunk looks for an island. A component with a projection keeps all its instance captures in the island, whatever their size. The island is the last child of the root. A root that cannot hold a `<script>` keeps `data-p` at any size: a void element, `<textarea>`, `<title>`, `<option>`, `<colgroup>`, `<style>`, `<script>`, `<iframe>`, `<noscript>`, an SVG or MathML element, and a root whose whole text is a binding ([8.6](#86-text-bindings)).
 - **Loops.** A marked element inside a `.map()` callback gets `data-i` when client code on that element reads the callback's index, and `data-v` when it reads another name of the callback. The index is always read from `data-i`, never from the element's position in a match list, which is wrong for a nested loop and for a result passed through `.filter()` or `.reverse()`. Client code that reads a name of an outer loop's callback is refused until a milestone builds it ([section 26](#26-milestones)).
 - **Zero or several.** A marked element is looked up with `querySelector` when the component's `return` reaches it through host elements only. Any other marked element (in a loop, under a build-time condition, inside a component's children) is looked up with `querySelectorAll` and every statement about it runs for each match, so an element the build did not render does not break attach.
 
 Rules:
 
-- **Only what is read is captured.** For `p.name` and `p.team`, only `name` and `team` are serialised. A capture is the longest chain of plain property reads, and it stops before a call: `user.name.toUpperCase()` captures `user.name`, and a bare name or `items.map(f)` captures the whole value. The build evaluates the chain with `?.` at each step, so a chain under a build-time condition that is false yields `null` and does not stop the render. For a computed key such as `p[sortBy]`, the key's type must be a finite union of string literals; the compiler captures those fields. Anything wider is `SS1130`.
+- **Only what is read is captured.** For `p.name` and `p.team`, only `name` and `team` are serialised. A capture is the longest chain of plain property reads, and it stops before a call: `user.name.toUpperCase()` captures `user.name`, and a bare name or `items.map(f)` captures the whole value. The build evaluates the chain with `?.` at each step, so a chain under a build-time condition that is false yields `null` and does not stop the render. For a computed key such as `p[sortBy]`, the key's type must be a finite union of string literals; the compiler captures those fields as one object, and a read after the key (`p[sortBy].title`) narrows no further. Anything wider is `SS1130`.
+- **Fields of an array.** When client code reads a build-time array only through a projection ([11.1](#111-projections)), each item is captured with the fields the `.filter()` and `.toSorted()` callbacks read, through plain object types to any depth. The whole item is captured when a callback is passed by name or uses the item as a whole, and when client code uses the projected array other than through `.length`, a further chain or the projection itself. Each captured field is checked as a capture of its own, so a `Date` field that no callback reads is no error.
 - **Values must be JSON-serialisable**: strings, finite numbers, booleans, `null`, arrays and plain objects. The compiler checks the static type (`SS1131`) and the build checks the actual value (`SS2020`). `undefined` in an object is dropped; `Date`, `Map`, class instances, functions and JSX are refused. The accepted static types are `string`, `number`, `boolean`, `null`, literal and enum types and unions of those; arrays and tuples of accepted types; and plain object types whose properties are accepted or `undefined`, to three levels. Everything else is `SS1131`, including `any`, `unknown`, an error type, `undefined` outside an object property, a type parameter and a fourth level. At build time `NaN`, `Infinity`, `-Infinity`, `-0` and `undefined` outside an object property are `SS2020`, because `JSON.stringify` would write another value in their place.
-- **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. The check follows the value through direct `const` and `let` initialisers in the component body and through a destructuring of `process.env`; it does not follow a value passed in as a prop or held at module scope. `stato build --report` and `stato explain` list every captured field. The build warns when one instance captures more than 10 KB (`SS3020`).
+- **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. The check follows the value through direct `const` and `let` initialisers in the component body and through a destructuring of `process.env`; it does not follow a value passed in as a prop or held at module scope. `stato build --report` and `stato explain` list every captured field. The build warns when one instance captures more than 10240 bytes of JSON on its root, in `data-p` or in the island (`SS3020`). `data-v` is not counted.
 - Assigning to a captured value from client code is `SS1133`. Make it state.
 - Client code that references `process`, a `node:` module or a module that imports one fails with `SS1134`. A bare specifier that is also the name of a Node built-in, such as `events` or `buffer`, is resolved like any other package first: when a package of that name is installed it is bundled, and the import is a Node module only when none is.
 - **Module-scope names are bundled as code, not captured as values.** The declaration goes into the chunk and its initialiser runs again in the browser. An initialiser that only the build can run, because it uses `await`, reads a file, holds JSX or reaches anything the previous rule refuses, is `SS1134` when client code reads the name. To use such a value in client code, read it into a local in the component body: it is then a capture, narrowed and checked like any other.
@@ -711,7 +713,12 @@ Rules:
 
 Browsers restore form values on back navigation and reload. So at attach, state bound to a control starts from **the control's current value**, not the build-time initial value. If it differs, the component flushes once. There is no two-way binding sugar in version 1.
 
-State bound to `value` must be a `string` or a `number`, and state bound to `checked` a `boolean` (`SS1142`). A control's value is always a string, so a `number` state is read back at attach as `+el.value`.
+- **Which state is read back.** The binding is the state variable alone, and the control has exactly one copy outside every branch. With several such controls for one variable, the first in source order is read.
+- **Every other control binding** is written once at attach, so a value the browser restored cannot disagree with the state: one with a longer expression, such as `checked={plan === "pro"}` on a radio button, and one in a loop or a branch.
+- `value` on an `<input>` whose `type` is written as `checkbox`, `radio`, `button`, `submit`, `reset`, `hidden`, `image` or `file` is not read back, because the visitor does not edit it.
+- A binding sets the property of the control, not the attribute. At build time the initial value is written as [7.3](#73-attribute-values) says.
+
+State bound to `value` must be a `string` or a `number`, and state bound to `checked` a `boolean` (`SS1142`). The rule reads the type of the bound expression: every member of it is a string, or every member is a number, or it is a boolean. `null`, `undefined`, a mix of `string` and `number`, `any` and `unknown` are refused. A control's value is always a string, so a `number` state is read back at attach as `+el.value`.
 
 ### 8.10 `$effect`
 
@@ -745,8 +752,9 @@ A nested function in client code that can assign state is a run each time it is 
 
 A client function may be named as a value in client code, as in `addEventListener("resize", measure)`. When it can assign state, the value is a wrapper that calls it and flushes. There is one wrapper per function, the same object at every use, so `removeEventListener` finds it. In code the build evaluates, a client function named as a value is refused.
 
-Three rules cover what happens inside a run:
+Four rules cover what happens inside a run and its flush:
 
+- **A projection is computed once per flush.** Every binding of one flush reads the same array ([11.1](#111-projections)).
 - **Reads are current.** A derived constant or a projection read in client code reflects every assignment made so far in the run, not the last flush. The compiler recomputes it at the read when state it depends on was assigned earlier in the run.
 - **A run that throws still flushes.** The DOM then matches the state assigned before the error, and the error propagates as it would in plain code.
 - **Runs nest, flushes do not.** A run started inside another run, such as a handler triggered by `focus()`, `click()` or `dispatchEvent`, flushes when it returns, and the outer run flushes again at its own end. A component's flush never re-enters itself: assignments made while it is flushing are handled by a further pass ([8.10](#810-effect)).
@@ -920,12 +928,12 @@ Observers, timers, `matchMedia` and `window` listeners are plain browser code in
 For one instance:
 
 1. Read captures.
-2. Initialise state. Control-bound state reads the DOM ([8.9](#89-form-controls)). Live props take any value the parent has already pushed ([8.12](#812-live-props)).
+2. Initialise state. Control-bound state reads the DOM ([8.9](#89-form-controls)), before anything the author wrote can run. Live props take any value the parent has already pushed ([8.12](#812-live-props)).
 3. Resolve refs and markers.
 4. Register listeners.
 5. Run `$client` bodies.
-6. Flush once if step 2 found a difference.
-7. Run each effect once.
+6. Flush once if step 2 found a difference, and write the controls that step 2 did not read ([8.9](#89-form-controls)).
+7. Run each effect once. In a component with effects, step 6 and this step are one flush.
 8. The page entry sets `data-enhanced` on the root.
 
 Across instances, eager roots attach in document order. A parent therefore attaches before any live component inside it.
@@ -1050,23 +1058,28 @@ const shown = $derived(
 <p hidden={shown.length > 0}>No matches</p>
 ```
 
-A projection is a build-time array followed by any chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` whose arguments read state, ending in a `.map()` in JSX. The chain is written inline in JSX or in a `$derived`. `.sort()` and `.reverse()` mutate and are `SS1102`.
+A projection is a build-time array followed by any chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` whose arguments read state, ending in a `.map()` in JSX. The chain is written inline in JSX or in a `$derived`, and may start from another `$derived` that is itself such a chain, so a page of the filtered rows is `shown.slice(from, from + size)`. `.sort()` and `.reverse()` mutate and are `SS1102`.
+
+- The array is a name, or a chain of property reads, that holds a build-time value or a module-scope value.
+- The `.map()` is the whole of a `{…}` child, and its callback is written in place and returns the row.
+- The component's `return` reaches the projection through host elements and through branches with one copy. In a loop, in the children of a component, and inside `<svg>` or `<math>` it is refused.
 
 At build time:
 
 - **Every source row is rendered.** Rows in the initial projection come first, in projected order. The rest follow with `hidden`.
-- Each row root must be a host element with a `key` (`SS1300`, `SS1301`). Keys must be unique strings or numbers (`SS2040`).
-- The fields that the filter and sort callbacks read are written to a data island, one entry per row, in the same order as the rows. Fields used only for rendering are not included.
+- Each row root must be one host element (`SS1300`) with a `key` (`SS1301`). A component, a fragment or a conditional is not one. Keys must be unique strings or numbers, and the same value may not appear twice in the array (`SS2040`), because the browser finds a row through its item.
+- `hidden` on a row root is refused: the projection owns it.
+- The fields that the filter and sort callbacks read are written to a data island, one entry per row, in the order of the source array, with the order of the rows in the page beside them. A sort that finds two rows equal keeps them in source order, so the browser needs it. Fields used only for rendering are not included ([8.8](#88-captures)).
 
 In the browser, a flush that touches the projection:
 
 1. Recomputes the projected order from the island.
 2. Sets `hidden` on every row not in it.
-3. Moves the rows that are in it into order, relative to the list's static siblings.
+3. Moves the rows that are in it into order, relative to the list's static siblings. Only a row that is out of place is moved. A row that is moved loses the focus inside it, as any node the DOM moves does.
 
 Other reads of the projection, such as `shown.length`, use the same recomputed array.
 
-Row content is build-time only. A binding inside a projected row may read state and the row's index and captures, like any element in a loop.
+Row content is build-time only. A binding inside a projected row may read state and the row's index and captures, like any element in a loop. The index of a row is its position in the page as built, hidden rows included, and never changes.
 
 Limits: every row ships in the HTML, and each flush touches every row. This is right for hundreds of rows and acceptable for a few thousand. Past that, the data belongs behind an API and a client list. The build warns above 2000 rows (`SS3030`).
 
@@ -1478,6 +1491,7 @@ For each component module:
 - A site module that client code imports is bundled as it is written, and its own module-scope code runs in the browser. `SS1134` covers a Node import anywhere in that graph and nothing else.
 - Generated names start with `$`. A declaration whose name starts with `$` in a module that holds a live component is refused.
 - State variables become locals. Assignments set the dirty bit; run boundaries call the flush.
+- A projection keeps its rows in an array and a map from item to row. A `$derived` projection that several bindings read is held in one variable, computed at the start of a pass ([11.1](#111-projections)).
 - Element lookups use `querySelector` on the root with the marker, and on the content of a branch template for elements inside an inactive branch ([8.7](#87-conditional-rendering)).
 - **Ownership.** A lookup must match only elements this instance rendered. When a component has `children` or JSX-valued props, or renders another component, a nested instance of the same component can sit inside its root. In that case the emitted lookup also checks that the element's nearest root of the same component, `closest("[data-c=<id>]")`, is this root. The test names the component's own id, because an element this instance rendered may sit inside the root of another live component it was passed to as children. The check is skipped only when the component's own JSX holds host elements only and its props type holds no `Html`. An element inside a branch template belongs to whichever instance owns the template, since a branch cannot contain a live root. The same test guards delegated listeners: a delegated handler ignores an event whose matched element belongs to a nested instance.
 - Framework helpers are imported from internal modules only where used ([section 25](#25-size-and-speed-budgets)).
@@ -2021,7 +2035,8 @@ A use in any other position is refused, with the `SS` code that covers it where 
 | A JSX expression that reads state and holds JSX (a branch) | M3 |
 | State assigned inside a function nested in client code, or after an `await`; a client function named anywhere but as a callee or as an `on*` value. Of [8.11](#811-flush-timing), M1 flushes when a handler returns | M3 |
 | A handler for `load` or `error` on `img`, or for `loadedmetadata`, `loadeddata` or `canplay` on `video` or `audio`; a handler for `scroll`, `wheel`, `touchstart` or `touchmove`. Of [9.2](#92-what-the-compiler-does-for-you), M1 builds delegation, non-bubbling events and the `Capture` suffix | M3 |
-| A `key` attribute; a `.map()` whose source reads state; `value` or `checked` bound to state on a form control; a computed key on a captured value | M4 |
+| A `key` attribute; a `.map()` over a projection of a build-time array ([11.1](#111-projections)); `value` or `checked` bound to state on a form control; a computed key on a captured value | M4 |
+| A `.map()` over an array held in state | M5 |
 | A call of `$resource`; a URL attribute bound to state, `data` on `<object>` included | M5 |
 | A call of `$context` or `$store`; state read in an attribute passed to a component | M6 |
 | A spread attribute on a host element; a live component declared inside another function, or with more than one `return`, or with a handler or binding on JSX outside its `return`; a `class`, `style` or text binding outside the forms of [8.4](#84-bindings) and [8.6](#86-text-bindings); a derived constant with a pattern outside [8.3](#83-derived-constants); client code that reads a name of an outer loop's callback; a marked element inside a nested function that is not the inline callback of a `.map()` call; `srcdoc` bound to state; an `on*` handler on a host element outside every component function | not assigned |
@@ -2030,7 +2045,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 
 **From Milestone 3.** The rows built by M3 are built, except `$use`, which arrives with contexts in M6. JSX in a module-scope declaration that client code reads is `SS1134`. The allowed positions grow to match: state and derived constants may be read in every function of client code, effects and `$client` bodies included, and in the condition of a branch; state may be assigned in every function of client code, after an `await` too; a client function may be named as a value in client code. Milestone 3 still refuses these by position, and no milestone is assigned to them:
 
-- An expression that reads state and holds JSX in a form other than those of [8.7](#87-conditional-rendering): `||`, `??`, an array, or a side that is none of those 8.7 allows, such as text. A `.map()` call whose source reads state is refused too, until M4.
+- An expression that reads state and holds JSX in a form other than those of [8.7](#87-conditional-rendering): `||`, `??`, an array, or a side that is none of those 8.7 allows, such as text.
 - A branch inside `<svg>` or `<math>`, or as a child of `<textarea>` or `<title>`.
 - `$effect` or `$client` outside the forms of [8.10](#810-effect) and [10.1](#101-client), and an `async` or generator function given to `$effect`.
 - `$ref` or `$ref.all` outside the form of [8.5](#85-refs), `ref` on a component or with a value that is not a ref, and `$ref.all` on an element inside a branch.
@@ -2040,6 +2055,12 @@ A use in any other position is refused, with the `SS` code that covers it where 
 - A `ref` that client code reads, on JSX outside the `return` of a live component.
 - A client function named as a value in code the build evaluates.
 - `load` on a tag the compiler cannot follow ([10.3](#103-load-strategies)), and `use` on a component.
+
+**From Milestone 4.** The rows built by M4 are built. Milestone 4 still refuses these by position, and no milestone is assigned to them:
+
+- A `.map()` over a value that depends on state and is not a chain of [11.1](#111-projections), such as `.flatMap()` or a call that returns an array.
+- A projection in a loop, in the children of a component, inside `<svg>` or `<math>`, or in a branch with several copies.
+- `hidden` on the row of a projection, and a `key` that reads state.
 
 1.0 is M0 to M6, about 31 weeks. M7 and M8 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
@@ -2227,3 +2248,17 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Tags held in a variable.** A tag whose static type is a union of host element names is that host element, for every rule. The type decides, not the declaration ([7.1](#71-components)).
 - **`SS1013`.** A tag in a variable whose type is not a union of host element names, or whose members a rule treats differently. A value outside the type at render is a build error with no `SS` code ([7.1](#71-components), [20](#20-diagnostics)).
 - **State in a tag.** The tag's value is a build-time value, because the browser cannot rename an element ([7.1](#71-components)).
+- **`key`.** Removed from the output on every tag and required only on a projected or client-list row ([7.3](#73-attribute-values)).
+- **`value` on `<select>` and `<textarea>`.** Written as a selected option and as text at build time ([7.3](#73-attribute-values)).
+- **What a projection may start from.** A build-time or module-scope array by name or property chain, or a derived constant that is itself a chain ([11.1](#111-projections)).
+- **Where a projection may sit.** Under host elements and branches with one copy ([11.1](#111-projections), [section 26](#26-milestones)).
+- **The order of the island.** Source order, with the order of the rows beside it: a stable sort needs it ([11.1](#111-projections)).
+- **The index of a projected row.** Its position in the page as built ([11.1](#111-projections)).
+- **Equal values in a projected array.** `SS2040`, like equal keys ([11.1](#111-projections)).
+- **Focus in a moved row.** Lost for a projection in M4; `reconcile` in M5 settles it for every list ([11.1](#111-projections)).
+- **One computation per flush.** For projections only; every other derived constant is still computed where it is read ([8.11](#811-flush-timing)).
+- **When there is an island.** Over 2048 bytes in one instance, or always with a projection; never in a root that cannot hold a `<script>` ([8.8](#88-captures)).
+- **Fields of a projected array.** Those the callbacks read; the whole item when a use cannot be followed ([8.8](#88-captures)).
+- **What `SS3020` counts.** The JSON of the root, over 10240 bytes ([8.8](#88-captures)).
+- **Which control is read at attach.** The first with one copy whose binding is the state alone; every other control is written from the state ([8.9](#89-form-controls), [10.2](#102-attach-order)).
+- **The types of `SS1142`.** All strings or all numbers for `value`, a boolean for `checked`, nothing else ([8.9](#89-form-controls)).
