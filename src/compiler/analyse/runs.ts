@@ -1,0 +1,413 @@
+import {
+  callsAtLoad,
+  type Identifier,
+  isArrowFunction,
+  isAwaitExpression,
+  isBinaryExpression,
+  isBlock,
+  isBreakStatement,
+  isCallExpression,
+  isCaseBlock,
+  isCaseClause,
+  isCatchClause,
+  isConditionalExpression,
+  isContinueStatement,
+  isDefaultClause,
+  isEmptyStatement,
+  isExpressionStatement,
+  isForInStatement,
+  isForOfStatement,
+  isForStatement,
+  isFunctionDeclaration,
+  isFunctionLikeDeclaration,
+  isIdentifier,
+  isIfStatement,
+  isLabeledStatement,
+  isNewExpression,
+  isPostfixUnaryExpression,
+  isPrefixUnaryExpression,
+  isPropertyDeclaration,
+  isReturnStatement,
+  isShorthandPropertyAssignment,
+  isTryStatement,
+  isVariableDeclaration,
+  isVariableDeclarationList,
+  isVariableStatement,
+  isVoidExpression,
+  isWrapper,
+  type Node,
+  SyntaxKind,
+  unwrap,
+  walk,
+} from "../ts/nodes.ts";
+import type { Names } from "./captures.ts";
+import { assignmentOf, assignsIn, callsMask, isCallee, isClientCode, maskOf, regionOf } from "./classify.ts";
+import { ownNodes } from "./components.ts";
+import { type BodyFunction, type ComponentWork, contains, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
+import type { Assignment, Range, Run } from "./model.ts";
+
+// Globals of the browser whose callback has the return type `undefined` in the HTML, DOM and observer standards.
+const discardingGlobals: ReadonlySet<string> = new Set([
+  "setTimeout",
+  "setInterval",
+  "requestAnimationFrame",
+  "requestIdleCallback",
+  "queueMicrotask",
+  "IntersectionObserver",
+  "ResizeObserver",
+  "MutationObserver",
+  "PerformanceObserver",
+]);
+
+const logical: ReadonlySet<SyntaxKind> = new Set([
+  SyntaxKind.AmpersandAmpersandToken,
+  SyntaxKind.BarBarToken,
+  SyntaxKind.QuestionQuestionToken,
+]);
+
+export function ownLevel(fn: Node, visit: (node: Node) => void): void {
+  walk(fn, (node) => {
+    if (node !== fn && isFunctionLikeDeclaration(node)) return false;
+    visit(node);
+    return undefined;
+  });
+}
+
+function hasAwait(root: Node): boolean {
+  let found = false;
+  ownLevel(root, (node) => {
+    if (isAwaitExpression(node)) found = true;
+  });
+  return found;
+}
+
+export function isAsync(fn: Node): boolean {
+  return "modifiers" in fn && ((fn.modifiers as readonly Node[] | undefined)?.some((m) => m.kind === SyntaxKind.AsyncKeyword) ?? false);
+}
+
+export function isGenerator(fn: Node): boolean {
+  return "asteriskToken" in fn && fn.asteriskToken !== undefined;
+}
+
+export function settles(fn: Node): boolean {
+  return isAsync(fn) && hasAwait(fn);
+}
+
+function bodyOf(fn: Node): Node | undefined {
+  return isFunctionLikeDeclaration(fn) ? fn.body : undefined;
+}
+
+interface Site {
+  node: Node;
+  mask: number;
+  called: BodyFunction | undefined;
+}
+
+function callOf(id: Node): Node {
+  let node = id;
+  while (!isCallExpression(node)) node = node.parent;
+  return node;
+}
+
+function sitesOf(names: Names, fn: Node): Site[] {
+  const found: Site[] = [];
+  ownLevel(fn, (node) => {
+    const own = names.get(node)?.own;
+    if (own?.kind === "state") {
+      const assignment = assignmentOf(node);
+      if (assignment !== undefined) found.push({ node: assignment, mask: 1 << own.state.bit, called: undefined });
+    } else if (own?.kind === "function" && isCallee(node) && !own.fn.settles && own.fn.run !== 0) {
+      found.push({ node: callOf(node), mask: own.fn.run, called: own.fn });
+    }
+  });
+  return found;
+}
+
+function isTransparent(node: Node): boolean {
+  return isWrapper(node) || isExpressionStatement(node) || isVoidExpression(node) || isCatchClause(node) || isVariableStatement(node) || isLabeledStatement(node) || isCaseBlock(node);
+}
+
+// Whether anything is evaluated in `fn` once `node` is, or, with `inside`, whether the end of its body is not reached.
+function evaluatesAfter(node: Node, fn: Node, inside: boolean): boolean {
+  let left = false;
+  const later = (statements: readonly Node[], current: Node): "nothing" | "something" | "returns" | "breaks" => {
+    for (const statement of statements.slice(statements.indexOf(current) + 1)) {
+      if (isReturnStatement(statement)) return inside || statement.expression !== undefined ? "something" : "returns";
+      if (isBreakStatement(statement) || isContinueStatement(statement)) return "breaks";
+      if (!isFunctionDeclaration(statement) && !isEmptyStatement(statement)) return "something";
+    }
+    return "nothing";
+  };
+  for (let current = node, parent = node.parent; current !== fn; current = parent, parent = parent.parent) {
+    if (parent === fn) return current !== bodyOf(fn);
+    if (isTryStatement(parent)) {
+      if (parent.finallyBlock !== undefined && current !== parent.finallyBlock) return true;
+    } else if (isReturnStatement(parent)) {
+      if (inside) return true;
+      left = true;
+    } else if (left || isTransparent(parent)) {
+      // Nothing is evaluated here.
+    } else if (isBlock(parent)) {
+      const next = later(parent.statements, current);
+      if (next === "something") return true;
+      left = next === "returns";
+    } else if (isCaseClause(parent) || isDefaultClause(parent)) {
+      const next = later(parent.statements, current);
+      const clauses: readonly Node[] = isCaseBlock(parent.parent) ? parent.parent.clauses : [];
+      if (next === "something" || parent.statements.every((s) => s !== current)) return true;
+      if (next === "nothing" && clauses.at(-1) !== parent) return true;
+      left = next === "returns";
+    } else if (isIfStatement(parent)) {
+      if (current === parent.expression) return true;
+    } else if (isConditionalExpression(parent)) {
+      if (current === parent.condition) return true;
+    } else if (isBinaryExpression(parent)) {
+      const { kind } = parent.operatorToken;
+      if (current === parent.left) return true;
+      const plain = kind === SyntaxKind.EqualsToken && isIdentifier(unwrap(parent.left));
+      if (kind !== SyntaxKind.CommaToken && !logical.has(kind) && !plain) return true;
+    } else if (isVariableDeclaration(parent)) {
+      if (!isIdentifier(parent.name)) return true;
+    } else if (isVariableDeclarationList(parent)) {
+      if (parent.declarations.at(-1) !== current) return true;
+    } else if (!isCaseBlock(current)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isGuarded(sites: readonly Site[], fn: Node, inside: boolean): boolean {
+  return sites.some(({ node, called }) => {
+    if (called?.follows === true || isForOfStatement(node) || isForInStatement(node)) return true;
+    const target = isBinaryExpression(node) ? unwrap(node.left) : undefined;
+    if (target !== undefined && !isIdentifier(target) && !isWrapper(target)) return true;
+    return evaluatesAfter(node, fn, inside);
+  });
+}
+
+function settleRuns(component: ComponentWork, names: Names): void {
+  const functions = component.syntax.bodyFunctions;
+  for (const fn of functions) fn.settles = settles(fn.fn);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const fn of functions) {
+      const mask = sitesOf(names, fn.fn).reduce((all, site) => all | site.mask, 0);
+      if (mask === fn.run) continue;
+      fn.run = mask;
+      changed = true;
+    }
+  }
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const fn of functions) {
+      if (fn.follows || !isGuarded(sitesOf(names, fn.fn), fn.fn, false)) continue;
+      fn.follows = true;
+      changed = true;
+    }
+  }
+}
+
+export interface OwnRun {
+  assigns: number;
+  flushes: boolean;
+  guarded: boolean;
+}
+
+export function ownRun(names: Names, fn: Node): OwnRun {
+  const sites = sitesOf(names, fn);
+  const assigns = sites.reduce((all, site) => all | site.mask, 0);
+  const flushes = assigns !== 0 && !settles(fn);
+  return { assigns, flushes, guarded: flushes && isGuarded(sites, fn, false) };
+}
+
+export function namedRun(fn: BodyFunction): OwnRun {
+  const flushes = fn.run !== 0 && !fn.settles;
+  return { assigns: fn.run, flushes, guarded: flushes && fn.follows };
+}
+
+function isDiscarded(names: Names, value: Node): boolean {
+  let node = value;
+  while (isWrapper(node.parent)) node = node.parent;
+  const call = node.parent;
+  if (!isCallExpression(call) && !isNewExpression(call)) return false;
+  const callee = call.expression;
+  return callee !== node && isIdentifier(callee) && discardingGlobals.has(callee.text) && names.get(callee)?.class === "global";
+}
+
+function clientRoots(component: ComponentWork): Node[] {
+  const { syntax } = component;
+  return [
+    ...syntax.handlers.flatMap((handler) => (handler.value === undefined ? [] : [unwrap(handler.value)])),
+    ...syntax.lifecycle.map((entry) => entry.fn),
+    ...syntax.bodyFunctions.filter((fn) => fn.client).map((fn) => fn.fn),
+  ];
+}
+
+function resultUsed(component: ComponentWork, names: Names, fn: Node): boolean {
+  const { syntax } = component;
+  if (syntax.handlers.some((handler) => handler.value !== undefined && unwrap(handler.value) === fn)) return false;
+  if (syntax.lifecycle.some((entry) => entry.fn === fn)) return false;
+  return !isDiscarded(names, fn);
+}
+
+function valueUsed(component: ComponentWork, names: Names, assignment: Node): boolean {
+  for (let node = assignment, parent = node.parent; ; node = parent, parent = parent.parent) {
+    if (isWrapper(parent)) continue;
+    if (isExpressionStatement(parent) || isVoidExpression(parent)) return false;
+    if (isForStatement(parent)) return node === parent.condition;
+    if (isArrowFunction(parent)) return resultUsed(component, names, parent);
+    if (isConditionalExpression(parent) && node !== parent.condition) continue;
+    if (!isBinaryExpression(parent)) return true;
+    const { kind } = parent.operatorToken;
+    if (kind === SyntaxKind.CommaToken && node === parent.left) return false;
+    if ((kind === SyntaxKind.CommaToken || logical.has(kind)) && node === parent.right) continue;
+    return true;
+  }
+}
+
+function assignmentAt(work: Work, component: ComponentWork, names: Names, node: Node, ids: readonly Identifier[], mask: number): Assignment {
+  const text = work.input.tree.text;
+  const base = { range: rangeOf(node), mask, name: ids[0]?.text ?? "", operator: "", late: false, interrupted: false };
+  if (isForOfStatement(node) || isForInStatement(node)) {
+    return { ...base, form: "loop", target: base.range, value: rangeOf(node.statement), used: false };
+  }
+  const used = valueUsed(component, names, node);
+  if (isPrefixUnaryExpression(node) || isPostfixUnaryExpression(node)) {
+    const target = rangeOf(node.operand);
+    const operator = node.operator === SyntaxKind.PlusPlusToken ? "++" : "--";
+    return { ...base, form: isPrefixUnaryExpression(node) ? "prefix" : "postfix", target, operator, value: undefined, used };
+  }
+  if (!isBinaryExpression(node)) throw new Error(`Unknown form of assignment at ${base.range.start}.`);
+  const { left, right, operatorToken } = node;
+  let target: Node = left;
+  while (isWrapper(target) && "expression" in target) target = target.expression as Node;
+  const pattern = !isIdentifier(target);
+  const waits = hasAwait(right);
+  const again = assignsIn(names, right) | callsMask(maskOf(component, names, right).calls, "assigns");
+  return {
+    ...base,
+    form: pattern ? "pattern" : "set",
+    target: rangeOf(left),
+    operator: text.slice(operatorToken.getStart(), operatorToken.end - 1),
+    value: rangeOf(right),
+    used,
+    late: callsAtLoad(pattern ? node : right) || waits,
+    interrupted: waits || (again & mask) !== 0,
+  };
+}
+
+function findAssignments(work: Work, component: ComponentWork, names: Names, roots: readonly Node[]): void {
+  const found = new Map<Node, { ids: Identifier[]; mask: number }>();
+  for (const root of roots) {
+    walk(root, (node) => {
+      const own = names.get(node)?.own;
+      const assignment = own?.kind === "state" ? assignmentOf(node) : undefined;
+      if (own?.kind !== "state" || assignment === undefined) return undefined;
+      const entry = found.get(assignment) ?? { ids: [], mask: 0 };
+      if (!entry.ids.includes(node as Identifier)) entry.ids.push(node as Identifier);
+      found.set(assignment, { ids: entry.ids, mask: entry.mask | (1 << own.state.bit) });
+      return undefined;
+    });
+  }
+  component.assignments = [...found]
+    .map(([node, { ids, mask }]) => assignmentAt(work, component, names, node, ids, mask))
+    .sort((a, b) => a.range.start - b.range.start || b.range.end - a.range.end);
+}
+
+function isLoop(node: Node): boolean {
+  return (
+    isForStatement(node) ||
+    isForOfStatement(node) ||
+    isForInStatement(node) ||
+    node.kind === SyntaxKind.WhileStatement ||
+    node.kind === SyntaxKind.DoStatement
+  );
+}
+
+function flushedAwaits(fn: Node, sites: readonly Site[]): Range[] {
+  const found: Range[] = [];
+  ownLevel(fn, (node) => {
+    if (!isAwaitExpression(node)) return;
+    let needed = sites.some((site) => site.node.getStart() < node.end && !contains(site.node, node));
+    for (let current = node.parent; !needed && current !== fn; current = current.parent) {
+      if (isLoop(current)) needed = sites.some((site) => current.getStart() <= site.node.getStart() && site.node.end <= current.end);
+    }
+    if (needed) found.push(rangeOf(node.expression));
+  });
+  return found;
+}
+
+function refuseUnflushable(work: Work, fn: Node, sites: readonly Site[]): void {
+  if (isGenerator(fn)) refuse(work, fn, "A generator function in client code that can assign state", "none");
+  ownLevel(fn, (node) => {
+    if (isForOfStatement(node) && node.awaitModifier !== undefined) {
+      refuse(work, node, "A `for await` loop in client code that can assign state", "none");
+    }
+  });
+  for (const { node } of sites) {
+    for (let current = node.parent; current !== fn; current = current.parent) {
+      if (isPropertyDeclaration(current)) refuse(work, node, "State assigned in a class field", "none");
+    }
+  }
+}
+
+function runOf(component: ComponentWork, names: Names, fn: Node, sites: readonly Site[]): Run | undefined {
+  const body = bodyOf(fn);
+  if (body === undefined) return undefined;
+  const block = isBlock(body);
+  return {
+    body: rangeOf(body),
+    last: block ? (body.statements.at(-1)?.end ?? body.getStart() + 1) : undefined,
+    guarded: isGuarded(sites, fn, block),
+    value: !block && resultUsed(component, names, fn),
+    awaits: settles(fn) ? flushedAwaits(fn, sites) : [],
+  };
+}
+
+function setWrappers(component: ComponentWork, names: Names): void {
+  const uses = new Map<BodyFunction, Identifier[]>();
+  ownNodes(component.fn, (node) => {
+    const own = names.get(node)?.own;
+    if (own?.kind !== "function" || isCallee(node)) return undefined;
+    const region = regionOf(component, node);
+    if (region.kind === "handler-value" || !isClientCode(region)) return undefined;
+    uses.set(own.fn, [...(uses.get(own.fn) ?? []), node as Identifier]);
+    return undefined;
+  });
+  for (const [fn, ids] of uses) {
+    const entry = component.clientFunctions.find((client) => client.name === fn.name);
+    if (entry === undefined || fn.run === 0 || fn.settles) continue;
+    entry.values = ids.map((id) => ({ range: rangeOf(id), shorthand: isShorthandPropertyAssignment(id.parent) }));
+    let [callsThis, returns] = [false, isArrowFunction(fn.fn) && !isBlock(fn.fn.body)];
+    let parameters = isFunctionLikeDeclaration(fn.fn) && fn.fn.parameters.length > 0;
+    ownLevel(fn.fn, (node) => {
+      if (node.kind === SyntaxKind.ThisKeyword) callsThis = !isArrowFunction(fn.fn);
+      if (isIdentifier(node) && node.text === "arguments") parameters = true;
+      if (isReturnStatement(node) && node.expression !== undefined) returns = true;
+    });
+    entry.wrapper = { parameters, callsThis, value: returns && !ids.every((id) => isDiscarded(names, id)), guarded: fn.follows };
+  }
+}
+
+export function findRuns(work: Work, names: Names): void {
+  for (const component of liveComponents(work)) {
+    settleRuns(component, names);
+    const roots = clientRoots(component);
+    findAssignments(work, component, names, roots);
+    const runs: Run[] = [];
+    for (const root of roots) {
+      walk(root, (fn) => {
+        if (!isFunctionLikeDeclaration(fn)) return undefined;
+        const sites = sitesOf(names, fn);
+        if (sites.length === 0) return undefined;
+        refuseUnflushable(work, fn, sites);
+        const run = fn !== root || settles(fn) ? runOf(component, names, fn, sites) : undefined;
+        if (run !== undefined) runs.push(run);
+        return undefined;
+      });
+    }
+    component.runs = runs.sort((a, b) => a.body.start - b.body.start);
+    setWrappers(component, names);
+  }
+}

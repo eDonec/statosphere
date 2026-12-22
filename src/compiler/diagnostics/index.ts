@@ -13,6 +13,9 @@ import ss1102 from "./ss1102.ts";
 import ss1103 from "./ss1103.ts";
 import ss1104 from "./ss1104.ts";
 import ss1105 from "./ss1105.ts";
+import ss1110 from "./ss1110.ts";
+import ss1111 from "./ss1111.ts";
+import ss1112 from "./ss1112.ts";
 import ss1131 from "./ss1131.ts";
 import ss1132 from "./ss1132.ts";
 import ss1133 from "./ss1133.ts";
@@ -28,6 +31,7 @@ import ss2006 from "./ss2006.ts";
 import ss2010 from "./ss2010.ts";
 import ss2020 from "./ss2020.ts";
 import ss4001 from "./ss4001.ts";
+import ss4002 from "./ss4002.ts";
 import ss4003 from "./ss4003.ts";
 import ss4004 from "./ss4004.ts";
 
@@ -66,6 +70,9 @@ const all: readonly DiagnosticDefinition[] = [
   ss1103,
   ss1104,
   ss1105,
+  ss1110,
+  ss1111,
+  ss1112,
   ss1131,
   ss1132,
   ss1133,
@@ -81,6 +88,7 @@ const all: readonly DiagnosticDefinition[] = [
   ss2010,
   ss2020,
   ss4001,
+  ss4002,
   ss4003,
   ss4004,
 ];

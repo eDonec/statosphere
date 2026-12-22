@@ -1,16 +1,22 @@
-import type { Binding, ComponentModel } from "../analyse/model.ts";
+import type { Assignment, Binding, ComponentModel, Range, Run } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, type Rewrite, writeLoopLocals } from "./attach.ts";
 import { bindingStatement } from "./bindings.ts";
+import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 
 const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
-  return (component.dev || component.bindings.length > 0) && component.handlers.some((handler) => handler.assignsMask !== 0);
+  const updates = component.dev || component.bindings.length > 0 || component.effects.some((effect) => effect.mask !== 0);
+  return updates && component.assignments.length > 0;
 }
 
 export function hasDirty(component: ComponentModel): boolean {
-  return needsFlush(component) && component.flush.blocks.some((block) => block.mask !== undefined);
+  return needsFlush(component) && component.flush.blocks.some((block) => block.mask !== undefined) || hasEffectsInFlush(component);
+}
+
+function passesValue(component: ComponentModel): boolean {
+  return component.runs.some((run) => run.value || run.awaits.length > 0) || component.clientFunctions.some(({ wrapper }) => wrapper?.value === true);
 }
 
 function writeValue(out: Splice, component: ComponentModel, source: string, binding: Binding): void {
@@ -110,19 +116,154 @@ function writeBlock(out: Splice, component: ComponentModel, source: string, indi
   }
 }
 
-export function writeFlush(out: Splice, component: ComponentModel, source: string): void {
-  out.insert(`${indent}const $flush = () => {\n`);
-  if (component.dev) writeFreeze(out, component, indent.repeat(2));
+function writePass(out: Splice, component: ComponentModel, source: string, depth: string): void {
+  if (component.dev) writeFreeze(out, component, depth);
   const masked = hasDirty(component);
-  if (masked) out.insert(`${indent.repeat(2)}const $mask = $dirty;\n${indent.repeat(2)}$dirty = 0;\n`);
+  if (masked) out.insert(`${depth}const $mask = $dirty;\n${depth}$dirty = 0;\n`);
   for (const block of component.flush.blocks) {
     if (!masked) {
-      writeBlock(out, component, source, block.bindings, indent.repeat(2));
+      writeBlock(out, component, source, block.bindings, depth);
       continue;
     }
-    out.insert(`${indent.repeat(2)}if ($mask & ${block.mask}) {\n`);
-    writeBlock(out, component, source, block.bindings, indent.repeat(3));
-    out.insert(`${indent.repeat(2)}}\n`);
+    out.insert(`${depth}if ($mask & ${block.mask}) {\n`);
+    writeBlock(out, component, source, block.bindings, depth + indent);
+    out.insert(`${depth}}\n`);
   }
-  out.insert(`${indent}};\n`);
+  writeEffects(out, component, source, depth);
+}
+
+export function writeFlush(out: Splice, component: ComponentModel, source: string): void {
+  const value = passesValue(component);
+  const [one, two, three, four] = [1, 2, 3, 4].map((times) => indent.repeat(times)) as [string, string, string, string];
+  out.insert(`${one}const $flush = (${value ? "$v" : ""}) => {\n`);
+  if (isReentrant(component)) {
+    out.insert(`${two}if ($busy) return${value ? " $v" : ""};\n${two}$busy = 1;\n`);
+    if (component.dev) out.insert(`${two}let $pass = 0;\n${two}let $by;\n`);
+    out.insert(`${two}try {\n${three}do {\n`);
+    if (component.dev) out.insert(`${four}$by = undefined;\n`);
+    writePass(out, component, source, four);
+    const again = component.dev ? `$dirty && !$loop(${JSON.stringify(component.id)}, ++$pass, $by)` : "$dirty";
+    out.insert(`${three}} while (${again});\n${two}} finally {\n${three}$busy = 0;\n${two}}\n`);
+  } else {
+    writePass(out, component, source, two);
+  }
+  if (value) out.insert(`${two}return $v;\n`);
+  out.insert(`${one}};\n`);
+}
+
+export function writeRun(out: Splice, depth: string, flushes: boolean, guarded: boolean, block: boolean, write: (depth: string) => void): void {
+  if (flushes && guarded) {
+    out.insert(`${depth}try {\n`);
+    write(depth + indent);
+    out.insert(`${depth}} finally {\n${depth}${indent}$flush();\n${depth}}\n`);
+    return;
+  }
+  const inner = block ? depth + indent : depth;
+  if (block) out.insert(`${depth}{\n`);
+  write(inner);
+  if (flushes) out.insert(`${inner}$flush();\n`);
+  if (block) out.insert(`${depth}}\n`);
+}
+
+export function writeWrappers(out: Splice, component: ComponentModel): void {
+  for (const { name, wrapper } of component.clientFunctions) {
+    if (wrapper === undefined) continue;
+    const parameters = wrapper.parameters ? "...$args" : "";
+    const call = wrapper.callsThis ? `${name}.call(this${parameters === "" ? "" : `, ${parameters}`})` : `${name}(${parameters})`;
+    const body = wrapper.guarded ? `{ try { return ${call}; } finally { $flush(); } }` : `$flush(${call})`;
+    if (!wrapper.callsThis) out.insert(`${indent}const $w_${name} = (${parameters}) => ${body};\n`);
+    else out.insert(`${indent}const $w_${name} = function (${parameters}) ${wrapper.guarded ? body : `{ return ${body}; }`};\n`);
+  }
+}
+
+function isChecked(component: ComponentModel, assignment: Assignment): boolean {
+  return assignment.form !== "pattern" && assignment.form !== "loop" && (assignment.mask & effectMask(component)) !== 0;
+}
+
+export function usesOld(component: ComponentModel): boolean {
+  if (!hasDirty(component)) return false;
+  return component.assignments.some((assignment) => {
+    if (!isChecked(component, assignment)) return assignment.late && assignment.used;
+    return assignment.form === "postfix" ? assignment.used : assignment.interrupted;
+  });
+}
+
+function writeChecked(out: Splice, assignment: Assignment, copy: (range: Range) => void): void {
+  const { name, form, operator, target, value, range, used } = assignment;
+  const set = `($dirty |= ${assignment.mask})`;
+  if (form === "postfix" && used) {
+    out.insert("($old = ", range.start);
+    copy(range);
+    out.insert(`, Object.is($old, ${name}) || ${set}, $old)`);
+  } else if (assignment.interrupted && value !== undefined) {
+    out.insert(`($old = ${operator === "" ? "" : `${name} ${operator} (`}`, range.start);
+    copy(value);
+    out.insert(`${operator === "" ? "" : ")"}, Object.is(${name}, ${name} = $old) || ${set}${used ? ", $old" : ""})`);
+  } else {
+    out.insert(`(Object.is(${name}, ${form === "postfix" ? operator : ""}`, range.start);
+    copy(form === "postfix" ? target : range);
+    out.insert(`) || ${set}${used ? `, ${name}` : ""})`);
+  }
+}
+
+function assignmentRewrite(component: ComponentModel, assignment: Assignment): Rewrite {
+  const { form, range, value, late, used } = assignment;
+  const set = `$dirty |= ${assignment.mask}`;
+  return {
+    ...range,
+    write(out, copy) {
+      if (form === "loop" && value !== undefined) {
+        copy({ start: range.start, end: value.start });
+        out.insert(`{ ${set}; `);
+        copy(value);
+        out.insert(" }");
+      } else if (isChecked(component, assignment)) {
+        writeChecked(out, assignment, copy);
+      } else {
+        out.insert(late ? (used ? "($old = " : "(") : `(${set}, `, range.start);
+        copy(range);
+        out.insert(late ? `, ${set}${used ? ", $old" : ""})` : ")");
+      }
+    },
+  };
+}
+
+function runRewrite(run: Run, source: string): Rewrite {
+  const { body, last, guarded } = run;
+  return {
+    ...body,
+    write(out, copy) {
+      if (guarded) {
+        out.insert(last === undefined ? "{ try { return " : "{ try ", body.start);
+        copy(body);
+        out.insert(last === undefined ? "; } finally { $flush(); } }" : " finally { $flush(); } }");
+      } else if (last === undefined) {
+        out.insert("$flush(", body.start);
+        copy(body);
+        out.insert(")");
+      } else {
+        copy({ start: body.start, end: last });
+        out.insert(`${source[last - 1] === ";" ? "" : ";"} $flush();`);
+        copy({ start: last, end: body.end });
+      }
+    },
+  };
+}
+
+// A run or an `await` may span the same range as an assignment, and is then the outer of the two.
+export function flushRewrites(component: ComponentModel, source: string): Rewrite[] {
+  if (!needsFlush(component)) return [];
+  const waits = component.runs.flatMap((run) => run.awaits).map((operand): Rewrite => ({
+    ...operand,
+    write(out, copy) {
+      out.insert("$flush(", operand.start);
+      copy(operand);
+      out.insert(")");
+    },
+  }));
+  const wrapped = component.clientFunctions.flatMap(({ name, wrapper, values }) =>
+    wrapper === undefined ? [] : values.map(({ range, shorthand }): Rewrite => ({ ...range, write: (out) => out.insert(`${shorthand ? `${name}: ` : ""}$w_${name}`, range.start) })),
+  );
+  const assignments = hasDirty(component) ? component.assignments.map((assignment) => assignmentRewrite(component, assignment)) : [];
+  return [...component.runs.map((run) => runRewrite(run, source)), ...waits, ...wrapped, ...assignments];
 }

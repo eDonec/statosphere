@@ -478,7 +478,12 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
       reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value computed with \`await\`,`);
       continue;
     }
-    if (read === undefined && (holdsJsx(statement) || callsAtLoad(statement))) return false;
+    if (holdsJsx(statement)) {
+      if (read === undefined) return false;
+      reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope declaration that holds JSX`, undefined, true);
+      continue;
+    }
+    if (read === undefined && callsAtLoad(statement)) return false;
     for (const inner of identifiersIn(statement)) {
       const name = names.get(inner);
       const site = name?.declaration?.start;
@@ -535,13 +540,15 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
 
 function clientOnlyImports(work: Work): void {
   const handlers = liveComponents(work).flatMap((component) => component.syntax.handlers.map((h) => h.attribute));
-  const inHandler = (node: Node): boolean => handlers.some((attribute) => contains(attribute, node));
+  const bodies = liveComponents(work).flatMap((component) => component.syntax.lifecycle.map((entry) => entry.statement));
+  const removed: readonly Node[] = [...handlers, ...bodies];
+  const inClientCode = (node: Node): boolean => removed.some((outer) => contains(outer, node));
   const uses = new Map<string, { inside: number; outside: number }>();
   walk(work.input.tree, (node) => {
     if (isImportDeclaration(node)) return false;
     if (!isIdentifier(node)) return undefined;
     const count = uses.get(node.text) ?? { inside: 0, outside: 0 };
-    if (inHandler(node)) count.inside += 1;
+    if (inClientCode(node)) count.inside += 1;
     else count.outside += 1;
     uses.set(node.text, count);
     return undefined;

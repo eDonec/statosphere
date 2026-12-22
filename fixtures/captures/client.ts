@@ -20,8 +20,11 @@ export function $Captures($root) {
       (msg = String(whole.a) + JSON.stringify(whole));
       $flush();
     } else if (($hit = $ev.target.closest("[data-r=iuak3]"))) {
-      (msg = String((count += 1)));
-      $flush();
+      try {
+        (msg = String((count += 1)));
+      } finally {
+        $flush();
+      }
     } else if (($hit = $ev.target.closest("[data-r=iuak4]"))) {
       (msg = $p4);
       $flush();

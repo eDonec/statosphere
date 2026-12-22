@@ -44,6 +44,15 @@ export function $shown(element: HTMLElement | null, component: string, binding: 
   if (display !== "none") report("SS4003", component, binding, [display]);
 }
 
+const maxPasses = 100;
+
+// True when the flush of a component has run its hundredth pass and must end.
+export function $loop(component: string, pass: number, effect: number | undefined): boolean {
+  if (pass < maxPasses) return false;
+  report("SS4002", component, effect ?? 0, []);
+  return true;
+}
+
 type Styled = Element & { style?: CSSStyleDeclaration };
 
 function attributeOf(element: Styled, name: string): string {

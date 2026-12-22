@@ -1,6 +1,7 @@
 import type { ComponentModel, Handler, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, markerSelector, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
+import { writeRun } from "./flush.ts";
 
 function bodyRanges(handler: Handler): readonly Range[] {
   return handler.source.kind === "inline" ? [handler.source.fn] : [];
@@ -9,6 +10,32 @@ function bodyRanges(handler: Handler): readonly Range[] {
 function hitRewrites(handler: Handler): Rewrite[] {
   if (!handler.delegated) return [];
   return handler.currentTargets.map((range) => ({ ...range, write: (out: Splice) => out.insert("$hit", range.start) }));
+}
+
+function writeCall(out: Splice, component: ComponentModel, source: string, handler: Handler, depth: string, el: string): void {
+  const from = handler.source;
+  const extra = hitRewrites(handler);
+  if (from.kind === "named") {
+    out.insert(`${depth}${from.name}($ev);\n`);
+  } else if (!from.spliced) {
+    out.insert(`${depth}(`);
+    copyCode(out, component, source, from.fn, extra);
+    out.insert(from.functionExpression ? `).call(${el}, $ev);\n` : ")($ev);\n");
+  } else {
+    if (handler.delegated && from.parameter !== undefined) out.insert(`${depth}const ${from.parameter} = $ev;\n`);
+    if (source[from.body.start] === "{") {
+      const inner = trimBlock(source, from.body);
+      if (inner.start < inner.end) {
+        out.insert(depth);
+        copyCode(out, component, source, inner, extra);
+        out.insert("\n");
+      }
+    } else {
+      out.insert(depth);
+      copyCode(out, component, source, from.body, extra);
+      out.insert(";\n");
+    }
+  }
 }
 
 function writeBody(
@@ -21,33 +48,7 @@ function writeBody(
   el: string,
 ): void {
   writeLoopLocals(out, component, source, handler.element, el, bodyRanges(handler), depth);
-  const from = handler.source;
-  const extra = hitRewrites(handler);
-  if (from.kind === "named") {
-    out.insert(`${depth}${from.name}($ev);\n`);
-  } else if (!from.spliced) {
-    out.insert(`${depth}(`);
-    copyCode(out, component, source, from.fn, extra);
-    out.insert(from.functionExpression ? `).call(${el}, $ev);\n` : ")($ev);\n");
-  } else {
-    if (handler.delegated && from.parameter !== undefined) out.insert(`${depth}const ${from.parameter} = $ev;\n`);
-    if (source[from.body.start] === "{") {
-      let start = from.body.start + 1;
-      let end = from.body.end - 1;
-      while (start < end && /\s/.test(source[start] as string)) start += 1;
-      while (end > start && /\s/.test(source[end - 1] as string)) end -= 1;
-      if (start < end) {
-        out.insert(depth);
-        copyCode(out, component, source, { start, end }, extra);
-        out.insert("\n");
-      }
-    } else {
-      out.insert(depth);
-      copyCode(out, component, source, from.body, extra);
-      out.insert(";\n");
-    }
-  }
-  if (flush && handler.assignsMask !== 0) out.insert(`${depth}$flush();\n`);
+  writeRun(out, depth, flush && handler.assignsMask !== 0, handler.guarded, false, (inner) => writeCall(out, component, source, handler, inner, el));
 }
 
 function selector(component: ComponentModel, handler: Handler): string {
@@ -95,9 +96,12 @@ function writeListener(out: Splice, component: ComponentModel, source: string, h
   const phase = listenerOptions(component, handler.capture);
   const from = handler.source;
   const wrapped = flush && handler.assignsMask !== 0;
-  if (from.kind === "named" && !wrapped) {
-    out.insert(`${target}.addEventListener(${event}, ${from.name}${phase})${close}`);
-    return;
+  if (from.kind === "named") {
+    const shared = component.clientFunctions.some(({ name, wrapper }) => name === from.name && wrapper !== undefined);
+    if (!wrapped || shared) {
+      out.insert(`${target}.addEventListener(${event}, ${wrapped ? "$w_" : ""}${from.name}${phase})${close}`);
+      return;
+    }
   }
   if (from.kind === "inline" && !from.spliced && !wrapped && !readsLoop(component, handler.element, bodyRanges(handler))) {
     out.insert(`${target}.addEventListener(${event}, `);

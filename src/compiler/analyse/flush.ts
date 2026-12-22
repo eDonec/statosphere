@@ -4,7 +4,7 @@ export function planFlush(work: Work): void {
   for (const component of liveComponents(work)) {
     const { bindings } = component;
     const masks = new Set(bindings.map((binding) => binding.mask));
-    if (masks.size <= 1) {
+    if (masks.size <= 1 && component.effects.every((effect) => effect.mask === 0)) {
       component.flush = { blocks: bindings.length === 0 ? [] : [{ mask: undefined, bindings: bindings.map((_, index) => index) }] };
       continue;
     }

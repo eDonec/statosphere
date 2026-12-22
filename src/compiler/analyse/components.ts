@@ -40,7 +40,8 @@ function isLive(work: Work, fn: ComponentFunction): boolean {
   let live = false;
   ownNodes(fn, (node) => {
     if (live) return false;
-    if (runeOf(node) === "$state") live = true;
+    const rune = runeOf(node);
+    if (rune === "$state" || rune === "$effect" || rune === "$client") live = true;
     else if (isJsxAttribute(node) && isHostElement(work.tags, node.parent.parent as JsxTagged) && /^on/i.test(jsxAttributeName(node))) {
       live = true;
     }
@@ -77,6 +78,7 @@ function emptySyntax(): ComponentSyntax {
     own: new Map(),
     bodyFunctions: [],
     handlers: [],
+    lifecycle: [],
     bindings: [],
     handlerFor: new Map(),
     bindingFor: new Map(),
@@ -129,6 +131,10 @@ export function findComponents(work: Work): void {
       handlers: [],
       captures: [],
       assignments: [],
+      runs: [],
+      refs: [],
+      effects: [],
+      clients: [],
       flush: { blocks: [] },
       syntax: emptySyntax(),
     };

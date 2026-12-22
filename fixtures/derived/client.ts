@@ -37,8 +37,11 @@ export function $Derived($root) {
       (($dirty |= 1, a += 1));
       $flush();
     } else if ($hit.closest("[data-r=jzou6]")) {
-      ($dirty |= 2, b += 1); ($dirty |= 4, c = `${c}${$d_sum()}`);
-      $flush();
+      try {
+        ($dirty |= 2, b += 1); ($dirty |= 4, c = `${c}${$d_sum()}`);
+      } finally {
+        $flush();
+      }
     }
   });
 }

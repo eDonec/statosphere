@@ -45,6 +45,9 @@ export function numberMarkers(work: Work): void {
     const elements = new Set<Node>();
     for (const found of syntax.bindingFor.values()) if (found.element !== root) elements.add(found.element);
     for (const found of syntax.handlerFor.values()) if (found.element !== root) elements.add(found.element);
+    for (const ref of component.refs) {
+      if (ref.reads.length > 0) for (const { element } of ref.placed) if (element !== root) elements.add(element);
+    }
     const sorted = [...elements].sort((a, b) => a.getStart() - b.getStart());
     sorted.forEach((element, marker) => {
       const count = countOf(work, component, element);
@@ -63,6 +66,9 @@ export function numberMarkers(work: Work): void {
     });
     for (const [binding, found] of syntax.bindingFor) binding.element = syntax.marked.get(found.element) ?? -1;
     for (const [handler, found] of syntax.handlerFor) handler.element = syntax.marked.get(found.element) ?? -1;
+    for (const ref of component.refs) {
+      if (ref.reads.length > 0) ref.elements = ref.placed.map(({ element }) => syntax.marked.get(element) ?? -1);
+    }
     for (const [capture, element] of syntax.captureElements) capture.element = syntax.marked.get(element);
   }
 }

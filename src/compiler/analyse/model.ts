@@ -36,13 +36,60 @@ export interface ComponentModel {
   handlers: readonly Handler[];
   captures: readonly Capture[];
   assignments: readonly Assignment[];
+  runs: readonly Run[];
+  refs: readonly Ref[];
+  effects: readonly Effect[];
+  clients: readonly ClientBody[];
   flush: FlushPlan;
+}
+
+// A body that runs once at attach, or an effect's: how it is written in place, or that it must be called.
+export interface Lifecycle {
+  statement: Range;
+  fn: Range;
+  body: Range;
+  form: "expression" | "block" | "function";
+  async: boolean;
+  trailing: { statement: Range; value: Range } | undefined;
+  cleanup: "none" | "function" | "maybe";
+  calls: boolean;
+  assigns: number;
+  flushes: boolean;
+  guarded: boolean;
+}
+
+export interface Effect extends Lifecycle {
+  mask: number;
+}
+
+export type ClientBody = Lifecycle;
+
+export interface Ref {
+  name: string;
+  all: boolean;
+  elements: readonly number[];
+  reads: readonly { range: Range; shorthand: boolean }[];
+}
+
+export interface Run {
+  body: Range;
+  last: number | undefined;
+  guarded: boolean;
+  value: boolean;
+  awaits: readonly Range[];
 }
 
 export interface Assignment {
   range: Range;
   mask: number;
-  statement: boolean;
+  form: "set" | "prefix" | "postfix" | "pattern" | "loop";
+  name: string;
+  target: Range;
+  operator: string;
+  value: Range | undefined;
+  used: boolean;
+  late: boolean;
+  interrupted: boolean;
 }
 
 export interface StateVariable {
@@ -73,6 +120,15 @@ export interface ClientFunction {
   name: string;
   declaration: Range;
   keyword: string | undefined;
+  values: readonly { range: Range; shorthand: boolean }[];
+  wrapper: Wrapper | undefined;
+}
+
+export interface Wrapper {
+  parameters: boolean;
+  callsThis: boolean;
+  value: boolean;
+  guarded: boolean;
 }
 
 export interface MarkedElement {
@@ -121,6 +177,7 @@ export interface Handler {
     | { kind: "named"; name: string };
   currentTargets: readonly Range[];
   assignsMask: number;
+  guarded: boolean;
 }
 
 export interface Capture {

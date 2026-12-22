@@ -11,6 +11,7 @@ import { createServerGraph, rootLayoutOf, type ServerBuild, type ServerGraph } f
 import { createModelCache, type ModelCache } from "../compiler/analyse/cache.ts";
 import { type Diagnostic, format } from "../compiler/diagnostics/index.ts";
 import ss4001 from "../compiler/diagnostics/ss4001.ts";
+import ss4002 from "../compiler/diagnostics/ss4002.ts";
 import ss4003 from "../compiler/diagnostics/ss4003.ts";
 import ss4004 from "../compiler/diagnostics/ss4004.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
@@ -394,18 +395,25 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       const found = good === undefined ? undefined : findComponent(good.server.models, name);
       if (found === undefined) return undefined;
       const { analysis, component } = found;
-      const range = code === "SS4004" ? component.elements.find((e) => e.marker === index)?.opening : component.bindings[index]?.expression;
+      const range =
+        code === "SS4004"
+          ? component.elements.find((e) => e.marker === index)?.opening
+          : code === "SS4002"
+            ? component.effects[index]?.statement
+            : component.bindings[index]?.expression;
       if (range === undefined) return undefined;
       const [first = "", second = ""] = values;
       if (code === "SS4003" && !/^[\w -]+$/.test(first)) return undefined;
       const [message, fix] =
         code === "SS4001"
           ? [ss4001.message(first, second), ss4001.fix(first, second)]
-          : code === "SS4003"
-            ? [ss4003.message(first), ss4003.fix(first)]
-            : code === "SS4004"
-              ? [ss4004.message(component.name), ss4004.fix(component.name)]
-              : [];
+          : code === "SS4002"
+            ? [ss4002.message(component.name), ss4002.fix(component.name)]
+            : code === "SS4003"
+              ? [ss4003.message(first), ss4003.fix(first)]
+              : code === "SS4004"
+                ? [ss4004.message(component.name), ss4004.fix(component.name)]
+                : [];
       if (message === undefined || fix === undefined) return undefined;
       const diagnostic: Diagnostic = {
         code: code as Diagnostic["code"],

@@ -71,7 +71,8 @@ function mayBeLive(tree: Node): boolean {
   let found = false;
   walk(tree, (node) => {
     if (found) return false;
-    if (runeOf(node) === "$state" || (isJsxAttribute(node) && /^on/i.test(jsxAttributeName(node)))) found = true;
+    const rune = runeOf(node);
+    if (rune === "$state" || rune === "$effect" || rune === "$client" || (isJsxAttribute(node) && /^on/i.test(jsxAttributeName(node)))) found = true;
     return undefined;
   });
   return found;

@@ -196,6 +196,7 @@ function contentPieces(
   const skipsHandlers = e.live?.skipsHandlers(opening) === true;
   for (const attribute of opening.attributes.properties) {
     if (isJsxSpreadAttribute(attribute)) continue;
+    if (jsxAttributeName(attribute) === "ref") continue;
     if (skipsHandlers && /^on/i.test(jsxAttributeName(attribute))) continue;
     attributePieces(e, attribute, tag, pieces);
   }

@@ -8,6 +8,7 @@ import {
   isBlock,
   isCallExpression,
   isComponentFunction,
+  isExpressionStatement,
   isIdentifier,
   isImportDeclaration,
   isJsxAttribute,
@@ -43,6 +44,8 @@ export interface EmitServerResult {
   ranges: readonly CopiedRange[];
   diagnostics: readonly Diagnostic[];
 }
+
+const lifecycleRunes: ReadonlySet<string | undefined> = new Set(["$effect", "$client"]);
 
 function fail(source: string, file: string, node: Node, message: string): never {
   throw new Error(`${location(source, file, node.getStart())}: ${message}`);
@@ -196,6 +199,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       const argument = node.arguments[0];
       return () => (argument === undefined ? out.insert("undefined") : emitNode(argument));
     }
+    if (rune === "$ref") return () => out.insert("undefined");
+    if (isExpressionStatement(node) && lifecycleRunes.has(runeOf(node.expression))) return () => {};
     if (isImportDeclaration(node) && clientOnly.has(node.getStart())) return () => {};
     return undefined;
   };

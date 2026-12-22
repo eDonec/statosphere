@@ -11,9 +11,6 @@ import { emitterTsconfig } from "./helpers/emit.ts";
 import { repoRoot, writeSite } from "./helpers/site.ts";
 
 const refusals: readonly (readonly [string, string, string])[] = [
-  ["effect", "  $effect(() => {});", "2:3: A call of `$effect` is not compiled yet; it arrives in Milestone 3."],
-  ["client", "  $client(() => {});", "2:3: A call of `$client` is not compiled yet; it arrives in Milestone 3."],
-  ["ref-rune", "  const r = $ref();", "2:13: A call of `$ref` is not compiled yet; it arrives in Milestone 3."],
   ["use-rune", "  $use(() => {});", "2:3: A call of `$use` is not compiled yet; it arrives in Milestone 3."],
   ["resource", "  const r = $resource(() => 1);", "2:13: A call of `$resource` is not compiled yet; it arrives in Milestone 5."],
   ["context", "  const c = $context();", "2:13: A call of `$context` is not compiled yet; it arrives in Milestone 6."],
@@ -21,7 +18,7 @@ const refusals: readonly (readonly [string, string, string])[] = [
 ];
 
 const attributeRefusals: readonly (readonly [string, string, string])[] = [
-  ["ref", "<div ref={undefined} />", "3:15: The `ref` attribute is not compiled yet; it arrives in Milestone 3."],
+  ["ref", "<div ref={undefined} />", "3:15: A `ref` attribute whose value is not the name of a ref of the same component is not compiled yet; no milestone builds it yet."],
   ["use", "<div use={undefined} />", "3:15: The `use` attribute is not compiled yet; it arrives in Milestone 3."],
   ["load", '<div load="idle" />', "3:15: The `load` attribute is not compiled yet; it arrives in Milestone 3."],
   ["key", '<ul><li key="a">A</li></ul>', "3:18: The `key` attribute is not compiled yet; it arrives in Milestone 4."],
@@ -191,27 +188,6 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "none",
   ],
   [
-    "assign-nested",
-    box(["let n = $state(0);", "return <button onClick={() => setTimeout(() => (n += 1), 10)}>+</button>;"]),
-    "n += 1",
-    "State assigned inside a function nested in client code",
-    3,
-  ],
-  [
-    "assign-await",
-    box(["let n = $state(0);", "return <button onClick={async () => { await Promise.resolve(); n += 1; }}>+</button>;"]),
-    "n += 1",
-    "State assigned after an `await`",
-    3,
-  ],
-  [
-    "function-named",
-    box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={() => setTimeout(inc, 10)}>+</button>;"]),
-    "inc, 10",
-    "A client function named anywhere but as a callee or as an `on*` value",
-    3,
-  ],
-  [
     "img-load",
     box(["let n = $state(0);", 'return <div><img src="/a.png" onLoad={() => (n += 1)} /></div>;']),
     "onLoad",
@@ -240,6 +216,14 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
 ];
 
 const compiled: readonly (readonly [string, string])[] = [
+  ["an assignment in a nested callback", box(["let n = $state(0);", "return <button onClick={() => setTimeout(() => (n += 1), 10)}>+</button>;"])],
+  ["an assignment after an `await`", box(["let n = $state(0);", "return <button onClick={async () => { await Promise.resolve(); n += 1; }}>+</button>;"])],
+  ["a client function passed as a value", box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={() => setTimeout(inc, 10)}>+</button>;"])],
+  ["a postfix update through `!` in a nested callback", box(["let n = $state(0);", "return <button onClick={() => setTimeout(() => { n!++; }, 10)}>+</button>;"])],
+  ["a client function called in a nested callback", box(["let n = $state(0);", "const inc = () => (n += 1);", "return <button onClick={() => setTimeout(() => inc(), 1000)}>{n}</button>;"])],
+  ["a client function called in a `then` callback", box(["let n = $state(\"\");", "const done = (t: string) => (n = t);", "return <button onClick={() => fetch(\"/\").then((r) => r.text()).then((t) => done(t))}>{n}</button>;"])],
+  ["a client function called after an `await`", box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={async () => { await Promise.resolve(); inc(); }}>{n}</button>;"])],
+  ["a client function that calls another in a nested callback", box(["let n = $state(0);", "const inc = () => (n += 1);", "const twice = () => { inc(); inc(); };", "return <button onClick={() => setTimeout(() => twice(), 10)}>{n}</button>;"])],
   ["mixed text, with the wrapper", box(["let n = $state(0);", "return <p>Count: {n}</p>;"])],
   ["text as a direct child of a component, with the wrapper", box(["let n = $state(0);", "return <div onClick={() => (n += 1)}><Card>{n}</Card></div>;"], "", card)],
   ["a derived constant read in client code", box(["let n = $state(0);", "const d = $derived(n * 2);", "return <button onClick={() => console.log(d)}>+</button>;"])],
@@ -350,44 +334,6 @@ const escapes: readonly (readonly [string, string, boolean])[] = [
   ["a plain member read of the event", "console.log(e.currentTarget, e.type)", true],
 ];
 
-const reviewRefusals: readonly (readonly [string, string, string, string, number])[] = [
-  [
-    "non-null-nested",
-    box(["let n = $state(0);", "return <button onClick={() => setTimeout(() => { n!++; }, 10)}>+</button>;"]),
-    "n!++",
-    "State assigned inside a function nested in client code",
-    3,
-  ],
-  [
-    "call-nested",
-    box(["let n = $state(0);", "const inc = () => (n += 1);", "return <button onClick={() => setTimeout(() => inc(), 1000)}>{n}</button>;"]),
-    "inc(), 1000",
-    "State assigned inside a function nested in client code",
-    3,
-  ],
-  [
-    "call-then",
-    box(["let n = $state(\"\");", "const done = (t: string) => (n = t);", "return <button onClick={() => fetch(\"/\").then((r) => r.text()).then((t) => done(t))}>{n}</button>;"]),
-    "done(t)",
-    "State assigned inside a function nested in client code",
-    3,
-  ],
-  [
-    "call-await",
-    box(["let n = $state(0);", "function inc() {", "  n += 1;", "}", "return <button onClick={async () => { await Promise.resolve(); inc(); }}>{n}</button>;"]),
-    "inc(); }",
-    "State assigned after an `await`",
-    3,
-  ],
-  [
-    "call-transitive",
-    box(["let n = $state(0);", "const inc = () => (n += 1);", "const twice = () => { inc(); inc(); };", "return <button onClick={() => setTimeout(() => twice(), 10)}>{n}</button>;"]),
-    "twice(), 10",
-    "State assigned inside a function nested in client code",
-    3,
-  ],
-];
-
 const reviewCompiled: readonly (readonly [string, string])[] = [
   ["a .map() in an inline handler", box(["let items = $state([1]);", "return <button onClick={() => (items = items.map((x) => x + 1))}>{items.length}</button>;"])],
   [
@@ -452,7 +398,6 @@ for (const [name, source] of Object.entries(review)) files[`review/${name}.tsx`]
 escapes.forEach(([, form], index) => {
   files[`review/escape-${index}.tsx`] = twoClicks(form);
 });
-for (const [name, source] of reviewRefusals) files[`review/refuse-${name}.tsx`] = source;
 reviewCompiled.forEach(([, source], index) => {
   files[`review/compiled-${index}.tsx`] = source;
 });
@@ -747,6 +692,66 @@ files["generic/two.tsx"] = [
   "",
 ].join("\n");
 
+const refForm = "A call of `$ref` that is not the whole initialiser of a `const` at the top level of a component body";
+const refValue = "A `ref` attribute whose value is not the name of a ref of the same component";
+const inBox = (line: string, jsx = "<button onClick={() => (n += 1)}>{n}</button>"): string => box(["let n = $state(0);", line, `return ${jsx};`]);
+const pressing = (handler: string): string => box(["let n = $state(0);", `return <button onClick={${handler}}>{n}</button>;`]);
+const lifecycleRefusals: readonly (readonly [string, string, string, string])[] = [
+  ["effect-nested", inBox("if (true) $effect(() => {});"), "$effect", "A call of `$effect` that is not a statement at the top level of a component body"],
+  ["effect-value", inBox("const e = $effect(() => {});"), "$effect", "A call of `$effect` that is not a statement at the top level of a component body"],
+  ["client-outside", "$client(() => {});\nexport function Box() {\n  return <p />;\n}\n", "$client", "A call of `$client` that is not a statement at the top level of a component body"],
+  ["effect-named", inBox("const run = () => {}; $effect(run);"), "run);", "A call of `$effect` whose argument is not one inline function"],
+  ["client-empty", inBox("$client();"), "$client", "A call of `$client` whose argument is not one inline function"],
+  ["effect-async", inBox("$effect(async () => {});"), "async", "An `async` function given to `$effect`"],
+  ["effect-generator", inBox("$effect(function* () {});"), "function*", "A generator function given to `$effect`"],
+  ["ref-let", inBox("let r = $ref();", "<p ref={r}>{n}</p>"), "$ref()", refForm],
+  ["ref-part", inBox("const r = [$ref()];"), "$ref()", refForm],
+  ["ref-component", box(["const r = $ref();", "return <div><Card ref={r} /></div>;"], "", card), "ref=", "A `ref` attribute on a component"],
+  ["ref-other-value", inBox('const r = "x";', "<p ref={r}>{n}</p>"), "ref=", refValue],
+  ["ref-static-value", box(['const r = "x";', "return <p ref={r} />;"]), "ref=", refValue],
+  ["ref-outside-return", box(["const r = $ref();", "$client(() => r.focus());", "const p = <p ref={r} />;", "return <div>{p}</div>;"]), "ref=", "A `ref` on JSX outside the `return` of a live component"],
+  ["generator", pressing("() => { function* g() { n = 1; yield 1; } g(); }"), "function*", "A generator function in client code that can assign state"],
+  ["for-await", pressing("async () => { for await (const x of []) n = Number(x); }"), "for await", "A `for await` loop in client code that can assign state"],
+  ["class-field", pressing("() => { class A { x = (n = 1); } new A(); }"), "n = 1", "State assigned in a class field"],
+  ["named-in-build", inBox("const inc = () => (n += 1); const all = [inc];", "<button onClick={inc}>{all.length}</button>"), "inc];", "A client function named as a value in code the build evaluates"],
+];
+for (const [name, source] of lifecycleRefusals) files[`lifecycle/refuse-${name}.tsx`] = source;
+Object.assign(files, {
+  "lifecycle/effect.tsx": box(["$effect(() => {});", "return <p>x</p>;"]),
+  "lifecycle/client.tsx": box(["$client(() => {});", "return <p>x</p>;"]),
+  "lifecycle/client-async.tsx": box(["$client(async () => {", "  await 0;", "});", "return <p>x</p>;"]),
+  "lifecycle/ref.tsx": box(["const r = $ref();", "return <p ref={r}>x</p>;"]),
+  "lifecycle/masks.tsx": box(
+    [
+      "let a = $state(0);",
+      "let b = $state(0);",
+      "let c = $state(0);",
+      "const twice = $derived(b * 2);",
+      "const show = () => twice;",
+      "$effect(() => console.log(a));",
+      "$effect(() => { show(); return () => console.log(1); });",
+      "$effect(() => { setTimeout(() => console.log(c)); });",
+      "$effect(() => { if (a) c = 1; });",
+      "$effect(() => {});",
+      "return <button onClick={() => { a += 1; b += 1; }}>{a}</button>;",
+    ],
+  ),
+  "lifecycle/refs.tsx": box(
+    [
+      "const root = $ref();",
+      "const one = $ref();",
+      "const many = $ref.all();",
+      "const unread = $ref();",
+      "$client(() => console.log(root, { one }, many.length));",
+      "return <div ref={root}><b ref={one} /><i ref={many} /><u ref={unread} /><i ref={many} /></div>;",
+    ],
+  ),
+  "lifecycle/ref-twice.tsx": box(["const r = $ref();", "return <div><b ref={r} /><i ref={r} /></div>;"]),
+  "lifecycle/ref-called.tsx": box(["const r = $ref<HTMLElement>();", "const wide = () => r.clientWidth;", "$client(() => console.log(wide()));", "const w = wide();", "return <div ref={r}>{w}</div>;"]),
+  "lifecycle/ref-static-read.tsx": box(["const r = $ref<HTMLElement>();", "return <div ref={r}>{r.title}</div>;"]),
+  "lifecycle/jsx.tsx": ["const icon = <b>x</b>;", box(["$client(() => console.log(icon));", "return <p>x</p>;"])].join("\n"),
+});
+
 const root = writeSite("analyse-unit", files);
 const session = openSession(join(root, "tsconfig.json"));
 const queries = createQueries(session);
@@ -762,6 +767,7 @@ function workOf(file: string, pageModule = false): Work {
     tags: [],
     fetched: undefined,
     components: [],
+    refAttributes: [],
     diagnostics: [],
     module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [] },
   };
@@ -886,8 +892,8 @@ describe("named refusals 7 to 24", () => {
     });
   }
 
-  test("the 24 rows hold 38 cases, with refusals 1 to 6", () => {
-    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 38);
+  test("the rows that are left hold 32 cases, with refusals 1 to 6", () => {
+    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 32);
   });
 });
 
@@ -1314,15 +1320,6 @@ describe("review fixes", () => {
     assert.match(diagnostics[0]?.message ?? "", /comes from `process\.env`\./);
   });
 
-  for (const [name, , marker, what, milestone] of reviewRefusals) {
-    test(`refuses ${name}`, () => {
-      const file = `review/refuse-${name}.tsx`;
-      assert.throws(() => analyse(inputOf(file)), {
-        message: `${at(file, marker)}: ${what} is not compiled yet; it arrives in Milestone ${milestone}.`,
-      });
-    });
-  }
-
   reviewCompiled.forEach(([name], index) => {
     test(`compiles ${name}`, () => {
       const analysis = analyse(inputOf(`review/compiled-${index}.tsx`));
@@ -1434,7 +1431,7 @@ describe("the final review of Milestone 1", () => {
   test("a client function named as a value in server code is refused, and a server function is not", () => {
     const file = "final/serverValue.tsx";
     assert.throws(() => analyse(inputOf(file)), {
-      message: `${at(file, "inc);")}: A client function named anywhere but as a callee or as an \`on*\` value is not compiled yet; it arrives in Milestone 3.`,
+      message: `${at(file, "inc);")}: A client function named as a value in code the build evaluates is not compiled yet; no milestone builds it yet.`,
     });
     assert.deepEqual(modelOf("serverFunctionValue").diagnostics, []);
   });
@@ -1620,4 +1617,68 @@ describe("one type request per module", () => {
       assert.ok(typeCalls(inputOf(`all/${name}/input.tsx`, true)) <= 1);
     });
   }
+});
+
+describe("refs, effects, `$client` and runs", () => {
+  const boxOf = (name: string) => {
+    const file = `lifecycle/${name}.tsx`;
+    const { model, diagnostics } = analyse(inputOf(file));
+    const component = model.components.find((c) => c.name === "Box");
+    assert.ok(component);
+    return { component, diagnostics, slice: (range: { start: number; end: number }) => (files[file] as string).slice(range.start, range.end) };
+  };
+
+  for (const [name, , marker, what] of lifecycleRefusals) {
+    test(`refuses ${name}`, () => {
+      const file = `lifecycle/refuse-${name}.tsx`;
+      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
+    });
+  }
+
+  test("`$effect` and `$client` make a component live, and `$ref` does not", () => {
+    assert.deepEqual(
+      ["effect", "client", "client-async", "ref"].map((name) => boxOf(name).component.live),
+      [true, true, true, false],
+    );
+  });
+
+  test("an effect depends on the state its body reads, through derived constants, client functions and nested functions", () => {
+    const { component } = boxOf("masks");
+    assert.deepEqual(component.effects.map((e) => [e.mask, e.assigns, e.calls, e.cleanup]), [
+      [1, 0, true, "maybe"],
+      [2, 0, true, "function"],
+      [4, 0, true, "none"],
+      [1, 4, false, "none"],
+      [0, 0, false, "none"],
+    ]);
+  });
+
+  test("only a ref client code reads marks its element, and the root is -1", () => {
+    const { component, slice } = boxOf("refs");
+    assert.deepEqual(component.refs.map((r) => [r.name, r.all, r.elements, r.reads.map(({ range, shorthand }) => [slice(range), shorthand])]), [
+      ["root", false, [-1], [["root", false]]],
+      ["one", false, [0], [["one", true]]],
+      ["many", true, [1, 2], [["many", false]]],
+      ["unread", false, [], []],
+    ]);
+    assert.equal(component.elements.length, 3);
+  });
+
+  test("a ref on two elements is SS1110 at the second", () => {
+    const { diagnostics } = boxOf("ref-twice");
+    assert.deepEqual(diagnostics.map((d) => [d.code, d.start]), [["SS1110", (files["lifecycle/ref-twice.tsx"] as string).lastIndexOf("ref=")]]);
+  });
+
+  test("a ref read by the build is SS1111, in a static component and through a client function the build calls", () => {
+    assert.deepEqual(boxOf("ref-static-read").diagnostics.map((d) => d.code), ["SS1111"]);
+    const { diagnostics } = boxOf("ref-called");
+    assert.deepEqual(diagnostics.map((d) => [d.code, d.start]), [["SS1111", (files["lifecycle/ref-called.tsx"] as string).indexOf("wide();\n")]]);
+  });
+
+  test("client code that reads module-scope JSX is SS1134", () => {
+    const { diagnostics } = boxOf("jsx");
+    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1134"]);
+    assert.match(diagnostics[0]?.message ?? "", /`icon`, a module-scope declaration that holds JSX/);
+    assert.match(diagnostics[0]?.fix ?? "", /client code cannot create HTML/);
+  });
 });

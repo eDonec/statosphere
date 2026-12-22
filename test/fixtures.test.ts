@@ -285,7 +285,7 @@ function unmatchedMarkers(html: string, client: string): string[] {
   const wrappers = new Set([...html.matchAll(/<span data-r="([^"]+)">/g)].map((match) => match[1]));
   return [...html.matchAll(/ data-r="([^"]+)"/g)]
     .map((match) => match[1] as string)
-    .filter((marker) => !wrappers.has(marker) && !client.includes(`"[data-r=${marker}]"`));
+    .filter((marker) => !wrappers.has(marker) && !new RegExp(`[",]\\[data-r=${marker}\\][",]`).test(client));
 }
 
 function slotDisagreements(model: ModuleModel, server: string, client: string): string[] {
@@ -657,7 +657,7 @@ describe("emit-server", () => {
 
   for (const [file, feature, ending] of [
     ["unit/key.tsx", "key", /it arrives in Milestone 4\.$/],
-    ["unit/ref.tsx", "ref", /it arrives in Milestone 3\.$/],
+    ["unit/ref.tsx", "ref", /no milestone builds it yet\.$/],
   ] as const) {
     test(`refuses ${feature} with an error naming what builds it`, () => {
       assert.throws(

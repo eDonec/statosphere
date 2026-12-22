@@ -1,7 +1,7 @@
 import { forgetReports } from "./checks.ts";
 import { type ShownError, showErrors, showLabels } from "./overlay.ts";
 
-export { $find, $freeze, $same, $shown } from "./checks.ts";
+export { $find, $freeze, $loop, $same, $shown } from "./checks.ts";
 
 type Attach = (root: Element) => () => void;
 

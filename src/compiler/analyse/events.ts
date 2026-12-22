@@ -26,10 +26,10 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
-import { assignsIn, callsMask, maskOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Handler, Range } from "./model.ts";
+import { namedRun, ownRun } from "./runs.ts";
 import { isHostElement, oneAnswer } from "./tags.ts";
 
 const passiveEvents: ReadonlySet<string> = new Set(["scroll", "wheel", "touchstart", "touchmove"]);
@@ -42,14 +42,14 @@ function alreadyFired(event: string, tag: string): boolean {
   return false;
 }
 
-function spliceable(fn: ArrowFunction | FunctionExpression): boolean {
+export function spliceable(fn: ArrowFunction | FunctionExpression, except?: Node): boolean {
   if (!isArrowFunction(fn)) return false;
   if (fn.modifiers?.some((modifier) => modifier.kind === SyntaxKind.AsyncKeyword)) return false;
   const body = fn.body;
   if (!isBlock(body)) return true;
   let found = false;
   walk(body, (node) => {
-    if (found) return false;
+    if (found || node === except) return false;
     if (isReturnStatement(node) || isFunctionDeclaration(node)) found = true;
     else if (isVariableStatement(node) && (node.declarationList.flags & (NodeFlags.Let | NodeFlags.Const)) === 0) found = true;
     if (node !== body && isFunctionLike(node)) return false;
@@ -103,7 +103,6 @@ export function handlerProps(work: Work): void {
 }
 
 function inlineHandler(
-  component: ComponentWork,
   names: Names,
   fn: ArrowFunction | FunctionExpression,
   event: { event: string; capture: boolean },
@@ -112,7 +111,7 @@ function inlineHandler(
   const first = fn.parameters[0]?.name;
   const parameter = first?.getText();
   const use = first !== undefined && isIdentifier(first) ? eventUse(fn, first.text) : { escapes: first !== undefined, currentTargets: [] };
-  const called = maskOf(component, names, fn.body).calls;
+  const run = ownRun(names, fn);
   const handler: Handler = {
     element: -1,
     event: event.event,
@@ -120,7 +119,8 @@ function inlineHandler(
     delegated: false,
     source: { kind: "inline", fn: rangeOf(fn), body: rangeOf(fn.body), parameter, spliced: spliceable(fn), functionExpression: isFunctionExpression(fn) },
     currentTargets: use.currentTargets,
-    assignsMask: assignsIn(names, fn.body) | callsMask(called, "assigns"),
+    assignsMask: run.flushes ? run.assigns : 0,
+    guarded: run.guarded,
   };
   if (use.escapes) direct.add(handler);
   return handler;
@@ -144,10 +144,11 @@ export function findHandlers(work: Work, names: Names): void {
       const value = found.value === undefined ? undefined : unwrap(found.value);
       let handler: Handler | undefined;
       if (value !== undefined && (isArrowFunction(value) || isFunctionExpression(value))) {
-        handler = inlineHandler(component, names, value, event, syntax.direct);
+        handler = inlineHandler(names, value, event, syntax.direct);
       } else if (value !== undefined && isIdentifier(value)) {
         const own = names.get(value)?.own;
         if (own?.kind === "function") {
+          const run = namedRun(own.fn);
           handler = {
             element: -1,
             event: event.event,
@@ -155,7 +156,8 @@ export function findHandlers(work: Work, names: Names): void {
             delegated: false,
             source: { kind: "named", name: value.text },
             currentTargets: [],
-            assignsMask: own.fn.assigns,
+            assignsMask: run.flushes ? run.assigns : 0,
+            guarded: run.guarded,
           };
           syntax.direct.add(handler);
         }

@@ -22,6 +22,7 @@ import {
   runeOf,
   type SourceFile,
   type Statement,
+  type VariableDeclaration,
   walk,
 } from "../ts/nodes.ts";
 import type { Queries, Type } from "../ts/queries.ts";
@@ -31,6 +32,7 @@ import { buildCaptures, checkCaptureTypes, type Names, resolveNames } from "./ca
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, setNested } from "./components.ts";
 import { delegateLoops, findHandlers, handlerProps } from "./events.ts";
+import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
 import { setIds } from "./ids.ts";
 import { numberMarkers } from "./markers.ts";
@@ -38,17 +40,23 @@ import type {
   Assignment,
   Binding,
   Capture,
+  ClientBody,
   ClientFunction,
   ComponentModel,
   DerivedConstant,
+  Effect,
   FlushPlan,
   Handler,
   MarkedElement,
   ModuleModel,
   Range,
+  Ref,
+  Run,
   StateVariable,
   TagUse,
 } from "./model.ts";
+import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
+import { findRuns } from "./runs.ts";
 import { checkState, readState } from "./state.ts";
 import { checkLiveTags, findTags, isHostElement } from "./tags.ts";
 
@@ -81,12 +89,23 @@ export interface BodyFunction {
   client: boolean;
   reads: number;
   assigns: number;
+  run: number;
+  settles: boolean;
+  follows: boolean;
   calls: Set<BodyFunction>;
+}
+
+export interface RefWork extends Ref {
+  elements: number[];
+  reads: { range: Range; shorthand: boolean }[];
+  declaration: VariableDeclaration;
+  placed: { attribute: JsxAttribute; element: Node }[];
 }
 
 export type Own =
   | { kind: "state"; state: StateVariable }
   | { kind: "derived"; derived: DerivedConstant; initialiser: Node }
+  | { kind: "ref"; ref: RefWork }
   | { kind: "function"; fn: BodyFunction };
 
 export interface HandlerSyntax {
@@ -112,6 +131,7 @@ export interface ComponentSyntax {
   own: Map<number, Own>;
   bodyFunctions: BodyFunction[];
   handlers: HandlerSyntax[];
+  lifecycle: LifecycleSyntax[];
   bindings: BindingSyntax[];
   handlerFor: Map<Handler, HandlerSyntax>;
   bindingFor: Map<Binding, BindingSyntax>;
@@ -140,6 +160,10 @@ export interface ComponentWork {
   handlers: Handler[];
   captures: Capture[];
   assignments: Assignment[];
+  runs: Run[];
+  refs: RefWork[];
+  effects: Effect[];
+  clients: ClientBody[];
   flush: FlushPlan;
   syntax: ComponentSyntax;
 }
@@ -156,6 +180,7 @@ export interface Work {
   tags: readonly TagUse[];
   fetched: { generation: number; types: ReadonlyMap<Node, Type> } | undefined;
   components: ComponentWork[];
+  refAttributes: { attribute: JsxAttribute; value: Node }[];
   diagnostics: Diagnostic[];
   module: ModuleWork;
 }
@@ -197,9 +222,6 @@ export function liveComponents(work: Work): ComponentWork[] {
 }
 
 const runeMilestones: Partial<Record<Rune, number>> = {
-  $effect: 3,
-  $client: 3,
-  $ref: 3,
   $use: 3,
   $resource: 5,
   $context: 6,
@@ -207,7 +229,6 @@ const runeMilestones: Partial<Record<Rune, number>> = {
 };
 
 const attributeMilestones: ReadonlyMap<string, number> = new Map([
-  ["ref", 3],
   ["use", 3],
   ["load", 3],
   ["key", 4],
@@ -267,7 +288,8 @@ function refuseLiveShapes(work: Work): void {
 
 function strip(component: ComponentWork): ComponentModel {
   const { fn, syntax: _syntax, ...rest } = component;
-  return { ...rest, fn: rangeOf(fn) };
+  const refs = component.refs.map(({ name, all, elements, reads }) => ({ name, all, elements, reads }));
+  return { ...rest, refs, fn: rangeOf(fn) };
 }
 
 function typesOf(work: Work, nodes: readonly Node[]): ReadonlyMap<Node, Type> {
@@ -309,6 +331,7 @@ export function analyse(input: AnalyseInput): Analysis {
     tags: [],
     fetched: undefined,
     components: [],
+    refAttributes: [],
     diagnostics: [],
     module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [] },
   };
@@ -325,15 +348,25 @@ export function analyse(input: AnalyseInput): Analysis {
   refuseOutsideHandlers(work);
   refuseLiveShapes(work);
   readState(work);
+  readLifecycle(work);
+  readRefs(work);
   checkReserved(work);
   handlerProps(work);
-  if (hasErrors(work) || liveComponents(work).length === 0) return finish();
+  if (hasErrors(work)) return finish();
+  if (liveComponents(work).length === 0) {
+    placeStaticRefs(work);
+    return finish();
+  }
 
   const nodes = candidates(work);
   const names: Names = resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName));
   classify(work, names);
   checkState(work, names);
   if (hasErrors(work)) return finish();
+  placeRefs(work, (id) => names.get(id)?.declaration);
+  if (hasErrors(work)) return finish();
+  findRuns(work, names);
+  findLifecycle(work, names);
   const bindingNodes = findBindings(work, names);
   findHandlers(work, names);
   if (hasErrors(work)) return finish();

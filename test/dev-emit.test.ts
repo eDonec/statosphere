@@ -22,7 +22,25 @@ const panel = `export function Panel() {
 }
 `;
 
-const emitter = openEmitter("dev-emit", { "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
+const effects = `export function Watch() {
+  let n = $state(0);
+  $client(() => {
+    const t = setInterval(() => (n += 1), 1000);
+    return () => clearInterval(t);
+  });
+  $client(async () => {
+    await 0;
+    return () => {};
+  });
+  $effect(() => {
+    document.title = String(n);
+    return () => console.log("clean");
+  });
+  return <output>{n}</output>;
+}
+`;
+
+const emitter = openEmitter("dev-emit", { "effects.tsx": effects, "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
 after(() => {
   emitter.close();
   removeSite("dev-emit");
@@ -64,6 +82,25 @@ describe("the dev form of the client variant", () => {
     assert.match(text, /\$same\(\$e2, "Panel_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\$copy\.textContent = rows\.length;/);
     assert.equal(text.split("$shown($e1, ").length - 1, 2);
     assert.match(code("tabs.tsx"), /\.forEach\(\(\$el\) => \{\n\s+const i = \+\$el\.dataset\.i;\n\s+\$same\(\$el, /);
+  });
+
+  test("dispose ends the flush first and then runs every cleanup, the one a build leaves out of `$client` included", () => {
+    const text = code("effects.tsx");
+    assert.match(
+      text,
+      /\n {2}return \(\) => \{\n {4}\$stop\.abort\(\);\n {4}\$busy = 1;\n {4}\$c0\?\.\(\$c0 = undefined\);\n {4}\$u0\?\.\(\$u0 = undefined\);\n {2}\};\n\}\n$/,
+    );
+    assert.doesNotMatch(text, /\$c1/);
+    const build = emitter.emit("effects.tsx").client?.code ?? "";
+    assert.doesNotMatch(build, /clearInterval|\$c0/);
+    assert.match(build, /\$u0 = \(\) => console\.log\("clean"\);/);
+  });
+
+  test("a flush with effects freezes state at each pass and ends after the last pass the dev checks allow", () => {
+    const text = code("effects.tsx");
+    assert.match(text, /do \{\n {8}\$by = undefined;\n {8}\$freeze\(\[n\]\);/);
+    assert.match(text, /while \(\$dirty && !\$loop\("Watch_[a-z]{4}", \+\+\$pass, \$by\)\);/);
+    assert.match(text, /if \(\$dirty\) \$by \?\?= 0;/);
   });
 
   test("a build has none of it", () => {
