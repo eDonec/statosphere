@@ -35,8 +35,7 @@ export function $list<T>(
   checkCount(place, items.length);
   const places = new Map(items.map((item, index) => [item, index]));
   const first = shown === null ? [...items.keys()] : (shown ?? []).map((item) => places.get(item) as number);
-  const visible = new Set(first);
-  const order = [...first, ...[...items.keys()].filter((index) => !visible.has(index))];
+  const order = [...new Set([...first, ...items.keys()])];
   const positions: number[] = [];
   for (const [position, index] of order.entries()) positions[index] = position;
   data.positions[slot] = positions;

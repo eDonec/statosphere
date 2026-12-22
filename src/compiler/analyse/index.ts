@@ -152,7 +152,6 @@ export interface ComponentSyntax {
   captureNodes: Map<Capture, Node>;
   captureElements: Map<Capture, Node>;
   captureFields: Map<Capture, CapturedFields>;
-  sources: Map<Node, Capture>;
   // A capture has no bound on its size.
   unbounded: boolean;
   loopIndex: Map<Node, { name: string; reads: Range[] }>;

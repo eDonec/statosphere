@@ -41,6 +41,12 @@ export function $People($root) {
       $e4.disabled = (page + 1) * 2 >= ($c_shown ||= $d_shown()).length;
     }
   };
+  const $sync = () => {
+    if (query !== (query = $e0.value)) $dirty |= 1;
+    if ($dirty) $flush();
+  };
+  $sync();
+  addEventListener("pageshow", $sync);
   $e0.addEventListener("input", (e) => {
     ($dirty |= 1, query = e.currentTarget.value); ($dirty |= 4, page = 0);
     $flush();
@@ -60,12 +66,6 @@ export function $People($root) {
       $flush();
     }
   });
-  const $sync = () => {
-    if (query !== (query = $e0.value)) $dirty |= 1;
-    if ($dirty) $flush();
-  };
-  $sync();
-  addEventListener("pageshow", $sync);
 }
 
 export function $Rows($root) {
@@ -89,7 +89,7 @@ export function $Rows($root) {
 }
 
 export function $Colours($root) {
-  const [$p0, $o3] = JSON.parse($root.querySelector("[data-d]").textContent);
+  const [COLOURS, $o3] = JSON.parse($root.querySelector("[data-d]").textContent);
   let open = false;
   let last = false;
   let $dirty = 0;
@@ -109,7 +109,7 @@ export function $Colours($root) {
     }
     if ($on2) {
       if ($m2 & 2) {
-        const $in3 = new Set($p0.slice(last ? 1 : 0).map(($i) => $e3[$o3[$p0.indexOf($i)]]));
+        const $in3 = new Set(COLOURS.slice(last ? 1 : 0).map(($i) => $e3[$o3[COLOURS.indexOf($i)]]));
         let $at3 = $e3[0]?.parentNode.firstElementChild;
         $e3.forEach(($el) => ($el.hidden = !$in3.has($el)));
         $in3.forEach(($el) => {
@@ -176,5 +176,37 @@ export function $Edits($root) {
       (($dirty |= 1, down = !down));
       $flush();
     }
+  });
+}
+
+export function $Levels($root) {
+  const [LEVELS, $p1, $o1, $o2] = JSON.parse($root.querySelector("[data-d]").textContent);
+  let from = 1;
+  const $e0 = $root.querySelector("[data-r=icqj0]");
+  const $e1 = $root.querySelectorAll("[data-r=icqj1]");
+  const $e2 = $root.querySelectorAll("[data-r=icqj2]");
+  const $e3 = $root.querySelector("[data-r=icqj3]");
+  const $flush = () => {
+    const $in1 = new Set(LEVELS.filter((level) => LEVELS.indexOf(level) >= from).map(($i) => $e1[$o1[LEVELS.indexOf($i)]]));
+    let $at1 = $e1[0]?.parentNode.firstElementChild;
+    $e1.forEach(($el) => ($el.hidden = !$in1.has($el)));
+    $in1.forEach(($el) => {
+      while (!$in1.has($at1)) $at1 = $at1.nextElementSibling;
+      if ($el !== $at1) $at1.before($el);
+      $in1.delete($el);
+    });
+    const $in2 = new Set($p1?.slice(from)?.map(($i) => $e2[$o2[$p1?.indexOf($i)]]));
+    let $at2 = $e2[0]?.parentNode.firstElementChild;
+    $e2.forEach(($el) => ($el.hidden = !$in2.has($el)));
+    $in2.forEach(($el) => {
+      while (!$in2.has($at2)) $at2 = $at2.nextElementSibling;
+      if ($el !== $at2) $at2.before($el);
+      $in2.delete($el);
+    });
+    $e3.textContent = from;
+  };
+  $e0.addEventListener("click", () => {
+    (from += 1);
+    $flush();
   });
 }

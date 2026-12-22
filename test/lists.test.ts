@@ -22,6 +22,10 @@ const input = "<input value={s} onInput={(e) => (s = e.currentTarget.value)} />"
 const narrowed: readonly (readonly [string, string, object | undefined])[] = [
   ["the fields the callbacks read", list("rows.filter((r) => r.name.includes(q) && r.team.size > n)"), { name: true, team: { size: true } }],
   ["a destructured callback", list("rows.filter(({ name, id: key }) => name === q || key === n)"), { name: true, id: true }],
+  ["a nested pattern", list("rows.filter(({ team: { title } }) => title === q)"), { team: { title: true } }],
+  ["the whole item for a pattern it cannot follow", list("rows.filter(({ name, ...rest }) => name === q)").replace("when: Date; ", ""), undefined],
+  ["a field named like a member of every object", list("rows.filter((r) => r.constructor.title === q)").replace("when: Date", "constructor: { title: string }"), { constructor: { title: true } }],
+  ["two derived constants the build alone evaluates", list("top.filter((r) => r.name === q)", "const mine = $derived(rows.filter((r) => r.id < 2)); const top = $derived(mine.slice(0, 9));"), { name: true }],
   ["an array that is only cut", list("rows.slice(0, n)"), {}],
   ["the whole item when it is given away", list("rows.filter((r) => String(r) === q)").replace("when: Date; ", ""), undefined],
   ["a derived projection and its length", list("shown", "const shown = $derived(rows.filter((r) => r.name === q));", "<b>{shown.length}</b>"), { name: true }],
@@ -32,13 +36,25 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
   ["a projection looks its data up in the island", list("rows.slice(n)"), [ 'querySelectorAll("[data-d]")].at(-1).textContent'], ["dataset.p", "$busy"]],
   ["a derived projection read twice is computed once in a pass", list("shown", "const shown = $derived(rows.slice(n));", "<b>{shown.length}</b>"), ["$c_shown = 0;", "($c_shown ||= $d_shown())"], []],
   ["a first link that reads no state stays in the build", list("rows.filter((r) => r.tags.length > 0).slice(n)"), [".slice(n)"], ["tags"]],
+  ["a function only a first link calls stays in the build", list("rows.filter((r) => allowed(r)).slice(n)", "const allowed = (r: Row): boolean => r.name !== label;"), [], ["allowed", "label"]],
+  ["a list written with `?.` may be missing", list("shown?", "const shown = $derived(rows?.slice(n));"), ["?.map(($i)"], []],
+  ["a chain after an optional one is skipped with it", list("data?.rows.slice(n)", "const data = rows.length > 0 ? { rows } : null;").replace("data?.rows.slice(n).map", "data?.rows.slice(n).map"), ["$p0?.slice(n)?.map(($i)"], []],
+  ["a control is read before a listener or a `$client` body can run", control(input, "$client(() => { n = 1; }); $effect(() => { document.title = s; });"), ["$live", "$sync();\n  addEventListener(\"pageshow\", $sync);\n  $e0.addEventListener"], []],
   ["state alone is read back and synced", control(input), ["if (s !== (s = $e0.value)) $flush();", 'addEventListener("pageshow", $sync);'], []],
-  ["a control that is only written has its own bit beside an effect", control(`${input}<input type="checkbox" checked={s === "a"} /><b onClick={() => (n += 1)}>{n}</b>`, "$effect(() => { document.title = s; });"), ["$dirty |= 8;", "$dirty |= 4;"], []],
-  ["a number is written only when it differs", control('<input type="number" value={n} onInput={(e) => (n = +e.currentTarget.value)} />'), ["n !== (n = +$e0.value)"], []],
+  ["a control that is only written has its own bit beside an effect", control(`${input}<input type="checkbox" checked={s === "a"} /><b onClick={() => (n += 1)}>{n}</b>`, "$effect(() => { document.title = s; });"), ["$dirty |= 8;", "$dirty = $live = 4;"], []],
+  ["a number is written only when it differs", control('<input type="number" value={n} onInput={(e) => (n = +e.currentTarget.value)} />'), ["n !== (n = +$e0.value)", "Object.is(+$e0.value, n) ||"], []],
 ];
 
 const inline = (body: string): string => list("rows").replace(/return .*;/, () => `return <div onClick={() => (n += 1)}>${body}</div>;`);
 const none = "no milestone builds it yet";
+const secret = "process.env.SECRET";
+const tainted: readonly (readonly [string, string])[] = [
+  ["a derived source", list("mine.filter((r) => r.name === q)", `const mine = $derived(JSON.parse(${secret} ?? "[]") as Row[]);`)],
+  ["a derived constant its first link reads", list("rows.filter((r) => r.name !== key).filter((r) => r.name === q)", `const key = $derived(${secret} ?? "");`)],
+  ["a derived constant over another", list("top.slice(n)", `const all = JSON.parse(${secret} ?? "[]") as Row[]; const mine = $derived(all.slice(1)); const top = $derived(mine.slice(1));`)],
+  ["a module-scope source", `const ALL = JSON.parse(${secret} ?? "[]") as Row[];\n${list("ALL.slice(n)")}`],
+  ["a module-scope source over another", `const RAW = ${secret} ?? "[]";\nconst ALL = JSON.parse(RAW) as Row[];\n${list("ALL.filter((r) => r.id > 1).slice(n)")}`],
+];
 const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a list held in state", inline("{[...q].map((c) => <li key={c}>{c}</li>)}").replace("[...q]", "(items as string[])").replace("let n =", "let items = $state<string[]>([]);\n  let n ="), /array held in state.*Milestone 5/],
   ["a list that is not a chain", inline("<ul>{rows.flatMap((r) => (n ? [r] : [])).map((r) => <li key={r.id}>x</li>)}</ul>"), /not a chain/],
@@ -49,7 +65,7 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["`value` on a file input", control('<input type="file" value={s} onClick={() => (s = "a")} />'), /file input/],
 ];
 
-const emitter = openEmitter("lists", Object.fromEntries([...narrowed, ...texts, ...refused].map(([, source], index) => [`${index}.tsx`, source])));
+const emitter = openEmitter("lists", Object.fromEntries([...narrowed, ...texts, ...refused, ...tainted].map(([, source], index) => [`${index}.tsx`, source])));
 after(() => {
   emitter.close();
   removeSite("lists");
@@ -61,9 +77,9 @@ describe("the fields captured of a projected array", () => {
       const { model, diagnostics } = emitter.emit(`${index}.tsx`, { pageModule: false });
       assert.deepEqual(diagnostics, []);
       const component = model?.components[0];
-      const source = component?.captures.find(({ slot }) => slot === component.projections[0]?.capture);
+      const [source] = component?.captures ?? [];
       assert.ok(source);
-      assert.deepEqual(source.pick?.fields, fields);
+      assert.equal(JSON.stringify(source.pick?.fields), JSON.stringify(fields));
     });
   });
 });
@@ -80,6 +96,15 @@ describe("what lists and controls refuse by position", () => {
   });
 });
 
+describe("SS1132 on what a projection starts from", () => {
+  tainted.forEach(([name], index) => {
+    test(name, () => {
+      const file = `${narrowed.length + texts.length + refused.length + index}.tsx`;
+      assert.deepEqual(emitter.emit(file, { pageModule: false }).diagnostics.map(({ code }) => code), ["SS1132"]);
+    });
+  });
+});
+
 describe("the client code of lists and controls", () => {
   texts.forEach(([name, , present, absent], index) => {
     test(name, () => {
@@ -91,7 +116,7 @@ describe("the client code of lists and controls", () => {
   });
 
   test("in dev, `pageshow` stops with the instance", () => {
-    const { client } = emitter.emit(`${narrowed.length + 4}.tsx`, { pageModule: false, dev: true });
+    const { client } = emitter.emit(`${narrowed.length + 8}.tsx`, { pageModule: false, dev: true });
     assert.ok(client?.code.includes('addEventListener("pageshow", $sync, { signal: $stop.signal });'));
   });
 });

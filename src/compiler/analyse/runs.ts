@@ -27,9 +27,8 @@ import {
   isPostfixUnaryExpression,
   isPrefixUnaryExpression,
   isPropertyDeclaration,
-  isNumericLiteral,
+  isLiteralInitialiser,
   isReturnStatement,
-  isStringLiteral,
   isShorthandPropertyAssignment,
   isTryStatement,
   isVariableDeclaration,
@@ -143,7 +142,7 @@ function isInert(names: Names, value: Node): boolean {
   if (isPrefixUnaryExpression(node)) return node.operator === SyntaxKind.ExclamationToken && isInert(names, node.operand);
   if (isBinaryExpression(node)) return comparing.has(node.operatorToken.kind) && isInert(names, node.left) && isInert(names, node.right);
   if (isConditionalExpression(node)) return [node.condition, node.whenTrue, node.whenFalse].every((part) => isInert(names, part));
-  return isStringLiteral(node) || isNumericLiteral(node) || [SyntaxKind.TrueKeyword, SyntaxKind.FalseKeyword, SyntaxKind.NullKeyword].includes(node.kind);
+  return isLiteralInitialiser(node);
 }
 
 // An assignment of a constant or of a value already held, which always completes.

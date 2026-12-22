@@ -1,6 +1,6 @@
 import ss1120 from "../compiler/diagnostics/ss1120.ts";
 import ss1320 from "../compiler/diagnostics/ss1320.ts";
-import { type RenderContext, stateOf } from "./context.ts";
+import { type RenderContext, reportOnce } from "./context.ts";
 import { Html, join, type Part } from "./html.ts";
 import { type Scan, scan } from "./scan.ts";
 
@@ -36,9 +36,7 @@ function foreignPart({ tags }: Scan, side: Side): "root" | "marker" | undefined 
 }
 
 function report(ctx: RenderContext, file: string, side: Side, code: typeof ss1120.code | typeof ss1320.code, message: string, fix: string): void {
-  const { diagnostics } = stateOf(ctx);
-  if (diagnostics.some((d) => d.code === code && d.file === file && d.start === side.start)) return;
-  diagnostics.push({ code, severity: "error", file, start: side.start, end: side.end, message, fix });
+  reportOnce(ctx, { code, severity: "error", file, start: side.start, end: side.end, message, fix });
 }
 
 function write(ctx: RenderContext, file: string, at: string, side: Side, on: boolean, html: string): string {

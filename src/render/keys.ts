@@ -1,7 +1,7 @@
 import ss2040, { type KeyProblem } from "../compiler/diagnostics/ss2040.ts";
 import ss3030 from "../compiler/diagnostics/ss3030.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
-import { type RenderContext, stateOf } from "./context.ts";
+import { type RenderContext, reportOnce } from "./context.ts";
 
 export interface ListPlace {
   ctx: RenderContext;
@@ -13,9 +13,7 @@ export interface ListPlace {
 const rowLimit = 2000;
 
 function report({ ctx, file, start, end }: ListPlace, found: Pick<Diagnostic, "code" | "severity" | "message" | "fix">): void {
-  const { diagnostics } = stateOf(ctx);
-  if (diagnostics.some((d) => d.code === found.code && d.file === file && d.start === start)) return;
-  diagnostics.push({ ...found, file, start, end });
+  reportOnce(ctx, { ...found, file, start, end });
 }
 
 export function checkCount(place: ListPlace, rows: number): void {

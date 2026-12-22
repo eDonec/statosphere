@@ -202,8 +202,8 @@ export interface Projection {
   list: Range;
   row: Range;
   source: Range;
-  // The slot of the capture that holds the source.
-  capture: number;
+  // Whether the list is written with `?.`, so that it can be missing.
+  optional: boolean;
   mask: number;
   scope: number | undefined;
 }
@@ -259,7 +259,7 @@ export interface Capture {
   shape: Shape;
   // The fields that are kept of the value, or of each of its items; undefined for all of it.
   pick: { each: boolean; fields: Fields } | undefined;
-  // An expression the build evaluates, or a module-scope name: client code reads it under a generated name.
+  // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
 }
 

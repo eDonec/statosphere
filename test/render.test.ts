@@ -817,6 +817,7 @@ describe("$list, $pick and the data island", () => {
     assert.deepEqual($pick(item, { a: true, b: { c: true }, gone: true }), { a: 1, b: { c: 2 } });
     assert.deepEqual($pick([item, item], { a: true }, true), [{ a: 1 }, { a: 1 }]);
     assert.equal($pick(null, { a: true }), null);
+    assert.deepEqual($pick({}, JSON.parse('{"constructor":true}')), {});
   });
 
   test("an island is the last child of its root, cannot close its script, and is used over 2048 bytes or always", () => {

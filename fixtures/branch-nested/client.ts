@@ -49,11 +49,8 @@ export function $Loader($root) {
       (($dirty |= 1, step = 1));
       $flush();
     } else if ($in(1)) {
-      try {
-        ($dirty |= 1, step = 2); ($dirty |= 2, error = { message: "Offline" });
-      } finally {
-        $flush();
-      }
+      ($dirty |= 1, step = 2); ($dirty |= 2, error = { message: "Offline" });
+      $flush();
     } else if ($in(2)) {
       (($dirty |= 2, error = null));
       $flush();

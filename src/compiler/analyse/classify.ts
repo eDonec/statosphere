@@ -293,6 +293,10 @@ export function callsMask(calls: ReadonlySet<BodyFunction>, field: "reads" | "as
   return mask;
 }
 
+export function readMask(component: ComponentWork, names: Names, node: Node): number {
+  const { reads, calls } = maskOf(component, names, node);
+  return reads | callsMask(calls, "reads");
+}
 
 function settleMasks(component: ComponentWork, names: Names): void {
   const { syntax } = component;
@@ -308,8 +312,7 @@ function settleMasks(component: ComponentWork, names: Names): void {
     for (const derived of component.derived) {
       const argument = syntax.derivedCalls.get(derived)?.arguments[0];
       if (argument === undefined) continue;
-      const found = maskOf(component, names, argument);
-      const mask = found.reads | callsMask(found.calls, "reads");
+      const mask = readMask(component, names, argument);
       if (mask !== derived.mask) {
         derived.mask = mask;
         changed = true;
@@ -333,10 +336,7 @@ function styleParts(component: ComponentWork, names: Names, expression: JsxExpre
   if (entries.length !== value.properties.length) return undefined;
   return entries
     .map((entry) => entry.initializer)
-    .filter((initialiser) => {
-      const read = maskOf(component, names, initialiser);
-      return (read.reads | callsMask(read.calls, "reads")) !== 0;
-    });
+    .filter((initialiser) => readMask(component, names, initialiser) !== 0);
 }
 
 function hostOf(expression: JsxExpression): Node {
@@ -411,6 +411,8 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
   }
   for (const entry of syntax.lifecycle) queue.push(entry.fn);
   for (const binding of syntax.bindings) queue.push(...(binding.parts ?? [binding.expression]));
+  // The build alone evaluates the array a projection starts from.
+  const sources = syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [list.source]));
   const seen = new Set<Node>();
   for (let node = queue.shift(); node !== undefined; node = queue.shift()) {
     if (seen.has(node)) continue;
@@ -418,7 +420,7 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
     roots.push(node);
     for (const id of identifiersIn(node)) {
       const own = names.get(id)?.own;
-      if (own === undefined || !contains(component.fn, id)) continue;
+      if (own === undefined || !contains(component.fn, id) || sources.some((source) => contains(source, id))) continue;
       if (own.kind === "function") {
         markFunction(own.fn);
       } else if (own.kind === "derived" && !isPureWrite(id)) {
@@ -431,13 +433,6 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
     }
   }
   return roots;
-}
-
-// The build alone evaluates the array a projection starts from.
-function dropBuildReads(component: ComponentWork): void {
-  const sources = component.syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [rangeOf(list.source)]));
-  if (sources.length === 0) return;
-  for (const derived of component.derived) derived.reads = derived.reads.filter(({ range }) => !sources.some((source) => holds(source, range)));
 }
 
 const holds = (outer: Range, inner: Range): boolean => outer.start <= inner.start && inner.end <= outer.end;
@@ -513,10 +508,7 @@ export function classify(work: Work, names: Names): void {
     for (const expression of expressions) {
       if (expression.expression === undefined || jsxPlace(work, expression) === "component-attribute") continue;
       const readsOf = (nodes: readonly Node[]): number =>
-        nodes.reduce((mask, node) => {
-          const found = maskOf(component, names, node);
-          return mask | found.reads | callsMask(found.calls, "reads");
-        }, 0);
+        nodes.reduce((mask, node) => mask | readMask(component, names, node), 0);
       const branches = branchesOf(work, expression).map((branch) => ({ branch, reads: readsOf(branch.conditions) })).filter(({ reads }) => reads !== 0);
       for (const { branch, reads } of branches) syntax.bindings.push({ expression, element: branch.sides[0] as Node, reads, parts: branch.conditions, branch });
       const mask = readsOf([expression.expression]);
@@ -530,7 +522,6 @@ export function classify(work: Work, names: Names): void {
       syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });
     }
     const roots = markClientCode(component, names);
-    dropBuildReads(component);
     checkPositions(work, component, names, reads);
     reportRaw(work, names, roots);
     for (const fn of syntax.bodyFunctions) {

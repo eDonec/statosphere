@@ -4,6 +4,7 @@ import { markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range, Ref } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
+import { writeSync } from "./controls.ts";
 import { islandText, orderNames } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeListeners } from "./events.ts";
@@ -51,7 +52,11 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
   const rewrites = [...waitRewrites(component), ...runRewrites(component, source), ...awaitRewrites(component), ...flushRewrites(component)];
   for (const capture of component.captures) {
     const local = captureLocal(component, capture, source);
-    for (const read of capture.reads) if (source.slice(read.start, read.end) !== local) rewrites.push(replace(read, local));
+    for (const read of capture.reads) {
+      // What follows `a?.b` is skipped when `a` is missing, and so it is when the capture is null.
+      const skips = source[read.end] === "." && source.slice(read.start, read.end).includes("?.");
+      if (source.slice(read.start, read.end) !== local) rewrites.push(replace(read, skips ? `${local}?` : local));
+    }
   }
   for (const derived of component.derived) rewrites.push(...derivedRewrites(derived, source));
   for (const ref of component.refs) {
@@ -286,6 +291,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeLookups(out, component, source, flush);
   if (flush) writeFlush(out, component, source);
   if (component.dev) writeChecks(out, component, source);
+  writeSync(out, component);
   writeListeners(out, component, source, flush);
   writeClients(out, component, source);
   writeFirstEffects(out, component, source);

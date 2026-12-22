@@ -6,15 +6,15 @@ export function $Search($root) {
     $e0.value = query;
     $e1.textContent = query;
   };
-  $e0.addEventListener("input", (e) => {
-    (query = e.currentTarget.value);
-    $flush();
-  });
   const $sync = () => {
     if (query !== (query = $e0.value)) $flush();
   };
   $sync();
   addEventListener("pageshow", $sync);
+  $e0.addEventListener("input", (e) => {
+    (query = e.currentTarget.value);
+    $flush();
+  });
 }
 
 export function $Order($root) {
@@ -26,7 +26,7 @@ export function $Order($root) {
   let extra = "";
   let max = 9;
   let $dirty = 0;
-  let $busy;
+  let $busy, $live;
   const $one = ($n) => $root.querySelector("[data-r=cfcm" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
@@ -53,7 +53,7 @@ export function $Order($root) {
           $e1.setAttribute("max", max);
         }
         if ($mask & 2) {
-          +$e1.value === (count) || ($e1.value = count);
+          Object.is(+$e1.value, count) || ($e1.value = count);
         }
         if ($mask & 4) {
           $e2.checked = gift;
@@ -85,7 +85,7 @@ export function $Order($root) {
         if ($mask & 16) {
           $e8.value = plan;
         }
-        if ($mask & 131) {
+        if ($live && $mask & 131) {
           document.title = `${count} x ${size}`;
         }
       } while ($dirty);
@@ -93,6 +93,16 @@ export function $Order($root) {
       $busy = 0;
     }
   };
+  const $sync = () => {
+    $dirty |= 256;
+    if (size !== (size = $e0.value)) $dirty |= 1;
+    if (count !== (count = +$e1.value)) $dirty |= 2;
+    if (gift !== (gift = $e2.checked)) $dirty |= 4;
+    if (extra !== (extra = $e5.value)) $dirty |= 32;
+    $flush();
+  };
+  $sync();
+  addEventListener("pageshow", $sync);
   $root.addEventListener("change", ($ev) => {
     const $in = ($n) => $ev.target.closest("[data-r=cfcm" + $n + "]");
     let $hit;
@@ -126,15 +136,6 @@ export function $Order($root) {
     ($dirty |= 32, extra = ""); ($dirty |= 64, max = 5);
     $flush();
   });
-  $dirty |= 128;
-  const $sync = () => {
-    $dirty |= 256;
-    if (size !== (size = $e0.value)) $dirty |= 1;
-    if (count !== (count = +$e1.value)) $dirty |= 2;
-    if (gift !== (gift = $e2.checked)) $dirty |= 4;
-    if (extra !== (extra = $e5.value)) $dirty |= 32;
-    $flush();
-  };
-  $sync();
-  addEventListener("pageshow", $sync);
+  $dirty = $live = 128;
+  $flush();
 }

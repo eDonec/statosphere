@@ -55,6 +55,16 @@ export function Edits({ people }: { people: Person[] }, $ctx: RenderContext, $lo
   );
 }
 
+const LEVELS = [{ name: "low" }, { name: "mid" }, { name: "high" }];
+
+export function Levels({ data }: { data: { tags: string[] } | null }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+  $ctx.used($file);
+  let from = 1;
+  return (
+    $h("<aside", $c($ctx, "icqj", $file, [LEVELS, $pick(data?.tags ?? null, {}, true)], [2622, 2750], $load, $data), ">", $d($data, "<ol data-r=\"icqj0\">", $list($ctx, $file, 2622, 2732, $data, 0, LEVELS, LEVELS.filter((level) => LEVELS.indexOf(level) >= from), (level) => $row(level.name, $h("<li data-r=\"icqj1\">", $t(level.name), "</li>"))), "</ol><ul>", $list($ctx, $file, 2750, 2811, $data, 1, data?.tags, data?.tags.slice(from), (tag) => $row(tag, $h("<li data-r=\"icqj2\">", $t(tag), "</li>"))), "</ul><output data-r=\"icqj3\">", $t(from), "</output>"), "</aside>")
+  );
+}
+
 const people: Person[] = [
   { id: 1, name: "Zoe", team: "Core", retired: false },
   { id: 2, name: "Adam </script>", team: "Web", retired: false },
@@ -65,6 +75,6 @@ const people: Person[] = [
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(People({ people: people }, $ctx)), $t(Rows({ people: people }, $ctx)), $t(Colours({}, $ctx)), $t(Edits({ people: people }, $ctx)), "</main>")
+    $h("<main>", $t(People({ people: people }, $ctx)), $t(Rows({ people: people }, $ctx)), $t(Colours({}, $ctx)), $t(Edits({ people: people }, $ctx)), $t(Levels({ data: null }, $ctx)), "</main>")
   );
 }

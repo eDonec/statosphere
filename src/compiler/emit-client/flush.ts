@@ -4,6 +4,7 @@ import type { Splice } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
 import { bindingStatement } from "./bindings.ts";
 import { copiesAround, sharedLoop, sideTest, writeConditionalBlock } from "./branches.ts";
+import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 import { writeProjection } from "./lists.ts";
 
@@ -11,8 +12,7 @@ const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
   const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.projections.length > 0 || component.effects.some((effect) => effect.mask !== 0);
-  const { reads, written } = component.controls;
-  return updates && (component.assignments.length > 0 || reads.length > 0 || written !== 0);
+  return updates && (component.assignments.length > 0 || hasControls(component));
 }
 
 export function hasDirty(component: ComponentModel): boolean {
