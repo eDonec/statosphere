@@ -404,6 +404,16 @@ Attributes use HTML's names in lowercase, not React's: `class`, `for`, `tabindex
 
 Event handlers are the exception: `on` followed by the event name in camel case (`onClick`, `onKeyDown`, `onPointerEnter`). The compiler lowercases the event name.
 
+A handler's event and its `currentTarget` are typed from the name and the element: `onMouseUp` on a `<button>` takes a `MouseEvent` whose `currentTarget` is an `HTMLButtonElement`, and a handler may still name a type of its own, such as `(e: Event)`. The names are the events elements receive in TypeScript's DOM library, each also with `Capture`. On an HTML element any other name is a type error, in the editor and in `stato check`; the build does not refuse it. `onDoubleClick` is such an error, because the event is `dblclick`, and so is `onHashChange` on `<body>`, because only the window receives it. A site adds an event of its own, whose name must be lowercase when it is dispatched, by declaring it:
+
+```ts
+declare namespace JSX {
+  interface HandlerEvents {
+    onCartAdd: CustomEvent<{ sku: string }>;
+  }
+}
+```
+
 ### 7.3 Attribute values
 
 The same rules apply at build time and to bindings in the browser.
@@ -878,7 +888,7 @@ An inline arrow function whose body is an expression, or a block with no `return
 
 **Delegation.** When several elements of a component handle the same bubbling event, or the element is inside a loop, the compiler attaches one listener to the root and matches with `closest`. A single element gets a direct listener. Delegation must be unobservable: `e.currentTarget` is rewritten to the matched element, and a handler that calls `stopPropagation` or passes the event object elsewhere is attached directly. So is a handler that names a client function, because rewriting `currentTarget` inside a function other code also calls would be wrong for one of its callers. Elements that handle the same event and nest in the component's JSX all get direct listeners, so the bubbling order is the browser's own.
 
-**Events that do not bubble** are always attached directly: `focus`, `blur`, `mouseenter`, `mouseleave`, `pointerenter`, `pointerleave`, `load`, `error`, `scroll`, `scrollend`, `toggle`, `beforetoggle`, `invalid`, `cancel`, `close` and all media events.
+**Events that do not bubble** are always attached directly: `focus`, `blur`, `mouseenter`, `mouseleave`, `pointerenter`, `pointerleave`, `load`, `error`, `scroll`, `scrollend`, `toggle`, `beforetoggle`, `invalid`, `cancel`, `close`, `command`, `contextlost`, `contextrestored`, `cuechange` and all media events.
 
 **Events that already fired.** An image may have loaded before the script attached. For these events the compiler checks the element's state at attach and, if the event already happened, calls the handler once, right after its listener is registered, with a new `Event` of that type whose `target` and `currentTarget` are the element (no event is made for a handler written in place that takes no parameter and does not read `arguments`):
 
@@ -2272,3 +2282,4 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **When a control is read.** Before the listeners and the `$client` bodies, so that nothing can overwrite what a visitor typed first, and again at `pageshow`: measured on 2026-12-22, Chromium restores a page's values just before `pageshow`, Firefox and WebKit before the script ([8.9](#89-form-controls)).
 - **Which control is read.** The first with one copy whose binding is the state alone; every other control is written from the state ([8.9](#89-form-controls), [10.2](#102-attach-order)).
 - **The types of `SS1142`.** All strings or all numbers for `value`, a boolean for `checked`, nothing else ([8.9](#89-form-controls)).
+- **Types of handlers.** Taken from the event's name and the element, and an unknown name is a type error, not a diagnostic, so an event the DOM library does not know yet can be declared ([7.2](#72-attribute-names)).
