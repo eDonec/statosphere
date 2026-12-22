@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { type BuildResult, build } from "../src/build/index.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
@@ -47,7 +48,7 @@ after(() => names.forEach(removeSite));
 
 function textsOf(dist: string): Record<string, string> {
   const files = readdirSync(dist, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-  return Object.fromEntries(files.map((entry) => join(entry.parentPath, entry.name)).sort().map((path) => [path.slice(dist.length + 1), readFileSync(path, "utf8")]));
+  return Object.fromEntries(files.map((entry) => join(entry.parentPath, entry.name)).sort().map((path) => [path.slice(dist.length + 1).replaceAll("\\", "/"), readFileSync(path, "utf8")]));
 }
 
 describe("a site with behaviours and lazy components", () => {
@@ -90,7 +91,7 @@ describe("a site with behaviours and lazy components", () => {
   test("the chunk calls the default export with the root and the parsed props", async () => {
     const file = Object.keys(texts).find((path) => path.includes("carousel_client") && texts[path]?.includes("setInterval"));
     assert.ok(file !== undefined);
-    const attach = ((await import(join(root, "dist", file))) as { default: (root: unknown) => () => void }).default;
+    const attach = ((await import(pathToFileURL(join(root, "dist", file)).href)) as { default: (root: unknown) => () => void }).default;
     const seen: unknown[] = [];
     const { setInterval: real } = globalThis;
     globalThis.setInterval = ((_: unknown, ms: number) => real(() => {}, seen.push(ms) * 1000)) as typeof setInterval;
