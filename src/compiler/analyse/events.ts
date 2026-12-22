@@ -130,12 +130,13 @@ function inlineHandler(
   const parameter = first?.getText();
   const use = first !== undefined && isIdentifier(first) ? eventUse(fn, first.text) : { escapes: first !== undefined, currentTargets: [] };
   const run = ownRun(names, fn);
+  const takesEvent = first !== undefined || identifiersIn(fn.body).some((id) => id.text === "arguments");
   const handler: Handler = {
     element: -1,
     event: event.event,
     capture: event.capture,
     delegated: false,
-    source: { kind: "inline", fn: rangeOf(fn), body: rangeOf(fn.body), parameter, spliced: spliceable(fn), functionExpression: isFunctionExpression(fn) },
+    source: { kind: "inline", fn: rangeOf(fn), body: rangeOf(fn.body), parameter, spliced: spliceable(fn), functionExpression: isFunctionExpression(fn), takesEvent },
     currentTargets: use.currentTargets,
     assignsMask: run.flushes ? run.assigns : 0,
     guarded: run.guarded,

@@ -9,6 +9,8 @@ const box = (handler: string, before: readonly string[] = []): string =>
 const effect = "$effect(() => { console.log(n); });";
 const bump = "const bump = () => { n += 1; return n; };";
 
+const loaded = (handler: string): string => box("() => (n = 2)").replace("{n}{s}", `<img src="/a.png" onLoad={${handler}} />{n}{s}`);
+
 const cases: readonly (readonly [string, string, readonly string[]])[] = [
   ["a run nothing follows has no try", box("() => { if (s) n = 1; else n = 2; }"), ["else ($dirty |= 1, n = 2);\n    $flush();\n"]],
   ["a run something follows flushes in finally", box("() => { n = 1; console.log(n); }"), ["try {\n      ($dirty |= 1, n = 1); console.log(n);\n    } finally {\n      $flush();\n    }"]],
@@ -21,6 +23,9 @@ const cases: readonly (readonly [string, string, readonly string[]])[] = [
   ["an `await` inside the assignment", box("async () => { n = await 1; }"), ["(n = await 1, $dirty |= 1)"]],
   ["a wrapper is one object at every use", box("() => { addEventListener('x', bump); removeEventListener('x', bump); }", [bump]), ["const $w_bump = () => ", "addEventListener('x', $w_bump); removeEventListener('x', $w_bump)"]],
   ["a wrapper named by a shorthand property", box("() => { console.log({ bump }); }", [bump]), ["{ bump: $w_bump }"]],
+  ["an already-fired handler written in a wrapper needs no `this`", loaded("async function () { this.title; n = 1; }"), ["const $f1 = ($ev) => {\n    (async function", "naturalWidth > 0) $f1();"]],
+  ["an already-fired handler that reads `arguments` gets the event", loaded("function () { console.log(arguments[0]); }"), ['$fire($e0, "load", $f1);']],
+  ["an already-fired handler that destructures the event gets it", loaded("({ type }) => console.log(type)"), ['$fire($e0, "load", $f1);']],
   ["a wrapper keeps `this`", box("() => addEventListener('x', on)", ["function on() { n += 1; console.log(this); }"]), ["const $w_on = function () { try { return on.call(this); } finally { $flush(); } };"]],
   ["a wrapper keeps the `this` an arrow reads", box("() => addEventListener('x', on)", ["function on() { n += 1; [1].map(() => console.log(this)); }"]), ["return on.call(this); }"]],
   ["a wrapper leaves out the `this` of another function", box("() => addEventListener('x', on)", ["function on() { n += 1; [1].map(function () { console.log(this); }); }"]), ["return on(); }"]],

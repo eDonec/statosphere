@@ -53,8 +53,6 @@ export function $Thumbs($root) {
   const $flush = () => {
     $e1.textContent = ready;
   };
-  const $fire = ($el, $type, $handler) =>
-    $handler.call($el, Object.defineProperties(new Event($type), { target: { value: $el }, currentTarget: { value: $el } }));
   $e0.forEach(($el) => {
     const $f0 = () => {
       const i = +$el.dataset.i;
@@ -63,7 +61,7 @@ export function $Thumbs($root) {
       $flush();
     };
     $el.addEventListener("load", $f0);
-    if ($el.complete && $el.naturalWidth > 0) $fire($el, "load", $f0);
+    if ($el.complete && $el.naturalWidth > 0) $f0();
   });
 }
 
@@ -85,7 +83,7 @@ export function $Clip($root) {
   if ($e0.readyState >= 1) $fire($e0, "loadedmetadata", $f0);
   const $f1 = function () { report(this.tagName); };
   $e0.addEventListener("loadeddata", $f1);
-  if ($e0.readyState >= 2) $fire($e0, "loadeddata", $f1);
+  if ($e0.readyState >= 2) $f1.call($e0);
   $e0.addEventListener("canplay", playable);
   if ($e0.readyState >= 3) $fire($e0, "canplay", playable);
 }
