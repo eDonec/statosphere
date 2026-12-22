@@ -67,12 +67,15 @@ Terms are defined in `SPEC.md` section 3.
   The session then closes the old API, ignoring that error, builds a new one with `createApi`, reopens the project and repeats the request once (`run` in `session.ts`).
   A second `EPIPE` on the same request throws an error naming the file of `tree`, the file of the nodes of `types`, every file of `changed`, or the `tsconfig.json` for `files`, so a file that always crashes the compiler cannot loop.
 - Nodes belong to the process that parsed them.
-  The session records the restart count of each tree it returns; when `types` is given nodes of a tree from before a restart, it parses the file again in the new process and finds each node by kind, `pos` and `end`.
+  The session records the `generation()` of each tree it returns; when `types` is given nodes of a tree from an earlier generation, it takes the file's current tree and finds each node by kind, `pos` and `end`.
 - A `Type` cannot be moved to a new process the same way, so `typeToString` on a type fetched before a restart restarts the compiler and throws an error that asks for the types again.
 - `changed` calls `snapshot.update({ fileNotifications: { changed }, ensurePrograms: true })` and then disposes the old snapshot, because the child process keeps every snapshot that is not disposed.
   Trees and types fetched before `changed` are stale; ask for them again.
   Its second argument lists added and removed files: with any, the session sends `invalidateAll`, because TypeScript 7.1's `created` and `deleted` lists leave a new file out of the project.
   A change to one file updates the types of the files that import it, because the update rebuilds the whole program.
+- A type's `id` is unique within one program only: the program after `changed` numbers its types from the start again, as a new process does, and often gives an old id to another type.
+  `generation()` therefore rises by one on each `changed` that names a file as well as on each restart, and anything kept by type id is dropped when it changes.
+  Without that, `stato dev` now and then answered for a type of the edited program with what it knew of another type of the program before, and refused a correct edit.
 - `session.declarations(nodes, ownFile)` is one `api.batch` of `checker.getSymbolAtLocation(nodes)` and one `getShorthandAssignmentValueSymbol` per shorthand property name among the nodes, sent as one request; a shorthand `{ count }` gets the symbol of the value it reads, not of the property it declares. Each declaration handle carries its file and node kind with no further request, and only a handle in `ownFile` is resolved to offsets (`getStart` and `end`), because resolving one in `lib.dom.d.ts` fetches that whole file.
   `DeclarationSite.file` and `TypeProperties.declaredIn` are the compiler's path keys: forward slashes, and lower case on a file system that ignores case, so compare them with `SourceFile.path` or after lower-casing, never with a path built by `node:path`.
 - The calls that take a `Type` (`typeToString`, `unionMembers`, `properties`, `elementTypes`) are not repeated after the compiler exits, because a type cannot move to the new process: they restart it and throw an error that asks for the types again, and `generation()` has then risen by one.

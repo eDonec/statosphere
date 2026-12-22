@@ -543,6 +543,22 @@ describe("TypeScript session, names and type walks", () => {
       createApi,
     );
   });
+
+  test("queries drop what they know when a file changes, because the new program numbers its types again", () => {
+    const p = names("queries-changed");
+    withSession(p.config, (session) => {
+      const queries = createQueries(session);
+      const before = fields(session, p.file);
+      queries.prime([...before.values()]);
+      assert.equal(queries.serialisable(field(before, "user")), "yes");
+      writeFileSync(p.file, readFileSync(p.file, "utf8").replace("user: { name: string }", "user: { name: () => void }"));
+      session.changed([p.file]);
+      const after = fields(session, p.file);
+      assert.equal(field(after, "user").id, field(before, "user").id);
+      queries.prime([field(after, "user")]);
+      assert.equal(queries.serialisable(field(after, "user")), "no");
+    });
+  });
 });
 
 describe("syntax helpers for state and loops", () => {

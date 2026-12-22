@@ -164,7 +164,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     index(tree);
     return nodes.map((node) => {
       const found = byKey.get(nodeKey(node));
-      if (found === undefined) throw new Error(`${file} changed on disk while the TypeScript compiler restarted.`);
+      if (found === undefined) throw new Error(`${file} changed after its nodes were fetched; ask for its tree again.`);
       return found;
     });
   };
@@ -274,6 +274,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
         const project = snapshot.getConfiguredProject(config);
         if (project === undefined) throw new Error(`TypeScript did not reopen the project ${config}.`);
         state = { api: current.api, snapshot, project };
+        generation += 1;
       });
     },
     close() {
