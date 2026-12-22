@@ -37,7 +37,19 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
   ["a number is written only when it differs", control('<input type="number" value={n} onInput={(e) => (n = +e.currentTarget.value)} />'), ["n !== (n = +$e0.value)"], []],
 ];
 
-const emitter = openEmitter("lists", Object.fromEntries([...narrowed, ...texts].map(([, source], index) => [`${index}.tsx`, source])));
+const inline = (body: string): string => list("rows").replace(/return .*;/, () => `return <div onClick={() => (n += 1)}>${body}</div>;`);
+const none = "no milestone builds it yet";
+const refused: readonly (readonly [string, string, RegExp])[] = [
+  ["a list held in state", inline("{[...q].map((c) => <li key={c}>{c}</li>)}").replace("[...q]", "(items as string[])").replace("let n =", "let items = $state<string[]>([]);\n  let n ="), /array held in state.*Milestone 5/],
+  ["a list that is not a chain", inline("<ul>{rows.flatMap((r) => (n ? [r] : [])).map((r) => <li key={r.id}>x</li>)}</ul>"), /not a chain/],
+  ["a projection in a loop", inline("{rows.map((o) => <ul>{rows.slice(n).map((r) => <li key={r.id}>x</li>)}</ul>)}"), /inside a loop/],
+  ["a projection in `<svg>`", inline("<svg>{rows.slice(n).map((r) => <circle key={r.id} />)}</svg>"), /inside `<svg>` or `<math>`/],
+  ["`hidden` on a row", list("rows.slice(n)").replace("<li ", "<li hidden "), /`hidden` attribute on the row/],
+  ["a `key` that reads state", list("rows.slice(n)").replace("key={row.id}", "key={row.id + n}"), /key/],
+  ["`value` on a file input", control('<input type="file" value={s} onClick={() => (s = "a")} />'), /file input/],
+];
+
+const emitter = openEmitter("lists", Object.fromEntries([...narrowed, ...texts, ...refused].map(([, source], index) => [`${index}.tsx`, source])));
 after(() => {
   emitter.close();
   removeSite("lists");
@@ -52,6 +64,18 @@ describe("the fields captured of a projected array", () => {
       const source = component?.captures.find(({ slot }) => slot === component.projections[0]?.capture);
       assert.ok(source);
       assert.deepEqual(source.pick?.fields, fields);
+    });
+  });
+});
+
+describe("what lists and controls refuse by position", () => {
+  refused.forEach(([name, , message], index) => {
+    test(name, () => {
+      assert.throws(() => emitter.emit(`${narrowed.length + texts.length + index}.tsx`, { pageModule: false }), (error: Error) => {
+        assert.match(error.message, message);
+        assert.ok(error.message.includes("Milestone 5") || error.message.includes(none), error.message);
+        return true;
+      });
     });
   });
 });
