@@ -36,6 +36,8 @@ export const additions: Readonly<Record<string, readonly string[]>> = {
   HTMLTextAreaElement: ["form"],
 };
 
+export const controls: readonly string[] = ["HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement"];
+
 export const removals: readonly string[] = [
   "Element.classList",
   "Element.innerHTML",
