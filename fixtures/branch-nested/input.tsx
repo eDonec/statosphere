@@ -105,6 +105,26 @@ export function Rename() {
   );
 }
 
+export function Picks({ rows }: { rows: { id: string }[] }) {
+  let picked = $state("b");
+  let open = $state(false);
+  let n = $state(0);
+
+  return (
+    <section class="picks">
+      <button onClick={() => (open = !open)}>Open</button>
+      <button onClick={() => (n += 1)}>Add</button>
+      <ol>{rows.map((row) => picked === row.id ? <li class="on">{row.id}{n}</li> : <li><button onClick={() => (picked = row.id)}>{row.id}</button></li>)}</ol>
+      <ul>
+        {rows.map((row, i) => {
+          return open && (n > i ? <li title={`${n} over ${i}`}>{row.id}</li> : <Card title={row.id} />);
+        })}
+      </ul>
+      {n > 1 ? <b>many</b> : open && <i>{n}</i>}
+    </section>
+  );
+}
+
 export default function Page() {
   return (
     <main>
@@ -115,6 +135,7 @@ export default function Page() {
       <Rows rows={[{ id: "a", label: "A" }, { id: "b", label: "B" }]} />
       <Cards twice={true} />
       <Rename />
+      <Picks rows={[{ id: "a" }, { id: "b" }]} />
     </main>
   );
 }

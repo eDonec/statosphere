@@ -27,7 +27,11 @@ export function innerLoop(element: Node, root: HostElement): Node | undefined {
 }
 
 function branchSites(component: ComponentWork): Map<Node, Node> {
-  return new Map(component.syntax.bindings.flatMap(({ expression, branch }) => (branch?.sides ?? []).map((side) => [side, expression])));
+  return new Map(
+    component.syntax.bindings.flatMap(({ expression, branch }) =>
+      (branch?.sides ?? []).map((side): [Node, Node] => [side, branch?.site === expression.expression ? expression : (branch?.site as Node)]),
+    ),
+  );
 }
 
 export function sideAround(component: ComponentWork, element: Node): Node | undefined {

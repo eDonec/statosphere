@@ -11,7 +11,7 @@ export function Signup($props: unknown, $ctx: RenderContext, $load?: string) {
   }
 
   return (
-    $h("<form", $c($ctx, "hego", $file, [], [], $load), "><input type=\"email\" data-r=\"hego0\">", $b($ctx, $file, -1, [{ marker: "hego1", last: 1, name: "p", start: 392, end: 441, html: () => $h("<p class=\"error\" role=\"alert\" data-r=\"hego1\"></p>") }]), "<button>Sign up</button></form>")
+    $h("<form", $c($ctx, "hego", $file, [], [], $load), "><input type=\"email\" data-r=\"hego0\">", $b($ctx, $file, "13:8", -1, [{ marker: "hego1", last: 1, name: "p", start: 392, end: 441, html: () => $h("<p class=\"error\" role=\"alert\" data-r=\"hego1\"></p>") }]), "<button>Sign up</button></form>")
   );
 }
 

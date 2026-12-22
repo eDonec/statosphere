@@ -657,7 +657,7 @@ describe("the tag scanner", () => {
 });
 
 describe("$b", () => {
-  const side = (html: string, more: Partial<Parameters<typeof $b>[3][number]> = {}) => ({
+  const side = (html: string, more: Partial<Parameters<typeof $b>[4][number]> = {}) => ({
     marker: "abcd1",
     last: 2,
     name: "Card",
@@ -666,9 +666,9 @@ describe("$b", () => {
     html: () => new Html(html),
     ...more,
   });
-  const run = (active: number, ...sides: Parameters<typeof $b>[3]) => {
+  const run = (active: number, ...sides: Parameters<typeof $b>[4]) => {
     const ctx = createContext(site);
-    const html = $b(ctx, "box.tsx", active, sides);
+    const html = $b(ctx, "box.tsx", "3:7", active, sides);
     assert.equal(typeof html, "string");
     return { html, found: finish(ctx, "").usage.diagnostics.map((d) => [d.code, d.file, d.start, d.end, d.message.split("\n")[0]]) };
   };
@@ -689,12 +689,34 @@ describe("$b", () => {
     const mark = [' data-r="abcd1"', ' data-i="0"'];
     assert.equal(run(0, side('<p class="a">x</p>', { mark })).html, '<p class="a" data-r="abcd1" data-i="0">x</p>');
     const ctx = createContext(site);
-    const html = await $b(ctx, "box.tsx", -1, [side("", { mark, html: () => later(new Html("<img>"), 1) })]);
+    const html = await $b(ctx, "box.tsx", "3:7", -1, [side("", { mark, html: () => later(new Html("<img>"), 1) })]);
     assert.equal(html, '<template data-t="abcd1"><img data-r="abcd1" data-i="0"></template>');
   });
 
   test("a component side whose element this component already marks is an error", () => {
-    assert.throws(() => run(0, side('<p data-r="abcd2">x</p>', { mark: [' data-r="abcd1"'] })), /^Error: box\.tsx: `<Card>` is a branch and returns an element that this component already binds/);
+    assert.throws(() => run(0, side('<p data-r="abcd2">x</p>', { mark: [' data-r="abcd1"'] })), /^Error: box\.tsx:3:7: `<Card>` is a branch and returns an element that this component already binds/);
+  });
+
+  test("a side that throws while it is not shown says where the branch is and that every side is rendered", async () => {
+    const thrown = new TypeError("Cannot read properties of null (reading 'name')");
+    const fail = () => {
+      throw thrown;
+    };
+    const message =
+      "box.tsx:3:7: `<Card>` in this branch could not be rendered: Cannot read properties of null (reading 'name'). A side is rendered by the build whether or not it is shown, so everything it reads must have a value while it is hidden too, as in `user?.name`.";
+    const check = (error: unknown): boolean => {
+      assert.ok(error instanceof Error);
+      assert.equal(error.message, message);
+      assert.equal(error.cause, thrown);
+      assert.ok(error.stack?.endsWith((thrown.stack as string).slice((thrown.stack as string).indexOf("\n    at"))));
+      return true;
+    };
+    assert.throws(() => run(-1, side("", { html: fail })), check);
+    const ctx = createContext(site);
+    await assert.rejects(async () => $b(ctx, "box.tsx", "3:7", -1, [side("", { html: async () => fail() })]), check);
+    const inner = side("", { html: fail });
+    assert.throws(() => run(-1, side("", { name: "Outer", html: () => $h($b(ctx, "box.tsx", "3:7", -1, [inner])) })), check);
+    assert.throws(() => run(0, side("", { html: fail })), (error) => error === thrown);
   });
 
   test("SS1120 says what a side's output is when it is not one element, once per place in the source", () => {

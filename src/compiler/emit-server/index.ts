@@ -28,6 +28,7 @@ import {
   headImportNames,
   walk,
 } from "../ts/nodes.ts";
+import { writeRowBranch } from "./branches.ts";
 import { findHeadTarget } from "./head.ts";
 import { emitJsx, type LiveParts, literal, type Piece, type ServerEmit } from "./jsx.ts";
 import { markerParts, rootPart } from "./markers.ts";
@@ -244,6 +245,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
 
   const rewriteOf = (node: Node): (() => void) | undefined => {
+    const conditional = live?.branch(node);
+    if (conditional !== undefined) return () => writeRowBranch(e, node, conditional);
     const binding = bindingInBranch(node);
     if (binding !== undefined) return binding;
     if (!usedBodies.has(node)) return plain(node);

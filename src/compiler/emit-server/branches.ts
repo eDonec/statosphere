@@ -2,7 +2,7 @@ import { branchForm, type SideElement, type Test } from "../analyse/branches.ts"
 import { holdsAwait } from "../analyse/captures.ts";
 import type { Conditional } from "../analyse/model.ts";
 import { isJsxElement, jsxTagName, type Node } from "../ts/nodes.ts";
-import { emitJsx, literal, type ServerEmit, type SideState, writePieces } from "./jsx.ts";
+import { emitJsx, literal, positionOf, type ServerEmit, type SideState, writePieces } from "./jsx.ts";
 
 function writeIndex(e: ServerEmit, found: number | Test): void {
   if (typeof found === "number") {
@@ -51,7 +51,7 @@ export function writeBranch(e: ServerEmit, expression: Node, conditional: Condit
   const form = branchForm(expression);
   if (form === undefined) throw new Error("Analyse recorded a branch where the expression has no form of one.");
   e.helpers.add("$b");
-  e.out.insert("$b($ctx, $file, ");
+  e.out.insert(`$b($ctx, $file, ${positionOf(expression)}, `);
   writeActive(e, conditional, form.test);
   e.out.insert(", [");
   const outer = e.side;
@@ -63,4 +63,12 @@ export function writeBranch(e: ServerEmit, expression: Node, conditional: Condit
     e.side = outer;
   });
   e.out.insert("])");
+}
+
+// The body of a `.map()` callback is a value of its own, not a part of the markup around it.
+export function writeRowBranch(e: ServerEmit, expression: Node, conditional: Conditional): void {
+  e.helpers.add("$h");
+  e.out.insert("$h(");
+  writeBranch(e, expression, conditional);
+  e.out.insert(")");
 }

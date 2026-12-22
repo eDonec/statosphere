@@ -1,11 +1,17 @@
 import {
+  type ArrowFunction,
+  type FunctionExpression,
   isBinaryExpression,
+  isBlock,
   isConditionalExpression,
   isIdentifier,
   isJsxElement,
+  isJsxElementLike,
   isJsxSelfClosingElement,
   isLiteralInitialiser,
+  isMapCallback,
   isPrefixUnaryExpression,
+  isReturnStatement,
   isWrapper,
   type JsxElement,
   type JsxExpression,
@@ -13,6 +19,7 @@ import {
   jsxTagName,
   type Node,
   SyntaxKind,
+  walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
 import { holdsJsx } from "./classify.ts";
@@ -33,6 +40,8 @@ export interface Test {
 }
 
 export interface BranchForm {
+  // The expression that is the branch: what a `{…}` holds, or the body of a `.map()` callback.
+  site: Node;
   test: Test;
   conditions: Node[];
   sides: SideElement[];
@@ -64,10 +73,7 @@ export function branchForm(expression: Node): BranchForm | undefined {
     const condition = and ? found.left : (found as { condition: Node }).condition;
     if (holdsJsx(condition)) return undefined;
     conditions.push(condition);
-    if (and) {
-      const yes = element(found.right);
-      return yes === undefined ? undefined : { condition, yes, no: -1 };
-    }
+    if (and) return { condition, yes: side(found.right), no: -1 };
     const { whenTrue, whenFalse } = found as { whenTrue: Node; whenFalse: Node };
     return { condition, yes: side(whenTrue), no: side(whenFalse) };
   };
@@ -78,7 +84,29 @@ export function branchForm(expression: Node): BranchForm | undefined {
     return found ?? -1;
   };
   const test = conditional(expression);
-  return test === undefined || other || sides.length === 0 ? undefined : { test, conditions, sides };
+  return test === undefined || other || sides.length === 0 ? undefined : { site: expression, test, conditions, sides };
+}
+
+function resultOf(fn: ArrowFunction | FunctionExpression): Node | undefined {
+  if (!isBlock(fn.body)) return fn.body;
+  const [statement, ...others] = fn.body.statements;
+  return statement !== undefined && others.length === 0 && isReturnStatement(statement) ? statement.expression : undefined;
+}
+
+// The branches of one `{…}`: the whole of it, or the body of each `.map()` callback in it.
+export function branchForms(expression: Node): BranchForm[] {
+  const whole = branchForm(expression);
+  if (whole !== undefined) return [whole];
+  const found: BranchForm[] = [];
+  walk(expression, (node) => {
+    if (isJsxElementLike(node)) return false;
+    const result = isMapCallback(node) ? resultOf(node) : undefined;
+    const form = result === undefined ? undefined : branchForm(result);
+    if (form === undefined) return undefined;
+    found.push(form);
+    return false;
+  });
+  return found;
 }
 
 const textOnly: ReadonlySet<string> = new Set(["textarea", "title", "style", "script"]);
@@ -175,7 +203,7 @@ export function initialSide(component: Pick<ComponentModel, "conditionals">, con
 export function setConditionals(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
-    for (const { expression, branch, reads } of syntax.bindings) {
+    for (const { branch, reads } of syntax.bindings) {
       if (branch === undefined) continue;
       const model = ({ condition, yes, no }: Test): ConditionalTest => ({
         condition: rangeOf(condition),
@@ -189,7 +217,7 @@ export function setConditionals(work: Work, names: Names): void {
       };
       const { scope, each } = placeOf(work, component, branch.sides[0] as SideElement);
       component.conditionals.push({
-        site: rangeOf(expression.expression as Node),
+        site: rangeOf(branch.site),
         test: model(branch.test),
         sides: branch.sides.map((element) => {
           const opening = isJsxElement(element) ? element.openingElement : element;

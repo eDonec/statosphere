@@ -331,3 +331,112 @@ export function $Rename($root) {
     $flush();
   });
 }
+
+export function $Picks($root) {
+  let picked = "b";
+  let open = false;
+  let n = 0;
+  let $dirty = 0;
+  const $own = ($el) => $el.closest("[data-c=zoql]") === $root;
+  const $q4 = [...$root.querySelectorAll("[data-r=zoql4],[data-t=zoql4]")].filter($own);
+  const $k2 = [...$root.querySelectorAll("[data-r=zoql2],[data-t=zoql2]")].filter($own).map(($f2, $at) => {
+    const $on2 = !$f2.dataset.t;
+    const $e2 = $on2 ? $f2 : $f2.content.firstElementChild;
+    const $t2 = $on2 ? document.createElement("template") : $f2;
+    const $f4 = $q4[$at];
+    const $on4 = !$f4.dataset.t;
+    const $e4 = $on4 ? $f4 : $f4.content.firstElementChild;
+    const $t4 = $on4 ? document.createElement("template") : $f4;
+    const $s2 = [[$e2, $t2], [$e4, $t4]];
+    let $i2 = $on2 ? 0 : $on4 ? 1 : -1;
+    const $e3 = $e2.querySelector("[data-r=zoql3]");
+    return ($mask) => {
+      let $m2 = $mask;
+      if ($mask & 1) {
+        const $p2_0 = $e2.dataset.v;
+        const $n2 = (picked === $p2_0) ? 0 : 1;
+        if ($n2 !== $i2) {
+          $m2 = -1;
+          $s2[$i2]?.[0].replaceWith($s2[$i2][1]);
+          $i2 = $n2;
+          $s2[$i2]?.[1].replaceWith($s2[$i2][0]);
+        }
+      }
+      if ($i2 === 0) {
+        if ($m2 & 4) {
+          $e3.textContent = n;
+        }
+      }
+    };
+  });
+  const $q7 = [...$root.querySelectorAll("[data-t=zoql7]")].filter($own);
+  const $k6 = [...$root.querySelectorAll("[data-t=zoql6]")].filter($own).map(($t6, $at) => {
+    const $e6 = $t6.content.firstElementChild;
+    const $t7 = $q7[$at];
+    const $e7 = $t7.content.firstElementChild;
+    const $s6 = [[$e6, $t6], [$e7, $t7]];
+    let $i6 = -1;
+    return ($mask) => {
+      let $m6 = $mask;
+      if ($mask & 6) {
+        const i = +$e6.dataset.i;
+        const $n6 = (open) ? (n > i) ? 0 : 1 : -1;
+        if ($n6 !== $i6) {
+          $m6 = -1;
+          $s6[$i6]?.[0].replaceWith($s6[$i6][1]);
+          $i6 = $n6;
+          $s6[$i6]?.[1].replaceWith($s6[$i6][0]);
+        }
+      }
+      if ($i6 === 0) {
+        if ($m6 & 4) {
+          {
+            const i = +$e6.dataset.i;
+            $e6.setAttribute("title", `${n} over ${i}`);
+          }
+        }
+      }
+    };
+  });
+  const $t8 = [...$root.querySelectorAll("[data-t=zoql8]")].find($own);
+  const $e8 = $t8.content.firstElementChild;
+  const $t9 = [...$root.querySelectorAll("[data-t=zoql9]")].find($own);
+  const $e9 = $t9.content.firstElementChild;
+  const $s8 = [[$e8, $t8], [$e9, $t9]];
+  let $i8 = -1;
+  const $flush = () => {
+    const $mask = $dirty;
+    $dirty = 0;
+    $k2.forEach(($run) => $run($mask));
+    $k6.forEach(($run) => $run($mask));
+    let $m8 = $mask;
+    if ($mask & 6) {
+      const $n8 = (n > 1) ? 0 : (open) ? 1 : -1;
+      if ($n8 !== $i8) {
+        $m8 = -1;
+        $s8[$i8]?.[0].replaceWith($s8[$i8][1]);
+        $i8 = $n8;
+        $s8[$i8]?.[1].replaceWith($s8[$i8][0]);
+      }
+    }
+    if ($i8 === 1) {
+      if ($m8 & 4) {
+        $e9.textContent = n;
+      }
+    }
+  };
+  $root.addEventListener("click", ($ev) => {
+    let $hit;
+    if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=zoql0]") && $own($el)))) {
+      (($dirty |= 2, open = !open));
+      $flush();
+    } else if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=zoql1]") && $own($el)))) {
+      (($dirty |= 4, n += 1));
+      $flush();
+    } else if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=zoql5]") && $own($el)))) {
+      const $p5_0 = $hit.dataset.v;
+      (($dirty |= 1, picked = $p5_0));
+      $flush();
+    }
+  });
+}

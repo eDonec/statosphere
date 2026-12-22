@@ -593,8 +593,11 @@ const branchRefusals: readonly (readonly [string, string, string, string])[] = [
   ["text-side", branchBox('{n ? <b>x</b> : "none"}'), "n ?", formRefused],
   ["fragment-side", branchBox("{n ? <><b>x</b></> : null}"), "n ?", formRefused],
   ["array", branchBox("{[n, <b>x</b>]}"), "n, <b>", formRefused],
-  ["and-ternary", branchBox("{n && (n > 1 ? <b>x</b> : <i>y</i>)}"), "n &&", formRefused],
-  ["map-body", branchBox("{[1, 2].map((x) => (n === x ? <b>x</b> : null))}"), "n ===", formRefused],
+  ["map-body-fragment", branchBox("{[1, 2].map((x) => (n === x ? <><b>x</b></> : null))}"), "n ===", formRefused],
+  ["map-body-statements", branchBox("{[1, 2].map((x) => { const on = x > 1; return on && n === x && <b>x</b>; })}"), "n ===", formRefused],
+  ["map-body-around", branchBox("{n > 1 && [1, 2].map((x) => n === x && <b>x</b>)}"), "n > 1", formRefused],
+  ["map-body-textarea", branchBox("<textarea>{[1, 2].map((x) => n === x && <b>x</b>)}</textarea>"), "{[1, 2]", "A branch as a child of `<textarea>`"],
+  ["and-or", branchBox("{n && (n > 1 || <b>x</b>)}"), "n &&", formRefused],
   ["jsx-condition", branchBox("{[n, <b>x</b>].length > 1 && <i>y</i>}"), "n, <b>", formRefused],
   ["svg", branchBox("<svg>{n > 0 && <g />}</svg>"), "{n > 0", "A branch inside `<svg>` or `<math>`"],
   ["textarea", branchBox("<textarea>{n > 0 && <b>x</b>}</textarea>"), "{n > 0", "A branch as a child of `<textarea>`"],
@@ -619,6 +622,9 @@ const knownCases: readonly (readonly [string, string, number | undefined])[] = [
   ["{n && <b>x</b>}", "let n: unknown = $state([]);", 0],
   ["{n !== 0 && n < 5 && <b>x</b>}", "let n = $state(3);", 0],
   ["{n + 1 > 0 && <b>x</b>}", "let n = $state(0);", undefined],
+  ["{n && (n > 1 ? <b>x</b> : <i>y</i>)}", "let n = $state(0);", -1],
+  ["{n && (n > 1 ? <b>x</b> : <i>y</i>)}", "let n = $state(1);", 1],
+  ["{n > 1 ? <b>x</b> : n && <i>y</i>}", "let n = $state(1);", 1],
   ["{n && <b>x</b>}", "let n = $state(Math.random());", undefined],
   ["{n > 0 && d && <b>x</b>}", "let n = $state(1); const d = $derived(n > 0);", undefined],
   ["{n > 0 && d && <b>x</b>}", "let n = $state(0); const d = $derived(n > 0);", -1],
@@ -643,6 +649,16 @@ files["branches/nested.tsx"] = box(
   "",
   card,
 );
+files["branches/map-body.tsx"] = box([
+  "let n = $state(0);",
+  "return (",
+  "  <ul onClick={() => { n = 1; }}>",
+  "    {[1, 2].map((x, i) => (n === x ? <li>{n}</li> : <li title={String(i)}>no</li>))}",
+  "    {[[1], [2]].map((x) => { return n > 0 && (n > x.length ? <li>a</li> : <li>b</li>); })}",
+  "    {[...[1].map((x) => n === x && <li>c</li>), ...[2].map((x) => n > x && <li>d</li>)]}",
+  "  </ul>",
+  ");",
+]);
 files["branches/uniform.tsx"] = branchBox("{n > 0 && <b>{n}</b>}<i>{n}</i>");
 
 const derivedBody = ["let n = $state(0);", "const d = $derived(n * 2);"];
@@ -1828,6 +1844,22 @@ describe("branches", () => {
       [5, undefined, "one", "one"],
     ]);
     assert.deepEqual(refs.map((ref) => ref.elements), [[3]]);
+  });
+
+  test("a conditional that is the whole body of a `.map()` callback is a branch with one copy for each row", () => {
+    const { conditionals, elements, captures } = boxOf("map-body");
+    const text = files["branches/map-body.tsx"] as string;
+    assert.deepEqual(
+      conditionals.map((c) => [text.slice(c.site.start, c.site.end), c.sides.map((side) => side.marker), c.mask, c.scope, c.each, c.constant]),
+      [
+        ["(n === x ? <li>{n}</li> : <li title={String(i)}>no</li>)", [0, 1], 1, undefined, "many", undefined],
+        ["n > 0 && (n > x.length ? <li>a</li> : <li>b</li>)", [2, 3], 1, undefined, "many", -1],
+        ["n === x && <li>c</li>", [4], 1, undefined, "many", undefined],
+        ["n > x && <li>d</li>", [5], 1, undefined, "many", undefined],
+      ],
+    );
+    assert.deepEqual(elements.map((e) => [e.marker, e.count]), [0, 1, 2, 3, 4, 5].map((marker) => [marker, "many"]));
+    assert.deepEqual(captures.map((c) => [c.scope, c.element]), [["iteration", 0], ["iteration", 2], ["iteration", 4], ["iteration", 5]]);
   });
 
   test("the flush plan keeps document order and puts what a side holds inside its block", () => {
