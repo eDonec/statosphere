@@ -7,12 +7,17 @@ import {
   $a,
   $b,
   $c,
+  $d,
   $e,
   $h,
   $head,
+  $island,
   $l,
+  $list,
   $n,
+  $pick,
   $r,
+  $row,
   $select,
   $t,
   $textarea,
@@ -774,5 +779,54 @@ describe("the value of a <select> and of a <textarea>", () => {
     assert.equal($textarea("\nx"), "\n\nx");
     assert.equal($textarea(null), "");
     assert.equal($textarea(0), "0");
+  });
+});
+
+describe("$list, $pick and the data island", () => {
+  const text = (part: unknown): string => (part as Html).html ?? part;
+  const li = (item: { id: unknown }): ReturnType<typeof $row> => $row(item.id, new Html(`<li a=">">${String(item.id)}</li>`));
+  const render = (ids: readonly unknown[], shown: (rows: { id: unknown }[]) => { id: unknown }[] | null) => {
+    const ctx = createContext(site);
+    const rows = ids.map((id) => ({ id }));
+    const data = $island("always");
+    const html = text($list(ctx, "src/a.tsx", 1, 2, data, 0, rows, shown(rows), li));
+    return { ctx, data, html, codes: () => finish(ctx, "").usage.diagnostics.map(({ code, severity }) => `${code} ${severity}`) };
+  };
+
+  test("writes the shown rows in their order, then the others hidden, and records the place of each", () => {
+    const { html, data } = render([1, 2, 3], ([a, , c]) => [c, a] as { id: unknown }[]);
+    assert.equal(html, '<li a=">">3</li><li a=">">1</li><li a=">" hidden>2</li>');
+    assert.deepEqual(data.positions, [[1, 2, 0]]);
+  });
+
+  test("in a branch that is not shown, writes every row in the order of the source with none hidden", () => {
+    const { html, data } = render([2, 1], () => null);
+    assert.equal(html, '<li a=">">2</li><li a=">">1</li>');
+    assert.deepEqual(data.positions, [[0, 1]]);
+  });
+
+  test("reports SS2040 for a repeated key, a key of another type and an item twice, and SS3030 over 2000 rows", () => {
+    assert.deepEqual(render([1, "1"], (rows) => rows).codes(), ["SS2040 error"]);
+    assert.deepEqual(render([null], (rows) => rows).codes(), ["SS2040 error"]);
+    assert.deepEqual(render(Array.from({ length: 2000 }, (_, id) => id), (rows) => rows).codes(), []);
+    assert.deepEqual(render(Array.from({ length: 2001 }, (_, id) => id), (rows) => rows).codes(), ["SS3030 warning"]);
+  });
+
+  test("$pick keeps the named fields to any depth and leaves out what is not there", () => {
+    const item = { a: 1, b: { c: 2, d: 3 }, e: new Date(0) };
+    assert.deepEqual($pick(item, { a: true, b: { c: true }, gone: true }), { a: 1, b: { c: 2 } });
+    assert.deepEqual($pick([item, item], { a: true }, true), [{ a: 1 }, { a: 1 }]);
+    assert.equal($pick(null, { a: true }), null);
+  });
+
+  test("an island is the last child of its root, cannot close its script, and is used over 2048 bytes or always", () => {
+    const write = (mode: "auto" | "always", value: string): string => {
+      const ctx = createContext(site);
+      const data = $island(mode);
+      return `<p${$c(ctx, "abcd", "src/a.tsx", [value], [0], undefined, data)}>${text($d(data, "<b>x</b>"))}</p>`;
+    };
+    assert.equal(write("auto", "x".repeat(2044)), `<p data-c="abcd" data-p="[&quot;${"x".repeat(2044)}&quot;]"><b>x</b></p>`);
+    assert.equal(write("auto", "x".repeat(2045)), `<p data-c="abcd"><b>x</b><script type="application/json" data-d>["${"x".repeat(2045)}"]</script></p>`);
+    assert.equal(write("always", "</script><!--"), '<p data-c="abcd"><b>x</b><script type="application/json" data-d>["\\u003c/script>\\u003c!--"]</script></p>');
   });
 });

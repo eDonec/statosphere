@@ -28,6 +28,7 @@ const snapshot = `(() => {
         if (value !== null) element.setAttribute(name, value.replace(/^\\w+_([a-z]+)\\.?/, "$1"));
       }
     }
+    for (const island of tree.querySelectorAll("script[data-d]")) island.textContent = JSON.stringify(JSON.parse(island.textContent));
     for (const template of tree.querySelectorAll("template")) normalise(template.content);
   };
   normalise(root);
@@ -66,6 +67,15 @@ const steps: readonly { path: string; wake?: (page: Page) => Promise<void>; act:
           await expect(page.locator(`${section} p.error`)).toHaveCount(0);
         },
       ]),
+    ],
+  },
+  {
+    path: "/people/",
+    act: [
+      async (page) => page.getByRole("button", { name: "Next" }).click(),
+      async (page) => page.getByRole("button", { name: "joined" }).dblclick(),
+      async (page) => page.getByRole("searchbox").fill("an"),
+      async (page) => page.getByRole("searchbox").fill(""),
     ],
   },
   { path: "/blog/second-post/", act: [] },

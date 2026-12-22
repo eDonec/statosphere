@@ -13,6 +13,7 @@ const loaded = (handler: string): string => box("() => (n = 2)").replace("{n}{s}
 
 const cases: readonly (readonly [string, string, readonly string[]])[] = [
   ["a run nothing follows has no try", box("() => { if (s) n = 1; else n = 2; }"), ["else ($dirty |= 1, n = 2);\n    $flush();\n"]],
+  ["a run followed only by assignments of plain values has no try", box("() => { n = 1; s = 'a'; }"), ["($dirty |= 1, n = 1); ($dirty |= 2, s = 'a');\n    $flush();\n"]],
   ["a run something follows flushes in finally", box("() => { n = 1; console.log(n); }"), ["try {\n      ($dirty |= 1, n = 1); console.log(n);\n    } finally {\n      $flush();\n    }"]],
   ["a call that assigns and then goes on is guarded in its caller", box("() => { bump(); }", ["const bump = () => { n = 1; console.log(2); };"]), ["try {\n      bump();\n    } finally {"]],
   ["a `finally` that assigns after a `return`", box("async () => { try { return await fetch('/'); } finally { n = 2; } }"), ["{ try { try { return await fetch('/'); } finally { ($dirty |= 1, n = 2); } } finally { $flush(); } }"]],

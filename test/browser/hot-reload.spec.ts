@@ -370,6 +370,33 @@ test("an edit to the error text of Signup on the example site's media page resta
   expect(problems).toEqual([]);
 });
 
+test("an edit to the people table of the example site puts its rows back and swaps its data", async ({ page }) => {
+  await project.close();
+  removeSite(site);
+  project = await openDev(copySite(site, join(repoRoot, "examples", "site"), ["node_modules", "dist"]));
+  await page.goto(`${project.url}people/`);
+  problems = [];
+  const table = page.locator(".people");
+  const names = page.locator("tbody tr").locator("visible=true").locator("th");
+  await expect(table).toHaveAttribute("data-enhanced", "");
+  await page.evaluate("globalThis.kept = true");
+  await page.getByRole("button", { name: "name" }).click();
+  await expect(names.first()).toHaveText("Tony Hoare");
+  project.edit("src/components/people-table.tsx", "const size = 5;", "const size = 3;");
+  await expect(names).toHaveText(["Ada Lovelace", "Alan Turing", "Annie Easley"]);
+  await expect(table).toHaveAttribute("data-enhanced", "");
+  project.edit("src/pages/people.tsx", "Ada Lovelace", "Ada King");
+  await expect(names.first()).toHaveText("Ada King");
+  await expect(table).toHaveAttribute("data-enhanced", "");
+  await page.getByRole("searchbox").fill("king");
+  await expect(names).toHaveText(["Ada King"]);
+  await page.getByRole("searchbox").fill("");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(names).toHaveCount(3);
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
 test("a component that holds a branch of an enclosing component restarts both", async ({ page }) => {
   project.edit("src/pages/index.tsx", '<p class="last">Last</p>', '<Tips />\n      <p class="last">Last</p>');
   project.edit("src/pages/index.tsx", "import { Outer }", 'import { Tips } from "../components/tips.tsx";\nimport { Outer }');
