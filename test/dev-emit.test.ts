@@ -100,6 +100,7 @@ describe("the dev form of the client variant", () => {
     const text = code("events.tsx");
     assert.match(text, /addEventListener\("wheel", \(e\) => \{[\s\S]*?\n {2}\}, \{ passive: true, signal: \$stop\.signal \}\);/);
     assert.match(text, /addEventListener\("touchmove", \(\) => \{[\s\S]*?\n {2}\}, \{ capture: true, passive: true, signal: \$stop\.signal \}\);/);
+    assert.match(text, /\$root\.addEventListener\("wheel", \(\$ev\) => \{[\s\S]*?\n {2}\}, \{ passive: false, signal: \$stop\.signal \}\);/);
     assert.ok(text.includes('$e0.addEventListener("load", $f0, { signal: $stop.signal });'));
     assert.ok(text.includes('$el.addEventListener("load", $f0, { signal: $stop.signal });'));
     assert.equal(text.split("signal: $stop.signal }").length, text.split("addEventListener(").length);

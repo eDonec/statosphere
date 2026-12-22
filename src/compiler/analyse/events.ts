@@ -27,6 +27,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
+import { assignmentOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, reportAt, type Work } from "./index.ts";
 import type { Handler, Range } from "./model.ts";
@@ -87,7 +88,8 @@ function mayPreventDefault(fn: Node): boolean {
     if (id.text === "arguments") return true;
     if (id.text !== event?.text) return false;
     const member = id.parent;
-    return !isPropertyAccessExpression(member) || member.expression !== id || member.name.text === "preventDefault";
+    if (!isPropertyAccessExpression(member) || member.expression !== id) return true;
+    return member.name.text === "preventDefault" || (member.name.text === "returnValue" && assignmentOf(member) !== undefined);
   });
 }
 

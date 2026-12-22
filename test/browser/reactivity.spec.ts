@@ -174,21 +174,29 @@ test.describe("events that already fired", () => {
     expect(await logOf(page)).toEqual(["VIDEO"]);
   });
 
+  const prevents = (page: Page) => (selector: string, type: string): Promise<boolean> =>
+    page.locator(selector).evaluate((element, type) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "deltaY", {
+        get() {
+          event.preventDefault();
+          return 4;
+        },
+      });
+      (element as unknown as EventTarget).dispatchEvent(event);
+      return event.defaultPrevented;
+    }, type);
+
+  test("a handler that calls `preventDefault` can on `<body>`, where browsers make a wheel listener passive", async ({ page }) => {
+    await attach(page, "events", { body: "Pads" }, "domcontentloaded");
+    expect(await prevents(page)(".pads button:nth-of-type(1)", "wheel")).toBe(true);
+    await expect(page.locator(".pads output")).toHaveText("held");
+  });
+
   test("a passive listener cannot prevent the default, and one whose handler calls `preventDefault` can", async ({ page }) => {
     await serve(page, async () => ({ body: pixel }));
     await attach(page, "events", { ".zoom": "Zoom", ".pads": "Pads" });
-    const prevented = (selector: string, type: string): Promise<boolean> =>
-      page.locator(selector).evaluate((element, type) => {
-        const event = new Event(type, { bubbles: true, cancelable: true });
-        Object.defineProperty(event, "deltaY", {
-          get() {
-            event.preventDefault();
-            return 4;
-          },
-        });
-        (element as unknown as EventTarget).dispatchEvent(event);
-        return event.defaultPrevented;
-      }, type);
+    const prevented = prevents(page);
     expect(await prevented(".zoom p", "wheel")).toBe(false);
     await expect(page.locator(".zoom p")).toHaveText("5");
     expect(await prevented(".pads button:nth-of-type(1)", "wheel")).toBe(true);

@@ -135,11 +135,11 @@ export function $Pads($root) {
       (last = "free");
       $flush();
     }
-  });
+  }, { passive: false });
   $e2.addEventListener("touchstart", ($ev) => {
     hold($ev);
     $flush();
-  });
+  }, { passive: false });
   $e3.addEventListener("touchmove", () => {
     (last = "move");
     $flush();
