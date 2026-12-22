@@ -1,5 +1,5 @@
 import ss1013, { type TagProblem } from "../diagnostics/ss1013.ts";
-import { isUrlAttribute, mediaElements, rawTextElements, valueElements, voidElements } from "../html-tables.ts";
+import { isMediaUrl, isUrlAttribute, rawTextElements, valueElements, voidElements } from "../html-tables.ts";
 import {
   headImportNames,
   identifiersIn,
@@ -109,7 +109,7 @@ function checkMembers(work: Work, opening: JsxTagged): void {
     const name = jsxAttributeName(attribute).toLowerCase();
     const kind = (tag: string): string => {
       if (!isUrlAttribute(name, tag)) return "";
-      return name === "src" && mediaElements.has(tag) ? "media" : "url";
+      return isMediaUrl(name, tag) ? "media" : "url";
     };
     oneAnswer(work, opening, kind, `the \`${name}\` attribute`);
     if (name === "value") oneAnswer(work, opening, (tag) => (valueElements.has(tag) ? tag : ""), "the `value` attribute");

@@ -1,6 +1,6 @@
 import ss1012 from "../diagnostics/ss1012.ts";
 import ss1030 from "../diagnostics/ss1030.ts";
-import { ariaProperties, booleanAttributes, compilerAttributes, isUrlAttribute, reflectedProperties } from "../html-tables.ts";
+import { ariaProperties, booleanAttributes, compilerAttributes, isMediaUrl, isUrlAttribute, reflectedProperties } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import {
   type Expression,
@@ -154,10 +154,11 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
           add(component, nodes, { ...found, control }, { kind: "property", name: lower }, value, found.reads);
           continue;
         }
-        if (tags.some((name) => isUrlAttribute(lower, name))) refuse(work, parent, `A URL attribute (\`${lower}\`) bound to state`, 5);
         if (lower === "srcdoc") refuse(work, parent, "An `srcdoc` attribute bound to state", "none");
         const inner = unwrap(value);
-        if (lower === "class") {
+        if (tags.some((name) => isUrlAttribute(lower, name))) {
+          add(component, nodes, found, { kind: "url", name: lower, media: tags.every((name) => isMediaUrl(lower, name)) }, value, found.reads);
+        } else if (lower === "class") {
           const entries = classEntries(work, inner);
           const target: BindingTarget = entries === undefined ? { kind: "class", form: "string" } : { kind: "class", form: "literal", entries };
           add(component, nodes, found, target, value, found.reads);

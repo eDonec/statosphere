@@ -22,13 +22,13 @@ export interface DevProject {
 
 const quietMs = 40;
 
-export async function openDev(root: string, extra: Partial<DevServerOptions> = {}): Promise<DevProject> {
+export async function openDev(root: string, extra: Partial<DevServerOptions> = {}, base = "/"): Promise<DevProject> {
   const log: string[] = [];
   const server = await startDevServer({ root, port: 0, log: (line) => log.push(line), ...extra });
   await server.ready;
   const events: DevEvent[] = [];
   const stop = new AbortController();
-  const response = await fetch(new URL("_stato/events", server.url), { signal: stop.signal });
+  const response = await fetch(new URL(`${base}_stato/events`, server.url), { signal: stop.signal });
   const reading = (async () => {
     const decoder = new TextDecoder();
     let text = "";

@@ -4,10 +4,11 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { promisify } from "node:util";
-import type { Plugin } from "esbuild";
+import { build as esbuild, type Plugin } from "esbuild";
 import { build } from "../src/build/index.ts";
 import { createRenderPool, type RenderedFile, type RenderedPage } from "../src/build/render-pool.ts";
 import { main } from "../src/cli/main.ts";
+import { statoPlugin } from "../src/compiler/plugin.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
 import type { Diagnostic } from "../src/compiler/diagnostics/index.ts";
 import { openSession, type Session } from "../src/compiler/ts/session.ts";
@@ -1194,6 +1195,94 @@ describe("live components in a build", () => {
     assert.ok(index.includes(`import a from"/${scripts[0]}";`), index);
     assert.match(index, /<main><div data-c="[a-z]{4}" data-p="\[2\]"><output data-r="[a-z]{4}0">2<\/output><button data-r="[a-z]{4}1">\+<\/button><\/div><\/main>/);
     assert.doesNotMatch(readFileSync(join(root, "dist", "about", "index.html"), "utf8"), /<script/);
+  });
+
+  test("safeUrl goes into the chunk of the one component that uses it, and into a shared chunk when two do", async () => {
+    const name = "build-live-helper";
+    sites.push(name);
+    const link = (component: string): string =>
+      [
+        `export function ${component}() {`,
+        '  let safeUrl = $state("/a/");',
+        `  return <p><button onClick={() => (safeUrl = "/${component}/")}>Go</button><a href={safeUrl}>A</a></p>;`,
+        "}",
+        "",
+      ].join("\n");
+    const page = (...components: string[]): string =>
+      [
+        ...components.map((component) => `import { ${component} } from "../components/${component}.tsx";`),
+        "export default function Index() {",
+        `  return <main>${components.map((component) => `<${component} />`).join("")}</main>;`,
+        "}",
+        "",
+      ].join("\n");
+    const components = {
+      "src/components/One.tsx": link("One"),
+      "src/components/Two.tsx": link("Two"),
+      "src/components/Plain.tsx": liveComponent("Plain"),
+      "stato.config.ts": 'export default { site: "https://example.com", base: "/docs/" };\n',
+    };
+    const root = writeSite(name, liveSite({ "src/pages/index.tsx": page("One", "Plain") }, components));
+    const namesIn = (site: string): string[] => listFiles(join(site, "dist")).filter((file) => file.endsWith(".js")).sort();
+    const scripts = (): [string, string][] =>
+      listFiles(join(root, "dist"))
+        .filter((file) => file.endsWith(".js"))
+        .sort()
+        .map((file) => [file.replace(/-[A-Z0-9]{8}/, ""), readFileSync(join(root, "dist", file), "utf8")]);
+    const holds = (files: [string, string][]): [string, boolean][] => files.map(([file, text]) => [file, text.includes("mailto:")]);
+
+    assert.deepEqual((await build({ root, workers: 1 })).diagnostics, []);
+    assert.deepEqual(holds(scripts()), [["_stato/one.js", true], ["_stato/plain.js", false]]);
+    assert.match(readFileSync(join(root, "dist", "index.html"), "utf8"), /<a href="\/a\/" data-r=/);
+
+    writeFileSync(join(root, "src", "pages", "index.tsx"), page("One", "Two", "Plain"));
+    assert.deepEqual((await build({ root, workers: 1 })).diagnostics, []);
+    const shared = scripts();
+    assert.deepEqual(holds(shared), [["_stato/chunk.js", true], ["_stato/one.js", false], ["_stato/plain.js", false], ["_stato/two.js", false]]);
+    assert.deepEqual(shared.map(([, text]) => /from"\.\/chunk-/.test(text)), [false, true, false, true]);
+    assert.match(readFileSync(join(root, "dist", "index.html"), "utf8"), /<link rel="modulepreload" href="\/docs\/_stato\/chunk-/);
+
+    const deeper = `${name}-deeper/site`;
+    sites.push(`${name}-deeper`);
+    const other = writeSite(deeper, liveSite({ "src/pages/index.tsx": page("One", "Two", "Plain") }, components));
+    assert.deepEqual((await build({ root: other, workers: 1 })).diagnostics, []);
+    assert.deepEqual(namesIn(other), namesIn(root), "a chunk's name does not depend on where the package is");
+  });
+
+  test("a helper is the module beside the running compiler, dropped when unused, and an unknown name is an error", async () => {
+    const compiled: string = "../dist/compiler/plugin.js";
+    const built = (await import(compiled)) as { statoPlugin: typeof statoPlugin };
+    for (const plugin of [statoPlugin, built.statoPlugin]) {
+      const bundle = (contents: string) =>
+        esbuild({
+          stdin: { contents, resolveDir: repoRoot },
+          absWorkingDir: repoRoot,
+          bundle: true,
+          format: "esm",
+          write: false,
+          logLevel: "silent",
+          plugins: [
+            plugin({
+              mode: "client",
+              root: repoRoot,
+              base: "/",
+              assetsDir: "_stato",
+              components: [],
+              models: () => new Map(),
+              session: {} as Session,
+              diagnostics: [],
+              assets: new Map(),
+            }),
+          ],
+        });
+      const used = await bundle('import { safeUrl } from "stato:helper/safe-url"; console.log(safeUrl);');
+      assert.match(used.outputFiles[0]?.text ?? "", /mailto/);
+      const unused = await bundle('import { safeUrl } from "stato:helper/safe-url"; console.log(1);');
+      assert.doesNotMatch(unused.outputFiles[0]?.text ?? "", /mailto/);
+      for (const name of ["missing", "../compiler/plugin"]) {
+        await assert.rejects(bundle(`import "stato:helper/${name}";`), (error: Error) => error.message.includes(`has no browser helper named ${JSON.stringify(name)}`));
+      }
+    }
   });
 
   test("the colliding pair c1000 and c1583 takes five-letter ids, and each page attaches its own", async () => {

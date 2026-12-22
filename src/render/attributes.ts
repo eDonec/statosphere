@@ -1,5 +1,5 @@
 import { safeUrl } from "../client/safe-url.ts";
-import { booleanAttributes, mediaElements } from "../compiler/html-tables.ts";
+import { booleanAttributes, isMediaUrl } from "../compiler/html-tables.ts";
 import { matchRoute, pageUrl, type Route } from "../router/routes.ts";
 import { type RenderContext, stateOf } from "./context.ts";
 import { escapeAttribute } from "./html.ts";
@@ -56,6 +56,16 @@ function fileForm(url: string, routes: readonly Route[]): string {
   return pageUrl(found.route, found.params, "file") + (end === -1 ? "" : url.slice(end));
 }
 
+function checkedUrl(name: string, value: unknown, element: string): string | undefined {
+  if (value === null || value === undefined || value === false) return undefined;
+  return value === true ? "" : safeUrl(String(value), isMediaUrl(name, element));
+}
+
+export function $url(name: string, value: unknown, element: string): string {
+  const url = checkedUrl(name, value, element);
+  return url === undefined ? "" : write(name, url);
+}
+
 export function $u(
   name: string,
   value: unknown,
@@ -64,9 +74,8 @@ export function $u(
   start: number,
   element: string,
 ): string {
-  if (value === null || value === undefined || value === false) return "";
-  if (value === true) return ` ${name}=""`;
-  const url = safeUrl(String(value), name === "src" && mediaElements.has(element));
+  const url = checkedUrl(name, value, element);
+  if (url === undefined) return "";
   if (!isInternal(url)) return write(name, url);
   if (name === "href" || name === "src") stateOf(ctx).links.push({ href: url, attribute: name, file, start });
   const { base, assetsDir, urls, routes } = ctx.site;

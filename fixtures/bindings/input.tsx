@@ -21,6 +21,9 @@ export function Bindings() {
       <p data-maybe={n > 0 ? "y" : null}>data, general</p>
       <p title={n > 0 ? "a" : "b"}>other name, string</p>
       <output>{n}</output>
+      <a href={n > 0 ? "/on/" : "/off/"}>URL, string</a>
+      <img src={n > 0 ? "/on.png" : "/off.png"} alt="URL, media" />
+      <a href={n > 0 ? "/on/" : null}>URL, general</a>
     </div>
   );
 }

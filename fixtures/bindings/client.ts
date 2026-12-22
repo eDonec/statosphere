@@ -1,3 +1,4 @@
+import { safeUrl as $safeUrl } from "stato:helper/safe-url";
 export function $Bindings($root) {
   let n = 0;
   const $one = ($n) => $root.querySelector("[data-r=faht" + $n + "]");
@@ -19,6 +20,9 @@ export function $Bindings($root) {
   const $e15 = $one(15);
   const $e16 = $one(16);
   const $e17 = $one(17);
+  const $e18 = $one(18);
+  const $e19 = $one(19);
+  const $e20 = $one(20);
   const $flush = () => {
     $root.setAttribute("data-n", n);
     $e0.hidden = n > 0;
@@ -40,6 +44,9 @@ export function $Bindings($root) {
     (n > 0 ? "y" : null) == null || (n > 0 ? "y" : null) === false ? $e15.removeAttribute("data-maybe") : $e15.setAttribute("data-maybe", (n > 0 ? "y" : null) === true ? "" : n > 0 ? "y" : null);
     $e16.setAttribute("title", n > 0 ? "a" : "b");
     $e17.textContent = n;
+    $e18.setAttribute("href", $safeUrl(n > 0 ? "/on/" : "/off/", 0));
+    $e19.setAttribute("src", $safeUrl(n > 0 ? "/on.png" : "/off.png", 1));
+    (n > 0 ? "/on/" : null) == null || (n > 0 ? "/on/" : null) === false ? $e20.removeAttribute("href") : $e20.setAttribute("href", $safeUrl((n > 0 ? "/on/" : null) === true ? "" : String(n > 0 ? "/on/" : null), 0));
   };
   $root.addEventListener("click", () => {
     (n += 1);

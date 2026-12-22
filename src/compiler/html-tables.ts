@@ -62,7 +62,11 @@ export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"])
 export const valueElements: ReadonlySet<string> = new Set(["select", "textarea"]);
 
 // SPEC.md section 21, media src.
-export const mediaElements: ReadonlySet<string> = new Set(["img", "video", "audio", "source", "track"]);
+const mediaElements: ReadonlySet<string> = new Set(["img", "video", "audio", "source", "track"]);
+
+export function isMediaUrl(lowerName: string, tag: string): boolean {
+  return lowerName === "src" && mediaElements.has(tag);
+}
 
 // HTML Living Standard, Index, Attributes: the HTML name of each React name.
 export const reactAttributeNames: ReadonlyMap<string, string> = new Map([
