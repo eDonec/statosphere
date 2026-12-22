@@ -2173,6 +2173,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Build-time content in a side that is not shown.** It is evaluated; the build error names the branch ([8.7](#87-conditional-rendering)).
 - **Events that already fired, at the edges.** An `<img>` with no `src` gets `onError`; a queued event can give a second call; a handler that throws ends the attach ([9.2](#92-what-the-compiler-does-for-you)).
 - **The passive option is always written** for `scroll`, `wheel`, `touchstart` and `touchmove`, and an assignment to `returnValue` counts as cancelling ([9.2](#92-what-the-compiler-does-for-you)).
+- **A handler may type its event more narrowly.** `onSubmit={(e: SubmitEvent) => …}` passes `stato check`: the handler type compares its parameter both ways ([9.1](#91-handlers)).
 - **The import of a behaviour.** With or without the `.ts` ending; the first needs `allowImportingTsExtensions` under `stato check` ([14](#14-behaviours-the-escape-hatch)).
 - **A control on an `interact` root.** It stays visible before the root attaches, since it is what receives the first focus ([22](#22-accessibility-and-no-javascript-behaviour)).
 - **A behaviour file under `src/pages/`.** A `.client.ts` file is never a route ([6.1](#61-files-to-routes)).

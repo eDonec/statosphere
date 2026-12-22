@@ -2,7 +2,7 @@ export function Signup() {
   let error = $state<{ message: string } | null>(null);
   const email = $ref<HTMLInputElement>();
 
-  function submit(e: Event) {
+  function submit(e: SubmitEvent) {
     e.preventDefault();
     error = email.value.includes("@") ? null : { message: `"${email.value}" is not an email address` };
   }

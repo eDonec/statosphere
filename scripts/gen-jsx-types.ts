@@ -37,7 +37,7 @@ const header = [
   "  // biome-ignore lint/suspicious/noConfusingVoidType: a behaviour returns nothing or its cleanup",
   "  type Behaviour<Props = never> = (root: never, props: Props) => void | (() => void);",
   '  type BehaviourReference = import("../../dist/render/behaviour.js").BehaviourReference;',
-  "  type Handler = (event: Event) => void;",
+  "  type Handler = { handle(event: Event): void }[\"handle\"];",
   '  type Child = import("../../dist/index.js").Children;',
   '  type Element = import("../../dist/render/html.js").Html;',
   "  type ElementType = keyof IntrinsicElements | ((props: never) => Child);",
