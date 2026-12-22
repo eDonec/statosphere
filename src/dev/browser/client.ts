@@ -171,8 +171,8 @@ async function load(components: PageInfo["components"]): Promise<void> {
 }
 
 function ownersReach(root: Element): Element {
-  for (const element of [root, ...root.querySelectorAll("[data-r]")]) {
-    const marker = element.getAttribute("data-r");
+  for (const element of [root, ...root.querySelectorAll("[data-r],[data-t]")]) {
+    const marker = element.getAttribute("data-r") ?? element.getAttribute("data-t");
     if (marker === null) continue;
     const owner = element.closest(`[data-c="${marker.slice(0, marker.lastIndexOf("."))}"]`);
     if (owner !== null && owner !== root && owner.contains(root)) return ownersReach(owner);
