@@ -185,32 +185,6 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "A marked element inside a nested function that is not the inline callback of a `.map()` call",
     "none",
   ],
-  [
-    "img-load",
-    box(["let n = $state(0);", 'return <div><img src="/a.png" onLoad={() => (n += 1)} /></div>;']),
-    "onLoad",
-    "A handler for `load` on `<img>`",
-    3,
-  ],
-  [
-    "video-canplay",
-    box(["let n = $state(0);", "return <div><video onCanPlay={() => (n += 1)} /></div>;"]),
-    "onCanPlay",
-    "A handler for `canplay` on `<video>`",
-    3,
-  ],
-  ...(["scroll", "wheel", "touchstart", "touchmove"] as const).map(
-    (event): readonly [string, string, string, string, number] => {
-      const attribute = `on${event.replace("touch", "Touch").replace(/^./, (c) => c.toUpperCase())}`;
-      return [
-        `passive-${event}`,
-        box(["let n = $state(0);", `return <div ${attribute}={() => (n += 1)}>{n}</div>;`]),
-        attribute,
-        `A handler for \`${event}\``,
-        3,
-      ];
-    },
-  ),
 ];
 
 const compiled: readonly (readonly [string, string])[] = [
@@ -235,6 +209,11 @@ const compiled: readonly (readonly [string, string])[] = [
   ["nested elements that handle the same event", box(["let n = $state(0);", "return <div onClick={() => (n += 1)}><button onClick={() => (n -= 1)}>-</button></div>;"])],
   ["a shorthand property in client code", box(["let n = $state(0);", "const d = $derived(n + 1);", "return <button onClick={() => console.log({ n, d })}>+</button>;"])],
   ["a client function declared beside other names", box(["let n = $state(0);", "const inc = () => (n += 1), dec = () => (n -= 1);", "return <button onClick={() => { inc(); dec(); }}>{n}</button>;"])],
+  ["a handler for an event that already fired", box(["let n = $state(0);", 'return <div><img src="/a.png" onLoad={() => (n += 1)} /><video onCanPlay={() => (n += 1)} /></div>;'])],
+  ...["Scroll", "Wheel", "TouchStart", "TouchMove"].map((event): readonly [string, string] => [
+    `a \`${event.toLowerCase()}\` handler`,
+    box(["let n = $state(0);", `return <div on${event}={() => (n += 1)}>{n}</div>;`]),
+  ]),
 ];
 
 const coded: readonly (readonly [string, string, string, string])[] = [
@@ -332,6 +311,23 @@ const escapes: readonly (readonly [string, string, boolean])[] = [
   ["a plain member read of the event", "console.log(e.currentTarget, e.type)", true],
 ];
 
+const passives: readonly (readonly [string, string, boolean, boolean])[] = [
+  ["a handler that takes no event", "{() => (n += 1)}", true, false],
+  ["a handler that reads the event", "{(e) => (n += e.deltaY)}", true, false],
+  ["a handler that calls `stopPropagation`", "{(e) => { e.stopPropagation(); n += 1; }}", true, true],
+  ["a handler that calls `preventDefault`", "{(e) => { e.preventDefault(); n += 1; }}", false, false],
+  ["a handler that calls `preventDefault` in a nested function", "{(e) => [1].forEach(() => e.preventDefault())}", false, false],
+  ["a handler that passes the event elsewhere", "{(e) => console.log(e)}", false, true],
+  ["a handler that destructures the event", "{({ deltaY }) => (n += deltaY)}", false, true],
+  ["a handler that reads `arguments`", "{function () { arguments[0].preventDefault(); }}", false, false],
+  ["a client function that reads the event", "{read}", true, true],
+  ["a client function that calls `preventDefault`", "{stop}", false, true],
+  ["a client function that passes the event elsewhere", "{pass}", false, true],
+  ["a client function with a `this` parameter that calls `preventDefault`", "{held}", false, true],
+  ["a function expression with a `this` parameter that calls `preventDefault`", "{function (this: HTMLElement, e) { e.preventDefault(); }}", false, false],
+  ["a function expression with a `this` parameter that passes the event elsewhere", "{function (this: HTMLElement, e) { console.log(e); }}", false, true],
+];
+
 const reviewCompiled: readonly (readonly [string, string])[] = [
   ["a .map() in an inline handler", box(["let items = $state([1]);", "return <button onClick={() => (items = items.map((x) => x + 1))}>{items.length}</button>;"])],
   [
@@ -393,6 +389,30 @@ const reviewCoded: readonly (readonly [string, string, string, string])[] = [
 ];
 
 for (const [name, source] of Object.entries(review)) files[`review/${name}.tsx`] = source;
+const wheels: Readonly<Record<string, string>> = {
+  "{read}": "const read = (e: WheelEvent) => (n += e.deltaY);",
+  "{stop}": "function stop(e: WheelEvent) { e.preventDefault(); }",
+  "{held}": "function held(this: HTMLElement, e: WheelEvent) { e.preventDefault(); }",
+  "{pass}": "function pass(e: WheelEvent) { console.log(e); }",
+};
+passives.forEach(([, handler], index) => {
+  files[`review/passive-${index}.tsx`] = box([
+    "let n = $state(0);",
+    wheels[handler] ?? "",
+    `return <div><p onWheel=${handler}>a</p><p onWheel={() => (n -= 1)} onClick={() => (n = 0)}>{n}</p></div>;`,
+  ]);
+});
+files["review/fired.tsx"] = box(
+  [
+    "let n = $state(0);",
+    "return (",
+    '  <div><img src="/a.png" onLoad={() => (n = 1)} onError={() => (n = 2)} onLoadCapture={() => (n = 3)} onAbort={() => (n = 4)} />',
+    "    <Tag onLoadedMetadata={() => (n = 5)} onLoadedData={() => (n = 6)} onCanPlay={() => (n = 7)} onPlay={() => (n = 8)} />",
+    '    <iframe src="/a/" onLoad={() => (n = 9)} /></div>',
+    ");",
+  ],
+  '{ as: Tag }: { as: "video" | "audio" }',
+);
 escapes.forEach(([, form], index) => {
   files[`review/escape-${index}.tsx`] = twoClicks(form);
 });
@@ -891,8 +911,8 @@ describe("named refusals 7 to 24", () => {
     });
   }
 
-  test("the rows that are left hold 30 cases, with refusals 1 to 6", () => {
-    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 30);
+  test("the rows that are left hold 24 cases, with refusals 1 to 6", () => {
+    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 24);
   });
 });
 
@@ -1295,6 +1315,31 @@ describe("review fixes", () => {
       assert.deepEqual(diagnostics, []);
       assert.deepEqual(box?.handlers.map((h) => h.delegated), [delegated, true]);
     });
+  });
+
+  passives.forEach(([name, , passive, direct], index) => {
+    test(`${name} ${passive ? "gets a passive listener" : "gets a listener that is not passive"}`, () => {
+      const { box, diagnostics } = modelOf(`passive-${index}`);
+      assert.deepEqual(diagnostics, []);
+      assert.deepEqual(box?.handlers.map((h) => [h.event, h.passive, h.delegated]), [["wheel", passive, !direct], ["wheel", true, true], ["click", false, false]]);
+    });
+  });
+
+  test("a handler has the test for its event having fired only on the elements of SPEC 9.2", () => {
+    const { box, diagnostics } = modelOf("fired");
+    assert.deepEqual(diagnostics, []);
+    const loaded = ["complete", "naturalWidth > 0"];
+    assert.deepEqual(box?.handlers.map((h) => [h.event, h.fired]), [
+      ["load", loaded],
+      ["error", ["complete", "naturalWidth === 0"]],
+      ["load", loaded],
+      ["abort", undefined],
+      ["loadedmetadata", ["readyState >= 1"]],
+      ["loadeddata", ["readyState >= 2"]],
+      ["canplay", ["readyState >= 3"]],
+      ["play", undefined],
+      ["load", undefined],
+    ]);
   });
 
   test("a props type the walk cannot look inside may hold Html, so the ownership filter is on", () => {
