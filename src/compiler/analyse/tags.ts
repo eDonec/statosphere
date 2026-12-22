@@ -1,5 +1,5 @@
 import ss1013, { type TagProblem } from "../diagnostics/ss1013.ts";
-import { isUrlAttribute, mediaElements, rawTextElements, voidElements } from "../html-tables.ts";
+import { isUrlAttribute, mediaElements, rawTextElements, valueElements, voidElements } from "../html-tables.ts";
 import {
   headImportNames,
   identifiersIn,
@@ -108,6 +108,7 @@ function checkMembers(work: Work, opening: JsxTagged): void {
       return name === "src" && mediaElements.has(tag) ? "media" : "url";
     };
     oneAnswer(work, opening, kind, `the \`${name}\` attribute`);
+    if (name === "value") oneAnswer(work, opening, (tag) => (valueElements.has(tag) ? tag : ""), "the `value` attribute");
   }
   if (work.input.rootLayout === true) {
     oneAnswer(work, opening, (tag) => (layoutElements.has(tag) ? tag : ""), "the root layout");

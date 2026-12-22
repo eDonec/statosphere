@@ -42,7 +42,22 @@ export interface ComponentModel {
   refs: readonly Ref[];
   effects: readonly Effect[];
   clients: readonly ClientBody[];
+  controls: Controls;
   flush: FlushPlan;
+}
+
+// State that starts from what its control holds at attach, and the mask of the other controls, which are written then.
+export interface Controls {
+  reads: readonly ControlRead[];
+  written: number;
+}
+
+export interface ControlRead {
+  state: string;
+  mask: number;
+  element: number;
+  property: string;
+  number: boolean;
 }
 
 // A body that runs once at attach, or an effect's: how it is written in place, or that it must be called.

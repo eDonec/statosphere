@@ -19,7 +19,6 @@ const refusals: readonly (readonly [string, string, string])[] = [
 
 const attributeRefusals: readonly (readonly [string, string, string])[] = [
   ["ref", "<div ref={undefined} />", "3:15: A `ref` attribute whose value is not the name of a ref of the same component is not compiled yet; no milestone builds it yet."],
-  ["key", '<ul><li key="a">A</li></ul>', "3:18: The `key` attribute is not compiled yet; it arrives in Milestone 4."],
   ["spread", "<div {...props} />", "3:15: A spread attribute on a host element is not compiled yet; no milestone builds it yet."],
 ];
 
@@ -106,18 +105,11 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     6,
   ],
   [
-    "value",
-    box(['let text = $state("");', "return <div><input value={text} /></div>;"]),
+    "file-value",
+    box(['let text = $state("");', 'return <div><input type="file" value={text} /></div>;']),
     "value=",
-    "`value` bound to state on `<input>`",
-    4,
-  ],
-  [
-    "checked",
-    box(["let on = $state(false);", 'return <div><input type="checkbox" checked={on} /></div>;']),
-    "checked=",
-    "`checked` bound to state on `<input>`",
-    4,
+    "`value` bound to state on a file input, which a page may not set,",
+    "none",
   ],
   [
     "url",
@@ -1016,8 +1008,8 @@ describe("named refusals 7 to 24", () => {
     });
   }
 
-  test("the rows that are left hold 23 cases, with refusals 1 to 6", () => {
-    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 23);
+  test("the rows that are left hold 21 cases, with refusals 1 to 6", () => {
+    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 21);
   });
 });
 

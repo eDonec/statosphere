@@ -5,10 +5,11 @@ import ss1010 from "../diagnostics/ss1010.ts";
 import ss1011 from "../diagnostics/ss1011.ts";
 import {
   booleanAttributes,
-  jsxCharacterReferences,
+  decodeReferences,
   isUrlAttribute,
   rawTextElements,
   reactAttributeNames,
+  valueElements,
   voidElements,
 } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
@@ -67,17 +68,6 @@ export interface LiveParts {
 
 // What the build knows of the side being written: shown, left out of the page, or decided by `$on` at render.
 export type SideState = "on" | "off" | "either";
-
-const reference = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g;
-
-export function decodeReferences(raw: string): string {
-  return raw.replace(reference, (whole, name: string) => {
-    const point = jsxCharacterReferences.get(name);
-    if (name[0] !== "#") return point === undefined ? whole : String.fromCodePoint(point);
-    const code = name[1] === "x" || name[1] === "X" ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
-    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-  });
-}
 
 const bareAmpersand = /&(?!#[0-9]+;|#[xX][0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)/g;
 
@@ -241,10 +231,11 @@ function contentPieces(
 ): void {
   const skipsHandlers = e.live?.skipsHandlers(opening) === true;
   const use = findJsxAttribute(opening, "use");
+  const held = valueElements.has(tag) ? heldValue(opening) : undefined;
   for (const attribute of opening.attributes.properties) {
     if (isJsxSpreadAttribute(attribute)) continue;
     const name = jsxAttributeName(attribute);
-    if (name === "ref" || name === "use" || name === "load" || (skipsHandlers && /^on/i.test(name))) continue;
+    if (name === "key" || name === "ref" || name === "use" || name === "load" || (attribute === held) || (skipsHandlers && /^on/i.test(name))) continue;
     attributePieces(e, attribute, tag, pieces);
   }
   pieces.push(...(e.live?.after(opening) ?? []));
@@ -267,7 +258,28 @@ function contentPieces(
     return;
   }
   if (rawTextElements.has(tag)) rawTextPieces(e, tag, children, pieces);
+  else if (held !== undefined) heldPieces(e, held, tag, children, pieces);
   else childrenPieces(e, children, pieces, e.headTarget?.element === node ? e.headTarget : undefined);
+}
+
+function heldValue(opening: JsxTagged): JsxAttribute | undefined {
+  return opening.attributes.properties.filter(isJsxAttribute).find((attribute) => jsxAttributeName(attribute).toLowerCase() === "value");
+}
+
+function heldPieces(e: ServerEmit, held: JsxAttribute, tag: string, children: readonly Child[], pieces: Piece[]): void {
+  const first = children[0];
+  if (tag === "textarea" && first !== undefined) {
+    const at = location(first.node.getSourceFile().text, e.file, first.node.getStart());
+    throw new Error(`${at}: A \`<textarea>\` takes its text from \`value\` or from its children, not from both.`);
+  }
+  const value = held.initializer !== undefined && isJsxExpression(held.initializer) ? held.initializer.expression : undefined;
+  if (e.side === "off" && value !== undefined && e.live?.isBinding(value) === true) {
+    childrenPieces(e, children, pieces, undefined);
+    return;
+  }
+  const inner: Piece[] = [() => writeValue(e, held)];
+  childrenPieces(e, children, inner, undefined);
+  pieces.push(() => writeCall(e, tag === "select" ? "$select" : "$textarea", inner));
 }
 
 function rawTextPieces(e: ServerEmit, tag: string, children: readonly Child[], pieces: Piece[]): void {
@@ -356,7 +368,7 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
   const separate = (): void => e.out.insert(count++ === 0 ? " " : ", ");
   const load = findJsxAttribute(opening, "load");
   for (const attribute of opening.attributes.properties) {
-    if (isJsxAttribute(attribute) && jsxAttributeName(attribute) === "load") continue;
+    if (isJsxAttribute(attribute) && ["key", "load"].includes(jsxAttributeName(attribute))) continue;
     separate();
     if (isJsxSpreadAttribute(attribute)) {
       e.out.insert("...");

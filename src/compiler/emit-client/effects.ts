@@ -101,7 +101,8 @@ export function writeClients(out: Splice, component: ComponentModel, source: str
 
 export function writeFirstEffects(out: Splice, component: ComponentModel, source: string): void {
   if (hasEffectsInFlush(component)) {
-    out.insert(`${indent}$dirty = ${isGated(component) ? "$live = " : ""}${firstBit(component)};\n${indent}$flush();\n`);
+    const keeps = component.controls.reads.length > 0 || component.controls.written !== 0;
+    out.insert(`${indent}$dirty ${keeps ? "|=" : "="} ${isGated(component) ? "$live = " : ""}${firstBit(component)};\n${indent}$flush();\n`);
     return;
   }
   component.effects.forEach((entry, index) => {

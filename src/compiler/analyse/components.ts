@@ -130,6 +130,7 @@ export function findComponents(work: Work): void {
       refs: [],
       effects: [],
       clients: [],
+      controls: { reads: [], written: 0 },
       flush: { blocks: [], reentrant: false },
       syntax: emptySyntax(),
     };

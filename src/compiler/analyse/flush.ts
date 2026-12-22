@@ -1,6 +1,6 @@
 import { sideOf } from "./branches.ts";
 import { type ComponentWork, liveComponents, type Work } from "./index.ts";
-import type { ConditionalBlock, FlushBlock } from "./model.ts";
+import type { Binding, ConditionalBlock, FlushBlock } from "./model.ts";
 
 // The events Chromium fires in the middle of moving an element that has focus out of the document.
 const removalEvents: ReadonlySet<string> = new Set(["blur", "change", "focusout"]);
@@ -14,9 +14,15 @@ function movesRunHandlers(component: ComponentWork): boolean {
   );
 }
 
+// A control is written after the other bindings of its element and of what it holds: they can limit or remove its value.
+function placeInFlush(component: ComponentWork, binding: Binding): number {
+  const found = component.syntax.bindingFor.get(binding);
+  return found?.control === true ? found.element.end : binding.expression.start;
+}
+
 function blocksOf(component: ComponentWork, scope: number | undefined, masked: boolean): FlushBlock[] {
   const items = [
-    ...component.bindings.map((binding, index) => ({ at: binding.expression.start, side: sideOf(component, binding.element), binding, index })),
+    ...component.bindings.map((binding, index) => ({ at: placeInFlush(component, binding), side: sideOf(component, binding.element), binding, index })),
     ...component.conditionals.map((conditional, index) => ({ at: conditional.site.start, side: conditional.scope, conditional, index })),
   ];
   const blocks: FlushBlock[] = [];

@@ -13,7 +13,9 @@ import {
   $l,
   $n,
   $r,
+  $select,
   $t,
+  $textarea,
   $u,
   $v,
   createContext,
@@ -748,5 +750,29 @@ describe("$b", () => {
     assert.deepEqual(codes(`<div><textarea>${"\u0130".repeat(20)}</textarea><p data-c="wxyz"></p></div>`), ["SS1320"]);
     assert.deepEqual(codes('<div title="data-c=1"><!-- <p data-c="x"> -->data-c</div>'), []);
     assert.deepEqual(codes('<p data-r="Box_abcd.1"><b data-r="Box_abcd.2"></b></p>', { marker: "Box_abcd.1" }), []);
+  });
+});
+
+describe("the value of a <select> and of a <textarea>", () => {
+  test("marks the first option whose value or text is equal, and changes nothing when none is", () => {
+    const options = '<option value="a">A</option><option value="b">B</option><option value="b">C</option>';
+    assert.equal($select("b", options), options.replace('value="b"', 'value="b" selected'));
+    assert.equal($select(2, "<option>1</option><option>\n  2 </option>"), "<option>1</option><option selected>\n  2 </option>");
+    assert.equal($select("a & b", "<option>a &amp; b</option>"), "<option selected>a &amp; b</option>");
+    assert.equal($select("x > y", '<option value="x &gt; y">z</option>'), '<option value="x &gt; y" selected>z</option>');
+    for (const value of ["c", null, undefined, false]) assert.equal($select(value, options), options);
+  });
+
+  test("leaves an option inside a <template> alone, and waits for async children", async () => {
+    const hidden = '<template data-t="abcd1"><option value="a">A</option></template>';
+    assert.equal($select("a", hidden, '<option value="a">B</option>'), `${hidden}<option value="a" selected>B</option>`);
+    assert.equal(await $select("a", Promise.resolve("<option>a</option>")), "<option selected>a</option>");
+  });
+
+  test("escapes the text of a <textarea> once and keeps its first newline", () => {
+    assert.equal($textarea("</textarea><b>&"), "&lt;/textarea&gt;&lt;b&gt;&amp;");
+    assert.equal($textarea("\nx"), "\n\nx");
+    assert.equal($textarea(null), "");
+    assert.equal($textarea(0), "0");
   });
 });

@@ -4,6 +4,7 @@ import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range, Re
 import type { Splice } from "../splice.ts";
 import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
+import { writeControlFlush, writeControlReads } from "./controls.ts";
 import { writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
 
@@ -251,7 +252,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeState(out, component);
   if (component.dev) writeFreeze(out, component, indent);
   const flush = needsFlush(component);
-  if (hasDirty(component)) out.insert(`${indent}let $dirty = 0;\n`);
+  if (hasDirty(component)) out.insert(`${indent}let $dirty = ${component.controls.written};\n`);
   const locals = [...lifecycleLocals(component), ...(usesOld(component) ? ["$old"] : [])];
   if (locals.length > 0) out.insert(`${indent}let ${locals.join(", ")};\n`);
   writeDerived(out, component, source);
@@ -260,8 +261,10 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeLookups(out, component, source, flush);
   if (flush) writeFlush(out, component, source);
   if (component.dev) writeChecks(out, component, source);
+  writeControlReads(out, component);
   writeListeners(out, component, source, flush);
   writeClients(out, component, source);
+  writeControlFlush(out, component);
   writeFirstEffects(out, component, source);
   if (component.dev) writeDispose(out, component);
   out.insert("}\n");
