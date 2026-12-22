@@ -561,7 +561,8 @@ Terms are defined in `SPEC.md` section 3.
   Why: the ceilings are the test of the compiler approach (SPEC 26); a miss is a finding for the owner, never an edited number.
   Enforced by `test/sizes.test.ts`, which builds the site once, finds the chunk from the entry's import, follows its static imports with `staticImports`, and measures `pageEntry` for the component alone with the built URL; guarded by the case beside it that feeds `staticImports` a `from` import, a bare import and a dynamic one.
   `Tabs` of SPEC 11.3 on the same site, its entry file plus its static imports, is at most 450 bytes; each component's chunk is found through the entry's id map, because the entry imports components in id order.
-  The entry of the media page, which attaches two components and one behaviour under all five strategies and imports all three statically, is held to the same 900 bytes; the entry with five components measures the longer form, with a table of chunk URLs. The `AmbientVideo` chunk of that page imports nothing, and has no ceiling in the test yet.
+  The entry of the media page, which attaches two components and one behaviour under all five strategies and imports all three statically, is held to the same 900 bytes; the entry with five components measures the longer form, with a table of chunk URLs.
+  `AmbientVideo` of SPEC 10.5 on the media page is at most 400 bytes and imports nothing; measured in M3 at 394 bytes.
   `Signup` of SPEC 8.7 on the media page is at most 450 bytes and imports nothing; measured in task 8 of M3 at 401 bytes, with the media page's entry at 833.
   Measured in task 3 of M1: `Counter` 260 bytes, entry 181 bytes; in task 5: `Tabs` 356 bytes, and 423 bytes with `Tab.body` typed as JSX, which turns the ownership filter on; after the final review of M1, 449 bytes with the filter on (428 before the delegated lookup took the first own match on the event's path), and `Tabs` with the filter off still 356.
   Exceptions: none.

@@ -7,7 +7,7 @@ import { defaults } from "../src/config/defaults.ts";
 import { build } from "../src/build/index.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
-const ceilings = { counter: 300, tabs: 450, signup: 450, entry: 200, lazyEntry: 900 };
+const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, entry: 200, lazyEntry: 900 };
 
 function staticImports(source: string): string[] {
   return [...source.matchAll(/(?:\bfrom|\bimport)\s*"([^"]+)"/g)].map((match) => match[1] as string);
@@ -68,6 +68,14 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
     assert.ok(bytes <= ceilings.tabs, `Tabs is ${bytes} bytes`);
   });
 
+  test(`AmbientVideo: its entry file plus its static imports is at most ${ceilings.ambientVideo} bytes, and it imports nothing`, () => {
+    const { url } = hosted(media, "figure");
+    assert.match(url, /^\/_stato\/ambient_video-[A-Z0-9]{8}\.js$/);
+    const { bytes, imports } = componentBytes(dist, url.slice(1));
+    assert.deepEqual(imports, []);
+    assert.ok(bytes <= ceilings.ambientVideo, `AmbientVideo is ${bytes} bytes`);
+  });
+
   test(`Signup: its entry file plus its static imports is at most ${ceilings.signup} bytes, and it imports nothing`, () => {
     const { url } = hosted(media, "form");
     assert.match(url, /^\/_stato\/signup-[A-Z0-9]{8}\.js$/);
@@ -98,12 +106,6 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
     assert.ok(entry.includes("[data-c]:not([data-l])"), "the entry attaches the eager roots");
     assert.equal(staticImports(entry).length, 3);
     assert.ok(Buffer.byteLength(entry) <= ceilings.lazyEntry, `the entry is ${Buffer.byteLength(entry)} bytes`);
-  });
-
-  test("the AmbientVideo chunk imports nothing", () => {
-    const url = /from"\/(_stato\/ambient_video-[A-Z0-9]{8}\.js)"/.exec(media)?.[1];
-    assert.ok(url !== undefined, "the media page's entry imports the chunk");
-    assert.deepEqual(componentBytes(dist, url).imports, []);
   });
 
   test("a page with no live component has no compiler-added script: about.html holds no <script>", () => {
