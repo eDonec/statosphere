@@ -324,7 +324,8 @@ Terms are defined in `SPEC.md` section 3.
   A probe with no errors is never returned: for a dependency with `"browser": { "fs": false }` it holds the non-absolute path `fs`, which esbuild refuses from a plugin, so the hook returns `undefined` and esbuild resolves the import itself, bundling an installed package and giving a disabled module its empty module, as a plain browser build does.
   `nodeImport` passes a bare specifier as the second argument of `ss1134.fix`, whose fix then says to install a browser package of that name or remove the import; every other `SS1134` keeps the fix that says to read the value into a local.
   Because the client build finds it, `stato build` reports an unsatisfied bare built-in only for a live component some page renders; `stato check` passes every live component to `buildClient`, so it covers them all.
-- `SS1150` is found in `readLifecycle` from syntax alone, before anything needs a type: each `return` with a value at the body's own level, or the function an expression body is, parentheses removed.
+- `SS1150` is found in `readLifecycle` from syntax alone, before anything needs a type: each `return` with a value at the body's own level, or the function an expression body is, with parentheses, `as`, `satisfies` and `!` around it removed (`unwrapAll`).
+  A returned call must still run, so its fix keeps the expression as a statement; only a literal or a name is safe to delete.
   TypeScript does not report these: `$client` takes `(() => void) | (() => Promise<void>)`, and a function that returns something is assignable to one that returns `void`.
   `() => void | Promise<void>` would not do: `void` in a union loses that rule, so an expression body such as `() => items.push(1)`, which SPEC 10.1 allows, would be a type error.
 - `SS1201` is reported on the whole attribute, with the component's tag and the prop name.

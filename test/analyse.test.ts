@@ -863,6 +863,11 @@ Object.assign(files, {
     "$client(() => (() => close()));",
     "$client(function () { [1].map(() => { return 2; }); });",
     "$client(() => [1].push(3));",
+    "$client(() => { if (top) return init(); return (void init()); });",
+    "$client(() => { switch (1) { case 1: return void 0; default: return { a: init() }; } });",
+    "$client(() => (() => close()) as () => void);",
+    "$client(() => (() => close()) satisfies () => void);",
+    "$client(() => { return (() => close()) as never; });",
     "return <p>x</p>;",
   ]),
   "lifecycle/ref-called.tsx": box(["const r = $ref<HTMLElement>();", "const wide = () => r.clientWidth;", "$client(() => console.log(wide()));", "const w = wide();", "return <div ref={r}>{w}</div>;"]),
@@ -1803,6 +1808,13 @@ describe("refs, effects, `$client` and runs", () => {
       ["SS1150", "return () => {\n  stop();\n};", "Delete `return () => { … };`."],
       ["SS1150", "return 1;", "Delete `return 1;`, or write `return;` where the body has to end early."],
       ["SS1150", "() => close()", "Give `$client` the function that does the work: `$client(() => close())`."],
+      ["SS1150", "return init();", "Keep the expression as a statement of its own and return after it: `{ init(); return; }`."],
+      ["SS1150", "return (void init());", "Keep the expression as a statement of its own and return after it: `init(); return;`."],
+      ["SS1150", "return void 0;", "Delete `return void 0;`, or write `return;` where the body has to end early."],
+      ["SS1150", "return { a: init() };", "Keep the expression as a statement of its own and return after it: `({ a: init() }); return;`."],
+      ["SS1150", "() => close()", "Give `$client` the function that does the work: `$client(() => close())`."],
+      ["SS1150", "() => close()", "Give `$client` the function that does the work: `$client(() => close())`."],
+      ["SS1150", "return (() => close()) as never;", "Delete `return (() => close()) as never;`."],
     ]);
   });
 
