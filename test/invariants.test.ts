@@ -197,7 +197,7 @@ describe("the output of examples/site", () => {
     for (const name of names) removeSite(name);
   });
 
-  test("the build writes the six pages, 404.html, sitemap.xml, robots.txt and one stylesheet", () => {
+  test("the build writes the seven pages, 404.html, sitemap.xml, robots.txt and one stylesheet", () => {
     const paths = [...first.keys()];
     assert.deepEqual(
       paths.filter((path) => !path.startsWith("_stato/")),
@@ -209,6 +209,7 @@ describe("the output of examples/site", () => {
         "blog/third-post/index.html",
         "index.html",
         "media/index.html",
+        "people/index.html",
         "robots.txt",
         "sitemap.xml",
       ],

@@ -7,7 +7,7 @@ import { defaults } from "../src/config/defaults.ts";
 import { build } from "../src/build/index.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
-const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, entry: 200, lazyEntry: 900 };
+const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, table: 1200, entry: 200, lazyEntry: 900 };
 
 function staticImports(source: string): string[] {
   return [...source.matchAll(/(?:\bfrom|\bimport)\s*"([^"]+)"/g)].map((match) => match[1] as string);
@@ -33,6 +33,7 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
   let dist = "";
   let index = "";
   let media = "";
+  let people = "";
 
   before(async () => {
     const root = copySite(name, join(repoRoot, "examples", "site"), ["node_modules", "dist", "package-lock.json"]);
@@ -41,6 +42,7 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
     dist = join(root, "dist");
     index = readFileSync(join(dist, "index.html"), "utf8");
     media = readFileSync(join(dist, "media", "index.html"), "utf8");
+    people = readFileSync(join(dist, "people", "index.html"), "utf8");
   });
 
   after(() => removeSite(name));
@@ -82,6 +84,14 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
     const { bytes, imports } = componentBytes(dist, url.slice(1));
     assert.deepEqual(imports, []);
     assert.ok(bytes <= ceilings.signup, `Signup is ${bytes} bytes`);
+  });
+
+  test(`PeopleTable: its entry file plus its static imports is at most ${ceilings.table} bytes, and it imports nothing`, () => {
+    const { url } = hosted(people, 'div class="people"');
+    assert.match(url, /^\/_stato\/people_table-[A-Z0-9]{8}\.js$/);
+    const { bytes, imports } = componentBytes(dist, url.slice(1));
+    assert.deepEqual(imports, []);
+    assert.ok(bytes <= ceilings.table, `PeopleTable is ${bytes} bytes`);
   });
 
   test(`the page entry for one eager component is at most ${ceilings.entry} bytes`, () => {
