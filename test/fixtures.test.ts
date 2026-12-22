@@ -568,6 +568,67 @@ describe("JSX types", () => {
     assert.deepEqual(errors, []);
   });
 
+  test("a handler's event and its currentTarget have their own types with no annotation", () => {
+    const errors = typeCheck("jsx-types-events", {
+      "src/custom.d.ts": "declare namespace JSX {\n  interface HandlerEvents {\n    onCartAdd: CustomEvent<{ sku: string }>;\n  }\n}\n",
+      "src/page.tsx": `type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+function is<Expected>() {
+  return <Actual,>(_: Actual, same: Same<Expected, Actual>) => void same;
+}
+function submit(e: SubmitEvent) {
+  e.preventDefault();
+}
+function anyEvent(e: Event) {
+  void e.type;
+}
+export const page = (big: boolean) => {
+  const Tag = big ? "h1" : "h2";
+  return (
+    <main>
+      <button
+        onClick={(e) => is<EventTarget & HTMLButtonElement>()(e.currentTarget, true)}
+        onMouseUp={(e) => is<number>()(e.clientX, true)}
+        onKeyDownCapture={(e) => is<string>()(e.key, true)}
+        onBlur={(e) => is<EventTarget | null>()(e.relatedTarget, true)}
+        onGotPointerCapture={(e) => is<number>()(e.pointerId, true)}
+        onLostPointerCaptureCapture={(e) => is<number>()(e.pointerId, true)}
+        onWheel={anyEvent}
+        onCartAdd={(e) => is<string>()(e.detail.sku, true)}
+      />
+      <form onSubmit={submit} onSubmitCapture={(e) => is<HTMLElement | null>()(e.submitter, true)} />
+      <input onInput={(e) => is<string>()(e.currentTarget.value, true)} onChange={(e) => is<boolean>()(e.currentTarget.checked, true)} />
+      <select onChange={(e) => is<number>()(e.currentTarget.selectedIndex, true)} />
+      <video onTimeUpdate={(e) => is<number>()(e.currentTarget.currentTime, true)} onEncrypted={(e) => is<string>()(e.initDataType, true)} />
+      <b onDblClick={(e) => is<EventTarget & HTMLElement>()(e.currentTarget, true)} onFocusIn={undefined} onDragOver={(e) => e.dataTransfer} />
+      <svg onPointerMove={(e) => is<EventTarget & SVGSVGElement>()(e.currentTarget, true)}>
+        <circle r="1" onClick={(e) => is<EventTarget & SVGCircleElement>()(e.currentTarget, true)} />
+      </svg>
+      <Tag onClick={(e) => e.clientX + e.currentTarget.offsetTop}>x</Tag>
+    </main>
+  );
+};
+`,
+    });
+    assert.deepEqual(errors, []);
+  });
+
+  for (const [name, jsx, code] of [
+    ["a misspelt event", "<p onClik={() => {}} />", "TS2322"],
+    ["React's name for dblclick", "<p onDoubleClick={() => {}} />", "TS2322"],
+    ["an event only the window gets", "<body onHashChange={() => {}} />", "TS2322"],
+    ["a media event on another element", "<p onEncrypted={() => {}} />", "TS2322"],
+    ["a field the event does not have", "<p onClick={(e) => e.key} />", "TS2339"],
+    ["the message of an image's error, which is a plain Event", "<img onError={(e) => e.message} />", "TS2339"],
+    ["a handler for another event", "<p onClick={(e: KeyboardEvent) => e.key} />", "TS2322"],
+    ["a handler that is no function", '<p onClick="go()" />', "TS2322"],
+  ] as const) {
+    test(`${name} is a type error on a handler`, () => {
+      const errors = typeCheck("jsx-types-events-refuse", { "src/page.tsx": `export const page = () => ${jsx};\n` });
+      assert.equal(errors.length, 1, errors.join("\n"));
+      assert.match(errors[0] ?? "", new RegExp(`^src/page\\.tsx.*${code}`));
+    });
+  }
+
   test("className, htmlFor and an unknown element are type errors", () => {
     const errors = typeCheck("jsx-types-refuse", {
       "src/class-name.tsx": 'export const a = () => <div className="x" />;\n',
@@ -580,8 +641,8 @@ describe("JSX types", () => {
       [],
       "no other file has an error",
     );
-    assert.match(of("class-name.tsx"), /error TS2322: [\s\S]*Property 'className' does not exist on type 'HTMLDivElementAttributes'/);
-    assert.match(of("html-for.tsx"), /error TS2322: [\s\S]*Property 'htmlFor' does not exist on type 'HTMLLabelElementAttributes'/);
+    assert.match(of("class-name.tsx"), /error TS2322: [\s\S]*Property 'className' does not exist on type 'HTMLDivElementAttributes & Handlers<HTMLDivElement/);
+    assert.match(of("html-for.tsx"), /error TS2322: [\s\S]*Property 'htmlFor' does not exist on type 'HTMLLabelElementAttributes & Handlers<HTMLLabelElement/);
     assert.match(of("unknown.tsx"), /error TS2339: Property 'blinky' does not exist on type 'JSX\.IntrinsicElements'/);
   });
 
