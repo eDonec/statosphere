@@ -90,6 +90,8 @@ export interface Assignment {
   value: Range | undefined;
   used: boolean;
   late: boolean;
+  // `x = !x`, which no value leaves unchanged.
+  toggles: boolean;
   interrupted: boolean;
 }
 

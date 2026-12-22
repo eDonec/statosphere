@@ -198,7 +198,7 @@ export function writeWrappers(out: Splice, component: ComponentModel): void {
 }
 
 function isChecked(component: ComponentModel, assignment: Assignment): boolean {
-  return assignment.form !== "pattern" && assignment.form !== "loop" && (assignment.mask & effectMask(component)) !== 0;
+  return assignment.form !== "pattern" && assignment.form !== "loop" && !assignment.toggles && (assignment.mask & effectMask(component)) !== 0;
 }
 
 export function usesOld(component: ComponentModel): boolean {

@@ -31,6 +31,8 @@ const cases: readonly (readonly [string, string, readonly string[]])[] = [
   ["a wrapper leaves out the `this` of another function", box("() => addEventListener('x', on)", ["function on() { n += 1; [1].map(function () { console.log(this); }); }"]), ["return on(); }"]],
   ["state no effect reads is not compared", box("() => { s = 'a'; }", [effect]), ["($dirty |= 2, s = 'a')"]],
   ["state an effect reads is compared", box("() => { n = 1; }", [effect]), ["(Object.is(n, n = 1) || ($dirty |= 1))"]],
+  ["`x = !x` always changes the state, so it is not compared", box("() => { n = (!(n)); }", [effect]), ["($dirty |= 1, n = (!(n)))"]],
+  ["any other negation is compared", box("() => { n = !s; n = !!n; n ||= !n; }", [effect]), ["Object.is(n, n = !s)", "Object.is(n, n = !!n)", "Object.is(n, n ||= !n)"]],
   ["a postfix form whose value is used", box("() => { console.log(n++, ++n); }", [effect]), ["($old = n++, Object.is($old, n) || ($dirty |= 1), $old), (Object.is(n, ++n) || ($dirty |= 1), n)"]],
   ["a right side that assigns the same state", box("() => { n += bump(); }", [bump, effect]), ["($old = n + (bump()), Object.is(n, n = $old) || ($dirty |= 1))"]],
   ["a pattern and a loop head always set the bit", box("() => { [n] = [1]; for (n of [2]) s = 'b'; }", [effect]), ["($dirty |= 1, [n] = [1])", "for (n of [2]) { $dirty |= 1; ($dirty |= 2, s = 'b'); }"]],

@@ -25,7 +25,7 @@ export function $AmbientVideo($root) {
     }
   };
   $e1.addEventListener("click", () => {
-    ((Object.is(paused, paused = !paused) || ($dirty |= 2)));
+    (($dirty |= 2, paused = !paused));
     $flush();
   });
   {

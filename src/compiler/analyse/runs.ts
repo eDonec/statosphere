@@ -269,7 +269,7 @@ function valueUsed(component: ComponentWork, names: Names, assignment: Node): bo
 
 function assignmentAt(work: Work, component: ComponentWork, names: Names, node: Node, ids: readonly Identifier[], mask: number): Assignment {
   const text = work.input.tree.text;
-  const base = { range: rangeOf(node), mask, name: ids[0]?.text ?? "", operator: "", late: false, interrupted: false };
+  const base = { range: rangeOf(node), mask, name: ids[0]?.text ?? "", operator: "", late: false, toggles: false, interrupted: false };
   if (isForOfStatement(node) || isForInStatement(node)) {
     return { ...base, form: "loop", target: base.range, value: rangeOf(node.statement), used: false };
   }
@@ -285,6 +285,8 @@ function assignmentAt(work: Work, component: ComponentWork, names: Names, node: 
   while (isWrapper(target) && "expression" in target) target = target.expression as Node;
   const pattern = !isIdentifier(target);
   const waits = hasAwait(right);
+  const inverse = unwrap(right);
+  const operand = isPrefixUnaryExpression(inverse) && inverse.operator === SyntaxKind.ExclamationToken ? names.get(unwrap(inverse.operand))?.own : undefined;
   const again = assignsIn(names, right) | callsMask(maskOf(component, names, right).calls, "assigns");
   return {
     ...base,
@@ -293,6 +295,7 @@ function assignmentAt(work: Work, component: ComponentWork, names: Names, node: 
     operator: text.slice(operatorToken.getStart(), operatorToken.end - 1),
     value: rangeOf(right),
     used,
+    toggles: operatorToken.kind === SyntaxKind.EqualsToken && !pattern && operand?.kind === "state" && 1 << operand.state.bit === mask,
     late: callsAtLoad(pattern ? node : right) || waits,
     interrupted: waits || (again & mask) !== 0,
   };
