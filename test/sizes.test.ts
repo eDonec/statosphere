@@ -32,6 +32,7 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
   const name = "sizes-site";
   let dist = "";
   let index = "";
+  let media = "";
 
   before(async () => {
     const root = copySite(name, join(repoRoot, "examples", "site"), ["node_modules", "dist", "package-lock.json"]);
@@ -39,6 +40,7 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
     assert.deepEqual(result.diagnostics, []);
     dist = join(root, "dist");
     index = readFileSync(join(dist, "index.html"), "utf8");
+    media = readFileSync(join(dist, "media", "index.html"), "utf8");
   });
 
   after(() => removeSite(name));
@@ -79,6 +81,20 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
     const entry = pageEntry(uses, new Map(uses.map(({ id }, index) => [id, chunks[index] as string])), defaults().load) ?? "";
     for (const chunk of chunks) assert.ok(entry.includes(chunk));
     assert.ok(Buffer.byteLength(entry) <= ceilings.lazyEntry, `the entry is ${Buffer.byteLength(entry)} bytes`);
+  });
+
+  test(`the entry of the media page, two components under all five strategies, is at most ${ceilings.lazyEntry} bytes`, () => {
+    const loads = [...media.matchAll(/ data-l="(\w+)/g)].map((match) => match[1]);
+    assert.deepEqual([...new Set(loads)].sort(), ["idle", "interact", "media", "visible"]);
+    const entry = /<script type="module">(.*?)<\/script>/s.exec(media)?.[1] ?? "";
+    assert.ok(entry.includes("[data-c]:not([data-l])"), "the entry attaches the eager roots");
+    assert.ok(Buffer.byteLength(entry) <= ceilings.lazyEntry, `the entry is ${Buffer.byteLength(entry)} bytes`);
+  });
+
+  test("the AmbientVideo chunk imports nothing", () => {
+    const url = /from"\/(_stato\/ambient_video-[A-Z0-9]{8}\.js)"/.exec(media)?.[1];
+    assert.ok(url !== undefined, "the media page's entry imports the chunk");
+    assert.deepEqual(componentBytes(dist, url).imports, []);
   });
 
   test("a page with no live component has no compiler-added script: about.html holds no <script>", () => {

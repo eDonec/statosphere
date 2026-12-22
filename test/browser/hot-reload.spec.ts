@@ -1,7 +1,8 @@
+import { join } from "node:path";
 import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 import { type DevProject, openDev } from "../helpers/dev.ts";
 import { hotFiles } from "../helpers/dev-site.ts";
-import { removeSite, writeSite } from "../helpers/site.ts";
+import { copySite, removeSite, repoRoot, writeSite } from "../helpers/site.ts";
 import { utilityFiles } from "../helpers/utility-css.ts";
 
 let project: DevProject;
@@ -307,4 +308,35 @@ test("a lazy root whose chunk was renamed with no event is fetched under its new
   await add(page);
   await expect(count(page)).toHaveText("1");
   expect(await isKept(page)).toBe(true);
+});
+
+test("an edit to AmbientVideo on the example site's media page swaps the attached ones and leaves a waiting one unattached", async ({ page }) => {
+  await page.goto("about:blank");
+  await project.close();
+  removeSite(site);
+  site = `${site}-media`;
+  project = await openDev(copySite(site, join(repoRoot, "examples", "site"), ["node_modules", "dist"]));
+  await page.addInitScript(`for (const name of ["play", "pause"]) HTMLMediaElement.prototype[name] = async () => {};`);
+  await page.goto(`${project.url}media/`);
+  problems = [];
+  const eager = page.locator("#eager figure");
+  const waiting = page.locator("#visible figure");
+  await expect(eager).toHaveAttribute("data-enhanced", "");
+  await eager.getByRole("button").click();
+  await expect(eager.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate("globalThis.kept = true");
+  await waiting.evaluate((root) => Object.assign(root, { same: true }));
+  project.edit("src/components/ambient-video.tsx", "(paused = !paused)", "(paused = true)");
+  await expect(eager.getByRole("button")).toHaveAttribute("aria-pressed", "false");
+  await expect(eager).toHaveAttribute("data-enhanced", "");
+  await expect(waiting).not.toHaveAttribute("data-enhanced");
+  expect(await waiting.evaluate((root) => "same" in root)).toBe(true);
+  await waiting.scrollIntoViewIfNeeded();
+  await expect(waiting).toHaveAttribute("data-enhanced", "");
+  for (const root of [eager, waiting]) {
+    for (let press = 0; press < 2; press += 1) await root.getByRole("button").click();
+    await expect(root.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  }
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
 });

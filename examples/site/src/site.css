@@ -37,3 +37,37 @@ h1 {
 .tabs:not([data-enhanced]) [role="tablist"] {
   display: none;
 }
+
+.media figure {
+  margin: 0 0 1rem;
+}
+
+.media video {
+  display: block;
+  width: 320px;
+  height: 180px;
+  margin-bottom: 0.5rem;
+}
+
+.media figure button::before {
+  content: "Pause";
+}
+
+.media figure button[aria-pressed="true"] {
+  color: #fdfdfb;
+  background: #1f2933;
+}
+
+.media figure:not([data-enhanced], [data-l="interact"]) button {
+  visibility: hidden;
+}
+
+@media (scripting: none) {
+  .media figure button {
+    visibility: hidden;
+  }
+}
+
+#visible {
+  margin-top: 60rem;
+}

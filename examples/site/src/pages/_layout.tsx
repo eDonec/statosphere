@@ -13,6 +13,7 @@ export default function Root({ children }: LayoutProps) {
           <ul>
             <li><a href="/">Home</a></li>
             <li><a href="/about/">About</a></li>
+            <li><a href="/media/">Media</a></li>
             <li><a href="/blog/first-post/">First post</a></li>
             <li><a href="/blog/second-post/">Second post</a></li>
             <li><a href="/blog/third-post/">Third post</a></li>
