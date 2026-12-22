@@ -748,6 +748,7 @@ Object.assign(files, {
   ),
   "lifecycle/ref-twice.tsx": box(["const r = $ref();", "return <div><b ref={r} /><i ref={r} /></div>;"]),
   "lifecycle/ref-called.tsx": box(["const r = $ref<HTMLElement>();", "const wide = () => r.clientWidth;", "$client(() => console.log(wide()));", "const w = wide();", "return <div ref={r}>{w}</div>;"]),
+  "lifecycle/ref-named.tsx": box(["const r = $ref<HTMLElement>();", "const wide = () => r.clientWidth;", "const all = () => [1].map(wide);", "$client(() => console.log(all()));", "const w = all();", "return <div ref={r}>{w}</div>;"]),
   "lifecycle/ref-static-read.tsx": box(["const r = $ref<HTMLElement>();", "return <div ref={r}>{r.title}</div>;"]),
   "lifecycle/jsx.tsx": ["const icon = <b>x</b>;", box(["$client(() => console.log(icon));", "return <p>x</p>;"])].join("\n"),
 });
@@ -1673,6 +1674,7 @@ describe("refs, effects, `$client` and runs", () => {
     assert.deepEqual(boxOf("ref-static-read").diagnostics.map((d) => d.code), ["SS1111"]);
     const { diagnostics } = boxOf("ref-called");
     assert.deepEqual(diagnostics.map((d) => [d.code, d.start]), [["SS1111", (files["lifecycle/ref-called.tsx"] as string).indexOf("wide();\n")]]);
+    assert.deepEqual(boxOf("ref-named").diagnostics.map((d) => [d.code, d.start]), [["SS1111", (files["lifecycle/ref-named.tsx"] as string).indexOf("all();\n")]]);
   });
 
   test("client code that reads module-scope JSX is SS1134", () => {

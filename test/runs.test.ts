@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
+import { transformSync } from "esbuild";
 import { openEmitter } from "./helpers/emit.ts";
 import { removeSite } from "./helpers/site.ts";
 
@@ -27,9 +28,14 @@ const cases: readonly (readonly [string, string, readonly string[]])[] = [
   ["a right side that assigns the same state", box("() => { n += bump(); }", [bump, effect]), ["($old = n + (bump()), Object.is(n, n = $old) || ($dirty |= 1))"]],
   ["a pattern and a loop head always set the bit", box("() => { [n] = [1]; for (n of [2]) s = 'b'; }", [effect]), ["($dirty |= 1, [n] = [1])", "for (n of [2]) { $dirty |= 1; ($dirty |= 2, s = 'b'); }"]],
   ["an effect with no call and no assignment has no loop", box("() => { n = 1; }", ["$effect(() => { document.title = n > 1 ? 'b' : 'a'; });"]), ["const $flush = () => {\n    const $mask = $dirty;"]],
+  ["an effect reads what a client function named as a value reads", box("() => { n = 1; }", ["const show = () => console.log(n);", "$effect(() => { [1].forEach(show); });"]), ["(Object.is(n, n = 1) || ($dirty |= 1))", "if ($mask & 5) {"]],
 ];
+const cleanup = box("() => { n += 1; }", ["let last = $state(0);", "$effect(() => { document.title = n > last ? 'b' : 'a'; return () => { document.title = ''; last = n; }; });"]).replace("{s}", "{last}");
 
-const emitter = openEmitter("runs", Object.fromEntries(cases.map(([, source], index) => [`${index}.tsx`, source])));
+const emitter = openEmitter("runs", {
+  "cleanup.tsx": cleanup,
+  ...Object.fromEntries(cases.map(([, source], index) => [`${index}.tsx`, source])),
+});
 after(() => {
   emitter.close();
   removeSite("runs");
@@ -42,5 +48,37 @@ describe("runs in emit-client", () => {
       assert.deepEqual(diagnostics, []);
       for (const part of parts) assert.ok(client?.code.includes(part), `${part}\nis not in\n${client?.code}`);
     });
+  });
+
+  test("a cleanup that assigns state does not re-enter the flush: each run has its cleanup", () => {
+    const { client } = emitter.emit("cleanup.tsx", { pageModule: false });
+    const { code } = transformSync(client?.code ?? "", { loader: "ts" });
+    const elements = new Map<string, { textContent?: unknown }>();
+    let press = (): void => {};
+    const root = {
+      querySelector(selector: string) {
+        const element = elements.get(selector) ?? {};
+        elements.set(selector, element);
+        return element;
+      },
+      addEventListener(_type: string, listener: () => void) {
+        press = listener;
+      },
+    };
+    const titles: string[] = [];
+    const document = {
+      set title(value: string) {
+        titles.push(value);
+      },
+    };
+    const attach = new Function("document", `${code.replace(/export (?=function)|export \{[^}]*\};?/g, "")}\nreturn $Box;`)(document) as (root: unknown) => void;
+    attach(root);
+    assert.deepEqual(titles.splice(0), ["a"]);
+    press();
+    assert.deepEqual(titles.splice(0), ["", "a", "", "a"]);
+    assert.deepEqual([...elements.values()].map((element) => element.textContent), [1, 1]);
+    press();
+    assert.deepEqual(titles.splice(0), ["", "a", "", "a"]);
+    assert.deepEqual([...elements.values()].map((element) => element.textContent), [2, 2]);
   });
 });

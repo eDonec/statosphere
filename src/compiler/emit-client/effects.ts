@@ -8,7 +8,7 @@ export function hasEffectsInFlush(component: ComponentModel): boolean {
 }
 
 export function isReentrant(component: ComponentModel): boolean {
-  return hasEffectsInFlush(component) && (component.dev || component.effects.some((effect) => effect.calls || effect.assigns !== 0));
+  return hasEffectsInFlush(component) && (component.dev || component.effects.some((effect) => effect.calls || effect.assigns !== 0 || effect.cleanup !== "none"));
 }
 
 // Whether a flush may happen before step 7 of the attach order.

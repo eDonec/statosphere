@@ -250,7 +250,7 @@ export function maskOf(component: ComponentWork, names: Names, root: Node): { re
     if (own === undefined || !contains(component.fn, id)) continue;
     if (own.kind === "state" && !isPureWrite(id)) reads |= 1 << own.state.bit;
     else if (own.kind === "derived") reads |= own.derived.mask;
-    else if (own.kind === "function" && isCallee(id)) calls.add(own.fn);
+    else if (own.kind === "function") calls.add(own.fn);
   }
   return { reads, calls };
 }

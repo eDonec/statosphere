@@ -120,6 +120,7 @@ Terms are defined in `SPEC.md` section 3.
 - The value of a nested arrow function's expression body is passed through the flush (`$flush(<value>)`) unless a callback-discarding global of `discardingGlobals` takes the function, because only those are known to ignore it.
 - `readLifecycle` (`effects.ts`) and `readRefs` (`refs.ts`) refuse the wrong forms from syntax alone, before any request to the compiler; a module with no live component then asks for the declarations of its refs' names only (`placeStaticRefs`), and only when it has a ref.
 - An effect's mask is the closed reads of its whole function, nested functions and the cleanup included, since 8.10 counts what the body reads and not when.
+  `maskOf` counts a function named as a value like a called one, because the code it is given to can call it.
 - A ref marks its elements only when client code reads it. `SS1111` through a client function is reported at the call the build evaluates, because the read inside the function is allowed in the browser.
 - Instance captures are grouped by the declaration of their base name: any bare read takes the whole value in one slot; otherwise chains that start another chain are dropped and their reads keep the rest of their chain as written.
   A chain only grows over `.name` or `?.name` written with nothing between, so a comment or whitespace before a link ends the chain there.
@@ -178,9 +179,9 @@ Terms are defined in `SPEC.md` section 3.
 - A derived constant that is read and not inlined becomes `const $d_<name> = () => (<initialiser>)<accessor>;` for each name it binds, after the dirty variable and before the client functions; a read becomes `$d_<name>()`, and a shorthand property `{ d }` becomes `{ d: $d_d() }`.
 - With masks, `let $dirty = 0;` follows the state, and the flush starts `const $mask = $dirty; $dirty = 0;` and writes one `if ($mask & <mask>) { … }` per block (`hasDirty` in `emit-client/flush.ts`).
 - Effects are written inside the flush, each under its mask and the bit after the last state's, which attach sets once to run them all (`emit-client/effects.ts`). An effect that reads no state, or whose component never flushes, is written once at the end of attach instead, and a build then leaves its cleanup out.
-  `$busy` and the loop are written only when an effect holds a call or can assign state, and `$live` only when a `$client` body could flush before the first run of the effects.
+  `$busy` and the loop are written only when an effect holds a call, can assign state or has a cleanup (which the flush calls), and `$live` only when a `$client` body could flush before the first run of the effects.
   A `$client` body keeps its block, so its names cannot meet the component's.
-- `$dirty` is not cleared when a flush throws: what an effect assigned before the throw has not reached the page, and the next flush writes it.
+- A flush that throws resets `$busy` and leaves `$dirty`, as the sketch in the milestone file does: what an effect assigned before the throw has not reached the page, and the next flush writes it.
 - `copyCode` puts run and `await` rewrites before assignments, because they can span the same range and the first of equal ranges is the outer one.
 - Emit-server writes `undefined` for a `$ref` call, because `const video;` is a syntax error, and drops `$effect` and `$client` statements and every `ref` attribute.
 - A direct listener passes `true` as the third argument for the `Capture` suffix. A spliced inline handler keeps its parameter as the listener's parameter when direct, and gets `const <parameter> = $ev;` in its branch when delegated.
