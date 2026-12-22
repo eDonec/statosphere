@@ -2,7 +2,7 @@ import type { Assignment, Binding, ComponentModel, FlushBlock, Range, Run } from
 import type { Splice } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
 import { bindingStatement } from "./bindings.ts";
-import { copiesAround, sideOf, sideTest, writeConditionalBlock } from "./branches.ts";
+import { copiesAround, sharedLoop, sideOf, sideTest, writeConditionalBlock } from "./branches.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 
 const valueSlot = "\u0000";
@@ -78,7 +78,7 @@ export function writeCheck(out: Splice, component: ComponentModel, source: strin
   const side = sideOf(component, binding.element);
   if (side !== undefined) out.insert(`${depth}if (${sideTest(component, side)}) {\n`);
   const outer = side === undefined ? depth : depth + indent;
-  onElement(out, component, source, [binding], outer, (el, inner) => {
+  onElement(out, component, source, [binding], outer, false, (el, inner) => {
     out.insert(`${inner}$same(${el}, ${JSON.stringify(component.id)}, ${component.bindings.indexOf(binding)}, ($copy) => {\n`);
     writeStatement(out, component, source, binding, "$copy", inner + indent);
     out.insert(`${inner}});\n`);
@@ -104,12 +104,13 @@ function onElement(
   source: string,
   group: readonly Binding[],
   depth: string,
+  inFlush: boolean,
   write: (el: string, depth: string) => void,
 ): void {
   const marker = group[0]?.element ?? -1;
   const ranges = group.map((binding) => binding.expression);
   const many = elementOf(component, marker)?.each === "many" && sideOf(component, marker) !== marker;
-  if (!many && !readsLoop(component, marker, ranges)) {
+  if (!many && (!readsLoop(component, marker, ranges) || sharedLoop(component, marker, inFlush) !== undefined)) {
     write(lookupName(marker), depth);
     return;
   }
@@ -122,7 +123,7 @@ function onElement(
 
 function writeBlock(out: Splice, component: ComponentModel, source: string, indices: readonly number[], depth: string): void {
   for (const group of groups(component, indices)) {
-    onElement(out, component, source, group, depth, (el, inner) => {
+    onElement(out, component, source, group, depth, true, (el, inner) => {
       for (const binding of group) {
         writeStatement(out, component, source, binding, el, inner);
         writeShown(out, component, binding, el, inner);

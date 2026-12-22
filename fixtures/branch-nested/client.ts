@@ -376,10 +376,10 @@ export function $Picks($root) {
     const $e7 = $t7.content.firstElementChild;
     const $s6 = [[$e6, $t6], [$e7, $t7]];
     let $i6 = -1;
+    const i = +$e6.dataset.i;
     return ($mask) => {
       let $m6 = $mask;
       if ($mask & 6) {
-        const i = +$e6.dataset.i;
         const $n6 = (open) ? (n > i) ? 0 : 1 : -1;
         if ($n6 !== $i6) {
           $m6 = -1;
@@ -390,10 +390,7 @@ export function $Picks($root) {
       }
       if ($i6 === 0) {
         if ($m6 & 4) {
-          {
-            const i = +$e6.dataset.i;
-            $e6.setAttribute("title", `${n} over ${i}`);
-          }
+          $e6.setAttribute("title", `${n} over ${i}`);
         }
       }
     };

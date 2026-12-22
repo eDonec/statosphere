@@ -1,7 +1,7 @@
 import { conditionalOf, conditionsOf, initialSide, sideIndex } from "../analyse/branches.ts";
 import type { ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, markerSelector, readsLoop, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, markerSelector, readsLoop, shareLoop, writeLoopLocals } from "./attach.ts";
 import { writeBlocks, writeCheck } from "./flush.ts";
 
 export interface Lookups {
@@ -37,6 +37,20 @@ export function search(component: ComponentModel, scope: number | undefined, sel
 }
 
 const firstMarker = (conditional: Conditional): number => conditional.sides[0]?.marker ?? -1;
+
+// The code that shares one reading of the loop values of a branch's first side, when its conditions and that side need the same one.
+// A branch in a row reads them once for each copy, another one in the flush, around the side when its block has no mask of its own.
+export function sharedLoop(component: ComponentModel, marker: number, inFlush: boolean): Range[] | undefined {
+  const conditional = component.conditionals.find((c) => firstMarker(c) === marker);
+  if (conditional === undefined) return undefined;
+  if (conditional.each === "one") {
+    const block = blockOf(component.flush.blocks, component.conditionals.indexOf(conditional));
+    if (!inFlush || block === undefined || isMasked(block)) return undefined;
+  }
+  const conditions = conditionsOf(conditional.test);
+  const bindings = component.bindings.filter(({ element }) => element === marker).map(({ expression }) => expression);
+  return shareLoop(component, marker, conditions, bindings) ? [...conditions, ...bindings] : undefined;
+}
 
 export function sideTest(component: ComponentModel, side: number): string {
   const conditional = conditionalOf(component, side) as Conditional;
@@ -118,6 +132,8 @@ function writeCopies(look: Lookups, conditional: Conditional, depth: string): vo
   writeSides(look, conditional, inner, (marker, _start, index) => {
     if (index > 0) out.insert(`${inner}const ${names[index]?.name} = $q${marker}[$at];\n`);
   });
+  const marker = firstMarker(conditional);
+  writeLoopLocals(out, component, source, marker, `$e${marker}`, sharedLoop(component, marker, false) ?? [], inner);
   if (component.dev) {
     for (const binding of component.bindings) if (copiesAround(component, binding.element) === conditional) writeCheck(out, component, source, binding, inner);
   }
@@ -217,15 +233,17 @@ function writeConditional(out: Splice, component: ComponentModel, source: string
   const conditional = component.conditionals[block.conditional] as Conditional;
   const first = firstMarker(conditional);
   const conditions = conditionsOf(conditional.test);
+  const shared = sharedLoop(component, first, true);
+  const local = shared === undefined ? conditions : conditional.each === "many" ? [] : shared;
   const masked = isMasked(block);
   const own = masked ? `$m${first}` : mask;
   const guard = block.mask === undefined ? undefined : `if (${mask} & ${block.mask}) {\n`;
-  const braces = guard ?? (readsLoop(component, first, conditions) ? "{\n" : undefined);
+  const braces = guard ?? (readsLoop(component, first, local) ? "{\n" : undefined);
   const moves = braces === undefined ? depth : depth + indent;
-  const contents = masked || guard === undefined ? depth : moves;
+  const contents = masked || (guard === undefined && (shared === undefined || braces === undefined)) ? depth : moves;
   if (masked) out.insert(`${depth}let ${own} = ${mask};\n`);
   if (braces !== undefined) out.insert(`${depth}${braces}`);
-  writeLoopLocals(out, component, source, first, `$e${first}`, conditions, moves);
+  writeLoopLocals(out, component, source, first, `$e${first}`, local, moves);
   writeMove(out, component, source, conditional, moves, masked ? `${own} = -1;` : "");
   if (braces !== undefined && contents === depth) out.insert(`${depth}}\n`);
   block.sides.forEach((blocks, index) => {

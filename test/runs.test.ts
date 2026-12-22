@@ -41,7 +41,19 @@ const cases: readonly (readonly [string, string, readonly string[]])[] = [
 ];
 const cleanup = box("() => { n += 1; }", ["let last = $state(0);", "$effect(() => { document.title = n > last ? 'b' : 'a'; return () => { document.title = ''; last = n; }; });"]).replace("{s}", "{last}");
 
+const rows = [
+  "export function Box({ rows }: { rows: { id: string }[] }) {",
+  "  let n = $state(0);",
+  "  let m = $state(0);",
+  "  return <ul onClick={() => { n += 1; m = n; }}>{rows.map((row, i) => <li>",
+  "    {n > i && <b title={String(i + m)}>{n > i + 1 && <i title={String(i + n)}>x</i>}{m > i && <u title={row.id + i + m}>y</u>}</b>}",
+  "  </li>)}</ul>;",
+  "}",
+  "",
+].join("\n");
+
 const emitter = openEmitter("runs", {
+  "rows.tsx": rows,
   "cleanup.tsx": cleanup,
   ...Object.fromEntries(cases.map(([, source], index) => [`${index}.tsx`, source])),
 });
@@ -57,6 +69,14 @@ describe("runs in emit-client", () => {
       assert.deepEqual(diagnostics, []);
       for (const part of parts) assert.ok(client?.code.includes(part), `${part}\nis not in\n${client?.code}`);
     });
+  });
+
+  test("the conditions of a branch and its side read each loop value of an element once between them", () => {
+    const { client } = emitter.emit("rows.tsx", { pageModule: false });
+    const code = client?.code ?? "";
+    transformSync(code, { loader: "ts" });
+    const reads = [...code.matchAll(/\+?\$e\d+\.dataset\.[iv]/g)].map(([read]) => read);
+    assert.deepEqual(reads, ["+$e0.dataset.i", "+$e1.dataset.i", "+$e2.dataset.i", "$e2.dataset.v"]);
   });
 
   test("a cleanup that assigns state does not re-enter the flush: each run has its cleanup", () => {

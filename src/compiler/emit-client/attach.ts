@@ -100,6 +100,12 @@ export function readsLoop(component: ComponentModel, marker: number, ranges: rea
   return element.indexReads.some(inside) || iterationCaptures(component, marker).some((c) => c.reads.some(inside));
 }
 
+// Whether both groups of ranges need the same loop local.
+export function shareLoop(component: ComponentModel, marker: number, one: readonly Range[], other: readonly Range[]): boolean {
+  const both = (reads: readonly Range[]): boolean => reads.some(within(one)) && reads.some(within(other));
+  return both(elementOf(component, marker)?.indexReads ?? []) || both(iterationCaptures(component, marker).flatMap((c) => c.reads));
+}
+
 export function writeLoopLocals(
   out: Splice,
   component: ComponentModel,
