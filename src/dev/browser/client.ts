@@ -49,6 +49,8 @@ const elementOf = (node: Node): Element | undefined => (node.nodeType === Node.E
 const isRoot = (node: Node): boolean => elementOf(node)?.hasAttribute("data-c") === true;
 const isAttached = (root: Element): boolean => instances.has(pairs.get(root) as Element);
 const holds = (node: Node, tag: string): boolean => node.nodeName === tag || (elementOf(node)?.querySelector(tag) ?? null) !== null;
+// The data of an instance is a script that never runs, so it can be replaced with its root.
+const runs = (node: Node): boolean => (node.nodeName === "SCRIPT" ? elementOf(node)?.hasAttribute("data-d") !== true : (elementOf(node)?.querySelector("script:not([data-d])") ?? null) !== null);
 const same = (a: Node, b: Node): boolean => a.isEqualNode(b) && (!holds(a, "TEMPLATE") || elementOf(a)?.outerHTML === elementOf(b)?.outerHTML);
 
 function liveOf(node: Node): Node {
@@ -190,7 +192,7 @@ function attachAll(within: Element | Document, resumed: ReadonlySet<Node | undef
 }
 
 function insert(node: Node, parent: Node, before: Node | null, resumed: readonly Node[] = []): void {
-  if (holds(node, "SCRIPT")) throw new Lost();
+  if (runs(node)) throw new Lost();
   const live = document.importNode(node, true);
   parent.insertBefore(live, before);
   pair(node, live);
@@ -207,7 +209,7 @@ function remove(node: Node): void {
 function replace(from: Node, to: Node, resumed: readonly Node[] = []): void {
   const live = liveOf(from);
   const parent = live.parentNode;
-  if (parent === null || holds(from, "SCRIPT")) throw new Lost();
+  if (parent === null || runs(from)) throw new Lost();
   const after = live.nextSibling;
   dispose(live);
   parent.removeChild(live);
@@ -378,7 +380,8 @@ function explain(info: NonNullable<PageInfo["explain"]>): void {
       [...instances.keys(), ...waiting.keys()].flatMap((element) => {
         const about = info[element.getAttribute("data-c") ?? ""];
         if (about === undefined) return [];
-        const captured = element.getAttribute("data-p");
+        const island = [...element.querySelectorAll("script[data-d]")].find((script) => script.parentElement?.closest("[data-c]") === element);
+        const captured = element.getAttribute("data-p") ?? island?.textContent ?? null;
         const values = captured === null ? [] : (JSON.parse(captured) as unknown[]);
         const captures = values.map((value, index) => `\n  ${about.captures[index] ?? index}: ${JSON.stringify(value).slice(0, 80)}`);
         return [{ element, text: `${about.name}  ${about.bytes} bytes, load ${element.getAttribute("data-l") ?? "eager"}, ${captured?.length ?? 0} captured${captures.join("")}` }];

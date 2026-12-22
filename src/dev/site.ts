@@ -397,7 +397,9 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       const { analysis, component } = found;
       const range =
         code === "SS4004"
-          ? component.elements.find((e) => e.marker === index)?.opening
+          ? index === -1
+            ? component.root
+            : component.elements.find((e) => e.marker === index)?.opening
           : code === "SS4002"
             ? component.effects[index]?.statement
             : component.bindings[index]?.expression;
