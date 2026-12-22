@@ -4,13 +4,13 @@ The map of what is built today. It binds nothing: behaviour is in `SPEC.md`, the
 
 ## Overview
 
-StatoSphere is one npm package, `statosphere`, that will compile JSX and TypeScript into plain HTML plus one small script per interactive component. Milestone 0, the static build, is built, and Milestone 1, the compiler core, is under way: analyse, the module model, emit-client, the client build and the page entry exist beside the config, the CLI, the router, the TypeScript session, emit-server, the server and CSS builds, the render workers, the page finaliser and the writer. `stato build` builds a site whose live components each ship one small script, `stato check` reports errors without writing, and `stato preview` serves the output.
+StatoSphere is one npm package, `statosphere`, that will compile JSX and TypeScript into plain HTML plus one small script per interactive component. Milestone 0, the static build, Milestone 1, the compiler core, and Milestone 2, the dev server, are built: analyse, the module model, emit-client, the client build and the page entry exist beside the config, the CLI, the router, the TypeScript session, emit-server, the server and CSS builds, the render workers, the page finaliser and the writer. `stato build` builds a site whose live components each ship one small script, `stato check` reports errors without writing, `stato preview` serves the output, and `stato dev` serves the site from memory and applies each edit to the open pages.
 
 - Node: 22.18 or later to work on the repository; tests and scripts are TypeScript files that Node runs by stripping types.
 - `typescript`: `>=7.1.0-beta <7.1.0-c || >=7.1.0-rc <7.1.0-s || >=7.1.0`, the native compiler.
 - `esbuild`: `^0.28.2`.
 
-Last updated: 2026-11-23.
+Last updated: 2026-12-22.
 
 ## Repository layout
 
@@ -28,7 +28,7 @@ Last updated: 2026-11-23.
 
 | Part | Folder | Job |
 | ---- | ------ | --- |
-| CLI | `src/cli/` | Parses the command and flags and runs `build`, `check` or `preview`; `dev` and `explain` answer with the milestone that builds them |
+| CLI | `src/cli/` | Parses the command and flags and runs `build`, `check`, `dev` or `preview`; `explain` answers with the milestone that builds it |
 | Config | `src/config/` | Bundles `stato.config.ts` with esbuild on its own, validates it and fills the defaults |
 | Router | `src/router/` | Maps files under the pages folder to routes, output files and URLs in both `urls` modes; reports `SS2001` |
 | TypeScript session | `src/compiler/ts/` | Keeps one project open in the TypeScript compiler; returns syntax trees, batched types, the declarations of names and the walks over a type; answers the type questions the rules ask (`queries.ts`); restarts the compiler once if it dies |
@@ -37,11 +37,15 @@ Last updated: 2026-11-23.
 | Emit-server | `src/compiler/emit-server/` | Writes the server variant of every site module by splicing its source: JSX becomes string concatenation with escaping calls, and every component gains the render context; in a live component the root gets `data-c` and its captures, each marked element its `data-r` (with `data-i` and `data-v` in a loop), and a text binding mixed with other children its `<span>` wrapper; reports `SS1010` and `SS1011` |
 | Emit-client | `src/compiler/emit-client/` | Writes the client variant of a module with a live component by splicing its source: the module-scope code client code reaches, and one attach function `$<Name>(root)` per live component with its captures, state, lookups, flush function and listeners |
 | Splice | `src/compiler/splice.ts` | Builds output text from copied source ranges and generated text, recording each copied range |
+| Source maps | `src/compiler/sourcemap.ts` | Turns the copied ranges into a source map, for dev chunks and `stato build --sourcemap` |
+| Site resolve | `src/compiler/site-resolve.ts` | Asks the site's esbuild plugins whether they claim an import, so any other is found on disk |
 | Types | `src/types/` | The hand-written public type entry, the rune globals, the JSX runtime module and the generated element and attribute types |
 | HTML tables | `src/compiler/html-tables.ts` | The hand-kept HTML lists the compiler and the render helpers share |
 | Render helpers | `src/render/` | The code emitted server modules call: escaping, attributes, URLs, `<Head>`, ids, the capture attributes `$c` (`data-c` and `data-p` on a live root) and `$v` (`data-v` in a loop) with `serialise`, which checks and writes a captured value, and `finish`, which resolves a page's tokens into its HTML and usage record |
 | Browser helpers | `src/client/` | Helpers that also reach the browser, in their own TypeScript project: `safeUrl` |
 | Build | `src/build/` | Drives a build: the server graph and its module store, the CSS build, the render pool and its workers, the client graph (one chunk per live component a page rendered, and the assets its code imports), the page entry, the page finaliser, the link check, the writer and the report |
+| Dev server | `src/dev/` | `server.ts` answers HTTP; `site.ts` holds the warm graphs and turns a batch of file changes into a build and its events; `watch.ts` collects changes; `classify.ts` picks the events; `renderer.ts` holds the one render worker; `page.ts` writes a page's entry module and the data the dev client gets; `static.ts` holds the HTTP helpers and the server of `stato preview` |
+| Dev client | `src/dev/browser/` | Runs in the page, in dev only, in its own TypeScript project: applies the difference between two server HTMLs, swaps components and stylesheets, shows the overlay and runs the dev checks `SS4001`, `SS4003` and `SS4004` |
 
 ## Processes
 
@@ -49,7 +53,7 @@ Last updated: 2026-11-23.
 | ------- | ---------- | ------------------------- |
 | Main process | The `stato` or `statosphere` binary | |
 | TypeScript compiler | The TypeScript session, through `typescript/sync` | The project's `tsconfig.json`, file change notices, node handles in and types out |
-| Render workers | The render pool, as many as the machine allows less one, at most one per route | The render entry's file URL and the site values in; `paths` params, page HTML with its usage record, and non-HTML route bodies out; errors as plain data |
+| Render workers | The render pool, from one (or one per dynamic route, at most four) up to the `workers` option as work waits, at most one per route; in dev the renderer, one, kept across rebuilds and recycled | The render entry's file URL and the site values in; `paths` params, page HTML with its usage record, and non-HTML route bodies out; errors as plain data |
 | esbuild | Config loading, the server graph, the client graph and the CSS build | Source in through the plugin (`src/compiler/plugin.ts`), which hands esbuild the server variant of each module, or in the client build the client variant of each module with a live component; bundled code, CSS and assets out |
 
 ## Build graphs
@@ -68,15 +72,17 @@ The server build runs first; the CSS build uses the stylesheet imports it record
 
 `stato check`: load the config; discover the routes; open the session and print TypeScript's own diagnostics; build the server graph, with its id collision check, and the client chunks for every live component; print the compiler's diagnostics. Nothing is rendered and nothing is written to `outDir`, so codes found at render are not reported.
 
+`stato dev`: listen; open the config, the session and the three graphs; build; render a page when it is requested. A saved file: collect changes until they pause, at most 50 ms; tell the session and drop stale models; rebuild the server graph, then the client and CSS graphs together while the worker imports the new modules; switch the worker to the new render entry; compare with the last good build and send `css`, `html`, `component` or `reload` over the event stream. The page fetches its new HTML and applies the difference. A file no graph reads recycles the worker, rebuilds the CSS when the site has plugins, and sends `reload`. While there are errors, pages come from the last good build. Server modules sit in `node_modules/.cache/statosphere-dev/<port>/`, everything else in memory.
+
 ## Public surface
 
-- Binaries: `stato` and `statosphere`, both `dist/cli/main.js`, with the commands `build` (`--config`, `--report json`), `check` (`--config`) and `preview` (`--config`, `--port`, `--host`, `--level`).
+- Binaries: `stato` and `statosphere`, both `dist/cli/main.js`, with the commands `dev` (`--config`, `--port`, `--host`), `build` (`--config`, `--report json`, `--sourcemap`), `check` (`--config`) and `preview` (`--config`, `--port`, `--host`, `--level`).
 - `statosphere`: `defineConfig`, `Head`, `raw`, and the types `Config`, `PageProps`, `LayoutProps`, `Children` and `Live`.
 - `statosphere/render`: the helpers emitted server code imports. Internal; site code does not import it.
 - `statosphere/jsx-runtime`: types only.
 
 ## Build, test and CI
 
-`npm run verify` runs, in order and stopping at the first failure: `npm run build` (`tsc --build`), `npm run check` (`tsc -p tsconfig.check.json` over `test/` and `scripts/`), `npm run lint` (Biome), `npm test` (`node --test "test/*.test.ts"`) and `npm run test:browser` (Playwright: builds `examples/site`, serves it from `python3 -m http.server`, `busybox httpd` and `stato preview --level 2`, and drives it in Chromium, Firefox and WebKit with and without script; a missing host program is skipped locally and is an error on CI).
+`npm run verify` runs, in order and stopping at the first failure: `npm run build` (`tsc --build`), `npm run check` (`tsc -p tsconfig.check.json` over `test/` and `scripts/`), `npm run lint` (Biome), `npm test` (`node --test "test/*.test.ts"`) and `npm run test:browser` (Playwright: builds `examples/site`, serves it from `python3 -m http.server`, `busybox httpd` and `stato preview --level 2`, and drives it in Chromium, Firefox and WebKit with and without script; a missing host program is skipped locally and is an error on CI; the dev server's specs start `stato dev` on copies of test sites, and `edit-time.spec.ts` runs alone after the rest). `npm run bench` is run by hand.
 
 CI (`.github/workflows/ci.yml`) runs on every push on `ubuntu-latest` with Node 22.18.0 and Node 24: busybox, `npm ci`, the Playwright browsers, `npm run build`, `npm install` in `examples/site`, then `npm run verify`.

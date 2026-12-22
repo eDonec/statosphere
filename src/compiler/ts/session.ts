@@ -34,7 +34,8 @@ export interface Session {
   elementTypes(type: Type): readonly Type[] | undefined;
   generation(): number;
   diagnostics(): readonly CompilerDiagnostic[];
-  changed(files: readonly string[]): void;
+  syntaxErrors(file: string): readonly CompilerDiagnostic[];
+  changed(files: readonly string[], moved?: readonly string[]): void;
   close(): void;
 }
 
@@ -131,6 +132,14 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       });
     }
   };
+
+  const plain = (found: ReturnType<Project["program"]["getSyntacticDiagnostics"]>[number]): CompilerDiagnostic => ({
+    file: found.fileName ?? config,
+    start: found.pos,
+    end: found.end,
+    code: found.code,
+    message: found.text,
+  });
 
   const sourceFile = (current: Open, file: string): SourceFile => {
     const tree = current.project.program.getSourceFile(file);
@@ -238,20 +247,17 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     diagnostics() {
       return run([config], (current) => {
         const program = current.project.program;
-        return [...program.getSyntacticDiagnostics(), ...program.getSemanticDiagnostics()].map((found) => ({
-          file: found.fileName ?? config,
-          start: found.pos,
-          end: found.end,
-          code: found.code,
-          message: found.text,
-        }));
+        return [...program.getSyntacticDiagnostics(), ...program.getSemanticDiagnostics()].map(plain);
       });
     },
-    changed(files) {
-      if (files.length === 0) return;
-      run(files, (current) => {
+    syntaxErrors(file) {
+      return run([file], (current) => current.project.program.getSyntacticDiagnostics(file).map(plain));
+    },
+    changed(files, moved = []) {
+      if (files.length + moved.length === 0) return;
+      run([...files, ...moved], (current) => {
         const snapshot = current.snapshot.update({
-          fileNotifications: { changed: [...files] },
+          fileNotifications: moved.length > 0 ? { invalidateAll: true } : { changed: [...files] },
           ensurePrograms: true,
         });
         current.snapshot.dispose();

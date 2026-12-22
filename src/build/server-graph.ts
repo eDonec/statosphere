@@ -2,9 +2,11 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type BuildContext, context, type Metafile } from "esbuild";
 import { fiveLetterIds, idKey } from "../compiler/analyse/ids.ts";
+import type { ModelCache } from "../compiler/analyse/cache.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import {
+  type Compiled,
   type LiveComponent,
   type ModuleRecord,
   type OutputAsset,
@@ -13,13 +15,15 @@ import {
   statoPlugin,
   toRootPath,
 } from "../compiler/plugin.ts";
+import { createSiteResolve } from "../compiler/site-resolve.ts";
 import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
-import { createModuleStore } from "./module-store.ts";
+import { createModuleStore, type ModuleStore } from "./module-store.ts";
 
 export interface ServerBuild {
+  inputs: ReadonlySet<string>;
   entryUrl: string;
   written: readonly string[];
   modules: ReadonlyMap<string, ModuleRecord>;
@@ -58,6 +62,12 @@ function reachable(metafile: Metafile, from: string): Set<string> {
   return seen;
 }
 
+function linkedInputs({ inputs }: Metafile): Set<string> {
+  const seen = new Set([renderEntryPath]);
+  for (const path of seen) for (const used of inputs[path]?.imports ?? []) if (used.external !== true) seen.add(used.path);
+  return seen;
+}
+
 function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {
   return byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.code, b.code) || a.end - b.end;
 }
@@ -67,13 +77,15 @@ export function createServerGraph(
   routes: readonly Route[],
   session: Session,
   root: string,
+  dev?: { store: ModuleStore; cache: ModelCache<Compiled> },
 ): ServerGraph {
   const absRoot = resolve(root);
-  const store = createModuleStore(cacheDir(absRoot));
+  const store = dev?.store ?? createModuleStore(cacheDir(absRoot));
   const record: ServerRecord = { modules: new Map(), assets: new Map(), diagnostics: [] };
   const srcDir = resolve(absRoot, config.srcDir);
   const models = new Map<string, Analysis>();
   const ids = new Map<string, string>();
+  const siteResolve = createSiteResolve(config.esbuildPlugins);
   const plugin = statoPlugin({
     mode: "server",
     root: absRoot,
@@ -84,9 +96,11 @@ export function createServerGraph(
     queries: createQueries(session),
     base: config.base,
     assetsDir: config.assetsDir,
+    siteResolve,
     record,
     models,
     ids,
+    ...(dev === undefined ? {} : { dev: true, cache: dev.cache }),
   });
 
   const registry = (): Registered[] =>
@@ -103,7 +117,8 @@ export function createServerGraph(
       )
       .sort((a, b) => byCodeUnit(a.id, b.id) || byCodeUnit(a.key, b.key));
 
-  let entries = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort();
+  const routeFiles = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort();
+  let entries = routeFiles;
   let current: BuildContext<{ metafile: true; write: false }> | undefined;
 
   const open = (): Promise<BuildContext<{ metafile: true; write: false }>> =>
@@ -121,12 +136,12 @@ export function createServerGraph(
       entryNames: "[dir]/[name]-[hash]",
       chunkNames: "chunks/[name]-[hash]",
       outExtension: { ".js": ".mjs" },
-      define: { $dev: "false" },
+      define: { $dev: String(dev !== undefined) },
       minifySyntax: true,
       write: false,
       metafile: true,
       logLevel: "silent",
-      plugins: [plugin, ...config.esbuildPlugins],
+      plugins: [plugin, ...siteResolve.plugins],
     });
 
   const settle = async () => {
@@ -142,10 +157,30 @@ export function createServerGraph(
     }
   };
 
+  const restart = async (files: readonly string[]) => {
+    entries = [...files];
+    await current?.dispose();
+    current = undefined;
+    return settle();
+  };
+
+  const settleAgain = async () => {
+    if (entries.length === routeFiles.length) return settle();
+    let result: Awaited<ReturnType<typeof settle>>;
+    try {
+      result = await settle();
+    } catch {
+      return restart(routeFiles);
+    }
+    const linked = linkedInputs(result.metafile);
+    const kept = entries.filter((file) => linked.has(file));
+    return kept.length === entries.length ? result : restart(kept);
+  };
+
   const build = async () => {
-    const result = await settle();
+    const result = await settleAgain();
     if (record.diagnostics.some((d) => d.severity === "error")) return result;
-    const five = fiveLetterIds(registry());
+    const five = fiveLetterIds(registry(), dev !== undefined);
     if (five.size === 0) return result;
     for (const [key, id] of five) ids.set(key, id);
     return settle();
@@ -161,10 +196,12 @@ export function createServerGraph(
       const code = result.outputFiles
         .filter((output) => used.has(toRootPath(absRoot, output.path)))
         .map((output) => ({ path: toRootPath(store.dir, output.path), contents: output.contents }));
-      const written = await store.write(code);
+      const failed = record.diagnostics.some((d) => d.severity === "error");
+      const written = failed ? [] : await store.write(code);
       return {
         entryUrl: pathToFileURL(resolve(absRoot, entryOutput)).href,
         written,
+        inputs: new Set(Object.keys(result.metafile.inputs)),
         modules: new Map([...record.modules].sort(([a], [b]) => byCodeUnit(a, b))),
         assets: [...record.assets]
           .sort(([a], [b]) => byCodeUnit(a, b))
@@ -178,7 +215,7 @@ export function createServerGraph(
       const open = current;
       current = undefined;
       if (open !== undefined) await open.dispose();
-      await store.remove();
+      if (dev === undefined) await store.remove();
     },
   };
 }

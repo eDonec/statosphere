@@ -26,6 +26,9 @@ import ss2005 from "./ss2005.ts";
 import ss2006 from "./ss2006.ts";
 import ss2010 from "./ss2010.ts";
 import ss2020 from "./ss2020.ts";
+import ss4001 from "./ss4001.ts";
+import ss4003 from "./ss4003.ts";
+import ss4004 from "./ss4004.ts";
 
 export type DiagnosticCode = `SS${number}`;
 
@@ -75,6 +78,9 @@ const all: readonly DiagnosticDefinition[] = [
   ss2006,
   ss2010,
   ss2020,
+  ss4001,
+  ss4003,
+  ss4004,
 ];
 
 export const definitions: ReadonlyMap<DiagnosticCode, DiagnosticDefinition> = new Map(

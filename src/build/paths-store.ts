@@ -4,6 +4,7 @@ export interface PathsEntry {
 }
 
 export interface PathsStore {
+  has(route: string, module: object): boolean;
   run(route: string, module: object, compute: () => Promise<readonly PathsEntry[]>): Promise<readonly PathsEntry[]>;
   entry(route: string, module: object, index: number): PathsEntry | undefined;
 }
@@ -17,6 +18,7 @@ interface Stored {
 export function createPathsStore(): PathsStore {
   const stored = new Map<string, Stored>();
   return {
+    has: (route, module) => stored.get(route)?.module === module,
     run(route, module, compute) {
       const found = stored.get(route);
       if (found !== undefined && found.module === module) return found.entries;

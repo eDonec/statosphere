@@ -53,12 +53,12 @@ const mimeTypes: Readonly<Record<string, MimeType>> = {
 
 const fallbackType: MimeType = { type: "application/octet-stream", text: false };
 
-function mimeType(file: string): MimeType {
+export function mimeType(file: string): MimeType {
   const extension = extname(file).toLowerCase();
   return Object.hasOwn(mimeTypes, extension) ? (mimeTypes[extension] ?? fallbackType) : fallbackType;
 }
 
-function segments(url: string): { parts: string[]; folder: boolean } | undefined {
+export function segments(url: string): { parts: string[]; folder: boolean } | undefined {
   const path = url.split(/[?#]/, 1)[0] ?? "";
   if (!path.startsWith("/")) return undefined;
   const raw = path.slice(1).split("/");
@@ -87,7 +87,7 @@ function missing(error: unknown): boolean {
   return error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
 }
 
-async function regularFile(root: string, file: string): Promise<string | undefined> {
+export async function regularFile(root: string, file: string): Promise<string | undefined> {
   try {
     const real = await realpath(file);
     if (!inside(root, real)) return undefined;
@@ -119,16 +119,17 @@ function acceptsGzip(header: string | undefined): boolean {
 }
 
 const loopbackNames = ["localhost", "127.0.0.1", "::1"];
+export const isLoopbackName = (host: string): boolean => host.toLowerCase() === "localhost";
 const anyAddress = new Set(["0.0.0.0", "::"]);
 
 function allowedNames(host: string): Set<string> {
-  if (host.toLowerCase() === "localhost") return new Set(loopbackNames);
+  if (isLoopbackName(host)) return new Set(loopbackNames);
   if (!anyAddress.has(host)) return new Set([host.toLowerCase()]);
   const own = Object.values(networkInterfaces()).flatMap((list) => (list ?? []).map((a) => a.address.toLowerCase()));
   return new Set([...loopbackNames, ...own]);
 }
 
-function hostAllowed(header: string | undefined, host: string, port: number): boolean {
+export function hostAllowed(header: string | undefined, host: string, port: number): boolean {
   if (header === undefined) return false;
   const given = header.toLowerCase();
   const match = /^(?:\[([^\]]+)\]|([^:[\]]+))(?::(\d+))?$/.exec(given);
@@ -138,7 +139,7 @@ function hostAllowed(header: string | undefined, host: string, port: number): bo
   return allowedNames(host).has(ipv6 ?? other ?? "");
 }
 
-function send(
+export function send(
   req: IncomingMessage,
   res: ServerResponse,
   status: number,
@@ -149,7 +150,7 @@ function send(
   res.end(req.method === "HEAD" ? undefined : body);
 }
 
-function plain(req: IncomingMessage, res: ServerResponse, status: number, text: string, extra = {}): void {
+export function plain(req: IncomingMessage, res: ServerResponse, status: number, text: string, extra = {}): void {
   send(req, res, status, Buffer.from(text), { "Content-Type": "text/plain; charset=utf-8", ...extra });
 }
 
@@ -222,14 +223,18 @@ function closeServer(server: Server): Promise<void> {
 const noAddress = (error: unknown): boolean =>
   error instanceof Error && "code" in error && (error.code === "EADDRNOTAVAIL" || error.code === "EAFNOSUPPORT");
 
-export async function startStaticServer(options: StaticServerOptions): Promise<StaticServer> {
-  const root = await realpath(options.root);
-  if (!(await stat(root)).isDirectory()) throw new Error(`${options.root} is not a folder.`);
-  const host = options.host ?? "localhost";
+export interface HttpOptions {
+  port: number;
+  host: string;
+  handle(req: IncomingMessage, res: ServerResponse, port: number): Promise<void>;
+}
+
+export async function openHttp(options: HttpOptions): Promise<StaticServer> {
+  const { host } = options;
   let port = options.port;
   const create = (): Server =>
     createServer((req, res) => {
-      respond(root, options, port, req, res).catch((error: unknown) => {
+      options.handle(req, res, port).catch((error: unknown) => {
         if (res.headersSent) {
           res.destroy();
           return;
@@ -238,7 +243,7 @@ export async function startStaticServer(options: StaticServerOptions): Promise<S
       });
     });
   const servers: Server[] = [];
-  const loopback = host.toLowerCase() === "localhost";
+  const loopback = isLoopbackName(host);
   const first = create();
   await listen(first, options.port, loopback ? "127.0.0.1" : host);
   servers.push(first);
@@ -263,4 +268,14 @@ export async function startStaticServer(options: StaticServerOptions): Promise<S
       await Promise.all(servers.map(closeServer));
     },
   };
+}
+
+export async function startStaticServer(options: StaticServerOptions): Promise<StaticServer> {
+  const root = await realpath(options.root);
+  if (!(await stat(root)).isDirectory()) throw new Error(`${options.root} is not a folder.`);
+  return openHttp({
+    port: options.port,
+    host: options.host ?? "localhost",
+    handle: (req, res, port) => respond(root, options, port, req, res),
+  });
 }

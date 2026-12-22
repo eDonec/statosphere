@@ -58,6 +58,7 @@ test("a config with only site gets every default of SPEC 5.3", () => {
     load: { visibleMargin: "200px", idleTimeout: 2000 },
     speculation: false,
     esbuildPlugins: [],
+    workers: "auto",
   });
 });
 
@@ -147,6 +148,12 @@ test("esbuild plugins are kept", () => {
   assert.deepEqual(validateConfig({ site: "https://example.com", esbuildPlugins: [plugin] }).esbuildPlugins, [plugin]);
 });
 
+test("workers is auto or a whole number of at least 1", () => {
+  const site = "https://example.com";
+  for (const workers of ["auto", 1, 6] as const) assert.equal(validateConfig({ site, workers }).workers, workers);
+  for (const workers of [0, -1, 1.5, "4", null, Number.NaN]) refusal({ site, workers }, "workers");
+});
+
 test("an option of a later milestone accepts only its default", () => {
   const site = "https://example.com";
   const defaults = validateConfig({ site });
@@ -229,7 +236,7 @@ test("flags are parsed", () => {
 });
 
 test("an unknown or malformed flag is refused", () => {
-  assert.throws(() => parseCommandLine(["build", "--sourcemap"]), /--sourcemap/);
+  assert.throws(() => parseCommandLine(["build", "--emit"]), /--emit/);
   assert.throws(() => parseCommandLine(["build", "--nope"]), /--nope/);
   assert.throws(() => parseCommandLine(["build", "--report", "text"]), /--report/);
   assert.throws(() => parseCommandLine(["preview", "--level", "3"]), /--level/);
@@ -253,7 +260,6 @@ test("an unknown flag exits with code 1", async () => {
 
 test("commands of later milestones name their milestone and exit with code 1", async () => {
   const expected: [string, RegExp][] = [
-    ["dev", /^stato dev arrives in M2\.$/],
     ["explain", /^stato explain arrives in M3\.$/],
   ];
   for (const [command, message] of expected) {

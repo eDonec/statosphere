@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { after, before, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { build as esbuild, type OnResolveArgs, type Plugin } from "esbuild";
 import { pageEntry } from "../src/build/entry.ts";
 import { type BuildResult, build } from "../src/build/index.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
 import { jsonReport, textReport } from "../src/build/report.ts";
 import { buildCss, type CssBuild, type ModuleRecords, planCss } from "../src/build/css-graph.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
+import { siblingFile, statoPlugin } from "../src/compiler/plugin.ts";
+import { createSiteResolve } from "../src/compiler/site-resolve.ts";
+import { createQueries } from "../src/compiler/ts/queries.ts";
 import { openSession } from "../src/compiler/ts/session.ts";
 import type { ResolvedConfig } from "../src/config/define.ts";
 import { validateConfig } from "../src/config/validate.ts";
@@ -167,6 +171,192 @@ function rules(css: CssBuild, urls: readonly string[]): string[] {
     return [...Buffer.from(file.contents).toString().matchAll(/\.([a-z]+)\{/g)].map((m) => m[1] as string);
   });
 }
+
+describe("how a module's imports are found", () => {
+  const sites: string[] = [];
+  after(() => {
+    for (const site of sites) removeSite(site);
+  });
+
+  const importCases = {
+    "src/pages/index.tsx": [
+      'import { exact } from "../lib/exact.ts";',
+      'import { both } from "../lib/both";',
+      'import { folder } from "../lib/folder";',
+      'import { rewritten } from "../lib/rewritten.js";',
+      'import { aliased } from "#lib/aliased";',
+      'import { unused } from "../lib/unused";',
+      "",
+      "export default function Index() {",
+      "  return <main>{exact + both + folder + rewritten + aliased}</main>;",
+      "}",
+      "",
+    ].join("\n"),
+    "src/lib/exact.ts": 'export const exact = "exact";\n',
+    "src/lib/both.tsx": 'export const both = "tsx";\n',
+    "src/lib/folder/index.ts": 'export const folder = "folder";\n',
+    "src/lib/rewritten.ts": 'export const rewritten = "rewritten";\n',
+    "src/lib/aliased.ts": 'export const aliased = "aliased";\n',
+    "src/lib/unused.ts": 'import "./unused.css";\n\nexport const unused = "unused";\n',
+    "src/lib/unused.css": ".unused { color: red; }\n",
+    "tsconfig.json": JSON.stringify({
+      compilerOptions: {
+        jsx: "preserve",
+        noEmit: true,
+        module: "esnext",
+        moduleResolution: "bundler",
+        allowImportingTsExtensions: true,
+        paths: { "#lib/*": ["./src/lib/*"] },
+        types: [],
+      },
+      include: ["src"],
+    }),
+  };
+  const importedLibs = ["exact.ts", "both.tsx", "folder/index.ts", "rewritten.ts", "aliased.ts", "unused.ts"].map((file) => ({
+    kind: "module",
+    file: `src/lib/${file}`,
+  }));
+
+  const recorded = async (site: string, extra: Readonly<Record<string, string>>, esbuildPlugins: readonly Plugin[]) => {
+    const full = `output-${site}`;
+    sites.push(full);
+    const siteRoot = writeSite(full, { ...importCases, ...extra });
+    const found = discoverRoutes(join(siteRoot, "src", "pages"), siteRoot).routes;
+    const session = openSession(join(siteRoot, "tsconfig.json"));
+    const graph = createServerGraph({ ...config("split"), esbuildPlugins: [...esbuildPlugins] }, found, session, siteRoot);
+    try {
+      const built = await graph.rebuild();
+      assert.deepEqual(built.diagnostics, []);
+      return built.modules.get("src/pages/index.tsx")?.imports;
+    } finally {
+      await graph.close();
+      session.close();
+    }
+  };
+
+  test("imports are recorded as the files esbuild bundles, in source order, with and without a site plugin", async () => {
+    assert.deepEqual(await recorded("imports", {}, []), importedLibs);
+    assert.deepEqual(await recorded("imports-plugin", {}, [{ name: "idle", setup() {} }]), importedLibs);
+  });
+
+  test("a site plugin that redirects a relative import decides the recorded file", async () => {
+    const redirect: Plugin = {
+      name: "redirect",
+      setup(build) {
+        build.onResolve({ filter: /\/exact\.ts$/ }, (args) => ({ path: join(args.resolveDir, "../lib/swapped.ts") }));
+      },
+    };
+    const imports = await recorded("imports-redirect", { "src/lib/swapped.ts": 'export const exact = "swapped";\n' }, [redirect]);
+    assert.deepEqual(imports?.[0], { kind: "module", file: "src/lib/swapped.ts" });
+  });
+
+  test("an import a site plugin does not claim is recorded without esbuild, and what a plugin claims, refuses or changes is followed", async () => {
+    const site: Record<string, string> = { "src/lib/swapped.ts": 'export const exact = "swapped";\n' };
+    const first = async (name: string, setup: Plugin["setup"]) => (await recorded(name, site, [{ name, setup }]))?.[0];
+    const exact = { kind: "module", file: "src/lib/exact.ts" };
+    assert.deepEqual(await first("imports-pass", (build) => build.onResolve({ filter: /.*/ }, () => null)), exact);
+    assert.deepEqual(await first("imports-warned", (build) => build.onResolve({ filter: /exact/ }, () => ({ warnings: [{ text: "seen" }] }))), exact);
+    assert.deepEqual(await first("imports-other-namespace", (build) => build.onResolve({ filter: /exact/, namespace: "other" }, () => ({ path: "x", namespace: "other" }))), exact);
+    const swapped = { kind: "module", file: "src/lib/swapped.ts" };
+    const toSwapped = (args: OnResolveArgs) => ({ path: join(args.resolveDir, "../lib/swapped.ts") });
+    const followed = (name: string, answer: object | undefined) =>
+      first(name, (build) => {
+        build.onResolve({ filter: /exact/ }, () => answer);
+        build.onResolve({ filter: /exact/ }, toSwapped);
+      });
+    assert.deepEqual(await followed("imports-empty-answer", {}), exact);
+    assert.deepEqual(await followed("imports-no-answer", undefined), swapped);
+    assert.deepEqual(await first("imports-any-namespace", (build) => build.onResolve({ filter: /exact/, namespace: "" }, toSwapped)), swapped);
+    const swap: Plugin["setup"] = async (build) => {
+      await Promise.resolve();
+      build.onResolve({ filter: /exact/ }, async (args) => {
+        if (args.pluginData === "asked") return undefined;
+        const { path } = await build.resolve("../lib/swapped.ts", { kind: args.kind, importer: args.importer, resolveDir: args.resolveDir, pluginData: "asked" });
+        return { path };
+      });
+    };
+    assert.deepEqual(await first("imports-nested", swap), swapped);
+  });
+
+  test("resolvers that change esbuild's own options leave every import to esbuild", async () => {
+    const resolvers = createSiteResolve([{ name: "extensions", setup: (build) => void Object.assign(build.initialOptions, { resolveExtensions: [".ts", ".tsx"] }) }]);
+    assert.equal(resolvers.standard(), true);
+    await esbuild({ stdin: { contents: "" }, write: false, plugins: [...resolvers.plugins] });
+    assert.equal(resolvers.standard(), false);
+  });
+
+  test("a relative import that names its file is found without esbuild, and any other is left to it", () => {
+    const root = writeSite("output-direct", { ...importCases, "src/lib/both.ts": 'export const both = "ts";\n' });
+    sites.push("output-direct");
+    const importer = join(root, "src", "pages", "index.tsx");
+    const lib = (file: string) => join(root, "src", "lib", file);
+    assert.equal(siblingFile("../lib/exact.ts", importer), lib("exact.ts"));
+    assert.equal(siblingFile("../lib/exact", importer), lib("exact.ts"));
+    assert.equal(siblingFile("../lib/both", importer), lib("both.tsx"));
+    if (process.platform === "win32") {
+      const lower = (path: string): string => `${path.charAt(0).toLowerCase()}${path.slice(1)}`;
+      assert.equal(siblingFile("../lib/exact.ts", lower(importer)), lower(lib("exact.ts")));
+    }
+    for (const specifier of ["../lib/folder", "../lib/rewritten.js", "../lib/EXACT.ts", "../lib/missing", "#lib/aliased", "exact.ts", "..", "../lib/"]) {
+      assert.equal(siblingFile(specifier, importer), undefined, specifier);
+    }
+  });
+
+  test("a site whose relative imports name their files never asks esbuild to resolve one", async () => {
+    const root = writeSite("output-no-resolve", files);
+    sites.push("output-no-resolve");
+    const session = openSession(join(root, "tsconfig.json"));
+    const asked: string[] = [];
+    const run = async (sitePlugins: readonly Plugin[]): Promise<string[]> => {
+      asked.length = 0;
+      const siteResolve = createSiteResolve(sitePlugins);
+      const stato = statoPlugin({
+        mode: "server",
+        root,
+        srcDir: join(root, "src"),
+        routes: [],
+        rootLayout: undefined,
+        session,
+        queries: createQueries(session),
+        base: "/",
+        assetsDir: "_stato",
+        siteResolve,
+        record: { modules: new Map(), assets: new Map(), diagnostics: [] },
+        models: new Map(),
+        ids: new Map(),
+      });
+      const counted: Plugin = {
+        name: "counted",
+        setup(build) {
+          const resolve: typeof build.resolve = (path, options) => {
+            asked.push(path);
+            return build.resolve(path, options);
+          };
+          return stato.setup({ ...build, resolve });
+        },
+      };
+      const entryPoints = [join(root, "src/pages/_layout.tsx")];
+      await esbuild({ entryPoints, bundle: true, write: false, format: "esm", packages: "external", plugins: [counted, ...siteResolve.plugins] });
+      return [...asked];
+    };
+    try {
+      assert.deepEqual(await run([]), []);
+      const idle: Plugin = { name: "idle", setup: (build) => build.onResolve({ filter: /.*/ }, () => undefined) };
+      assert.deepEqual(await run([idle]), []);
+      const extensions: Plugin = { name: "extensions", setup: (build) => void Object.assign(build.initialOptions, { resolveExtensions: [".tsx", ".ts"] }) };
+      assert.deepEqual(await run([extensions]), ["../components/Nav.tsx"]);
+    } finally {
+      session.close();
+    }
+  });
+
+  test("a relative import through a linked folder is left to esbuild, which records the real path", () => {
+    const root = writeSite("output-linked", importCases);
+    sites.push("output-linked");
+    symlinkSync(join(root, "src", "lib"), join(root, "src", "linked"), "junction");
+    assert.equal(siblingFile("../linked/exact.ts", join(root, "src", "pages", "index.tsx")), undefined);
+  });
+});
 
 describe("CSS order and subsets", () => {
   test("the site-wide order is the first visit of one walk from the root layout", async () => {

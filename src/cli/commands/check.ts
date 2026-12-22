@@ -11,7 +11,7 @@ import { discoverRoutes } from "../../router/discover.ts";
 import { byCodeUnit } from "../../router/routes.ts";
 import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
-import { projectOf, sourceOf } from "./build.ts";
+import { projectOf, sourceOf, syntaxErrorsOf } from "./build.ts";
 
 const allowed: ReadonlySet<string> = new Set(["config"]);
 
@@ -53,7 +53,7 @@ export async function check(cwd: string, flags: Flags, io: Io): Promise<number> 
     for (const diagnostic of diagnostics) io.err(format(diagnostic, sourceOf(root, diagnostic.file)));
     return types.length > 0 || hasError(diagnostics) ? 1 : 0;
   } catch (error) {
-    io.err(error instanceof Error ? error.message : String(error));
+    if (syntaxErrorsOf(error).length === 0) io.err(error instanceof Error ? error.message : String(error));
     return 1;
   } finally {
     for (const graph of graphs) await graph.close();

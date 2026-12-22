@@ -18,6 +18,7 @@ export interface ComponentModel {
   fn: Range;
   live: boolean;
   id: string;
+  dev: boolean;
   nested: boolean;
   root: Range;
   rootHtml: boolean;

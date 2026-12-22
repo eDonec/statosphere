@@ -1,5 +1,5 @@
 import { basename, join, resolve } from "node:path";
-import { build } from "esbuild";
+import { type BuildContext, build, context } from "esbuild";
 import {
   assetLoaders,
   cssEntryPath,
@@ -23,6 +23,8 @@ export interface CssPlan {
 
 export interface CssBuild {
   order: readonly string[];
+  inputs: ReadonlySet<string>;
+  urls: ReadonlyMap<string, string>;
   files: readonly OutputAsset[];
   stylesheets(route: Route, used: readonly string[]): readonly string[];
 }
@@ -124,70 +126,109 @@ export function planCss(
   };
 }
 
+type CssContext = BuildContext<{ metafile: true; write: false }>;
+
+export interface CssGraph {
+  rebuild(routes: readonly Route[], modules: ModuleRecords): Promise<CssBuild>;
+  close(): Promise<void>;
+}
+
 export async function buildCss(
   config: ResolvedConfig,
   root: string,
   routes: readonly Route[],
   modules: ModuleRecords,
 ): Promise<CssBuild> {
-  const absRoot = resolve(root);
-  const plan = planCss(modules, routes, rootLayoutOf(config, absRoot, routes), config.css);
-  const urls = new Map<string, string>();
-  let files: OutputAsset[] = [];
-  if (plan.entries.length > 0) {
-    const outdir = join(absRoot, config.outDir);
-    const run = (indexes: readonly number[]) =>
-      build({
-        absWorkingDir: absRoot,
-        entryPoints: indexes.map((index) => ({
-          in: cssEntryPath(index),
-          out: `${config.assetsDir}/${basename(plan.entries[index]?.[0] ?? "site", ".css")}`,
-        })),
-        bundle: true,
-        minify: true,
-        write: false,
-        metafile: true,
-        outdir,
-        entryNames: "[dir]/[name]-[hash]",
-        assetNames: `${config.assetsDir}/[name]-[hash]`,
-        publicPath: publicPath(config.base),
-        loader: assetLoaders,
-        logLevel: "silent",
-        plugins: [statoPlugin({ mode: "css", root: absRoot, entries: plan.entries }), ...config.esbuildPlugins],
-      });
-    const outputsOf = (outputs: Record<string, { entryPoint?: string }>): Map<number, string> => {
-      const byEntry = new Map<number, string>();
-      for (const [path, output] of Object.entries(outputs)) {
-        const entry = output.entryPoint;
-        if (entry !== undefined) byEntry.set(Number(entry.slice(entry.lastIndexOf("/") + 1)), toRootPath(outdir, resolve(absRoot, path)));
-      }
-      return byEntry;
-    };
-    const result = await run(plan.entries.map((_, index) => index));
-    files = result.outputFiles
-      .map((output) => ({ path: toRootPath(outdir, output.path), contents: output.contents }))
-      .sort((a, b) => byCodeUnit(a.path, b.path));
-    const written = new Set(files.map((file) => file.path));
-    const paths = outputsOf(result.metafile.outputs);
-    for (const [index, list] of plan.entries.entries()) {
-      let path = paths.get(index);
-      if (path === undefined) path = outputsOf((await run([index])).metafile.outputs).get(index);
-      if (path === undefined || !written.has(path)) {
-        throw new Error(`The CSS build wrote no stylesheet for the entry ${list.join(", ")}.`);
-      }
-      urls.set(list.join("\n"), publicPath(config.base) + path);
-    }
+  const graph = createCssGraph(config, root);
+  try {
+    return await graph.rebuild(routes, modules);
+  } finally {
+    await graph.close();
   }
-  return {
-    order: plan.order,
-    files,
-    stylesheets(route, used) {
-      const linked = plan.entriesFor(route, used).map((list) => {
-        const url = urls.get(list.join("\n"));
-        if (url === undefined) throw new Error(`The CSS build has no stylesheet for the entry ${list.join(", ")}.`);
-        return url;
-      });
-      return [...new Set(linked)];
-    },
+}
+
+export function createCssGraph(config: ResolvedConfig, root: string): CssGraph {
+  const absRoot = resolve(root);
+  const outdir = join(absRoot, config.outDir);
+  let current: { key: string; context: CssContext } | undefined;
+
+  const optionsFor = (entries: CssPlan["entries"], indexes: readonly number[]) => ({
+    absWorkingDir: absRoot,
+    entryPoints: indexes.map((index) => ({
+      in: cssEntryPath(index),
+      out: `${config.assetsDir}/${basename(entries[index]?.[0] ?? "site", ".css")}`,
+    })),
+    bundle: true,
+    minify: true,
+    write: false as const,
+    metafile: true as const,
+    outdir,
+    entryNames: "[dir]/[name]-[hash]",
+    assetNames: `${config.assetsDir}/[name]-[hash]`,
+    publicPath: publicPath(config.base),
+    loader: assetLoaders,
+    logLevel: "silent" as const,
+    plugins: [statoPlugin({ mode: "css", root: absRoot, entries }), ...config.esbuildPlugins],
+  });
+
+  const outputsOf = (outputs: Record<string, { entryPoint?: string }>): Map<number, string> => {
+    const byEntry = new Map<number, string>();
+    for (const [path, output] of Object.entries(outputs)) {
+      const entry = output.entryPoint;
+      if (entry !== undefined) byEntry.set(Number(entry.slice(entry.lastIndexOf("/") + 1)), toRootPath(outdir, resolve(absRoot, path)));
+    }
+    return byEntry;
   };
+
+  const close = async (): Promise<void> => {
+    const open = current;
+    current = undefined;
+    await open?.context.dispose();
+  };
+
+  const rebuild = async (routes: readonly Route[], modules: ModuleRecords): Promise<CssBuild> => {
+    const plan = planCss(modules, routes, rootLayoutOf(config, absRoot, routes), config.css);
+    const { entries } = plan;
+    const urls = new Map<string, string>();
+    const inputs = new Set<string>(plan.order);
+    let files: OutputAsset[] = [];
+    if (entries.length > 0) {
+      const key = JSON.stringify(entries);
+      if (current?.key !== key) {
+        await close();
+        current = { key, context: await context(optionsFor(entries, entries.map((_, index) => index))) };
+      }
+      const result = await current.context.rebuild();
+      for (const input of Object.keys(result.metafile.inputs)) inputs.add(input);
+      files = result.outputFiles
+        .map((output) => ({ path: toRootPath(outdir, output.path), contents: output.contents }))
+        .sort((a, b) => byCodeUnit(a.path, b.path));
+      const written = new Set(files.map((file) => file.path));
+      const paths = outputsOf(result.metafile.outputs);
+      for (const [index, list] of entries.entries()) {
+        let path = paths.get(index);
+        if (path === undefined) path = outputsOf((await build(optionsFor(entries, [index]))).metafile.outputs).get(index);
+        if (path === undefined || !written.has(path)) {
+          throw new Error(`The CSS build wrote no stylesheet for the entry ${list.join(", ")}.`);
+        }
+        urls.set(list.join("\n"), publicPath(config.base) + path);
+      }
+    }
+    return {
+      order: plan.order,
+      inputs,
+      urls,
+      files,
+      stylesheets(route, used) {
+        const linked = plan.entriesFor(route, used).map((list) => {
+          const url = urls.get(list.join("\n"));
+          if (url === undefined) throw new Error(`The CSS build has no stylesheet for the entry ${list.join(", ")}.`);
+          return url;
+        });
+        return [...new Set(linked)];
+      },
+    };
+  };
+
+  return { rebuild, close };
 }

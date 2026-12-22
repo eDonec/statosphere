@@ -6,7 +6,7 @@ import { bindingStatement } from "./bindings.ts";
 const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
-  return component.bindings.length > 0 && component.handlers.some((handler) => handler.assignsMask !== 0);
+  return (component.dev || component.bindings.length > 0) && component.handlers.some((handler) => handler.assignsMask !== 0);
 }
 
 export function hasDirty(component: ComponentModel): boolean {
@@ -56,23 +56,63 @@ function groups(component: ComponentModel, indices: readonly number[]): Binding[
   return found;
 }
 
+export function writeFreeze(out: Splice, component: ComponentModel, depth: string): void {
+  if (component.states.length === 0) return;
+  out.insert(`${depth}$freeze([${component.states.map((state) => state.name).join(", ")}]);\n`);
+}
+
+function writeShown(out: Splice, component: ComponentModel, binding: Binding, el: string, depth: string): void {
+  const { target } = binding;
+  if (!component.dev || (target.kind !== "property" && target.kind !== "boolean") || target.name !== "hidden") return;
+  out.insert(`${depth}$shown(${el}, ${JSON.stringify(component.id)}, ${component.bindings.indexOf(binding)});\n`);
+}
+
+export function writeChecks(out: Splice, component: ComponentModel, source: string): void {
+  const id = JSON.stringify(component.id);
+  const single = component.elements.filter((element) => element.count === "one").map(({ marker }) => `[${marker}, ${lookupName(marker)}]`);
+  if (single.length > 0) out.insert(`${indent}$find(${id}, [${single.join(", ")}]);\n`);
+  const compare = (binding: Binding, el: string, depth: string): void => {
+    out.insert(`${depth}$same(${el}, ${id}, ${component.bindings.indexOf(binding)}, ($copy) => {\n`);
+    writeStatement(out, component, source, binding, "$copy", depth + indent);
+    out.insert(`${depth}});\n`);
+    writeShown(out, component, binding, el, depth);
+  };
+  for (const binding of component.bindings) {
+    if (elementOf(component, binding.element)?.count !== "many") {
+      compare(binding, lookupName(binding.element), indent);
+      continue;
+    }
+    out.insert(`${indent}${lookupName(binding.element)}.forEach(($el) => {\n`);
+    writeLoopLocals(out, component, source, binding.element, "$el", [binding.expression], indent.repeat(2));
+    compare(binding, "$el", indent.repeat(2));
+    out.insert(`${indent}});\n`);
+  }
+}
+
 function writeBlock(out: Splice, component: ComponentModel, source: string, indices: readonly number[], depth: string): void {
   for (const group of groups(component, indices)) {
     const marker = group[0]?.element ?? -1;
     if (elementOf(component, marker)?.count !== "many") {
-      for (const binding of group) writeStatement(out, component, source, binding, lookupName(marker), depth);
+      for (const binding of group) {
+        writeStatement(out, component, source, binding, lookupName(marker), depth);
+        writeShown(out, component, binding, lookupName(marker), depth);
+      }
       continue;
     }
     out.insert(`${depth}${lookupName(marker)}.forEach(($el) => {\n`);
     const ranges = group.map((binding) => binding.expression);
     writeLoopLocals(out, component, source, marker, "$el", ranges, depth + indent);
-    for (const binding of group) writeStatement(out, component, source, binding, "$el", depth + indent);
+    for (const binding of group) {
+      writeStatement(out, component, source, binding, "$el", depth + indent);
+      writeShown(out, component, binding, "$el", depth + indent);
+    }
     out.insert(`${depth}});\n`);
   }
 }
 
 export function writeFlush(out: Splice, component: ComponentModel, source: string): void {
   out.insert(`${indent}const $flush = () => {\n`);
+  if (component.dev) writeFreeze(out, component, indent.repeat(2));
   const masked = hasDirty(component);
   if (masked) out.insert(`${indent.repeat(2)}const $mask = $dirty;\n${indent.repeat(2)}$dirty = 0;\n`);
   for (const block of component.flush.blocks) {

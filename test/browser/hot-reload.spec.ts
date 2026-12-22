@@ -1,0 +1,199 @@
+import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
+import { type DevProject, openDev } from "../helpers/dev.ts";
+import { hotFiles } from "../helpers/dev-site.ts";
+import { removeSite, writeSite } from "../helpers/site.ts";
+import { utilityFiles } from "../helpers/utility-css.ts";
+
+let project: DevProject;
+let site = "";
+let problems: string[] = [];
+
+async function open(name: string, page: Page, files: Readonly<Record<string, string>> = hotFiles): Promise<void> {
+  site = name;
+  project = await openDev(writeSite(site, files));
+  problems = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message: ConsoleMessage) => {
+    if (message.type() === "error" || message.type() === "warning") problems.push(message.text());
+  });
+  await page.goto(project.url);
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await page.evaluate("globalThis.kept = true");
+  await page.getByLabel("Name").fill("typed");
+}
+
+const isKept = (page: Page): Promise<unknown> => page.evaluate("globalThis.kept === true");
+const add = (page: Page): Promise<void> => page.locator("#first button").click();
+const count = (page: Page) => page.locator("#first output");
+
+test.beforeEach(async ({ page }, info) => {
+  test.setTimeout(30_000);
+  const files = info.title.includes("rule together") ? { ...hotFiles, ...utilityFiles } : hotFiles;
+  await open(`hot-${info.project.name}-${info.workerIndex}`, page, files);
+});
+
+test.afterEach(async () => {
+  await project.close();
+  removeSite(site);
+});
+
+test("a stylesheet edit is applied with no reload and state kept", async ({ page }) => {
+  await add(page);
+  project.edit("src/site.css", "1, 2, 3", "4, 5, 6");
+  await expect(page.locator("h1")).toHaveCSS("color", "rgb(4, 5, 6)");
+  await expect(count(page)).toHaveText("1");
+  expect(await isKept(page)).toBe(true);
+});
+
+test("a markup edit patches the page and keeps what it did not change", async ({ page }) => {
+  await add(page);
+  await page.locator(".total").click();
+  project.edit("src/pages/index.tsx", "<h1>Home</h1>", '<h1 class="big">Start</h1>\n      <em>New</em>');
+  await expect(page.locator("h1.big")).toHaveText("Start");
+  await expect(page.locator("em")).toHaveText("New");
+  await expect(count(page)).toHaveText("1");
+  await expect(page.locator(".outer b")).toHaveText("1");
+  await expect(page.getByLabel("Name")).toHaveValue("typed");
+  project.edit("src/pages/index.tsx", "\n      <em>New</em>", "");
+  await expect(page.locator("em")).toHaveCount(0);
+  await add(page);
+  await expect(count(page)).toHaveText("2");
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("a handler edit restarts that component only, with one listener", async ({ page }) => {
+  await add(page);
+  await page.locator(".total").click();
+  project.edit("src/components/counter.tsx", "n += 1", "n += 10");
+  await expect(count(page)).toHaveText("0");
+  await add(page);
+  await expect(count(page)).toHaveText("10");
+  await expect(page.locator(".outer b")).toHaveText("1");
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("an edit to both markup and handler of a component applies both", async ({ page }) => {
+  project.edit("src/components/counter.tsx", "<button onClick={() => (n += 1)}>Add</button>", '<i class="mark">x</i><button onClick={() => (n -= 1)}>Less</button><button class="more" onClick={() => (n += 5)}>More</button>');
+  await expect(page.locator("#first .mark")).toHaveText("x");
+  await page.locator("#first .more").click();
+  await expect(count(page)).toHaveText("5");
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("moving a component down in its file keeps its state", async ({ page }) => {
+  await add(page);
+  const [version] = [project.log.length];
+  project.edit("src/components/counter.tsx", "export function Counter", "\n\nexport function Counter");
+  await expect.poll(() => project.log.length).toBeGreaterThan(version);
+  await page.waitForTimeout(200);
+  await expect(count(page)).toHaveText("1");
+});
+
+test("a component that holds elements of an enclosing component restarts both", async ({ page }) => {
+  await page.locator(".total").click();
+  await add(page);
+  project.edit("src/components/box.tsx", "shut = !shut", "shut = true");
+  await expect(page.locator(".outer b")).toHaveText("0");
+  await page.locator(".total").click();
+  await expect(page.locator(".outer b")).toHaveText("1");
+  await page.locator(".shut").click();
+  await expect(page.locator(".box i")).toHaveText("shut");
+  await expect(count(page)).toHaveText("1");
+  expect(await isKept(page)).toBe(true);
+});
+
+test("a change to the document's shell reloads the page", async ({ page }) => {
+  project.edit("src/pages/_layout.tsx", "<body>", '<body class="x">');
+  await expect(page.locator("body")).toHaveClass("x");
+  await expect.poll(() => isKept(page)).toBe(false);
+});
+
+test("a new author script reloads the page and runs", async ({ page }) => {
+  project.edit("src/pages/index.tsx", '<p class="last">Last</p>', '<p class="last">Last</p><script>document.title = "ran";</script>');
+  await expect(page).toHaveTitle("ran");
+});
+
+test("a compile error shows its code, frame and fix over the page, and the fix clears it", async ({ page }) => {
+  await add(page);
+  project.edit("src/components/counter.tsx", "(n += 1)", "(n = [n].push(1))");
+  project.edit("src/components/counter.tsx", "let n = $state(0)", "let n = $state([0])");
+  const errors = page.locator("stato-overlay .errors");
+  await expect(errors).toBeVisible();
+  await expect(errors).toContainText(/src\/components\/counter\.tsx:\d+:\d+/);
+  await expect(count(page)).toHaveText("1");
+  project.edit("src/components/counter.tsx", "(n = [n].push(1))", "(n += 1)");
+  project.edit("src/components/counter.tsx", "let n = $state([0])", "let n = $state(0)");
+  await expect(errors).toHaveCount(0);
+  await expect(count(page)).toHaveText("1");
+  expect(await isKept(page)).toBe(true);
+});
+
+test("a render error shows the overlay, and a page opened during it recovers", async ({ page, context }) => {
+  project.edit("src/pages/index.tsx", "return (", 'if (Math.random() < 2) throw new Error("no home");\n  return (');
+  await expect(page.locator("stato-overlay .errors")).toContainText("no home");
+  const second = await context.newPage();
+  await second.goto(project.url);
+  await expect(second.locator("stato-overlay .errors")).toContainText("no home");
+  project.edit("src/pages/index.tsx", 'if (Math.random() < 2) throw new Error("no home");\n  ', "");
+  await expect(page.locator("stato-overlay .errors")).toHaveCount(0);
+  await expect(second.locator("h1")).toHaveText("Home");
+  expect(await isKept(page)).toBe(true);
+});
+
+test("an edit that adds a class and its rule together gives the page both, with state kept", async ({ page }) => {
+  await add(page);
+  project.edit("src/pages/index.tsx", "<h1>", '<h1 class="u-red">');
+  await expect(page.locator("h1")).toHaveCSS("color", "rgb(255, 0, 0)");
+  await expect(page.locator("h1")).toHaveClass("u-red");
+  await expect(count(page)).toHaveText("1");
+  await expect(page.getByLabel("Name")).toHaveValue("typed");
+  expect(await isKept(page)).toBe(true);
+});
+
+test("state changed in place through an alias throws", async ({ page }) => {
+  project.edit("src/components/counter.tsx", "let n = $state(0)", "let list = $state([1]);\n  let n = $state(0)");
+  project.edit("src/components/counter.tsx", "(n += 1)", "{ const alias = list; alias.push(2); n += list.length; }");
+  await expect(count(page)).toHaveText("0");
+  await expect.poll(async () => {
+    await add(page);
+    return problems.join();
+  }).toMatch(/extensible|read.?only|frozen|non-writable/i);
+});
+
+test("?nojs runs no script, and ?explain labels each live root", async ({ page }) => {
+  await page.goto(`${project.url}?nojs`);
+  await add(page);
+  await expect(count(page)).toHaveText("0");
+  await page.goto(`${project.url}?explain`);
+  const label = page.locator("stato-overlay .label").filter({ hasText: "Counter" });
+  await expect(label).toHaveCount(1);
+  await expect(label).toContainText(/Counter {2}\d+ bytes, load eager/);
+});
+
+test("an edit to an element beside one a script inserted never changes the wrong one", async ({ page }) => {
+  project.edit("src/pages/index.tsx", '<p class="last">Last</p>', '<p class="last">Last</p><script>{`const extra = document.createElement("p"); extra.id = "banner"; document.querySelector(".last").before(extra);`}</script>');
+  await expect(page.locator("#banner")).toHaveCount(1);
+  project.edit("src/pages/index.tsx", 'class="last"', 'class="last wide"');
+  await expect(page.locator("p.wide")).toHaveText("Last");
+  await expect(page.locator("#banner")).not.toHaveClass(/wide/);
+});
+
+test("a dev check's warning leaves the panel when its component is fixed", async ({ page }) => {
+  project.edit("src/components/counter.tsx", "<output>{n}</output>", "<output>{n + navigator.userAgent.length}</output>");
+  const warnings = page.locator("stato-overlay .warnings");
+  await expect(warnings).toContainText("SS4001");
+  project.edit("src/components/counter.tsx", "<output>{n + navigator.userAgent.length}</output>", "<output>{n}</output>");
+  await expect(warnings).toHaveCount(0);
+});
+
+test("an edit inside a template reaches the page", async ({ page }) => {
+  project.edit("src/pages/index.tsx", '<p class="last">Last</p>', '<p class="last">Last</p><template id="t"><p>one</p></template>');
+  const inside = (): Promise<unknown> => page.evaluate('document.querySelector("#t")?.innerHTML');
+  await expect.poll(inside).toBe("<p>one</p>");
+  project.edit("src/pages/index.tsx", "<p>one</p>", "<p>two</p>");
+  await expect.poll(inside).toBe("<p>two</p>");
+  expect(await isKept(page)).toBe(true);
+});

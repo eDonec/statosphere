@@ -1,5 +1,6 @@
 import { basename, extname, resolve } from "node:path";
-import { build as esbuild, type Metafile } from "esbuild";
+import { createHash } from "node:crypto";
+import { type BuildContext, context, type Metafile } from "esbuild";
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import {
@@ -15,6 +16,8 @@ import type { ResolvedConfig } from "../config/define.ts";
 import { byCodeUnit } from "../router/routes.ts";
 
 export interface ClientBuild {
+  codes: ReadonlyMap<string, string>;
+  inputs: ReadonlySet<string>;
   chunks: ReadonlyMap<string, string>;
   imports: ReadonlyMap<string, readonly string[]>;
   files: readonly OutputAsset[];
@@ -44,68 +47,132 @@ function staticImports(metafile: Metafile, from: string): string[] {
   return [...seen];
 }
 
-export async function buildClient(options: {
+const hashedImport = /((?:\bfrom|\bimport)\s*"\.\/[^"\n]*)-[A-Z0-9]{8}\.js"/g;
+
+function codeOf(text: string): string {
+  return text.replace(/\n\/\/# sourceMappingURL=\S*\s*$/, "").replace(hashedImport, '$1.js"');
+}
+
+export interface ClientGraphOptions {
   config: ResolvedConfig;
   root: string;
   session: Session;
+  sourceMaps?: boolean;
+  devUrl?: string;
+}
+
+export interface ClientGraphInput {
   components: readonly LiveComponent[];
   models: ReadonlyMap<string, Analysis>;
-}): Promise<ClientBuild> {
-  const { config, components } = options;
+}
+
+export interface ClientGraph {
+  rebuild(input: ClientGraphInput): Promise<ClientBuild>;
+  close(): Promise<void>;
+}
+
+type ClientContext = BuildContext<{ metafile: true; write: false }>;
+
+export async function buildClient(options: ClientGraphOptions & ClientGraphInput): Promise<ClientBuild> {
+  const graph = createClientGraph(options);
+  try {
+    return await graph.rebuild(options);
+  } finally {
+    await graph.close();
+  }
+}
+
+export function createClientGraph(options: ClientGraphOptions): ClientGraph {
+  const { config } = options;
   const root = resolve(options.root);
   const diagnostics: Diagnostic[] = [];
   const assets = new Map<string, Uint8Array>();
-  const result = await esbuild({
-    absWorkingDir: root,
-    entryPoints: components.map((component) => ({
-      in: componentEntryPath(component.id),
-      out: `${config.assetsDir}/${entryName(component, components)}`,
-    })),
-    bundle: true,
-    format: "esm",
-    splitting: true,
-    minify: true,
-    platform: "browser",
-    target: config.target,
-    define: { $dev: "false" },
-    write: false,
-    metafile: true,
-    outdir: root,
-    entryNames: "[dir]/[name]-[hash]",
-    chunkNames: `${config.assetsDir}/[name]-[hash]`,
-    logLevel: "silent",
-    plugins: [
-      statoPlugin({
-        mode: "client",
-        root,
-        base: config.base,
-        assetsDir: config.assetsDir,
-        components,
-        models: options.models,
-        session: options.session,
-        diagnostics,
-        assets,
-      }),
-      ...config.esbuildPlugins,
-    ],
-  });
-  const prefix = publicPath(config.base);
-  const url = (output: string): string => prefix + output;
-  const files = [
-    ...result.outputFiles.map((output) => ({ path: toRootPath(root, output.path), contents: output.contents })),
-    ...[...assets].map(([path, contents]) => ({ path, contents })),
-  ].sort((a, b) => byCodeUnit(a.path, b.path));
-  const chunks = new Map<string, string>();
-  const imports = new Map<string, readonly string[]>();
-  for (const [output, meta] of Object.entries(result.metafile.outputs).sort(([a], [b]) => byCodeUnit(a, b))) {
-    imports.set(url(output), staticImports(result.metafile, output).map(url).sort());
-    const id = meta.entryPoint?.startsWith("stato:component/") ? meta.entryPoint.slice("stato:component/".length) : undefined;
-    if (id !== undefined) chunks.set(id, url(output));
-  }
-  return {
-    chunks,
-    imports,
-    files,
-    diagnostics: diagnostics.sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.message, b.message)),
+  let models: ReadonlyMap<string, Analysis> = new Map();
+  let current: { key: string; context: ClientContext } | undefined;
+  const dev = options.devUrl !== undefined;
+
+  const open = (components: readonly LiveComponent[]): Promise<ClientContext> =>
+    context({
+      absWorkingDir: root,
+      entryPoints: components.map((component) => ({
+        in: componentEntryPath(component.id),
+        out: `${config.assetsDir}/${entryName(component, components)}`,
+      })),
+      bundle: true,
+      format: "esm",
+      splitting: true,
+      minify: !dev,
+      ...(options.sourceMaps === true ? { sourcemap: "linked" as const } : {}),
+      platform: "browser",
+      target: config.target,
+      define: { $dev: String(dev) },
+      write: false,
+      metafile: true,
+      outdir: root,
+      entryNames: "[dir]/[name]-[hash]",
+      chunkNames: `${config.assetsDir}/[name]-[hash]`,
+      logLevel: "silent",
+      plugins: [
+        statoPlugin({
+          mode: "client",
+          root,
+          base: config.base,
+          assetsDir: config.assetsDir,
+          components,
+          models: () => models,
+          sourceMaps: options.sourceMaps ?? false,
+          ...(options.devUrl === undefined ? {} : { devUrl: options.devUrl }),
+          session: options.session,
+          diagnostics,
+          assets,
+        }),
+        ...config.esbuildPlugins,
+      ],
+    });
+
+  const close = async (): Promise<void> => {
+    const open = current;
+    current = undefined;
+    await open?.context.dispose();
   };
+
+  const rebuild = async (input: ClientGraphInput): Promise<ClientBuild> => {
+    models = input.models;
+    diagnostics.length = 0;
+    assets.clear();
+    const key = JSON.stringify(input.components);
+    if (current?.key !== key) {
+      await close();
+      current = { key, context: await open(input.components) };
+    }
+    const result = await current.context.rebuild();
+    const prefix = publicPath(config.base);
+    const url = (output: string): string => prefix + output;
+    const files = [
+      ...result.outputFiles.map((output) => ({ path: toRootPath(root, output.path), contents: output.contents })),
+      ...[...assets].map(([path, contents]) => ({ path, contents })),
+    ].sort((a, b) => byCodeUnit(a.path, b.path));
+    const chunks = new Map<string, string>();
+    const codes = new Map<string, string>();
+    const texts = new Map(result.outputFiles.map((output) => [toRootPath(root, output.path), codeOf(output.text)]));
+    const imports = new Map<string, readonly string[]>();
+    for (const [output, meta] of Object.entries(result.metafile.outputs).sort(([a], [b]) => byCodeUnit(a, b))) {
+      imports.set(url(output), staticImports(result.metafile, output).map(url).sort());
+      const id = meta.entryPoint?.startsWith("stato:component/") ? meta.entryPoint.slice("stato:component/".length) : undefined;
+      if (id === undefined) continue;
+      chunks.set(id, url(output));
+      const parts = [output, ...staticImports(result.metafile, output)].map((path) => texts.get(path) ?? "");
+      codes.set(id, createHash("sha256").update(parts.sort().join("\0")).digest("hex").slice(0, 12));
+    }
+    return {
+      codes,
+      inputs: new Set(Object.keys(result.metafile.inputs)),
+      chunks,
+      imports,
+      files,
+      diagnostics: [...diagnostics].sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.message, b.message)),
+    };
+  };
+
+  return { rebuild, close };
 }

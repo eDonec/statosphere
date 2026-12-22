@@ -1,0 +1,624 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { join, resolve } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { build } from "../src/build/index.ts";
+import { createModelCache } from "../src/compiler/analyse/cache.ts";
+import { startApi } from "../src/compiler/ts/session.ts";
+import { defaults } from "../src/config/defaults.ts";
+import { type BuildState, classify } from "../src/dev/classify.ts";
+import { createEventStream } from "../src/dev/events.ts";
+import { createRenderer } from "../src/dev/renderer.ts";
+import { findTarget, startDevServer } from "../src/dev/server.ts";
+import { ignored, watchProject } from "../src/dev/watch.ts";
+import type { Route } from "../src/router/routes.ts";
+import { type DevProject, openDev } from "./helpers/dev.ts";
+import { removeSite, writeSite } from "./helpers/site.ts";
+import { utilityFiles } from "./helpers/utility-css.ts";
+
+const page = (file: string, pattern: string, params: string[] = []): Route => ({ kind: "page", pattern, file, layouts: [], params });
+
+describe("the change classifier", () => {
+  const state: BuildState = {
+    routes: [page("src/pages/index.tsx", "/")],
+    shell: "<html>",
+    server: "a",
+    chunks: new Map([["A_x", "/a-1.js"]]),
+    codes: new Map([["A_x", "1"]]),
+    stylesheets: new Map([["site.css", "/site-1.css"]]),
+  };
+  const cases: [string, Partial<BuildState>, string[]][] = [
+    ["nothing", {}, []],
+    ["server code", { server: "b" }, ["html"]],
+    ["a client chunk", { codes: new Map([["A_x", "2"]]) }, ["component"]],
+    ["only the file name of a chunk", { chunks: new Map([["A_x", "/a-2.js"]]) }, []],
+    ["both variants", { server: "b", codes: new Map([["A_x", "2"]]) }, ["html", "component"]],
+    ["a stylesheet", { stylesheets: new Map([["site.css", "/site-2.css"]]) }, ["css"]],
+    ["a new component", { server: "b", codes: new Map([["A_x", "1"], ["B_y", "1"]]) }, ["html"]],
+    ["the route list", { routes: [], server: "b" }, ["reload"]],
+    ["the shell", { shell: "<html lang>", server: "b" }, ["reload"]],
+  ];
+  for (const [what, change, expected] of cases) {
+    test(`${what} gives ${expected.join(" and ") || "no event"}`, () => {
+      assert.deepEqual(classify(state, { ...state, ...change }).map((event) => event.type), expected);
+    });
+  }
+});
+
+test("the model cache drops a changed module and the live modules that reach it", () => {
+  const cache = createModelCache();
+  const add = (file: string, live: boolean, ...imports: string[]): void => cache.set(file, { live, imports });
+  add("types.ts", false);
+  add("mid.tsx", false, "types.ts");
+  add("live.tsx", true, "mid.tsx");
+  add("other.tsx", true);
+  cache.invalidate(["types.ts"]);
+  assert.deepEqual(["types.ts", "mid.tsx", "live.tsx", "other.tsx"].map((file) => cache.get(file) !== undefined), [false, true, false, true]);
+});
+
+test("the watcher ignores packages, output and dot files, and keeps .env files", () => {
+  const root = resolve("site");
+  const skip = (path: string): boolean => ignored(root, join(root, "dist"), join(root, ...path.split("/")));
+  for (const path of ["node_modules/a.js", "src/node_modules/a.js", "dist/index.html", "dist.stato-new/a", ".git/HEAD", "src/.a.swp"]) assert.ok(skip(path), path);
+  for (const path of ["src/a.tsx", ".env", ".env.local", "distance/a.md"]) assert.ok(!skip(path), path);
+});
+
+test("a request path finds its page in every form", () => {
+  const routes = [page("src/pages/index.tsx", "/"), page("src/pages/about.tsx", "/about/")];
+  const config = { ...defaults(), site: "https://x.test", base: "/docs/" };
+  const url = (path: string): string | undefined => {
+    const target = findTarget({ config, routes }, path);
+    return target?.kind === "page" ? target.url : undefined;
+  };
+  for (const path of ["/docs/about/", "/docs/about", "/docs/about.html", "/docs/about/index.html"]) assert.equal(url(path), "/docs/about/", path);
+  assert.equal(url("/docs"), "/docs/");
+  assert.equal(url("/about/"), undefined);
+});
+
+const files: Readonly<Record<string, string>> = {
+  "stato.config.ts": 'export default { site: "https://example.com" };\n',
+  "tsconfig.json": JSON.stringify({
+    compilerOptions: { jsx: "preserve", jsxImportSource: "statosphere", types: ["statosphere"], module: "esnext", moduleResolution: "bundler", resolveJsonModule: true, strict: true },
+  }),
+  "public/robots.txt": "User-agent: *\n",
+  "content/note.md": "A note\n",
+  "src/types.ts": "export interface Item { id: string }\n",
+  "src/shape.ts": "export class Shape {}\nexport const shape = new Shape();\n",
+  "src/data.ts": "export const token = Math.random();\nexport const calls = { paths: 0 };\n",
+  "src/components/side.tsx": "export function Side() {\n  return <aside>side</aside>;\n}\n",
+  "src/components/picker.tsx": [
+    'import type { Item } from "../types.ts";',
+    "export function Picker({ items }: { items: Item[] }) {",
+    "  let picked = $state<string | number>(0);",
+    "  return <div class=\"picker\">{items.map((item) => <button onClick={() => (picked = item.id)}>x</button>)}<output>{String(picked)}</output></div>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/_layout.tsx": [
+    'import "../site.css";',
+    'import type { LayoutProps } from "statosphere";',
+    "export default function Layout({ children }: LayoutProps) {",
+    '  return <html lang="en"><head><meta charset="utf-8" /></head><body><nav>menu</nav>{children}</body></html>;',
+    "}",
+    "",
+  ].join("\n"),
+  "src/site.css": "body { margin: 0; }\n",
+  "src/pages/index.tsx": [
+    'import { Picker } from "../components/picker.tsx";',
+    'import { Side } from "../components/side.tsx";',
+    'import { Shape, shape } from "../shape.ts";',
+    "export default function Index() {",
+    '  return <main><h1>Home</h1><p id="same">{String(shape instanceof Shape)}</p><Side /><Picker items={[{ id: "7" }]} /></main>;',
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/posts/[id].tsx": [
+    'import { calls, token } from "../../data.ts";',
+    "export function paths() {",
+    "  calls.paths += 1;",
+    '  return [{ params: { id: "one" } }];',
+    "}",
+    "export default function Post({ params }: { params: { id: string } }) {",
+    '  return <main><h1>{params.id}</h1><p id="calls">{calls.paths}</p><p id="token">{token}</p></main>;',
+    "}",
+    "",
+  ].join("\n"),
+};
+
+const text = async (project: DevProject, path: string): Promise<{ status: number; body: string; headers: Headers }> => {
+  const response = await fetch(new URL(path, project.url), { redirect: "manual" });
+  return { status: response.status, body: await response.text(), headers: response.headers };
+};
+const types = (events: readonly { type: string }[]): string[] => events.map((event) => event.type);
+const byId = (html: string, id: string): string => new RegExp(`id="${id}">([^<]*)`).exec(html)?.[1] ?? "";
+
+describe("the dev server", () => {
+  let project: DevProject;
+  let kill: () => void = () => undefined;
+  before(async () => {
+    project = await openDev(writeSite("dev-server", files), {
+      session: {
+        createApi: (cwd) => {
+          const api = startApi(cwd);
+          let dead = false;
+          kill = () => {
+            dead = true;
+          };
+          const wrapped = {
+            batch: api.batch.bind(api),
+            close: () => api.close(),
+            createSnapshot: (options: object) => wrap(api.createSnapshot(options as never)),
+          };
+          type Snapshot = ReturnType<typeof api.createSnapshot>;
+          const wrap = (snapshot: Snapshot) => ({
+            dispose: () => snapshot.dispose(),
+            getConfiguredProject: snapshot.getConfiguredProject.bind(snapshot),
+            update(options: Parameters<Snapshot["update"]>[0]) {
+              if (dead) throw Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+              return wrap(snapshot.update(options) as Snapshot);
+            },
+          });
+          return wrapped as unknown as typeof api;
+        },
+      },
+    });
+  });
+  after(async () => {
+    await project.close();
+    assert.ok(!existsSync(join(project.root, "node_modules", ".cache", "statosphere-dev", String(project.server.port))), "the cache folder is removed");
+    removeSite("dev-server");
+  });
+
+  test("serves pages, public files and redirects, and 404 for the rest", async () => {
+    const home = await text(project, "/");
+    assert.equal(home.status, 200);
+    assert.match(home.body, /<script type="module" src="\/_stato\/entry\.js\?t=\d+"><\/script>/);
+    assert.equal((await text(project, "/robots.txt")).body, "User-agent: *\n");
+    const other = await text(project, "/posts/one?a=1");
+    assert.deepEqual([other.status, other.headers.get("location")], [302, "/posts/one/?a=1"]);
+    assert.equal((await text(project, "/posts/two/")).status, 404);
+    assert.equal((await text(project, "/%2e%2e/stato.config.ts")).status, 404);
+    assert.equal((await text(project, "/src/pages/index.tsx")).status, 404);
+  });
+
+  test("?nojs has no script of the compiler's and forbids the rest", async () => {
+    const { body, headers } = await text(project, "/?nojs");
+    assert.doesNotMatch(body, /<script/);
+    assert.match(headers.get("content-security-policy") ?? "", /^sandbox (?!.*allow-scripts)/);
+  });
+
+  test("refuses another Host, and a report from another origin", async () => {
+    const status = await new Promise((done, fail) => {
+      const { hostname, port } = new URL(project.url);
+      request({ hostname, port, headers: { host: "evil.example" } }, (res) => done(res.resume().statusCode)).on("error", fail).end();
+    });
+    assert.equal(status, 403);
+    const post = (headers: Record<string, string>): Promise<Response> =>
+      fetch(new URL("_stato/report", project.url), { method: "POST", headers, body: "{}" });
+    assert.equal((await post({ origin: "https://evil.example" })).status, 403);
+    assert.equal((await post({})).status, 400);
+  });
+
+  test("a port in use names --port", async () => {
+    await assert.rejects(startDevServer({ root: project.root, port: project.server.port, log: () => undefined }), /--port/);
+  });
+
+  test("an edit to a used-only-for-types module recompiles the live component", async () => {
+    const button = async (): Promise<string> => /<button[^>]*>/.exec((await text(project, "/")).body)?.[0] ?? "";
+    const chunk = async (): Promise<string> => {
+      const entry = /src="([^"]*entry[^"]*)"/.exec((await text(project, "/")).body)?.[1] ?? "";
+      const url = /from "([^"]*picker[^"]*)"/.exec((await text(project, entry)).body)?.[1] ?? "";
+      return (await text(project, url)).body;
+    };
+    assert.match(await button(), /data-v="7"/);
+    assert.doesNotMatch(await chunk(), /\+\$(el|hit)\.dataset\.v/);
+    const events = await project.after(() => project.edit("src/types.ts", "id: string", "id: number"));
+    assert.ok(types(events).includes("component"), types(events).join());
+    assert.match(await chunk(), /\+\$(el|hit)\.dataset\.v/);
+    await project.after(() => project.edit("src/types.ts", "id: number", "id: string"));
+  });
+
+  test("paths runs once until its module, or a file outside the graph, changes", async () => {
+    const read = async (): Promise<[string, string]> => {
+      const { body } = await text(project, "/posts/one/");
+      return [byId(body, "calls"), byId(body, "token")];
+    };
+    const first = await read();
+    assert.deepEqual(await read(), first);
+    assert.deepEqual(types(await project.after(() => project.edit("src/components/side.tsx", "side<", "aside<"))), ["html"]);
+    assert.deepEqual(await read(), first);
+    await project.after(() => project.edit("src/pages/posts/[id].tsx", "<h1>", "<h1 class=\"a\">"));
+    assert.deepEqual(await read(), [String(Number(first[0]) + 1), first[1]]);
+    assert.deepEqual(types(await project.after(() => project.write("content/note.md", "Another note\n"))), ["reload"]);
+    const fresh = await read();
+    assert.equal(fresh[0], "1");
+    assert.notEqual(fresh[1], first[1]);
+  });
+
+  test("instanceof still holds after an edit to another module", async () => {
+    await project.after(() => project.edit("src/pages/index.tsx", "Home", "Start"));
+    assert.equal(byId((await text(project, "/")).body, "same"), "true");
+  });
+
+  test("an error in a module keeps the last good page and clears with the next good build", async () => {
+    const good = (await text(project, "/")).body.replace(/t=\d+/, "");
+    const failing = await project.after(() => project.edit("src/components/picker.tsx", "(picked = item.id)", "picked.push(1)"));
+    assert.deepEqual(types(failing), ["error"]);
+    assert.match(JSON.stringify(failing[0]?.data.errors), /SS\d{4} {2}src\/components\/picker\.tsx/);
+    assert.equal((await text(project, "/")).body.replace(/t=\d+/, ""), good);
+    const fixed = await project.after(() => project.edit("src/components/picker.tsx", "picked.push(1)", "(picked = item.id)"));
+    assert.deepEqual(fixed[0]?.data.errors, []);
+  });
+
+  test("an error found only in the client build keeps the last good page too", async () => {
+    const before = (await text(project, "/")).body.replace(/t=\d+/, "");
+    const failing = await project.after(() => project.write("src/components/picker.tsx", `import { cwd } from "node:process";\n${(files["src/components/picker.tsx"] ?? "").replace("(picked = item.id)", "(picked = cwd())").replace('"picker"', '"changed"')}`));
+    assert.match(JSON.stringify(failing[0]?.data.errors), /SS1134/);
+    assert.equal((await text(project, "/")).body.replace(/t=\d+/, ""), before);
+    await project.after(() => project.write("src/components/picker.tsx", files["src/components/picker.tsx"] ?? ""));
+  });
+
+  test("an error thrown while rendering is an error page, and goes away with the edit that fixes it", async () => {
+    await project.after(() => project.edit("src/components/side.tsx", "return <aside", "if (Math.random() < 2) throw new Error(\"no side\");\n  return <aside"));
+    const { status, body } = await text(project, "/");
+    assert.equal(status, 500);
+    assert.match(body, /no side/);
+    await project.after(() => project.edit("src/components/side.tsx", "if (Math.random() < 2) throw new Error(\"no side\");\n", ""));
+    assert.equal((await text(project, "/")).status, 200);
+  });
+
+  test("a page can be added, renamed and removed", async () => {
+    assert.deepEqual(types(await project.after(() => project.write("src/pages/new.tsx", 'import { Side } from "../components/side.tsx";\nexport default function New() {\n  return <main><Side /></main>;\n}\n'))), ["reload"]);
+    assert.equal((await text(project, "/new/")).status, 200);
+    assert.deepEqual(types(await project.after(() => project.remove("src/pages/new.tsx"))), ["reload"]);
+    assert.equal((await text(project, "/new/")).status, 404);
+  });
+
+  test("the root layout reloads for its shell and not for its content", async () => {
+    assert.deepEqual(types(await project.after(() => project.edit("src/pages/_layout.tsx", "menu", "the menu"))), ["html"]);
+    assert.deepEqual(types(await project.after(() => project.edit("src/pages/_layout.tsx", "<body>", '<body class="x">'))), ["reload"]);
+  });
+
+  test("the compiler exiting between two edits does not stop the next one", async () => {
+    kill();
+    await project.after(() => project.edit("src/pages/index.tsx", "Start", "After"));
+    assert.match((await text(project, "/")).body, /<h1>After<\/h1>/);
+  });
+
+  test("a build beside the dev server neither reloads it nor removes its files", async () => {
+    const seen = project.events.length;
+    assert.ok((await build({ root: project.root, workers: 1 })).ok);
+    await project.after(() => project.write("content/note.md", "After the build\n"));
+    assert.deepEqual(types(project.events.slice(seen)), ["reload"]);
+    assert.equal((await text(project, "/")).status, 200);
+  });
+});
+
+describe("a CSS plugin that reads class names in other files, in dev", () => {
+  let project: DevProject;
+  const side = "src/components/side.tsx";
+  before(async () => {
+    project = await openDev(writeSite("dev-utilities", { ...files, ...utilityFiles }));
+  });
+  after(async () => {
+    await project.close();
+    removeSite("dev-utilities");
+  });
+
+  const css = async (): Promise<string> => {
+    const href = /<link rel="stylesheet" href="([^"]+)">/.exec((await text(project, "/")).body)?.[1] ?? "";
+    return (await text(project, href)).body;
+  };
+
+  test("a new class in a .tsx file updates the stylesheet and sends css", async () => {
+    assert.doesNotMatch(await css(), /u-red/);
+    assert.deepEqual(types(await project.after(() => project.edit(side, "<aside>", '<aside class="u-red">'))), ["css", "html"]);
+    assert.match(await css(), /\.u-red/);
+  });
+
+  test("a .tsx edit that leaves the generated CSS unchanged sends no css", async () => {
+    assert.deepEqual(types(await project.after(() => project.edit(side, "side<", "other<"))), ["html"]);
+  });
+
+  test("an edit to a scanned file no module imports rebuilds the stylesheet and reloads", async () => {
+    await project.after(() => project.write("src/notes.md", "Nothing yet\n"));
+    assert.doesNotMatch(await css(), /u-teal/);
+    assert.deepEqual(types(await project.after(() => project.write("src/notes.md", "Now u-teal\n"))), ["reload"]);
+    assert.match(await css(), /\.u-teal/);
+  });
+
+  test("a plugin error after such an edit is shown, and fixing the file clears it with a reload", async () => {
+    const good = await css();
+    assert.deepEqual(types(await project.after(() => project.write("src/notes.md", "u-throw\n"))), ["error"]);
+    assert.equal(await css(), good);
+    assert.deepEqual(types(await project.after(() => project.write("src/notes.md", "u-olive\n"))), ["reload"]);
+    assert.match(await css(), /\.u-olive/);
+  });
+
+  for (const [how, name, message] of [
+    ["thrown", "u-throw", /the utilities plugin threw/],
+    ["returned", "u-fail", /the utilities plugin failed/],
+  ] as const) {
+    test(`an error ${how} by the plugin is shown, the last good build stays, and a fix clears it`, async () => {
+      const good = await css();
+      const failing = await project.after(() => project.edit(side, "u-red", name));
+      assert.deepEqual(types(failing), ["error"]);
+      assert.match(JSON.stringify(failing[0]?.data.errors), message);
+      assert.equal(await css(), good);
+      assert.match((await text(project, "/")).body, /class="u-red"/);
+      const fixed = await project.after(() => project.edit(side, name, "u-red"));
+      assert.deepEqual(fixed[0]?.data.errors, []);
+      assert.equal(await css(), good);
+    });
+  }
+});
+
+describe("the dev server after a failure or an unusual edit", () => {
+  let project: DevProject;
+  const extra = {
+    ...files,
+    "src/one.css": "p { color: red; }\n",
+    "src/two.css": "p { color: blue; }\n",
+    "src/price.ts": "export type Price = number;\nexport const free: Price = 0;\n",
+    "src/entry.ts": 'import type { Price } from "./price.ts";\nexport interface Entry { price: Price }\n',
+    "src/deep.ts": "export const deep = (): number => 1;\n",
+    "src/mid.ts": 'import { deep } from "./deep.ts";\nexport const mid = (): number => deep();\n',
+    "src/components/tag.tsx": [
+      'import type { Entry } from "../entry.ts";',
+      'import { mid } from "../mid.ts";',
+      "export function Tag({ entries }: { entries: Entry[] }) {",
+      "  let last = $state<string | number>(0);",
+      "  return <div class=\"tag\">{entries.map((entry) => <button onClick={() => (last = entry.price)}>x</button>)}<i onClick={() => (last = mid())}>m</i><output>{String(last)}</output></div>;",
+      "}",
+      "",
+    ].join("\n"),
+    "src/pages/tag.tsx": 'import { Tag } from "../components/tag.tsx";\nimport { free } from "../price.ts";\nexport default function Page() {\n  return <main><Tag entries={[{ price: free }]} /></main>;\n}\n',
+    "src/pages/my page.tsx": "export default function Page() {\n  return <main>spaced</main>;\n}\n",
+    "src/pages/\u65e5\u672c.tsx": "export default function Page() {\n  return <main>named</main>;\n}\n",
+    "src/pages/404.tsx": "export default function Lost() {\n  return <main>lost</main>;\n}\n",
+  };
+  before(async () => {
+    project = await openDev(writeSite("dev-failures", extra));
+  });
+  after(async () => {
+    await project.close();
+    removeSite("dev-failures");
+  });
+  const restore = (file: keyof typeof extra | string): Promise<unknown> => project.after(() => project.write(file, (extra as Record<string, string>)[file] ?? ""));
+  const side = "src/components/side.tsx";
+
+  for (const [what, broken] of [
+    ["a compile error", "export function Side() {\n  let n = $state([0]);\n  return <aside onClick={() => n.push(1)}>{n.length}</aside>;\n}\n"],
+    ["a syntax error", "export function Side() {\n  return <aside>side</aside;\n}\n"],
+  ] as const) {
+    test(`${what} in a module nothing imports any more is gone with the import`, async () => {
+      assert.deepEqual(types(await project.after(() => project.write(side, broken))), ["error"]);
+      const events = await project.after(() => project.write("src/pages/index.tsx", "export default function Index() {\n  return <main>alone</main>;\n}\n"));
+      assert.deepEqual(events[0]?.data.errors, []);
+      assert.match((await text(project, "/")).body, /alone/);
+      await restore(side);
+      await restore("src/pages/index.tsx");
+    });
+  }
+
+  test("a syntax error is shown at its own line of the source", async () => {
+    const events = await project.after(() => project.write(side, "\n\nexport function Side() {\n  let shut = $state(false);\n  return <aside onClick={() => (shut = = !shut)}>{String(shut)}</aside>;\n}\n"));
+    assert.match(JSON.stringify(events[0]?.data.errors), /src\/components\/side\.tsx:5:40.*shut = = !shut/);
+    await restore(side);
+  });
+
+  test("the edit that fixes a crash of the render worker is applied at once", async () => {
+    await project.after(() => project.edit(side, "return", 'Promise.reject(new Error("late"));\n  return'));
+    await text(project, "/");
+    await new Promise((done) => setTimeout(done, 100));
+    assert.deepEqual(types(await project.after(() => project.edit(side, 'Promise.reject(new Error("late"));\n  ', ""))), ["html"]);
+    assert.equal((await text(project, "/")).status, 200);
+  });
+
+  test("the last good build outlives a new worker while a new page does not compile", async () => {
+    await project.after(() => project.write("src/pages/broken.tsx", "export default function Page() {\n  return <main className=\"a\">x</main>;\n}\n"));
+    await project.after(() => project.write("content/note.md", "Changed\n"));
+    assert.equal((await text(project, "/")).status, 200);
+    await project.after(() => project.remove("src/pages/broken.tsx"));
+  });
+
+  test("the last good build outlives many server builds whose CSS fails", async () => {
+    await project.after(() => project.write("src/site.css", '@import "./missing.css";\n'));
+    for (const word of ["a", "b", "c", "d"]) await project.after(() => project.write(side, (files[side] ?? "").replace("side<", `${word}<`)));
+    await project.after(() => project.write("content/note.md", "Changed again\n"));
+    assert.equal((await text(project, "/")).status, 200);
+    await restore("src/site.css");
+    await restore(side);
+  });
+
+  test("swapping two stylesheet imports sends html", async () => {
+    const layout = "src/pages/_layout.tsx";
+    await project.after(() => project.edit(layout, 'import "../site.css";', 'import "../one.css";\nimport "../two.css";'));
+    assert.deepEqual(types(await project.after(() => project.edit(layout, 'import "../one.css";\nimport "../two.css";', 'import "../two.css";\nimport "../one.css";'))), ["html"]);
+    await restore(layout);
+  });
+
+  test("a type reached through two type-only imports recompiles the live component", async () => {
+    const chunk = async (): Promise<string> => {
+      const entry = /src="([^"]*entry[^"]*)"/.exec((await text(project, "/tag/")).body)?.[1] ?? "";
+      const url = /from "([^"]*tag[^"]*)"/.exec((await text(project, entry)).body)?.[1] ?? "";
+      return (await text(project, url)).body;
+    };
+    assert.match(await chunk(), /\+\$(el|hit)\.dataset\.v/);
+    await project.after(() => project.write("src/price.ts", 'export type Price = string;\nexport const free: Price = "abc";\n'));
+    assert.doesNotMatch(await chunk(), /\+\$(el|hit)\.dataset\.v/);
+    await restore("src/price.ts");
+  });
+
+  test("a stylesheet imported deep below a handler's module is linked", async () => {
+    await project.after(() => project.write("src/deep.ts", `import "./one.css";\n${extra["src/deep.ts"]}`));
+    const hrefs = [...(await text(project, "/tag/")).body.matchAll(/stylesheet" href="([^"]+)"/g)].map((match) => match[1] ?? "");
+    const sheets = await Promise.all(hrefs.map(async (href) => (await text(project, href)).body));
+    assert.match(sheets.join(""), /color: ?red/);
+    await restore("src/deep.ts");
+  });
+
+  test("a page whose name needs encoding is served, and redirected to once", async () => {
+    for (const [path, body] of [["/my%20page/", /spaced/], ["/%E6%97%A5%E6%9C%AC/", /named/]] as const) {
+      const page = await text(project, path);
+      assert.equal(page.status, 200, path);
+      assert.match(page.body, body);
+      const short = await text(project, path.slice(0, -1));
+      assert.deepEqual([short.status, short.headers.get("location")], [302, path]);
+    }
+  });
+
+  test("a data file saved together with a new module reloads the page", async () => {
+    const events = await project.after(() => {
+      project.write("content/note.md", "Together\n");
+      project.write("src/helper.ts", "export const helper = 1;\n");
+    });
+    assert.deepEqual(types(events), ["reload"]);
+  });
+
+  test("a .json file nothing imports recycles the worker and rebuilds nothing", async () => {
+    await project.after(() => project.write("content/data.json", "{}\n"));
+    const versions = project.log.length;
+    assert.deepEqual(types(await project.after(() => project.write("content/data.json", '{ "a": 1 }\n'))), ["reload"]);
+    assert.ok(Number(/in (\d+) ms/.exec(project.log.slice(versions).join())?.[1]) < 60, project.log.slice(versions).join());
+  });
+
+  test("a .json file read for its type recompiles the live component", async () => {
+    const chunk = async (): Promise<string> => {
+      const entry = /src="([^"]*entry[^"]*)"/.exec((await text(project, "/numbers/")).body)?.[1] ?? "";
+      const url = /from "([^"]*numbers[^"]*)"/.exec((await text(project, entry)).body)?.[1] ?? "";
+      return (await text(project, url)).body;
+    };
+    await project.after(() => {
+      project.write("src/numbers.json", '[{ "v": 1 }]\n');
+      project.write("src/components/numbers.tsx", 'import type list from "../numbers.json";\nexport function Numbers({ items }: { items: typeof list }) {\n  let last = $state<string | number>(0);\n  return <div>{items.map((item) => <button onClick={() => (last = item.v)}>x</button>)}<output>{String(last)}</output></div>;\n}\n');
+      project.write("src/pages/numbers.tsx", 'import { Numbers } from "../components/numbers.tsx";\nimport list from "../numbers.json";\nexport default function Page() {\n  return <main><Numbers items={list} /></main>;\n}\n');
+    });
+    assert.match(await chunk(), /\+\$(el|hit)\.dataset\.v/);
+    await project.after(() => project.write("src/numbers.json", '[{ "v": "one" }]\n'));
+    assert.doesNotMatch(await chunk(), /\+\$(el|hit)\.dataset\.v/);
+  });
+
+  test("a chunk's source map is served with the source", async () => {
+    const entry = /src="([^"]*entry[^"]*)"/.exec((await text(project, "/")).body)?.[1] ?? "";
+    const url = /from "([^"]*picker[^"]*)"/.exec((await text(project, entry)).body)?.[1] ?? "";
+    const map = JSON.parse((await text(project, `${url}.map`)).body) as { sources: string[] };
+    assert.ok(map.sources.some((source) => source.endsWith("src/components/picker.tsx")));
+  });
+
+  test("a page the server no longer remembers reloads itself", async () => {
+    assert.equal((await text(project, "/_stato/entry.js?t=999999")).body, "location.reload();\n");
+  });
+
+  test("paths runs again when a module the page imports changes, and is named in the log when slow", async () => {
+    const calls = async (): Promise<string> => byId((await text(project, "/posts/one/")).body, "calls");
+    const first = Number(await calls());
+    await project.after(() => project.write("src/data.ts", `${files["src/data.ts"]}export const more = 1;\n`));
+    assert.equal(await calls(), "1");
+    assert.ok(first >= 1);
+    await project.after(() => project.edit("src/pages/posts/[id].tsx", "export function paths() {", "export async function paths() {\n  await new Promise((done) => setTimeout(done, 150));"));
+    await calls();
+    assert.match(project.log.join("\n"), /`paths` in src\/pages\/posts\/\[id\]\.tsx took \d+ ms/);
+    await restore("src/data.ts");
+  });
+
+  test("an edit to the config or to tsconfig.json reopens the site", async () => {
+    assert.deepEqual(types(await project.after(() => project.write("stato.config.ts", 'export default { site: "https://example.com", assetsDir: "_other" };\n'))), ["reload"]);
+    assert.match((await text(project, "/")).body, /src="\/_other\/entry\.js/);
+    assert.deepEqual(types(await project.after(() => project.write("stato.config.ts", files["stato.config.ts"] ?? ""))), ["reload"]);
+    assert.deepEqual(types(await project.after(() => project.write("tsconfig.json", `${files["tsconfig.json"]}\n`))), ["reload"]);
+    assert.equal((await text(project, "/")).status, 200);
+  });
+
+  test("a page asked for while it is being built is served, not a 404", async () => {
+    let early: Promise<{ status: number }> | undefined;
+    await project.after(() => {
+      project.write("src/pages/fresh.tsx", "export default function Page() {\n  return <main>fresh</main>;\n}\n");
+      setTimeout(() => {
+        early = text(project, "/fresh/");
+      }, 70);
+    });
+    assert.equal((await early)?.status, 200);
+  });
+
+  test("?nojs has no script on an error page either", async () => {
+    await project.after(() => project.edit(side, "return", 'if (Math.random() < 2) throw new Error("no side");\n  return'));
+    const page = await text(project, "/?nojs");
+    assert.equal(page.status, 500);
+    assert.doesNotMatch(page.body, /<script/);
+    assert.match(page.headers.get("content-security-policy") ?? "", /^sandbox /);
+    await restore(side);
+  });
+
+  test("a report cannot write control characters to the terminal", async () => {
+    const { body } = await text(project, "/");
+    const component = /data-c="(Picker_\w+)"/.exec(body)?.[1];
+    assert.ok(component);
+    const seen = project.log.length;
+    for (const code of ["SS4001", "SS4003"]) {
+      await fetch(new URL("_stato/report", project.url), { method: "POST", body: JSON.stringify({ code, component, index: 0, values: ["\u001b[2J\u009b2J\nBuilt in 3 ms", "\u001b"] }) });
+    }
+    const logged = project.log.slice(seen).join("");
+    assert.ok([...logged].every((char) => char === "\n" || (char >= " " && !(char >= "\u007f" && char <= "\u009f"))), JSON.stringify(logged));
+    assert.doesNotMatch(logged, /^Built in 3 ms/m);
+  });
+});
+
+test("the render worker is restarted after 50 loads", async () => {
+  const root = writeSite("dev-recycle", { "entry.mjs": "export const routes = {};\n" });
+  const log: string[] = [];
+  const renderer = createRenderer((line) => log.push(line));
+  try {
+    const site = { site: "https://x.test", base: "/", urls: "directory", assetsDir: "_stato", routes: [] } as const;
+    for (let load = 0; load < 50; load += 1) await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site);
+    assert.deepEqual(log, []);
+    await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site);
+    assert.match(log.join(), /Restarting the render worker after 50 rebuilds/);
+  } finally {
+    await renderer.recycle();
+    removeSite("dev-recycle");
+  }
+});
+
+test("an event stream closed before it is added is not kept", () => {
+  const stream = createEventStream("id");
+  let writes = 0;
+  const res = { destroyed: true, writeHead: () => undefined, write: () => (writes += 1), on: () => undefined, end: () => undefined };
+  stream.add(res as never, { type: "html" }, 1);
+  stream.send([{ type: "html" }], 2);
+  assert.equal(writes, 0);
+});
+
+test("a folder replaced within one collection is still watched", async () => {
+  const root = writeSite("dev-watch", { "src/components/a.ts": "1" });
+  const batches: string[][] = [];
+  const watcher = watchProject({
+    root,
+    outDir: () => join(root, "dist"),
+    onChange: ({ added, changed, removed }) => batches.push([...added, ...changed, ...removed].map((file) => file.slice(root.length + 1).replaceAll("\\", "/"))),
+    onError: (error) => assert.fail(error),
+  });
+  const seen = async (count: number): Promise<void> => {
+    const end = Date.now() + 5000;
+    while (batches.length < count && Date.now() < end) await new Promise((done) => setTimeout(done, 10));
+  };
+  try {
+    await new Promise((done) => setTimeout(done, 100));
+    const dir = join(root, "src", "components");
+    rmSync(dir, { recursive: true });
+    mkdirSync(dir);
+    writeFileSync(join(dir, "a.ts"), "22");
+    await seen(1);
+    await new Promise((done) => setTimeout(done, 150));
+    const count = batches.length;
+    assert.ok(count > 0);
+    writeFileSync(join(dir, "a.ts"), "333");
+    await seen(count + 1);
+    assert.deepEqual(batches.slice(count), [["src/components/a.ts"]]);
+  } finally {
+    watcher.close();
+    removeSite("dev-watch");
+  }
+});

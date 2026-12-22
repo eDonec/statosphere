@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { cp, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2005 from "../compiler/diagnostics/ss2005.ts";
 
@@ -14,7 +15,7 @@ export const oldSuffix = ".stato-old";
 
 export async function removeLeftovers(outDir: string): Promise<void> {
   await rm(outDir + newSuffix, { recursive: true, force: true });
-  if (!existsSync(outDir) && existsSync(outDir + oldSuffix)) await rename(outDir + oldSuffix, outDir);
+  if (!existsSync(outDir) && existsSync(outDir + oldSuffix)) await move(outDir + oldSuffix, outDir);
   await rm(outDir + oldSuffix, { recursive: true, force: true });
 }
 
@@ -60,14 +61,26 @@ async function fill(target: string, publicDir: string, files: readonly OutputFil
   }
 }
 
+async function move(from: string, to: string): Promise<void> {
+  for (let wait = 10; ; wait *= 2) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      const held = error instanceof Error && "code" in error && ["EPERM", "EACCES", "EBUSY"].includes(String(error.code));
+      if (!held || process.platform !== "win32" || wait > 1000) throw error;
+      await setTimeout(wait);
+    }
+  }
+}
+
 async function swap(outDir: string): Promise<void> {
   const old = outDir + oldSuffix;
   const moved = existsSync(outDir);
-  if (moved) await rename(outDir, old);
+  if (moved) await move(outDir, old);
   try {
-    await rename(outDir + newSuffix, outDir);
+    await move(outDir + newSuffix, outDir);
   } catch (error) {
-    if (moved) await rename(old, outDir);
+    if (moved) await move(old, outDir);
     throw error;
   }
   await rm(old, { recursive: true, force: true });

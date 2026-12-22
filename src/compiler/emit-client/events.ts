@@ -1,6 +1,6 @@
 import type { ComponentModel, Handler, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, markerSelector, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
 
 function bodyRanges(handler: Handler): readonly Range[] {
   return handler.source.kind === "inline" ? [handler.source.fn] : [];
@@ -51,7 +51,12 @@ function writeBody(
 }
 
 function selector(component: ComponentModel, handler: Handler): string {
-  return JSON.stringify(`[data-r=${component.id}${handler.element}]`);
+  return markerSelector(component, handler.element);
+}
+
+function listenerOptions(component: ComponentModel, capture: boolean): string {
+  if (!component.dev) return capture ? ", true" : "";
+  return `, { ${capture ? "capture: true, " : ""}signal: $stop.signal }`;
 }
 
 function needsMatch(component: ComponentModel, handler: Handler): boolean {
@@ -69,7 +74,7 @@ function writeDelegated(out: Splice, component: ComponentModel, source: string, 
     out.insert(`${indent.repeat(2)}const $hit = ${hit};\n`);
     out.insert(`${indent.repeat(2)}if ($hit) {\n`);
     writeBody(out, component, source, only, indent.repeat(3), flush, "$hit");
-    out.insert(`${indent.repeat(2)}}\n${indent}});\n`);
+    out.insert(`${indent.repeat(2)}}\n${indent}}${listenerOptions(component, false)});\n`);
     return;
   }
   const matched = group.some((handler) => needsMatch(component, handler));
@@ -82,12 +87,12 @@ function writeDelegated(out: Splice, component: ComponentModel, source: string, 
     writeBody(out, component, source, handler, indent.repeat(3), flush, "$hit");
     out.insert(`${indent.repeat(2)}}`);
   });
-  out.insert(`\n${indent}});\n`);
+  out.insert(`\n${indent}}${listenerOptions(component, false)});\n`);
 }
 
 function writeListener(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, target: string, depth: string, close: string): void {
   const event = JSON.stringify(handler.event);
-  const phase = handler.capture ? ", true" : "";
+  const phase = listenerOptions(component, handler.capture);
   const from = handler.source;
   const wrapped = flush && handler.assignsMask !== 0;
   if (from.kind === "named" && !wrapped) {

@@ -238,6 +238,7 @@ export default defineConfig({
 | `load`           | see 10.3      | `visibleMargin`, `idleTimeout`                                                                           |
 | `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links                                   |
 | `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin    |
+| `workers`        | `"auto"`      | The most render workers a build opens, a whole number of at least 1. `"auto"` allows one per processor less one ([section 17.1](#171-steps)) |
 
 The config file is bundled with esbuild on its own, before the site's builds, so it may be TypeScript.
 
@@ -251,7 +252,9 @@ The config file is bundled with esbuild on its own, before the site's builds, so
 | `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output                 |
 | `stato explain <name>` | Prints one component's server module, client module, markers and captures. Answers "what ships?"  |
 
-Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)).
+Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)).
+
+`stato dev` defaults to `--port 5173` and `--host localhost`, and checks the `Host` header of every request by the rule below. A `--host` other than `localhost` prints a warning that source is exposed to the network. A port in use is an error.
 
 `stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1`. On `localhost` it listens on both `127.0.0.1` and `::1`. With `--host`, a request whose `Host` header names another host is refused: `--host localhost` accepts `localhost`, `127.0.0.1` and `[::1]`, and `--host 0.0.0.0` or `--host ::` accepts those and the addresses of the machine's own network interfaces, so another device on the network can open the preview by IP address.
 
@@ -452,7 +455,7 @@ let rows = $state<Row[]>([]);
 - The initialiser runs at build time. If it is not a compile-time literal, its value is captured ([section 8.8](#88-captures)). A literal is a number, a negative number, a string, a template with no substitution, a boolean, `null`, or an array or object literal of those; it is written into the chunk and not captured.
 - Each instance has its own state.
 - Assigning with `=`, `+=`, `++` and the other assignment operators triggers a flush. Assignment is allowed only in client code (`SS1101`).
-- State is **replaced, never mutated**. `rows.push(x)` and `user.name = "x"` are `SS1102` with the fix in the message (`rows = [...rows, x]`). The check sees mutations written on the state variable itself. One made through an alias, or inside a function the value is passed to, is not caught at compile time; in dev, state values are frozen, so it throws there.
+- State is **replaced, never mutated**. `rows.push(x)` and `user.name = "x"` are `SS1102` with the fix in the message (`rows = [...rows, x]`). The check sees mutations written on the state variable itself. One made through an alias, or inside a function the value is passed to, is not caught at compile time; in dev, state values are frozen, deeply through plain objects and arrays, when they are initialised and at the end of each run, so it throws there.
 - Assigning a value that is `Object.is`-equal to the current one does nothing. The compiler emits the check only where an effect could observe the difference: a binding writes the same value to the DOM again, which cannot be seen.
 - A component may declare at most 31 state variables (`SS1103`). The flush uses one bit per variable.
 - State cannot be exported, returned or passed to a non-JSX function as a reference. Reading it passes its current value.
@@ -1332,7 +1335,7 @@ import "./tabs.css";
 - **Order is global and deterministic.** All CSS files have one site-wide order (import order from the root layout down, ties broken by path). Inside every stylesheet the files keep that order. With `css: "site"` the same two files never swap between pages. With `css: "split"` the layout chain's CSS always comes before the components' CSS, so a component file can come after a layout file that follows it in the site-wide order. Use `@layer` for anything order-sensitive.
 - esbuild bundles and minifies CSS and resolves `@import` and `url()`.
 - Class names are not scoped. Scoping is the author's convention, or native `@scope`.
-- Preprocessors and utility frameworks plug in through `esbuildPlugins`.
+- Preprocessors and utility frameworks plug in through `esbuildPlugins`. In dev the CSS build and those plugins run again after an edit to any module of the site, because a plugin may write rules for class names it finds there. On a site with plugins, so does an edit to a watched file no build reads, such as Markdown a plugin scans.
 
 ### 15.2 Assets
 
@@ -1406,7 +1409,7 @@ For each component module:
 
 - In a build, each live component gets an id of four letters, taken from a hash of its module path relative to `srcDir` (or its package name and path inside the package) and its export name (its function name when it is not exported). An id therefore depends only on the component itself: adding or removing another component changes no existing id, chunk or page. If two components collide, both take a fifth letter from their hashes; two ids still equal at five letters stop the build with an error that names both components. A marker is the id followed by a decimal number, so ids and markers cannot be confused.
 - The examples in this document use one-letter ids for readability.
-- In dev, the id is the component name and a short path hash, and markers read `Counter.1`.
+- In dev, the id is the component name, `_` and the letters of its build id (`Counter_uhwz`), and a marker is the id, a dot and the number (`Counter_uhwz.1`).
 - An element has at most one marker. All of its bindings, handlers and refs share it. The root has no marker: its bindings and handlers use the attach function's parameter.
 - The compiler's attributes follow the author's: `data-c` then `data-p` on a root; `data-r`, `data-i`, `data-v` on a marked element.
 - Marker numbers follow source order.
@@ -1417,7 +1420,7 @@ The same sources, config and dependency versions must produce byte-identical out
 
 ### 16.7 Source maps
 
-Dev serves source maps for client chunks. Handler, effect and `$client` bodies keep their original positions, so breakpoints set in the `.tsx` file work. Generated glue maps to the component's declaration. Builds emit no source maps unless `--sourcemap` is passed.
+Dev serves source maps for client chunks. Handler, effect and `$client` bodies keep their original positions, so breakpoints set in the `.tsx` file work. Generated glue maps to the component's declaration. Builds emit no source maps unless `--sourcemap` is passed; it writes a `.map` file beside each chunk.
 
 ## 17. Build output
 
@@ -1427,7 +1430,7 @@ Dev serves source maps for client chunks. Handler, effect and `$client` bodies k
 2. Start the TypeScript compiler and load the project.
 3. Build the **server graph** with esbuild (platform `node`, packages external except source packages, [16.1](#161-shape)) through the compiler plugin. It is written as one file per module, with a content hash in each file name, so an edit reloads only the modules that changed.
 4. Run the **CSS build**, from the stylesheet imports the server build recorded ([15.1](#151-css)).
-5. Run every `paths` function. Render every page with the server modules. Each render returns the HTML plus what the page used. Then bundle the **client graph** with esbuild (ESM, splitting, minified, platform `browser`), with one entry per live component, behaviour and store that some page rendered. It runs after render because a component no page renders could otherwise move a helper into a shared chunk that a rendered page then loads; its entry list still comes from the server build.
+5. Run every `paths` function. Render every page with the server modules. Each render returns the HTML plus what the page used. Then bundle the **client graph** with esbuild (ESM, splitting, minified, platform `browser`), with one entry per live component, behaviour and store that some page rendered. It runs after render because a component no page renders could otherwise move a helper into a shared chunk that a rendered page then loads; its entry list still comes from the server build. A build starts with one render worker, or one per dynamic route up to four, and opens more only while pages or `paths` are still waiting after as long as opening a worker took, up to `workers`. The number never changes the output.
 6. For each page, write the entry, preloads, stylesheet links and CSP into the head.
 7. Check links, budgets and reserved names.
 8. Write `outDir`: pages, the chunks and CSS that at least one page references, assets, `public/`, redirect stubs and the manifest. The build writes to a fresh directory and replaces `outDir` only on success, so no file from an earlier build survives.
@@ -1520,7 +1523,11 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 - One TypeScript 7 project kept open and updated incrementally for the compiler's type queries. The dev server does **not** report type errors; `stato check` and the editor do. If the compiler process exits, the dev server starts it again and reloads the project.
 - A page request renders that page with the current server modules. `paths` results are cached until the route's page module or anything it imports changes, any project file outside the import graph changes, or the render worker is recycled.
 - Updates are pushed over Server-Sent Events at `/_stato/events`. No WebSocket, no extra dependency.
-- The dev client, about 200 lines, is served at `/_stato/dev.js` and loaded only in dev.
+- The dev server's own paths sit under `base` and `assetsDir`, which is `/_stato/` by default.
+- It compiles every live component, whether or not a page renders it. It does not run the checks that need the whole site: `SS2005`, `SS2010`, and `SS2003` between two dynamic routes.
+- A page asked for by another form of its URL (`/about`, `/about/index.html`) is redirected to its own URL. An unknown path gets the 404 page.
+- The watcher ignores `node_modules`, `outDir`, and names that start with a dot, except `.env` files.
+- The dev client, about 500 lines with its overlay and checks, is served at `/_stato/dev.js` and loaded only in dev.
 
 ### 18.2 What differs from a build
 
@@ -1549,20 +1556,28 @@ The dev client keeps the last server HTML it received for the page. Updates are 
 | Client code of a component          | `component` | Disposes each instance, restores its root to the server HTML, imports the new chunk, attaches again |
 | Both, in one component              | both        | Applies `html` first, then `component`                                                              |
 | CSS                                 | `css`       | Swaps the stylesheet's URL                                                                          |
-| Config, routes, a layout's document | `reload`    | Reloads the page                                                                                    |
+| Config, routes, the `<html>` or `<body>` tag or the `<head>` element of the root layout, any watched file no build reads | `reload`    | Reloads the page. The CSS is rebuilt first when the site has plugins |
 | Compile or render error             | `error`     | Shows an overlay with the code, message, code frame and fix. Cleared by the next good build         |
 
 Rules for the `html` diff:
 
 - A live root whose server HTML did not change is left alone, with its state.
 - A live root whose server HTML changed is disposed, replaced and attached fresh.
-- Everything else is patched in place: same tag, sync attributes and recurse; different tag, replace.
+- Everything else is patched in place: same tag, sync attributes and recurse; different tag, replace. Equal children at both ends of a list are matched first, so an inserted element does not disturb its neighbours.
+- A new or changed `<script>` the author wrote reloads the page, and so does a change to a part of the document the dev client can no longer match with the server HTML.
+
+Rules for `component`:
+
+- A component has changed when the code of its chunks has. Source maps and hashed file names do not count, so moving a component within its file keeps its state.
+- When its root holds elements that an enclosing live component rendered, that component's root is restored too.
+
+While there are errors, pages come from the last good build with the overlay over them. Before the first good build, every page is an error page that reloads when one arrives.
 
 State is reset when a component's client code changes. Keeping state across such edits is a later improvement ([section 28](#28-open-questions)).
 
 ### 18.4 Dev checks
 
-These run only in dev and are reported in the console and overlay:
+These run only in dev and are reported as warnings, in the console and in a panel of the overlay that does not cover the page:
 
 | Code     | Check                                                                                     |
 | -------- | ----------------------------------------------------------------------------------------- |
@@ -1577,8 +1592,8 @@ These run only in dev and are reported in the console and overlay:
 
 ### 18.5 Dev conveniences
 
-- `?nojs` on any URL serves the page with no scripts, to check the no-JavaScript experience.
-- `?explain` shows each live root's component, bytes, captures and load strategy as an overlay.
+- `?nojs` on any URL serves the page with no scripts, to check the no-JavaScript experience. The compiler's script is left out and a `sandbox` policy turns scripting off, so the author's scripts do not run and `<noscript>` is shown.
+- `?explain` shows each live root's component, bytes, captures and load strategy as an overlay. The bytes are those of a build.
 
 ## 19. Hosting and deploy
 
@@ -1644,7 +1659,7 @@ StatoSphere does not upload the output. Any tool that does should follow this or
 
 ## 20. Diagnostics
 
-Every diagnostic has a code, a one-line message, the source location and a suggested fix. Codes are stable. `1xxx` are compile errors, `2xxx` build errors found while rendering, `3xxx` warnings and `4xxx` dev run-time checks ([18.4](#184-dev-checks)). Two `1xxx` codes, `SS1120` and `SS1320`, are reported at build render, because they depend on what a component outputs.
+Every diagnostic has a code, a one-line message, the source location and a suggested fix. Codes are stable. `1xxx` are compile errors, `2xxx` build errors found while rendering, `3xxx` warnings and `4xxx` dev run-time checks ([18.4](#184-dev-checks)). Two `1xxx` codes, `SS1120` and `SS1320`, are reported at build render, because they depend on what a component outputs. A syntax error is TypeScript's own: it stops the build with TypeScript's message at its place in the source, and has no `SS` code.
 
 | Code     | Meaning                                                                                           |
 | -------- | ------------------------------------------------------------------------------------------------- |
@@ -1853,7 +1868,7 @@ Milestone 1 measured the rows of the first table; each later row is measured, an
 
 ### 25.3 Speed targets
 
-On a 200-component, 500-page site on a current laptop:
+On a 200-component, 500-page site on a current laptop, with or without plugins in `esbuildPlugins`, whose own work counts too:
 
 | Measure                                  | Target       |
 | ---------------------------------------- | ------------ |
@@ -2030,3 +2045,23 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Where the text wrapper is refused.** A text binding that needs the `<span>` wrapper inside `<svg>` or `<math>`, or as a child of `<option>`, `<textarea>` or `<title>`, is refused, because the HTML parser would not keep the span ([8.6](#86-text-bindings)).
 - **Bare names of Node built-ins.** `events`, `buffer` and the like are resolved as packages first; `SS1134` is for a `node:` specifier and for a bare built-in name no installed package satisfies ([8.8](#88-captures)).
 - **`this` in a kept handler.** A kept `function` expression handler is called with its element as `this`, direct or delegated ([9.1](#91-handlers)).
+- **`stato dev` defaults.** Port 5173 on `localhost`; the `Host` header is always checked ([5.4](#54-cli)).
+- **Dev ids.** `Counter_uhwz`, with markers `Counter_uhwz.1`, so two components of one name never match each other's markers ([16.5](#165-component-ids-and-markers)).
+- **When a component has changed.** When the code of its chunks has, not its source map or file name ([18.3](#183-hot-reload)).
+- **What dev compiles and leaves out.** Every live component; not the whole-site checks ([18.1](#181-architecture)).
+- **Freezing state.** Deeply, at initialisation and at the end of each run ([8.2](#82-state)).
+- **Reload from the root layout.** Only for its `<html>` or `<body>` tag or its `<head>` element ([18.3](#183-hot-reload)).
+- **The dev server's own paths.** Under `base` and `assetsDir`, `/_stato/` by default ([18.1](#181-architecture)).
+- **Other forms of a page's URL in dev.** Redirected to its own URL ([18.1](#181-architecture)).
+- **What the watcher ignores.** `node_modules`, `outDir` and names that start with a dot, except `.env` files ([18.1](#181-architecture)).
+- **A component inside another's root.** Swapping it restores the enclosing root too, when that one rendered elements inside it ([18.3](#183-hot-reload)).
+- **Author scripts in dev.** A new or changed one reloads the page, and so does a part of the page the client can no longer match ([18.3](#183-hot-reload)).
+- **`?nojs` and `?explain`.** `?nojs` forbids every script; `?explain` measures bytes as a build does ([18.5](#185-debugging)).
+- **Dev checks.** Warnings, in the console and in a panel that does not cover the page ([18.4](#184-dev-checks)).
+- **Utility CSS frameworks.** Through `esbuildPlugins` only, in a build and in dev; the CSS build runs again on every module edit, and `css` is sent when its output changed ([15.1](#151-css), [18.3](#183-hot-reload)).
+- **Files a plugin scans.** On a site with `esbuildPlugins`, an edit to a watched file no build reads rebuilds the CSS before the page reloads ([15.1](#151-css), [18.3](#183-hot-reload)).
+- **Imports on a site with plugins.** Each import is offered to the plugins' own `onResolve` callbacks, and one that no plugin claims is found on disk, so the targets of [25.3](#253-speed-targets) hold with plugins too. A callback may therefore run more than once for one import.
+- **Render workers.** The number grows with the work; `workers` in the config sets the most ([5.3](#53-statoconfigts), [17.1](#171-steps)).
+- **Errors in dev.** Pages come from the last good build, under the overlay ([18.3](#183-hot-reload)).
+- **Syntax errors.** TypeScript's message, at its place in the source, in a build and in dev; the parser's recovered tree is never compiled ([20](#20-diagnostics)).
+- **`SS4002`.** Built in M3 with `$effect`, by the rule that each code is built with its feature ([26](#26-milestones)).

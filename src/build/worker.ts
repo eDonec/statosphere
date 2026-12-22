@@ -1,3 +1,4 @@
+import { getHeapStatistics } from "node:v8";
 import { type MessagePort, parentPort } from "node:worker_threads";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2002 from "../compiler/diagnostics/ss2002.ts";
@@ -122,7 +123,7 @@ function serve(port: MessagePort): void {
   };
 
   const contextOf = (request: Request): string => {
-    if (request.kind === "load") return "Loading the render entry failed";
+    if (request.kind === "load" || request.kind === "import") return "Loading the render entry failed";
     const route = loaded?.site.routes.find((candidate) => candidate.pattern === request.route);
     const named = route === undefined ? `\`${request.route}\`` : `\`${route.pattern}\` (${route.file})`;
     if (request.kind === "paths") return `\`paths\` of the route ${named} failed`;
@@ -136,15 +137,21 @@ function serve(port: MessagePort): void {
   const answer = async (request: Request): Promise<Response> => {
     const { id } = request;
     switch (request.kind) {
+      case "import":
+        await import(request.url);
+        return { id, ok: true, kind: "import" };
       case "load": {
         const imported = (await import(request.url)) as { routes?: RenderEntry };
         if (imported.routes === undefined) throw new Error(`\`${request.url}\` exports no \`routes\`.`);
         loaded = { entry: imported.routes, site: request.site };
-        return { id, ok: true, kind: "load" };
+        return { id, ok: true, kind: "load", heap: getHeapStatistics().used_heap_size };
       }
       case "paths": {
+        const start = performance.now();
+        const cached = store.has(request.route, routeOf(request.route).modules.module);
         const entries = await runPaths(request.route);
-        return { id, ok: true, kind: "paths", params: entries.map((entry) => ({ ...entry.params })) };
+        const params = entries.map((entry) => ({ ...entry.params }));
+        return { id, ok: true, kind: "paths", params, ...(cached ? {} : { ms: performance.now() - start }) };
       }
       case "render": {
         const { html, usage } = await render(request.route, request.index);

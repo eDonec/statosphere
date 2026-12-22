@@ -1,4 +1,5 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
+import { markerOf } from "../analyse/ids.ts";
 import type { ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { literal, type Piece } from "./jsx.ts";
@@ -24,7 +25,7 @@ export function markerParts(
   element: MarkedElement,
   source: string,
 ): readonly Piece[] {
-  const parts: Piece[] = [` data-r="${component.id}${element.marker}"`];
+  const parts: Piece[] = [` data-r="${markerOf(component, element.marker)}"`];
   const index = element.index;
   if (index !== undefined) {
     parts.push(() => {

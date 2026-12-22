@@ -31,5 +31,6 @@ export function defaults(): Defaults {
     load: { visibleMargin: "200px", idleTimeout: 2000 },
     speculation: false,
     esbuildPlugins: [],
+    workers: "auto",
   };
 }
