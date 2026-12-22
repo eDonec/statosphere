@@ -157,7 +157,7 @@ function writePass(out: Splice, component: ComponentModel, source: string, depth
 export function writeFlush(out: Splice, component: ComponentModel, source: string): void {
   const value = passesValue(component);
   const [one, two, three, four] = [1, 2, 3, 4].map((times) => indent.repeat(times)) as [string, string, string, string];
-  out.insert(`${one}const $flush = (${value ? "$v" : ""}) => {\n`);
+  out.insert(`${one}const $flush = ${component.dev ? "$me.bind(" : ""}(${value ? "$v" : ""}) => {\n`);
   if (isReentrant(component)) {
     out.insert(`${two}if ($busy) return${value ? " $v" : ""};\n${two}$busy = 1;\n`);
     const counted = component.dev && hasEffectsInFlush(component);
@@ -171,7 +171,7 @@ export function writeFlush(out: Splice, component: ComponentModel, source: strin
     writePass(out, component, source, two);
   }
   if (value) out.insert(`${two}return $v;\n`);
-  out.insert(`${one}};\n`);
+  out.insert(`${one}}${component.dev ? ")" : ""};\n`);
 }
 
 export function writeRun(out: Splice, depth: string, flushes: boolean, guarded: boolean, block: boolean, write: (depth: string) => void): void {
@@ -273,8 +273,11 @@ function runRewrite(run: Run, source: string): Rewrite {
   };
 }
 
-// A run or an `await` may span the same range as an assignment, and is then the outer of the two.
-export function flushRewrites(component: ComponentModel, source: string): Rewrite[] {
+export function runRewrites(component: ComponentModel, source: string): Rewrite[] {
+  return needsFlush(component) ? component.runs.map((run) => runRewrite(run, source)) : [];
+}
+
+export function flushRewrites(component: ComponentModel): Rewrite[] {
   if (!needsFlush(component)) return [];
   const waits = component.runs.flatMap((run) => run.awaits).map((operand): Rewrite => ({
     ...operand,
@@ -288,5 +291,5 @@ export function flushRewrites(component: ComponentModel, source: string): Rewrit
     wrapper === undefined ? [] : values.map(({ range, shorthand }): Rewrite => ({ ...range, write: (out) => out.insert(`${shorthand ? `${name}: ` : ""}$w_${name}`, range.start) })),
   );
   const assignments = hasDirty(component) ? component.assignments.map((assignment) => assignmentRewrite(component, assignment)) : [];
-  return [...component.runs.map((run) => runRewrite(run, source)), ...waits, ...wrapped, ...assignments];
+  return [...waits, ...wrapped, ...assignments];
 }

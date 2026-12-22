@@ -18,7 +18,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   const { sourceText: source, model } = input;
   const out = createSplice(source);
   if (model.components.some((component) => component.live && component.dev)) {
-    out.insert(`import { $find, $freeze, $loop, $same, $shown } from "${devModule}";\n`);
+    out.insert(`import { $find, $freeze, $instance, $loop, $same, $shown } from "${devModule}";\n`);
   }
   const kept = [...model.clientImports, ...model.clientScope];
   for (const range of kept) {

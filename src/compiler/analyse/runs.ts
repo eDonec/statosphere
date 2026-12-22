@@ -36,6 +36,7 @@ import {
   isVoidExpression,
   isWrapper,
   type Node,
+  NodeFlags,
   readsThis,
   SyntaxKind,
   unwrap,
@@ -46,7 +47,7 @@ import type { Names } from "./captures.ts";
 import { assignmentOf, assignsIn, callsMask, isCallee, isClientCode, maskOf, regionOf } from "./classify.ts";
 import { ownNodes } from "./components.ts";
 import { type BodyFunction, type ComponentWork, contains, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
-import type { Assignment, Range, Run } from "./model.ts";
+import type { Assignment, Range, Run, Wait } from "./model.ts";
 
 // Globals of the browser whose callback has the return type `undefined` in the HTML, DOM and observer standards.
 const discardingGlobals: ReadonlySet<string> = new Set([
@@ -368,6 +369,31 @@ function runOf(component: ComponentWork, names: Names, fn: Node, sites: readonly
   };
 }
 
+function openingBrace(block: Node): Range {
+  const start = block.getStart();
+  return { start, end: start + 1 };
+}
+
+// Undefined for a function that also stops where nothing can be written: at a `for await`, an `await using` or a `yield`.
+function waitOf(fn: Node): Wait | undefined {
+  const body = bodyOf(fn);
+  if (body === undefined || isGenerator(fn) || !settles(fn)) return undefined;
+  const awaits: { range: Range; operand: Range }[] = [];
+  const resumes: Range[] = [];
+  let hidden = false;
+  ownLevel(fn, (node) => {
+    if (isAwaitExpression(node)) awaits.push({ range: rangeOf(node), operand: rangeOf(node.expression) });
+    if (isForOfStatement(node) && node.awaitModifier !== undefined) hidden = true;
+    if (isVariableDeclarationList(node) && (node.flags & NodeFlags.AwaitUsing) === NodeFlags.AwaitUsing) hidden = true;
+    if (!isTryStatement(node)) return;
+    const { tryBlock, catchClause, finallyBlock } = node;
+    const tried = hasAwait(tryBlock);
+    if (tried && catchClause !== undefined) resumes.push(openingBrace(catchClause.block));
+    if (finallyBlock !== undefined && (tried || (catchClause !== undefined && hasAwait(catchClause)))) resumes.push(openingBrace(finallyBlock));
+  });
+  return hidden ? undefined : { body: rangeOf(body), block: isBlock(body), awaits, resumes };
+}
+
 function setWrappers(component: ComponentWork, names: Names): void {
   const uses = new Map<BodyFunction, Identifier[]>();
   ownNodes(component.fn, (node) => {
@@ -398,9 +424,12 @@ export function findRuns(work: Work, names: Names): void {
     const roots = clientRoots(component);
     findAssignments(work, component, names, roots);
     const runs: Run[] = [];
+    const waits: Wait[] = [];
     for (const root of roots) {
       walk(root, (fn) => {
         if (!isFunctionLikeDeclaration(fn)) return undefined;
+        const wait = waitOf(fn);
+        if (wait !== undefined) waits.push(wait);
         const sites = sitesOf(names, fn);
         if (sites.length === 0) return undefined;
         refuseUnflushable(work, fn, sites);
@@ -409,6 +438,7 @@ export function findRuns(work: Work, names: Names): void {
         return undefined;
       });
     }
+    component.waits = waits;
     component.runs = runs.sort((a, b) => a.body.start - b.body.start);
     setWrappers(component, names);
   }

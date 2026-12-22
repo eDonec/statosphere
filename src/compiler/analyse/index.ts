@@ -56,6 +56,7 @@ import type {
   Range,
   Ref,
   Run,
+  Wait,
   StateVariable,
   TagUse,
 } from "./model.ts";
@@ -168,6 +169,7 @@ export interface ComponentWork {
   captures: Capture[];
   assignments: Assignment[];
   runs: Run[];
+  waits: Wait[];
   refs: RefWork[];
   effects: Effect[];
   clients: ClientBody[];

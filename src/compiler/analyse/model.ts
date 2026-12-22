@@ -38,6 +38,7 @@ export interface ComponentModel {
   captures: readonly Capture[];
   assignments: readonly Assignment[];
   runs: readonly Run[];
+  waits: readonly Wait[];
   refs: readonly Ref[];
   effects: readonly Effect[];
   clients: readonly ClientBody[];
@@ -77,6 +78,14 @@ export interface Run {
   guarded: boolean;
   value: boolean;
   awaits: readonly Range[];
+}
+
+// An `async` function that waits, and where its code resumes: after each `await`, and in a block a rejected one leads to.
+export interface Wait {
+  body: Range;
+  block: boolean;
+  awaits: readonly { range: Range; operand: Range }[];
+  resumes: readonly Range[];
 }
 
 export interface Assignment {

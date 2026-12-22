@@ -1,7 +1,9 @@
 import { forgetReports } from "./checks.ts";
+import { install, Recorder } from "./record.ts";
 import { type ShownError, showErrors, showLabels } from "./overlay.ts";
 
 export { $find, $freeze, $loop, $same, $shown } from "./checks.ts";
+export { $instance } from "./record.ts";
 
 type Attach = (root: Element) => unknown;
 
@@ -18,6 +20,7 @@ interface PageInfo {
 interface Instance {
   id: string;
   code: string;
+  record: Recorder;
   dispose: unknown;
 }
 
@@ -28,6 +31,8 @@ interface Attacher {
 }
 
 class Lost extends Error {}
+
+install(globalThis as unknown as Record<string, unknown>);
 
 const attachers = new Map<string, Attacher>();
 const instances = new Map<Element, Instance>();
@@ -90,10 +95,10 @@ function enqueue(work: () => void | Promise<void>): Promise<void> {
 }
 
 function dispose(within: Node): void {
-  for (const [root, { dispose: cleanup }] of instances) {
+  for (const [root, { record, dispose: cleanup }] of instances) {
     if (root !== within && !within.contains(root)) continue;
-    if (typeof cleanup === "function") cleanup();
     instances.delete(root);
+    record.dispose(cleanup);
   }
   for (const [root, stop] of waiting) {
     if (root !== within && !within.contains(root)) continue;
@@ -106,11 +111,12 @@ function attachRoot(root: Element): void {
   const id = root.getAttribute("data-c") ?? "";
   const { attach, code = "" } = attachers.get(id) ?? {};
   if (attach === undefined) return;
+  const instance: Instance = { id, code, record: new Recorder(), dispose: undefined };
+  instances.set(root, instance);
   try {
-    instances.set(root, { id, code, dispose: attach(root) });
+    instance.dispose = instance.record.run(() => attach(root));
     root.setAttribute("data-enhanced", "");
   } catch (error) {
-    instances.set(root, { id, code, dispose: undefined });
     reportError(error);
   }
 }

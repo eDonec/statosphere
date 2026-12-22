@@ -126,6 +126,7 @@ export function findComponents(work: Work): void {
       captures: [],
       assignments: [],
       runs: [],
+      waits: [],
       refs: [],
       effects: [],
       clients: [],
