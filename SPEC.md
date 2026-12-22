@@ -593,7 +593,7 @@ Text bindings set text only. There is no way to set HTML from client code. A tex
 
 - **The forms.** A side of the second form may be `null`, `undefined` or `false`, or another conditional of the same form, in either side and to any depth: `{loading ? <A /> : error ? <B /> : <C />}`. Any other side is a JSX element, and no condition holds JSX. In a chain at most one side is in the document. The conditions are evaluated in order, each only when those before it chose its side. Any other expression that reads state and holds JSX is refused ([section 26](#26-milestones)).
 - **The positions.** A branch may sit anywhere a marked element may: reached through host elements only, inside a `.map()` callback, among the children of a component, under a build-time condition, and inside another branch. Where [8.8](#88-captures) says "zero or several", the instance owns one copy of the branch for each place the build rendered it. Each copy has its own element and its own placeholder and moves on its own, and a condition in a loop reads that copy's index and captures. A branch is refused inside `<svg>` or `<math>`, where the HTML parser does not make a `<template>` element, and as a child of `<textarea>` or `<title>`, whose children are text.
-- **Only the active branch is evaluated.** At build time the active branch is rendered in place. An inactive branch is written into a `<template data-t>` at the same position, with its build-time content in full and its bindings left out.
+- **Only the active branch is evaluated.** At build time the active branch is rendered in place. An inactive branch is written into a `<template data-t>` at the same position, with its build-time content in full and its bindings left out. Build-time content is therefore evaluated whether or not the side is shown: in `{user && open && <p>{user.name}</p>}`, where `user` is a prop and `open` is state, `user.name` is read at build even when `user` is absent, and the build error names the branch. Put what a build-time value guards outside the branch: `{user && <div>{open && <p>{user.name}</p>}</div>}`.
 - **A branch's bindings run only while its condition holds**, at build time and in the flush. A branch may therefore read what its condition guarantees: `{error && <p>{error.message}</p>}` never evaluates `error.message` without an error.
 - The flush moves the branch's element into the document when its condition becomes true and out when it becomes false. It is the same node every time. Nothing is cloned, and a control inside it keeps its value. An element that had focus loses it when it moves out.
 - When a branch moves in, every binding inside it runs, whatever state changed, since they were skipped while it was out. They run before the bindings that follow it.
@@ -881,7 +881,10 @@ An inline arrow function whose body is an expression, or a block with no `return
 
 The listener stays registered. No event is dispatched, so listeners the author added by hand do not run a second time.
 
-**Passive listeners.** `scroll`, `wheel`, `touchstart` and `touchmove` handlers are registered passive unless the handler, or the client function it names, calls `preventDefault` on the event or passes the event elsewhere. A delegated listener is passive only when every handler in it is.
+- The test reads the element's state as the table gives it and nothing more. An `<img>` with no `src` is complete with no width, so its `onError` is called at attach. Where a browser has set the state and still holds the event in its queue, the handler runs at attach and again for the event; write such a handler so that a second call does no harm.
+- The call is part of attaching: a handler that throws there ends that component's attach, as any error in it does ([10.2](#102-attach-order)).
+
+**Passive listeners.** `scroll`, `wheel`, `touchstart` and `touchmove` handlers are registered passive unless the handler, or the client function it names, calls `preventDefault` on the event, assigns its `returnValue`, or passes the event elsewhere. A delegated listener is passive only when every handler in it is. For these four events the option is always written, `passive: true` or `passive: false`, because browsers make such a listener on `<html>` and `<body>` passive when the option is absent.
 
 ### 9.3 Listeners outside the component
 
@@ -2167,6 +2170,9 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **`load` values and tags.** An unknown value is a build error at render with no `SS` code. The compiler must be able to find the component `load` is written on; a host element without `use` is `SS1210` ([10.3](#103-load-strategies)).
 - **Eager and lazy use of one component.** One static import; the lazy roots still wait for their trigger ([10.3](#103-load-strategies), [17.3](#173-page-entry)).
 - **The `load` option.** `visibleMargin` has the syntax of `rootMargin`, each length in `px` or `%` as browsers require, and `idleTimeout` is a whole number of milliseconds of at least 0 ([5.3](#53-statoconfigts)).
+- **Build-time content in a side that is not shown.** It is evaluated; the build error names the branch ([8.7](#87-conditional-rendering)).
+- **Events that already fired, at the edges.** An `<img>` with no `src` gets `onError`; a queued event can give a second call; a handler that throws ends the attach ([9.2](#92-what-the-compiler-does-for-you)).
+- **The passive option is always written** for `scroll`, `wheel`, `touchstart` and `touchmove`, and an assignment to `returnValue` counts as cancelling ([9.2](#92-what-the-compiler-does-for-you)).
 - **The import of a behaviour.** With or without the `.ts` ending; the first needs `allowImportingTsExtensions` under `stato check` ([14](#14-behaviours-the-escape-hatch)).
 - **A control on an `interact` root.** It stays visible before the root attaches, since it is what receives the first focus ([22](#22-accessibility-and-no-javascript-behaviour)).
 - **A behaviour file under `src/pages/`.** A `.client.ts` file is never a route ([6.1](#61-files-to-routes)).
