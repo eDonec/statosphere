@@ -36,7 +36,7 @@ export function $t(child: unknown): Part {
   return escapeText(String(child));
 }
 
-export function $n(value: unknown, members: readonly string[], _ctx: RenderContext, file: string, position: string): string {
+export function $n(value: unknown, members: readonly string[], file: string, position: string): string {
   const found = members.find((member) => member === value);
   if (found !== undefined) return found;
   const given = typeof value === "string" ? JSON.stringify(value) : typeof value;

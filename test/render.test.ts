@@ -598,12 +598,11 @@ describe("serialise, $c and $v", () => {
 
 describe("the name of a tag held in a variable", () => {
   test("$n returns a member of the type and refuses any other value, naming the usage", () => {
-    const ctx = createContext(site);
-    assert.equal($n("h2", ["h1", "h2"], ctx, "src/a.tsx", "4:6"), "h2");
-    assert.throws(() => $n("script", ["h1", "h2"], ctx, "src/a.tsx", "4:6"), {
+    assert.equal($n("h2", ["h1", "h2"], "src/a.tsx", "4:6"), "h2");
+    assert.throws(() => $n("script", ["h1", "h2"], "src/a.tsx", "4:6"), {
       message: 'src/a.tsx:4:6: The value of this tag is "script", which its type does not allow. It can be "h1" or "h2".',
     });
-    assert.throws(() => $n(undefined, ["h1"], ctx, "src/a.tsx", "4:6"), /is undefined, which its type does not allow\. It can be "h1"\.$/);
+    assert.throws(() => $n(undefined, ["h1"], "src/a.tsx", "4:6"), /is undefined, which its type does not allow\. It can be "h1"\.$/);
   });
 
   test("$e writes the name in both tags, around parts that may be promises", async () => {

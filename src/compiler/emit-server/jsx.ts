@@ -228,7 +228,7 @@ function writeName(e: ServerEmit, opening: JsxTagged, names: readonly string[]):
   e.helpers.add("$n");
   e.out.insert("$n(");
   e.out.copy(at, tagName.end);
-  e.out.insert(`, [${names.map(literal).join(", ")}], $ctx, $file, ${positionOf(tagName)})`);
+  e.out.insert(`, [${names.map(literal).join(", ")}], $file, ${positionOf(tagName)})`);
 }
 
 function contentPieces(

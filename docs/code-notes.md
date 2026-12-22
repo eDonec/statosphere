@@ -252,7 +252,7 @@ Terms are defined in `SPEC.md` section 3.
 - String literals are written with `JSON.stringify`, with U+E000 and U+E001 written as `\uE000` and `\uE001` (`literal` in `jsx.ts`), so a head token stays readable in an expected `server.ts`.
 - A tag is a host element by spelling when it is a namespaced name or an identifier that starts with a lower-case letter or holds a `-` (`isHostTag` in `nodes.ts`), and any other tag when the model gives it names; anything else is a component, called with its tag copied from the source.
   With no model, because analyse reported an error, the spelling decides alone.
-- A tag held in a variable is written `$e($n(Heading, ["h1", "h2"], $ctx, $file, "4:6"), …)`: `$n` checks the value and `$e` writes the name in both tags around the parts, so the tag is evaluated once.
+- A tag held in a variable is written `$e($n(Heading, ["h1", "h2"], $file, "4:6"), …)`: `$n` checks the value and `$e` writes the name in both tags around the parts, so the tag is evaluated once.
   Not a local variable or an arrow function around the element: the first would be shared by concurrent `async` renders, the second would break an `await` in the children. A void element needs no `$e`.
   The position is a line and a column, not an offset, because a render error has no source text to count lines in.
 - `<Head>` is any tag whose name is a local binding of `Head` imported, not type-only, from `statosphere`; fragments among its children are flattened, and each remaining child is one entry.
