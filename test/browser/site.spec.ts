@@ -5,6 +5,7 @@ const pages: readonly { path: string; heading: string }[] = [
   { path: "/", heading: "StatoSphere example site" },
   { path: "/about/", heading: "About this site" },
   { path: "/media/", heading: "Load strategies" },
+  { path: "/people/", heading: "People" },
   { path: "/blog/first-post/", heading: "The first post" },
   { path: "/blog/second-post/", heading: "The second post" },
   { path: "/blog/third-post/", heading: "The third post" },

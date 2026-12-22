@@ -85,3 +85,50 @@ h1 {
 #visible {
   margin-top: 60rem;
 }
+
+.people table {
+  width: 100%;
+  margin: 1rem 0;
+  border-collapse: collapse;
+}
+
+.people th,
+.people td {
+  padding: 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid #d9dee3;
+}
+
+.people thead button {
+  padding: 0;
+  font: inherit;
+  text-transform: capitalize;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.people [aria-sort="ascending"] button::after {
+  content: " \2191";
+}
+
+.people [aria-sort="descending"] button::after {
+  content: " \2193";
+}
+
+.people-pages {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+
+.people:not([data-enhanced]) :is(.people-search, .people-pages button) {
+  visibility: hidden;
+}
+
+@media (scripting: none) {
+  .people tr[hidden] {
+    display: table-row !important;
+  }
+}
