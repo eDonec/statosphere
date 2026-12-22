@@ -375,6 +375,7 @@ Terms are defined in `SPEC.md` section 3.
   Its own names (`M`, `L`, `A`, `F`, `Q`) are upper case, so no import can take one of them.
 - A page entry with a lazy component holds a table of chunk URLs and one `import()`, shared by all strategies: one written `import()` for each component does not fit the 900 bytes of SPEC 25.1.
   Its selectors match a prefix of `data-l` (`^=v`, `^=id`, `^=in`, `^=m`) for the same reason; a new strategy must keep the prefixes apart.
+  Nothing compiles the entry's text to `target`, so it holds no syntax newer than `import()`.
   An `interact` root listens to three events and `n` keeps the second one from attaching it again.
 - A `.client.ts` module never reaches analyse or emit: the server plugin answers its load with `behaviourStub`, and only the client graph reads the real file.
   Its module record is marked `component`, so its stylesheets, those its imports reach included, form an entry of their own that only the pages that render it link.
@@ -421,7 +422,8 @@ Terms are defined in `SPEC.md` section 3.
   A comment put into the copy tells a text binding from the rest: writing `textContent` removes it.
   An expression that throws is left alone, because a build evaluates it only at the first flush.
 - A lazy root that has not attached sits in `waiting` with an `AbortController`, which `dispose` aborts; a trigger that fires during the import finds the signal aborted and does not attach.
-  `restoreStale` looks only at roots with an instance, so it leaves a waiting root alone; a root that had attached is attached again at once after a `component` event, without its trigger.
+  `restoreStale` looks only at roots with an instance, so it leaves a waiting root alone; a root that had attached is attached again at once after an `html` or `component` event, without its trigger.
+  `attachedIn` matches the old roots with the new ones by position and id.
 - The server keeps the chunks of the last two builds only, and a chunk renamed by a move sends no event, so the URL a waiting root holds may be gone.
   `fetchAttacher` then refreshes the page's record once and tries again.
 - In dev a component whose handlers assign state has a `$flush` even with no binding, so state is always frozen at the end of a run.

@@ -42,6 +42,7 @@ let strategies = { visibleMargin: "0px", idleTimeout: 0 };
 const parse = (html: string): Document => new DOMParser().parseFromString(html, "text/html");
 const elementOf = (node: Node): Element | undefined => (node.nodeType === Node.ELEMENT_NODE ? (node as Element) : undefined);
 const isRoot = (node: Node): boolean => elementOf(node)?.hasAttribute("data-c") === true;
+const isAttached = (root: Element): boolean => instances.has(pairs.get(root) as Element);
 const holds = (node: Node, tag: string): boolean => node.nodeName === tag || (elementOf(node)?.querySelector(tag) ?? null) !== null;
 const same = (a: Node, b: Node): boolean => a.isEqualNode(b) && (!holds(a, "TEMPLATE") || elementOf(a)?.outerHTML === elementOf(b)?.outerHTML);
 
@@ -212,6 +213,20 @@ function syncAttributes(from: Element, to: Element, live: Element): void {
   for (const { name, value } of to.attributes) if (from.getAttribute(name) !== value) live.setAttribute(name, value);
 }
 
+function rootsIn(node: Node): Element[] {
+  const element = elementOf(node);
+  if (element === undefined) return [];
+  return [...(isRoot(element) ? [element] : []), ...element.querySelectorAll("[data-c]")];
+}
+
+function attachedIn(from: Node, to: Node): Element[] {
+  const before = rootsIn(from);
+  return rootsIn(to).filter((root, index) => {
+    const old = before[index];
+    return old !== undefined && old.getAttribute("data-c") === root.getAttribute("data-c") && isAttached(old);
+  });
+}
+
 function patch(from: Node, to: Node): void {
   if (same(from, to)) {
     carry(from, to);
@@ -221,7 +236,7 @@ function patch(from: Node, to: Node): void {
   const a = elementOf(from);
   const b = elementOf(to);
   if (from.nodeName !== to.nodeName || isRoot(from) || isRoot(to) || ["NOSCRIPT", "TEMPLATE"].includes(from.nodeName)) {
-    replace(from, to);
+    replace(from, to, attachedIn(from, to));
     return;
   }
   const live = liveOf(from);
@@ -263,8 +278,6 @@ async function load(components: PageInfo["components"]): Promise<void> {
   );
 }
 
-const isAttached = (root: Element): boolean => instances.has(pairs.get(root) as Element);
-
 function ownersReach(root: Element): Element {
   for (const element of [root, ...root.querySelectorAll("[data-r]")]) {
     const marker = element.getAttribute("data-r");
@@ -284,7 +297,7 @@ function restoreStale(): void {
   }
   for (const root of roots) {
     if ([...roots].some((other) => other !== root && other.contains(root))) continue;
-    replace(root, root, [root, ...root.querySelectorAll("[data-c]")].filter(isAttached));
+    replace(root, root, attachedIn(root, root));
   }
 }
 

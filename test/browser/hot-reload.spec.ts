@@ -261,6 +261,24 @@ test("an edit restarts a lazy root that has attached at once, and only that one"
   expect(problems).toEqual([]);
 });
 
+test("an attached lazy root whose markup changes, alone or with its handler, is attached again at once", async ({ page }) => {
+  await openLazy(page);
+  await page.locator("#first").hover();
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await page.mouse.move(0, 0);
+  const steps = [["<output>", '<i class="mark">x</i><output>', "1"], ["<button onClick={() => (n += 1)}>Add</button>", '<button class="more" onClick={() => (n += 5)}>Add</button>', "5"]] as const;
+  for (const [from, to, total] of steps) {
+    project.edit("src/components/counter.tsx", from, to);
+    await expect(page.locator(total === "1" ? "#first .mark" : "#first .more")).toHaveCount(1);
+    await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+    await page.locator("#first button").dispatchEvent("click");
+    await expect(count(page)).toHaveText(total);
+    await expect(page.locator("#second")).not.toHaveAttribute("data-enhanced");
+  }
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
 test("an edit to a behaviour with no cleanup runs it again, and a changed prop replaces its root", async ({ page }) => {
   await openLazy(page);
   project.edit("src/components/mark.client.ts", "one", "two");
