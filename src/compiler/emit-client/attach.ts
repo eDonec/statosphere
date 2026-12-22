@@ -2,6 +2,7 @@ import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range, Ref } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
+import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeListeners } from "./events.ts";
 import { flushRewrites, hasDirty, needsFlush, usesOld, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
@@ -186,43 +187,53 @@ function writeRefs(out: Splice, component: ComponentModel, refs: readonly Ref[])
   for (const ref of refs) {
     const markers = [...ref.elements].filter((marker) => marker !== -1).sort((a, b) => a - b);
     const selector = JSON.stringify(markers.map((marker) => selectorText(component, marker)).join(","));
-    const every = `[...$root.querySelectorAll(${selector})]`;
     let value: string;
-    if (!ref.all) value = component.nested ? `${every}.find($own) ?? null` : `$root.querySelector(${selector})`;
-    else if (markers.length === 0) value = "[$root]";
+    if (!ref.all) {
+      const marker = markers[0] ?? -1;
+      const scope = elementOf(component, marker)?.scope;
+      if (copiesAround(component, marker) !== undefined) value = `${listName(component, marker)}[0] ?? null`;
+      else value = `${search(component, scope, selector, false)}${component.nested && scope === undefined ? " ?? null" : ""}`;
+    } else if (markers.length === 0) value = "[$root]";
     else {
-      const own = component.nested ? `${every}.filter($own)` : every;
+      const own = component.nested ? search(component, undefined, selector, true) : `[...${search(component, undefined, selector, true)}]`;
       value = ref.elements.includes(-1) ? `[$root, ...${own}]` : own;
     }
     out.insert(`${indent}const ${refLocal(component, ref)} = ${value};\n`);
   }
 }
 
-function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]): number[] {
-  if (component.dev) return component.elements.map((element) => element.marker);
-  const used = new Set<number>();
-  if (flush) for (const binding of component.bindings) used.add(binding.element);
-  for (const handler of component.handlers) if (!handler.delegated) used.add(handler.element);
-  for (const ref of refs) if (refLocal(component, ref).startsWith("$e")) used.add(ref.elements[0] ?? -1);
+function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]): Pick<Lookups, "used" | "listed"> {
+  const used = new Set<number>(component.dev ? component.elements.map((element) => element.marker) : []);
+  if (flush) {
+    for (const binding of component.bindings) used.add(binding.element);
+    for (const { sides } of component.conditionals) for (const { marker } of sides) used.add(marker);
+  }
+  const outside = new Set(component.handlers.filter((handler) => !handler.delegated).map((handler) => handler.element));
+  const inside: number[] = [];
+  for (const ref of refs) {
+    const marker = ref.elements[0] ?? -1;
+    if (ref.all) continue;
+    if (refLocal(component, ref).startsWith("$e") || copiesAround(component, marker) !== undefined) outside.add(marker);
+    else inside.push(marker);
+  }
+  const listed = new Set([...outside].filter((marker) => copiesAround(component, marker) !== undefined));
+  for (const marker of outside) used.add(marker);
   used.delete(-1);
-  return [...used].sort((a, b) => a - b);
+  for (const marker of [...used, ...inside]) {
+    for (let side = elementOf(component, marker)?.scope; side !== undefined; side = elementOf(component, side)?.scope) used.add(side);
+  }
+  return { used, listed };
 }
 
-function writeLookups(out: Splice, component: ComponentModel, flush: boolean): void {
+function writeLookups(out: Splice, component: ComponentModel, source: string, flush: boolean): void {
   const refs = readRefs(component);
-  const markers = lookups(component, flush, refs);
-  const listed = refs.filter((ref) => refLocal(component, ref).startsWith("$r_"));
-  const owned = component.nested && (markers.length > 0 || listed.length > 0 || component.handlers.some((handler) => handler.delegated));
+  const { used, listed } = lookups(component, flush, refs);
+  const named = refs.filter((ref) => refLocal(component, ref).startsWith("$r_"));
+  const owned = component.nested && (used.size > 0 || named.length > 0 || component.handlers.some((handler) => handler.delegated));
   if (owned) out.insert(`${indent}const $own = ($el) => $el.closest("[data-c=${component.id}]") === $root;\n`);
-  for (const marker of markers) {
-    const many = elementOf(component, marker)?.count === "many";
-    const selector = markerSelector(component, marker);
-    let lookup: string;
-    if (!component.nested) lookup = `$root.${many ? "querySelectorAll" : "querySelector"}(${selector})`;
-    else lookup = `[...$root.querySelectorAll(${selector})].${many ? "filter" : "find"}($own)`;
-    out.insert(`${indent}const ${lookupName(marker)} = ${lookup};\n`);
-  }
-  writeRefs(out, component, listed);
+  for (const marker of [...listed].sort((a, b) => a - b)) out.insert(`${indent}const $l${marker} = [];\n`);
+  writeLookupsIn({ out, component, source, used, listed }, undefined, indent);
+  writeRefs(out, component, named);
 }
 
 export function writeAttach(out: Splice, component: ComponentModel, source: string): void {
@@ -239,7 +250,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeDerived(out, component, source);
   writeClientFunctions(out, component, source);
   if (flush) writeWrappers(out, component);
-  writeLookups(out, component, flush);
+  writeLookups(out, component, source, flush);
   if (flush) writeFlush(out, component, source);
   if (component.dev) writeChecks(out, component, source);
   writeListeners(out, component, source, flush);

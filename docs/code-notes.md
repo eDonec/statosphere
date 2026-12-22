@@ -96,12 +96,12 @@ Terms are defined in `SPEC.md` section 3.
   The same ending covers a text binding whose parent is neither a host element nor a component (a fragment), and client code that reads a name imported from `statosphere` other than through `raw()`, which is `SS1031`.
 - `SS1104` and `SS1105` also cover a derived constant read where state may not be read; `SS1100` also covers a `$state` declared with a destructuring pattern, whose fix names `value`, and a `$state` or `$derived` call inside no component function (module scope, or a function that is not a component, such as a lower-case one that returns JSX), found by `readState` in one walk of the module.
 - An `on*` attribute on a host element inside no component function is refused by `refuseOutsideHandlers` in `analyse/index.ts`, "An `<name>` handler outside a component function", ending "no milestone builds it yet.", right after the components are found.
-- `checkPositions` in `classify.ts` runs `checkBindingRegion` (outside the `return`, a `.map()` source, a JSX expression that holds JSX, a component attribute) on a read of state, on a read of a derived constant whose mask is not zero and on a call of a body function whose closed `reads` mask is not zero, whenever it sits in a JSX expression, so reading state through either is refused where reading it directly is.
+- `checkPositions` in `classify.ts` runs `checkBindingRegion` (outside the `return`, a `.map()` source, a JSX expression that holds JSX and is not a branch, a component attribute) on a read of state, on a read of a derived constant whose mask is not zero and on a call of a body function whose closed `reads` mask is not zero, whenever it sits in a JSX expression, so reading state through either is refused where reading it directly is.
 - A client function may be named as a value in client code, which also makes the named function client code; in code the build evaluates it is refused with no milestone (`checkPositions` in `classify.ts`), except as the whole value of a component attribute, which is `SS1201`. A body function no client code reaches may still be passed as a value in server code.
 - A body function is a client function when a handler, a binding, a derived constant client code reads or another client function calls it by name; `markClientCode` in `classify.ts` walks outwards from the handlers and bindings, marks each function it reaches and records every read of a derived constant it meets, then walks that constant's initialiser in turn.
   Its `reads` and `assigns` masks are closed over the functions it calls; `settleMasks` repeats the function and derived masks until neither changes, because a derived constant may call a client function and a client function may read a derived constant.
 - `regionOf` starts at the node itself, so a bare name as the whole argument of `$state(n)` or `$derived(n)` is in that rune's region, not in the body statement around it.
-- A derived constant's `reads` lists each read in client code with the index of the name it reads and whether it is a shorthand property; `inlined` is set when there is one read and it lies inside a binding expression, except on a `many` element with loop locals (an index or an iteration capture), where the pasted initialiser could read a loop local of the same name. `setInlined` runs after `numberMarkers` for that reason.
+- A derived constant's `reads` lists each read in client code with the index of the name it reads and whether it is a shorthand property; `inlined` is set when there is one read and it lies inside a binding expression or a condition of a branch, except on a `many` element with loop locals (an index or an iteration capture), where the pasted initialiser could read a loop local of the same name. `setInlined` runs after `numberMarkers` for that reason.
   A derived constant nothing in client code reads has no reads, so its initialiser is server code only and captures nothing.
 - `ComponentModel.assignments` (`runs.ts`) lists each state assignment in client code with the bits it sets and its `form`; a `for…of` or `for…in` whose head assigns state has the form `loop` and its body as `value`, because it cannot be wrapped as an expression.
   `late` says the right side holds a call or an `await`, during which a flush can clear the bit, so the bit is set after the assignment. `interrupted` says the right side can assign the same state itself, so the new value is computed into `$old` before the comparison.
@@ -172,6 +172,12 @@ Terms are defined in `SPEC.md` section 3.
 - `checkLoad` in `load.ts` runs before analyse stops for a module with no live component, because most uses of `load` and `use` are in static pages.
   It finds a tag's component by name and refuses when the file declares the name twice, instead of asking for declarations, which would cost a second request.
 - State read in `use` or `load` is refused in `findBindings` beside `srcdoc`, because both are evaluated by the build only and would otherwise compile to an attribute binding.
+- A branch is a JSX child `{…}` whose conditions read state, in a form `branchForm` in `branches.ts` accepts: `condition && <element>`, or a ternary whose sides are elements, `null`, `undefined`, `false` or another such expression. Every other expression that reads state and holds JSX (`||`, `??`, text or a fragment as a side, `a && (b ? … : …)`, a conditional that is the whole body of a `.map()` callback) keeps the named refusal, with no milestone.
+- A branch is a `BindingSyntax` with a `branch` and becomes a `Conditional`, never a `Binding`. Its mask comes from its conditions only; what its sides read belongs to their own bindings.
+- `MarkedElement.count` counts from the root and `each` from the side in `scope`. Between a side and the `{…}` it sits in, nothing counts as a function or a component, so a side of a branch in the root's own markup is `one`.
+- `Conditional.constant` is the side the build shows in every instance, or `undefined`. `constantOf` knows literals, state with a literal initialiser, `!`, `&&`, `||`, `??` and comparisons; an object is known only to be truthy, and a derived constant is unknown. Read it through `initialSide`, which also asks the branches around it.
+- `planFlush` leaves the masks inside a branch out when every one equals the mask of its conditions.
+- A move can run a handler: Chromium fires `blur`, `focusout` and `change` inside `replaceWith` when the element has focus, and Firefox fires none. `FlushPlan.reentrant` is set when such a handler assigns state, or when client code may be called by code outside the component, and the flush then keeps the guard an effect needs.
 
 ## Emit
 
@@ -250,6 +256,12 @@ Terms are defined in `SPEC.md` section 3.
 - `use` and `load` are left out of an element's attributes; `$use(...)` follows them, like `$c(...)` on a live root, so `data-c`, `data-p` and `data-l` come last.
 - `load` on a component becomes the call's third argument through `$l(value, $file, position)`, which checks the value where the usage is known, since the component that writes `data-l` cannot name its caller.
   `undefined` is `"eager"`, because the attribute's type allows it.
+- Inside a side, emit-server is in one of three states (`SideState`): `on`, `off` when the build knows the side is not shown, and `either`, where a binding is written as `$on ? value : null`. An `off` side drops its bindings, so `error.message` is never evaluated while `error` is null. Content that reads no state is written in both, and is therefore evaluated even in an inactive side.
+- A branch in client code uses `$e<n>` for the side, `$t<n>` for its template, `$on<n>` for a branch with one side, and `$i<n>` with `$s<n>` for several, where `n` is the marker of the first side. `$f<n>` is whichever of the two the build wrote when it did not know the case.
+- With several sides the old one leaves before the new one enters, so two radio buttons of one group are never in the document together.
+- `$m<n>` is the mask inside a branch, set to `-1` when a side moves so all its bindings run once. `$mask` itself is never widened: what follows the branch did not change.
+- A branch with zero or several copies is a list `$k<n>` of flush functions, one for each copy, which close over that copy's elements. The copies of two sides pair by position, since each site writes one element or template per side. An element inside a copy that a direct listener or a ref needs is also pushed to `$l<n>`.
+- A lookup inside a side starts from the side's element and takes no `$own` filter, because a live component cannot sit in a branch (`SS1320`).
 
 ## Diagnostics
 
@@ -312,6 +324,8 @@ Terms are defined in `SPEC.md` section 3.
   Its message says "The value captured here" instead of naming the chain, because `$c` and `$v` receive only values and offsets; the code frame at the offset shows the chain.
 - `$v` writes a carriage return in the single-string form as `&#13;`, because the HTML parser turns a literal one into a line feed; the JSON forms hold the escape `\r`, never the character.
 - `$use` (`behaviour.ts`) tells a behaviour from any other value by the class of the stub's default export, and calls `used` with the behaviour's file, which links its stylesheets as for a component.
+- `$b` in `branch.ts` writes every side of a branch, the active one in place and each other one in `<template data-t>`, and reports `SS1120` and `SS1320` from the HTML of both, so a side that is never shown is checked too. It reads tags with `scan`, which knows void, foreign and text elements and is not an HTML parser.
+- A marker above `last`, the highest marker the side's source holds, comes from another instance of the same component, and is `SS1320` like any other live root.
 
 ## Router
 
@@ -451,6 +465,8 @@ Terms are defined in `SPEC.md` section 3.
 - In dev a component whose handlers assign state has a `$flush` even with no binding, so state is always frozen at the end of a run.
 - In dev a component with effects in its flush always gets the guard and the loop, and `$loop` ends the flush at the hundredth pass with `SS4002`. The index it reports is the first effect of that pass after which a bit was set.
   Dispose sets `$busy` before it runs the cleanups, so a cleanup that assigns state starts no flush in the instance that is going away.
+- `ownersReach` reads `data-t` as well as `data-r`: a branch of an outer component that is hidden inside an inner root leaves only its template there.
+- `$find` for a side of a branch runs right after its lookup, before the template's content is read, so a missing side is `SS4004` and not a `TypeError` with no explanation.
 
 ### The static server
 
@@ -541,8 +557,8 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by `treeDifferences` over the two output trees (`test/invariants.test.ts`); guarded by the guard case beside it, which feeds it a changed byte, a file only in the first tree and a file only in the second.
   Exceptions: none.
   Source: SPEC 16.6 and 23.2.
-- Every reserved attribute of SPEC 7.5 in an HTML file of the output sits where its owner puts it: `data-p`, `data-l` and `data-enhanced` only on an element with `data-c`; `data-l` with one of the values `visible`, `idle`, `interact` and `media:<query>`; `data-i` and `data-v` only on an element with `data-r`; every `data-r` value is the `data-c` value of some ancestor with `data-c` followed by digits only, not necessarily the nearest, since an element passed as children into another live component's root keeps its own instance's marker (owner decision of 2026-11-23); and `data-x`, `data-o`, `data-k`, `data-d` and `data-t`, which M3 to M6 write, appear on no element.
-  The media page of `examples/site` holds every form of `data-l`, which the test asserts; the fixture pages are read too, for the cases the site does not have.
+- Every reserved attribute of SPEC 7.5 in an HTML file of the output sits where its owner puts it: `data-p`, `data-l` and `data-enhanced` only on an element with `data-c`; `data-l` with one of the values `visible`, `idle`, `interact` and `media:<query>`; `data-i` and `data-v` only on an element with `data-r`; every `data-r` value is the `data-c` value of some ancestor with `data-c` followed by digits only, not necessarily the nearest, since an element passed as children into another live component's root keeps its own instance's marker (owner decision of 2026-11-23); `data-t` only on a `<template>`, under the same rule as `data-r`, and a `data-r` inside the template obeys it too; and `data-x`, `data-o`, `data-k` and `data-d`, which M4 to M6 write, appear on no element.
+  The media page of `examples/site` holds every form of `data-l`, which the test asserts; the scan reads the fixtures' `page.html` files as well as the example site, for the cases the site does not have.
   Attribute names are read from inside start tags only, ignoring case, and the content of `<script>` and `<style>` is skipped, so text and attribute values that mention a name do not count.
   Why: those attributes belong to the compiler and the page entry, and one in the wrong place would make client code attach to the wrong element or read another instance's data.
   Enforced by `markerProblems` (a small tag-stack walk, `elements`) and `reservedAttributes` over every `.html` file (`test/invariants.test.ts`); guarded by the guard cases beside them, which feed each misplaced attribute, a marker inside another live component's root, a marker of a root it does not sit in, a marker with a suffix, a marker with no root, a tag inside a script, and every later name in lower and upper case, inside text, inside a value and as a prefix of a longer name.

@@ -1,6 +1,7 @@
 import type { ComponentModel, Handler, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
+import { listName } from "./branches.ts";
 import { writeRun } from "./flush.ts";
 
 function bodyRanges(handler: Handler): readonly Range[] {
@@ -140,7 +141,7 @@ function writeFired(out: Splice, component: ComponentModel, source: string, hand
 }
 
 function writeDirect(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean): void {
-  const target = lookupName(handler.element);
+  const target = listName(component, handler.element);
   const many = elementOf(component, handler.element)?.count === "many";
   if (handler.fired !== undefined) {
     if (many) out.insert(`${indent}${target}.forEach(($el) => {\n`);

@@ -5,6 +5,7 @@ import { safeUrl } from "../src/client/safe-url.ts";
 import type { Route } from "../src/router/routes.ts";
 import {
   $a,
+  $b,
   $c,
   $e,
   $h,
@@ -23,6 +24,7 @@ import {
   serialise,
 } from "../src/render/index.ts";
 import { raw } from "../src/render/raw.ts";
+import { scan } from "../src/render/scan.ts";
 
 const pages: readonly Route[] = [
   { kind: "page", pattern: "/", file: "src/pages/index.tsx", layouts: [], params: [] },
@@ -607,5 +609,120 @@ describe("the name of a tag held in a variable", () => {
   test("$e writes the name in both tags, around parts that may be promises", async () => {
     assert.equal(await html($h($e("h1", ' id="a">', "x"))), '<h1 id="a">x</h1>');
     assert.equal(await html($h($e("h1", ">", later("slow", 5), "x"))), "<h1>slowx</h1>");
+  });
+});
+
+describe("the tag scanner", () => {
+  const shape = (html: string) => {
+    const { top, tags, loose, closed } = scan(html);
+    return [top.map((tag) => tag.name), tags.length, loose, closed];
+  };
+
+  test("counts the outermost elements and says whether text or a comment sits beside them", () => {
+    assert.deepEqual(shape("<p>a<b>c</b></p>"), [["p"], 2, false, true]);
+    assert.deepEqual(shape("<p>a</p><p>b</p>"), [["p", "p"], 2, false, true]);
+    assert.deepEqual(shape("text"), [[], 0, true, true]);
+    assert.deepEqual(shape(""), [[], 0, false, true]);
+    assert.deepEqual(shape("\n <p></p> \n"), [["p"], 1, false, true]);
+    assert.deepEqual(shape("<p></p> tail"), [["p"], 1, true, true]);
+    assert.deepEqual(shape("<!-- <b> --><p></p>"), [["p"], 1, true, true]);
+    assert.deepEqual(shape("<p><!-- </p><b> --></p>"), [["p"], 1, false, true]);
+  });
+
+  test("closes void elements and self-closed foreign ones, and reports an element left open", () => {
+    assert.deepEqual(shape("<img src=\"a.png\">"), [["img"], 1, false, true]);
+    assert.deepEqual(shape("<input><br>"), [["input", "br"], 2, false, true]);
+    assert.deepEqual(shape('<svg><path d="M0"/><path d="M1"/></svg>'), [["svg"], 3, false, true]);
+    assert.deepEqual(shape("<ul><li>a<li>b</ul>"), [["ul"], 3, false, true]);
+    assert.deepEqual(shape("<p>a<p>b"), [["p"], 2, false, false]);
+    assert.deepEqual(shape("</b><p></p>"), [["p"], 1, true, true]);
+  });
+
+  test("reads no tag inside a raw-text element or an attribute value", () => {
+    assert.deepEqual(shape("<div><style>a > b {} <p></style><script>'</div><i>'</script></div>"), [["div"], 3, false, true]);
+    assert.deepEqual(shape("<textarea></p><b></textarea>"), [["textarea"], 1, false, true]);
+    assert.deepEqual(shape("<p title=\"a > b <i data-c='x'>\">1 < 2</p>"), [["p"], 1, false, true]);
+    assert.deepEqual([...(scan("<A HREF='/x>' data-R=k1 hidden>").top[0]?.attributes ?? [])], [["href", "/x>"], ["data-r", "k1"], ["hidden", ""]]);
+  });
+
+  test("the place for a new attribute is before the end of the start tag", () => {
+    const add = (html: string): string => {
+      const end = scan(html).top[0]?.end ?? -1;
+      return `${html.slice(0, end)} x${html.slice(end)}`;
+    };
+    assert.equal(add('<p class="a>b">c</p>'), '<p class="a>b" x>c</p>');
+    assert.equal(add("<svg/>"), "<svg x/>");
+    assert.equal(add("<a href=/b/>c</a>"), "<a href=/b/ x>c</a>");
+  });
+});
+
+describe("$b", () => {
+  const side = (html: string, more: Partial<Parameters<typeof $b>[3][number]> = {}) => ({
+    marker: "abcd1",
+    last: 2,
+    name: "Card",
+    start: 10,
+    end: 20,
+    html: () => new Html(html),
+    ...more,
+  });
+  const run = (active: number, ...sides: Parameters<typeof $b>[3]) => {
+    const ctx = createContext(site);
+    const html = $b(ctx, "box.tsx", active, sides);
+    assert.equal(typeof html, "string");
+    return { html, found: finish(ctx, "").usage.diagnostics.map((d) => [d.code, d.file, d.start, d.end, d.message.split("\n")[0]]) };
+  };
+
+  test("writes the active side in place and every other one in its template, telling each which it is", () => {
+    const told: boolean[] = [];
+    const html = (on: boolean) => {
+      told.push(on);
+      return $h(`<p>${on}</p>`);
+    };
+    const sides = [side("", { html }), side("", { marker: "abcd3", last: 3, html })];
+    assert.equal(run(1, ...sides).html, '<template data-t="abcd1"><p>false</p></template><p>true</p>');
+    assert.equal(run(-1, ...sides).html, '<template data-t="abcd1"><p>false</p></template><template data-t="abcd3"><p>false</p></template>');
+    assert.deepEqual(told, [false, true, false, false]);
+  });
+
+  test("marks the element of a component side after the author's attributes, and waits for an async one", async () => {
+    const mark = [' data-r="abcd1"', ' data-i="0"'];
+    assert.equal(run(0, side('<p class="a">x</p>', { mark })).html, '<p class="a" data-r="abcd1" data-i="0">x</p>');
+    const ctx = createContext(site);
+    const html = await $b(ctx, "box.tsx", -1, [side("", { mark, html: () => later(new Html("<img>"), 1) })]);
+    assert.equal(html, '<template data-t="abcd1"><img data-r="abcd1" data-i="0"></template>');
+  });
+
+  test("a component side whose element this component already marks is an error", () => {
+    assert.throws(() => run(0, side('<p data-r="abcd2">x</p>', { mark: [' data-r="abcd1"'] })), /^Error: box\.tsx: `<Card>` is a branch and returns an element that this component already binds/);
+  });
+
+  test("SS1120 says what a side's output is when it is not one element, once per place in the source", () => {
+    const shapes: readonly (readonly [string, string | undefined])[] = [
+      ["<p></p>", undefined],
+      ["<br>", undefined],
+      ["<p></p><p></p>", "2 elements"],
+      ["text", "no element, only text"],
+      ["", "nothing"],
+      ["<p></p>!", "one element with text or a comment beside it"],
+      ["<!-- a --><p></p>", "one element with text or a comment beside it"],
+      ["<p>a", "an element that is never closed"],
+    ];
+    for (const [html, found] of shapes) {
+      const expected = found === undefined ? [] : [["SS1120", "box.tsx", 10, 20, `\`<Card>\` is a branch of a condition on state, and its output is not exactly one element: found ${found}.`]];
+      assert.deepEqual(run(-1, side(html), side(html)).found, expected, html);
+    }
+  });
+
+  test("SS1320 is a live root, or a marker that is not of this side, and never this side's own", () => {
+    const codes = (html: string, more?: Parameters<typeof side>[1]) => run(-1, side(html, more)).found.map(([code]) => code);
+    assert.deepEqual(codes('<p data-r="abcd1"><b data-r="abcd2">x</b></p>'), []);
+    assert.deepEqual(codes('<p data-r="abcd1"><template data-t="abcd2"><b data-r="abcd2"></b></template></p>'), []);
+    assert.deepEqual(codes('<div><p data-c="wxyz"></p></div>'), ["SS1320"]);
+    assert.deepEqual(codes('<div><p data-r="wxyz1"></p></div>'), ["SS1320"]);
+    assert.deepEqual(codes('<div><template data-t="wxyz1"></template></div>'), ["SS1320"]);
+    assert.deepEqual(codes('<div><p data-r="abcd3"></p></div>'), ["SS1320"]);
+    assert.deepEqual(codes('<div title="data-c=1"><!-- <p data-c="x"> -->data-c</div>'), []);
+    assert.deepEqual(codes('<p data-r="Box_abcd.1"><b data-r="Box_abcd.2"></b></p>', { marker: "Box_abcd.1" }), []);
   });
 });

@@ -340,3 +340,21 @@ test("an edit to AmbientVideo on the example site's media page swaps the attache
   expect(await isKept(page)).toBe(true);
   expect(problems).toEqual([]);
 });
+
+test("a component that holds a branch of an enclosing component restarts both", async ({ page }) => {
+  project.edit("src/pages/index.tsx", '<p class="last">Last</p>', '<Tips />\n      <p class="last">Last</p>');
+  project.edit("src/pages/index.tsx", "import { Outer }", 'import { Tips } from "../components/tips.tsx";\nimport { Outer }');
+  const tips = page.locator(".tips");
+  await expect(tips).toHaveAttribute("data-enhanced", "");
+  await tips.locator(".tip").click();
+  await expect(tips.locator("em")).toHaveText("Hint");
+  project.edit("src/components/box.tsx", "shut = !shut", "shut = true");
+  await expect(tips.locator("em")).toHaveCount(0);
+  await tips.locator(".tip").click();
+  await expect(tips.locator("em")).toHaveText("Hint");
+  project.edit("src/components/tips.tsx", "<em>Hint</em>", "<em>Better</em>");
+  await expect(tips.locator("em")).toHaveCount(0);
+  await tips.locator(".tip").click();
+  await expect(tips.locator("em")).toHaveText("Better");
+  expect(await isKept(page)).toBe(true);
+});

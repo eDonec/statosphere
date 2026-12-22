@@ -42,9 +42,23 @@ const effects = `export function Watch() {
 
 const events = readFileSync(join(repoRoot, "fixtures", "events", "input.tsx"), "utf8");
 
+const branches = `export function Panels({ rows }: { rows: string[] }) {
+  let open = $state(false);
+  let n = $state(0);
+  return (
+    <section>
+      <button onClick={() => { open = !open; n += 1; }}>Toggle</button>
+      {open && <p title="t">{n}</p>}
+      <ul>{rows.map((row) => <li>{row}{open ? <b>{n}</b> : <i>shut</i>}</li>)}</ul>
+    </section>
+  );
+}
+`;
+
 const emitter = openEmitter("dev-emit", {
   "report.ts": "export function report(line: string): void {\n  console.log(line);\n}\n",
   "events.tsx": events,
+  "branches.tsx": branches,
   "effects.tsx": effects, "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
 after(() => {
   emitter.close();
@@ -54,6 +68,15 @@ after(() => {
 const code = (file: string): string => emitter.emit(file, { dev: true }).client?.code ?? "";
 
 describe("the dev form of the client variant", () => {
+  test("a check on a binding inside a branch runs only while its side is in, and `$find` reports a side before it is used", () => {
+    const text = code("branches.tsx");
+    const id = emitter.emit("branches.tsx", { dev: true }).model?.components[0]?.id;
+    assert.ok(text.includes(`  $find("${id}", [[1, $t1]]);\n  const $e1 = $t1.content.firstElementChild;\n`));
+    assert.ok(text.includes(`  if ($on1) {\n    $same($e1, "${id}", 0, ($copy) => {\n      $copy.textContent = n;\n    });\n  }\n`));
+    assert.ok(text.includes(`    if ($i2 === 0) {\n      $same($e2, "${id}", 1, ($copy) => {\n        $copy.textContent = n;\n      });\n    }\n    return ($mask) => {`));
+    assert.ok(text.includes(`$find("${id}", [[0, $e0]]);`));
+  });
+
   test("ids are the component name and the build id, and markers have a dot", () => {
     const build = emitter.emit("counter.tsx").model?.components[0]?.id;
     const { model, server } = emitter.emit("counter.tsx", { dev: true });

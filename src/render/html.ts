@@ -18,7 +18,7 @@ export function escapeAttribute(text: string): string {
   return escapeText(text).replaceAll('"', "&quot;");
 }
 
-function join(parts: readonly Part[]): string | Promise<string> {
+export function join(parts: readonly Part[]): string | Promise<string> {
   if (!parts.some((part) => typeof part !== "string")) return parts.join("");
   return Promise.all(parts).then((done) => done.join(""));
 }

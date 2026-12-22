@@ -32,6 +32,7 @@ export interface ComponentModel {
   derived: readonly DerivedConstant[];
   clientFunctions: readonly ClientFunction[];
   elements: readonly MarkedElement[];
+  conditionals: readonly Conditional[];
   bindings: readonly Binding[];
   handlers: readonly Handler[];
   captures: readonly Capture[];
@@ -139,6 +140,26 @@ export interface MarkedElement {
   indexReads: readonly Range[];
   wrapper: boolean;
   html: boolean;
+  // The side of a branch this element is looked up from, and how many of it one such side holds.
+  scope: number | undefined;
+  each: "one" | "many";
+}
+
+export interface ConditionalTest {
+  condition: Range;
+  yes: number | ConditionalTest;
+  no: number | ConditionalTest;
+}
+
+// An expression that shows one of its sides at most. A test names a side by its position in `sides`, -1 for none.
+export interface Conditional {
+  site: Range;
+  test: ConditionalTest;
+  sides: readonly { marker: number; component: string | undefined }[];
+  mask: number;
+  scope: number | undefined;
+  each: "one" | "many";
+  constant: number | undefined;
 }
 
 export type BindingTarget =
@@ -192,6 +213,21 @@ export interface Capture {
   shape: Shape;
 }
 
+export interface BindingBlock {
+  mask: number | undefined;
+  bindings: readonly number[];
+}
+
+export interface ConditionalBlock {
+  mask: number | undefined;
+  conditional: number;
+  sides: readonly (readonly FlushBlock[])[];
+}
+
+export type FlushBlock = BindingBlock | ConditionalBlock;
+
 export interface FlushPlan {
-  blocks: readonly { mask: number | undefined; bindings: readonly number[] }[];
+  blocks: readonly FlushBlock[];
+  // Moving a branch can start a run of this component in the middle of its own flush.
+  reentrant: boolean;
 }

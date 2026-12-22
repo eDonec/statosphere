@@ -1,4 +1,5 @@
-import type { ComponentModel, MarkedElement, ModuleModel, TagUse } from "../analyse/model.ts";
+import type { ComponentModel, MarkedElement, ModuleModel, Range, TagUse } from "../analyse/model.ts";
+import { markerOf } from "../analyse/ids.ts";
 import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import { isUrlAttribute, rawTextElements } from "../html-tables.ts";
@@ -95,6 +96,8 @@ function indentBefore(source: string, offset: number): string | undefined {
   return /^[ \t]*$/.test(lead) ? lead : undefined;
 }
 
+const isAt = (node: Node, range: Range): boolean => node.getStart() === range.start && node.end === range.end;
+
 function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<string>, source: string): LiveParts | undefined {
   const live = model?.components.filter((component) => component.live) ?? [];
   if (live.length === 0) return undefined;
@@ -102,6 +105,11 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
   const marked = new Map<number, [ComponentModel, MarkedElement]>(
     live.flatMap((component) => component.elements.map((element): [number, [ComponentModel, MarkedElement]] => [element.opening.start, [component, element]])),
   );
+  const bound = live.flatMap((component) => component.bindings).map(({ expression }) => expression);
+  const ownerOf = (node: Node): ComponentModel => {
+    const at = node.getStart();
+    return live.find(({ root }) => root.start <= at && at < root.end) as ComponentModel;
+  };
   return {
     after(opening: JsxTagged): readonly Piece[] {
       const at = opening.getStart();
@@ -118,6 +126,15 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const found = marked.get(expression.getStart());
       return found?.[1].wrapper === true ? markerParts(out, helpers, found[0], found[1], source) : undefined;
     },
+    branch: (expression: Node) => live.flatMap((component) => component.conditionals).find(({ site }) => isAt(expression, site)),
+    isBinding: (expression: Node) => bound.some((range) => isAt(expression, range)),
+    mark: (marker: number, side: Node) => {
+      const component = ownerOf(side);
+      return markerParts(out, helpers, component, component.elements.find((element) => element.marker === marker) as MarkedElement, source);
+    },
+    last: (side: Node) =>
+      Math.max(...ownerOf(side).elements.filter(({ opening }) => side.getStart() <= opening.start && opening.start < side.end).map(({ marker }) => marker)),
+    markerOf: (marker: number, side: Node) => markerOf(ownerOf(side), marker),
   };
 }
 
@@ -190,6 +207,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     tags,
     headTarget: input.rootLayout === true ? findHeadTarget(tree, tags) : undefined,
     live,
+    side: "on",
     emitNode: (node) => emitNode(node),
   };
   if (live !== undefined) e.helpers.add("$c");
@@ -209,13 +227,29 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     return undefined;
   };
 
+  const emitPlain = (node: Node): void => {
+    const run = plain(node);
+    if (run === undefined) emitRange(node.getStart(), node.end, node);
+    else run();
+  };
+
+  const bindingInBranch = (node: Node): (() => void) | undefined => {
+    if (e.side === "on" || live?.isBinding(node) !== true) return undefined;
+    if (e.side === "off") return () => out.insert("null");
+    return () => {
+      out.insert("$on ? ");
+      emitPlain(node);
+      out.insert(" : null");
+    };
+  };
+
   const rewriteOf = (node: Node): (() => void) | undefined => {
+    const binding = bindingInBranch(node);
+    if (binding !== undefined) return binding;
     if (!usedBodies.has(node)) return plain(node);
     return () => {
       out.insert("($ctx.used($file), ");
-      const run = plain(node);
-      if (run === undefined) emitRange(node.getStart(), node.end, node);
-      else run();
+      emitPlain(node);
       out.insert(")");
     };
   };

@@ -197,3 +197,128 @@ test.describe("events that already fired", () => {
     await expect(page.locator(".pads output")).toHaveText("hold");
   });
 });
+
+test.describe("branches", () => {
+  let errors: string[];
+  const roots = { ".loader": "Loader", ".nested": "Nested", ".saved": "Saved", ".saved ~ .saved": "Saved", ".rows": "Rows", ".cards": "Cards", ".rename": "Rename" };
+  test.beforeEach(async ({ page }) => {
+    errors = await attach(page, "branch-nested", roots);
+  });
+  test.afterEach(() => {
+    expect(errors).toEqual([]);
+  });
+  const tagsOf = (page: Page, selector: string): Promise<string[]> => page.locator(selector).evaluate((root) => [...root.children].map((child) => child.tagName.toLowerCase()));
+
+  test("each side of a chain moves in and out at its own place, and a control keeps its value", async ({ page }) => {
+    const loader = page.locator(".loader");
+    const press = (name: string) => loader.getByRole("button", { name, exact: true }).click();
+    const buttons = ["button", "button", "button", "button"];
+    await press("Fail");
+    await expect(loader.locator("b")).toHaveText("Offline");
+    await expect(loader.locator("b")).toHaveAttribute("title", "Offline");
+    expect(await tagsOf(page, ".loader")).toEqual([...buttons, "template", "div", "template", "output"]);
+    await loader.locator("input").fill("typed");
+    await press("Clear");
+    await expect(loader.locator(".done")).toHaveText("Loaded");
+    expect(await tagsOf(page, ".loader")).toEqual([...buttons, "template", "template", "p", "output"]);
+    await press("Fail");
+    await expect(loader.locator("input")).toHaveValue("typed");
+    await press("Retry");
+    await expect(loader.locator(".idle")).toHaveText("Idle after 1");
+    await expect(loader.locator("output")).toHaveText("1");
+    expect(await tagsOf(page, ".loader")).toEqual([...buttons, "p", "template", "template", "output"]);
+    await press("Load");
+    await expect(loader.locator("b")).toHaveText("Offline");
+  });
+
+  test("a ref to an element that started in a template is that element", async ({ page }) => {
+    const loader = page.locator(".loader");
+    await loader.getByRole("button", { name: "Fail" }).click();
+    await loader.getByRole("button", { name: "Again" }).click();
+    await expect(loader.locator(".idle")).toHaveText("Idle after 1");
+  });
+
+  test("a nested branch follows its own condition while the outer side is in, and catches up when it comes back", async ({ page }) => {
+    const nested = page.locator(".nested");
+    const press = (name: string) => nested.getByRole("button", { name }).click();
+    await press("More");
+    await expect(nested.locator("b")).toHaveText("0");
+    await expect(nested.locator(".outer")).toHaveClass("outer wide");
+    await press("Open");
+    await expect(nested.locator("div")).toHaveCount(0);
+    await press("Add");
+    await press("More");
+    await press("Open");
+    await expect(nested.locator("i")).toHaveText("1");
+    await expect(nested.locator("b")).toHaveCount(0);
+    await expect(nested.locator("div")).toHaveClass("outer");
+    await press("Open");
+    await press("More");
+    await press("Open");
+    await expect(nested.locator("b")).toHaveText("1");
+  });
+
+  test("a case the build did not know starts either way", async ({ page }) => {
+    for (const [index, start] of [true, false].entries()) {
+      const saved = page.locator(".saved").nth(index);
+      for (const on of [start, !start, start]) {
+        await expect(saved.locator("article")).toHaveCount(on ? 1 : 0);
+        await expect(saved.locator("p.unsaved")).toHaveCount(on ? 0 : 1);
+        await expect(saved.locator("em")).toHaveCount(on ? 0 : 1);
+        await expect(saved.locator("label")).toHaveCount(on ? 0 : 1);
+        if (!on) await expect(saved.getByLabel("Keep")).toBeAttached();
+        await saved.getByRole("button", { name: "Toggle" }).click();
+      }
+    }
+  });
+
+  test("each row of a `.map()` has its own branch, which reads the row", async ({ page }) => {
+    const row = (index: number) => page.locator(".rows li").nth(index);
+    await row(1).getByRole("button").click();
+    await expect(row(1).locator("strong")).toHaveAttribute("title", "1: b");
+    await expect(row(0).locator("small")).toHaveText("0");
+    await row(0).getByRole("button").click();
+    await expect(row(0).locator("strong")).toHaveAttribute("title", "0: a");
+    await expect(row(1).locator("small")).toHaveText("1");
+    await expect(page.locator(".rows strong")).toHaveCount(1);
+    await row(0).getByRole("button").click();
+    await expect(page.locator(".rows strong")).toHaveCount(0);
+  });
+
+  test("a branch among a component's children, with its direct listener and its ref", async ({ page }) => {
+    const cards = page.locator(".cards");
+    await expect(cards.locator("u")).toHaveText("shut");
+    await cards.getByRole("button", { name: "Open" }).click();
+    await expect(cards.locator("u")).toHaveCount(0);
+    await cards.getByRole("button", { name: "x" }).focus();
+    await expect(cards.locator("article i")).toHaveText("1");
+    await expect(cards.locator("div b")).toHaveText("1");
+    await cards.getByRole("button", { name: "Close" }).click();
+    await expect(cards.locator("article p")).toHaveCount(0);
+    await expect(cards.locator("u")).toHaveCount(1);
+  });
+
+  test("a blur that a move sets off waits for the flush to end", async ({ page, browserName }) => {
+    const field = page.getByLabel("Title");
+    await field.focus();
+    await page.keyboard.press("a");
+    const fires = browserName === "chromium";
+    await expect(page.locator(".rename output")).toHaveText(fires ? "1" : "0");
+    await expect(field).toHaveCount(fires ? 1 : 0);
+    expect(await tagsOf(page, ".rename")).toEqual([fires ? "input" : "template", "output"]);
+  });
+});
+
+test("a side is not evaluated while its condition is false", async ({ page }) => {
+  const errors = await attach(page, "branch-signup", { form: "Signup" });
+  await page.locator("form").evaluate((form) => form.setAttribute("novalidate", ""));
+  const submit = () => page.getByRole("button", { name: "Sign up" }).click();
+  await page.locator("input").fill("nobody");
+  await submit();
+  await expect(page.getByRole("alert")).toHaveText('"nobody" is not an email address');
+  await page.locator("input").fill("a@b.c");
+  await submit();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await submit();
+  expect(errors).toEqual([]);
+});

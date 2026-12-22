@@ -292,7 +292,7 @@ function unmatchedMarkers(html: string, client: string): string[] {
   const wrappers = new Set([...html.matchAll(/<span data-r="([^"]+)">/g)].map((match) => match[1]));
   return [...html.matchAll(/ data-r="([^"]+)"/g)]
     .map((match) => match[1] as string)
-    .filter((marker) => !wrappers.has(marker) && !new RegExp(`[",]\\[data-r=${marker}\\][",]`).test(client));
+    .filter((marker) => !wrappers.has(marker) && !new RegExp(`[",]\\[data-[rt]=${marker}\\][",]`).test(client));
 }
 
 function slotDisagreements(model: ModuleModel, server: string, client: string): string[] {
@@ -378,7 +378,7 @@ describe("feature fixtures", () => {
         const chunks = new Map(done.usage.components.map(({ id }) => [id, `/_stato/${id}.js`]));
         expectFile(entryPath, `${pageEntry(done.usage.components, chunks, defaults().load)}\n`);
       }
-      assert.deepEqual(unmatchedMarkers(html, page.client?.code ?? ""), [], "every data-r of page.html is looked up in client.ts");
+      assert.deepEqual(unmatchedMarkers(html, page.client?.code ?? ""), [], "every data-r of page.html, or its template, is looked up in client.ts");
     });
   }
 });

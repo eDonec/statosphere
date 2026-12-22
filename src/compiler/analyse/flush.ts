@@ -1,19 +1,59 @@
-import { liveComponents, type Work } from "./index.ts";
+import { conditionalOf } from "./branches.ts";
+import { type ComponentWork, liveComponents, type Work } from "./index.ts";
+import type { ConditionalBlock, FlushBlock } from "./model.ts";
+
+// The events Chromium fires in the middle of moving an element that has focus out of the document.
+const removalEvents: ReadonlySet<string> = new Set(["blur", "change", "focusout"]);
+
+function movesRunHandlers(component: ComponentWork): boolean {
+  if (component.conditionals.length === 0) return false;
+  return (
+    component.handlers.some((handler) => removalEvents.has(handler.event) && handler.assignsMask !== 0) ||
+    component.runs.some((run) => run.awaits.length === 0) ||
+    component.clientFunctions.some((fn) => fn.wrapper !== undefined && fn.values.length > 0)
+  );
+}
+
+function sideOf(component: ComponentWork, marker: number): number | undefined {
+  return conditionalOf(component, marker) === undefined ? component.elements.find((e) => e.marker === marker)?.scope : marker;
+}
+
+function blocksOf(component: ComponentWork, scope: number | undefined, masked: boolean): FlushBlock[] {
+  const items = [
+    ...component.bindings.map((binding, index) => ({ at: binding.expression.start, side: sideOf(component, binding.element), binding, index })),
+    ...component.conditionals.map((conditional, index) => ({ at: conditional.site.start, side: conditional.scope, conditional, index })),
+  ];
+  const blocks: FlushBlock[] = [];
+  for (const item of items.filter(({ side }) => side === scope).sort((a, b) => a.at - b.at)) {
+    if ("conditional" in item) {
+      blocks.push(conditionalBlock(component, item.index, masked));
+      continue;
+    }
+    const mask = masked ? item.binding.mask : undefined;
+    const last = blocks.at(-1);
+    if (last !== undefined && "bindings" in last && last.mask === mask) (last.bindings as number[]).push(item.index);
+    else blocks.push({ mask, bindings: [item.index] });
+  }
+  return blocks;
+}
+
+function masksIn(blocks: readonly FlushBlock[]): (number | undefined)[] {
+  return blocks.flatMap((block) => ("bindings" in block ? [block.mask] : [block.mask, ...block.sides.flatMap(masksIn)]));
+}
+
+function conditionalBlock(component: ComponentWork, index: number, masked: boolean): ConditionalBlock {
+  const conditional = component.conditionals[index] as ComponentWork["conditionals"][number];
+  const sidesWith = (inner: boolean): FlushBlock[][] => conditional.sides.map(({ marker }) => blocksOf(component, marker, inner));
+  const sides = sidesWith(masked);
+  const same = sides.flatMap(masksIn).every((mask) => mask === conditional.mask);
+  return { mask: masked ? conditional.mask : undefined, conditional: index, sides: same ? sidesWith(false) : sides };
+}
 
 export function planFlush(work: Work): void {
   for (const component of liveComponents(work)) {
-    const { bindings } = component;
-    const masks = new Set(bindings.map((binding) => binding.mask));
-    if (masks.size <= 1 && component.effects.every((effect) => effect.mask === 0)) {
-      component.flush = { blocks: bindings.length === 0 ? [] : [{ mask: undefined, bindings: bindings.map((_, index) => index) }] };
-      continue;
-    }
-    const blocks: { mask: number; bindings: number[] }[] = [];
-    bindings.forEach((binding, index) => {
-      const last = blocks.at(-1);
-      if (last !== undefined && last.mask === binding.mask) last.bindings.push(index);
-      else blocks.push({ mask: binding.mask, bindings: [index] });
-    });
-    component.flush = { blocks };
+    const masks = new Set([...component.bindings, ...component.conditionals].map(({ mask }) => mask));
+    const reentrant = movesRunHandlers(component);
+    const masked = masks.size > 1 || reentrant || component.effects.some((effect) => effect.mask !== 0);
+    component.flush = { blocks: blocksOf(component, undefined, masked), reentrant };
   }
 }

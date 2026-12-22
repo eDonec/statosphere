@@ -1,4 +1,4 @@
-import type { TagUse } from "../analyse/model.ts";
+import type { Conditional, TagUse } from "../analyse/model.ts";
 import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
@@ -33,6 +33,7 @@ import {
   type Node,
   significant,
 } from "../ts/nodes.ts";
+import { writeBranch } from "./branches.ts";
 import { type HeadKey, type HeadTarget, headKey, headToken } from "./head.ts";
 
 export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
@@ -46,6 +47,7 @@ export interface ServerEmit {
   readonly tags: readonly TagUse[];
   readonly headTarget: HeadTarget | undefined;
   readonly live: LiveParts | undefined;
+  side: SideState;
   emitNode(node: Node): void;
 }
 
@@ -55,7 +57,16 @@ export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
   skipsHandlers(opening: JsxTagged): boolean;
   wrapper(expression: Node): readonly Piece[] | undefined;
+  branch(expression: Node): Conditional | undefined;
+  isBinding(expression: Node): boolean;
+  // The marker of a side that is a component, and the highest marker inside a side.
+  mark(marker: number, side: Node): readonly Piece[];
+  last(side: Node): number;
+  markerOf(marker: number, side: Node): string;
 }
+
+// What the build knows of the side being written: shown, left out of the page, or decided by `$on` at render.
+export type SideState = "on" | "off" | "either";
 
 const reference = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g;
 
@@ -92,12 +103,16 @@ function merge(pieces: readonly Piece[]): Piece[] {
 function writeCall(e: ServerEmit, name: string, pieces: readonly Piece[]): void {
   e.helpers.add(name);
   e.out.insert(`${name}(`);
+  writePieces(e, pieces);
+  e.out.insert(")");
+}
+
+export function writePieces(e: ServerEmit, pieces: readonly Piece[]): void {
   merge(pieces).forEach((piece, index) => {
     if (index > 0) e.out.insert(", ");
     if (typeof piece === "string") e.out.insert(literal(piece));
     else piece();
   });
-  e.out.insert(")");
 }
 
 export function emitJsx(e: ServerEmit, node: JsxNode): void {
@@ -133,14 +148,21 @@ function childPieces(e: ServerEmit, child: Child, pieces: Piece[]): void {
     pieces.push(escapeConstant(child.text, false));
   } else if (isJsxExpression(node)) {
     const expression = node.expression as Expression;
+    const conditional = e.live?.branch(expression);
+    if (conditional !== undefined) {
+      pieces.push(() => writeBranch(e, expression, conditional));
+      return;
+    }
     const wrapper = e.live?.wrapper(node);
     if (wrapper !== undefined) pieces.push("<span", ...wrapper, ">");
-    pieces.push(() => {
-      e.helpers.add("$t");
-      e.out.insert("$t(");
-      e.emitNode(expression);
-      e.out.insert(")");
-    });
+    if (e.side !== "off" || e.live?.isBinding(expression) !== true) {
+      pieces.push(() => {
+        e.helpers.add("$t");
+        e.out.insert("$t(");
+        e.emitNode(expression);
+        e.out.insert(")");
+      });
+    }
     if (wrapper !== undefined) pieces.push("</span>");
   } else {
     nodePieces(e, node as JsxNode, pieces);
@@ -287,6 +309,8 @@ function attributePieces(e: ServerEmit, attribute: JsxAttribute, tag: string, pi
     });
   }
   const value = attribute.initializer;
+  const bound = value !== undefined && isJsxExpression(value) ? value.expression : undefined;
+  if (e.side === "off" && bound !== undefined && e.live?.isBinding(bound) === true) return;
   const lower = name.toLowerCase();
   if (isUrlAttribute(lower, tag)) {
     pieces.push(() => {

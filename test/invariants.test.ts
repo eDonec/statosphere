@@ -14,7 +14,7 @@ type Tree = ReadonlyMap<string, Buffer>;
 
 const exampleSite = join(repoRoot, "examples", "site");
 
-const laterNames = ["data-x", "data-o", "data-k", "data-d", "data-t"];
+const laterNames = ["data-x", "data-o", "data-k", "data-d"];
 
 function scriptElements(html: string): number {
   return html.match(/<script[\s/>]/gi)?.length ?? 0;
@@ -72,13 +72,15 @@ function markerProblems(html: string): string[] {
     }
     const load = element.attributes.get("data-l");
     if (load !== undefined && !/^(visible|idle|interact|media:.*\S.*)$/s.test(load)) problems.push(`<${element.tag} data-l="${load}"> is no load strategy`);
-    const marker = element.attributes.get("data-r");
-    if (marker !== undefined) {
+    if (has("data-t") && element.tag !== "template") problems.push(`<${element.tag} data-t> is not a template`);
+    for (const name of ["data-r", "data-t"]) {
+      const marker = element.attributes.get(name);
+      if (marker === undefined) continue;
       const roots = element.ancestors.flatMap((ancestor) => ancestor.attributes.get("data-c") ?? []).reverse();
       const id = roots[0];
       if (!roots.some((root) => new RegExp(`^${root}[0-9]+$`).test(marker))) {
         const of = id === undefined ? "any root" : `"${id}"`;
-        problems.push(`<${element.tag} data-r="${marker}"> is not a marker of ${of}`);
+        problems.push(`<${element.tag} ${name}="${marker}"> is not a marker of ${of}`);
       }
     }
   }
@@ -285,15 +287,15 @@ describe("the output of examples/site", () => {
 
   test("every reserved attribute sits where its owner puts it, and the names of later milestones appear nowhere", () => {
     const pages = [...htmlFiles(first), ...fixturePages()];
-    assert.ok(htmlFiles(first).some(([, html]) => / data-r="/.test(html)), "the site has a marked element");
-    for (const form of ["visible", "idle", "interact", "media:"]) assert.ok(htmlFiles(first).some(([, html]) => html.includes(` data-l="${form}`)), `the site has data-l="${form}"`);
+    for (const name of ["data-r", "data-t"]) assert.ok(pages.some(([, html]) => html.includes(` ${name}="`)), `a page has ${name}`);
+    for (const form of ["visible", "idle", "interact", "media:"]) assert.ok(pages.some(([, html]) => html.includes(` data-l="${form}`)), `the site has data-l="${form}"`);
     for (const [path, html] of pages) {
       assert.deepEqual(markerProblems(html), [], path);
       assert.deepEqual(reservedAttributes(html), [], path);
     }
   });
 
-  test("the marker scan finds data-p, data-l, data-enhanced, data-i and data-v without their owner, and a data-r of no root it sits in", () => {
+  test("the marker scan finds data-p, data-l, data-enhanced, data-i and data-v without their owner, and a data-r or data-t of no root it sits in", () => {
     assert.deepEqual(markerProblems('<div data-c="abcd" data-p="[1]" data-enhanced><b data-r="abcd0" data-i="0" data-v="x">b</b></div>'), []);
     assert.deepEqual(markerProblems('<div data-c="abcd"><div data-c="wxyz"><i data-r="wxyz12">i</i></div><br><b data-r="abcd1">b</b></div>'), []);
     assert.deepEqual(markerProblems('<div data-c="abcd"><div data-c="wxyz"><i data-r="abcd2">i</i></div></div>'), []);
@@ -312,6 +314,14 @@ describe("the output of examples/site", () => {
       '<b data-r="wxyz0"> is not a marker of "abcd"',
       '<i data-r="abcd0x"> is not a marker of "abcd"',
     ]);
+    const branch = (tag: string, side: string): string => `<div data-c="abcd"><${tag} data-t="${side}"><p data-r="${side}">x</p></${tag}></div>`;
+    assert.deepEqual(markerProblems(branch("template", "abcd0")), []);
+    assert.deepEqual(markerProblems(branch("div", "abcd0")), ["<div data-t> is not a template"]);
+    assert.deepEqual(markerProblems(branch("template", "wxyz0")), [
+      '<template data-t="wxyz0"> is not a marker of "abcd"',
+      '<p data-r="wxyz0"> is not a marker of "abcd"',
+    ]);
+    assert.deepEqual(markerProblems('<template data-t="abcd0"></template>'), ['<template data-t="abcd0"> is not a marker of any root']);
     assert.deepEqual(markerProblems('<div data-c="abcd"><script>"<b data-r=x>"</script><b data-r="abcd0">b</b></div>'), []);
   });
 
@@ -322,7 +332,7 @@ describe("the output of examples/site", () => {
       assert.deepEqual(reservedAttributes(`<p title="${name}=1">${name}="2"</p>`), []);
     }
     assert.deepEqual(reservedAttributes('<a data-cc="1" data-count href="/">x</a><b data-c="x" data-r="x0">b</b>'), []);
-    assert.deepEqual([...laterNames, "data-c", "data-p", "data-l", "data-r", "data-i", "data-v", "data-enhanced"].sort(), [...compilerAttributes].sort());
+    assert.deepEqual([...laterNames, "data-c", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-enhanced"].sort(), [...compilerAttributes].sort());
     assert.deepEqual(reservedAttributes("<input data-k disabled>"), ["<input data-k>"]);
   });
 });
