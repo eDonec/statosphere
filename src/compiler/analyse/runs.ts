@@ -144,7 +144,7 @@ function evaluatesAfter(node: Node, fn: Node, inside: boolean): boolean {
   for (let current = node, parent = node.parent; current !== fn; current = parent, parent = parent.parent) {
     if (parent === fn) return current !== bodyOf(fn);
     if (isTryStatement(parent)) {
-      if (parent.finallyBlock !== undefined && current !== parent.finallyBlock) return true;
+      if (parent.finallyBlock !== undefined) return true;
     } else if (isReturnStatement(parent)) {
       if (inside) return true;
       left = true;
