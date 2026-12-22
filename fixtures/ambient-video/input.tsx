@@ -8,7 +8,6 @@ export function AmbientVideo({ src, poster, label }: Props) {
   $client(() => {
     const io = new IntersectionObserver(([entry]) => (inView = entry.isIntersecting));
     io.observe(video);
-    return () => io.disconnect();
   });
 
   $effect(() => {

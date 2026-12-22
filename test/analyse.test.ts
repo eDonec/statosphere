@@ -857,6 +857,14 @@ Object.assign(files, {
     ],
   ),
   "lifecycle/ref-twice.tsx": box(["const r = $ref();", "return <div><b ref={r} /><i ref={r} /></div>;"]),
+  "lifecycle/client-returns.tsx": box([
+    "$client(() => { if (top) return; return () => {\n  stop();\n}; });",
+    "$client(async () => { await 0; return 1; });",
+    "$client(() => (() => close()));",
+    "$client(function () { [1].map(() => { return 2; }); });",
+    "$client(() => [1].push(3));",
+    "return <p>x</p>;",
+  ]),
   "lifecycle/ref-called.tsx": box(["const r = $ref<HTMLElement>();", "const wide = () => r.clientWidth;", "$client(() => console.log(wide()));", "const w = wide();", "return <div ref={r}>{w}</div>;"]),
   "lifecycle/ref-named.tsx": box(["const r = $ref<HTMLElement>();", "const wide = () => r.clientWidth;", "const all = () => [1].map(wide);", "$client(() => console.log(all()));", "const w = all();", "return <div ref={r}>{w}</div>;"]),
   "lifecycle/ref-static-read.tsx": box(["const r = $ref<HTMLElement>();", "return <div ref={r}>{r.title}</div>;"]),
@@ -1786,6 +1794,15 @@ describe("refs, effects, `$client` and runs", () => {
       [4, 0, true, "none"],
       [1, 4, false, "none"],
       [0, 0, false, "none"],
+    ]);
+  });
+
+  test("a value returned from a `$client` body itself, or a function as its expression, is SS1150 at the statement or the function", () => {
+    const { diagnostics, slice } = boxOf("client-returns");
+    assert.deepEqual(diagnostics.map((d) => [d.code, slice(d), d.fix]), [
+      ["SS1150", "return () => {\n  stop();\n};", "Delete `return () => { … };`."],
+      ["SS1150", "return 1;", "Delete `return 1;`, or write `return;` where the body has to end early."],
+      ["SS1150", "() => close()", "Give `$client` the function that does the work: `$client(() => close())`."],
     ]);
   });
 

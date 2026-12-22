@@ -50,9 +50,6 @@ export interface Lifecycle {
   fn: Range;
   body: Range;
   form: "expression" | "block" | "function";
-  async: boolean;
-  trailing: { statement: Range; value: Range } | undefined;
-  cleanup: "none" | "function" | "maybe";
   calls: boolean;
   assigns: number;
   flushes: boolean;
@@ -60,6 +57,8 @@ export interface Lifecycle {
 }
 
 export interface Effect extends Lifecycle {
+  trailing: { statement: Range; value: Range } | undefined;
+  cleanup: "none" | "function" | "maybe";
   mask: number;
 }
 

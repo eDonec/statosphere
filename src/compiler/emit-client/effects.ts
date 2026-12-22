@@ -1,4 +1,4 @@
-import type { ComponentModel, Effect, Lifecycle, Range } from "../analyse/model.ts";
+import type { ClientBody, ComponentModel, Effect, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent, type Rewrite, trimBlock } from "./attach.ts";
 import { needsFlush, writeRun } from "./flush.ts";
@@ -28,19 +28,16 @@ function firstBit(component: ComponentModel): number {
 
 interface Result {
   name: string;
-  entry: Lifecycle;
+  entry: Effect;
 }
 
-function resultOf(component: ComponentModel, entry: Lifecycle, name: string, kept: boolean): Result | undefined {
+function resultOf(component: ComponentModel, entry: Effect, name: string, kept: boolean): Result | undefined {
   return entry.cleanup !== "none" && (kept || component.dev) ? { name, entry } : undefined;
 }
 
 function results(component: ComponentModel): Result[] {
   const kept = hasEffectsInFlush(component);
-  return [
-    ...component.clients.map((entry, index) => resultOf(component, entry, `$c${index}`, false)),
-    ...component.effects.map((entry, index) => resultOf(component, entry, `$u${index}`, kept)),
-  ].filter((result) => result !== undefined);
+  return component.effects.map((entry, index) => resultOf(component, entry, `$u${index}`, kept)).filter((result) => result !== undefined);
 }
 
 export function lifecycleLocals(component: ComponentModel): string[] {
@@ -54,7 +51,7 @@ export function lifecycleLocals(component: ComponentModel): string[] {
 // The `return` a build leaves out: the cleanup of a body that never runs again.
 export function removedRanges(component: ComponentModel): Range[] {
   const kept = results(component).map(({ entry }) => entry);
-  return [...component.clients, ...component.effects].flatMap((entry) =>
+  return component.effects.flatMap((entry) =>
     entry.trailing === undefined || kept.includes(entry) ? [] : [entry.trailing.statement],
   );
 }
@@ -64,11 +61,11 @@ function cleanupCall({ name, entry }: Result): string {
   return entry.cleanup === "function" ? `${name}?.${call}` : `if (typeof ${name} === "function") ${name}${call}`;
 }
 
-function writeEntry(out: Splice, component: ComponentModel, source: string, entry: Lifecycle, result: Result | undefined, depth: string): void {
+function writeEntry(out: Splice, component: ComponentModel, source: string, entry: ClientBody | Effect, result: Result | undefined, depth: string): void {
   const target = result === undefined ? "" : `${result.name} = `;
-  const { trailing } = entry;
+  const trailing = "trailing" in entry ? entry.trailing : undefined;
   if (entry.form === "expression") {
-    if (result === undefined && entry.cleanup === "function") return;
+    if (result === undefined && "cleanup" in entry && entry.cleanup === "function") return;
     out.insert(depth + target);
     copyCode(out, component, source, entry.body);
     out.insert(";\n");
@@ -93,16 +90,13 @@ function writeEntry(out: Splice, component: ComponentModel, source: string, entr
   out.insert(";\n");
 }
 
-function writeOnce(out: Splice, component: ComponentModel, source: string, entry: Lifecycle, name: string): void {
-  const result = resultOf(component, entry, name, false);
+function writeOnce(out: Splice, component: ComponentModel, source: string, entry: ClientBody | Effect, result: Result | undefined): void {
   const flushes = entry.flushes && needsFlush(component);
   writeRun(out, indent, flushes, entry.guarded, entry.form === "block", (depth) => writeEntry(out, component, source, entry, result, depth));
 }
 
 export function writeClients(out: Splice, component: ComponentModel, source: string): void {
-  component.clients.forEach((entry, index) => {
-    writeOnce(out, component, source, entry, `$c${index}`);
-  });
+  for (const entry of component.clients) writeOnce(out, component, source, entry, undefined);
 }
 
 export function writeFirstEffects(out: Splice, component: ComponentModel, source: string): void {
@@ -111,7 +105,7 @@ export function writeFirstEffects(out: Splice, component: ComponentModel, source
     return;
   }
   component.effects.forEach((entry, index) => {
-    writeOnce(out, component, source, entry, `$u${index}`);
+    writeOnce(out, component, source, entry, resultOf(component, entry, `$u${index}`, false));
   });
 }
 
