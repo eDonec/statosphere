@@ -291,3 +291,43 @@ export function $Cards($root) {
     $flush();
   }));
 }
+
+export function $Rename($root) {
+  let editing = true;
+  let saves = 0;
+  let $dirty = 0;
+  let $busy;
+  const $e0 = $root.querySelector("[data-r=mest0]");
+  const $t0 = document.createElement("template");
+  let $on0 = true;
+  const $e1 = $root.querySelector("[data-r=mest1]");
+  const $flush = () => {
+    if ($busy) return;
+    $busy = 1;
+    try {
+      do {
+        const $mask = $dirty;
+        $dirty = 0;
+        if ($mask & 1) {
+          if (!!(editing) !== $on0) ($on0 = !$on0) ? $t0.replaceWith($e0) : $e0.replaceWith($t0);
+        }
+        if ($mask & 2) {
+          $e1.textContent = saves;
+        }
+      } while ($dirty);
+    } finally {
+      $busy = 0;
+    }
+  };
+  $e0.addEventListener("blur", () => {
+    try {
+      ($dirty |= 2, saves += 1); ($dirty |= 1, editing = saves < 2);
+    } finally {
+      $flush();
+    }
+  });
+  $e0.addEventListener("keydown", () => {
+    (($dirty |= 1, editing = false));
+    $flush();
+  });
+}

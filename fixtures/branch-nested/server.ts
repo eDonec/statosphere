@@ -61,9 +61,19 @@ export function Cards({ twice }: { twice: boolean }, $ctx: RenderContext) {
   );
 }
 
+export function Rename($props: unknown, $ctx: RenderContext) {
+  $ctx.used($file);
+  let editing = true;
+  let saves = 0;
+
+  return (
+    $h("<section class=\"rename\"", $c($ctx, "mest", $file, [], []), ">", $b($ctx, $file, 0, [{ marker: "mest0", last: 0, name: "input", start: 3109, end: 3225, html: () => $h("<input aria-label=\"Title\" data-r=\"mest0\">") }]), "<output data-r=\"mest1\">", $t(saves), "</output></section>")
+  );
+}
+
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Loader({}, $ctx)), $t(Nested({}, $ctx)), $t(Saved({ start: true }, $ctx)), $t(Saved({ start: false }, $ctx)), $t(Rows({ rows: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }, $ctx)), $t(Cards({ twice: true }, $ctx)), "</main>")
+    $h("<main>", $t(Loader({}, $ctx)), $t(Nested({}, $ctx)), $t(Saved({ start: true }, $ctx)), $t(Saved({ start: false }, $ctx)), $t(Rows({ rows: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }, $ctx)), $t(Cards({ twice: true }, $ctx)), $t(Rename({}, $ctx)), "</main>")
   );
 }

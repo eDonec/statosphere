@@ -93,6 +93,18 @@ export function Cards({ twice }: { twice: boolean }) {
   );
 }
 
+export function Rename() {
+  let editing = $state(true);
+  let saves = $state(0);
+
+  return (
+    <section class="rename">
+      {editing && <input aria-label="Title" onBlur={() => { saves += 1; editing = saves < 2; }} onKeyDown={() => (editing = false)} />}
+      <output>{saves}</output>
+    </section>
+  );
+}
+
 export default function Page() {
   return (
     <main>
@@ -102,6 +114,7 @@ export default function Page() {
       <Saved start={false} />
       <Rows rows={[{ id: "a", label: "A" }, { id: "b", label: "B" }]} />
       <Cards twice={true} />
+      <Rename />
     </main>
   );
 }
