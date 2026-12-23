@@ -34,8 +34,11 @@ import type { Names } from "./captures.ts";
 import { assignmentOf, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
 import { ownNodes } from "./components.ts";
 import { type ComponentWork, contains, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
-import type { DerivedConstant } from "./model.ts";
+import type { DerivedConstant, StateVariable } from "./model.ts";
 import { readResource } from "./resource.ts";
+
+// What stands for a state variable in the source: its name, or the member read of what holds it.
+export const accessOf = (id: Node, state: StateVariable): Node => (state.local === undefined ? id : id.parent);
 
 export function declarationOf(call: CallExpression): VariableDeclaration | undefined {
   let node: Node = call;
@@ -258,13 +261,13 @@ function mutation(work: Work, id: Node, name: string): { range: Node; method: st
   return { range: assignment, method: `an assignment to \`${source(work, node)}\``, fix };
 }
 
-// A member of a resource cannot be assigned, so the fix makes a copy where one is read, or asks for new data.
-function memberFix(work: Work, changed: Node, resource: string): string {
+// A member of a resource and a live prop cannot be assigned, so the fix makes a copy where one is read, or asks for new data.
+function memberFix(work: Work, changed: Node, resource: string | undefined): string {
   const callee = isCallExpression(changed) && isPropertyAccessExpression(changed.expression) ? changed.expression : undefined;
   const method = callee?.name.text;
   const copied = method === "sort" ? `toSorted(${argumentsText(work, changed as CallExpression)})` : method === "reverse" ? "toReversed()" : undefined;
   if (callee !== undefined && copied !== undefined) return `${source(work, callee.expression)}.${copied}`;
-  return `Keep what the component changes in a \`$state\` of its own, or call \`${resource}.refresh()\` for new data.`;
+  return `Keep what the component changes in a \`$state\` of its own${resource === undefined ? "" : `, or call \`${resource}.refresh()\` for new data`}.`;
 }
 
 function isServer(region: Region): boolean {
@@ -301,18 +304,19 @@ export function checkState(work: Work, names: Names): void {
       }
       const name = own.kind === "state" ? own.state.name : node.text;
       if (own.kind === "state") {
-        const member = own.state.local !== undefined;
-        const changed = mutation(work, member ? node.parent : node, name);
+        const access = accessOf(node, own.state);
+        const { origin, local } = own.state;
+        const changed = mutation(work, access, name);
         if (changed !== undefined) {
-          reportAt(work, ss1102, changed.range, name, changed.method, member ? memberFix(work, changed.range, node.text) : changed.fix);
+          reportAt(work, ss1102, changed.range, name, changed.method, origin === "live" ? memberFix(work, changed.range, undefined) : origin === undefined && local !== undefined ? memberFix(work, changed.range, node.text) : changed.fix);
           return undefined;
         }
-        const assignment = assignmentOf(node);
+        const assignment = assignmentOf(access);
         if (assignment !== undefined && isServer(region)) {
           reportAt(work, ss1101, assignment, name);
           return undefined;
         }
-        if (assignment !== undefined && isPureWrite(node)) return undefined;
+        if (assignment !== undefined && isPureWrite(access)) return undefined;
       }
       if (!isServer(region) || region.kind === "jsx" || region.kind === "derived") return undefined;
       const declaration = plainDeclaration(region, node);

@@ -20,6 +20,10 @@ export function componentId(key: string, name: string, letters: number, dev: boo
   return dev ? `${name.replaceAll("$", "_")}_${id}` : id;
 }
 
+export function contextId(input: Pick<AnalyseInput, "root" | "srcDir" | "dev">, context: { file: string; name: string }): string {
+  return componentId(idKey({ ...input, file: context.file }, { name: context.name, exportName: context.name }), context.name, 6, input.dev ?? false);
+}
+
 export function markerOf(component: { id: string; dev: boolean }, marker: number): string {
   return component.dev ? `${component.id}.${marker}` : `${component.id}${marker}`;
 }

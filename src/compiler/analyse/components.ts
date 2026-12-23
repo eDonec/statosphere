@@ -20,6 +20,8 @@ import {
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import { type ComponentSyntax, type ComponentWork, type HostElement, rangeOf, reportAt, type Work } from "./index.ts";
+import { livePropsOf } from "./live-props.ts";
+import { usesShared } from "./shared.ts";
 import { hostNames, isHostElement } from "./tags.ts";
 
 export function isFunctionLike(node: Node): boolean {
@@ -34,7 +36,7 @@ export function ownNodes(fn: ComponentFunction, visit: (node: Node) => boolean |
 }
 
 function isLive(work: Work, fn: ComponentFunction): boolean {
-  let live = false;
+  let live = livePropsOf(work.input.tree, fn).length > 0 || usesShared(work, fn);
   ownNodes(fn, (node) => {
     if (live) return false;
     if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening))) live = true;
@@ -82,6 +84,7 @@ function emptySyntax(): ComponentSyntax {
     loopIndex: new Map(),
     marked: new Map(),
     direct: new Set(),
+    consumers: new Map(),
   };
 }
 
@@ -138,6 +141,9 @@ export function findComponents(work: Work): void {
       clients: [],
       controls: { reads: [], written: 0 },
       flush: { blocks: [], reentrant: false },
+      receives: [],
+      passive: false,
+      channels: [],
       syntax: emptySyntax(),
     };
     work.components.push(component);

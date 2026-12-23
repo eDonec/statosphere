@@ -3,6 +3,7 @@ import { type CopiedRange, createSplice } from "../splice.ts";
 import { writeAttach } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
 import { needsFlush } from "./flush.ts";
+import { copyWithStores, storeHelpers } from "./stores.ts";
 
 export const devModule = "stato:dev";
 
@@ -28,9 +29,21 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   if (bindings.some(({ target }) => target.kind === "url")) {
     out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
   }
+  const live = model.components.filter((component) => component.live);
+  const channels = live.flatMap((component) => component.channels);
+  const props = [...(bindings.some(({ target }) => target.kind === "pass") ? ["push as $push"] : []), ...(live.some(({ receives }) => receives.some(({ state }) => state !== undefined)) ? ["receive as $receive"] : [])];
+  if (props.length > 0) out.insert(`import { ${props.join(", ")} } from "stato:helper/props";\n`);
+  const contexts = [...(channels.some(({ kind }) => kind === "context") ? ["consume as $consume"] : []), ...(channels.some(({ kind }) => kind === "provider") ? ["provide as $provide"] : [])];
+  if (contexts.length > 0) out.insert(`import { ${contexts.join(", ")} } from "stato:helper/context";\n`);
+  out.insert(storeHelpers(model.stores, channels.some(({ kind }) => kind === "provider")));
+  if (live.length === 0) {
+    copyWithStores(out, model.stores, { start: 0, end: source.length });
+    const { text, ranges } = out.finish();
+    return { code: text, ranges };
+  }
   const kept = [...model.clientImports, ...model.clientScope];
   for (const range of kept) {
-    out.copy(range.start, range.end);
+    copyWithStores(out, model.stores, range);
     out.insert("\n");
   }
   for (const specifiers of model.clientExports) {

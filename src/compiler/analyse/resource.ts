@@ -130,7 +130,7 @@ export function resolveMembers(work: Work, names: Names): Names {
   return resolved;
 }
 
-// The state variable an expression is and nothing more: its name, or a member of a resource.
+// The state variable an expression is and nothing more: its name, or a member of something.
 export function stateOf(names: Names, node: Node): StateVariable | undefined {
   const own = names.get(isPropertyAccessExpression(node) ? node.expression : node)?.own;
   if (own?.kind !== "state") return undefined;

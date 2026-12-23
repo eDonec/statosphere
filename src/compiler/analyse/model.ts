@@ -16,6 +16,18 @@ export interface ModuleModel {
   clientScope: readonly Range[];
   clientExports: readonly (readonly Range[])[];
   clientOnlyImports: readonly Range[];
+  stores: readonly StoreModel[];
+}
+
+export interface StoreModel {
+  name: string;
+  call: Range;
+  initial: Range;
+  persist: "local" | "session" | undefined;
+  key: string | undefined;
+  version: string;
+  migrate: Range | undefined;
+  reflect: readonly { field: string; attribute: string }[];
 }
 
 export interface ComponentModel {
@@ -48,6 +60,28 @@ export interface ComponentModel {
   clients: readonly ClientBody[];
   controls: Controls;
   flush: FlushPlan;
+  // The live props in the order they are declared, which is the order a parent pushes them in.
+  receives: readonly Received[];
+  // An instance runs client code only when its parent passes it a live value.
+  passive: boolean;
+  channels: readonly Channel[];
+}
+
+export interface Received {
+  state: StateVariable | undefined;
+  fallback: Range | undefined;
+  // Where it is read as `props.name`.
+  reads: Range[];
+}
+
+// A store or a live context a component uses, or a live context it provides.
+export interface Channel {
+  kind: "store" | "context" | "provider";
+  name: string;
+  id: string | undefined;
+  fields: readonly { name: string; state: StateVariable }[];
+  // Where the component assigns a field of a store or a context.
+  writes: readonly { range: Range; field: string }[];
 }
 
 // State that starts from what its control holds at attach, and the mask of the other controls, which are written then.
@@ -123,6 +157,8 @@ export interface Wait {
 export interface Assignment {
   range: Range;
   mask: number;
+  // The channels that must hear of it, by position.
+  sends: number;
   form: "set" | "prefix" | "postfix" | "pattern" | "loop";
   name: string;
   target: Range;
@@ -137,7 +173,9 @@ export interface Assignment {
 
 export interface StateVariable {
   name: string;
+  // Set for what is read as a member of something: the name client code keeps it under.
   local?: string;
+  origin?: "live" | "context" | "store";
   bit: number;
   declaration: Range;
   initialiser: Range;
@@ -250,7 +288,9 @@ export type BindingTarget =
   | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
-  | { kind: "text" };
+  | { kind: "text" }
+  // One live prop of a child, by its place among the live props the child declares.
+  | { kind: "pass"; slot: number; text: string | undefined };
 
 export type Shape = "string" | "number" | "boolean" | "general";
 

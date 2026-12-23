@@ -48,6 +48,7 @@ import {
   type Work,
 } from "./index.ts";
 import { fieldsOfItems, holdsIsland, namesOfSource } from "./lists.ts";
+import { declaresStore } from "./stores.ts";
 import { innerLoop } from "./markers.ts";
 import type { Capture, ComponentModel, Range, Shape } from "./model.ts";
 
@@ -583,7 +584,7 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
       reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope declaration that holds JSX`, undefined, true);
       continue;
     }
-    if (read === undefined && callsAtLoad(statement)) return false;
+    if (read === undefined && callsAtLoad(statement) && !declaresStore(work, statement)) return false;
     for (const inner of identifiersIn(statement)) {
       const name = names.get(inner);
       const site = name?.declaration?.start;

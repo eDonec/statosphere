@@ -7,13 +7,14 @@ import { copiesAround, sharedLoop, sideTest, writeConditionalBlock } from "./bra
 import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 import { keptStates } from "./resource.ts";
+import { keepsSends, liveReads, pulls, sends, sharedReads, writeSends } from "./shared.ts";
 import { writeClientList, writeProjection } from "./lists.ts";
 
 const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
   const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.projections.length > 0 || component.lists.length > 0 || component.effects.some((effect) => effect.mask !== 0);
-  return updates && (component.assignments.length > 0 || component.resources.length > 0 || hasControls(component));
+  return sends(component) || (updates && (component.assignments.length > 0 || component.resources.length > 0 || hasControls(component) || liveReads(component) || sharedReads(component).length > 0));
 }
 
 export function hasDirty(component: ComponentModel): boolean {
@@ -42,6 +43,20 @@ export function writeValue(out: Splice, component: ComponentModel, source: strin
     out.insert(`) && ${JSON.stringify(entry.name)}`);
   });
   out.insert('].filter(Boolean).join(" ")');
+}
+
+// A pass is one statement: the values of all the live props the child is given.
+function writePush(out: Splice, component: ComponentModel, source: string, group: readonly Binding[], el: string, depth: string): void {
+  const slots = new Map(group.flatMap((binding) => (binding.target.kind === "pass" ? [[binding.target.slot, { binding, text: binding.target.text }] as const] : [])));
+  out.insert(`${depth}$push(${el}, [`);
+  for (let slot = 0; slot <= Math.max(...slots.keys()); slot += 1) {
+    if (slot > 0) out.insert(", ");
+    const given = slots.get(slot);
+    if (given === undefined) out.insert("void 0");
+    else if (given.text !== undefined) out.insert(given.text);
+    else copyCode(out, component, source, given.binding.expression);
+  }
+  out.insert("]);\n");
 }
 
 function isHtml(component: ComponentModel, { element }: Binding): boolean {
@@ -95,6 +110,10 @@ export function writeCheck(out: Splice, component: ComponentModel, source: strin
   if (side !== undefined) out.insert(`${depth}}\n`);
 }
 
+// What the build wrote for a value with another owner may rightly be old by now, and a pass writes nothing.
+const isCheckable = (component: ComponentModel, { mask, target }: Binding): boolean =>
+  target.kind !== "pass" && component.states.every(({ origin, bit }) => origin === undefined || (mask & (1 << bit)) === 0);
+
 export function writeChecks(out: Splice, component: ComponentModel, source: string): void {
   const single = component.elements
     .filter(({ count, marker }) => count === "one" && sideOf(component, marker) !== marker)
@@ -102,7 +121,7 @@ export function writeChecks(out: Splice, component: ComponentModel, source: stri
     .concat(needsFlush(component) ? component.lists.map(({ marker }) => `[${marker}, $t${marker}]`) : []);
   if (single.length > 0) out.insert(`${indent}$find(${JSON.stringify(component.id)}, [${single.join(", ")}]);\n`);
   for (const binding of component.bindings) {
-    if (copiesAround(component, binding.element) === undefined) writeCheck(out, component, source, binding, indent);
+    if (copiesAround(component, binding.element) === undefined && isCheckable(component, binding)) writeCheck(out, component, source, binding, indent);
   }
 }
 
@@ -133,6 +152,10 @@ function onElement(
 function writeBlock(out: Splice, component: ComponentModel, source: string, indices: readonly number[], depth: string): void {
   for (const group of groups(component, indices)) {
     onElement(out, component, source, group, depth, true, (el, inner) => {
+      if (group[0]?.target.kind === "pass") {
+        writePush(out, component, source, group, el, inner);
+        return;
+      }
       for (const binding of group) {
         writeStatement(out, component, source, binding, el, inner);
         writeShown(out, component, binding, el, inner);
@@ -161,6 +184,7 @@ export function writeBlocks(out: Splice, component: ComponentModel, source: stri
 
 function writePass(out: Splice, component: ComponentModel, source: string, depth: string): void {
   if (component.dev) writeFreeze(out, component, depth);
+  if (pulls(component) && !isReentrant(component)) out.insert(`${depth}$pull();\n`);
   if (hasDirty(component)) out.insert(`${depth}const $mask = $dirty;\n${depth}$dirty = 0;\n`);
   for (const derived of component.derived) if (derived.shared.length > 0) out.insert(`${depth}$c_${derived.names[0]} = 0;\n`);
   writeBlocks(out, component, source, component.flush.blocks, "$mask", depth);
@@ -175,13 +199,18 @@ export function writeFlush(out: Splice, component: ComponentModel, source: strin
     out.insert(`${two}if ($busy) return${value ? " $v" : ""};\n${two}$busy = 1;\n`);
     const counted = component.dev && hasEffectsInFlush(component);
     if (counted) out.insert(`${two}let $pass = 0;\n${two}let $by;\n`);
+    if (pulls(component)) out.insert(`${two}$pull();\n`);
     out.insert(`${two}try {\n${three}do {\n`);
     if (counted) out.insert(`${four}$by = undefined;\n`);
     writePass(out, component, source, four);
-    const again = counted ? `$dirty && !$loop(${JSON.stringify(component.id)}, ++$pass, $by)` : "$dirty";
-    out.insert(`${three}} while (${again});\n${two}} finally {\n${three}$busy = 0;\n${two}}\n`);
+    const more = pulls(component) ? "$pull()" : "$dirty";
+    const again = counted ? `${more} && !$loop(${JSON.stringify(component.id)}, ++$pass, $by)` : more;
+    out.insert(`${three}} while (${again});\n${two}} finally {\n${three}$busy = 0;\n`);
+    writeSends(out, component, three);
+    out.insert(`${two}}\n`);
   } else {
     writePass(out, component, source, two);
+    writeSends(out, component, two);
   }
   if (value) out.insert(`${two}return $v;\n`);
   out.insert(`${one}}${component.dev ? ")" : ""};\n`);
@@ -217,16 +246,23 @@ function isChecked(component: ComponentModel, assignment: Assignment): boolean {
 }
 
 export function usesOld(component: ComponentModel): boolean {
-  if (!hasDirty(component)) return false;
+  if (!hasDirty(component) && !keepsSends(component)) return false;
   return component.assignments.some((assignment) => {
+    if (marksOf(component, assignment) === "") return false;
     if (!isChecked(component, assignment)) return assignment.late && assignment.used;
     return assignment.form === "postfix" ? assignment.used : assignment.interrupted;
   });
 }
 
-function writeChecked(out: Splice, assignment: Assignment, copy: (range: Range) => void): void {
+function marksOf(component: ComponentModel, { mask, sends }: Assignment): string {
+  const own = component.states.reduce((all, { origin, bit }) => (origin === undefined ? all : all & ~(1 << bit)), mask);
+  const marks = [...(own !== 0 && hasDirty(component) ? [`$dirty |= ${own}`] : []), ...(sends !== 0 && keepsSends(component) ? [`$out |= ${sends}`] : [])];
+  return marks.join(", ");
+}
+
+function writeChecked(out: Splice, component: ComponentModel, assignment: Assignment, copy: (range: Range) => void): void {
   const { name, form, operator, target, value, range, used } = assignment;
-  const set = `($dirty |= ${assignment.mask})`;
+  const set = `(${marksOf(component, assignment)})`;
   if (form === "postfix" && used) {
     out.insert("($old = ", range.start);
     copy(range);
@@ -244,14 +280,18 @@ function writeChecked(out: Splice, assignment: Assignment, copy: (range: Range) 
 
 export function writeAssignment(out: Splice, component: ComponentModel, assignment: Assignment, copy: (range: Range) => void): void {
   const { form, range, value, late, used } = assignment;
-  const set = `$dirty |= ${assignment.mask}`;
+  const set = marksOf(component, assignment);
+  if (set === "") {
+    copy(range);
+    return;
+  }
   if (form === "loop" && value !== undefined) {
     copy({ start: range.start, end: value.start });
     out.insert(`{ ${set}; `);
     copy(value);
     out.insert(" }");
   } else if (isChecked(component, assignment)) {
-    writeChecked(out, assignment, copy);
+    writeChecked(out, component, assignment, copy);
   } else {
     out.insert(late ? (used ? "($old = " : "(") : `(${set}, `, range.start);
     copy(range);
@@ -298,7 +338,7 @@ export function flushRewrites(component: ComponentModel): Rewrite[] {
   const wrapped = component.clientFunctions.flatMap(({ name, wrapper, values }) =>
     wrapper === undefined ? [] : values.map(({ range, shorthand }): Rewrite => ({ ...range, write: (out) => out.insert(`${shorthand ? `${name}: ` : ""}$w_${name}`, range.start) })),
   );
-  const assignments = hasDirty(component) ? component.assignments.map((assignment): Rewrite => ({ ...assignment.range, write: (out, copy) => writeAssignment(out, component, assignment, copy) })) : [];
+  const assignments = hasDirty(component) || keepsSends(component) ? component.assignments.map((assignment): Rewrite => ({ ...assignment.range, write: (out, copy) => writeAssignment(out, component, assignment, copy) })) : [];
   return [...waits, ...wrapped, ...assignments];
 }
 

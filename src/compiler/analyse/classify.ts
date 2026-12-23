@@ -27,6 +27,7 @@ import {
   isSpreadElement,
   isVariableStatement,
   isWrapper,
+  type JsxAttribute,
   type JsxExpression,
   type JsxTagged,
   jsxAttributeName,
@@ -60,7 +61,10 @@ import {
 } from "./index.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
+import { passOf, valueOfAttribute } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
+import { isProviderValue } from "./shared.ts";
+import { accessOf } from "./state.ts";
 import { isHostElement } from "./tags.ts";
 
 export type Region =
@@ -260,7 +264,7 @@ export function maskOf(component: ComponentWork, names: Names, root: Node): { re
   for (const id of identifiersIn(root)) {
     const own = names.get(id)?.own;
     if (own === undefined || !contains(component.fn, id)) continue;
-    if (own.kind === "state" && !isPureWrite(id)) reads |= 1 << own.state.bit;
+    if (own.kind === "state" && !isPureWrite(accessOf(id, own.state))) reads |= 1 << own.state.bit;
     else if (own.kind === "derived") reads |= own.derived.mask;
     else if (own.kind === "function") calls.add(own.fn);
   }
@@ -271,7 +275,7 @@ export function assignsIn(names: Names, root: Node): number {
   let assigns = 0;
   for (const id of identifiersIn(root)) {
     const own = names.get(id)?.own;
-    if (own?.kind === "state" && assignmentOf(id) !== undefined) assigns |= 1 << own.state.bit;
+    if (own?.kind === "state" && assignmentOf(accessOf(id, own.state)) !== undefined) assigns |= 1 << own.state.bit;
     if (own?.kind === "refresh" && isCallee(id.parent)) assigns |= loadingMask(own.resource);
   }
   return assigns;
@@ -367,7 +371,6 @@ function checkBindingRegion(work: Work, component: ComponentWork, expression: Js
   if (found?.branch === undefined && found?.list === undefined && found?.clientList === undefined && expression.expression !== undefined && holdsJsx(expression.expression)) {
     refuse(work, id, "A JSX expression that reads state and holds JSX", "none");
   }
-  if (jsxPlace(work, expression) === "component-attribute") refuse(work, id, "State read in an attribute passed to a component", 6);
 }
 
 function branchesOf(work: Work, expression: JsxExpression): BranchForm[] {
@@ -397,7 +400,7 @@ function checkPositions(work: Work, component: ComponentWork, names: Names, read
       continue;
     }
     if (target.kind !== "state") continue;
-    if (region.kind === "jsx" && assignmentOf(id) === undefined) checkBindingRegion(work, component, region.expression, id);
+    if (region.kind === "jsx" && assignmentOf(accessOf(id, target.state)) === undefined) checkBindingRegion(work, component, region.expression, id);
   }
 }
 
@@ -512,6 +515,7 @@ export function classify(work: Work, names: Names): void {
     const expressions = new Set<JsxExpression>();
     for (const { region } of reads) if (region.kind === "jsx") expressions.add(region.expression);
     const rows: ClientListForm[] = [];
+    const passes = new Set<JsxTagged>();
     for (const expression of expressions) {
       if (rows.some(({ row }) => contains(row, expression))) continue;
       const clientList = jsxPlace(work, expression) === "child" ? clientListForm(work, component, names, expression) : undefined;
@@ -522,7 +526,11 @@ export function classify(work: Work, names: Names): void {
         syntax.bindings.push(...clientList.bindings);
         continue;
       }
-      if (expression.expression === undefined || jsxPlace(work, expression) === "component-attribute") continue;
+      if (expression.expression === undefined) continue;
+      if (jsxPlace(work, expression) === "component-attribute") {
+        if (!isProviderValue(work, expression.parent as JsxAttribute)) passes.add((expression.parent as JsxAttribute).parent.parent as JsxTagged);
+        continue;
+      }
       const readsOf = (nodes: readonly Node[]): number =>
         nodes.reduce((mask, node) => mask | readMask(component, names, node), 0);
       const branches = branchesOf(work, expression).map((branch) => ({ branch, reads: readsOf(branch.conditions) })).filter(({ reads }) => reads !== 0);
@@ -536,6 +544,22 @@ export function classify(work: Work, names: Names): void {
         continue;
       }
       syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });
+    }
+    for (const opening of passes) {
+      const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
+      const maskIn = (attribute: JsxAttribute): number => {
+        const value = valueOfAttribute(attribute);
+        return value === undefined ? 0 : readMask(component, names, value);
+      };
+      const pass = passOf(work, opening, (attribute) => maskIn(attribute) !== 0);
+      if (pass === undefined) continue;
+      const given = pass.attributes.filter((attribute) => attribute !== undefined);
+      const reads = given.reduce((mask, attribute) => mask | maskIn(attribute), 0);
+      for (const attribute of given) {
+        const expression = attribute.initializer;
+        if (expression === undefined || !isJsxExpression(expression)) continue;
+        syntax.bindings.push({ expression, element, reads, pass });
+      }
     }
     const roots = markClientCode(component, names);
     checkPositions(work, component, names, reads);

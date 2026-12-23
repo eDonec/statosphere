@@ -1,29 +1,26 @@
 import ss1210 from "../diagnostics/ss1210.ts";
 import ss1410 from "../diagnostics/ss1410.ts";
 import {
+  componentFunctions,
   declaredNames,
   findJsxAttribute,
   importedAs,
   isHostTag,
   isIdentifier,
-  isMapCallback,
-  isSourceFile,
   type JsxTagged,
   jsxOpenings,
   jsxTagName,
   type Node,
   runeOf,
   type SourceFile,
+  typeImports,
+  valueImports,
   walk,
 } from "../ts/nodes.ts";
-import type { Liveness } from "./facts.ts";
+import { type ComponentFact, usedAsShared } from "./facts.ts";
 import { liveComponents, refuse, reportAt, type Work } from "./index.ts";
+import { livePropsOf } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
-
-function inMapCallback(node: Node): boolean {
-  for (let current = node.parent; current !== undefined && !isSourceFile(current); current = current.parent) if (isMapCallback(current)) return true;
-  return false;
-}
 
 function holdsState(tree: SourceFile): boolean {
   let found = false;
@@ -35,22 +32,29 @@ function holdsState(tree: SourceFile): boolean {
   return found;
 }
 
+// Whether the module names something of another one that may be a store or a context, or passes something to a component that may be live.
 export function readsFacts(tree: SourceFile): boolean {
   const components = jsxOpenings(tree).filter((opening) => !isHostTag(opening));
-  return components.some((opening) => findJsxAttribute(opening, "load") !== undefined) || (components.some(inMapCallback) && holdsState(tree));
+  if (components.some((opening) => findJsxAttribute(opening, "load") !== undefined)) return true;
+  const imported = new Set(valueImports(tree).map(({ local }) => local));
+  if ([...componentFunctions(tree).values()].some((fn) => usedAsShared(fn, imported).size > 0)) return true;
+  return components.length > 0 && (holdsState(tree) || typeImports(tree, "Live").size > 0);
 }
 
-export function livenessOf(work: Work, opening: JsxTagged): Liveness | undefined {
+export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefined {
   const { tree, facts } = work.input;
   const { tagName } = opening;
   if (!isIdentifier(tagName)) return undefined;
   const declared = declaredNames(tree).filter((name) => name.text === tagName.text);
   if (declared.length !== 1) return undefined;
   const imported = importedAs(tree, tagName.text);
-  if (imported !== undefined) return facts?.get(imported.specifier)?.get(imported.name);
+  if (imported !== undefined) {
+    const fact = facts?.get(imported.specifier)?.get(imported.name);
+    return fact?.kind === "component" ? fact : undefined;
+  }
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
-  return component.live ? "live" : "static";
+  return { kind: "component", liveness: component.live ? "live" : "static", live: livePropsOf(tree, component.fn).map(({ name }) => name) };
 }
 
 export function checkLoad(work: Work): void {
@@ -66,7 +70,7 @@ export function checkLoad(work: Work): void {
     }
     if (use !== undefined) refuse(work, use, "The `use` attribute on a component", "none");
     if (load === undefined) continue;
-    const liveness = livenessOf(work, opening);
+    const liveness = factOf(work, opening)?.liveness;
     if (liveness === undefined) refuse(work, load, `The \`load\` attribute on \`<${tag}>\`, a tag whose component the compiler cannot find,`, "none");
     if (liveness === "unknown") {
       refuse(work, load, `The \`load\` attribute on \`<${tag}>\`, whose only client code may be on a tag held in a variable,`, "none");

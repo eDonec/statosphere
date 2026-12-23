@@ -48,8 +48,10 @@ import type { Names } from "./captures.ts";
 import { assignmentOf, assignsIn, callsMask, functionsOf, isCallee, isClientCode, maskOf, regionOf } from "./classify.ts";
 import { ownNodes } from "./components.ts";
 import { type BodyFunction, type ComponentWork, contains, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
-import type { Assignment, Range, Run, Wait } from "./model.ts";
-import { loadingMask } from "./resource.ts";
+import type { Assignment, Range, Run, StateVariable, Wait } from "./model.ts";
+import { loadingMask, stateOf } from "./resource.ts";
+import { findWrites, sendsOf } from "./shared.ts";
+import { accessOf } from "./state.ts";
 
 // Globals of the browser whose callback has the return type `undefined` in the HTML, DOM and observer standards.
 const discardingGlobals: ReadonlySet<string> = new Set([
@@ -119,7 +121,7 @@ function sitesOf(names: Names, fn: Node): Site[] {
   ownLevel(fn, (node) => {
     const own = names.get(node)?.own;
     if (own?.kind === "state") {
-      const assignment = assignmentOf(node);
+      const assignment = assignmentOf(accessOf(node, own.state));
       if (assignment !== undefined) found.push({ node: assignment, mask: 1 << own.state.bit, called: undefined });
     } else if (own?.kind === "refresh" && isCallee(node.parent)) {
       found.push({ node: callOf(node), mask: loadingMask(own.resource), called: undefined });
@@ -138,6 +140,7 @@ const comparing: ReadonlySet<SyntaxKind> = new Set([...logical, SyntaxKind.Equal
 
 function isInert(names: Names, value: Node): boolean {
   const node = unwrap(value);
+  if (stateOf(names, node) !== undefined) return true;
   if (isIdentifier(node)) {
     const name = names.get(node);
     return name?.own?.kind === "state" || (name?.own === undefined && (name?.class === "instance" || name?.class === "iteration"));
@@ -152,7 +155,7 @@ function cannotThrow(names: Names, statement: Node): boolean {
   if (!isExpressionStatement(statement)) return false;
   const node = unwrap(statement.expression);
   if (!isBinaryExpression(node) || node.operatorToken.kind !== SyntaxKind.EqualsToken || !isInert(names, node.right)) return false;
-  return names.get(unwrap(node.left))?.own?.kind === "state";
+  return stateOf(names, unwrap(node.left)) !== undefined;
 }
 
 // Whether anything is evaluated in `fn` once `node` is, or, with `inside`, whether the end of its body is not reached.
@@ -192,7 +195,7 @@ function evaluatesAfter(names: Names, node: Node, fn: Node, inside: boolean): bo
     } else if (isBinaryExpression(parent)) {
       const { kind } = parent.operatorToken;
       if (current === parent.left) return true;
-      const plain = kind === SyntaxKind.EqualsToken && isIdentifier(unwrap(parent.left));
+      const plain = kind === SyntaxKind.EqualsToken && (isIdentifier(unwrap(parent.left)) || stateOf(names, unwrap(parent.left)) !== undefined);
       if (kind !== SyntaxKind.CommaToken && !logical.has(kind) && !plain) return true;
     } else if (isVariableDeclaration(parent)) {
       if (!isIdentifier(parent.name)) return true;
@@ -209,7 +212,7 @@ function isGuarded(names: Names, sites: readonly Site[], fn: Node, inside: boole
   return sites.some(({ node, called }) => {
     if (called?.follows === true || isForOfStatement(node) || isForInStatement(node)) return true;
     const target = isBinaryExpression(node) ? unwrap(node.left) : undefined;
-    if (target !== undefined && !isIdentifier(target) && !isWrapper(target)) return true;
+    if (target !== undefined && !isIdentifier(target) && !isWrapper(target) && stateOf(names, target) === undefined) return true;
     return evaluatesAfter(names, node, fn, inside);
   });
 }
@@ -294,9 +297,9 @@ function valueUsed(component: ComponentWork, names: Names, assignment: Node): bo
   }
 }
 
-function assignmentAt(work: Work, component: ComponentWork, names: Names, node: Node, ids: readonly Identifier[], mask: number): Assignment {
+function assignmentAt(work: Work, component: ComponentWork, names: Names, node: Node, states: readonly StateVariable[], mask: number): Assignment {
   const text = work.input.tree.text;
-  const base = { range: rangeOf(node), mask, name: ids[0]?.text ?? "", operator: "", late: false, toggles: false, interrupted: false };
+  const base = { range: rangeOf(node), mask, sends: sendsOf(component, mask), name: states[0]?.local ?? states[0]?.name ?? "", operator: "", late: false, toggles: false, interrupted: false };
   if (isForOfStatement(node) || isForInStatement(node)) {
     return { ...base, form: "loop", target: base.range, value: rangeOf(node.statement), used: false };
   }
@@ -308,10 +311,10 @@ function assignmentAt(work: Work, component: ComponentWork, names: Names, node: 
   }
   if (!isBinaryExpression(node)) throw new Error(`Unknown form of assignment at ${base.range.start}.`);
   const { left, right, operatorToken } = node;
-  const pattern = !isIdentifier(unwrapAll(left));
+  const pattern = !isIdentifier(unwrapAll(left)) && stateOf(names, unwrapAll(left)) === undefined;
   const waits = hasAwait(right);
   const inverse = unwrap(right);
-  const operand = isPrefixUnaryExpression(inverse) && inverse.operator === SyntaxKind.ExclamationToken ? names.get(unwrap(inverse.operand))?.own : undefined;
+  const operand = isPrefixUnaryExpression(inverse) && inverse.operator === SyntaxKind.ExclamationToken ? stateOf(names, unwrap(inverse.operand)) : undefined;
   const again = assignsIn(names, right) | callsMask(maskOf(component, names, right).calls, "assigns");
   return {
     ...base,
@@ -320,27 +323,27 @@ function assignmentAt(work: Work, component: ComponentWork, names: Names, node: 
     operator: text.slice(operatorToken.getStart(), operatorToken.end - 1),
     value: rangeOf(right),
     used,
-    toggles: operatorToken.kind === SyntaxKind.EqualsToken && !pattern && operand?.kind === "state" && 1 << operand.state.bit === mask,
+    toggles: operatorToken.kind === SyntaxKind.EqualsToken && !pattern && operand !== undefined && 1 << operand.bit === mask,
     late: callsAtLoad(pattern ? node : right) || waits,
     interrupted: waits || (again & mask) !== 0,
   };
 }
 
 function findAssignments(work: Work, component: ComponentWork, names: Names, roots: readonly Node[]): void {
-  const found = new Map<Node, { ids: Identifier[]; mask: number }>();
+  const found = new Map<Node, { states: StateVariable[]; mask: number }>();
   for (const root of roots) {
     walk(root, (node) => {
       const own = names.get(node)?.own;
-      const assignment = own?.kind === "state" ? assignmentOf(node) : undefined;
+      const assignment = own?.kind === "state" ? assignmentOf(accessOf(node, own.state)) : undefined;
       if (own?.kind !== "state" || assignment === undefined) return undefined;
-      const entry = found.get(assignment) ?? { ids: [], mask: 0 };
-      if (!entry.ids.includes(node as Identifier)) entry.ids.push(node as Identifier);
-      found.set(assignment, { ids: entry.ids, mask: entry.mask | (1 << own.state.bit) });
+      const entry = found.get(assignment) ?? { states: [], mask: 0 };
+      if (!entry.states.includes(own.state)) entry.states.push(own.state);
+      found.set(assignment, { states: entry.states, mask: entry.mask | (1 << own.state.bit) });
       return undefined;
     });
   }
   component.assignments = [...found]
-    .map(([node, { ids, mask }]) => assignmentAt(work, component, names, node, ids, mask))
+    .map(([node, { states, mask }]) => assignmentAt(work, component, names, node, states, mask))
     .sort((a, b) => a.range.start - b.range.start || b.range.end - a.range.end);
 }
 
@@ -448,6 +451,7 @@ export function findRuns(work: Work, names: Names): void {
     settleRuns(component, names);
     const roots = clientRoots(component);
     findAssignments(work, component, names, roots);
+    findWrites(component, names, roots);
     const runs: Run[] = [];
     const waits: Wait[] = [];
     for (const root of roots) {

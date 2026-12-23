@@ -32,11 +32,14 @@ import { checkReserved, findBindings, setShapes } from "./bindings.ts";
 import { buildCaptures, type CapturedFields, checkCaptureTypes, type Names, resolveNames, setIslands } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, setNested } from "./components.ts";
-import type { Facts } from "./facts.ts";
+import type { Facts, SharedFact } from "./facts.ts";
 import { delegateLoops, findHandlers, handlerProps } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
+import { checkLiveProps, keepLiveProps, type PassSyntax, readLiveProps, resolveProps, setPassive } from "./live-props.ts";
+import { type ChannelWork, readConsumers, resolveShared, sharedNames } from "./shared.ts";
+import { readStores } from "./stores.ts";
 import { setIds } from "./ids.ts";
 import { type ClientListForm, type ClientListWork, type ListForm, setProjections } from "./lists.ts";
 import { checkLoad } from "./load.ts";
@@ -59,10 +62,12 @@ import type {
   ModuleModel,
   Projection,
   Range,
+  Received,
   Ref,
   Run,
   Wait,
   StateVariable,
+  StoreModel,
   TagUse,
 } from "./model.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
@@ -139,6 +144,7 @@ export interface BindingSyntax {
   inRow?: ClientListForm;
   key?: true;
   control?: boolean;
+  pass?: PassSyntax;
 }
 
 export interface ComponentSyntax {
@@ -161,6 +167,8 @@ export interface ComponentSyntax {
   loopIndex: Map<Node, { name: string; reads: Range[] }>;
   marked: Map<Node, number>;
   direct: Set<Handler>;
+  // The declarations that `$use` starts, with the name of the live context.
+  consumers: Map<Node, string>;
 }
 
 export interface ComponentWork {
@@ -193,6 +201,9 @@ export interface ComponentWork {
   clients: ClientBody[];
   controls: Controls;
   flush: FlushPlan;
+  receives: Received[];
+  passive: boolean;
+  channels: ChannelWork[];
   syntax: ComponentSyntax;
 }
 
@@ -201,6 +212,7 @@ export interface ModuleWork {
   clientScope: Range[];
   clientExports: Range[][];
   clientOnlyImports: Range[];
+  stores: StoreModel[];
 }
 
 export interface Work {
@@ -208,6 +220,7 @@ export interface Work {
   tags: readonly TagUse[];
   fetched: { generation: number; types: ReadonlyMap<Node, Type> } | undefined;
   components: ComponentWork[];
+  shared: ReadonlyMap<string, SharedFact>;
   refAttributes: { attribute: JsxAttribute; value: Node }[];
   diagnostics: Diagnostic[];
   module: ModuleWork;
@@ -254,7 +267,6 @@ export function liveComponents(work: Work): ComponentWork[] {
 const runeMilestones: Partial<Record<Rune, number>> = {
   $use: 6,
   $context: 6,
-  $store: 6,
 };
 
 function refuseNamed(work: Work): void {
@@ -357,9 +369,10 @@ export function analyse(input: AnalyseInput): Analysis {
     tags: [],
     fetched: undefined,
     components: [],
+    shared: new Map(),
     refAttributes: [],
     diagnostics: [],
-    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [] },
+    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [] },
   };
   const finish = (): Analysis => ({
     source: input.tree.text,
@@ -369,12 +382,16 @@ export function analyse(input: AnalyseInput): Analysis {
   findTags(work);
   if (hasErrors(work)) return finish();
   refuseNamed(work);
+  work.shared = sharedNames(work);
+  readStores(work);
   findComponents(work);
   checkLiveTags(work);
   refuseOutsideHandlers(work);
   refuseLiveShapes(work);
   checkLoad(work);
+  readLiveProps(work);
   readState(work);
+  readConsumers(work);
   readLifecycle(work);
   readRefs(work);
   checkReserved(work);
@@ -386,7 +403,13 @@ export function analyse(input: AnalyseInput): Analysis {
   }
 
   const nodes = candidates(work);
-  const names: Names = resolveMembers(work, resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName)));
+  const resolved = new Map(resolveMembers(work, resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName))));
+  resolveProps(work, resolved);
+  resolveShared(work, resolved);
+  const names: Names = resolved;
+  if (hasErrors(work)) return finish();
+  checkLiveProps(work, names);
+  if (hasErrors(work)) return finish();
   classify(work, names);
   if (hasErrors(work)) return finish();
   checkState(work, names);
@@ -398,6 +421,7 @@ export function analyse(input: AnalyseInput): Analysis {
   const bindingNodes = findBindings(work, names);
   findHandlers(work, names);
   if (hasErrors(work)) return finish();
+  keepLiveProps(work, names);
   const captureNodes = buildCaptures(work, names);
   if (hasErrors(work)) return finish();
 
@@ -415,6 +439,7 @@ export function analyse(input: AnalyseInput): Analysis {
   findControls(work, names);
   setInlined(work, names);
   delegateLoops(work);
+  setPassive(work);
   planFlush(work);
   setIds(work);
   return finish();

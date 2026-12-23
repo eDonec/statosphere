@@ -101,6 +101,7 @@ export type {
   TypeNode,
 } from "typescript/ast";
 export {
+  isMethodDeclaration,
   NodeFlags,
   isAssignmentOperator,
   isClassLikeDeclaration,
@@ -155,6 +156,9 @@ export {
   isIdentifier,
   isImportDeclaration,
   isInterfaceDeclaration,
+  isIntersectionTypeNode,
+  isParameterDeclaration,
+  isTypeLiteralNode,
   isLiteralTypeNode,
   isParenthesizedTypeNode,
   isPropertySignatureDeclaration,
@@ -446,7 +450,7 @@ export interface ExportEdges {
   stars: readonly string[];
 }
 
-function ownExports(tree: SourceFile): Map<string, string | Node> {
+export function ownExports(tree: SourceFile): Map<string, string | Node> {
   const found = new Map<string, string | Node>();
   const { declarations, lists } = moduleExports(tree);
   for (const statement of declarations) {
@@ -524,6 +528,48 @@ export function importStatementOf(tree: SourceFile, specifier: string): Statemen
       statement.moduleSpecifier !== undefined &&
       isStringLiteral(statement.moduleSpecifier) &&
       statement.moduleSpecifier.text === specifier,
+  );
+}
+
+export interface NamedImport {
+  local: string;
+  specifier: string;
+  name: string;
+}
+
+// The names a module imports as values, from anywhere but `statosphere`.
+export function valueImports(tree: SourceFile): NamedImport[] {
+  const found: NamedImport[] = [];
+  for (const statement of tree.statements) {
+    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier) || statement.importClause === undefined) continue;
+    const specifier = statement.moduleSpecifier.text;
+    if (specifier === "statosphere" || statement.importClause.phaseModifier === SyntaxKind.TypeKeyword) continue;
+    const { name, namedBindings } = statement.importClause;
+    if (name !== undefined) found.push({ local: name.text, specifier, name: "default" });
+    if (namedBindings === undefined || !isNamedImports(namedBindings)) continue;
+    for (const element of namedBindings.elements) if (!element.isTypeOnly) found.push({ local: element.name.text, specifier, name: importedName(element) });
+  }
+  return found;
+}
+
+// The local names of a type of the package, imported with or without `type`.
+export function typeImports(tree: SourceFile, wanted: string): ReadonlySet<string> {
+  const found = new Set<string>();
+  for (const statement of tree.statements) {
+    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== "statosphere") continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings === undefined || !isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) if (importedName(element) === wanted) found.add(element.name.text);
+  }
+  return found;
+}
+
+// The `const` declarations at module scope, with the value each starts from.
+export function moduleConstants(tree: SourceFile): { name: string; declaration: VariableDeclaration; value: Node }[] {
+  return tree.statements.filter(isVariableStatement).flatMap((statement) =>
+    statement.declarationList.declarations.flatMap((declaration) =>
+      isIdentifier(declaration.name) && declaration.initializer !== undefined ? [{ name: declaration.name.text, declaration, value: unwrapAll(declaration.initializer) }] : [],
+    ),
   );
 }
 
