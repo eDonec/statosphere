@@ -2043,7 +2043,7 @@ Measured in Milestone 4 on the reference site (2026-12-22, esbuild 0.28.2): 1192
 
 Measured in Milestone 5 (2026-12-23, esbuild 0.28.2): 440 bytes for `reconcile` and 149 bytes for `safeUrl`, each its module bundled alone and minified; 242 bytes for a `$resource`, as the difference between a component with one resource and its twin with three state variables. On the reference site the product list of the shop page is 2436 bytes in one file, both helpers inside, since no other component uses them. The other chunks keep their sizes. **The ceiling of `reconcile` is a proposal the owner has not confirmed.** The design target was 400 bytes. With the rule that a row holding the focus is never moved, and with equal keys each given a row, the helper does not fit in 400; 450 is proposed in its place and is the figure the test holds until the owner decides. `safeUrl` was first written at 302 bytes and was rewritten to meet its 150.
 
-Measured in Milestone 6 (2026-12-23, esbuild 0.28.2): 251 bytes for `Stepper` and 121 for `Badge` on the reference site, each its entry file alone; each helper bundled alone and minified is 145 bytes for live props, 135 for live contexts, 133 for a store and 485 for one with `persist`. The other chunks keep their sizes.
+Measured in Milestone 6 (2026-12-23, esbuild 0.28.2): 251 bytes for `Stepper` and 121 for `Badge` on the reference site, each its entry file alone; each helper bundled alone and minified is 145 bytes for live props, 135 for live contexts, 133 for a store and 497 for one with `persist`. The other chunks keep their sizes.
 
 ### 25.2 Site budgets
 

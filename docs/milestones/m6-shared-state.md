@@ -186,20 +186,34 @@ Beyond the design's M6 rows: `src/compiler/analyse/parts.ts` (a static component
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| `npm run verify` | green | |
-| `Stepper`, `Badge` | 300, 150 bytes | |
-| `props`, `context` helpers | 150, 150 bytes | |
-| `store` helper, without and with `persist` | 250, 500 bytes | |
-| `Counter`, `Tabs`, `AmbientVideo`, `Signup`, the table, `reconcile`, `safeUrl`, `$resource` | their sizes of M5 | |
-| The configurator: a choice in one component shows in the others | both hosts | |
-| The cart: added on one page, shown on the next, in another tab and after Back | both hosts | |
-| The theme: `<html>` has the stored value before the first paint | both hosts | |
-| A cart stored by version 1 is migrated | both hosts | |
-| `npm run bench`, on an idle machine | the targets of 25.3, and the full build under 5 s (the owner's limit) | |
+| `npm run verify` | green | Locally on Windows, each leg: build, check and lint clean; `npm test` 1498 passed, 2 skipped; Chromium and Firefox 536 passed; WebKit fails on the media page only, as on `master` (see Walked for CI) |
+| `Stepper`, `Badge` | 300, 150 bytes | 251, 121 |
+| `props`, `context` helpers | 150, 150 bytes | 145, 135 |
+| `store` helper, without and with `persist` | 250, 500 bytes | 133, 497 |
+| `Counter`, `Tabs`, `AmbientVideo`, `Signup`, the table, `reconcile`, `safeUrl`, `$resource` | their sizes of M5 | Unchanged |
+| The configurator: a choice in one component shows in the others | both hosts | Passes, `configure.spec.ts` |
+| The cart: added on one page, shown on the next, in another tab and after Back | both hosts | Passes, `shared-state.spec.ts` |
+| The theme: `<html>` has the stored value before the first paint | both hosts | Passes, `shared-state.spec.ts` |
+| A cart stored by version 1 is migrated | both hosts | Passes, `shared-state.spec.ts` |
+| `npm run bench`, on an idle machine | the targets of 25.3, and the full build under 5 s (the owner's limit) | Full build 2.8 s and cold start 1.5 s: met. **Edits: 313 ms at the 95th percentile, 349 with plugins, against 300: not met.** `master` on its own bench site gave 290 and 336 on the same machine. The new site puts the component the bench edits inside ten live components, and an edit analyses each of them again |
 
 ## Review
 
-To be filled.
+**Three lenses, 2026-12-23**, by agents that had not written the code, on a green tree:
+
+| Lens | Result | What changed |
+| ---- | ------ | ------------ |
+| Correctness | 11 faults, 3 critical, each reproduced | All fixed, each with a test in `shared-edges`: a live child not found beside three lookups, a branch on a shared value built with the wrong side, store fields left out of `SS1103`, stores missed through barrels and shadowed names, and seven more (V19 to V22) |
+| Security | 7 findings, 3 high | Four fixed: a store only client code reaches was shipped uncompiled, one that read `process.env` was not refused, a stored object stopped `reflect`, a `<style>` in a row part. Three are for the owner, below |
+| Over-engineering and bytes | 10 items | All applied |
+
+**Final review**, one pass over the finished diff: seven findings. Six fixed, with the comments that repeated the code removed; the seventh, a stored version that is not a number, is stated in 13.3, because the check does not fit the ceiling of `persist`. Fixing the provider's setter showed one more fault, a provider that assigns nothing itself never updated, also fixed.
+
+**For the owner**, not changed:
+
+- `to`, `from`, `by` and `values` of `<set>` and `<animate>` can put a `javascript:` URL into the `href` of an SVG link. Older than M6; 21 does not list them.
+- The fields of a stored value are not checked against the types of the initial value.
+- `process.env` read by a plain `.ts` module that client code imports is not `SS1134`. Older than M6.
 
 ## Walked
 
