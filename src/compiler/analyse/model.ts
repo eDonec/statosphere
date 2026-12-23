@@ -94,6 +94,7 @@ export interface Resource {
   site: Range;
   fetcher: Range;
   reads: readonly { range: Range; member: "value" | "loading" | "error" | "refresh" }[];
+  calls: readonly Range[];
 }
 
 export type ClientBody = Lifecycle;
@@ -227,6 +228,7 @@ export interface ClientList {
   source: Range;
   optional: boolean;
   key: Range;
+  literalKey: string | undefined;
   row: Range;
   root: number | undefined;
   parameters: readonly RowParameter[];

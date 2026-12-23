@@ -27,7 +27,7 @@ export function Names({ initial }: { initial: string[] }) {
       <button onClick={names.refresh}>Refresh</button>
       <button onClick={() => { names.refresh(); names.refresh(); }}>Twice</button>
       <ul>{names.value.map((name) => <li key={name}>{name}</li>)}</ul>
-      {names.error && <p role="alert">{String(names.error)}</p>}
+      {names.error ? <p role="alert">{String(names.error)}</p> : null}
     </section>
   );
 }
@@ -55,6 +55,18 @@ export function Search() {
   );
 }
 
+export function Steps() {
+  let done = $state("");
+  const names = $resource(({ signal }) => fetch("/api/names", { signal }).then(read), { when: "manual" });
+  return (
+    <section aria-busy={names.loading}>
+      <button onClick={async () => { await names.refresh(); done += "a"; }}>Await</button>
+      <button onClick={() => { Promise.resolve().then(() => names.refresh()).then(() => (done += "b")); }}>Then</button>
+      <output>{done}</output>
+    </section>
+  );
+}
+
 export function Broken() {
   let after = $state("");
   const broken = $resource((): Promise<string> => { throw new Error("At once"); }, { initial: "kept" });
@@ -70,6 +82,7 @@ export function Broken() {
   "src/pages/index.tsx": page("Names", ' initial={["Built"]}'),
   "src/pages/later.tsx": page("Later"),
   "src/pages/search.tsx": page("Search"),
+  "src/pages/steps.tsx": page("Steps"),
   "src/pages/broken.tsx": page("Broken"),
 };
 
@@ -157,6 +170,18 @@ test("two refreshes in one handler leave one request to wait for", async ({ page
   await expect(page.locator("body")).toHaveAttribute("data-ended", "true ");
   await expect(page.locator("section")).toHaveAttribute("aria-busy", "false");
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("`refresh()` has no value, so nothing waits for the response", async ({ page }) => {
+  const held = await hold(page);
+  await open(page, "/steps/");
+  await page.getByRole("button", { name: "Await" }).click();
+  await count(held, 1);
+  await expect(page.locator("output")).toHaveText("a");
+  await page.getByRole("button", { name: "Then" }).click();
+  await count(held, 2);
+  await expect(page.locator("output")).toHaveText("ab");
+  await expect(page.locator("section")).toHaveAttribute("aria-busy", "true");
 });
 
 test("`manual` asks for nothing until `refresh()`, and the list appears with the first answer", async ({ page }) => {

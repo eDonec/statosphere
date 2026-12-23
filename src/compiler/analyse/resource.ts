@@ -21,12 +21,13 @@ import {
 import type { NameInfo, Names } from "./captures.ts";
 import { assignmentOf, isCallee } from "./classify.ts";
 import { type BodyFunction, type ComponentWork, type Own, rangeOf, refuse, type Work } from "./index.ts";
-import type { Resource, StateVariable } from "./model.ts";
-import { isGenerator } from "./runs.ts";
+import type { Range, Resource, StateVariable } from "./model.ts";
+import { callOf, isGenerator } from "./runs.ts";
 import { atTopLevel, declarationOf, keyword } from "./state.ts";
 
 export interface ResourceWork extends Resource {
   reads: { range: Resource["fetcher"]; member: Resource["reads"][number]["member"] }[];
+  calls: Range[];
   when: "attach" | "manual";
   statement: Statement;
   fn: BodyFunction;
@@ -89,7 +90,7 @@ export function readResource(work: Work, component: ComponentWork | undefined, c
   state("loading", `$rl_${name}`, undefined);
   state("error", `$re_${name}`, undefined);
   const fn: BodyFunction = { name, statement, fn: fetcher, declaration, client: true, reads: 0, assigns: 0, run: 0, settles: false, follows: false, calls: new Set() };
-  const resource: ResourceWork = { name, bit, site: rangeOf(call), fetcher: rangeOf(fetcher), reads: [], when, statement, fn };
+  const resource: ResourceWork = { name, bit, site: rangeOf(call), fetcher: rangeOf(fetcher), reads: [], calls: [], when, statement, fn };
   component.resources.push(resource);
   component.syntax.own.set(declaration.getStart(), { kind: "resource", resource });
 }
@@ -125,6 +126,7 @@ export function resolveMembers(work: Work, names: Names): Names {
     const changed = isDeleteExpression(access.parent) ? access.parent : assignmentOf(access);
     if (changed !== undefined) refuse(work, changed, "An assignment to a member of a resource", "none");
     resource.reads.push({ range: rangeOf(access), member: (access as PropertyAccessExpression).name.text as ResourceWork["reads"][number]["member"] });
+    if (own.kind === "refresh" && isCallee(access)) resource.calls.push(rangeOf(callOf(access)));
     resolved.set(id, { ...info, own });
   }
   return resolved;

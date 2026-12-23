@@ -405,6 +405,11 @@ reviewCompiled.forEach(([, source], index) => {
 for (const [name, source] of reviewCoded) files[`review/coded-${name}.tsx`] = source;
 
 const decisionRefusals: readonly (readonly [string, string, string, string, number | "none"])[] = [
+  ["script-text", box(['let code = $state("");', "return <div><script>{code}</script></div>;"]), "{code}", "A binding on a `<script>` element", "none"],
+  ["script-root", box(['let code = $state("");', "return <script>{code}</script>;"]), "{code}", "A binding on a `<script>` element", "none"],
+  ["script-src", box(['let code = $state("");', "return <div><script src={code} /></div>;"]), "src=", "A binding on a `<script>` element", "none"],
+  ["script-href", box(['let code = $state("");', "return <div><svg><script href={code} /></svg></div>;"]), "href=", "A binding on a `<script>` element", "none"],
+  ["script-xlink", box(['let code = $state("");', "return <div><svg><script xlink:href={code} /></svg></div>;"]), "xlink:href=", "A binding on a `<script>` element", "none"],
   ["srcdoc", box(['let html = $state("");', "return <div><iframe srcdoc={html} /></div>;"]), "srcdoc=", "An `srcdoc` attribute bound to state", "none"],
   ...(
     [
@@ -681,6 +686,7 @@ files["branches/uniform.tsx"] = branchBox("{n > 0 && <b>{n}</b>}<i>{n}</i>");
 const derivedBody = ["let n = $state(0);", "const d = $derived(n * 2);"];
 const callBody = ["let n = $state(0);", "const total = () => n + 1;"];
 const notChain = "A `.map()` over a value that is not a chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` on a build-time array";
+const offChain = "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`";
 const prReviewRefusals: readonly (readonly [string, string, string, string, number | "none"])[] = [
   ["derived-prop", box([...derivedBody, "return <div onClick={() => n++}><Card v={d} /></div>;"], "", card), "d} />", "State read in an attribute passed to a component", 6],
   ["call-prop", box([...callBody, "return <div onClick={() => n++}><Card v={total()} /></div>;"], "", card), "total()} />", "State read in an attribute passed to a component", 6],
@@ -699,8 +705,9 @@ const prReviewRefusals: readonly (readonly [string, string, string, string, numb
     "A handler or binding on JSX outside the `return` of a live component",
     "none",
   ],
-  ["derived-map", box(["let n = $state(0);", "const d = $derived([n]);", "return <ul onClick={() => n++}>{d.map((x) => <li>{x}</li>)}</ul>;"]), "d.map", notChain, "none"],
-  ["call-map", box(["let n = $state(0);", "const rows = () => [n];", "return <ul onClick={() => n++}>{rows().map((x) => <li>{x}</li>)}</ul>;"]), "rows().map", notChain, "none"],
+  ["derived-map", box(["let n = $state(0);", "const d = $derived([n]);", "return <ul onClick={() => n++}>{d.map((x) => <li>{x}</li>)}</ul>;"]), "d.map", offChain, "none"],
+  ["call-map", box(["let n = $state(0);", "const rows = () => [n];", "return <ul onClick={() => n++}>{rows().map((x) => <li>{x}</li>)}</ul>;"]), "rows().map", offChain, "none"],
+  ["concat-map", box(['let one = $state("");', "return <ul onClick={() => (one = 'a')}>{list.concat(list).filter((x) => x === one).map((x) => <li>{x}</li>)}</ul>;"], "{ list }: { list: string[] }"), "list.concat", notChain, "none"],
 ];
 const prReviewCompiled: readonly (readonly [string, string])[] = [
   ["a derived constant in the condition of a branch", box([...derivedBody, "return <div onClick={() => n++}>{d > 0 && <b>yes</b>}</div>;"])],

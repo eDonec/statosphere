@@ -61,6 +61,13 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
   }
   for (const derived of component.derived) rewrites.push(...derivedRewrites(derived, source));
   for (const resource of component.resources) {
+    for (const call of resource.calls) {
+      const write: Rewrite["write"] = (out, copy) => {
+        out.insert("void ", call.start);
+        copy(call);
+      };
+      rewrites.push({ ...call, write });
+    }
     for (const { range, member } of resource.reads) rewrites.push(replace(range, memberLocal(resource, member)));
   }
   for (const ref of component.refs) {

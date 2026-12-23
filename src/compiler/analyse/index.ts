@@ -306,7 +306,7 @@ function refuseLiveShapes(work: Work): void {
 function strip(component: ComponentWork): ComponentModel {
   const { fn, syntax: _syntax, ...rest } = component;
   const refs = component.refs.map(({ name, all, elements, reads }) => ({ name, all, elements, reads }));
-  const resources = component.resources.map(({ name, bit, site, fetcher, reads }) => ({ name, bit, site, fetcher, reads }));
+  const resources = component.resources.map(({ name, bit, site, fetcher, reads, calls }) => ({ name, bit, site, fetcher, reads, calls }));
   return { ...rest, refs, resources, fn: rangeOf(fn) };
 }
 

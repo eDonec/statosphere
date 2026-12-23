@@ -61,15 +61,6 @@ export function writeItem(out: Splice, source: string, list: ClientList, handler
   return list.parameters.some(({ pattern }, at) => read[at] === true && "{[".includes(source[pattern.start] as string));
 }
 
-function writeParameters(out: Splice, list: ClientList, before: readonly string[] = []): void {
-  out.insert(`(${before.join(", ")}`);
-  list.parameters.forEach(({ pattern }, at) => {
-    if (at > 0 || before.length > 0) out.insert(", ");
-    out.copy(pattern.start, pattern.end);
-  });
-  out.insert(") => ");
-}
-
 function writeSource(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
   if (list.optional) out.insert("(");
   copyCode(out, component, source, list.source);
@@ -77,9 +68,21 @@ function writeSource(out: Splice, component: ComponentModel, source: string, lis
 }
 
 function writeKey(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
-  const simple = /^[\w$.]+$/.test(source.slice(list.key.start, list.key.end));
   out.insert(`${indent}const $k${list.marker} = `);
-  writeParameters(out, list);
+  if (list.literalKey !== undefined) {
+    out.insert(`() => ${JSON.stringify(list.literalKey)};\n`);
+    return;
+  }
+  const simple = /^[\w$.]+$/.test(source.slice(list.key.start, list.key.end));
+  const read = list.parameters.map(({ reads }) => reads.some((range) => isWithin(list.key, range)));
+  const patterns = list.parameters.slice(0, read.lastIndexOf(true) + 1);
+  out.insert("(");
+  patterns.forEach(({ pattern }, at) => {
+    if (at > 0) out.insert(", ");
+    if (read[at]) out.copy(pattern.start, pattern.end);
+    else out.insert("$x");
+  });
+  out.insert(") => ");
   if (!simple) out.insert("(");
   copyCode(out, component, source, list.key);
   out.insert(simple ? ";\n" : ");\n");
@@ -89,8 +92,12 @@ function writeFill(out: Splice, component: ComponentModel, source: string, list:
   const outside = new Set(list.bindings.filter(({ element }) => element !== list.root && sideOf(list, element) === undefined).map(({ element }) => element));
   const shared = outside.size >= 3;
   out.insert(`${indent}const $fill${list.marker} = `);
-  writeParameters(out, list, ["$row"]);
-  out.insert("{\n");
+  out.insert("($row");
+  for (const { pattern } of list.parameters) {
+    out.insert(", ");
+    out.copy(pattern.start, pattern.end);
+  }
+  out.insert(") => {\n");
   if (shared) out.insert(`${indent.repeat(2)}const $q = ($n) => $row.querySelector(${anyMarker(component)});\n`);
   writeRowBlocks({ out, component, source, list, shared, named: new Set() }, list.fill, "$row", indent.repeat(2));
   out.insert(`${indent}};\n`);

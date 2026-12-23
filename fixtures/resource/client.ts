@@ -75,7 +75,7 @@ export function $Products($root) {
     if ($hit) {
       try {
         ($dirty |= 1, asked += 1);
-          $rf_products();
+          void $rf_products();
       } finally {
         $flush();
       }
