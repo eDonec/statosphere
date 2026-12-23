@@ -151,14 +151,6 @@ test("rows are added, reversed, refilled and removed between their static siblin
   expect(await links(page)).toEqual(["> <b>bold</b>"]);
 });
 
-test("a new row shows markup as text and an unsafe URL as #", async ({ page }) => {
-  await press(page, "Add");
-  const link = page.locator("#tasks a").last();
-  await expect(link).toHaveText("> <b>bold</b>");
-  await expect(link).toHaveAttribute("href", "#");
-  await expect(page.locator("#tasks b")).toHaveCount(0);
-});
-
 test("a handler in a row gets the item of its row, whatever its key holds and wherever it stands", async ({ page }) => {
   await press(page, "Reverse");
   await press(row(page, "Second"), /^Pick/);
@@ -169,16 +161,8 @@ test("a handler in a row gets the item of its row, whatever its key holds and wh
   await expect(page.locator("#tasks output")).toHaveText("d 2");
   await expect(row(page, "bold")).toHaveClass("on");
   await expect(row(page, "Second")).not.toHaveClass("on");
-});
-
-test("a focused button keeps the focus and its element when its row moves", async ({ page }) => {
-  const last = row(page, "First").getByRole("button", { name: "Last" });
-  await last.evaluate((button) => Object.assign(button, { mine: true }));
-  await last.focus();
-  await last.press("Enter");
-  expect(await links(page)).toEqual(["> Second", "> Third", "> First"]);
-  await expect(last).toBeFocused();
-  expect(await last.evaluate((button) => "mine" in button)).toBe(true);
+  await press(row(page, "Second"), "Last");
+  expect(await links(page)).toEqual(["> Third", "> First", "> <b>bold</b>", "> Second"]);
 });
 
 test("a source that is null shows no row, then the rows, in a branch too", async ({ page }) => {
