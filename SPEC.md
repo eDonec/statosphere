@@ -333,7 +333,7 @@ export default function Root({ children, url }: LayoutProps) {
 }
 ```
 
-The build writes `<!doctype html>` and injects into `<head>`, in this order: the CSP `<meta>`, hoisted `<Head>` content, stylesheet links, `modulepreload` links and the page entry. The author's `<meta charset>` and viewport tags stay first. The injected tags follow them and come before the rest of the author's head content, so the policy is in force before any author script or stylesheet. The root layout file must write `<html>`, `<head>` and `<body>` itself, with `<html>` as the outermost element. A root layout that does not is `SS2004`, and so is one whose `<head>` is rendered by a component the layout calls.
+The build writes `<!doctype html>` and injects into `<head>`, in this order: the CSP `<meta>`, hoisted `<Head>` content, the `reflect` script of a store ([13.3](#133-stores)), stylesheet links, `modulepreload` links and the page entry. The author's `<meta charset>` and viewport tags stay first. The injected tags follow them and come before the rest of the author's head content, so the policy is in force before any author script or stylesheet. The root layout file must write `<html>`, `<head>` and `<body>` itself, with `<html>` as the outermost element. A root layout that does not is `SS2004`, and so is one whose `<head>` is rendered by a component the layout calls.
 
 ### 6.4 `<Head>`
 
@@ -796,29 +796,31 @@ export function Badge({ count, label }: { count: Live<number>; label: string }) 
 
 In the child:
 
-- `Live<T>` is `T` to the type checker, so the marker does not survive on the resolved type. It must be written as `Live<…>` on the property itself in the component's props type, where the compiler reads it from the declaration. A parent therefore compiles knowing only the child's declaration, as with `$context.live`.
+- `Live<T>` is `T` to the type checker, so the marker does not survive on the resolved type. It must be written as `Live<…>` on the property itself in the component's props type, where the compiler reads it from the declaration. The props type is a type literal, or an alias, an interface or an intersection of those declared in the same module. `Live` inside a larger type of such a property is refused ([section 26](#26-milestones)). A parent therefore compiles knowing only the child's declaration, as with `$context.live`.
 - A live prop is read like state. Bindings, derived constants, effects and client functions that read it follow it.
+- It is read by its name in a destructured parameter, renamed or with a default, or as `props.name`. In a component with a live prop any other use of the props object, and a rest element that would hold a live prop, is refused ([section 26](#26-milestones)): a copy of it would not follow the parent.
 - It is read-only. Assigning it is `SS1141`.
 - Top-level statements must not read it (`SS1104`). A `$state` initialiser that reads it takes the build-time value and does not follow later changes.
 - A component that declares a live prop is live, so it returns one host root. Each live prop takes one of the 31 bits ([8.2](#82-state)).
-- `T` must be JSON-serialisable (`SS1131`), because the initial value may be captured. It is captured only when client code can read the prop before a push arrives: in a handler, an effect, `$client`, or a binding that also reads other state. `children` and JSX-valued props cannot be live.
+- `T` must be JSON-serialisable (`SS1131`), because the initial value may be captured. It is captured only when client code can read the prop before a push arrives: in a handler, an effect, `$client`, a client function, a client list, or a binding that also reads other state. `children` and JSX-valued props cannot be live.
 
 In the parent:
 
 - A prop expression on a component that reads state, a derived constant, a live prop, a live context, a store or a resource must target a prop declared `Live`. Anything else is `SS1140`, naming the prop. Inside a client-list row the rule does not apply, because static components there are inlined and their props become plain expressions ([11.2](#112-client-lists)).
 - A build-time value passed to a live prop is fine and costs nothing extra.
+- A live value passed to a tag the compiler cannot follow ([10.3](#103-load-strategies)), or beside a spread, is refused ([section 26](#26-milestones)).
 - The pass is a binding of the parent. The build writes the parent's marker on the child's root as `data-o`, with `data-i` and `data-v` when the child is inside a loop, and the parent's flush has one statement per child.
 
 In the browser:
 
-- When any live prop of a child changes, the parent pushes all of that child's live props in one call. The child ignores the values that are `Object.is`-equal to the ones it holds and flushes once for the rest.
+- When any live prop of a child changes, the parent pushes all of that child's live props in one call, in the order the child declares them; one the usage does not pass is `undefined`, and the default of the parameter applies to it as it does in the build. The child flushes once. It leaves out the values that are `Object.is`-equal to the ones it holds wherever that can be observed: when it has an effect, or blocks that read different props. A child whose bindings all read the same props writes them again, which changes nothing on the page.
 - A push to a child that has not attached is kept for it.
 - The child flushes inside the parent's binding pass, so the child's effects run before the parent's effects of the same pass.
 - A child that has not attached yet, because its `load` is lazy or because the parent flushed during its own attach, takes the kept values at step 2 of its attach ([10.2](#102-attach-order)) and flushes once. Until then its HTML shows the build-time value.
 - Pushed values are passed by reference. Nothing is serialised after the initial capture.
 - The channel is one shared module of about 120 bytes holding a `WeakMap` from root to pending values and receiver. Only components that pass or declare a live prop import it.
 
-An instance attaches only when it has to. If a component's only client code is bindings on its live props, and a usage passes build-time values to all of them, that instance is written without `data-c` and the page does not load the chunk for it.
+An instance attaches only when it has to. If a component's only client code is bindings and branches on its live props, and a usage passes build-time values to all of them, that instance is written without `data-c`, with no marker and with only the side of a branch that is shown, and the page does not load the chunk for it. The wrapper `<span>` of a text binding stays, so the elements are the same in both forms. Such an instance is no live root, so it may stand in a branch. A component with a client list or a projection always attaches.
 
 Live props go one way. A child reaches its parent through a live context or a store ([section 13](#13-shared-state)); passing a handler down is still `SS1201`.
 
@@ -1099,7 +1101,7 @@ Limits: every row ships in the HTML, and each flush touches every row. This is r
 
 ### 11.2 Client lists
 
-A client list is a `.map()` whose source array **is state**, a resource value or a store field. Rows can appear in the browser, so the compiler emits a template. The source starts at a state variable or at the `value` of a resource and may go on through property reads, `.filter()`, `.toSorted()`, `.toReversed()`, `.slice()` and `$derived` constants; the browser evaluates all of it. The `.map()` is the whole of a `{…}` child and sits where a projection may ([11.1](#111-projections)).
+A client list is a `.map()` whose source array **is state**, a resource value or a store field. Rows can appear in the browser, so the compiler emits a template. The source starts at a state variable, a live prop, a field of a store or of a live context, or at the `value` of a resource, and may go on through property reads, `.filter()`, `.toSorted()`, `.toReversed()`, `.slice()` and `$derived` constants; the browser evaluates all of it. The `.map()` is the whole of a `{…}` child and sits where a projection may ([11.1](#111-projections)).
 
 ```tsx
 let products = $state<Product[]>(initial);
@@ -1159,7 +1161,7 @@ Rules:
 - The fill uses the statements of [8.4](#84-bindings) and [8.6](#86-text-bindings). Two differ in a row: a URL attribute always takes the general form with its value as a string, because the data comes from outside the program, and it is written only when it differs from the attribute the element has, so a pass does not reload a `<video>` or an `<iframe>`.
 - A control's `value` or `checked` in a row is written by the fill only; the write at attach and at `pageshow` ([8.9](#89-form-controls)) does not reach into rows.
 - A client list makes the flush re-entrant ([8.11](#811-flush-timing)): removing a row that holds the focus fires `blur` and `focusout` in the middle of the pass.
-- **Everything in the row must compile for the browser** (`SS1310`). Every `{…}` child and every attribute whose value is not a literal is evaluated in the browser by the fill function, whether or not it reads state; literal text and literal attributes are the skeleton. A value of the instance that the row reads is a capture ([8.8](#88-captures)). Functions such as `formatPrice` are bundled through the import graph. `SS1310` is a child expression whose type is or may hold JSX, `any`, `unknown` or an error type, an expression that holds JSX and is neither a branch nor a `.map()`, and `await` in a row. A row may use static components; the compiler inlines them, provided they read no build-time context and are not `async`. Milestone 6 builds the inlining, and until then a component in a row is refused ([section 26](#26-milestones)).
+- **Everything in the row must compile for the browser** (`SS1310`). Every `{…}` child and every attribute whose value is not a literal is evaluated in the browser by the fill function, whether or not it reads state; literal text and literal attributes are the skeleton. A value of the instance that the row reads is a capture ([8.8](#88-captures)). Functions such as `formatPrice` are bundled through the import graph. `SS1310` is a child expression whose type is or may hold JSX, `any`, `unknown` or an error type, an expression that holds JSX and is neither a branch nor a `.map()`, and `await` in a row. A row may use static components; the compiler inlines them, provided they read no build-time context and are not `async`. Inlined means that the row's fill calls a fill function compiled from the component, which sets what varies in its element; the component's own body and elements follow the rules of a row. Its props are plain expressions: children, JSX in a prop and a spread are refused ([section 26](#26-milestones)).
 - **A live component inside a client-list row is `SS1311`.** This is the line the framework does not cross. Per-row interaction is state on the owning component, keyed by row: `let expanded = $state<string | null>(null)`.
 - Handlers in a row are delegated on the root, as every handler in a loop is ([9.2](#92-what-the-compiler-does-for-you)). The row is the closest element with `data-k`, and its item is the first item of the source's current value whose key, as a string, equals `data-k`; the index is that item's place. When no item has the row's key the handler does not run. A handler that 9.2 attaches directly is refused in a row ([section 26](#26-milestones)); that includes handlers of one event that nest, a row handler under a handler of the same event outside the row, and a resource's `refresh` as the handler.
 - URL attributes filled in the browser pass through `safeUrl` ([section 21](#21-security)).
@@ -1337,8 +1339,9 @@ export function Footer() {
 }
 ```
 
-- `$context<T>(fallback?)` is declared at module scope.
+- `$context<T>(fallback?)` is declared at module scope, as the whole initialiser of a `const`; so is `$context.live<T>()`. The provider is written `<Name.Provider value={…}>` and takes `value` and children only. `$use(Name)` is the whole initialiser of a `const` at the top level of a component.
 - The value is passed down during the build render through the hidden render context. Nothing reaches the browser.
+- The build renders from the top down. The expressions around a component call are evaluated where they are written, and the component itself is rendered when the HTML around it is written, so a provider's value reaches its children and the provider of a root layout reaches the page. A component whose `children` are never written does not render them, and children written twice are rendered twice, each with its own `$id`s.
 - `$use` with no provider above and no fallback fails the build with the component stack (`SS2050`).
 - If client code reads a field of a context value, that field is captured like a prop.
 
@@ -1376,10 +1379,12 @@ export function SizePicker() {
 ```
 
 - The context is declared live, so a consumer compiles without knowing its provider.
-- The provider's `value` must be an object literal whose properties are state variables of the provider (`SS1400`).
-- Consumers read fields as bindings and may assign them. An assignment flushes the provider and every consumer.
+- The provider's `value` must be an object literal whose properties are `$state` variables of the provider, `{ size }` or `{ size: chosen }` (`SS1400`). A component provides each live context once.
+- The consumer writes `const config = $use(Config)` and reads `config.field`. A pattern and any other use of `config` are refused ([section 26](#26-milestones)).
+- A component that uses a live context it also provides reads the outer provider. A component inside the provider's root but outside its `Provider` element has no provider (`SS2050`), even when an outer one exists, because the browser finds a provider with `closest`.
+- Consumers read fields as bindings and may assign them. An assignment flushes the component that made it at the end of the run ([8.11](#811-flush-timing)), then the provider and every other consumer in the order they attached. A consumer writes its bindings on the context once at attach, before its listeners and with no effect.
 - At build time, consumers see the initial values through the render context.
-- In the browser, the provider registers its fields on its root (marked with `data-x`), and each consumer finds the nearest provider with `closest` and subscribes. Live contexts, live props and stores are the only places the browser holds a list of subscribers. This one is a shared module of about 120 bytes, imported only by components that use a live context.
+- In the browser, the provider registers its fields on its root (marked with `data-x`, the ids of the contexts it provides: six letters of the hash of [16.5](#165-component-ids-and-markers), from the module path and the export name), and each consumer finds the nearest provider with `closest` and subscribes. Live contexts, live props and stores are the only places the browser holds a list of subscribers. This one is a shared module of about 120 bytes, imported only by components that use a live context.
 - Providers attach before consumers, because eager roots attach in document order and a provider must be eager.
 - A consumer with no provider at build time is `SS2050`.
 
@@ -1396,8 +1401,11 @@ export const cart = $store({ items: [] as CartItem[] }, { persist: "local" });
 <button onClick={() => (cart.items = [...cart.items, item])}>Add</button>
 ```
 
-- `$store(initial, options?)` is declared at module scope and exported. Components import it.
-- Fields are read as bindings and assigned in client code. Fields are replaced, never mutated.
+- `$store(initial, options?)` is declared at module scope and exported, as `export const name = $store({ … }, { … })` with the options written in place. Components import it.
+- Fields are read as bindings and assigned in client code. Fields are replaced, never mutated. A component uses the store only as `store.field`; any other use of it there is refused ([section 26](#26-milestones)). Another module of the site may read and assign its fields too, for example a function `addItem` beside the store.
+- An assignment in a component flushes that component at the end of the run ([8.11](#811-flush-timing)), then every other reader in the order they attached. An assignment in another module reaches the readers at once.
+- A component writes its bindings on a store once at attach, before its listeners and with no effect, because another component, another tab or the visitor's storage may have changed the value since the build.
+- `value` or `checked` bound to a store field, a field of a live context or a live prop alone is written like any other expression and never read back from the control ([8.9](#89-form-controls)): the value has another owner.
 - An ES module is a singleton, so there is one store per page. The bundler puts it in a shared chunk, loaded only on pages with a consumer.
 - At build time, a store has its initial value.
 
@@ -1405,7 +1413,7 @@ Options:
 
 | Option    | Values                        | Effect                                                                                          |
 | --------- | ----------------------------- | ----------------------------------------------------------------------------------------------- |
-| `persist` | `"local"`, `"session"`        | Read from storage at load, write on change, follow `storage` events from other tabs             |
+| `persist` | `"local"`, `"session"`        | Read from storage at load, write on change, follow `storage` events from other tabs, and read again on `pageshow` |
 | `key`     | string                        | Storage key. Required with `persist` (`SS1420`), used as written                                |
 | `version` | number, default `1`           | Stored beside the value. Stored data with another version is migrated or discarded              |
 | `migrate` | `(old, version) => value`     | Converts stored data of an older version. Without it, such data falls back to the initial value |
@@ -1414,6 +1422,10 @@ Options:
 Every navigation is a document load, so memory dies with the page. State that should outlive a page must be persisted.
 
 The build cannot see the visitor's storage. A persisted store renders its initial value in the HTML and corrects it at attach, which can flash. Render a neutral initial state (a hidden badge). For values that affect styling, such as a theme, `reflect` removes the flash. Storage contents are untrusted input: a value that fails to parse falls back to the initial value.
+
+The stored text is the JSON of `[version, fields]`. Only the fields of the initial value are taken from it, and one that is missing keeps its initial value. An older version goes through `migrate`, whose result is written back at once. Text that does not parse, a newer version, an older version with no `migrate` and a `migrate` that throws all leave the store at its initial value.
+
+`reflect` writes the attribute by the table of [7.3](#73-attribute-values). Its script stands on every page that renders a component using the store, after the hoisted `<Head>` content and before the stylesheets. It reads a stored value of the current version only; one of another version shows the initial value until the store has migrated it.
 
 Stored data outlives the deploy that wrote it. Raise `version` whenever the shape of a persisted store changes, or client code will read last release's shape. The key has no default, because a key derived from the file path would lose every visitor's data when the file moves, and two sites on one origin would share it.
 
@@ -2017,7 +2029,7 @@ Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 by
 | Store helper, without and with `persist`                      | 250, 500 bytes |
 | `$resource`, inline cost per use                              | 350 bytes      |
 
-A component's size is the byte length of its entry file plus every chunk that file imports statically. An entry's size is the byte length of the text inside its `<script>` element.
+A component's size is the byte length of its entry file plus every chunk that file imports statically. `Stepper` and `Badge` are measured as their entry file alone, because the channel they share has a row of its own. An entry's size is the byte length of the text inside its `<script>` element.
 
 Milestone 1 measured the rows of the first table; each later row is measured, and corrected if need be, by the milestone that builds its artefact.
 
@@ -2122,6 +2134,13 @@ A use in any other position is refused, with the `SS` code that covers it where 
 - In a client-list row: a handler that [9.2](#92-what-the-compiler-does-for-you) attaches directly, a `ref`, `use`, `load`, a tag read from the item, and `value` or `checked` bound to a state variable alone.
 - A binding on a `<script>` element, in a row or outside one ([section 21](#21-security)). This one is not waiting for a milestone.
 - `$resource` outside the form of [12.4](#124-resource), a use of a resource other than its four members, an assignment to a member, `refresh` named as a value outside an `on*` attribute, and `value` or `checked` bound to a member alone.
+
+**From Milestone 6.** The rows built by M6 are built. Milestone 6 still refuses these by position, and no milestone is assigned to them:
+
+- `Live` inside a larger type of a property; in a component with a live prop, a use of the props object other than `props.name` and a rest element that would hold a live prop.
+- A live value passed to a tag the compiler cannot follow or beside a spread.
+- `$context`, `$context.live`, `$use` and `$store` outside the forms of [section 13](#13-shared-state), a live context read through a pattern, and a use of a store or of a live context in a component other than `name.field`.
+- On a static component in a client-list row: children, JSX in a prop, a spread, `load`, a build-time context, and a component that does not return one host element.
 
 1.0 is M0 to M6, about 31 weeks. M7 and M8 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
@@ -2347,3 +2366,19 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Controls and URLs in a row.** A control is written by the fill only; a URL is written as a string and only when it differs ([11.2](#112-client-lists)).
 - **An empty source.** `?.map` over `null` or `undefined` is an empty list ([11.2](#112-client-lists)).
 - **The size of a helper.** That of its module bundled alone and minified; the inline cost of a resource is a component with one less the same component with three state variables ([25.1](#251-framework-ceilings)).
+
+The answers below were chosen by Milestone 6 with the owner away. Each is a proposal until the owner merges its pull request, and `docs/milestones/m6-shared-state.md` gives the other option of each.
+
+- **Where `Live` is read.** In a type written in the component's own module, as the whole type of a property ([8.12](#812-live-props)).
+- **What a push holds.** Every live prop of the child, in the order of its declaration ([8.12](#812-live-props)).
+- **When a child compares.** Only where it can be observed, since comparing costs `Badge` a third of its ceiling ([8.12](#812-live-props)).
+- **An instance with no script.** Bindings and branches on live props alone, all given build-time values ([8.12](#812-live-props)).
+- **The order of the build's render.** From the top down, so that a provider reaches children written outside it, and a layout reaches its page ([13.1](#131-build-time-context)).
+- **The provider a consumer finds.** The nearest root that provides, as `closest` finds it ([13.2](#132-live-context)).
+- **When other readers flush.** After the component that assigned, in the order they attached; at once for an assignment outside a component ([13.3](#133-stores)).
+- **The stored form.** The JSON of `[version, fields]`, and only known fields are taken ([13.3](#133-stores)).
+- **Back/forward cache and stores.** A persisted store reads its key again on `pageshow` ([13.3](#133-stores)).
+- **Where the `reflect` script stands.** On pages that use the store, before the stylesheets ([6.3](#63-layouts), [13.3](#133-stores)).
+- **Controls on shared values.** Written, never read back ([13.3](#133-stores)).
+- **Static components in a row.** Compiled to a fill function of their own ([11.2](#112-client-lists)).
+- **The size of `Stepper` and `Badge`.** Their entry file alone ([25.1](#251-framework-ceilings)).

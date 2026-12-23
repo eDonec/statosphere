@@ -935,6 +935,32 @@ A smaller structure decision of M4: controls that are only written get a dirty
 bit of their own beside an effect, so that writing them at `pageshow` does not
 run it.
 
+### Alternative T: Children passed to a component as a function
+
+A context provider has to be rendered before the components inside it, and those
+components are written in its `children`. Emitted code could pass `children` as
+a function. Every expression in them would then run later than the author wrote
+it, and a counter raised in a loop would show its last value in every row. The
+plan delays only the component call: its props are evaluated in place, and the
+component is rendered when the HTML around it is written (`$k` in
+`src/render/html.ts`). A part of the HTML is a string, a promise of one, or a
+function of the render context.
+
+### Alternative U: One copy of a shared value per component
+
+A reader of a store or a live context could keep its own copy, as a component
+does with its state. A function of another module, called in the same handler,
+would then read an old value. Each store and each live context is a channel
+instead, `[values, readers]`, behind an object with one accessor per field:
+reads stay as the author wrote them and are always current.
+
+### Alternative V: Static components copied into a client-list row
+
+The source of a static component could be copied into the row that uses it. The
+names of its own module would have to be renamed in the copy, and the types the
+compiler asks for belong to the component's file. The component's module exports
+a fill function instead, which the row's fill calls with the props.
+
 ## Risks and mitigations
 
 | Risk | What is done about it |
@@ -1842,6 +1868,7 @@ context. It passes the root layout's result to `finish`.
 | `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
 | `src/compiler/analyse/live-props.ts`   | M6 | `Live` declarations in a child and state passed by a parent (`SS1140`, `SS1141`)                        |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
+| `src/compiler/analyse/parts.ts`        | M6 | A static component as part of a client-list row: its fill function's model and what a row refuses in it |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations, field reads and assignments, the `key` rule (`SS1420`)                           |
 
 #### 6. `src/compiler/emit-server/` and `src/compiler/emit-client/`
@@ -1866,6 +1893,7 @@ context. It passes the root layout's result to `finish`.
 | `src/compiler/emit-client/resource.ts`    | M5 | The inline code of a resource: request, abort, stale-result check                                  |
 | `src/compiler/emit-client/live-props.ts`  | M6 | The parent's push and the child's receive                                                          |
 | `src/compiler/emit-client/context.ts`     | M6 | Provider registration and consumer subscription                                                    |
+| `src/compiler/emit-client/parts.ts`       | M6 | The fill function of a static component used in a client-list row                                  |
 | `src/compiler/emit-client/stores.ts`      | M6 | Store reads, assignments and subscription                                                          |
 
 #### 7. `src/compiler/diagnostics/`: one file per code
@@ -1956,6 +1984,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/worker.ts`       | M0 | The worker's entry: imports the newest render entry by its file URL, reports `SS2002`, answers `paths`, `render` and `renderFile` |
 | `src/build/render-pool.ts`  | M0 | Starts and ends workers. A build grows from one worker up to the config's `workers`; dev uses one, through `src/dev/renderer.ts`, which holds the recycle rules. A free worker takes the next waiting route, and all pages of a dynamic route go to the worker that ran its `paths`. Turns a worker crash or a 30-second timeout in a build into a build error naming the route. Reports `SS2003`. (The recycle limits rest on the spike's memory figures; the 30 seconds is a starting value.) |
 | `src/build/paths-store.ts`  | M0 | Runs inside the worker: keeps each route's `paths` result by reference together with the page module that produced it, and reuses it while that module is still the one the render entry exports; reports the time of a `paths` call over 100 ms |
+| `src/build/reflect.ts`      | M6 | The text of the blocking script of a store's `reflect`, shared by the build and the dev server |
 | `src/build/finalise.ts`     | M0 | Replaces the head placeholder with the tags a page needs, in the order of SPEC.md 6.3; writes `modulepreload` links (SPEC.md 17.3); from M6 the blocking inline script for store `reflect` (SPEC.md 13.3); from M7 the `speculation` rules (SPEC.md 5.3)                      |
 | `src/build/links.ts`        | M0 | Checks recorded internal links against pages, the other files the build writes, public files and redirects |
 | `src/build/write.ts`        | M0 | Writes pages, stylesheets and assets to a fresh folder, copies `public/`, swaps it in for `outDir` on success. Reports `SS2005` |
