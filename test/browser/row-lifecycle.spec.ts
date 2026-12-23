@@ -125,10 +125,10 @@ export function Hit({ id }: { id: string }) {
     return fetch(\`/stock/\${id}\`, { signal }).then((r) => r.text());
   }, { initial: "none" });
   const later = () => {
-    setTimeout(() => {
+    addEventListener("late", () => {
       hit.refresh();
       say("asked");
-    }, 50);
+    });
   };
   return <button type="button" class="hit" onClick={later}>{hit.value}</button>;
 }
@@ -460,5 +460,7 @@ test("a list from a store starts only the rows that what the visitor typed leave
   expect(await log(page)).toEqual(["fetch b"]);
   await page.locator(".hit").click();
   await page.locator(".empty").click();
-  await expect.poll(() => log(page)).toEqual(["asked"]);
+  await expect(page.locator(".hit")).toHaveCount(0);
+  await page.evaluate('void dispatchEvent(new Event("late"))');
+  expect(await log(page)).toEqual(["asked"]);
 });
