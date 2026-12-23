@@ -134,6 +134,15 @@ export function namesOfSource(component: ComponentWork, names: Names, source: No
   return argument === undefined ? [base] : [base, ...namesOfSource(component, names, argument)];
 }
 
+function startsAtState(component: ComponentWork, names: Names, source: Node): boolean {
+  let base = unwrapAll(source);
+  while (isCallExpression(base) || isPropertyAccessExpression(base) || isElementAccessExpression(base)) base = unwrapAll(base.expression);
+  const own = names.get(base)?.own;
+  if (own?.kind !== "derived") return own?.kind === "state";
+  const argument = component.syntax.derivedCalls.get(own.derived)?.arguments[0];
+  return argument !== undefined && startsAtState(component, names, argument);
+}
+
 export function isChain(component: ComponentWork, names: Names, derived: DerivedConstant): boolean {
   const argument = component.syntax.derivedCalls.get(derived)?.arguments[0];
   if (argument === undefined || derived.mask === 0 || derived.accessors[0] !== "") return false;
@@ -186,6 +195,9 @@ export function listForm(work: Work, component: ComponentWork, names: Names, exp
   const list = callee.expression;
   const root = rootOf(component, names, list, work);
   if (root === undefined) {
+    if (startsAtState(component, names, list)) {
+      refuse(work, list, "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`", "none");
+    }
     refuse(work, list, "A `.map()` over a value that is not a chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` on a build-time array", "none");
   }
   if (root.kind !== "source") return "reported";

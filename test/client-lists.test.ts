@@ -30,6 +30,8 @@ const none = "is not compiled yet; no milestone builds it yet.";
 const later = (milestone: number): string => `is not compiled yet; it arrives in Milestone ${milestone}.`;
 const attached = (name: string): string => `An \`${name}\` handler in a client-list row that is attached to its element and not delegated on the root`;
 
+const offChain = "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`";
+
 const refused: readonly (readonly [string, string, string, string, string])[] = [
   ["a branch", box(row("{p.done && <b>x</b>}")), "p.done", "A branch in a client-list row", later(5)],
   ["a branch over the row itself reads as SS1300 does, so a branch beside text", box(row("a{p.done ? <b>x</b> : null}")), "p.done", "A branch in a client-list row", later(5)],
@@ -51,8 +53,10 @@ const refused: readonly (readonly [string, string, string, string, string])[] = 
   ["text of another type", box(row("{p.when}")), "p.when", "A text binding whose type is not `string` or `number`", none],
   ["a list in a loop", box("{start.map((o) => <ol>{items.map((p) => <li key={p.id}>x</li>)}</ol>)}"), "", "A client list inside a loop", none],
   ["a list in `<svg>`", box("<svg>{items.map((p) => <circle key={p.id} />)}</svg>"), "", "A client list inside `<svg>` or `<math>`", none],
-  ["a source that leaves the chain", box(row("x", "", "items.concat(items)")), "items.concat", "A `.map()` over a value that is not a chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` on a build-time array", none],
-  ["a source through `.flatMap()`", box(row("x", "", "items.flatMap((x) => [x])")), "items.flatMap", "A `.map()` over a value that is not a chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` on a build-time array", none],
+  ["a source that leaves the chain", box(row("x", "", "items.concat(items)")), "items.concat", offChain, none],
+  ["a source through `.flatMap()`", box(row("x", "", "items.flatMap((x) => [x])")), "items.flatMap", offChain, none],
+  ["a source through an index", box(row("x", "", "groups[0]!"), "let groups = $state<Item[][]>([[]]);"), "groups[0]", offChain, none],
+  ["a `$derived` source that leaves the chain", box(row("x", "", "all"), "const all = $derived(items.concat(items));"), "all.map", offChain, none],
   ["a tag read from the item", box(row("<p.tag>x</p.tag>")), "p.tag", "A tag read from the item of a client-list row", none],
 ];
 
