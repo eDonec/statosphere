@@ -37,6 +37,7 @@ export function Count() {
   "secret.ts": "export const flags = $store({ secret: process.env.SECRET ?? null });\n",
   "migrate.ts": 'const old = process.env.OLD;\nexport const flags = $store({ a: 1 }, { persist: "local", key: "a", migrate: () => ({ a: old }) });\n',
   "with-static.tsx": 'import { readFileSync } from "node:fs";\nconst text = readFileSync("a", "utf8");\nexport const flags = $store({ a: 1 });\nexport const Still = () => <p>{text}</p>;\n',
+  "with-context.ts": "export const Size = $context.live<{ n: number }>();\nexport const cart = $store({ n: 1 });\nexport const Site = $context(1);\n",
   "mutable.ts": "export let cart = $store({ n: 1 });\n",
   "provider.tsx": `export const Config = $context.live<{ size: string; other: number }>();
 export function Box() {
@@ -121,6 +122,13 @@ describe("a store in a module with no live component", () => {
     assert.deepEqual(diagnostics, []);
     assert.doesNotMatch(client?.code ?? "", /node:fs|<p>/);
     assert.match(client?.code ?? "", /export const flags = \$store\(\{ a: 1 \}\)/);
+  });
+
+  test("leaves out the calls of `$context` beside it, which exist only at build time", () => {
+    const { client, diagnostics } = emit("with-context.ts");
+    assert.deepEqual(diagnostics, []);
+    assert.doesNotMatch(client?.code ?? "", /\$context/);
+    assert.match(client?.code ?? "", /export const cart = \$store\(\{ n: 1 \}\)/);
   });
 });
 
