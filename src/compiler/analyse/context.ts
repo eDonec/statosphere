@@ -17,7 +17,6 @@ import {
   runeOf,
   walk,
 } from "../ts/nodes.ts";
-import { ownNodes } from "./components.ts";
 import { contextId } from "./ids.ts";
 import { rangeOf, refuse, type Work } from "./index.ts";
 import { atTopLevel, declarationOf, keyword } from "./state.ts";
@@ -35,7 +34,8 @@ function readDeclaration(work: Work, call: CallExpression): void {
     refuse(work, call, live ? "A call of `$context.live` with an argument" : "A call of `$context` with more than its fallback", "none");
   }
   const name = declaration.name.text;
-  work.module.contexts.push({ name, live, id: liveContextId(work, name) ?? "", call: rangeOf(call) });
+  const fact = work.shared.get(name);
+  work.module.contexts.push({ name, id: live && fact?.kind === "context" ? contextId(work.input, fact) : "", call: rangeOf(call) });
 }
 
 function checkUse(work: Work, call: CallExpression): void {
@@ -63,11 +63,6 @@ function checkProvider(work: Work, opening: JsxTagged, context: Node): void {
 
 const openingOf = (node: Node): JsxTagged | undefined => (isJsxOpeningElement(node) || isJsxSelfClosingElement(node) ? node : undefined);
 
-function liveContextId(work: Work, name: string): string | undefined {
-  const fact = work.shared.get(name);
-  return fact?.kind === "context" && fact.live ? contextId(work.input, fact) : undefined;
-}
-
 export function readContexts(work: Work): void {
   walk(work.input.tree, (node) => {
     const rune = runeOf(node);
@@ -78,15 +73,4 @@ export function readContexts(work: Work): void {
     if (opening !== undefined && context !== undefined) checkProvider(work, opening, context);
     return undefined;
   });
-  for (const component of work.components) {
-    ownNodes(component.fn, (node) => {
-      const opening = openingOf(node);
-      const name = opening === undefined ? undefined : providedContext(opening)?.getText();
-      const id = name === undefined ? undefined : liveContextId(work, name);
-      if (opening !== undefined && name !== undefined && id !== undefined) {
-        component.provides.push({ id, name, range: rangeOf(isJsxSelfClosingElement(opening) ? opening : opening.parent) });
-      }
-      return undefined;
-    });
-  }
 }

@@ -24,11 +24,15 @@ export function copyWithStores(out: Splice, stores: readonly StoreModel[], range
   out.copy(cursor, range.end);
 }
 
+export function helperImport(module: string, wanted: Readonly<Record<string, boolean>>): string {
+  const names = Object.keys(wanted).filter((name) => wanted[name]);
+  return names.length === 0 ? "" : `import { ${names.map((name) => `${name} as $${name}`).join(", ")} } from "stato:helper/${module}";\n`;
+}
+
 export function storeHelpers(stores: readonly StoreModel[], provides: boolean): string {
-  const names = [
-    ...(stores.some(({ persist }) => persist !== undefined) ? ["persist as $persist"] : []),
-    ...(stores.some(({ reflect }) => reflect.length > 0) ? ["reflect as $reflect"] : []),
-    ...(provides || stores.some(({ persist }) => persist === undefined) ? ["store as $store"] : []),
-  ];
-  return names.length === 0 ? "" : `import { ${names.join(", ")} } from "stato:helper/store";\n`;
+  return helperImport("store", {
+    persist: stores.some(({ persist }) => persist !== undefined),
+    reflect: stores.some(({ reflect }) => reflect.length > 0),
+    store: provides || stores.some(({ persist }) => persist === undefined),
+  });
 }

@@ -59,6 +59,18 @@ export function isUrlAttribute(lowerName: string, tag: string): boolean {
 // SPEC.md section 7.4: the elements whose children are written as they are.
 export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"]);
 
+// The tags of SVG and MathML that are not tags of HTML too, from the tag name maps of lib.dom.d.ts.
+export const foreignElements: ReadonlySet<string> = new Set([
+  "animate", "animateMotion", "animateTransform", "circle", "clipPath", "defs", "desc", "ellipse", "feBlend", "feColorMatrix",
+  "feComponentTransfer", "feComposite", "feConvolveMatrix", "feDiffuseLighting", "feDisplacementMap", "feDistantLight", "feDropShadow",
+  "feFlood", "feFuncA", "feFuncB", "feFuncG", "feFuncR", "feGaussianBlur", "feImage", "feMerge", "feMergeNode", "feMorphology", "feOffset",
+  "fePointLight", "feSpecularLighting", "feSpotLight", "feTile", "feTurbulence", "filter", "foreignObject", "g", "image", "line",
+  "linearGradient", "marker", "mask", "metadata", "mpath", "path", "pattern", "polygon", "polyline", "radialGradient", "rect", "set",
+  "stop", "svg", "switch", "symbol", "text", "textPath", "tspan", "use", "view", "annotation", "annotation-xml", "maction", "math",
+  "merror", "mfrac", "mi", "mmultiscripts", "mn", "mo", "mover", "mpadded", "mphantom", "mprescripts", "mroot", "mrow", "ms", "mspace",
+  "msqrt", "mstyle", "msub", "msubsup", "msup", "mtable", "mtd", "mtext", "mtr", "munder", "munderover", "semantics",
+]);
+
 export const valueElements: ReadonlySet<string> = new Set(["select", "textarea"]);
 
 // SPEC.md section 21, media src.

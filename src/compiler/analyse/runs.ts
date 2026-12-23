@@ -50,7 +50,7 @@ import { ownNodes } from "./components.ts";
 import { type BodyFunction, type ComponentWork, contains, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
 import type { Assignment, Range, Run, StateVariable, Wait } from "./model.ts";
 import { loadingMask, stateOf } from "./resource.ts";
-import { findWrites, sendsOf } from "./shared.ts";
+import { findWrites } from "./shared.ts";
 import { accessOf } from "./state.ts";
 
 // Globals of the browser whose callback has the return type `undefined` in the HTML, DOM and observer standards.
@@ -299,7 +299,7 @@ function valueUsed(component: ComponentWork, names: Names, assignment: Node): bo
 
 function assignmentAt(work: Work, component: ComponentWork, names: Names, node: Node, states: readonly StateVariable[], mask: number): Assignment {
   const text = work.input.tree.text;
-  const base = { range: rangeOf(node), mask, sends: sendsOf(component, mask), name: states[0]?.local ?? states[0]?.name ?? "", operator: "", late: false, toggles: false, interrupted: false };
+  const base = { range: rangeOf(node), mask, name: states[0]?.local ?? states[0]?.name ?? "", operator: "", late: false, toggles: false, interrupted: false };
   if (isForOfStatement(node) || isForInStatement(node)) {
     return { ...base, form: "loop", target: base.range, value: rangeOf(node.statement), used: false };
   }

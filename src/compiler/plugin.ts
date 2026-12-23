@@ -313,7 +313,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       treeOf: (other) => session.tree(resolve(root, other)),
     });
     const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
-    const typed = usesFacts || analysis.model.tags.length > 0 || analysis.model.components.some((component) => component.live);
+    const typed = usesFacts || analysis.model.tags.length > 0 || analysis.model.stores.length > 0 || analysis.model.components.some((component) => component.live);
     const compiled: Compiled = {
       ids,
       typed,
@@ -516,6 +516,15 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return { path: resolve(root, file), suffix: `${partSuffix}${name}` };
   });
 
+  // A module that only client code imports has no model, and may declare a store.
+  const analyseStores = (file: string, path: string): Analysis | undefined => {
+    const tree = session.tree(path);
+    if (!tree.text.includes("$store")) return undefined;
+    const analysis = analyse({ file, root, srcDir: options.srcDir, tree, session, queries: options.queries, pageModule: false });
+    options.diagnostics.push(...analysis.diagnostics);
+    return analysis.diagnostics.some(({ severity }) => severity === "error") ? undefined : analysis;
+  };
+
   build.onLoad({ filter: siteModuleFilter }, (args) => {
     if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
     if (args.suffix.startsWith(partSuffix)) {
@@ -529,7 +538,8 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       const { code, ranges } = emitPart({ sourceText: source, model });
       return { contents: options.sourceMaps === true ? withSourceMap(basename(args.path), source, code, ranges) : code, loader: "ts", resolveDir: dirname(args.path) };
     }
-    const analysis = options.models().get(toRootPath(root, args.path));
+    const file = toRootPath(root, args.path);
+    const analysis = options.models().get(file) ?? analyseStores(file, args.path);
     if (analysis === undefined) return undefined;
     const { model, source } = analysis;
     if (model.stores.length === 0 && !model.components.some((component) => component.live)) return undefined;

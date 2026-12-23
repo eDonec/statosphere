@@ -1,6 +1,7 @@
+import { literalText } from "./parts.ts";
 import ss1012 from "../diagnostics/ss1012.ts";
 import ss1030 from "../diagnostics/ss1030.ts";
-import { ariaProperties, booleanAttributes, compilerAttributes, decodeReferences, isMediaUrl, isUrlAttribute, reflectedProperties } from "../html-tables.ts";
+import { ariaProperties, booleanAttributes, compilerAttributes, isMediaUrl, isUrlAttribute, reflectedProperties } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import {
   type Expression,
@@ -108,11 +109,9 @@ function addPass(component: ComponentWork, nodes: Node[], found: BindingSyntax, 
   const isExpression = (entry: JsxAttribute): boolean => entry.initializer !== undefined && isJsxExpression(entry.initializer);
   const isFirst = given.find(({ entry }) => isExpression(entry))?.entry === attribute;
   for (const { entry, slot } of given) {
-    const { initializer } = entry;
     if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: undefined }, value, found.reads);
     else if (isFirst && !isExpression(entry)) {
-      const text = initializer !== undefined && isStringLiteral(initializer) ? JSON.stringify(decodeReferences(initializer.text)) : "true";
-      component.bindings.push({ element: -1, target: { kind: "pass", slot, text }, expression: rangeOf(entry), shape: "general", mask: found.reads });
+      component.bindings.push({ element: -1, target: { kind: "pass", slot, text: literalText(entry) }, expression: rangeOf(entry), shape: "general", mask: found.reads });
       component.syntax.bindingFor.set(component.bindings.at(-1) as Binding, { ...found, value: entry });
     }
   }

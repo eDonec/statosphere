@@ -317,8 +317,8 @@ Terms are defined in `SPEC.md` section 3.
   Not a local variable or an arrow function around the element: the first would be shared by concurrent `async` renders, the second would break an `await` in the children. A void element needs no `$e`.
   The position is a line and a column, not an offset, because a render error has no source text to count lines in.
 - A tag `<X.Provider>` is a provider whatever `X` is, and becomes `$p`; `X` is known only at render when another module declares it, so `$p` and `$get` check it there and name the place.
-- `$context` becomes `$x(name, fallback)`, `$context.live` `$xl(name, id)` and `$use(X)` `$get($ctx, X, …)`; the render helper `$use` is the one of behaviours. The live id is `componentId` with six letters, so it follows the export name, and in dev it starts with the declared name.
-- `ComponentModel.provides` holds the live contexts a component's own nodes provide; `liveContextId` in `analyse/context.ts` is the one place that says whether a name is a live context. The emitters read `provides` for `$o` and for `data-x`, which stands after what `$c` writes.
+- `$context` becomes `$x(name, undefined, fallback)`, `$context.live` `$x(name, id)` and `$use(X)` `$get($ctx, X, …)`; the render helper `$use` is the one of behaviours. The live id is `componentId` with six letters, so it follows the export name, and in dev it starts with the declared name.
+- The live contexts a component provides are its channels of kind `provider`. The emitters read them for `$o` and for `data-x`, which stands after what `$c` writes.
 - `<Head>` is any tag whose name is a local binding of `Head` imported, not type-only, from `statosphere`; fragments among its children are flattened, and each remaining child is one entry.
   A `<meta>` key comes from `name`, else `property`; an expression value gives `"meta:" + (value)`; a `<link>` is canonical only for a constant `rel` that is `canonical` in any case.
 - The head token goes after the last direct child of the first `<head>` element that is a `<meta>` with `charset` or a constant `name` of `viewport` (any case), else straight after `<head>`; `headToken` in `emit-server/head.ts` is the one copy of its text, which `src/build/finalise.ts` imports.
@@ -357,8 +357,10 @@ Terms are defined in `SPEC.md` section 3.
 - A component is `passive` when its only client code is bindings and branches on its live props. Its server variant takes `$own`, the marker its parent gives it, and writes `data-c`, markers and branch templates only when it has one, so `<Badge count={3} />` is plain markup.
 - A parent gives `$own` to `$k` as the fourth argument, so the child's root carries `data-o` beside its own `data-c`.
 - `data-c` ids of live contexts have six letters and those of components four or five, so `[data-x~=…]` never meets a component's id.
-- Facts tell a parent what an imported component is without compiling it: its live props in order, whether it is live, and whether it is a `leaf`, which renders host elements only. A component whose components are all leaves needs no ownership check (`nested`): a component call outside a component function is refused, so the tags a component writes are all it can render. It still finds its data island as the last one in its root (`hosts`), because a leaf may have an island of its own.
-- A module with stores and no live component still goes through emit-client, which writes `$store` as calls of `stato:helper/store`.
+- Facts tell a parent what an imported component is without compiling it: its live props in order, whether it is live, and whether it is a `leaf`, which renders host elements only. A component whose components are all leaves needs no ownership check (`nested`): a component call outside a component function is refused, so the tags a component writes, its props, and the expressions it renders or hands on whose type may hold elements (`renderedNodes`) are all it can render. It still finds its data island as the last one in its root (`hosts`), because a leaf may have an island of its own.
+- A module with stores and no live component still goes through emit-client, which writes `$store` as calls of `stato:helper/store`. A plain module is copied whole; one that holds JSX keeps only what its stores and its exports reach (`reachStores`).
+  A module that only client code imports never passes the server build, so the client loader analyses it when its text holds `$store`.
+- `usedAsShared` finds a store or a context by name, before types are asked for, because it decides whether a component is live. It counts every use but a tag and a call, follows `const` aliases (`aliasedName`) and leaves out names a nearer scope declares (`scopesOf`). A use that is not `name.field` then makes the component live, and `resolveShared` refuses it.
 - `reflect` in the build is one script per page (`src/build/reflect.ts`), written from the stores the page's components name. It repeats the envelope check of `persist` in few bytes; `test/stores.test.ts` runs it against stored text of every kind.
 
 ### Static components in rows
@@ -738,6 +740,11 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by `uncheckedUrls` over every `fixtures/*/client.ts` (`test/invariants.test.ts`), before minification, while the helper still has its name; guarded by the guard case beside it, with an unchecked attribute, one whose check is not the outermost call, a checked one and `srcset`; and by a second one on the form of a row and on `$url`, each as the emitter writes it, with the check taken out, and with an attribute set beside it.
   Exceptions: `data`, which is a URL attribute on `<object>` only, and the emitted text does not name the element.
   Source: SPEC 21.
+- No JavaScript file of the output calls a rune by its own name, such as `$store(`.
+  Why: a module that reaches the client build without being compiled fails in the browser with `$store is not defined`, and its own errors are never reported.
+  Enforced by `runeCalls` over every `.js` file of the output (`test/invariants.test.ts`), where the compiler's own helper names are minified away; guarded by the guard case beside it.
+  Exceptions: none.
+  Source: SPEC 13.3 and 16.4.
 - No output file contains the text `innerHTML`, read byte for byte as Latin-1 so binary files are scanned too.
   Why: generated code that assigns HTML strings in the browser would bypass escaping and `safeUrl`.
   Enforced by `innerHtmlUses` over every file of the output (`test/invariants.test.ts`); guarded by the guard case beside it, with text and binary input.

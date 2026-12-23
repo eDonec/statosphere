@@ -1,24 +1,30 @@
 import {
   type ComponentFunction,
   componentFunctions,
-  declaredNames,
+  aliasedName,
   type ExportEdges,
   exportEdges,
+  exportNameOfDeclaration,
   exportedComponents,
   functionNameOf,
   identifiersIn,
   isCallExpression,
   isHostTag,
+  isJsxOpeningElement,
+  isJsxSelfClosingElement,
   isLiveSyntax,
   isPropertyAccessExpression,
   jsxOpenings,
   jsxTagName,
   moduleConstants,
   type NamedImport,
+  namespaceImports,
   type Node,
   ownExports,
   runeOf,
+  scopesOf,
   type SourceFile,
+  SyntaxKind,
   valueImports,
 } from "../ts/nodes.ts";
 import { ownNodes } from "./components.ts";
@@ -45,7 +51,7 @@ export type Fact = ComponentFact | SharedFact;
 
 export type Facts = ReadonlyMap<string, Fact>;
 
-type Own = (Omit<ComponentFact, "file"> & { uses: readonly NamedImport[] }) | { kind: "context"; live: boolean } | { kind: "store"; reflects: boolean };
+type Own = (Omit<ComponentFact, "file"> & { uses: readonly NamedImport[] }) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -65,15 +71,26 @@ export function sharedOf(value: Node): { kind: "context"; live: boolean } | { ki
   return undefined;
 }
 
-// The names of `candidates` a component reads a member of or gives to `$use`: what a store and a context are for.
+const isTagOrCallee = (id: Node): boolean =>
+  isJsxOpeningElement(id.parent) || id.parent.kind === SyntaxKind.JsxClosingElement || isJsxSelfClosingElement(id.parent) || (isCallExpression(id.parent) && id.parent.expression === id);
+
+// What a module imports that may be a store or a context, with `name.*` for the members of a namespace.
+export function shareable(tree: SourceFile): Set<string> {
+  const imports = new Set(valueImports(tree).map(({ local }) => local));
+  const aliases = moduleConstants(tree).filter(({ name }) => imports.has(aliasedName(tree, name))).map(({ name }) => name);
+  return new Set([...imports, ...aliases, ...namespaceImports(tree).map(({ local }) => `${local}.*`)]);
+}
+
+// The names of `candidates` a component uses other than as a tag or a function, which a store and a context never are.
 export function usedAsShared(fn: ComponentFunction, candidates: ReadonlySet<string>): ReadonlySet<string> {
   if (candidates.size === 0) return candidates;
-  const declared = new Set(declaredNames(fn).map((id) => id.text));
   const found = new Set<string>();
   for (const id of identifiersIn(fn)) {
-    if (!candidates.has(id.text) || declared.has(id.text)) continue;
     const { parent } = id;
-    if (isPropertyAccessExpression(parent) ? parent.expression === id : isCallExpression(parent) && runeOf(parent) === "$use") found.add(id.text);
+    const member = isPropertyAccessExpression(parent) && parent.expression === id ? `${id.text}.${parent.name.text}` : undefined;
+    const name = candidates.has(id.text) ? id.text : member !== undefined && (candidates.has(member) || candidates.has(`${id.text}.*`)) ? member : undefined;
+    if (name === undefined || found.has(name) || isTagOrCallee(id)) continue;
+    if (!scopesOf(fn, id.text).some((scope) => scope.getStart() <= id.getStart() && id.end <= scope.end)) found.add(name);
   }
   return found;
 }
@@ -95,21 +112,28 @@ const makesLive = (fact: Own | Fact | undefined): boolean => fact?.kind === "sto
 export function moduleFacts(tree: SourceFile): ModuleFacts {
   const local = componentFunctions(tree);
   const imports = valueImports(tree);
-  const shared = new Map(moduleConstants(tree).flatMap(({ name, value }) => {
+  const shared = new Map(moduleConstants(tree).flatMap(({ name, declaration, value }): [string, Own][] => {
     const found = sharedOf(value);
-    return found === undefined ? [] : [[name, found] as const];
+    if (found?.kind === "context") return [[name, { ...found, name: exportNameOfDeclaration(declaration, name) ?? name }]];
+    return found === undefined ? [] : [[name, found]];
   }));
-  const candidates = new Set([...shared.keys(), ...imports.map((entry) => entry.local)]);
+  const sharedAs = (name: string): Own | undefined => shared.get(aliasedName(tree, name));
+  const candidates = new Set([...shareable(tree), ...moduleConstants(tree).map(({ name }) => name).filter((name) => sharedAs(name) !== undefined)]);
+  const importOf = (name: string): NamedImport[] => {
+    const [local, member] = name.split(".");
+    if (member === undefined) return imports.filter((entry) => entry.local === aliasedName(tree, name));
+    return namespaceImports(tree).filter((entry) => entry.local === local).map(({ specifier }) => ({ local: name, specifier, name: member }));
+  };
   const facts = new Map<string, Own>();
   for (const [name, target] of ownExports(tree)) {
-    const found = typeof target === "string" ? shared.get(target) : undefined;
+    const found = typeof target === "string" ? sharedAs(target) : undefined;
     if (found !== undefined) facts.set(name, found);
   }
   for (const [name, fn] of exportedComponents(tree)) {
     const live = livePropsOf(tree, fn).map((prop) => prop.name);
     const used = usedAsShared(fn, candidates);
-    const surely = live.length > 0 || [...used].some((id) => makesLive(shared.get(id)));
-    facts.set(name, { kind: "component", liveness: surely ? "live" : livenessOf(fn, local), live, name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: imports.filter((entry) => used.has(entry.local)) });
+    const surely = live.length > 0 || [...used].some((name) => makesLive(sharedAs(name)));
+    facts.set(name, { kind: "component", liveness: surely ? "live" : livenessOf(fn, local), live, name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf) });
   }
   const uses = [...facts.values()].flatMap((fact) => (fact.kind === "component" && fact.liveness !== "live" ? fact.uses.map(({ specifier }) => specifier) : []));
   return { ...exportEdges(tree), facts, uses: [...new Set(uses)] };
@@ -121,8 +145,8 @@ export function linkFacts(
   factsOf: (file: string) => ModuleFacts,
   fileOf: (specifier: string, importer: string) => string | undefined,
 ): Facts {
-  const settle = (from: string, name: string, fact: Own | undefined, seen: ReadonlySet<string>): Fact | undefined => {
-    if (fact?.kind === "context") return { ...fact, file: from, name };
+  const settle = (from: string, fact: Own | undefined, seen: ReadonlySet<string>): Fact | undefined => {
+    if (fact?.kind === "context") return { ...fact, file: from };
     if (fact?.kind !== "component") return fact;
     const { kind, live, uses, leaf, name: declared } = fact;
     const reads = ({ specifier, name: imported }: NamedImport): boolean => {
@@ -136,7 +160,7 @@ export function linkFacts(
     if (seen.has(key)) return undefined;
     seen.add(key);
     const facts = factsOf(from);
-    if (facts.own.has(name)) return { origin: key, fact: settle(from, name, facts.facts.get(name), seen) };
+    if (facts.own.has(name)) return { origin: key, fact: settle(from, facts.facts.get(name), seen) };
     const edge = facts.names.find((candidate) => candidate.exported === name);
     if (edge !== undefined) {
       const target = fileOf(edge.specifier, from);

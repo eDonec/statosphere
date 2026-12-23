@@ -8,8 +8,8 @@ interface Strings {
   less: string;
 }
 
-export const Site = $x("Site");
-const Depth = $x("Depth", 0);
+export const Site = $x("Site", undefined);
+const Depth = $x("Depth", undefined, 0);
 
 function Section({ title, children }: { title: string; children: Children }, $ctx: RenderContext) {
   $ctx.used($file);

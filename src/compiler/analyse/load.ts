@@ -13,10 +13,9 @@ import {
   runeOf,
   type SourceFile,
   typeImports,
-  valueImports,
   walk,
 } from "../ts/nodes.ts";
-import { type ComponentFact, isLeaf, usedAsShared } from "./facts.ts";
+import { type ComponentFact, isLeaf, shareable, usedAsShared } from "./facts.ts";
 import { liveComponents, refuse, reportAt, type Work } from "./index.ts";
 import { livePropsOf } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
@@ -35,7 +34,7 @@ function holdsState(tree: SourceFile): boolean {
 export function readsFacts(tree: SourceFile): boolean {
   const components = jsxOpenings(tree).filter((opening) => !isHostTag(opening));
   if (components.some((opening) => findJsxAttribute(opening, "load") !== undefined)) return true;
-  const imported = new Set(valueImports(tree).map(({ local }) => local));
+  const imported = shareable(tree);
   if ([...componentFunctions(tree).values()].some((fn) => usedAsShared(fn, imported).size > 0)) return true;
   return components.length > 0 && (holdsState(tree) || typeImports(tree, "Live").size > 0);
 }

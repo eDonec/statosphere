@@ -15,7 +15,7 @@ export function $Configurator($root) {
       $y0.forEach(($f) => $f !== $flush && $f());
     }
   };
-  const $y0 = new Set();
+  const $y0 = new Set([$flush]);
   $provide($root, {
     dpxlti: $store({
       get size() { return size; },
@@ -24,7 +24,6 @@ export function $Configurator($root) {
       set colour($v) { colour = $v; },
     }, $y0),
   });
-  $y0.add($flush);
   $e1.addEventListener("click", () => {
     try {
       ((($out |= 1, size = "m")), (($out |= 1, colour = "black")));

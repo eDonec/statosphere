@@ -73,6 +73,10 @@ import {
   type NodeArray,
   type SourceFile,
   type Statement,
+  isArrayBindingPattern,
+  isObjectBindingPattern,
+  isVariableDeclarationList,
+  NodeFlags,
   SyntaxKind,
   type VariableDeclaration,
 } from "typescript/ast";
@@ -157,7 +161,6 @@ export {
   isImportDeclaration,
   isInterfaceDeclaration,
   isIntersectionTypeNode,
-  isParameterDeclaration,
   isTypeLiteralNode,
   isLiteralTypeNode,
   isParenthesizedTypeNode,
@@ -518,7 +521,14 @@ export function exportEdges(tree: SourceFile): ExportEdges {
       }
     }
   }
-  return { own: new Set(ownExports(tree).keys()), names, stars };
+  const own = new Set<string>();
+  const imports = valueImports(tree);
+  for (const [exported, target] of ownExports(tree)) {
+    const from = typeof target === "string" ? imports.find(({ local }) => local === aliasedName(tree, target)) : undefined;
+    if (from === undefined) own.add(exported);
+    else names.push({ specifier: from.specifier, imported: from.name, exported });
+  }
+  return { own, names, stars };
 }
 
 export function importedAs(tree: SourceFile, local: string): { specifier: string; name: string } | undefined {
@@ -584,6 +594,26 @@ export function moduleConstants(tree: SourceFile): { name: string; declaration: 
       isIdentifier(declaration.name) && declaration.initializer !== undefined ? [{ name: declaration.name.text, declaration, value: unwrapAll(declaration.initializer) }] : [],
     ),
   );
+}
+
+// What a module-scope name stands for, through constants that only give another name to it.
+export function aliasedName(tree: SourceFile, name: string): string {
+  const seen = new Set<string>();
+  const constants = new Map(moduleConstants(tree).filter(({ declaration }) => (declaration.parent.flags & NodeFlags.Const) !== 0).map((constant) => [constant.name, constant.value]));
+  for (let found = name; ; ) {
+    const value = constants.get(found);
+    if (value === undefined || !isIdentifier(value) || seen.has(found)) return found;
+    seen.add(found);
+    found = value.text;
+  }
+}
+
+export function namespaceImports(tree: SourceFile): { local: string; specifier: string }[] {
+  return tree.statements.flatMap((statement) => {
+    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) return [];
+    const bindings = statement.importClause?.namedBindings;
+    return bindings !== undefined && isNamespaceImport(bindings) ? [{ local: bindings.name.text, specifier: statement.moduleSpecifier.text }] : [];
+  });
 }
 
 export function statosphereImports(tree: SourceFile): ImportSpecifier[] {
@@ -723,6 +753,22 @@ export function declaredNames(root: Node): Identifier[] {
     return undefined;
   });
   return found;
+}
+
+// The node inside which a declared name has its meaning.
+function scopeOf(id: Identifier): Node {
+  let declaration: Node = id.parent;
+  while (isBindingElement(declaration) || isObjectBindingPattern(declaration) || isArrayBindingPattern(declaration)) declaration = declaration.parent;
+  const { parent } = declaration;
+  if (isParameterDeclaration(declaration) || isFunctionDeclaration(declaration) || isClassDeclaration(declaration)) return parent;
+  if (!isVariableDeclaration(declaration)) return declaration;
+  if (!isVariableDeclarationList(parent)) return parent;
+  return isVariableStatement(parent.parent) ? parent.parent.parent : parent.parent;
+}
+
+// The scopes under a function that give a name of their own to `name`.
+export function scopesOf(fn: Node, name: string): Node[] {
+  return declaredNames(fn).filter((id) => id.text === name).map(scopeOf);
 }
 
 export interface Child {

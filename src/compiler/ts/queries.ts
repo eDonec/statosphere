@@ -19,6 +19,8 @@ export interface Queries {
   literals(type: Type): readonly string[] | undefined;
   shape(type: Type): Shape;
   holdsHtml(type: Type): boolean;
+  // Whether what it renders can hold elements.
+  rendersHtml(type: Type): boolean;
 }
 
 interface Known {
@@ -173,6 +175,10 @@ export function createQueries(session: Session): Queries {
     holdsHtml(type) {
       current();
       return verdict(type, 0, false) !== "yes";
+    },
+    rendersHtml(type) {
+      current();
+      return ["html", "unknown"].includes(verdict(type, 0, false));
     },
   };
 }

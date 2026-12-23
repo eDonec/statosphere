@@ -174,10 +174,13 @@ export function readState(work: Work): void {
       component.syntax.derivedCalls.set(derived, call);
       for (const node of at) component.syntax.own.set(node.getStart(), { kind: "derived", derived, initialiser: call });
     }
-    const over = component.states[31];
-    if (over !== undefined) {
-      reportAt(work, ss1103, over.declaration, component.name, component.states.length);
-    }
+  }
+}
+
+export function checkStateCount(work: Work): void {
+  for (const { name, states } of liveComponents(work)) {
+    const over = states[31];
+    if (over !== undefined) reportAt(work, ss1103, over.declaration, name, states.length);
   }
 }
 
@@ -319,6 +322,7 @@ export function checkState(work: Work, names: Names): void {
         if (assignment !== undefined && isPureWrite(access)) return undefined;
       }
       if (!isServer(region) || region.kind === "jsx" || region.kind === "derived") return undefined;
+      if (own.kind === "state" && own.state.origin !== undefined && [...component.syntax.initials.values()].some((initial) => contains(initial, node))) return undefined;
       const declaration = plainDeclaration(region, node);
       if (declaration !== undefined) {
         if (!reported.has(declaration)) {

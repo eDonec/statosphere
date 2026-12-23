@@ -104,6 +104,10 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | V15 | B | An optional live prop with no default that client code reads before a push is `SS1131`, as any capture of `undefined` is | |
 | V16 | B | `$context(undefined)` counts as having a fallback, and `const { x } = $use(Live)` is refused | |
 | V18 | B | An entry of a `style` object that is not one whole declaration is left out of the HTML (7.3). The bug was found in M5 and the owner asked for the fix | Refuse it with an error: the value may come from data at render, and the browser ignores it too |
+| V19 | B | A store whose write to storage failed keeps its values in memory, and a failed read changes nothing (13.3) | Reset it at the next `pageshow`: the visitor loses what they just did |
+| V20 | B | A store reached through a `const` alias, a barrel or `export { cart }` is the store; through `import * as` it is refused (26) | Refuse all three: a barrel is ordinary code |
+| V21 | B | The initial value and `migrate` of every store are client code, so `SS1134` covers them with no live reader (13.3) | Report it only where a component reads the store: `reflect` could publish a build-time secret |
+| V22 | B | A row part with a `<tr>` straight in a `<table>` is refused (26) | Count the `<tbody>` the parser adds: the author can write it |
 | V17 | B | An error in a component passed as children that are never written is ignored | Fail the page: the component is not part of it (C2) |
 
 ### Rows

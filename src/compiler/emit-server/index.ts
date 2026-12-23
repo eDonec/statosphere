@@ -21,7 +21,6 @@ import {
   isJsxElementLike,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
-  isLiveContextCall,
   jsxAttributeName,
   type JsxTagged,
   jsxTagName,
@@ -157,7 +156,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     island: (opening: JsxTagged) => (roots.get(opening.getStart())?.island ?? "never") !== "never",
     provided(node: Node): readonly string[] {
       const root = roots.get(node.getStart());
-      return root === undefined || !isAt(node, root.root) ? [] : [...new Set(root.provides.map(({ name }) => name))];
+      return root === undefined || !isAt(node, root.root) ? [] : root.channels.filter(({ kind }) => kind === "provider").map(({ name }) => name);
     },
     projection(expression: Node): [Projection, number] | undefined {
       const inner = unwrapAll(expression);
@@ -277,10 +276,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
 
   const writeContext = (call: CallExpression): void => {
     const context = input.model?.contexts.find((found) => isAt(call, found.call));
-    const helper = isLiveContextCall(call) ? "$xl" : "$x";
-    e.helpers.add(helper);
-    out.insert(`${helper}(${literal(context?.name ?? "")}`);
-    if (helper === "$xl") out.insert(`, ${literal(context?.id ?? "")}`);
+    e.helpers.add("$x");
+    out.insert(`$x(${literal(context?.name ?? "")}, ${context?.id ? literal(context.id) : "undefined"}`);
     for (const argument of call.arguments) {
       out.insert(", ");
       emitNode(argument);

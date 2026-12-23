@@ -69,7 +69,7 @@ function whenOwned(out: Splice, part: Piece): Piece {
 }
 
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
-  const ids = [...new Set(component.provides.map(({ id }) => id))];
+  const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   const root = (): void => writeRoot(out, helpers, component, source);
   return [
     component.passive ? whenOwned(out, root) : root,
