@@ -260,39 +260,53 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const cache = options.cache ?? createModelCache<Compiled>();
   const siblings = options.siblings ?? createSiblingCache(() => true);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
-  const facts = new Map<string, ModuleFacts>();
+  const facts = new Map<string, { text: string; found: ModuleFacts }>();
   const files = new Map<string, string>();
-  const passes = new Map<string, { text: string; found: ModulePasses }>();
+  const passes = new Map<string, { text: string; found: ModulePasses; files: readonly (readonly [string, string])[] }>();
+  const resolved = new Map<string, Promise<string | undefined>>();
   let followed: Promise<ReadonlyMap<string, Followed>> | undefined;
 
   const factsOf = (path: string): ModuleFacts => {
-    const known = facts.get(path) ?? moduleFacts(session.tree(path));
-    facts.set(path, known);
-    return known;
+    const tree = session.tree(path);
+    const known = facts.get(path);
+    if (known?.text === tree.text) return known.found;
+    const found = moduleFacts(tree);
+    facts.set(path, { text: tree.text, found });
+    return found;
   };
 
   const fileOf = (specifier: string, importer: string): string | undefined => files.get(`${importer}\n${specifier}`);
   const linksTo = (live: ReadonlyMap<string, Followed>): Links => ({ factsOf, fileOf, liveOf: (file, name) => [...(live.get(file)?.get(name)?.keys() ?? [])] });
 
-  const passesOf = (path: string): ModulePasses => {
+  const passesOf = async (path: string, isRead: (file: string) => boolean) => {
     const tree = session.tree(path);
     const known = passes.get(path);
-    if (known?.text === tree.text) return known.found;
+    if (known?.text === tree.text) return known;
     const found = modulePasses(tree, toRootPath(root, path));
-    passes.set(path, { text: tree.text, found });
-    return found;
+    const targets = await Promise.all(found.imports.map((specifier) => (cssFilter.test(specifier) ? undefined : resolveFile(specifier, path))));
+    const files = found.imports.flatMap((specifier, index): (readonly [string, string])[] => {
+      const file = targets[index];
+      return file !== undefined && isRead(file) ? [[specifier, file]] : [];
+    });
+    const read = { text: tree.text, found, files };
+    passes.set(path, read);
+    return read;
   };
 
   const findFollowed = async (): Promise<ReadonlyMap<string, Followed>> => {
     const modules = new Map<string, ModulePasses>();
+    let scripts: ReadonlySet<string> | undefined;
+    const isRead = (file: string): boolean => {
+      if (isSiteModule(file) || !isTyped(file) || file.endsWith(".json")) return isSiteModule(file);
+      scripts ??= new Set(session.files().map((known) => resolve(known)));
+      return scripts.has(file);
+    };
     const reached = new Set(options.routes.flatMap(({ file, layouts }) => [file, ...layouts]).map((file) => resolve(root, file)).filter(isSiteModule));
     for (const path of reached) {
       if (isBehaviour(path)) continue;
-      const found = passesOf(path);
-      modules.set(path, found);
-      for (const specifier of found.imports) {
-        const file = cssFilter.test(specifier) ? undefined : await resolveSite(specifier, path);
-        if (file === undefined) continue;
+      const read = await passesOf(path, isRead);
+      modules.set(path, read.found);
+      for (const [specifier, file] of read.files) {
         files.set(`${path}\n${specifier}`, file);
         reached.add(file);
       }
@@ -339,7 +353,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (errors.length > 0) return errors.map(({ start, message }) => syntaxMessage(file, tree.text, start, message));
     const pageModule = pages.has(file);
     const rootLayout = file === options.rootLayout;
-    const usesFacts = readsFacts(tree, own !== undefined);
+    const usesFacts = readsFacts(tree, own !== undefined || (passes.get(path)?.found.components.size ?? 0) > 0);
     const facts = usesFacts ? await importedFacts(path, runtimeImports(tree).filter((specifier) => !cssFilter.test(specifier)), live) : new Map<string, Facts>();
     const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own });
     const emitted = emitServer({
@@ -372,8 +386,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   build.onStart(() => {
     direct.clear();
     if (options.siblings === undefined) siblings.clear();
-    facts.clear();
     files.clear();
+    resolved.clear();
     followed = undefined;
     options.models.clear();
     record.modules.clear();
@@ -400,7 +414,14 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     loadAsset(args.path, options, (path, contents) => record.assets.set(path, contents)),
   );
 
-  const resolveFile = async (specifier: string, importer: string): Promise<string | undefined> => {
+  const resolveFile = (specifier: string, importer: string): Promise<string | undefined> => {
+    const key = `${importer}\n${specifier}`;
+    const found = resolved.get(key) ?? findFile(specifier, importer);
+    resolved.set(key, found);
+    return found;
+  };
+
+  const findFile = async (specifier: string, importer: string): Promise<string | undefined> => {
     const claimed = await options.siteResolve.claim(specifier, importer);
     if (claimed !== undefined) return claimed.file;
     const sibling = options.siteResolve.standard() ? siblings.find(specifier, importer) : undefined;

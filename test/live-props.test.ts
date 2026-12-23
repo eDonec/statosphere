@@ -33,8 +33,8 @@ const reported: readonly (readonly [string, string, string])[] = [
 // What `Leaf` follows, for each way its parent can write `n`.
 const leaf = "export function Leaf({ n }: { n: unknown }) {\n  return <b>{String(n)}</b>;\n}\n";
 const shared = 'export const cart = $store({ size: 1 });\nexport const Size = $context.live<{ size: number }>();\nexport const Site = $context("here");\nexport const plain = { size: 1 };\n';
-const from = 'import { cart, plain, Site, Size } from "./shared.ts";\nimport * as all from "./parts.ts";\nimport { Leaf } from "./parts.ts";\n';
-const box = (inside: string, before = "", props = ""): string => `${from}export function Box(${props}) {\n  let count = $state(0);\n  let rows = $state([{ id: 1 }]);\n  ${before}\n  return <div><button onClick={() => { count++; rows = []; }}>{count + rows.length}</button>${inside}</div>;\n}\n`;
+const from = 'import type { Children } from "statosphere";\nimport { cart, plain, Site, Size } from "./shared.ts";\nimport * as all from "./parts.ts";\nimport { Leaf } from "./parts.ts";\n';
+const box = (inside: string, before = "", props = ""): string => `${from}function Wrap({ icon }: { icon: Children }) {\n  return <p>{icon}</p>;\n}\nexport function Box(${props}) {\n  let count = $state(0);\n  let rows = $state([{ id: 1 }]);\n  ${before}\n  return <div><button onClick={() => { count++; rows = []; }}>{count + rows.length}</button>${inside}</div>;\n}\n`;
 const ways: readonly (readonly [string, string, boolean])[] = [
   ["state", box("<Leaf n={count} />"), true],
   ["an expression over state", box("<Leaf n={String(count + 1) + 1} />"), true],
@@ -47,6 +47,8 @@ const ways: readonly (readonly [string, string, boolean])[] = [
   ["a field of a live context", box("<Leaf n={size.size} />", "const size = $use(Size);"), true],
   ["state inside a `.map()` over a build-time array", box("{[1, 2].map((i) => <Leaf n={i + count} />)}"), true],
   ["state in a row of a projection", box("<ul>{list.filter((i) => i > count).map((i) => <li key={i}><Leaf n={count} /></li>)}</ul>", "", "{ list }: { list: number[] }"), true],
+  ["state in an element given to another prop", box("<Wrap icon={<Leaf n={count} />} />"), true],
+  ["an element that reads state", box("<Leaf n={<i title={String(count)}>x</i>} />"), false],
   ["a value of the build", box("<Leaf n={3} />"), false],
   ["a build-time context", box("<Leaf n={site} />", "const site = $use(Site);"), false],
   ["a constant of another module", box("<Leaf n={plain.size} />"), false],
@@ -71,6 +73,8 @@ const emitter = openEmitter("live-props-unit", {
   ...Object.fromEntries(reported.map((_, index) => [`reported/${index}/user.tsx`, `import { Child } from "./child.tsx";\n${user()}`])),
   ...wayFiles,
   "order.tsx": child('{ a, "b-c": b, d }: { a: number; "b-c": string; d: number }', "<b title={b}>{a + d}</b>", "b-c={String(count)} a={count} d={1}"),
+  "two.tsx": `export function Child({ a, n = Date.now() }: { a: number; n?: number }) {\n  return <b>{a + n}</b>;\n}\n\n${user("a={count}")}${user("n={count} a={1}").replace("User", "Other")}`,
+  "own.tsx": 'import { Child as Leaf } from "./chain/leaf.tsx";\nexport const own = $store({ n: 0 });\nexport function Box() {\n  return <div><Leaf n={own.n} /></div>;\n}\n',
   "unread.tsx": child("{ n }: { n: number; m: number }", "<b>{n}</b>", "m={count} n={count}"),
   "fallback.tsx": child('{ n = "a" }: { n?: string }', "<b>{n}</b>", "n={String(count)}"),
   "handler.tsx": child("{ n }: { n: number }", "<button onClick={() => console.log(n)}>x</button>"),
@@ -109,6 +113,10 @@ describe("what a live prop refuses", () => {
       assert.match(diagnostics[0]?.message ?? "", new RegExp(` The prop \`n\` follows state, because \`<Child n={…}>\` in reported/${index}/user\\.tsx:4:\\d+ passes it\\.$`));
     });
   });
+});
+
+test("a refusal names the parent that passes the prop it is about", () => {
+  assert.throws(() => emitter.emit("two.tsx", { pageModule: false }), /A default of the live prop `n` that is not a literal, to which `<Child n={…}>` in two\.tsx/);
 });
 
 describe("a prop follows what its parent passes", () => {
@@ -187,6 +195,30 @@ const partSite = (config: string, href: string, name: string): string =>
     "src/components/tags.tsx": 'import { Tag } from "./tag.tsx";\nexport function Tags() {\n  let tags = $state<string[]>([]);\n  return <div><button type="button" onClick={() => (tags = [...tags, "t" + tags.length])}>Add</button><ul>{tags.map((tag) => <li key={tag}><Tag text={tag} /></li>)}</ul></div>;\n}\n',
     "src/pages/index.tsx": 'import { Tags } from "../components/tags.tsx";\nexport default () => <main><Tags /></main>;\n',
   });
+
+describe("how a build finds the parents", () => {
+  test("through a script, a dynamic import and a store of the parent's own module", async () => {
+    const root = writeSite("live-props-found", {
+      "tsconfig.json": JSON.stringify({ compilerOptions: { jsx: "preserve", jsxImportSource: "statosphere", types: ["statosphere"], module: "esnext", moduleResolution: "bundler", strict: true, allowJs: true, allowImportingTsExtensions: true, noEmit: true, paths: { "@/*": ["./src/*"] } } }),
+      "stato.config.ts": 'import { defineConfig } from "statosphere";\nexport default defineConfig({ site: "https://example.com" });\n',
+      "src/pages/_layout.tsx": layout,
+      "src/leaf.tsx": "export function Leaf({ n }: { n: number }) {\n  return <b>{n}</b>;\n}\n",
+      "src/box.tsx": 'import { Leaf } from "@/leaf";\nexport function Box() {\n  let count = $state(0);\n  return <p><button type="button" onClick={() => count++}>+</button><Leaf n={count} /></p>;\n}\n',
+      "src/own.tsx": 'import { Leaf } from "@/leaf";\nexport const own = $store({ n: 5 });\nexport function Own() {\n  return <p><button type="button" onClick={() => own.n++}>+</button><Leaf n={own.n} /></p>;\n}\n',
+      "src/late.tsx": 'import { Leaf } from "@/leaf";\nexport function Late() {\n  let more = $state(7);\n  return <p><button type="button" onClick={() => more++}>+</button><Leaf n={more} /></p>;\n}\n',
+      "src/again.js": 'export { Box } from "./box.tsx";\n',
+      "src/pages/index.tsx": 'import { Box } from "../again.js";\nimport { Own } from "../own.tsx";\nconst { Late } = await import ("../late.tsx");\nexport default () => <main><Box /><Own /><Late /></main>;\n',
+    });
+    try {
+      const { ok, diagnostics } = await build({ root });
+      assert.deepEqual([ok, diagnostics], [true, []]);
+      const { readFileSync } = await import("node:fs");
+      assert.match(readFileSync(`${root}/dist/index.html`, "utf8"), /(<b data-c="\w+" data-o="\w+">\d<\/b>.*){3}/);
+    } finally {
+      removeSite("live-props-found");
+    }
+  });
+});
 
 describe("a static component in a client-list row, in a build", () => {
   test("the page holds its element in the template and links its stylesheet, and the chunk holds its fill function", async () => {

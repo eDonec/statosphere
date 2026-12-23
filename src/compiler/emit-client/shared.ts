@@ -164,7 +164,7 @@ const isPlain = (block: FlushBlock): boolean => block.mask === undefined;
 export const passesDown = (component: ComponentModel): boolean => component.bindings.some(({ target }) => target.kind === "pass");
 
 export function receivesInPlace(component: ComponentModel): boolean {
-  return component.passive && !passesDown(component) && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
+  return component.passive && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
 }
 
 export function writeLiveState(out: Splice, component: ComponentModel): void {
