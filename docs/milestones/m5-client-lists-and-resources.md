@@ -301,18 +301,18 @@ Each task starts with its tests and ends with `npm run build`, `npm run check`, 
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| `npm run verify` locally | passes | |
-| `npm run verify` on CI, Node 22.18.0 and Node 24 | passes | |
-| The product list refetches: `Refresh` asks the API again and the rows show the new values, with `aria-busy` set while it waits | passes in Chromium, Firefox and WebKit | |
-| The product list reorders with focus kept: the button of a row still has the focus after its row moved | passes in the three engines | |
-| The product list survives hostile data: a `javascript:` URL becomes `#`, markup in a name is shown as text, a field that is missing or of another type breaks nothing, an equal or missing id breaks nothing, and no script of the response runs. An item that is not an object is outside this check (A13) | passes in the three engines | |
-| Without script the page shows the rows the build rendered | passes on both reference hosts | |
-| `reconcile` helper (25.1, Z1) | at most 450 bytes | |
-| `safeUrl` helper (25.1) | at most 150 bytes | |
-| `$resource`, inline cost per use (25.1, Z3) | at most 350 bytes | |
-| The earlier ceilings of 25.1 | unchanged sizes | |
-| Full build of the generated site of 200 components and 500 pages, with the M5 features in it (25.3; the owner's limit for this milestone is 5 s) | under 5 s | |
-| Cold start and edit time on the same site (25.3) | under 3 s; 95th percentile under 300 ms | |
+| `npm run verify` locally | passes | **Does not pass on this machine.** 2026-12-23, commit `3653efb`, Windows 11, Node 24.22.2: `build`, `check` and `lint` pass; `npm test` 1371 tests, 1369 passed, 0 failed, 2 skipped; `test:browser` 622 passed, 59 failed, 162 skipped, 1 did not run. All 59 failures are WebKit timing out on `page.goto` of the media page of M3 (50 in `media.spec.ts`, 6 in `site.spec.ts`, 2 in `hot-reload.spec.ts`, 1 in `parity.spec.ts`); a bare page with one `<video>` and no StatoSphere code never fires `load` in this WebKit build either, and the M3 file records the same pages as passing locally in Chromium and Firefox only. No Chromium or Firefox test failed. The 162 skipped are the tests on `busybox httpd`, which is not installed here. One earlier run of three also had `ERR_CONNECTION_REFUSED` from `python3 -m http.server` on the shop page in Chromium, with twelve workers; it did not recur with six |
+| `npm run verify` on CI, Node 22.18.0 and Node 24 | passes | Not observed yet: CI runs on the pull request. WebKit on the media page and the `busybox httpd` host are held by CI alone |
+| The product list refetches: `Refresh` asks the API again and the rows show the new values, with `aria-busy` set while it waits | passes in Chromium, Firefox and WebKit | Passes in the three engines, on `python3 -m http.server` and `stato preview --level 2` (`test/browser/shop.spec.ts`, 30 passed with the rows below) |
+| The product list reorders with focus kept: the button of a row still has the focus after its row moved | passes in the three engines | Passes in the three engines; the rows are the same elements after the move |
+| The product list survives hostile data: a `javascript:` URL becomes `#`, markup in a name is shown as text, a field that is missing or of another type breaks nothing, an equal or missing id breaks nothing, and no script of the response runs. An item that is not an object is outside this check (A13) | passes in the three engines | Passes in the three engines: both `javascript:` URLs become `#`, the markup is text, no dialog opens, no console error, and an honest response afterwards replaces the rows |
+| Without script the page shows the rows the build rendered | passes on both reference hosts | Passes on `python3 -m http.server` and `stato preview`; `busybox httpd` is skipped locally |
+| `reconcile` helper (25.1, Z1) | at most 450 bytes | 440 bytes. The ceiling is the proposal of Z1, not yet confirmed by the owner; against the design target of 400 the helper is 40 bytes over |
+| `safeUrl` helper (25.1) | at most 150 bytes | 149 bytes |
+| `$resource`, inline cost per use (25.1, Z3) | at most 350 bytes | 242 bytes |
+| The earlier ceilings of 25.1 | unchanged sizes | Unchanged: `Counter` 260, `Tabs` 356, `AmbientVideo` 394, `Signup` 401, the table 1192. The product list of the shop page is 2436 bytes with both helpers inside; 25.1 has no row for it |
+| Full build of the generated site of 200 components and 500 pages, with the M5 features in it (25.3; the owner's limit for this milestone is 5 s) | under 5 s | 2320 ms without plugins, 2384 ms with the two plugins of the bench (`npm run bench`, commit `3653efb`, nothing else running). Ten components of the site hold a client list with a branch in a row and bound URLs, ten a manual resource that feeds a list |
+| Cold start and edit time on the same site (25.3) | under 3 s; 95th percentile under 300 ms | Cold start 1397 ms and 1349 ms; edits at the 95th percentile 267 ms without plugins and 296 ms with them. On `0fd66a6`, before any M5 code and with other work on the machine, the second figure was 321 ms |
 
 ## Review
 
@@ -346,7 +346,17 @@ Each task starts with its tests and ends with `npm run build`, `npm run check`, 
 | 24. No item for a row's key; `key` and `hidden` | A12; `key` is in "Refused in M5"; `hidden` on a row of a client list is an ordinary attribute |
 | 25. `:last-child`; the stale rows of 8.4 | A16; 8.4 is corrected |
 
-The three lenses and the final review are recorded here when they run.
+**Review round 1, 2026-12-23**, on the diff `0fd66a6..5d2f864` with `build`, `check`, `lint` and `npm test` green. Three reviewers that had not written the code, one lens each:
+
+| Lens | Result | What changed |
+| ---- | ------ | ------------ |
+| Correctness | No high or medium finding; three low ones | A literal `key` is written as its decoded value; `refresh()` no longer hands out its promise (C3); a source that starts at state and leaves the chain of L1 gets the client-list wording |
+| Security | No script execution from hostile API data; four low findings | A dev report can no longer write control characters to the terminal; a binding on `<script>` is refused (C1). Named elements are recorded in SPEC 21 for the owner (C2). The `;` in a `style` object value at build predates M5 and is noted in the pull request, not changed |
+| Over-engineering and bytes | 27 items | All applied: the product-list chunk from 2714 to 2436 bytes, a resource from 260 to 242, `reconcile` from 450 to 440, the markers nothing reads removed from rows (C4), one URL function per chunk (C6), duplicated compiler functions and tests removed, twelve comments removed |
+
+**Alignment reread and final review, 2026-12-23**, on `de83332`: one pass of the `reviewer` agent. No code defect. Two corrections in `SPEC.md`: 25.1 did not mark the ceiling of `reconcile` as a proposal and had no measured figures for M5, and the example of 11.2 drew a URL write the rules below it forbid. Four notes applied after it: a list may start at the `value` of a resource only, the near miss of `SS4006` differs from its trigger in the read of `signal` alone, a missing key is tested for `SS4005`, and the `href` of a hostile row is asserted.
+
+**Test-first.** The helpers, URL bindings, branches in rows, `$resource` and every review fix had their failing test first. The first cut of client lists did not: most of its code was written before its unit tests, and its fixture was generated before them and read against 11.2 afterwards.
 
 ## Walked
 
