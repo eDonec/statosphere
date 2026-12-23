@@ -10,7 +10,7 @@ export function $ProductList($root) {
   let $dirty = 0;
   const $t0 = $root.querySelector("[data-t=lcwx0]");
   const $e8 = $root.querySelector("[data-r=lcwx8]");
-  const $k0 = (p, i) => p.id;
+  const $k0 = (p) => p.id;
   const $fill0 = ($row, p, i) => {
     const $q = ($n) => $row.querySelector("[data-r=lcwx" + $n + "]");
     $row.className = [(picked === p.id) && "on"].filter(Boolean).join(" ");

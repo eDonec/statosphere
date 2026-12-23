@@ -3,7 +3,7 @@ import ss1301 from "../diagnostics/ss1301.ts";
 import ss1310, { type RowProblem } from "../diagnostics/ss1310.ts";
 import ss1311 from "../diagnostics/ss1311.ts";
 import ss1312 from "../diagnostics/ss1312.ts";
-import { voidElements } from "../html-tables.ts";
+import { decodeReferences, voidElements } from "../html-tables.ts";
 import {
   type ArrowFunction,
   type CallExpression,
@@ -135,13 +135,17 @@ export function namesOfSource(component: ComponentWork, names: Names, source: No
   return argument === undefined ? [base] : [base, ...namesOfSource(component, names, argument)];
 }
 
-function startsAtState(component: ComponentWork, names: Names, source: Node): boolean {
-  let base = unwrapAll(source);
-  while (isCallExpression(base) || isPropertyAccessExpression(base) || isElementAccessExpression(base)) base = unwrapAll(base.expression);
+// Whether the array is made from state, and not only chosen or sorted by it.
+function isMadeFromState(component: ComponentWork, names: Names, source: Node): boolean {
+  const base = unwrapAll(source);
+  if (isCallExpression(base) && isPropertyAccessExpression(base.expression)) {
+    const { expression, name } = base.expression;
+    const passed = links.has(name.text) ? [] : base.arguments.filter((argument) => !isFunctionLike(unwrapAll(argument)));
+    return isMadeFromState(component, names, expression) || passed.some((argument) => readsState(component, names, argument));
+  }
   const own = names.get(base)?.own;
-  if (own?.kind !== "derived") return own?.kind === "state";
-  const argument = component.syntax.derivedCalls.get(own.derived)?.arguments[0];
-  return argument !== undefined && startsAtState(component, names, argument);
+  const argument = own?.kind === "derived" ? component.syntax.derivedCalls.get(own.derived)?.arguments[0] : undefined;
+  return argument === undefined ? readsState(component, names, base) : isMadeFromState(component, names, argument);
 }
 
 export function isChain(component: ComponentWork, names: Names, derived: DerivedConstant): boolean {
@@ -196,7 +200,7 @@ export function listForm(work: Work, component: ComponentWork, names: Names, exp
   const list = callee.expression;
   const root = rootOf(component, names, list, work);
   if (root === undefined) {
-    if (startsAtState(component, names, list)) {
+    if (isMadeFromState(component, names, list)) {
       refuse(work, list, "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`", "none");
     }
     refuse(work, list, "A `.map()` over a value that is not a chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` on a build-time array", "none");
@@ -367,6 +371,7 @@ export function clientListForm(
   if (row === undefined) return "reported";
   const attribute = findJsxAttribute(openingOf(row), "key") as JsxAttribute;
   const key = keyOf(attribute) as Node;
+  const literal = attribute.initializer;
   const waits = awaitIn(key);
   if (waits !== undefined) return reportRow(work, waits, { kind: "await" });
   const model: ClientListWork = {
@@ -375,6 +380,7 @@ export function clientListForm(
     source: rangeOf(source),
     optional: isOptional(site),
     key: rangeOf(key),
+    literalKey: literal !== undefined && isStringLiteral(literal) ? decodeReferences(literal.text) : undefined,
     row: rangeOf(row),
     root: undefined,
     parameters: parametersOf(names, callback),

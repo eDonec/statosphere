@@ -42,6 +42,7 @@ import { stateOf } from "./resource.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
 
 const reserved: ReadonlySet<string> = new Set(compilerAttributes);
+const scriptUrls: ReadonlySet<string> = new Set(["src", "href", "xlink:href"]);
 const unwrappable: ReadonlySet<string> = new Set(["option", "textarea", "title"]);
 
 export function checkReserved(work: Work): void {
@@ -110,6 +111,14 @@ function styleEntries(work: Work, component: ComponentWork, names: Names, nodes:
   }
 }
 
+function checkScript(work: Work, expression: JsxExpression): void {
+  const { parent } = expression;
+  const inText = isJsxElement(parent);
+  if (!inText && !(isJsxAttribute(parent) && scriptUrls.has(jsxAttributeName(parent).toLowerCase()))) return;
+  const opening = inText ? parent.openingElement : (parent.parent.parent as JsxTagged);
+  if (hostNames(work.tags, opening)?.includes("script") === true) refuse(work, inText ? expression : parent, "A binding on a `<script>` element", "none");
+}
+
 function insideHead(work: Work, expression: Node, heads: ReadonlySet<string>): boolean {
   for (let current = expression.parent; current !== undefined && !isSourceFile(current); current = current.parent) {
     if (isJsxElement(current) && !isHostElement(work.tags, current.openingElement) && heads.has(jsxTagName(current.openingElement))) return true;
@@ -143,6 +152,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         continue;
       }
       if (found.key === true) continue;
+      checkScript(work, expression);
       const value = expression.expression as Expression;
       const parent = expression.parent;
       if (isJsxAttribute(parent)) {

@@ -32,6 +32,8 @@ const attached = (name: string): string => `An \`${name}\` handler in a client-l
 
 const offChain = "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`";
 
+const onScript = "A binding on a `<script>` element";
+
 const refused: readonly (readonly [string, string, string, string, string])[] = [
   ["a branch in `<svg>` in a row", box(row("<svg>{p.done && <circle />}</svg>")), "{p.done", "A branch inside `<svg>` or `<math>`", none],
   ["a branch in a text element in a row", box(row("<textarea>{p.done && <b>x</b>}</textarea>")), "{p.done", "A branch as a child of `<textarea>`", none],
@@ -60,6 +62,15 @@ const refused: readonly (readonly [string, string, string, string, string])[] = 
   ["a source through `.flatMap()`", box(row("x", "", "items.flatMap((x) => [x])")), "items.flatMap", offChain, none],
   ["a source through an index", box(row("x", "", "groups[0]!"), "let groups = $state<Item[][]>([[]]);"), "groups[0]", offChain, none],
   ["a `$derived` source that leaves the chain", box(row("x", "", "all"), "const all = $derived(items.concat(items));"), "all.map", offChain, none],
+  ["a source with a fallback for `null`", box(row("x", "", "(items ?? [])")), "(items", offChain, none],
+  ["a copy of the source that is reversed", box(row("x", "", "[...items].reverse()")), "[...items]", offChain, none],
+  ["a source read from an object in state", box(row("x", "", "Object.values(byId)"), "let byId = $state<Record<string, Item>>({});"), "Object.values", offChain, none],
+  ["a `$derived` source with a fallback for `null`", box(row("x", "", "all"), "const all = $derived((items ?? []).filter((x) => x.done));"), "all.map", offChain, none],
+  ["the text of a `<script>`", box(row("<script>{p.name}</script>")), "{p.name}</script>", onScript, none],
+  ["a part of the text of a `<script>`", box(row("<script>let a = {p.name};</script>")), "{p.name};</script>", onScript, none],
+  ["the `src` of a `<script>`", box(row("<script src={p.image} />")), "src=", onScript, none],
+  ["the `href` of a `<script>` in `<svg>`", box(row("<svg><script href={p.image} /></svg>")), "href=", onScript, none],
+  ["the `xlink:href` of a `<script>` in `<svg>`", box(row("<svg><script xlink:href={p.image} /></svg>")), "xlink:href=", onScript, none],
   ["a tag read from the item", box(row("<p.tag>x</p.tag>")), "p.tag", "A tag read from the item of a client-list row", none],
 ];
 
@@ -94,6 +105,12 @@ const written: readonly (readonly [string, string, readonly string[], readonly s
   ["a handler that leaves a blurred row makes the flush reentrant", box(row("x", " onFocusout={() => (q = p.id)}")), ["$busy = 1;"], []],
   ["a derived source is written once where one place reads it", box(row("x", "", "left"), "const left = $derived(items.filter((p) => p.done));"), ["$reconcile($t1, (items.filter((p) => p.done)), "], ["$d_left"]],
   ["a derived constant read in a row stays a function", box("<ul>{items.map((q2) => <li key={q2.id}>{more}</li>)}</ul>", "const more = $derived(q + label);"), ["$row.textContent = $d_more()"], []],
+  ["a key that is a string literal is the value the build writes", box('<ul>{items.map((p) => <li key="a&amp;b">x</li>)}</ul>'), ['const $k1 = () => "a&b";'], ["&amp;"]],
+  ["a literal key with a tab", box('<ul>{items.map((p) => <li key="a\tb">x</li>)}</ul>'), ['const $k1 = () => "a\\tb";'], []],
+  ["a literal key with a line break", box('<ul>{items.map((p) => <li key="a\nb">x</li>)}</ul>'), ['const $k1 = () => "a\\nb";'], []],
+  ["a key that is a string in braces is code", box('<ul>{items.map((p) => <li key={"a&amp;b"}>x</li>)}</ul>'), ['const $k1 = () => ("a&amp;b");'], []],
+  ["a key that reads the place alone keeps the place of its parameter", box("<ul>{items.map((p, i) => <li key={i}>{p.name}</li>)}</ul>"), ["const $k1 = ($x, i) => i;"], []],
+  ["a `<script>` with literal content, and an attribute that loads nothing", box(row('<script type={p.tag}>{"let a = 1;"}</script>')), ['.setAttribute("type", p.tag)'], ["let a"]],
   ["a key that is an object is wrapped", box("<ul>{items.map((p) => <li key={p.id + label}>x</li>)}</ul>"), ["const $k1 = (p) => (p.id + label);"], []],
   ["a component that holds another looks its own template up", box(`<Plain />${row("{p.name}")}`), ['const $t1 = [...$root.querySelectorAll("[data-t='], []],
   ["one side moves when its condition changed, and its bindings run while it holds", box(row("{p.done && <b title={q}>{p.name}</b>}")), [

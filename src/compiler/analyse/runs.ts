@@ -108,7 +108,7 @@ interface Site {
   called: BodyFunction | undefined;
 }
 
-function callOf(id: Node): Node {
+export function callOf(id: Node): Node {
   let node = id;
   while (!isCallExpression(node)) node = node.parent;
   return node;

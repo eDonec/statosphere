@@ -4,7 +4,7 @@ export function $Tasks($root) {
   let all = $p0;
   let picked = "a";
   const $t0 = $root.querySelector("[data-t=lpjy0]");
-  const $k0 = (t, i) => t.id;
+  const $k0 = (t) => t.id;
   const $fill0 = ($row, t, i) => {
     $row.querySelector("[data-r=lpjy1]").textContent = t.name;
     const $t2 = $row.querySelector("[data-t=lpjy2]");

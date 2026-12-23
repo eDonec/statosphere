@@ -25,7 +25,7 @@ export function Products({ initial, category }: { initial: Product[]; category: 
       >
         Asked {asked}
       </button>
-      {products.error && <p role="alert">Could not load</p>}
+      {products.error ? <p role="alert">Could not load</p> : null}
       <ul>{products.value.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
     </section>
   );
