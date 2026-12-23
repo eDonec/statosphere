@@ -1,0 +1,271 @@
+import {
+  aliasedName,
+  type ComponentFunction,
+  declaredNames,
+  functionNameOf,
+  type Identifier,
+  identifiersIn,
+  importedAs,
+  isArrowFunction,
+  isBindingElement,
+  isCallExpression,
+  isComponentFunction,
+  isFunctionDeclaration,
+  isFunctionExpression,
+  isHostTag,
+  isIdentifier,
+  isJsxAttribute,
+  isJsxElement,
+  isJsxFragment,
+  isJsxSelfClosingElement,
+  isParameterDeclaration,
+  isPropertyAccessExpression,
+  isStringLiteral,
+  isVariableDeclaration,
+  type JsxTagged,
+  jsxAttributeName,
+  jsxOpenings,
+  jsxTagName,
+  mapCallbackOf,
+  moduleConstants,
+  namespaceImports,
+  type Node,
+  runeOf,
+  runtimeImports,
+  scopeOf,
+  type SourceFile,
+  SyntaxKind,
+  unwrap,
+  unwrapAll,
+  valueImports,
+  walk,
+} from "../ts/nodes.ts";
+import { type Fact, type SharedFact, sharedOf } from "./facts.ts";
+import { valueOfAttribute } from "./live-props.ts";
+
+// Where a value may come from: state of the component, one of its props, or a name another module exports.
+type Origin = { kind: "state" } | { kind: "prop"; name: string } | { kind: "import"; specifier: string; name: string };
+
+type Target = { local: string } | { specifier: string; name: string };
+
+interface Pass {
+  target: Target;
+  prop: string;
+  place: string;
+  value: readonly Origin[];
+  row: readonly Origin[];
+}
+
+export interface ModulePasses {
+  components: ReadonlyMap<string, readonly Pass[]>;
+  imports: readonly string[];
+}
+
+// For each component of a module, the props some parent passes state to, each with the first place that does.
+export type Followed = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
+const isFunction = (node: Node): boolean => isArrowFunction(node) || isFunctionExpression(node) || isFunctionDeclaration(node);
+
+const isJsx = (node: Node): boolean => isJsxElement(node) || isJsxSelfClosingElement(node) || isJsxFragment(node);
+
+const isLiveShared = (fact: SharedFact | Fact | undefined): boolean => fact?.kind === "store" || (fact?.kind === "context" && fact.live);
+
+function placeOf(tree: SourceFile, file: string, opening: JsxTagged, prop: string): string {
+  const before = tree.text.slice(0, opening.getStart()).split("\n");
+  return `\`<${jsxTagName(opening)} ${prop}={…}>\` in ${file}:${before.length}:${(before.at(-1) ?? "").length + 1}`;
+}
+
+function originsIn(tree: SourceFile, fn: ComponentFunction): { of(node: Node): Origin[]; listOf(node: Node): Origin[]; isFunctionName(node: Node): boolean } {
+  const parameter = fn.parameters[0];
+  const declared = new Map<string, Identifier[]>();
+  for (const id of declaredNames(fn)) declared.set(id.text, [...(declared.get(id.text) ?? []), id]);
+  const constants = new Map(moduleConstants(tree).map(({ name, value }) => [name, value]));
+  const imports = valueImports(tree);
+  const namespaces = namespaceImports(tree);
+
+  const declarationOf = (id: Identifier): Node | undefined => {
+    let found: { name: Identifier; scope: Node } | undefined;
+    for (const name of declared.get(id.text) ?? []) {
+      const scope = scopeOf(name);
+      if (id.getStart() < scope.getStart() || scope.end < id.end) continue;
+      if (found === undefined || scope.getStart() >= found.scope.getStart()) found = { name, scope };
+    }
+    return found?.name;
+  };
+  const memberOf = (id: Identifier): string | undefined => (isPropertyAccessExpression(id.parent) && id.parent.expression === id ? id.parent.name.text : undefined);
+  const outside = (id: Identifier): Origin[] => {
+    const name = aliasedName(tree, id.text);
+    const constant = constants.get(name);
+    if (constant !== undefined) return isLiveShared(sharedOf(constant) as SharedFact | undefined) ? [{ kind: "state" }] : [];
+    const imported = imports.find(({ local }) => local === name);
+    if (imported !== undefined) return [{ kind: "import", specifier: imported.specifier, name: imported.name }];
+    const space = namespaces.find(({ local }) => local === name);
+    const member = memberOf(id);
+    return space === undefined || member === undefined ? [] : [{ kind: "import", specifier: space.specifier, name: member }];
+  };
+  const propOf = (id: Identifier, name: Node): Origin[] => {
+    const member = memberOf(id);
+    const whole: Origin[] = member === undefined ? [] : [{ kind: "prop", name: member }];
+    let element: Node = name.parent;
+    if (element === parameter) return whole;
+    while (element.parent.parent !== parameter) element = element.parent;
+    if (!isBindingElement(element) || element.dotDotDotToken !== undefined) return whole;
+    const key = element.propertyName ?? element.name;
+    return key !== undefined && (isIdentifier(key) || isStringLiteral(key)) ? [{ kind: "prop", name: key.text }] : [];
+  };
+  const declaring = (name: Node): Node => {
+    let node = name.parent;
+    while (isBindingElement(node) || (!isVariableDeclaration(node) && !isParameterDeclaration(node) && !isFunction(node) && node.parent !== undefined && node !== fn)) node = node.parent;
+    return node;
+  };
+  const from = (id: Identifier, seen: Set<Node>, enter: (node: Node) => Origin[]): Origin[] => {
+    const name = declarationOf(id);
+    if (name === undefined) return outside(id);
+    const declaration = declaring(name);
+    if (declaration === parameter) return propOf(id, name);
+    if (seen.has(declaration)) return [];
+    seen.add(declaration);
+    if (isFunctionDeclaration(declaration)) return enter(declaration);
+    const value = isVariableDeclaration(declaration) ? declaration.initializer : undefined;
+    if (value === undefined) return [];
+    const rune = runeOf(unwrap(value));
+    return rune === "$state" || rune === "$resource" ? [{ kind: "state" }] : enter(value);
+  };
+  const read = (node: Node, seen: Set<Node>): Origin[] =>
+    identifiersIn(node).flatMap((id) => {
+      for (let outer = id.parent; id !== node && outer !== node; outer = outer.parent) if (isJsx(outer)) return [];
+      return from(id, seen, (inner) => read(inner, seen));
+    });
+  // What the items of a `.map()` come from, by the names `rootOf` follows; what a `.filter()` reads is left out.
+  const list = (node: Node, seen: Set<Node>): Origin[] => {
+    const inner = unwrapAll(node);
+    if (isIdentifier(inner)) return from(inner, seen, (value) => list(value, seen));
+    if (isPropertyAccessExpression(inner)) {
+      const own = isIdentifier(inner.expression) ? from(inner.expression, new Set(seen), () => []) : [];
+      return own.length > 0 ? own : list(inner.expression, seen);
+    }
+    if (!isCallExpression(inner)) return [];
+    if (runeOf(inner) !== undefined) return inner.arguments[0] === undefined ? [] : list(inner.arguments[0], seen);
+    return isPropertyAccessExpression(inner.expression) ? list(inner.expression.expression, seen) : [];
+  };
+  return {
+    of: (node) => read(node, new Set()),
+    listOf: (node) => list(node, new Set()),
+    isFunctionName(node) {
+      const name = isIdentifier(node) ? declarationOf(node) : undefined;
+      const declaration = name === undefined ? undefined : declaring(name);
+      return declaration !== undefined && (isFunctionDeclaration(declaration) || (isVariableDeclaration(declaration) && declaration.initializer !== undefined && isFunction(unwrap(declaration.initializer))));
+    },
+  };
+}
+
+function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, openings: readonly JsxTagged[]): Pass[] {
+  const found: Pass[] = [];
+  let origins: ReturnType<typeof originsIn> | undefined;
+  for (const opening of openings) {
+    const tag = jsxTagName(opening);
+    const target = importedAs(tree, tag) ?? { local: tag };
+    for (const attribute of opening.attributes.properties) {
+      if (!isJsxAttribute(attribute)) continue;
+      const prop = jsxAttributeName(attribute);
+      const given = valueOfAttribute(attribute);
+      if (given === undefined || isStringLiteral(given) || prop === "key" || prop === "load") continue;
+      const inner = unwrap(given);
+      origins ??= originsIn(tree, fn);
+      if (origins.isFunctionName(inner) || (/^on/i.test(prop) && (isFunction(inner) || (isPropertyAccessExpression(inner) && inner.name.text === "refresh")))) continue;
+      const value = origins.of(given);
+      if (value.length === 0) continue;
+      const row: Origin[] = [];
+      for (let outer: Node = opening; outer !== fn; outer = outer.parent) {
+        const { parent } = outer;
+        if (isCallExpression(parent) && mapCallbackOf(parent) === outer && isPropertyAccessExpression(parent.expression)) row.push(...origins.listOf(parent.expression.expression));
+      }
+      found.push({ target, prop, place: placeOf(tree, file, opening, prop), value, row });
+    }
+  }
+  return found;
+}
+
+export function modulePasses(tree: SourceFile, file: string): ModulePasses {
+  const openings = new Map<ComponentFunction, JsxTagged[]>();
+  for (const opening of jsxOpenings(tree)) {
+    if (isHostTag(opening) || !isIdentifier(opening.tagName) || opening.attributes.properties.length === 0) continue;
+    let fn: Node | undefined = opening.parent;
+    while (fn !== undefined && !isComponentFunction(fn, { pageModule: true })) fn = fn.parent;
+    if (fn === undefined) continue;
+    const known = openings.get(fn as ComponentFunction);
+    if (known === undefined) openings.set(fn as ComponentFunction, [opening]);
+    else known.push(opening);
+  }
+  const components = new Map<string, Pass[]>();
+  for (const [fn, inside] of openings) {
+    const name = functionNameOf(fn) ?? "default";
+    const found = passesOf(tree, file, fn, inside);
+    if (found.length > 0) components.set(name, [...(components.get(name) ?? []), ...found]);
+  }
+  const imports = new Set(runtimeImports(tree));
+  if (tree.text.includes("import(")) {
+    walk(tree, (node) => {
+      const [specifier] = isCallExpression(node) && node.expression.kind === SyntaxKind.ImportKeyword ? node.arguments : [];
+      if (specifier !== undefined && isStringLiteral(specifier)) imports.add(specifier.text);
+      return undefined;
+    });
+  }
+  return { components, imports: [...imports] };
+}
+
+export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: (specifier: string, name: string, importer: string) => Fact | undefined): ReadonlyMap<string, Followed> {
+  interface Edge extends Pass {
+    file: string;
+    to: string;
+  }
+  const edges = new Map<string, Edge[]>();
+  const keyOf = (file: string, name: string): string => `${file}\n${name}`;
+  for (const [file, { components }] of modules) {
+    for (const [name, passes] of components) {
+      edges.set(
+        keyOf(file, name),
+        passes.flatMap((pass) => {
+          if ("local" in pass.target) return [{ ...pass, file, to: keyOf(file, pass.target.local) }];
+          const fact = find(pass.target.specifier, pass.target.name, file);
+          return fact?.kind === "component" ? [{ ...pass, file, to: keyOf(fact.file, fact.name) }] : [];
+        }),
+      );
+    }
+  }
+  const order: string[] = [];
+  const seen = new Set<string>();
+  const visit = (key: string): void => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    for (const { to } of edges.get(key) ?? []) visit(to);
+    order.unshift(key);
+  };
+  for (const key of edges.keys()) visit(key);
+
+  const live = new Map<string, Map<string, string>>();
+  const follows = (key: string, file: string, origins: readonly Origin[]): boolean =>
+    origins.some((origin) => {
+      if (origin.kind === "state") return true;
+      return origin.kind === "prop" ? live.get(key)?.has(origin.name) === true : isLiveShared(find(origin.specifier, origin.name, file));
+    });
+  // Parents come before children, so one pass settles all but components that render each other.
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const key of order) {
+      for (const { file, to, prop, place, value, row } of edges.get(key) ?? []) {
+        const props = live.get(to) ?? new Map<string, string>();
+        if (props.has(prop) || !follows(key, file, value) || follows(key, file, row)) continue;
+        live.set(to, props.set(prop, place));
+        changed = true;
+      }
+    }
+  }
+  const byFile = new Map<string, Map<string, ReadonlyMap<string, string>>>();
+  for (const [key, props] of live) {
+    const [file = "", name = ""] = key.split("\n");
+    const components = byFile.get(file) ?? new Map<string, ReadonlyMap<string, string>>();
+    byFile.set(file, components.set(name, new Map([...props].sort(([one], [other]) => (one < other ? -1 : 1)))));
+  }
+  return byFile;
+}

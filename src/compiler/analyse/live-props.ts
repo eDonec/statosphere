@@ -1,31 +1,23 @@
 import { readsBuiltContext } from "./shared.ts";
-import ss1140 from "../diagnostics/ss1140.ts";
+import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1141 from "../diagnostics/ss1141.ts";
 import {
   type ComponentFunction,
+  functionNameOf,
   isBindingElement,
   isIdentifier,
-  isInterfaceDeclaration,
-  isIntersectionTypeNode,
   isJsxAttribute,
   isJsxExpression,
   isJsxSpreadAttribute,
   isLiteralInitialiser,
   isObjectBindingPattern,
-  isParenthesizedTypeNode,
   isPropertyAccessExpression,
-  isPropertySignatureDeclaration,
   isStringLiteral,
-  isTypeAliasDeclaration,
-  isTypeLiteralNode,
-  isTypeReferenceNode,
   type JsxAttribute,
   type JsxTagged,
   jsxAttributeName,
   jsxTagName,
   type Node,
-  type SourceFile,
-  typeImports,
   walk,
 } from "../ts/nodes.ts";
 import { assignmentOf, bindingAt, isClientCode, regionOf } from "./classify.ts";
@@ -37,80 +29,64 @@ import type { StateVariable } from "./model.ts";
 import { isStarted, keepsInstance, rowRoot } from "./parts.ts";
 import { accessOf } from "./state.ts";
 
-export interface LiveProp {
-  name: string;
-  whole: boolean;
-  node: Node;
+export function livePropsOf(work: Work, fn: ComponentFunction): readonly string[] {
+  return [...(givenTo(work, fn)?.keys() ?? [])];
 }
 
-function membersOf(tree: SourceFile, type: Node, seen: Set<Node>): Node[] {
-  if (seen.has(type)) return [];
-  seen.add(type);
-  if (isTypeLiteralNode(type)) return [...type.members];
-  if (isParenthesizedTypeNode(type)) return membersOf(tree, type.type, seen);
-  if (isIntersectionTypeNode(type)) return type.types.flatMap((part) => membersOf(tree, part, seen));
-  if (!isTypeReferenceNode(type) || !isIdentifier(type.typeName)) return [];
-  const name = type.typeName.text;
-  return tree.statements.flatMap((statement) => {
-    if (isTypeAliasDeclaration(statement) && statement.name.text === name) return membersOf(tree, statement.type, seen);
-    return isInterfaceDeclaration(statement) && statement.name.text === name ? [...statement.members] : [];
+const givenTo = (work: Work, fn: ComponentFunction): ReadonlyMap<string, string> | undefined => work.input.followed?.get(functionNameOf(fn) ?? "default");
+
+export function passedTo(work: Work, fn: ComponentFunction, name?: string): string {
+  const given = givenTo(work, fn);
+  const place = name === undefined ? given?.values().next().value : given?.get(name);
+  return place === undefined ? "" : `, to which ${place} passes state,`;
+}
+
+// An error in a component that only a parent makes live names that parent, which is often in another file.
+export function explainFollowed(work: Work): Diagnostic[] {
+  return work.diagnostics.map((diagnostic) => {
+    const component = work.components.find(({ fn }) => fn.getStart() <= diagnostic.start && diagnostic.start < fn.end);
+    const given = component === undefined || diagnostic.severity !== "error" ? undefined : givenTo(work, component.fn);
+    if (component === undefined || given === undefined) return diagnostic;
+    const named = component.receives.find(({ state }) => state !== undefined && diagnostic.message.includes(`\`${state.name}\``))?.prop;
+    const prop = named ?? (diagnostic.code === "SS1001" ? [...given.keys()][0] : undefined);
+    const place = prop === undefined ? undefined : given.get(prop);
+    return place === undefined ? diagnostic : { ...diagnostic, message: `${diagnostic.message} The prop \`${prop}\` follows state, because ${place} passes it.` };
   });
-}
-
-function propsIn(tree: SourceFile, fn: ComponentFunction): LiveProp[] {
-  const names = typeImports(tree, "Live");
-  const type = fn.parameters[0]?.type;
-  if (names.size === 0 || type === undefined) return [];
-  const isLive = (node: Node): boolean => isTypeReferenceNode(node) && isIdentifier(node.typeName) && names.has(node.typeName.text);
-  return membersOf(tree, type, new Set()).flatMap((member): LiveProp[] => {
-    if (!isPropertySignatureDeclaration(member) || member.type === undefined) return [];
-    if (!isIdentifier(member.name) && !isStringLiteral(member.name)) return [];
-    let found: Node | undefined;
-    walk(member.type, (node) => {
-      if (found === undefined && isLive(node)) found = node;
-      return found === undefined ? undefined : false;
-    });
-    return found === undefined ? [] : [{ name: member.name.text, whole: found === member.type, node: found }];
-  });
-}
-
-export function livePropsOf(tree: SourceFile, fn: ComponentFunction): LiveProp[] {
-  return propsIn(tree, fn).filter(({ whole }) => whole);
 }
 
 const isLive = ({ origin }: StateVariable): boolean => origin === "live";
 
-function propsRead(work: Work, fn: ComponentFunction): LiveProp[] {
+function propsRead(work: Work, fn: ComponentFunction): string[] {
   const pattern = fn.parameters[0]?.name;
   if (pattern === undefined) return [];
-  const found = new Map<string, Node>();
+  const found = new Set<string>();
   if (isObjectBindingPattern(pattern)) {
     for (const element of pattern.elements) {
       const key = element.propertyName ?? element.name;
       if (element.dotDotDotToken !== undefined || key === undefined || !(isIdentifier(key) || isStringLiteral(key))) refuse(work, element, "A rest element or a computed name in the props of a component that a client-list row starts", "none");
-      else found.set(key.text, element);
+      else found.add(key.text);
     }
   } else if (isIdentifier(pattern)) {
     walk(fn, (node) => {
-      if (isPropertyAccessExpression(node) && isIdentifier(node.expression) && node.expression.text === pattern.text) found.set(node.name.text, node);
+      if (isPropertyAccessExpression(node) && isIdentifier(node.expression) && node.expression.text === pattern.text) found.add(node.name.text);
       return undefined;
     });
   }
-  return [...found].map(([name, node]) => ({ name, whole: true, node }));
+  return [...found];
 }
 
 export function readLiveProps(work: Work): void {
   const inRow = work.input.part !== undefined;
   for (const component of inRow ? liveComponents(work).filter(({ fn }) => isStarted(work, fn)) : work.components) {
     const [what, whole] = inRow ? ["prop", "a component that a client-list row starts"] : ["live prop", "a component with a live prop"];
-    const props = inRow ? propsRead(work, component.fn) : propsIn(work.input.tree, component.fn);
-    for (const { whole, node } of props) if (!whole) refuse(work, node, "`Live` inside a larger type of a prop, where it must be the whole type of the prop,", "none");
+    const props = inRow ? propsRead(work, component.fn) : livePropsOf(work, component.fn);
     if (props.length === 0) continue;
     const parameter = component.fn.parameters[0];
     const pattern = parameter?.name;
     if (parameter === undefined || pattern === undefined) continue;
-    if (parameter.initializer !== undefined) refuse(work, parameter.initializer, `A default for the whole props of ${whole}`, "none");
-    for (const { name } of props) {
+    if (parameter.initializer !== undefined) refuse(work, parameter.initializer, `A default for the whole props of ${whole}${passedTo(work, component.fn)}`, "none");
+    for (const name of props) {
+      const given = passedTo(work, component.fn, name);
       const state: StateVariable = {
         name: isIdentifier(pattern) ? `${pattern.text}.${name}` : name,
         origin: "live",
@@ -132,12 +108,12 @@ export function readLiveProps(work: Work): void {
         return entry !== rest && key !== undefined && (isIdentifier(key) || isStringLiteral(key)) && key.text === name;
       });
       if (element === undefined) {
-        if (rest !== undefined) refuse(work, rest, `A rest element that holds the ${what} \`${name}\``, "none");
+        if (rest !== undefined) refuse(work, rest, `A rest element that holds the ${what} \`${name}\`${given}`, "none");
         component.receives.push({ state: undefined, fallback: undefined, reads: [] });
         continue;
       }
-      if (element.name === undefined || !isIdentifier(element.name)) refuse(work, element, `A pattern in place of the name of the ${what} \`${name}\``, "none");
-      if (element.initializer !== undefined && !isLiteralInitialiser(element.initializer)) refuse(work, element.initializer, `A default of the ${what} \`${name}\` that is not a literal`, "none");
+      if (element.name === undefined || !isIdentifier(element.name)) refuse(work, element, `A pattern in place of the name of the ${what} \`${name}\`${given}`, "none");
+      if (element.initializer !== undefined && !isLiteralInitialiser(element.initializer)) refuse(work, element.initializer, `A default of the ${what} \`${name}\` that is not a literal${given}`, "none");
       state.name = (element.name as { text: string }).text;
       state.declaration = rangeOf(element);
       component.states.push(state);
@@ -156,7 +132,7 @@ export function resolveProps(work: Work, names: Map<Node, NameInfo>): void {
       const info = names.get(node);
       if (info?.declaration?.start !== parameter.getStart() || node === parameter.name) return undefined;
       const { parent } = node;
-      if (!isPropertyAccessExpression(parent) || parent.expression !== node) refuse(work, node, `A use of \`${base}\` other than \`${base}.name\` in ${work.input.part === undefined ? "a component with a live prop" : "a component that a client-list row starts"}`, "none");
+      if (!isPropertyAccessExpression(parent) || parent.expression !== node) refuse(work, node, `A use of \`${base}\` other than \`${base}.name\` in ${work.input.part === undefined ? "a component with a live prop" : "a component that a client-list row starts"}${passedTo(work, component.fn)}`, "none");
       const state = component.states.find((found) => isLive(found) && found.name === `${base}.${parent.name.text}`);
       if (state === undefined) return undefined;
       names.set(node, { ...info, class: "own", own: { kind: "state", state } });
@@ -196,7 +172,7 @@ export function passOf(work: Work, opening: JsxTagged, reads: (attribute: JsxAtt
   if (spread !== undefined) refuse(work, spread, "A spread beside a prop that follows state", "none");
   for (const attribute of reading) {
     const name = jsxAttributeName(attribute);
-    if (!fact.live.includes(name)) reportAt(work, ss1140, attribute, name, tag);
+    if (!fact.live.includes(name)) refuse(work, attribute, `State that reaches the prop \`${name}\` of \`<${tag}>\` by a way the compiler does not follow`, "none");
   }
   return { attributes: fact.live.map((name) => attributes.find((attribute) => jsxAttributeName(attribute) === name)) };
 }
@@ -261,7 +237,7 @@ function nameOf(component: ComponentWork, names: Names, state: StateVariable): N
 export function setPassive(work: Work): void {
   for (const component of liveComponents(work)) {
     component.inRows = (keepsInstance(component.fn) || component.channels.length > 0) && !("what" in rowRoot(component.fn)) && !readsBuiltContext(work, component.fn);
-    const { receives, states, handlers, effects, clients, projections, lists, refs, bindings, resources, channels } = component;
-    component.passive = receives.length > 0 && states.every(isLive) && [handlers, effects, clients, projections, lists, resources, channels].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && bindings.every(({ target }) => target.kind !== "pass");
+    const { receives, states, handlers, effects, clients, projections, lists, refs, resources, channels } = component;
+    component.passive = receives.length > 0 && states.every(isLive) && [handlers, effects, clients, projections, lists, resources, channels].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0);
   }
 }

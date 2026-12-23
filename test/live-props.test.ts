@@ -5,32 +5,82 @@ import { openEmitter } from "./helpers/emit.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const none = "is not compiled yet; no milestone builds it yet.";
-const top = 'import type { Live } from "statosphere";\n\n';
-const child = (parameter: string, body = "<b>{n}</b>", before = ""): string => `${top}${before}export function Child(${parameter}) {\n  return ${body};\n}\n`;
-const parent = (inside: string, before = "", declared = "function Child({ n }: { n: Live<number>; load?: string }) {\n  return <b>{n}</b>;\n}\n"): string =>
-  `${top}${declared}\nexport function Box({ rest }: { rest: { n: number } }) {\n  let count = $state(0);\n  ${before}\n  return <p><button onClick={() => count++}>+</button>${inside}</p>;\n}\n`;
+const user = (given = "n={count}", type = "number", start = "0"): string =>
+  `export function User() {\n  let count = $state<${type}>(${start});\n  return <p><button onClick={() => (count = ${start})}>+</button><Child ${given} /></p>;\n}\n`;
+const child = (parameter: string, body = "<b>{n}</b>", given?: string, type?: string, start?: string): string =>
+  `export function Child(${parameter}) {\n  return ${body};\n}\n\n${user(given, type, start)}`;
+const parent = (inside: string, before = ""): string =>
+  `function Child({ n }: { n: number; load?: string }) {\n  return <b>{n}</b>;\n}\n\nexport function Box({ rest }: { rest: { n: number } }) {\n  let count = $state(0);\n  ${before}\n  return <p><button onClick={() => count++}>+</button>${inside}</p>;\n}\n`;
 
 const refused: readonly (readonly [string, string, string])[] = [
-  ["`Live` inside a larger type", child("{ n }: { n: Live<number>[] }", "<b>{n.length}</b>"), "`Live` inside a larger type of a prop, where it must be the whole type of the prop,"],
-  ["a default of the whole props", child("{ n }: { n: Live<number> } = { n: 1 }"), "A default for the whole props of a component with a live prop"],
-  ["a rest element that holds a live prop", child("{ ...all }: { n: Live<number> }", "<b>{all.n}</b>"), "A rest element that holds the live prop `n`"],
-  ["a pattern under a live prop", child("{ n: { a } }: { n: Live<{ a: string }> }", "<b>{a}</b>"), "A pattern in place of the name of the live prop `n`"],
-  ["a computed default", child("{ n = Date.now() }: { n?: Live<number> }"), "A default of the live prop `n` that is not a literal"],
-  ["the props object used whole", child("props: { n: Live<number> }", "<b>{Object.keys(props).length + props.n}</b>"), "A use of `props` other than `props.name` in a component with a live prop"],
+  ["a default of the whole props", child("{ n }: { n: number } = { n: 1 }"), "A default for the whole props of a component with a live prop"],
+  ["a rest element that holds a live prop", child("{ ...all }: { n: number }", "<b>{all.n}</b>"), "A rest element that holds the live prop `n`"],
+  ["a pattern under a live prop", child("{ n: { a } }: { n: { a: string } }", "<b>{a}</b>", "n={count}", "{ a: string }", '{ a: "" }'), "A pattern in place of the name of the live prop `n`"],
+  ["a computed default", child("{ n = Date.now() }: { n?: number }"), "A default of the live prop `n` that is not a literal"],
+  ["the props object used whole", child("props: { n: number }", "<b>{Object.keys(props).length + props.n}</b>"), "A use of `props` other than `props.name` in a component with a live prop"],
+  ["two returns", child("{ n }: { n: number }", "<b>{n}</b>;\n  return <i>{n}</i>"), "A live component with more than one `return`"],
   ["state in a `key` of a component", parent("<Child key={count} n={1} />"), "State read in the `key` attribute, which only the build evaluates,"],
   ["a tag in a variable", parent("<Any n={count} />", "const Any = Child;"), "State passed to `<Any>`, a tag whose component the compiler cannot find,"],
   ["a spread beside a live value", parent("<Child {...rest} n={count} />"), "A spread beside a prop that follows state"],
 ];
 
+const reported: readonly (readonly [string, string, string])[] = [
+  ["a constant made from it", "export function Child({ n }: { n: number }) {\n  const twice = n * 2;\n  return <b>{twice}</b>;\n}\n", "SS1105"],
+  ["a statement that reads it", "export function Child({ n }: { n: number }) {\n  console.log(n);\n  return <b>{n}</b>;\n}\n", "SS1104"],
+  ["no host element at its root", "export function Child({ n }: { n: number }) {\n  return <><b>{n}</b></>;\n}\n", "SS1001"],
+];
+
+// What `Leaf` follows, for each way its parent can write `n`.
+const leaf = "export function Leaf({ n }: { n: unknown }) {\n  return <b>{String(n)}</b>;\n}\n";
+const shared = 'export const cart = $store({ size: 1 });\nexport const Size = $context.live<{ size: number }>();\nexport const Site = $context("here");\nexport const plain = { size: 1 };\n';
+const from = 'import { cart, plain, Site, Size } from "./shared.ts";\nimport * as all from "./parts.ts";\nimport { Leaf } from "./parts.ts";\n';
+const box = (inside: string, before = "", props = ""): string => `${from}export function Box(${props}) {\n  let count = $state(0);\n  let rows = $state([{ id: 1 }]);\n  ${before}\n  return <div><button onClick={() => { count++; rows = []; }}>{count + rows.length}</button>${inside}</div>;\n}\n`;
+const ways: readonly (readonly [string, string, boolean])[] = [
+  ["state", box("<Leaf n={count} />"), true],
+  ["an expression over state", box("<Leaf n={String(count + 1) + 1} />"), true],
+  ["a derived constant", box("<Leaf n={twice} />", "const twice = $derived(count * 2);"), true],
+  ["a derived constant of a derived constant", box("<Leaf n={more} />", "const twice = $derived(count * 2);\n  const more = $derived(twice + 1);"), true],
+  ["the result of a function that reads state", box("<Leaf n={read()} />", "const read = () => count;"), true],
+  ["the result of a function declared below", box("<Leaf n={read()} />", "function read() { return more(); }\n  function more() { return count; }"), true],
+  ["a member of a resource", box("<Leaf n={r.loading} />", 'const r = $resource(async () => count, { initial: 0 });'), true],
+  ["a field of a store", box("<Leaf n={cart.size} />"), true],
+  ["a field of a live context", box("<Leaf n={size.size} />", "const size = $use(Size);"), true],
+  ["state inside a `.map()` over a build-time array", box("{[1, 2].map((i) => <Leaf n={i + count} />)}"), true],
+  ["state in a row of a projection", box("<ul>{list.filter((i) => i > count).map((i) => <li key={i}><Leaf n={count} /></li>)}</ul>", "", "{ list }: { list: number[] }"), true],
+  ["a value of the build", box("<Leaf n={3} />"), false],
+  ["a build-time context", box("<Leaf n={site} />", "const site = $use(Site);"), false],
+  ["a constant of another module", box("<Leaf n={plain.size} />"), false],
+  ["a prop nobody passes state to", box("<Leaf n={start} />", "", "{ start }: { start: number }"), false],
+  ["a parameter with the name of state", box("{[1, 2].map((count) => <Leaf n={count} />)}"), false],
+  ["state in a row of a client list", box("<ul>{rows.map((row) => <li key={row.id}><Leaf n={row.id + count} /></li>)}</ul>"), false],
+  ["state in a row of a derived client list", box("<ul>{shown.map((row) => <li key={row.id}><Leaf n={row.id + count} /></li>)}</ul>", "const shown = $derived(rows.filter((row) => row.id > 0));"), false],
+];
+
+const wayFiles = Object.fromEntries(
+  ways.flatMap(([, source], index) => [
+    [`ways/${index}/box.tsx`, source],
+    [`ways/${index}/parts.ts`, 'export { Leaf } from "./leaf.tsx";\n'],
+    [`ways/${index}/leaf.tsx`, leaf],
+    [`ways/${index}/shared.ts`, shared],
+  ]),
+);
+
 const emitter = openEmitter("live-props-unit", {
   ...Object.fromEntries(refused.map(([, source], index) => [`refused/${index}.tsx`, source])),
-  "types.tsx": `${top}type Base = { a: Live<number> };\ninterface More {\n  "b-c": Live<string>;\n}\n\nexport function Child({ a, ["b-c"]: b, d }: Base & More & { d: number }) {\n  return <b title={b}>{a + d}</b>;\n}\n`.replace('["b-c"]', '"b-c"'),
-  "unread.tsx": child("{ n }: { n: Live<number>; m: Live<number> }"),
-  "fallback.tsx": child('{ n = "a" }: { n?: Live<string> }'),
-  "handler.tsx": child("{ n }: { n: Live<number> }", "<button onClick={() => console.log(n)}>x</button>"),
-  "chain/leaf.tsx": child("{ n }: { n: Live<number> }"),
+  ...Object.fromEntries(reported.map(([, source], index) => [`reported/${index}/child.tsx`, source])),
+  ...Object.fromEntries(reported.map((_, index) => [`reported/${index}/user.tsx`, `import { Child } from "./child.tsx";\n${user()}`])),
+  ...wayFiles,
+  "order.tsx": child('{ a, "b-c": b, d }: { a: number; "b-c": string; d: number }', "<b title={b}>{a + d}</b>", "b-c={String(count)} a={count} d={1}"),
+  "unread.tsx": child("{ n }: { n: number; m: number }", "<b>{n}</b>", "m={count} n={count}"),
+  "fallback.tsx": child('{ n = "a" }: { n?: string }', "<b>{n}</b>", "n={String(count)}"),
+  "handler.tsx": child("{ n }: { n: number }", "<button onClick={() => console.log(n)}>x</button>"),
+  "start.tsx": child("{ n }: { n: number }", "<b onClick={() => (own += 1)}>{own}</b>").replace("  return <b", "  let own = $state(n);\n  return <b"),
+  "chain/leaf.tsx": "export function Child({ n }: { n: number }) {\n  return <b>{n}</b>;\n}\n",
   "chain/index.ts": 'export { Child as Leaf } from "./leaf.tsx";\n',
-  "chain/middle.tsx": 'import type { Live } from "statosphere";\nimport { Leaf } from "./index.ts";\n\nexport function Middle({ v }: { v: Live<number> }) {\n  return <p><Leaf n={v * 2} /></p>;\n}\n',
+  "chain/middle.tsx": 'import { Leaf } from "./index.ts";\n\nexport function Middle({ v: size }: { v: number }) {\n  const twice = $derived(size * 2);\n  return <p><Leaf n={twice} /></p>;\n}\n',
+  "chain/top.tsx": 'import { Middle } from "./middle.tsx";\n\nexport default function Top(props: { a: number }) {\n  return <div><Middle v={props.a} /></div>;\n}\n',
+  "chain/user.tsx": `import Child from "./top.tsx";\n${user("a={count}")}`,
+  "loop.tsx": `export function One({ n, deep }: { n: number; deep: boolean }) {\n  return <div>{n}{deep ? null : <p><Two m={n} /></p>}</div>;\n}\n\nexport function Two({ m }: { m: number }) {\n  return <div><One n={m} deep /></div>;\n}\n\nexport function Child({ n }: { n: number }) {\n  return <div><Two m={n} /></div>;\n}\n\n${user()}`,
 });
 after(() => {
   emitter.close();
@@ -43,26 +93,49 @@ describe("what a live prop refuses", () => {
       assert.throws(
         () => emitter.emit(`refused/${index}.tsx`, { pageModule: false }),
         (error: Error) => {
-          assert.equal(error.message.slice(error.message.indexOf(": ") + 2), `${what} ${none}`);
+          const place = /, to which `<Child n={…}>` in refused\/\d+\.tsx:\d+:\d+ passes state,/;
+          assert.equal(place.test(error.message), index < 6, error.message);
+          assert.equal(error.message.slice(error.message.indexOf(": ") + 2).replace(place, ""), `${what} ${none}`);
           return true;
         },
       );
     });
   });
+
+  reported.forEach(([name, , code], index) => {
+    test(`${name} names the parent that passes state`, () => {
+      const { diagnostics } = emitter.emit(`reported/${index}/child.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics.map((found) => found.code), [code]);
+      assert.match(diagnostics[0]?.message ?? "", new RegExp(` The prop \`n\` follows state, because \`<Child n={…}>\` in reported/${index}/user\\.tsx:4:\\d+ passes it\\.$`));
+    });
+  });
+});
+
+describe("a prop follows what its parent passes", () => {
+  ways.forEach(([name, , follows], index) => {
+    test(`${name}: ${follows ? "live" : "plain"}`, () => {
+      const parentModule = emitter.emit(`ways/${index}/box.tsx`, { pageModule: false });
+      assert.deepEqual(parentModule.diagnostics, []);
+      const { model, diagnostics } = emitter.emit(`ways/${index}/leaf.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics, []);
+      assert.deepEqual(model?.components.map(({ live, receives }) => [live, receives.map(({ prop }) => prop)]), [[follows, follows ? ["n"] : []]]);
+      assert.equal(parentModule.client?.code.includes("$push("), follows);
+    });
+  });
 });
 
 describe("the live props of a component", () => {
-  const componentOf = (file: string) => {
+  const componentOf = (file: string, name?: string) => {
     const { model, diagnostics, client } = emitter.emit(file, { pageModule: false });
     assert.deepEqual(diagnostics, []);
-    const component = model?.components[0];
+    const component = name === undefined ? model?.components[0] : model?.components.find((found) => found.name === name);
     assert.ok(component);
     return { component, code: client?.code ?? "" };
   };
 
-  test("are read through an alias, an interface and an intersection of the same module, in order", () => {
-    const { component, code } = componentOf("types.tsx");
-    assert.equal(component.receives.length, 2);
+  test("are those that receive state, in the order of their names", () => {
+    const { component, code } = componentOf("order.tsx");
+    assert.deepEqual(component.receives.map(({ prop }) => prop), ["a", "b-c"]);
     assert.match(code, /Object\.is\(a, a = \$n0\)[\s\S]*Object\.is\(b, b = \$n1\)/);
     assert.match(code, /const \[d\] = JSON\.parse/);
     assert.equal(component.passive, true);
@@ -71,7 +144,7 @@ describe("the live props of a component", () => {
   test("one the component never names keeps its place in the push", () => {
     const { component, code } = componentOf("unread.tsx");
     assert.equal(component.receives.length, 2);
-    assert.match(code, /\$receive\(\$root, \(\[n/);
+    assert.match(code, /\$receive\(\$root, \(\[, n/);
   });
 
   test("a default applies to a value that is not passed", () => {
@@ -84,10 +157,21 @@ describe("the live props of a component", () => {
     assert.equal(component.captures.length, 1);
   });
 
-  test("go down through a component between, and through a re-export under another name", () => {
+  test("one that starts a `$state` gives it its first value", () => {
+    const { component } = componentOf("start.tsx");
+    assert.deepEqual(component.states.map(({ name, origin }) => [name, origin]), [["n", "live"], ["own", undefined]]);
+  });
+
+  test("go down through every component between, and through a re-export under another name", () => {
+    assert.deepEqual(componentOf("chain/top.tsx").component.receives.map(({ prop }) => prop), ["a"]);
+    assert.deepEqual(componentOf("chain/leaf.tsx").component.receives.map(({ prop }) => prop), ["n"]);
     const { component, code } = componentOf("chain/middle.tsx");
-    assert.equal(component.passive, false);
-    assert.match(code, /\$push\(\$e0, \[\$?\w+ \* 2\]\)/);
+    assert.equal(component.passive, true);
+    assert.match(code, /\$push\(\$e0, \[\(?\$?\w+ \* 2\)?\]\)/);
+  });
+
+  test("go round components that render each other", () => {
+    for (const name of ["One", "Two", "Child"]) assert.equal(componentOf("loop.tsx", name).component.receives.length, 1, name);
   });
 });
 

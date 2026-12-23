@@ -11,7 +11,7 @@ import { islandText, orderNames, writeListFunctions } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
-import { liveRewrites, receivesInPlace, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
+import { liveRewrites, passesDown, receivesInPlace, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
 import { keptStates, memberLocal, writeResources } from "./resource.ts";
 
 export const indent = "  ";
@@ -203,7 +203,6 @@ export function selectorText(component: ComponentModel, marker: number): string 
   return component.dev ? `[data-r="${name}"]` : `[data-r=${name}]`;
 }
 
-export const passesDown = (component: ComponentModel): boolean => component.bindings.some(({ target }) => target.kind === "pass");
 
 const isPassed = (component: ComponentModel, marker: number): boolean =>
   component.bindings.some(({ element, target }) => element === marker && target.kind === "pass");

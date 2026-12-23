@@ -323,10 +323,12 @@ section 20 says. The code ranges are: `1xxx` compile errors, `2xxx` errors
 found while rendering, `3xxx` warnings, `4xxx` dev run-time checks.
 
 Analyse needs a few facts about other modules: whether an imported component
-is live, which of its props are declared `Live`, whether an imported name is a
+is live, which of its props follow state, whether an imported name is a
 store or a context. Each module therefore also produces a small **facts**
-record holding those answers. This is what lets a parent compile knowing only
-the child's declaration. M1 reads no fact across modules. M3 builds the facts
+record holding those answers. Which props follow state is the one fact a
+module's own syntax does not hold: it depends on what every parent passes, so
+the plugin reads it from the syntax of all the modules the pages reach before
+it compiles the first one (Alternative Y). M1 reads no fact across modules. M3 builds the facts
 record, because `SS1210` is the first rule to read one. A module's facts are
 read from its syntax tree alone. Reading the other module's model instead
 would need types, and two modules that import each other would wait for one
@@ -772,8 +774,8 @@ unless an entry says it is open.
 *   **Reason for Rejection**: The owner chose live props, a one-way channel from
     parent to child. A middle option, inlining static children into the parent,
     was also declined. The trade-off accepted is one
-    more shared helper and a `Live<T>` marker that child components must
-    declare.
+    more shared helper. The `Live<T>` marker that a child first had to declare
+    is gone (Alternative Y).
 
 ### Alternative H: Import the server bundle into the main process
 
@@ -986,6 +988,22 @@ removal finds the row stopped, and starts the new ones after it, when they are i
 the page. Rows run the author's code, which may change the list, so each step of a
 pass looks whether it did and starts the pass again rather than going on with
 items that are gone.
+
+### Alternative Y: Which props follow state
+
+Milestone 6 had the child declare it, as `Live<T>`, so that a parent compiled
+knowing only the child's declaration. The compiler already saw each place where
+the mark was missing, and reported it as `SS1140`, so the owner had it removed.
+
+Compiling a component once for each kind of use would ship its code more than
+once and give it more than one id. Following values with the type checker would
+ask types of every module before any is compiled. `analyse/passes.ts` reads the
+syntax instead: it notes, for each module, what each component passes and where
+that comes from, and follows the notes from parents to children until nothing
+changes. The notes of a module are kept until its text changes. A dev rebuild
+compiles a module again when the live props of a component it holds or imports
+change, though no file it imports did. Where the syntax and the checker
+disagree, analyse refuses the use.
 
 ## Risks and mitigations
 
@@ -1833,7 +1851,7 @@ the place where they are written.
 
 | File                           | M  | Purpose                                                                                                         |
 | ------------------------------ | -- | --------------------------------------------------------------------------------------------------------------- |
-| `src/index.ts`                 | M0 | The public entry: `defineConfig`, `Head`, `raw`, and the types `PageProps`, `LayoutProps`, `Children`, `Live`   |
+| `src/index.ts`                 | M0 | The public entry: `defineConfig`, `Head`, `raw`, and the types `PageProps`, `LayoutProps`, `Children`           |
 | `src/types/index.d.ts`         | M0 | The package's types entry: re-exports the public types and references `runes.d.ts` and `jsx.d.ts`               |
 | `src/types/imports.d.ts`       | M1 | Declares the imports the plugin handles so author code type-checks under `stato check`: `*.css` as a side-effect import, and each asset extension of SPEC.md 15.2 as a module whose default export is the hashed URL string. Added in M1 because `stato check` prints TypeScript's diagnostics, and without it the reference site reports TS2882 for `import "./site.css"` |
 | `src/types/runes.d.ts`         | M0 | Declares the runes as globals so author code type-checks: `$state`, `$derived`, `$effect`, `$client`, `$ref`, `$id`, `$dev`, `$resource`, `$context`, `$use`, `$store`. The whole file is written in M0, because `index.d.ts` references it and `$id` is compiled in M0. A rune declared here before its milestone type-checks and is then refused by the compiler |
@@ -1879,7 +1897,7 @@ the place where they are written.
 | `src/compiler/analyse/model.ts`        | M1 | The types of the module model; the facts record joins it with `facts.ts`. The emitters and the fixture tests read these |
 | `src/compiler/analyse/index.ts`        | M1 | Runs the stages below in order for one module and returns its model and diagnostics, and its facts once `facts.ts` exists; throws the refusals by position of SPEC.md 26 |
 | `src/compiler/analyse/cache.ts`        | M2 | Holds compiled modules by file; recomputes one when its text changes or, when it holds a live component or writes `load` on a component, when any module in its transitive imports does; drops everything when `tsconfig.json` or an ambient declaration file changes                 |
-| `src/compiler/analyse/facts.ts`        | M3 | Builds a module's facts from its syntax tree alone: which exports are components, which are live, their `Live` props, stores and contexts |
+| `src/compiler/analyse/facts.ts`        | M3 | Builds a module's facts from its syntax tree alone: which exports are components, which are live, stores and contexts |
 | `src/compiler/analyse/components.ts`   | M1 | Finds components, decides live or static, checks the single-root rule                                   |
 | `src/compiler/analyse/classify.ts`     | M1 | Marks each statement and expression of a component body as server or client code                        |
 | `src/compiler/analyse/state.ts`        | M1 | `$state` and `$derived` declarations and their rules (`SS1100` to `SS1105`)                             |
@@ -1898,7 +1916,8 @@ the place where they are written.
 | `src/compiler/analyse/lists.ts`        | M4 | Recognises projections and client lists, their keys and row rules                                       |
 | `src/compiler/analyse/controls.ts`     | M4 | Control bindings on form elements and the `SS1142` type rule                                            |
 | `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
-| `src/compiler/analyse/live-props.ts`   | M6 | `Live` declarations in a child and state passed by a parent (`SS1140`, `SS1141`)                        |
+| `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component and the state a parent passes to them (`SS1141`)                          |
+| `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state, over all the modules the pages reach, from syntax alone |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
 | `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
@@ -1943,7 +1962,7 @@ milestone that implements the rule.
 | M3        | 1013, 1110, 1111, 1112, 1120, 1150, 1210, 1320, 1410, 4002                                                     |
 | M4        | 1130, 1142, 1300, 1301, 2040, 3020, 3030                                                                 |
 | M5        | 1310, 1311, 1312, 4005, 4006                                                                             |
-| M6        | 1140, 1141, 1400, 1420, 2030, 2050                                                                       |
+| M6        | 1141, 1400, 1420, 2030, 2050                                                                       |
 | M7        | 2060, 3010 (`SS2070` is removed with `stato deploy`)                                                     |
 
 Codes are listed in SPEC.md section 20. Each is detected in one file:
@@ -1964,7 +1983,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/lists.ts`                       | 1300, 1301, 1310, 1312                     |
 | `analyse/parts.ts`                       | 1311                                       |
 | `analyse/controls.ts`                    | 1142                                       |
-| `analyse/live-props.ts`                  | 1140, 1141                                 |
+| `analyse/live-props.ts`                  | 1141                                       |
 | `analyse/context.ts`                     | 1400                                       |
 | `analyse/stores.ts`                      | 1420                                       |
 | `render/branch.ts` (at render)           | 1120, 1320                                 |
@@ -2120,10 +2139,11 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/client-lists.spec.ts` | M5 | A small site built for real: rows added, removed, moved and refilled, branches in rows, the focus kept, hostile values in items. Added in M5 because `lists.spec.ts` attaches fixture output and a client list needs the bundled `reconcile` |
 | `test/browser/resource.spec.ts` | M5 | A small site built for real: the first request, `loading` and `error`, an aborted request, `when: "manual"`, a fetcher that reads state. Added in M5 because the requests need a served site |
 | `test/contexts.test.ts` | M6 | Contexts by name: the render from the top down, both kinds of context, their refusals and `SS2030` and `SS2050` |
-| `test/live-props.test.ts` | M6 | Live props by name: how they are declared and read, every refusal with its place, leaves and passive components |
+| `test/live-props.test.ts` | M6 | Live props by name: which values make a prop live, how they are read, every refusal with its place, leaves and passive components |
 | `test/stores.test.ts` | M6 | Stores by name: options and their refusals, the emitted calls, and the `reflect` script against stored text of every kind |
 | `test/shared-edges.test.ts` | M6 | The refusals and emitted code the reviews of M6 asked for |
 | `test/browser/row-components.spec.ts` | M6 | Components with state in the rows of a client list: state by key, new and removed rows, new props, a list that never changes, and one in a branch |
+| `test/browser/live-props.spec.ts` | M6 | State followed through several components, and a page that passes only build values, which has no script |
 | `test/browser/row-lifecycle.spec.ts` | M6 | Effects, resources, live contexts and stores of components in the rows of a client list: start, stop, props, hidden lists, rows that remove themselves |
 | `test/browser/shared-edges.spec.ts` | M6 | A small site built for real: one page for each fault the reviews of M6 found |
 | `test/browser/configure.spec.ts` | M6 | The configurator of the example site on both hosts: live props, a live context, and no script |

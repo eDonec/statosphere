@@ -7,7 +7,7 @@ import { fiveLetterIds, idOf, setIds } from "../src/compiler/analyse/ids.ts";
 import { type AnalyseInput, analyse, type Work } from "../src/compiler/analyse/index.ts";
 import { createQueries } from "../src/compiler/ts/queries.ts";
 import { openSession, startApi } from "../src/compiler/ts/session.ts";
-import { emitterTsconfig } from "./helpers/emit.ts";
+import { emitterTsconfig, followedIn } from "./helpers/emit.ts";
 import { repoRoot, writeSite } from "./helpers/site.ts";
 
 const refusals: readonly (readonly [string, string, string])[] = [
@@ -869,6 +869,7 @@ Object.assign(files, {
 
 const root = writeSite("analyse-unit", files);
 const session = openSession(join(root, "tsconfig.json"));
+const followed = followedIn(session, root, Object.keys(files).filter((file) => file.startsWith("all/")));
 const queries = createQueries(session);
 after(() => session.close());
 
@@ -1771,7 +1772,7 @@ describe("one type request per module", () => {
 
   for (const name of readdirSync(join(repoRoot, "fixtures")).filter((folder) => folder !== "diagnostics").sort()) {
     test(`at most one request for fixtures/${name}`, () => {
-      assert.ok(typeCalls(inputOf(`all/${name}/input.tsx`, true)) <= 1);
+      assert.ok(typeCalls({ ...inputOf(`all/${name}/input.tsx`, true), followed: followed.get(join(root, `all/${name}/input.tsx`)) }) <= 1);
     });
   }
 });

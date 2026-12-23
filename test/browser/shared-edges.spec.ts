@@ -25,20 +25,20 @@ export const add = () => { late.n += 1; };
   "src/slot.ts": `import type { Html } from "statosphere";
 export const Slot = $context<Html | null>(null);
 `,
-  "src/components/all.tsx": `import type { Children, Live } from "statosphere";
+  "src/components/all.tsx": `import type { Children } from "statosphere";
 import { shared, kept } from "../store.ts";
 import { shared as barrel, alias } from "../barrel.ts";
 import { add, late } from "../late.ts";
 import { Slot } from "../slot.ts";
 
-function Badge({ n }: { n: Live<number> }) { return <span>{n}</span>; }
+function Badge({ n }: { n: number }) { return <span>{n}</span>; }
 export function Three() {
   let n = $state(1);
   return <div><button onClick={() => n++}>x</button><b>{n}</b><i>{n}</i><Badge n={n} /></div>;
 }
 
-export function Size({ n }: { n: Live<number> }) { return <p>{n > 2 ? <b>big</b> : <i>small</i>}</p>; }
-export function Flag({ on }: { on: Live<boolean> }) { return <p>{on && <b>yes</b>}</p>; }
+export function Size({ n }: { n: number }) { return <p>{n > 2 ? <b>big</b> : <i>small</i>}</p>; }
+export function Flag({ on }: { on: boolean }) { return <p>{on && <b>yes</b>}</p>; }
 export function StoreFlag() { return <p>{shared.on ? <b>yes</b> : <i>no</i>}</p>; }
 
 export function Shadow() { return <p>{[1].map((shared) => <i>{shared}</i>)}<b>{shared.n}</b></p>; }
@@ -52,13 +52,13 @@ export function Swap() {
 }
 export function Outer() { return <Slot.Provider value={<Slot.Provider value={null}><Swap /></Slot.Provider>}><section><Swap /></section></Slot.Provider>; }
 
-function Field({ v }: { v: Live<string> }) { return <p><input value={v} /></p>; }
+function Field({ v }: { v: string }) { return <p><input value={v} /></p>; }
 export function Form() {
   let v = $state("a");
   return <div><button onClick={() => (v += "b")}>x</button><Field v={v} /></div>;
 }
 
-export function Own({ n }: { n: Live<number> }) {
+export function Own({ n }: { n: number }) {
   let own = $state(n);
   let other = $state(shared.n);
   return <p><button onClick={() => { own += 1; other += 1; }}>x</button><b>{own}</b><i>{other}</i><u>{n}</u></p>;
@@ -68,7 +68,7 @@ export function OwnParent() {
   return <div><button onClick={() => n++}>up</button><Own n={n} /></div>;
 }
 
-function Meter({ value }: { value: Live<number> }) {
+function Meter({ value }: { value: number }) {
   let open = $state(false);
   return <p><button onClick={() => (open = !open)}>open</button>{open ? <b>{value * 2}</b> : null}</p>;
 }
@@ -104,7 +104,7 @@ export function Dots() {
   let x = $state(1);
   return <div><button onClick={() => x++}>x</button><svg><Ring x={x} /></svg></div>;
 }
-function Ring({ x }: { x: Live<number> }) { return <circle r={x} class={{ q: x > 1 }} />; }
+function Ring({ x }: { x: number }) { return <circle r={x} class={{ q: x > 1 }} />; }
 
 export function Late() { return <button onClick={() => { add(); document.title = String(late.n); }}>x</button>; }
 `,

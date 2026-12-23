@@ -284,9 +284,7 @@ export default function Post({ props }: PageProps<typeof paths>) {
 };
 
 const sharedSources: Readonly<Record<string, string>> = {
-  "badge.tsx": `import type { Live } from "statosphere";
-
-export function Badge({ count, label }: { count: Live<number>; label: string }) {
+  "badge.tsx": `export function Badge({ count, label }: { count: number; label: string }) {
   return (
     <span class="badge" hidden={count === 0} aria-label={label}>
       {count}

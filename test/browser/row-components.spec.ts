@@ -7,10 +7,9 @@ import { removeSite, writeSite } from "../helpers/site.ts";
 const files: Readonly<Record<string, string>> = {
   ...devFiles,
   "src/start.ts": "export const from = (text: string): string => text.toUpperCase();\n",
-  "src/components/parts.tsx": `import type { Live } from "statosphere";
-import { from } from "../start.ts";
+  "src/components/parts.tsx": `import { from } from "../start.ts";
 
-export function Money({ cents, note = "" }: { cents: Live<number>; note?: string }) {
+export function Money({ cents, note = "" }: { cents: number; note?: string }) {
   const text = $derived(\`EUR \${cents}\`);
   return <span class="money" title={note}>{\`\${text}/\${text.length}\`}</span>;
 }

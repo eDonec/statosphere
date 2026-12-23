@@ -1,5 +1,3 @@
-import type { Live } from "statosphere";
-
 interface Line {
   id: string;
   name: string;
@@ -8,7 +6,7 @@ interface Line {
 
 const money = (cents: number): string => (cents / 100).toFixed(2);
 
-function Money({ cents, note = "" }: { cents: Live<number>; note?: string }) {
+function Money({ cents, note = "" }: { cents: number; note?: string }) {
   return (
     <span class="money" title={note}>
       <data value={String(cents)}>{money(cents)}</data>

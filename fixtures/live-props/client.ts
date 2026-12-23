@@ -24,7 +24,6 @@ export function $Meter($root) {
   const [$p0, $p1] = JSON.parse($root.dataset.p ?? $root.querySelector("[data-d]").textContent);
   let open = false;
   let $l_value = $p0;
-  let $l_unit = $p1;
   let $dirty = 0;
   let $live;
   const $e0 = $root.querySelector("[data-r=dxjp0]");
@@ -38,7 +37,7 @@ export function $Meter($root) {
       $e0.textContent = $l_value;
     }
     let $m1 = $mask;
-    if ($mask & 4) {
+    if ($mask & 2) {
       if (!!(open) !== $on1) {
         $m1 = -1;
         ($on1 = !$on1) ? $t1.replaceWith($e1) : $e1.replaceWith($t1);
@@ -49,20 +48,19 @@ export function $Meter($root) {
         $e1.textContent = $l_value * 2;
       }
     }
-    if ($live && $mask & 11) {
-      document.title = `${$l_value}${$l_unit}`;
+    if ($live && $mask & 5) {
+      document.title = `${$l_value}${$p1}`;
     }
   };
-  $receive($root, ([$n0, $n1]) => {
+  $receive($root, ([$n0]) => {
     Object.is($l_value, $l_value = $n0) || ($dirty |= 1);
-    Object.is($l_unit, $l_unit = $n1) || ($dirty |= 2);
     $flush();
   });
   $e0.addEventListener("click", () => {
-    (($dirty |= 4, open = !open));
+    (($dirty |= 2, open = !open));
     $flush();
   });
-  $dirty = $live = 8;
+  $dirty = $live = 4;
   $flush();
 }
 
@@ -73,7 +71,7 @@ export function $Meters($root) {
   const $flush = () => {
     $e1.forEach(($el) => {
       const $p1_0 = +$el.dataset.v;
-      $push($el, [size + $p1_0, "px"]);
+      $push($el, [size + $p1_0]);
     });
   };
   $e0.addEventListener("click", () => {
