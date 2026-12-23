@@ -14,6 +14,7 @@ export interface SiteInfo {
   urls: "directory" | "file";
   assetsDir: string;
   routes: readonly Route[];
+  redirects?: readonly string[];
 }
 
 export interface BuiltPage {
@@ -43,7 +44,9 @@ export interface Usage {
   head: string;
   reflected: readonly string[];
   links: readonly Link[];
-  captures: readonly { component: string; fields: readonly string[]; bytes: number }[];
+  captures: readonly { component: string; bytes: number }[];
+  captureGzipBytes: number;
+  inline: { scripts: readonly string[]; styles: readonly string[] };
   diagnostics: readonly Diagnostic[];
 }
 

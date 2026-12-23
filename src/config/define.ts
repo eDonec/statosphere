@@ -1,6 +1,6 @@
 import type { Plugin } from "esbuild";
 
-export type CspDirectives = Readonly<Record<string, string>>;
+export type CspDirectives = Readonly<Record<string, string | false>>;
 
 export interface Budgets {
   component: number;
@@ -27,7 +27,7 @@ export interface Config {
   css?: "split" | "site";
   target?: string;
   csp?: CspDirectives | false;
-  budgets?: Budgets;
+  budgets?: Partial<Budgets>;
   redirects?: Readonly<Record<string, string>>;
   links?: "error" | "warn" | "off";
   load?: Partial<LoadOptions>;
@@ -36,7 +36,7 @@ export interface Config {
   workers?: number | "auto";
 }
 
-export type ResolvedConfig = Required<Omit<Config, "load">> & { load: LoadOptions };
+export type ResolvedConfig = Required<Omit<Config, "load" | "budgets">> & { load: LoadOptions; budgets: Budgets };
 
 export function defineConfig(config: Config): Config {
   return config;

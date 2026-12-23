@@ -105,7 +105,7 @@ describe("a store in the build", () => {
       },
     };
     const self = { localStorage };
-    const code = reflectScript(reflected).replace(/^<script>|<\/script>$/g, "");
+    const code = reflectScript(reflected);
     runInNewContext(code, { self, JSON, document: { documentElement: { setAttribute: (name: string, value: string) => (set[name] = value) } } });
     return set;
   };

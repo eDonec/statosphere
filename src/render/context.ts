@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
@@ -84,6 +86,8 @@ class PageContext {
   readonly diagnostics: Diagnostic[] = [];
   readonly reflected = new Set<string>();
   readonly components = new Map<string, { loads: Set<string>; bytes: number }>();
+  readonly captures: string[] = [];
+  readonly inline: { scripts: string[]; styles: string[] } = { scripts: [], styles: [] };
 
   constructor(site: SiteInfo) {
     this.site = site;
@@ -104,9 +108,10 @@ class PageContext {
     this.components.set(id, component);
   }
 
-  captured(id: string, bytes: number): void {
+  captured(id: string, json: string): void {
+    this.captures.push(json);
     const component = this.components.get(id);
-    if (component !== undefined) component.bytes += bytes;
+    if (component !== undefined) component.bytes += Buffer.byteLength(json);
   }
 }
 
@@ -192,6 +197,13 @@ function compareLinks(a: Link, b: Link): number {
   return compare(a.file, b.file) || a.start - b.start || compare(a.attribute, b.attribute) || compare(a.href, b.href);
 }
 
+// A browser hashes the text it parsed, and its parser turns every line ending into one newline.
+export function sourceHash(text: string): string {
+  return `'sha256-${createHash("sha256").update(text.replace(/\r\n?/g, "\n")).digest("base64")}'`;
+}
+
+const hashes = (texts: readonly string[]): string[] => [...new Set(texts.map(sourceHash))].sort(compare);
+
 export function finish(ctx: RenderContext, html: string): { html: string; usage: Usage } {
   const page = stateOf(ctx);
   const ids = new Map<number, number>();
@@ -218,7 +230,9 @@ export function finish(ctx: RenderContext, html: string): { html: string; usage:
       head: resolve(head),
       reflected: [...page.reflected].sort(compare),
       links: [...page.links].sort(compareLinks),
-      captures: components.map(([component, { bytes }]) => ({ component, fields: [], bytes })),
+      captures: components.map(([component, { bytes }]) => ({ component, bytes })),
+      captureGzipBytes: page.captures.length === 0 ? 0 : gzipSync(page.captures.sort(compare).join("\n"), { level: 9 }).byteLength,
+      inline: { scripts: hashes(page.inline.scripts.map(resolve)), styles: hashes(page.inline.styles.map(resolve)) },
       diagnostics: [...page.diagnostics],
     },
   };

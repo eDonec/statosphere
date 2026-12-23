@@ -644,8 +644,8 @@ describe("serialise, $c and $v", () => {
       { id: "wxyz", load: "eager" },
     ]);
     assert.deepEqual(usage.captures, [
-      { component: "abcd", fields: [], bytes: 0 },
-      { component: "wxyz", fields: [], bytes: "[1,2]".length + Buffer.byteLength('["é"]') },
+      { component: "abcd", bytes: 0 },
+      { component: "wxyz", bytes: "[1,2]".length + Buffer.byteLength('["é"]') },
     ]);
   });
 });

@@ -1,5 +1,6 @@
 import type { Analysis } from "../../compiler/analyse/index.ts";
-import type { ComponentModel, Fields, MarkedElement } from "../../compiler/analyse/model.ts";
+import type { ComponentModel, MarkedElement } from "../../compiler/analyse/model.ts";
+import { fieldsOf } from "../../build/report.ts";
 import { emitClient } from "../../compiler/emit-client/index.ts";
 import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
@@ -32,10 +33,6 @@ function usesOf(component: ComponentModel, marker: number): string[] {
 function markersOf({ elements, lists }: ComponentModel): { marker: number; element: MarkedElement | undefined }[] {
   const inRows = lists.flatMap((list) => [{ marker: list.marker, element: undefined }, ...list.elements.map((element) => ({ marker: element.marker, element }))]);
   return [...elements.map((element) => ({ marker: element.marker, element })), ...inRows].sort((a, b) => a.marker - b.marker);
-}
-
-function fieldsOf(fields: Fields): string {
-  return Object.entries(fields).map(([name, inner]) => (inner === true ? name : `${name} { ${fieldsOf(inner)} }`)).join(", ");
 }
 
 function capturesOf(source: string, component: ComponentModel): string[] {

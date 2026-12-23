@@ -14,7 +14,7 @@ interface PageInfo {
   components: Readonly<Record<string, { url: string; code: string; eager: boolean }>>;
   load?: { visibleMargin: string; idleTimeout: number };
   errors: readonly ShownError[];
-  explain?: Readonly<Record<string, { name: string; file: string; bytes: number; captures: readonly string[] }>>;
+  explain?: Readonly<Record<string, { name: string; file: string; bytes: number; gzip: number; budget: number; captures: readonly string[] }>>;
 }
 
 interface Instance {
@@ -387,7 +387,7 @@ function explain(info: NonNullable<PageInfo["explain"]>): void {
         const captured = element.getAttribute("data-p") ?? island?.textContent ?? null;
         const values = captured === null ? [] : (JSON.parse(captured) as unknown[]);
         const captures = values.map((value, index) => `\n  ${about.captures[index] ?? index}: ${JSON.stringify(value).slice(0, 80)}`);
-        return [{ element, text: `${about.name}  ${about.bytes} bytes, load ${element.getAttribute("data-l") ?? "eager"}, ${captured?.length ?? 0} captured${captures.join("")}` }];
+        return [{ element, text: `${about.name}  ${about.bytes} bytes${about.gzip > about.budget ? `, ${about.gzip} with gzip is over the budget of ${about.budget}` : ""}, load ${element.getAttribute("data-l") ?? "eager"}, ${captured?.length ?? 0} captured${captures.join("")}` }];
       }),
     );
   };

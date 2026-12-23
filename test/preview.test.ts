@@ -167,12 +167,19 @@ test("below level 2 a missing path is a plain Not found, even with a 404.html", 
 });
 
 test("level 2 answers a missing path with the content of 404.html", async () => {
-  for (const path of ["/nope", "/blog/missing/", "/blog"]) {
+  for (const path of ["/nope", "/blog/missing/"]) {
     const reply = await ask(at("two"), path);
     assert.equal(reply.status, 404, path);
     assert.equal(reply.body.toString(), "<h1>Missing</h1>", path);
     assert.equal(reply.headers["content-type"], "text/html; charset=utf-8", path);
   }
+});
+
+test("level 2 sends a folder path without its slash to the folder, with its query", async () => {
+  const reply = await ask(at("two"), "/blog?page=2");
+  assert.equal(reply.status, 301);
+  assert.equal(reply.headers.location, "/blog/?page=2");
+  assert.equal((await ask(at("two"), "//evil.example/%2e%2e")).headers.location, undefined);
 });
 
 test("the MIME type comes from the extension, with application/octet-stream for the rest", async () => {

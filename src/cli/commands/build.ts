@@ -44,6 +44,7 @@ export async function build(cwd: string, flags: Flags, io: Io): Promise<number> 
       root,
       ...(configPath === undefined ? {} : { configPath }),
       ...(flags.sourcemap === undefined ? {} : { sourceMaps: flags.sourcemap }),
+      ...(flags.emit === undefined ? {} : { emit: flags.emit }),
     });
   } catch (error) {
     io.err(describeError(error));

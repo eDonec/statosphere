@@ -6,6 +6,8 @@ import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } fr
 import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
 import { finalisePage } from "../build/finalise.ts";
 import { createModuleStore } from "../build/module-store.ts";
+import { gzipBytes } from "../build/budgets.ts";
+import { findComponent } from "../build/report.ts";
 import type { SiteInfo } from "../build/protocol.ts";
 import { createServerGraph, rootLayoutOf, type ServerBuild, type ServerGraph } from "../build/server-graph.ts";
 import { createModelCache, type ModelCache } from "../compiler/analyse/cache.ts";
@@ -25,7 +27,7 @@ import { discoverRoutes } from "../router/discover.ts";
 import type { Route } from "../router/routes.ts";
 import { classify } from "./classify.ts";
 import type { DevChange, ShownError } from "./events.ts";
-import { buildForm, captureNames, type Explained, findComponent, type PageInfo, pageComponents } from "./page.ts";
+import { buildForm, captureNames, type Explained, type PageInfo, pageComponents } from "./page.ts";
 import { createRenderer, PageProblem } from "./renderer.ts";
 import { type FileChanges, ignored } from "./watch.ts";
 
@@ -192,6 +194,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     urls: config.urls,
     assetsDir: config.assetsDir,
     routes,
+    redirects: Object.keys(config.redirects),
   });
 
   const shellOf = ({ config, routes, session }: Opened, models: ServerBuild["models"]): string => {
@@ -310,12 +313,17 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     }
   };
 
-  const componentBytes = async (build: GoodBuild, component: string): Promise<number> => {
-    if (opened === undefined) return 0;
+  const componentBytes = async (build: GoodBuild, component: string): Promise<{ bytes: number; gzip: number }> => {
+    if (opened === undefined) return { bytes: 0, gzip: 0 };
     const live = build.server.components.filter((candidate) => candidate.id === component);
     const form = buildForm(live, build.server.models);
-    const { files } = await buildClient({ config: build.config, root, session: opened.session, ...form });
-    return files.filter((file) => file.path.endsWith(".js")).reduce((sum, file) => sum + file.contents.byteLength, 0);
+    const { files, chunks } = await buildClient({ config: build.config, root, session: opened.session, ...form });
+    const prefix = publicPath(build.config.base);
+    const own = files.find((file) => [...chunks.values()].includes(prefix + file.path));
+    return {
+      bytes: files.filter((file) => file.path.endsWith(".js")).reduce((sum, file) => sum + file.contents.byteLength, 0),
+      gzip: own === undefined ? 0 : gzipBytes(own.contents),
+    };
   };
 
   const explain = async (build: GoodBuild, live: ReadonlySet<string>): Promise<Record<string, Explained>> => {
@@ -326,7 +334,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       out[component] = {
         name: found.component.name,
         file: found.analysis.model.file,
-        bytes: await componentBytes(build, component),
+        ...(await componentBytes(build, component)),
+        budget: build.config.budgets.component,
         captures: captureNames(found),
       };
     }

@@ -127,6 +127,7 @@ function checkRaw(ctx: RenderContext, tag: string, file: string, start: number, 
       fix: ss2006.fix(file, tag),
     });
   }
+  stateOf(ctx).inline[tag === "script" ? "scripts" : "styles"].push(text);
   return text;
 }
 

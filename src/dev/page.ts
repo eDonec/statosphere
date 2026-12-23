@@ -17,6 +17,8 @@ export interface Explained {
   name: string;
   file: string;
   bytes: number;
+  gzip: number;
+  budget: number;
   captures: readonly string[];
 }
 
@@ -58,14 +60,6 @@ export function entryModule(info: PageInfo, clientUrl: string): string {
 export function messagePage(title: string, text: string, entry?: string): string {
   const script = entry === undefined ? "" : `<script type="module" src="${entry}"></script>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeAttribute(title)}</title>${script}</head><body><h1>${escapeAttribute(title)}</h1><pre>${escapeAttribute(text)}</pre></body></html>`;
-}
-
-export function findComponent(models: ReadonlyMap<string, Analysis>, id: string): { analysis: Analysis; component: ComponentModel } | undefined {
-  for (const analysis of models.values()) {
-    const component = analysis.model.components.find((candidate) => candidate.live && candidate.id === id);
-    if (component !== undefined) return { analysis, component };
-  }
-  return undefined;
 }
 
 export function captureNames({ analysis, component }: { analysis: Analysis; component: ComponentModel }): string[] {
