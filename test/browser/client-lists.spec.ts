@@ -149,6 +149,7 @@ test("rows are added, reversed, refilled and removed between their static siblin
   expect(await ends(page)).toEqual(["Start", "End"]);
   await press(page, "Add");
   expect(await links(page)).toEqual(["> <b>bold</b>"]);
+  await expect(page.locator("#tasks a")).toHaveAttribute("href", "#");
 });
 
 test("a handler in a row gets the item of its row, whatever its key holds and wherever it stands", async ({ page }) => {
