@@ -78,6 +78,19 @@ const steps: readonly { path: string; wake?: (page: Page) => Promise<void>; act:
       async (page) => page.getByRole("searchbox").fill(""),
     ],
   },
+  {
+    path: "/shop/",
+    act: [
+      async (page) => page.getByRole("button", { name: "Pin" }).last().click(),
+      async (page) => {
+        await page.getByRole("button", { name: "Refresh" }).click();
+        await expect(page.locator("#basket")).toHaveCount(1);
+        await expect(page.locator(".products")).toHaveAttribute("aria-busy", "false");
+      },
+      async (page) => page.getByRole("button", { name: "price" }).click(),
+      async (page) => page.getByRole("button", { name: "Pin" }).first().click(),
+    ],
+  },
   { path: "/blog/second-post/", act: [] },
   { path: "/404.html", act: [] },
 ];
