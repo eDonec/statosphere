@@ -74,7 +74,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | # | Kind | Decision | Other option, and why it was not chosen |
 | - | ---- | -------- | --------------------------------------- |
 | U1 | B | A URL attribute bound to state, or filled in a row, is set with `setAttribute` through `safeUrl`, and removed when the value is `null`, `undefined` or `false`. The build writes such an attribute the same way: through `safeUrl`, with no `base`, no `urls: "file"` rewrite and no link check, as 6.6 already says of URLs set by client code | Rewrite at build only: the first flush would change the attribute, and `SS4001` would report every such binding on a site with a `base` |
-| U2 | B | `safeUrl` takes a first path segment that holds a colon as a scheme, as RFC 3986 section 4.2 does, so `a_b:c` becomes `#`. Leading control characters and spaces are skipped and tabs and line breaks removed first, as before | Read the scheme letter by letter: 302 bytes against a ceiling of 150 |
+| U2 | B | `safeUrl` takes a first path segment that holds a colon as a scheme, as RFC 3986 section 4.2 does, so `a_b:c` becomes `#`. Leading control characters and spaces are skipped and tabs and line breaks removed first, as before. In a row the fill passes the value as its string form, so a response that leaves a field out cannot stop a flush | Read the scheme letter by letter: 302 bytes against a ceiling of 150 |
 
 ### `$resource`
 
