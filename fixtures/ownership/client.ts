@@ -15,8 +15,7 @@ export function $Panel($root) {
 
 export function $Badge($root) {
   let n = 0;
-  const $own = ($el) => $el.closest("[data-c=wgdd]") === $root;
-  const $e0 = [...$root.querySelectorAll("[data-r=wgdd0]")].find($own);
+  const $e0 = $root.querySelector("[data-r=wgdd0]");
   const $flush = () => {
     $e0.textContent = n;
   };
@@ -28,19 +27,18 @@ export function $Badge($root) {
 
 export function $Tally($root) {
   let count = 0;
-  const $own = ($el) => $el.closest("[data-c=jwke]") === $root;
-  const $e2 = [...$root.querySelectorAll("[data-r=jwke2]")].filter($own);
+  const $e2 = $root.querySelectorAll("[data-r=jwke2]");
   const $flush = () => {
     $e2.forEach(($el) => {
       $el.textContent = count;
     });
   };
   $root.addEventListener("click", ($ev) => {
-    let $hit;
-    if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=jwke0]") && $own($el)))) {
+    const $hit = $ev.target;
+    if ($hit.closest("[data-r=jwke0]")) {
       (count += 1);
       $flush();
-    } else if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=jwke1]") && $own($el)))) {
+    } else if ($hit.closest("[data-r=jwke1]")) {
       (count = 0);
       $flush();
     }

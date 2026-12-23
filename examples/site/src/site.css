@@ -164,3 +164,44 @@ h1 {
 .products:not([data-enhanced]) button {
   visibility: hidden;
 }
+
+[data-theme="dark"] body {
+  color: #e6e9ec;
+  background: #14181c;
+}
+
+.badge,
+.cart-badge span {
+  padding: 0 0.5rem;
+  font-size: 0.875rem;
+  color: #fdfdfb;
+  background: #1a365d;
+  border-radius: 1rem;
+}
+
+.configurator button[aria-pressed="true"],
+.theme-toggle[aria-pressed="true"] {
+  color: #fdfdfb;
+  background: #1a365d;
+}
+
+.cart ul {
+  padding: 0;
+  list-style: none;
+}
+
+.cart li {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+
+.cart li b {
+  flex: 1;
+}
+
+.stepper:not([data-enhanced]) button,
+.configurator:not([data-enhanced]) button,
+.theme-toggle:not([data-enhanced]) {
+  visibility: hidden;
+}

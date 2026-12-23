@@ -36,6 +36,7 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
   let index = "";
   let media = "";
   let people = "";
+  let configure = "";
 
   before(async () => {
     const root = copySite(name, join(repoRoot, "examples", "site"), ["node_modules", "dist", "package-lock.json"]);
@@ -45,6 +46,7 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
     index = readFileSync(join(dist, "index.html"), "utf8");
     media = readFileSync(join(dist, "media", "index.html"), "utf8");
     people = readFileSync(join(dist, "people", "index.html"), "utf8");
+    configure = readFileSync(join(dist, "configure", "index.html"), "utf8");
   });
 
   after(() => removeSite(name));
@@ -94,6 +96,23 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
     const { bytes, imports } = componentBytes(dist, url.slice(1));
     assert.deepEqual(imports, []);
     assert.ok(bytes <= ceilings.table, `PeopleTable is ${bytes} bytes`);
+  });
+
+  for (const [component, tag, file, ceiling] of [
+    ["Stepper", 'div class="stepper"', "stepper", ceilings.stepper],
+    ["Badge", 'span class="badge" hidden aria-label="Items"', "badge", ceilings.badge],
+  ] as const) {
+    test(`${component}: its entry file alone is at most ${ceiling} bytes, and it imports the live-prop helper only`, () => {
+      const { url } = hosted(configure, tag);
+      assert.match(url, new RegExp(`^/_stato/${file}-[A-Z0-9]{8}\\.js$`));
+      const bytes = readFileSync(join(dist, url.slice(1))).byteLength;
+      assert.ok(bytes <= ceiling, `${component} is ${bytes} bytes`);
+      assert.equal(componentBytes(dist, url.slice(1)).imports.length, 1);
+    });
+  }
+
+  test("a component with build-time values only has no marker and no script of its own", () => {
+    assert.ok(configure.includes('<span class="badge" aria-label="Colours">3</span>'));
   });
 
   test(`the page entry for one eager component is at most ${ceilings.entry} bytes`, () => {

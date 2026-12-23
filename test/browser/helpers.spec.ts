@@ -239,3 +239,105 @@ test("a URL safeUrl returns is one the browser reads with an allowed scheme", as
   const passed = (media: boolean): number => results.filter((result) => result.media === media && result.out === result.url).length;
   expect([passed(false), passed(true)]).toEqual([18, 22]);
 });
+
+async function withHelper<T>(page: Page, file: string, body: string, code: string): Promise<T> {
+  const helper = await bundle(file);
+  await page.route("http://helpers.test/", (route) => route.fulfill({ contentType: "text/html", body: `<!doctype html><title>helpers</title><body>${body}</body>` }));
+  await page.goto("http://helpers.test/");
+  return page.evaluate<T>(`(() => { ${helper}; const { push, receive, provide, consume, store, persist, reflect } = helper; ${code} })()`);
+}
+
+test("a push before its child attached waits, the last one wins, and later ones run at once", async ({ page }) => {
+  const result = await withHelper(
+    page,
+    "props",
+    "<i></i><b></b>",
+    `const [one, two] = document.body.children;
+     const seen = [];
+     push(one, [1]);
+     push(one, [2]);
+     receive(one, (values) => seen.push(values));
+     receive(two, (values) => seen.push(["two", ...values]));
+     push(one, [3]);
+     push(two, []);
+     return seen;`,
+  );
+  expect(result).toEqual([[2], [3], ["two"]]);
+});
+
+test("a consumer finds the nearest provider of its context above its own root", async ({ page }) => {
+  const result = await withHelper(
+    page,
+    "context",
+    '<div data-x="aaa bbb"><div data-x="aaa"><p data-x="aaa"></p></div></div>',
+    `const [outer, inner, self] = document.querySelectorAll("[data-x]");
+     provide(outer, { aaa: "outer a", bbb: "outer b" });
+     provide(inner, { aaa: "inner a" });
+     provide(self, { aaa: "own a" });
+     return [consume(self, "aaa"), consume(self, "bbb"), consume(inner, "aaa")];`,
+  );
+  expect(result).toEqual(["inner a", "outer b", "outer a"]);
+});
+
+test("a store tells its readers on every assignment, and reads as its values", async ({ page }) => {
+  const result = await withHelper(
+    page,
+    "store",
+    "",
+    `const shared = store({ a: 1, b: 2 });
+     const seen = [];
+     shared.$[1].add(() => seen.push(shared.a));
+     shared.a = 5;
+     shared.$[0].a = 6;
+     return { seen, a: shared.a, b: shared.b };`,
+  );
+  expect(result).toEqual({ seen: [5], a: 6, b: 2 });
+});
+
+test("a persisted store keeps known fields, follows storage and pageshow, and survives a storage that throws", async ({ page }) => {
+  const result = await withHelper(
+    page,
+    "store",
+    "",
+    `localStorage.setItem("k", '[2,{"a":7,"extra":1}]');
+     const shared = persist({ a: 1, b: 2 }, () => localStorage, "k", 2);
+     const first = { ...shared.$[0] };
+     let told = 0;
+     shared.$[1].add(() => (told += 1));
+     shared.b = 9;
+     const written = localStorage.getItem("k");
+     dispatchEvent(new Event("pageshow"));
+     const quiet = told;
+     localStorage.setItem("k", '[2,{"a":8}]');
+     dispatchEvent(new StorageEvent("storage"));
+     const followed = { ...shared.$[0], told };
+     localStorage.removeItem("k");
+     dispatchEvent(new Event("pageshow"));
+     const cleared = [{ ...shared.$[0] }, localStorage.getItem("k")];
+     const blocked = persist({ a: 1 }, () => { throw new Error("denied"); }, "k", 1);
+     blocked.a = 3;
+     return { first, written, quiet, followed, cleared, blocked: blocked.a };`,
+  );
+  expect(result).toEqual({
+    first: { a: 7, b: 2 },
+    written: '[2,{"a":7,"b":9}]',
+    quiet: 1,
+    followed: { a: 8, b: 2, told: 2 },
+    cleared: [{ a: 1, b: 2 }, null],
+    blocked: 3,
+  });
+});
+
+test("reflect writes the attribute as an attribute binding would", async ({ page }) => {
+  const result = await withHelper(
+    page,
+    "store",
+    "",
+    `const html = document.documentElement;
+     const shared = reflect(store({ mode: "light" }), { mode: "data-mode" });
+     const seen = [html.getAttribute("data-mode")];
+     for (const value of ["dark", true, false, 0, null]) { shared.mode = value; seen.push(html.getAttribute("data-mode")); }
+     return seen;`,
+  );
+  expect(result).toEqual(["light", "dark", "", null, "0", null]);
+});

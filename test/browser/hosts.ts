@@ -29,6 +29,13 @@ const siteRoot = join(repoRoot, "examples", "site");
 const outDir = join(siteRoot, "dist");
 const cli = join(repoRoot, "dist", "cli", "main.js");
 
+// Windows refuses a connection beyond the queue of five that http.server asks for, where Linux tries it again.
+const longQueue = [
+  "import http.server as h, sys",
+  "h.ThreadingHTTPServer.request_queue_size = 128",
+  "h.test(h.SimpleHTTPRequestHandler, h.ThreadingHTTPServer, port=int(sys.argv[1]), bind='127.0.0.1')",
+].join("\n");
+
 const urlVariable = (host: Host): string => `STATO_HOST_${host.key}_URL`;
 
 export const missingMessage = (host: Host): string =>
@@ -125,7 +132,8 @@ async function commandFor(host: Host): Promise<Command | undefined> {
   if (host.key === "PYTHON") {
     const python = realPython();
     if (python === undefined) return undefined;
-    return { program: python, args: ["-m", "http.server", String(port), "--bind", "127.0.0.1"], cwd: outDir, url };
+    const args = process.platform === "win32" ? ["-c", longQueue, String(port)] : ["-m", "http.server", String(port), "--bind", "127.0.0.1"];
+    return { program: python, args, cwd: outDir, url };
   }
   if (!hasBusyboxHttpd()) return undefined;
   return { program: "busybox", args: ["httpd", "-f", "-p", `127.0.0.1:${port}`, "-h", outDir], cwd: outDir, url };

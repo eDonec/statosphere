@@ -20,9 +20,9 @@ test.afterAll(async () => {
 const snapshot = `(() => {
   const root = document.documentElement.cloneNode(true);
   for (const extra of root.querySelectorAll('script[type="module"], link[rel="modulepreload"], stato-overlay')) extra.remove();
-  const names = ["data-c", "data-r", "data-t"];
+  const names = ["data-c", "data-r", "data-t", "data-x", "data-o"];
   const normalise = (tree) => {
-    for (const element of tree.querySelectorAll("[data-c], [data-r], [data-t]")) {
+    for (const element of tree.querySelectorAll("[data-c], [data-r], [data-t], [data-x], [data-o]")) {
       for (const name of names) {
         const value = element.getAttribute(name);
         if (value !== null) element.setAttribute(name, value.replace(/^\\w+_([a-z]+)\\.?/, "$1"));
@@ -89,6 +89,24 @@ const steps: readonly { path: string; wake?: (page: Page) => Promise<void>; act:
       },
       async (page) => page.getByRole("button", { name: "price" }).click(),
       async (page) => page.getByRole("button", { name: "Pin" }).first().click(),
+    ],
+  },
+  {
+    path: "/configure/",
+    act: [
+      async (page) => page.getByRole("button", { name: "Dark theme" }).click(),
+      async (page) => page.getByRole("button", { name: "l", exact: true }).click(),
+      async (page) => void (await page.getByRole("combobox").selectOption("red")),
+      async (page) => page.getByRole("button", { name: "Add to cart" }).dblclick(),
+      async (page) => page.getByRole("button", { name: "Reset" }).click(),
+      async (page) => page.getByRole("button", { name: "Add", exact: true }).dblclick(),
+    ],
+  },
+  {
+    path: "/cart/",
+    act: [
+      async (page) => page.getByRole("button", { name: "Remove" }).click(),
+      async (page) => page.getByRole("button", { name: "Dark theme" }).click(),
     ],
   },
   { path: "/blog/second-post/", act: [] },

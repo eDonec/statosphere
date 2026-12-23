@@ -9,9 +9,8 @@ export function $Badge($root) {
 export function $Stepper($root) {
   const [max] = JSON.parse($root.dataset.p);
   let count = 0;
-  const $own = ($el) => $el.parentElement.closest("[data-c=hpkl]") === $root;
-  const $e0 = [...$root.querySelectorAll("[data-r=hpkl0]")].find($own);
-  const $e1 = [...$root.querySelectorAll("[data-o=hpkl1]")].find($own);
+  const $e0 = $root.querySelector("[data-r=hpkl0]");
+  const $e1 = $root.querySelector("[data-o=hpkl1]");
   const $flush = () => {
     $push($e1, [count]);
   };
@@ -69,9 +68,8 @@ export function $Meter($root) {
 
 export function $Meters($root) {
   let size = 1;
-  const $own = ($el) => $el.parentElement.closest("[data-c=uaqi]") === $root;
-  const $e0 = [...$root.querySelectorAll("[data-r=uaqi0]")].find($own);
-  const $e1 = [...$root.querySelectorAll("[data-o=uaqi1]")].filter($own);
+  const $e0 = $root.querySelector("[data-r=uaqi0]");
+  const $e1 = $root.querySelectorAll("[data-o=uaqi1]");
   const $flush = () => {
     $e1.forEach(($el) => {
       const $p1_0 = +$el.dataset.v;

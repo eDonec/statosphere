@@ -54,7 +54,10 @@ export interface ComponentModel {
   id: string;
   island: Island;
   dev: boolean;
+  // Another instance of the same component may sit inside its root.
   nested: boolean;
+  // It renders another component, or HTML it is given.
+  hosts: boolean;
   root: Range;
   rootHtml: boolean;
   states: readonly StateVariable[];

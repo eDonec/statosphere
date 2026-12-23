@@ -16,7 +16,7 @@ import {
   valueImports,
   walk,
 } from "../ts/nodes.ts";
-import { type ComponentFact, usedAsShared } from "./facts.ts";
+import { type ComponentFact, isLeaf, usedAsShared } from "./facts.ts";
 import { liveComponents, refuse, reportAt, type Work } from "./index.ts";
 import { livePropsOf } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
@@ -53,7 +53,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   }
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
-  return { kind: "component", liveness: component.live ? "live" : "static", live: livePropsOf(tree, component.fn).map(({ name }) => name), file: work.input.file, name: component.name };
+  return { kind: "component", liveness: component.live ? "live" : "static", live: livePropsOf(tree, component.fn).map(({ name }) => name), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) };
 }
 
 export function checkLoad(work: Work): void {
