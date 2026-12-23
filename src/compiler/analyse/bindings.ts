@@ -102,7 +102,6 @@ function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, targ
   nodes.push(value);
 }
 
-// The attributes written as text go with the first one that is an expression.
 function addPass(component: ComponentWork, nodes: Node[], found: BindingSyntax, attribute: JsxAttribute, value: Node): void {
   const attributes = found.pass?.attributes ?? [];
   const given = attributes.flatMap((entry, slot) => (entry === undefined ? [] : [{ entry, slot }]));

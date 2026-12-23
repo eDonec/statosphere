@@ -15,7 +15,7 @@ const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
   const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.projections.length > 0 || component.lists.length > 0 || component.effects.some((effect) => effect.mask !== 0);
-  return sends(component) || (updates && (component.assignments.length > 0 || component.resources.length > 0 || hasControls(component) || liveReads(component) || sharedReads(component).length > 0));
+  return sends(component) || (updates && (component.assignments.length > 0 || component.resources.length > 0 || hasControls(component) || liveReads(component) || sharedReads(component).length > 0 || component.channels.some(({ kind }) => kind === "provider")));
 }
 
 export function hasDirty(component: ComponentModel): boolean {
@@ -46,7 +46,6 @@ export function writeValue(out: Splice, component: ComponentModel, source: strin
   out.insert('].filter(Boolean).join(" ")');
 }
 
-// A pass is one statement: the values of all the live props the child is given.
 function writePush(out: Splice, component: ComponentModel, source: string, group: readonly Binding[], el: string, depth: string): void {
   const slots = new Map(group.flatMap((binding) => (binding.target.kind === "pass" ? [[binding.target.slot, { binding, text: binding.target.text }] as const] : [])));
   out.insert(`${depth}$push(${el}, [`);
@@ -110,7 +109,6 @@ export function writeCheck(out: Splice, component: ComponentModel, source: strin
   if (side !== undefined) out.insert(`${depth}}\n`);
 }
 
-// What the build wrote for a value with another owner may rightly be old by now, and a pass writes nothing.
 const isCheckable = (component: ComponentModel, { mask, target }: Binding): boolean =>
   target.kind !== "pass" && component.states.every(({ origin, bit }) => origin === undefined || (mask & (1 << bit)) === 0);
 

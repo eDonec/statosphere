@@ -625,7 +625,6 @@ function reachExports(work: Work, names: Names, marked: Set<Statement>): void {
   }
 }
 
-// A store is client code of its own: every page that uses it runs its initial value and its `migrate`.
 function storeSteps(work: Work): Step[] {
   return moduleConstants(work.input.tree).flatMap(({ declaration }): Step[] => {
     const statement = declaration.parent.parent as Statement;
@@ -647,9 +646,13 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
     const statement = at === undefined ? undefined : topStatementAt(work, at);
     if (statement !== undefined) queue.push({ statement, read: { id, origin: id } });
   }
-  queue.push(...storeSteps(work));
+  const { part } = work.input;
+  if (part === undefined) queue.push(...storeSteps(work));
   mark(work, names, marked, queue);
-  reachExports(work, names, marked);
+  if (part !== undefined) {
+    const store = [...marked].find((statement) => declaresStore(work, statement));
+    if (store !== undefined) refuse(work, store, `A store of its own module that the component \`${part}\`, which a client-list row uses, reaches`, "none");
+  } else reachExports(work, names, marked);
   const sorted = [...marked].sort((a, b) => a.getStart() - b.getStart());
   work.module.clientImports = sorted.filter(isImportDeclaration).map(rangeOf);
   work.module.clientScope = sorted.filter((statement) => !isImportDeclaration(statement)).map(rangeOf);

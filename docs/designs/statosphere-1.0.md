@@ -2095,6 +2095,13 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/resource.test.ts` | M5 | `$resource` by name: its three bits, every refusal with its place, the build form and the emitted request code. Added in M5 for the same reason |
 | `test/browser/client-lists.spec.ts` | M5 | A small site built for real: rows added, removed, moved and refilled, branches in rows, the focus kept, hostile values in items. Added in M5 because `lists.spec.ts` attaches fixture output and a client list needs the bundled `reconcile` |
 | `test/browser/resource.spec.ts` | M5 | A small site built for real: the first request, `loading` and `error`, an aborted request, `when: "manual"`, a fetcher that reads state. Added in M5 because the requests need a served site |
+| `test/contexts.test.ts` | M6 | Contexts by name: the render from the top down, both kinds of context, their refusals and `SS2030` and `SS2050` |
+| `test/live-props.test.ts` | M6 | Live props by name: how they are declared and read, every refusal with its place, leaves and passive components |
+| `test/stores.test.ts` | M6 | Stores by name: options and their refusals, the emitted calls, and the `reflect` script against stored text of every kind |
+| `test/shared-edges.test.ts` | M6 | The refusals and emitted code the reviews of M6 asked for |
+| `test/browser/shared-edges.spec.ts` | M6 | A small site built for real: one page for each fault the reviews of M6 found |
+| `test/browser/configure.spec.ts` | M6 | The configurator of the example site on both hosts: live props, a live context, and no script |
+| `test/browser/shared-state.spec.ts` | M6 | The cart and the theme on both hosts: across pages and tabs, after Back, from an older version, and before the first paint |
 | `test/browser/people.spec.ts` | M4 | The people table on both hosts: filter, sort, paginate, reload with a restored control, and no script |
 | `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
 

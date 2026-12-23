@@ -29,7 +29,6 @@ const nothing: LiveParts = {
   markerOf: () => "",
 };
 
-// The component's element with only what does not vary, for the row's template.
 export function writeSkeleton(e: ServerEmit, part: RowPart, tree: SourceFile): void {
   const out = createSplice(tree.text);
   const emitNode = (node: Node): void => {

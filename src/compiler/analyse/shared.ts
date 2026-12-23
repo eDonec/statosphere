@@ -40,7 +40,6 @@ export interface ChannelWork extends Channel {
   writes: { range: Range; field: string }[];
 }
 
-// The stores and contexts a module can name: its own, and those it imports.
 export function sharedNames(work: Work): ReadonlyMap<string, SharedFact> {
   const { tree, facts, file } = work.input;
   const found = new Map<string, SharedFact>();
@@ -72,7 +71,6 @@ export function reflectedBy(work: Work, fn: ComponentFunction): string[] {
   return [...usedAsShared(fn, stores)].sort();
 }
 
-// The context of a `<Name.Provider>` tag.
 function providedBy(work: Work, opening: JsxTagged): string | undefined {
   const name = providedContext(opening);
   return name !== undefined && isIdentifier(name) && work.shared.get(name.text)?.kind === "context" ? name.text : undefined;
@@ -149,7 +147,6 @@ export function readConsumers(work: Work): void {
   }
 }
 
-// Every `name.field` of a store or a live context becomes state of the component that reads it.
 export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) {
     ownNodes(component.fn, (node) => {
@@ -183,7 +180,6 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
 
 export const isProviderValue = (work: Work, attribute: JsxAttribute): boolean => providedBy(work, attribute.parent.parent as JsxTagged) !== undefined;
 
-// The channels whose readers must hear of an assignment to the state of a mask.
 export function sendsOf(component: { channels: readonly Channel[] }, mask: number): number {
   return component.channels.reduce((all, { fields }, index) => (fields.some(({ state }) => (mask & (1 << state.bit)) !== 0) ? all | (1 << index) : all), 0);
 }

@@ -161,7 +161,6 @@ export function findComponents(work: Work): void {
   });
 }
 
-// What a component renders or hands to another one without writing its JSX there.
 export function renderedNodes(work: Work, component: ComponentWork): Node[] {
   const found: Node[] = [];
   ownNodes(component.fn, (node) => {

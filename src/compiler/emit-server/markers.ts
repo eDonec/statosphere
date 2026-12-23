@@ -59,7 +59,6 @@ export function markerParts(
   return component.passive ? parts.map((part) => whenOwned(out, part)) : parts;
 }
 
-// An instance that no parent pushes to is written with nothing for client code.
 function whenOwned(out: Splice, part: Piece): Piece {
   return () => {
     out.insert('$own === undefined ? "" : ');

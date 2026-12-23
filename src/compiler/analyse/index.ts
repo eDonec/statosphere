@@ -89,7 +89,6 @@ export interface AnalyseInput {
   ids?: ReadonlyMap<string, string>;
   dev?: boolean;
   facts?: ReadonlyMap<string, Facts>;
-  // The static component to compile as part of a client-list row, instead of the live ones.
   part?: string;
 }
 
@@ -173,7 +172,6 @@ export interface ComponentSyntax {
   loopIndex: Map<Node, { name: string; reads: Range[] }>;
   marked: Map<Node, number>;
   direct: Set<Handler>;
-  // The declarations that `$use` starts, with the name of the live context.
   consumers: Map<number, string>;
 }
 

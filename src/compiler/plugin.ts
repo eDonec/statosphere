@@ -105,7 +105,6 @@ export interface ClientPluginOptions {
   session: Session;
   queries: Queries;
   srcDir: string;
-  // Whether a URL in the page is as the author wrote it: no `base`, and `urls: "directory"`.
   plainUrls: boolean;
   diagnostics: Diagnostic[];
   assets: Map<string, Uint8Array>;
@@ -516,7 +515,6 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return { path: resolve(root, file), suffix: `${partSuffix}${name}` };
   });
 
-  // A module that only client code imports has no model, and may declare a store.
   const analyseStores = (file: string, path: string): Analysis | undefined => {
     const tree = session.tree(path);
     if (!tree.text.includes("$store")) return undefined;

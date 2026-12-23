@@ -37,7 +37,6 @@ import { type ComponentWork, contains, liveComponents, rangeOf, refuse, reportAt
 import type { DerivedConstant, StateVariable } from "./model.ts";
 import { readResource } from "./resource.ts";
 
-// What stands for a state variable in the source: its name, or the member read of what holds it.
 export const accessOf = (id: Node, state: StateVariable): Node => (state.local === undefined ? id : id.parent);
 
 export function declarationOf(call: CallExpression): VariableDeclaration | undefined {
@@ -264,7 +263,6 @@ function mutation(work: Work, id: Node, name: string): { range: Node; method: st
   return { range: assignment, method: `an assignment to \`${source(work, node)}\``, fix };
 }
 
-// A member of a resource and a live prop cannot be assigned, so the fix makes a copy where one is read, or asks for new data.
 function memberFix(work: Work, changed: Node, resource: string | undefined): string {
   const callee = isCallExpression(changed) && isPropertyAccessExpression(changed.expression) ? changed.expression : undefined;
   const method = callee?.name.text;

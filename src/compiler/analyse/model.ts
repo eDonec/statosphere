@@ -31,10 +31,8 @@ export interface StoreModel {
   reflect: readonly { field: string; attribute: string }[];
 }
 
-// A context this module declares. `call` is the call of `$context` or `$context.live`.
 export interface ContextModel {
   name: string;
-  // Empty unless it is live.
   id: string;
   call: Range;
 }
@@ -47,9 +45,7 @@ export interface ComponentModel {
   id: string;
   island: Island;
   dev: boolean;
-  // Another instance of the same component may sit inside its root.
   nested: boolean;
-  // It renders another component, or HTML it is given.
   hosts: boolean;
   root: Range;
   rootHtml: boolean;
@@ -72,11 +68,8 @@ export interface ComponentModel {
   clients: readonly ClientBody[];
   controls: Controls;
   flush: FlushPlan;
-  // The live props in the order they are declared, which is the order a parent pushes them in.
   receives: readonly Received[];
-  // An instance runs client code only when its parent passes it a live value.
   passive: boolean;
-  // The stores with `reflect` that its code names.
   reflects: readonly string[];
   channels: readonly Channel[];
 }
@@ -84,17 +77,14 @@ export interface ComponentModel {
 export interface Received {
   state: StateVariable | undefined;
   fallback: Range | undefined;
-  // Where it is read as `props.name`.
   reads: Range[];
 }
 
-// A store or a live context a component uses, or a live context it provides.
 export interface Channel {
   kind: "store" | "context" | "provider";
   name: string;
   id: string | undefined;
   fields: readonly { name: string; state: StateVariable }[];
-  // Where the component assigns a field of a store or a context.
   writes: readonly { range: Range; field: string }[];
 }
 
@@ -185,7 +175,6 @@ export interface Assignment {
 
 export interface StateVariable {
   name: string;
-  // Set for what is read as a member of something: the name client code keeps it under.
   local?: string;
   origin?: "live" | "context" | "store";
   bit: number;
@@ -237,7 +226,6 @@ export interface MarkedElement {
   // The side of a branch this element is looked up from, and how many of it one such side holds.
   scope: number | undefined;
   each: "one" | "many";
-  // In a component that a row uses: where it stands under the root, as property reads.
   path?: string;
 }
 
@@ -288,7 +276,6 @@ export interface ClientList {
   parts: readonly RowPart[];
 }
 
-// A static component in a row that has something to fill. `file` and `name` are where it is declared.
 export interface RowPart {
   marker: number;
   tag: string;
@@ -313,9 +300,7 @@ export type BindingTarget =
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
   | { kind: "text" }
-  // One live prop of a child, by its place among the live props the child declares.
   | { kind: "pass"; slot: number; text: string | undefined }
-  // One prop of a static component in a row.
   | { kind: "part"; prop: string };
 
 export type Shape = "string" | "number" | "boolean" | "general";

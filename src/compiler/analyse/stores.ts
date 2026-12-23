@@ -19,6 +19,7 @@ import {
 } from "../ts/nodes.ts";
 import { rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { StoreModel } from "./model.ts";
+import { keyword } from "./state.ts";
 
 const outside = "A `$store` that is not `export const name = $store(initial, { … })` at module scope, with literal options,";
 
@@ -77,7 +78,7 @@ function readStore(work: Work, name: string, call: CallExpression): StoreModel |
 
 export function readStores(work: Work): void {
   const { tree } = work.input;
-  const known = new Map<Node, string>(moduleConstants(tree).map(({ value, name }) => [value, name]));
+  const known = new Map<Node, string>(moduleConstants(tree).filter(({ declaration }) => keyword(declaration) === "const").map(({ value, name }) => [value, name]));
   const exported = moduleExports(tree);
   const names = new Set([...exported.declarations.flatMap(topLevelNames), ...exported.lists.flatMap(({ specifiers }) => specifiers.map(({ local }) => local))]);
   walk(tree, (node) => {

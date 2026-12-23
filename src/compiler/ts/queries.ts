@@ -19,7 +19,6 @@ export interface Queries {
   literals(type: Type): readonly string[] | undefined;
   shape(type: Type): Shape;
   holdsHtml(type: Type): boolean;
-  // Whether what it renders can hold elements.
   rendersHtml(type: Type): boolean;
 }
 

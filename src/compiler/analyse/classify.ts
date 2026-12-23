@@ -555,7 +555,6 @@ export function classify(work: Work, names: Names): void {
       const maskIn = (attribute: JsxAttribute): number => {
         const value = valueOfAttribute(attribute);
         const inner = value === undefined ? undefined : unwrap(value);
-        // A function passed down is SS1201, whatever it reads.
         return value === undefined || (inner !== undefined && names.get(inner)?.own?.kind === "function") ? 0 : readMask(component, names, value);
       };
       const pass = passOf(work, opening, (attribute) => maskIn(attribute) !== 0);

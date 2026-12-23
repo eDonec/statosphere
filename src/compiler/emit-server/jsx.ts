@@ -63,12 +63,9 @@ export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
   skipsHandlers(opening: JsxTagged): boolean;
   island(opening: JsxTagged): boolean;
-  // What a child's root carries for the parent that passes it live props.
   own(opening: JsxTagged): readonly Piece[];
-  // The marker of a static component in a client-list row, for its root.
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   passive(node: Node): boolean;
-  // The names of the live contexts that the component whose root this is provides.
   provided(root: Node): readonly string[];
   projection(expression: Node): [Projection, number] | undefined;
   clientList(expression: Node): ClientList | undefined;
