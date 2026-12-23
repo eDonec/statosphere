@@ -6,6 +6,7 @@ import { decodeReferences, voidElements } from "../html-tables.ts";
 import {
   type ArrowFunction,
   type CallExpression,
+  type ComponentFunction,
   findJsxAttribute,
   type FunctionExpression,
   type Identifier,
@@ -51,7 +52,7 @@ import { innerLoop, isHtml, placeOf } from "./markers.ts";
 import type { ComponentFact } from "./facts.ts";
 import { factOf } from "./load.ts";
 import type { Binding, ClientList, Conditional, DerivedConstant, MarkedElement, RowParameter } from "./model.ts";
-import { readPart } from "./parts.ts";
+import { elementOfComponent, readPart } from "./parts.ts";
 import { memberOf } from "./resource.ts";
 import { reportMutating } from "./state.ts";
 import { hostNames, isHostElement } from "./tags.ts";
@@ -155,8 +156,8 @@ export function isChain(component: ComponentWork, names: Names, derived: Derived
   return rootOf(component, names, argument)?.kind === "source";
 }
 
-export function resultOf(fn: ArrowFunction | FunctionExpression): Node | undefined {
-  if (!isBlock(fn.body)) return fn.body;
+export function resultOf(fn: ComponentFunction): Node | undefined {
+  if (fn.body === undefined || !isBlock(fn.body)) return fn.body;
   const returned: Node[] = [];
   walk(fn.body, (node) => {
     if (isFunctionLike(node)) return false;
@@ -169,7 +170,7 @@ export function resultOf(fn: ArrowFunction | FunctionExpression): Node | undefin
 function nameOfResult(result: Node | undefined): string {
   if (result === undefined) return "one of several results";
   if (isJsxFragment(result)) return "a fragment";
-  if (isJsxElementLike(result)) return `the component \`<${jsxTagName(openingOf(result as SideElement))}>\``;
+  if (isJsxElementLike(result)) return `the component \`<${jsxTagName(openingOf(result as SideElement))}>\`, which is not known to return one host element`;
   return "an expression";
 }
 
@@ -178,13 +179,19 @@ const openingOf = (element: SideElement): JsxTagged => (isJsxElement(element) ? 
 function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client: boolean): SideElement | undefined {
   const returned = resultOf(callback);
   const result = returned === undefined ? undefined : unwrapAll(returned);
-  if (result === undefined || !(isJsxElement(result) || isJsxSelfClosingElement(result)) || !isHostElement(work.tags, openingOf(result))) {
+  const isElement = result !== undefined && (isJsxElement(result) || isJsxSelfClosingElement(result));
+  const isHost = isElement && isHostElement(work.tags, openingOf(result));
+  const written = isElement && !isHost ? elementOfComponent(work, factOf(work, openingOf(result))) : undefined;
+  if (!isElement || (!isHost && written === undefined)) {
     reportAt(work, ss1300, result ?? callback, nameOfResult(result));
     return undefined;
   }
   const opening = openingOf(result);
-  const hidden = findJsxAttribute(opening, "hidden");
-  if (hidden !== undefined && !client) refuse(work, hidden, "A `hidden` attribute on the row of a projection, which sets it,", "none");
+  const hidden = findJsxAttribute(written === undefined ? opening : openingOf(written), "hidden");
+  if (hidden !== undefined && !client) {
+    if (written === undefined) refuse(work, hidden, "A `hidden` attribute on the row of a projection, which sets it,", "none");
+    refuse(work, opening.tagName, `A \`hidden\` attribute on the element of \`<${jsxTagName(opening)}>\` as the row of a projection, which sets it,`, "none");
+  }
   const key = findJsxAttribute(opening, "key");
   if (key !== undefined && (!client || keyOf(key) !== undefined)) return result;
   reportAt(work, ss1301, opening.tagName, jsxTagName(opening));
@@ -344,7 +351,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
     const opening = openingOf(node);
     const fact = isHostElement(work.tags, opening) ? undefined : factOf(work, opening);
     if (fact?.liveness === "static" || fact?.liveness === "live") {
-      const found = readPart(work, opening, fact);
+      const found = readPart(work, opening, fact, node === form.row);
       if (found !== "reported" && sides.has(node)) refuse(work, opening, "A component as the side of a branch in a client-list row", "none");
       part(node, opening.tagName, found);
       return false;
@@ -464,6 +471,7 @@ export function setProjections(work: Work): void {
         source: rangeOf(list.source),
         optional: work.input.tree.text.slice(list.list.getStart(), list.site.arguments[0]?.getStart()).includes("?."),
         mask: reads,
+        component: !isHostElement(work.tags, openingOf(list.row)),
         scope: component.elements.find(({ marker }) => marker === element)?.scope,
       });
     }

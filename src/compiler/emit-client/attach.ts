@@ -291,7 +291,7 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
   const { used, listed } = lookups(component, flush, refs);
   const named = refs.filter((ref) => refLocal(component, ref).startsWith("$r_"));
   const owned = component.nested && (used.size > 0 || named.length > 0 || component.handlers.some((handler) => handler.delegated));
-  if (owned) out.insert(`${indent}const $own = ($el) => $el.${passesDown(component) ? "parentElement." : ""}closest("[data-c=${component.id}]") === $root;\n`);
+  if (owned) out.insert(`${indent}const $own = ($el) => $el.${passesDown(component) || component.projections.some((list) => list.component) ? "parentElement." : ""}closest("[data-c=${component.id}]") === $root;\n`);
   if (sharesLookup(component, used)) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);
   for (const marker of [...listed].sort((a, b) => a - b)) out.insert(`${indent}const $l${marker} = [];\n`);
   writeLookupsIn({ out, component, source, used, listed }, undefined, indent);

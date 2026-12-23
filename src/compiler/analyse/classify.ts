@@ -352,6 +352,15 @@ function styleParts(component: ComponentWork, names: Names, expression: JsxExpre
     .filter((initialiser) => readMask(component, names, initialiser) !== 0);
 }
 
+// An entry of a `class` object is written as its value alone, so its short form has no name to repeat.
+function isClassEntry(work: Work, entry: Node): boolean {
+  let value = entry.parent;
+  while (isWrapper(value.parent)) value = value.parent;
+  const expression = value.parent;
+  if (!isJsxExpression(expression) || !isJsxAttribute(expression.parent)) return false;
+  return jsxAttributeName(expression.parent).toLowerCase() === "class" && jsxPlace(work, expression) === "host-attribute";
+}
+
 export function hostOf(expression: JsxExpression): Node {
   const parent = expression.parent;
   if (isJsxAttribute(parent)) {
@@ -405,7 +414,7 @@ function checkPositions(work: Work, component: ComponentWork, names: Names, read
   }
 }
 
-function markClientCode(component: ComponentWork, names: Names, inRow: boolean): Node[] {
+function markClientCode(work: Work, component: ComponentWork, names: Names, inRow: boolean): Node[] {
   const { syntax } = component;
   const queue: Node[] = [];
   const roots: Node[] = [];
@@ -438,7 +447,7 @@ function markClientCode(component: ComponentWork, names: Names, inRow: boolean):
         markFunction(own.fn);
       } else if (own.kind === "derived" && !isPureWrite(id)) {
         const { derived } = own;
-        const read = { range: rangeOf(id), name: derived.names.indexOf(id.text), shorthand: isShorthandPropertyAssignment(id.parent) };
+        const read = { range: rangeOf(id), name: derived.names.indexOf(id.text), shorthand: isShorthandPropertyAssignment(id.parent) && !isClassEntry(work, id.parent) };
         derived.reads = [...derived.reads, read];
         const argument = syntax.derivedCalls.get(derived)?.arguments[0];
         if (argument !== undefined) queue.push(argument);
@@ -567,7 +576,7 @@ export function classify(work: Work, names: Names): void {
         syntax.bindings.push({ expression, element, reads, pass });
       }
     }
-    const roots = markClientCode(component, names, work.input.part !== undefined);
+    const roots = markClientCode(work, component, names, work.input.part !== undefined);
     checkPositions(work, component, names, reads);
     reportRaw(work, names, roots);
     for (const fn of syntax.bodyFunctions) {

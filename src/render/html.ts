@@ -86,7 +86,7 @@ export function $t(child: unknown): Part {
 export function $m(mark: readonly string[], part: Part | Html): Part {
   return map(part instanceof Html ? part.html : part, (html) => {
     const end = /^<[^\s/>]+/.exec(html)?.[0].length;
-    if (end === undefined) throw new Error("A component in a client-list row returned something other than one host element.");
+    if (end === undefined) throw new Error("A component in the row of a list returned something other than one host element.");
     return html.slice(0, end) + mark.join("") + html.slice(end);
   });
 }

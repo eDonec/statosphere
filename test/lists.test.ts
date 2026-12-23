@@ -15,6 +15,8 @@ const list = (chain: string, before = "", rest = ""): string =>
     "}",
     "",
   ].join("\n");
+const itemRow = (key = "row.id", attribute = ""): string =>
+  `${list("rows.slice(n)").replace("<li key={row.id}>{row.name}</li>", `<Item key={${key}} row={row} />`)}function Item({ row }: { row: Row }) {\n  return <li${attribute}>{row.name}</li>;\n}\n`;
 const control = (body: string, before = ""): string =>
   ["export function Box() {", '  let s = $state("");', "  let n = $state(0);", `  ${before}`, `  return <form>${body}</form>;`, "}", ""].join("\n");
 const input = "<input value={s} onInput={(e) => (s = e.currentTarget.value)} />";
@@ -42,6 +44,7 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
   ["a chain after an optional one on the next line", list("data?.rows\n  .slice(n)\n  ", "const data = rows.length > 0 ? { rows } : null;"), ["$p0?\n  .slice(n)"], []],
   ["a computed key after an optional chain", control("<b title={data?.labels[lang]} onClick={() => (lang = 'b')}>x</b>", "let lang = $state<'a' | 'b'>('a'); const data = globalThis.name ? { labels: { a: '1', b: '2' } } : null;"), ["$p0?.[lang]"], []],
   ["a void root written with a closing tag keeps data-p", control("").replace(/return .*;/, "return <input onClick={() => console.log(label)}></input>;").replace("Box()", "Box({ label }: { label: string })"), ["$root.dataset.p"], ["data-d"]],
+  ["a row that is a component is found by the marker on its element", itemRow(), ["$root.querySelectorAll(\"[data-r=", "$el.hidden = !"], []],
   ["a control is read before a listener or a `$client` body can run", control(input, "$client(() => { n = 1; }); $effect(() => { document.title = s; });"), ["$live", "$sync();\n  addEventListener(\"pageshow\", $sync);\n  $e0.addEventListener"], []],
   ["state alone is read back and synced", control(input), ["if (s !== (s = $e0.value)) $flush();", 'addEventListener("pageshow", $sync);'], []],
   ["a control that is only written has its own bit beside an effect", control(`${input}<input type="checkbox" checked={s === "a"} /><b onClick={() => (n += 1)}>{n}</b>`, "$effect(() => { document.title = s; });"), ["$dirty |= 8;", "$dirty = $live = 4;"], []],
@@ -71,6 +74,8 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a projection in a loop", inline("{rows.map((o) => <ul>{rows.slice(n).map((r) => <li key={r.id}>x</li>)}</ul>)}"), /inside a loop/],
   ["a projection in `<svg>`", inline("<svg>{rows.slice(n).map((r) => <circle key={r.id} />)}</svg>"), /inside `<svg>` or `<math>`/],
   ["`hidden` on a row", list("rows.slice(n)").replace("<li ", "<li hidden "), /`hidden` attribute on the row/],
+  ["`hidden` on the element of a component that is a row", itemRow("row.id", " hidden={row.id > 1}"), /`hidden` attribute on the element of `<Item>`/],
+  ["a `key` that reads state on a component", itemRow("row.id + n"), /key/],
   ["a `key` that reads state", list("rows.slice(n)").replace("key={row.id}", "key={row.id + n}"), /key/],
   ["the whole array read beside a source the build cuts", list("rows.filter((r) => r.id > 1).filter((r) => rows.indexOf(r) >= n)"), /whole of `rows`/],
   ["a `$derived` source with no state that is read elsewhere", list("some.slice(n)", "const some = $derived(rows.filter((r) => r.id > 1));", "<b>{some.length - n}</b>"), /plain `const`/],

@@ -257,6 +257,7 @@ export interface Projection {
   source: Range;
   optional: boolean;
   mask: number;
+  component: boolean;
   scope: number | undefined;
 }
 

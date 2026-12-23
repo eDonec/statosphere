@@ -36,7 +36,7 @@ import {
 import { decodeReferences } from "../html-tables.ts";
 import type { ComponentFact } from "./facts.ts";
 import { type ComponentWork, type HostElement, rangeOf, refuse, refuseAt, reportAt, type Work } from "./index.ts";
-import { type ClientListForm, rowBindings } from "./lists.ts";
+import { type ClientListForm, resultOf, rowBindings } from "./lists.ts";
 import type { Names } from "./captures.ts";
 import type { RowPart } from "./model.ts";
 import { holdsJsx } from "./classify.ts";
@@ -146,6 +146,21 @@ export function rowRoot(fn: ComponentFunction): HostElement | Problem {
   return problem ?? root;
 }
 
+// The one host element a component returns, or nothing where the compiler cannot say which one that is.
+export function elementOfComponent(work: Work, fact: ComponentFact | undefined): HostElement | undefined {
+  if (fact === undefined) return undefined;
+  const fn = declarationOf(work, fact).fn;
+  const result = fn === undefined ? undefined : resultOf(fn);
+  const root = result === undefined ? undefined : unwrapAll(result);
+  return root !== undefined && (isJsxElement(root) || isJsxSelfClosingElement(root)) && isHostTag(openingOf(root)) ? root : undefined;
+}
+
+function declarationOf({ input }: Work, fact: ComponentFact): { tree: SourceFile; file: string; fn: ComponentFunction | undefined } {
+  const path = resolve(input.root, fact.file);
+  const tree = path === resolve(input.root, input.file) ? input.tree : input.session.tree(path);
+  return { tree, file: relative(input.root, path).split(sep).join("/"), fn: componentFunctions(tree).get(fact.name === "default" ? "" : fact.name) };
+}
+
 export function pathTo(element: Node, root: Node): string {
   if (element === root) return "";
   const { parent } = element;
@@ -220,15 +235,11 @@ export function numberPart(work: Work, component: ComponentWork): void {
 
 const buildOnly: ReadonlySet<string> = new Set(["key", "ref", "use", "load"]);
 
-export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact): { part: RowPart; filled: JsxAttribute[] } | "reported" {
-  const { input } = work;
+export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, isRow: boolean): { part: RowPart; filled: JsxAttribute[] } | "reported" {
   const tag = jsxTagName(opening);
   const no = (node: Node, what: string): never => refuse(work, node, `${what} \`<${tag}>\` in a client-list row`, "none");
   if (isJsxElement(opening.parent) && opening.parent.openingElement === opening && significant(opening.parent.children).length > 0) no(opening.parent, "Children of");
-  const path = resolve(input.root, fact.file);
-  const file = relative(input.root, path).split(sep).join("/");
-  const tree = path === resolve(input.root, input.file) ? input.tree : input.session.tree(path);
-  const fn = componentFunctions(tree).get(fact.name === "default" ? "" : fact.name);
+  const { tree, file, fn } = declarationOf(work, fact);
   const live = fact.liveness === "live";
   if (fn !== undefined && calls(fn, new Set(["$client"]))) {
     reportAt(work, ss1311, opening.tagName, tag);
@@ -243,6 +254,7 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact): {
     if (isJsxSpreadAttribute(attribute)) return no(attribute, "A spread on");
     if (!isJsxAttribute(attribute)) continue;
     const name = jsxAttributeName(attribute);
+    if (isRow && name === "key") continue;
     if (buildOnly.has(name)) no(attribute, `A \`${name}\` attribute on`);
     const value = attribute.initializer;
     if (value !== undefined && !isJsxExpression(value) && isJsxElementLike(value)) no(value, "JSX in an attribute of");

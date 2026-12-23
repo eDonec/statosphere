@@ -93,7 +93,12 @@ const refused: readonly (readonly [string, string, string, string, string])[] = 
 
 const reported: readonly (readonly [string, string, string, string])[] = [
   ["a row that is a ternary", box("<ul>{items.map((p) => p.done ? <li key={p.id}>a</li> : <li key={p.id}>b</li>)}</ul>"), "SS1300", "p.done"],
-  ["a row that is a component", box("<ul>{items.map((p) => <Plain key={p.id} />)}</ul>"), "SS1300", "<Plain"],
+  ["a row that is a fragment", box("<ul>{items.map((p) => <>{p.name}</>)}</ul>"), "SS1300", "<>{p.name}"],
+  ["a row that is a component returning a component", box("<ul>{items.map((p) => <Pair key={p.id} a={p.name} />)}</ul>", "", pair("<Plain />")), "SS1300", "<Pair"],
+  ["a row that is a component with two results", box("<ul>{items.map((p) => <Pair key={p.id} a={p.name} />)}</ul>", "", pair("a ? <b>x</b> : <i>y</i>")), "SS1300", "<Pair"],
+  ["a row that is a component held in a member", box("<ul>{items.map((p) => <kit.Plain key={p.id} />)}</ul>", "", "const kit = { Plain };"), "SS1300", "<kit.Plain"],
+  ["a row that is a component with no key", box("<ul>{items.map((p) => <Plain />)}</ul>"), "SS1301", "Plain />"],
+  ["a row that is a component with a `$client` body", box("<ul>{items.map((p) => <Timer key={p.id} />)}</ul>"), "SS1311", "Timer key"],
   ["a row with no key", box("<ul>{items.map((p) => <li>{p.name}</li>)}</ul>"), "SS1301", "li>{p.name}"],
   ["a child of a JSX type", box(row("{p.icon}")), "SS1310", "p.icon"],
   ["a child of type `any`", box(row("{p.loose}")), "SS1310", "p.loose"],
@@ -113,6 +118,9 @@ const reported: readonly (readonly [string, string, string, string])[] = [
 ];
 
 const written: readonly (readonly [string, string, readonly string[], readonly string[]])[] = [
+  ["a row that is a component is filled through the row itself", box("<ul>{items.map((p) => <Pair key={p.id} a={p.name + q} />)}</ul>", "", pair("<li>{a}</li>")), ["$Pair($row, { a: p.name + q });"], ["querySelector(\"[data-r=ocjm2"]],
+  ["a row that is a component given nothing has nothing to fill", box("<ul>{items.map((p) => <Plain key={p.id} />)}</ul>"), ["const $fill1 = ($row, p) => {\n  };"], ["$Plain"]],
+  ["a class entry in its short form is written as the long one", box(row("x", " class={{ on, label, q }}"), "const on = $derived(q === \"a\");"), ['$row.className = [($d_on()) && "on", (label) && "label", (q) && "q"].filter(Boolean).join(" ")'], ["on: "]],
   ["literals stay in the skeleton", box(row('a{" "}<b title={"x"} tabindex={0} style={{ color: "red" }}>b</b>')), ["const $fill1 = ($row, p, i) => {\n  };"], ["$row."]],
   ["a style writes the entries that are not literal", box(row("x", ' style={{ color: "red", width: p.name }}')), ['$row.style.setProperty("width", p.name)'], ["color"]],
   ["a value of the instance is a capture", box(row("{label}")), ["$row.textContent = label"], []],

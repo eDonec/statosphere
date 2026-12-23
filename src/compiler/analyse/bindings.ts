@@ -17,6 +17,7 @@ import {
   isLiteralInitialiser,
   isObjectLiteralExpression,
   isPropertyAssignment,
+  isShorthandPropertyAssignment,
   isSourceFile,
   isStringLiteral,
   type JsxAttribute,
@@ -89,6 +90,7 @@ function classEntries(work: Work, value: Node): ClassEntry[] | undefined {
   }
   if (!isObjectLiteralExpression(value)) return undefined;
   return value.properties.map((entry) => {
+    if (isShorthandPropertyAssignment(entry)) return { name: entry.name.getText(), value: rangeOf(entry.name) };
     const key = keyOf(entry);
     if (key === undefined || !isPropertyAssignment(entry)) refuseClass(work, entry);
     return { name: key, value: rangeOf((entry as { initializer: Node }).initializer) };

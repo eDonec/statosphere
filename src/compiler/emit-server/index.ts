@@ -147,10 +147,20 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       return found === undefined || passed !== true ? undefined : { test: ownTest(found[0]), pieces: markerParts(out, helpers, found[0], found[1], source, "data-o") };
     },
     inRow(opening: JsxTagged) {
+      const at = opening.getStart();
+      for (const component of live) {
+        for (const list of component.lists) {
+          const element = list.elements.find((found) => found.opening.start === at);
+          const part = list.parts.find(({ marker }) => marker === element?.marker);
+          if (element !== undefined && part !== undefined) return { part, mark: marked.has(at) ? markerParts(out, helpers, component, element, source) : [] };
+        }
+      }
+      return undefined;
+    },
+    rowMark(opening: JsxTagged) {
       const [component, element] = marked.get(opening.getStart()) ?? [];
-      const part = component?.lists.flatMap(({ parts }) => parts).find(({ marker }) => marker === element?.marker);
-      if (component === undefined || element === undefined || part === undefined) return undefined;
-      return { part, mark: markerParts(out, helpers, component, element, source) };
+      if (component === undefined || element === undefined || !component.projections.some((list) => list.component && list.element === element.marker)) return undefined;
+      return markerParts(out, helpers, component, element, source).slice(0, 1);
     },
     passive: (node: Node) => ownerAt(node)?.passive === true,
     island: (opening: JsxTagged) => (roots.get(opening.getStart())?.island ?? "never") !== "never",
