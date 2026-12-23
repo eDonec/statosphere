@@ -18,6 +18,7 @@ import {
   $pick,
   $r,
   $row,
+  $rows,
   $select,
   $t,
   $textarea,
@@ -31,6 +32,7 @@ import {
   type RenderContext,
   serialise,
 } from "../src/render/index.ts";
+import type { Row } from "../src/render/list.ts";
 import { raw } from "../src/render/raw.ts";
 import { scan } from "../src/render/scan.ts";
 
@@ -811,6 +813,44 @@ describe("the value of a <select> and of a <textarea>", () => {
     assert.equal($textarea("\nx"), "\n\nx");
     assert.equal($textarea(null), "");
     assert.equal($textarea(0), "0");
+  });
+});
+
+describe("$rows", () => {
+  const skeleton = new Html("<li data-r=\"x1\"></li>");
+  const li = (item: { id: unknown; name?: string }): ReturnType<typeof $row> => $row(item.id, new Html(`<li a=">" data-r="x1"><b>${item.name ?? ""}</b></li>`));
+  const rendered = async (items: readonly { id: unknown }[] | null | undefined, row = li) => {
+    const ctx = createContext(site);
+    const part = await $rows(ctx, "src/a.tsx", 1, 2, "x0", items, row, skeleton);
+    return { html: part as string, codes: finish(ctx, "").usage.diagnostics.map(({ code, start, end }) => `${code} ${start} ${end}`) };
+  };
+  const template = '<template data-t="x0"><li data-r="x1"></li></template>';
+
+  test("writes each row with an escaped data-k as the last attribute of its root, then the template", async () => {
+    const { html, codes } = await rendered([{ id: 'a"<&' }, { id: 2 }]);
+    assert.equal(html, `<li a=">" data-r="x1" data-k="a&quot;&lt;&amp;"><b></b></li><li a=">" data-r="x1" data-k="2"><b></b></li>${template}`);
+    assert.deepEqual(codes, []);
+  });
+
+  test("writes the template alone for no items, for a missing source and in a side that is not shown", async () => {
+    for (const items of [[], null, undefined]) assert.equal((await rendered(items)).html, template);
+  });
+
+  test("waits for rows that are promises, and keeps their order", async () => {
+    const later = async (item: { id: unknown }): Promise<Row> => {
+      if (item.id === 1) await new Promise((done) => setTimeout(done, 5));
+      return li(item) as Row;
+    };
+    assert.match((await rendered([{ id: 1 }, { id: 2 }], later as typeof li)).html, /data-k="1".*data-k="2".*<template/);
+  });
+
+  test("reports SS2040 for a repeated key and a key of another type, and allows one item twice and any number of rows", async () => {
+    assert.deepEqual((await rendered([{ id: 1 }, { id: "1" }])).codes, ["SS2040 1 2"]);
+    assert.deepEqual((await rendered([{ id: undefined }])).codes, ["SS2040 1 2"]);
+    const ctx = createContext(site);
+    $rows(ctx, "src/a.tsx", 1, 2, "x0", ["a", "a"], (_, index) => $row(index, new Html("<li></li>")), skeleton);
+    assert.deepEqual(finish(ctx, "").usage.diagnostics, []);
+    assert.deepEqual((await rendered(Array.from({ length: 2001 }, (_, id) => ({ id })))).codes, []);
   });
 });
 

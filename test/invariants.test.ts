@@ -14,7 +14,7 @@ type Tree = ReadonlyMap<string, Buffer>;
 
 const exampleSite = join(repoRoot, "examples", "site");
 
-const laterNames = ["data-x", "data-o", "data-k"];
+const laterNames = ["data-x", "data-o"];
 
 function scriptElements(html: string): number {
   return html.match(/<script[\s/>]/gi)?.length ?? 0;
@@ -60,9 +60,17 @@ function elements(html: string): Element[] {
   return found;
 }
 
+// The rows of a client list are the run of elements that ends at the row template of the same parent.
+function isListRow(all: readonly Element[], row: Element): boolean {
+  const parent = row.ancestors.at(-1);
+  const next = all.slice(all.indexOf(row) + 1).find((other) => other.ancestors.at(-1) === parent && !other.attributes.has("data-k"));
+  return next?.tag === "template" && next.attributes.has("data-t");
+}
+
 function markerProblems(html: string): string[] {
   const problems: string[] = [];
-  for (const element of elements(html)) {
+  const all = elements(html);
+  for (const element of all) {
     const has = (name: string): boolean => element.attributes.has(name);
     for (const name of ["data-p", "data-l", "data-enhanced"]) {
       if (has(name) && !has("data-c")) problems.push(`<${element.tag} ${name}> without data-c`);
@@ -77,6 +85,7 @@ function markerProblems(html: string): string[] {
     }
     const load = element.attributes.get("data-l");
     if (load !== undefined && !/^(visible|idle|interact|media:.*\S.*)$/s.test(load)) problems.push(`<${element.tag} data-l="${load}"> is no load strategy`);
+    if (has("data-k") && !isListRow(all, element)) problems.push(`<${element.tag} data-k> is not a row before its template`);
     if (has("data-t") && element.tag !== "template") problems.push(`<${element.tag} data-t> is not a template`);
     for (const name of ["data-r", "data-t"]) {
       const marker = element.attributes.get(name);
@@ -139,7 +148,10 @@ function innerHtmlUses(contents: Buffer): number {
 }
 
 function uncheckedUrls(code: string): string[] {
-  return [...code.matchAll(/\.setAttribute\("(href|src|action|formaction|poster|xlink:href)",(?!\s*\$safeUrl\()/gi)].map((match) => match[1] as string);
+  const checked = new Set([...code.matchAll(/const (\$v\d+) = [^;\n]* \? null : \$safeUrl\(/g)].map((match) => match[1]));
+  return [...code.matchAll(/\.setAttribute\("(href|src|action|formaction|poster|xlink:href)",(?!\s*\$safeUrl\()\s*(\$v\d+(?=\)))?/gi)]
+    .filter((match) => !checked.has(match[2] ?? ""))
+    .map((match) => match[1] as string);
 }
 
 function reservedAttributes(html: string): string[] {
@@ -285,6 +297,8 @@ describe("the output of examples/site", () => {
 
   test("the URL scan finds an attribute set without safeUrl, and passes a checked one and other names", () => {
     assert.deepEqual(uncheckedUrls('$e0.setAttribute("href", to);\n$e1.setAttribute("SRC",(a, $safeUrl(b, 1)));'), ["href", "SRC"]);
+    assert.deepEqual(uncheckedUrls('const $v0 = $u0 == null ? null : $safeUrl(String($u0), 0);\n$row.setAttribute("href", $v0);'), []);
+    assert.deepEqual(uncheckedUrls('const $v0 = $u0 == null ? null : String($u0);\n$row.setAttribute("href", $v0); $row.setAttribute("src", $v1);'), ["href", "src"]);
     assert.deepEqual(uncheckedUrls('$e0.setAttribute("href", $safeUrl(to, 0)); $e1.setAttribute("srcset", a); $e2.setAttribute("title", b);'), []);
   });
 
@@ -357,6 +371,18 @@ describe("the output of examples/site", () => {
     assert.deepEqual(markerProblems('<div data-c="abcd"><script>"<b data-r=x>"</script><b data-r="abcd0">b</b></div>'), []);
   });
 
+  test("the marker scan finds a data-k that no row template of the same parent follows", () => {
+    const template = '<template data-t="abcd0"><li></li></template>';
+    const list = (inner: string): string => `<ul data-c="abcd">${inner}</ul>`;
+    assert.deepEqual(markerProblems(list(`<li>x</li><li data-k="a &amp; b"><b>x</b></li><li data-k="">y</li>${template}<li>z</li>`)), []);
+    const problem = "<li data-k> is not a row before its template";
+    assert.deepEqual(markerProblems(list('<li data-k="a">x</li>')), [problem]);
+    assert.deepEqual(markerProblems(list(`<li data-k="a">x</li><li>y</li>${template}`)), [problem]);
+    assert.deepEqual(markerProblems(list(`${template}<li data-k="a">x</li>`)), [problem]);
+    assert.deepEqual(markerProblems(list(`<li><p data-k="a">x</p></li>${template}`)), ["<p data-k> is not a row before its template"]);
+    assert.ok(fixturePages().some(([, html]) => html.includes(' data-k="')), "a fixture page has rows of a client list");
+  });
+
   test("the reserved attribute scan finds every name of a later milestone on an element, and not in text or values", () => {
     for (const name of laterNames) {
       assert.deepEqual(reservedAttributes(`<div class="a" ${name}="1">x</div>`), [`<div ${name}>`]);
@@ -364,8 +390,8 @@ describe("the output of examples/site", () => {
       assert.deepEqual(reservedAttributes(`<p title="${name}=1">${name}="2"</p>`), []);
     }
     assert.deepEqual(reservedAttributes('<a data-cc="1" data-count href="/">x</a><b data-c="x" data-r="x0">b</b>'), []);
-    assert.deepEqual([...laterNames, "data-c", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-enhanced"].sort(), [...compilerAttributes].sort());
-    assert.deepEqual(reservedAttributes("<input data-k disabled>"), ["<input data-k>"]);
+    assert.deepEqual([...laterNames, "data-c", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-k", "data-enhanced"].sort(), [...compilerAttributes].sort());
+    assert.deepEqual(reservedAttributes("<input data-x disabled>"), ["<input data-x>"]);
   });
 });
 

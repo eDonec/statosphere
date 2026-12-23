@@ -182,7 +182,7 @@ describe("the dev form of the client variant", () => {
 
   test("the flush runs as the instance, and so does the code after each `await`, in a `catch` and a `finally` too", () => {
     const text = code("waits.tsx");
-    assert.match(text, /import \{ \$find, \$freeze, \$instance, \$loop, \$same, \$shown \} from "stato:dev";/);
+    assert.match(text, /import \{ \$find, \$freeze, \$instance, \$keys, \$loop, \$same, \$shown \} from "stato:dev";/);
     assert.match(text, /export function \$Late\(\$root\) \{\n {2}const \$me = \$instance\(\);\n/);
     assert.match(text, /const \$flush = \$me\.bind\(\(\) => \{\n[\s\S]*?\n {2}\}\);\n/);
     const near = (needle: string): string => text.split("\n").find((line) => line.includes(needle)) ?? "";

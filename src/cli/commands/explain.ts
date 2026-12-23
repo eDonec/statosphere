@@ -20,13 +20,18 @@ function tagOf(source: string, { wrapper, opening }: MarkedElement): string {
 
 function usesOf(component: ComponentModel, marker: number): string[] {
   const uses: [string, boolean][] = [
-    ["binding", component.bindings.some(({ element }) => element === marker)],
+    ["binding", [...component.bindings, ...component.lists.flatMap(({ bindings }) => bindings)].some(({ element }) => element === marker)],
     ["handler", component.handlers.some(({ element }) => element === marker)],
     ["ref", component.refs.some(({ elements }) => elements.includes(marker))],
-    ["row", component.projections.some(({ element }) => element === marker)],
+    ["row", component.projections.some(({ element }) => element === marker) || component.lists.some(({ root }) => root === marker)],
     ["branch", component.conditionals.some(({ sides }) => sides.some((side) => side.marker === marker))],
   ];
   return uses.flatMap(([use, used]) => (used ? [use] : []));
+}
+
+function markersOf({ elements, lists }: ComponentModel): { marker: number; element: MarkedElement | undefined }[] {
+  const inRows = lists.flatMap((list) => [{ marker: list.marker, element: undefined }, ...list.elements.map((element) => ({ marker: element.marker, element }))]);
+  return [...elements.map((element) => ({ marker: element.marker, element })), ...inRows].sort((a, b) => a.marker - b.marker);
 }
 
 function fieldsOf(fields: Fields): string {
@@ -44,10 +49,10 @@ function capturesOf(source: string, component: ComponentModel): string[] {
 
 function partsOf({ analysis, component }: Found, server: string): [title: string, text: string][] {
   const { source, model } = analysis;
-  const { name, id, live, elements } = component;
+  const { name, id, live } = component;
   return [
     ["component", [`file: ${model.file}`, `name: ${name}`, `id: ${live ? id : "none"}`, live ? "live" : "static"].join("\n")],
-    ["markers", elements.map((element) => [element.marker, tagOf(source, element), ...usesOf(component, element.marker)].join(" ")).join("\n")],
+    ["markers", markersOf(component).map(({ marker, element }) => [marker, element === undefined ? "template" : tagOf(source, element), ...usesOf(component, marker)].join(" ")).join("\n")],
     ["captures", capturesOf(source, component).join("\n")],
     ["server", server],
     ...(live ? [["client", emitClient({ sourceText: source, model }).code] as [string, string]] : []),

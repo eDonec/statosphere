@@ -14,6 +14,7 @@ import ss4001 from "../compiler/diagnostics/ss4001.ts";
 import ss4002 from "../compiler/diagnostics/ss4002.ts";
 import ss4003 from "../compiler/diagnostics/ss4003.ts";
 import ss4004 from "../compiler/diagnostics/ss4004.ts";
+import ss4005 from "../compiler/diagnostics/ss4005.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
 import { type Compiled, createSiblingCache, isSiteModule, isTyped, publicPath, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
 import { openSession, type Session, type SessionOptions } from "../compiler/ts/session.ts";
@@ -402,10 +403,12 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         code === "SS4004"
           ? index === -1
             ? component.root
-            : component.elements.find((e) => e.marker === index)?.opening
+            : (component.elements.find((e) => e.marker === index)?.opening ?? component.lists.find((list) => list.marker === index)?.site)
           : code === "SS4002"
             ? component.effects[index]?.statement
-            : component.bindings[index]?.expression;
+            : code === "SS4005"
+              ? component.lists[index]?.site
+              : component.bindings[index]?.expression;
       if (range === undefined) return undefined;
       const [first = "", second = ""] = values;
       if (code === "SS4003" && !/^[\w -]+$/.test(first)) return undefined;
@@ -418,7 +421,9 @@ export function createDevSite(options: DevSiteOptions): DevSite {
               ? [ss4003.message(first), ss4003.fix(first)]
               : code === "SS4004"
                 ? [ss4004.message(component.name), ss4004.fix(component.name)]
-                : [];
+                : code === "SS4005"
+                  ? [ss4005.message(first), ss4005.fix(first)]
+                  : [];
       if (message === undefined || fix === undefined) return undefined;
       const diagnostic: Diagnostic = {
         code: code as Diagnostic["code"],

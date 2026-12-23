@@ -1,5 +1,5 @@
 import { conditionalOf, conditionsOf, initialSide, sideIndex, sideOf } from "../analyse/branches.ts";
-import type { ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
+import type { ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
 import { type Splice, writeIndex } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, lookupOf, readsLoop, selectorText, shareLoop, writeLoopLocals } from "./attach.ts";
 import { writeBlocks, writeCheck } from "./flush.ts";
@@ -147,10 +147,14 @@ export function writeLookupsIn(look: Lookups, scope: number | undefined, depth: 
   const { out, component, used, listed } = look;
   const elements = component.elements.filter((e) => e.scope === scope && used.has(e.marker) && conditionalOf(component, e.marker) === undefined);
   const conditionals = component.conditionals.filter((c) => c.scope === scope && c.sides.some(({ marker }) => used.has(marker)));
-  const items: (MarkedElement | Conditional)[] = [...elements, ...conditionals];
-  const order = (item: MarkedElement | Conditional): number => ("marker" in item ? item.marker : firstMarker(item));
+  const lists = component.lists.filter((list) => list.scope === scope && used.has(list.marker));
+  const items: (MarkedElement | Conditional | ClientList)[] = [...elements, ...conditionals, ...lists];
+  const order = (item: MarkedElement | Conditional | ClientList): number => ("marker" in item ? item.marker : firstMarker(item));
   for (const item of items.sort((a, b) => order(a) - order(b))) {
-    if ("marker" in item) {
+    if ("source" in item) {
+      const selector = JSON.stringify(selectorText(component, item.marker).replace("data-r", "data-t"));
+      out.insert(`${depth}const $t${item.marker} = ${search(component, scope, selector, false)};\n`);
+    } else if ("marker" in item) {
       const name = lookupName(item.marker);
       const many = item.each === "many";
       out.insert(`${depth}const ${name} = ${lookupOf(component, item, used)};\n`);

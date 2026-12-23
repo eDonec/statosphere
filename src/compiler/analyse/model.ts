@@ -35,6 +35,7 @@ export interface ComponentModel {
   elements: readonly MarkedElement[];
   conditionals: readonly Conditional[];
   projections: readonly Projection[];
+  lists: readonly ClientList[];
   bindings: readonly Binding[];
   handlers: readonly Handler[];
   captures: readonly Capture[];
@@ -204,6 +205,31 @@ export interface Projection {
   scope: number | undefined;
 }
 
+// A list whose rows the browser makes. What its row holds is here only, never in the component's own lists.
+export interface ClientList {
+  // The marker of the row template.
+  marker: number;
+  site: Range;
+  source: Range;
+  optional: boolean;
+  key: Range;
+  row: Range;
+  // The marker of the row's own element, when it has a binding or a handler.
+  root: number | undefined;
+  parameters: readonly RowParameter[];
+  mask: number;
+  scope: number | undefined;
+  elements: readonly MarkedElement[];
+  bindings: readonly Binding[];
+  conditionals: readonly Conditional[];
+}
+
+// A parameter of the callback: its name or pattern with no type, and where code of the row reads it.
+export interface RowParameter {
+  pattern: Range;
+  reads: readonly Range[];
+}
+
 export type BindingTarget =
   | { kind: "property"; name: string }
   | { kind: "aria"; property: string }
@@ -233,6 +259,8 @@ export interface Binding {
 
 export interface Handler {
   element: number;
+  // The client list whose row holds the element, by its marker.
+  list: number | undefined;
   event: string;
   capture: boolean;
   delegated: boolean;
@@ -280,7 +308,12 @@ export interface ProjectionBlock {
   projection: number;
 }
 
-export type FlushBlock = BindingBlock | ConditionalBlock | ProjectionBlock;
+export interface ListBlock {
+  mask: number | undefined;
+  list: number;
+}
+
+export type FlushBlock = BindingBlock | ConditionalBlock | ProjectionBlock | ListBlock;
 
 export interface FlushPlan {
   blocks: readonly FlushBlock[];

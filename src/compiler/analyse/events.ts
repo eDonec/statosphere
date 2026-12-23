@@ -30,7 +30,7 @@ import {
 import type { Names } from "./captures.ts";
 import { assignmentOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
-import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, reportAt, type Work } from "./index.ts";
+import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Handler, Range } from "./model.ts";
 import { namedRun, ownRun } from "./runs.ts";
 import { isHostElement, oneAnswer } from "./tags.ts";
@@ -133,6 +133,7 @@ function inlineHandler(
   const takesEvent = first !== undefined || identifiersIn(fn.body).some((id) => id.text === "arguments");
   const handler: Handler = {
     element: -1,
+    list: undefined,
     event: event.event,
     capture: event.capture,
     delegated: false,
@@ -170,6 +171,7 @@ export function findHandlers(work: Work, names: Names): void {
           const run = namedRun(own.fn);
           handler = {
             element: -1,
+            list: undefined,
             event: event.event,
             capture: event.capture,
             delegated: false,
@@ -199,7 +201,11 @@ export function findHandlers(work: Work, names: Names): void {
         const theirs = syntax.handlerFor.get(other) as HandlerSyntax;
         if (contains(mine.element, theirs.element) || contains(theirs.element, mine.element)) syntax.direct.add(handler);
       }
-      handler.delegated = !syntax.direct.has(handler) && others.length > 0;
+      const inRow = syntax.bindings.some(({ clientList }) => clientList !== undefined && contains(clientList.row, mine.element));
+      if (inRow && syntax.direct.has(handler)) {
+        refuse(work, mine.attribute, `An \`${jsxAttributeName(mine.attribute)}\` handler in a client-list row that is attached to its element and not delegated on the root`, "none");
+      }
+      handler.delegated = inRow || (!syntax.direct.has(handler) && others.length > 0);
     }
   }
 }

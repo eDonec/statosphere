@@ -5,7 +5,7 @@ import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range, Re
 import type { Splice } from "../splice.ts";
 import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { writeSync } from "./controls.ts";
-import { islandText, orderNames } from "./lists.ts";
+import { islandText, orderNames, writeListFunctions } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
@@ -242,6 +242,7 @@ function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]
     for (const binding of component.bindings) used.add(binding.element);
     for (const { sides } of component.conditionals) for (const { marker } of sides) used.add(marker);
     for (const { element } of component.projections) used.add(element);
+    for (const { marker } of component.lists) used.add(marker);
   }
   const outside = new Set(component.handlers.filter((handler) => !handler.delegated).map((handler) => handler.element));
   const inside: number[] = [];
@@ -287,6 +288,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeClientFunctions(out, component, source);
   if (flush) writeWrappers(out, component);
   writeLookups(out, component, source, flush);
+  writeListFunctions(out, component, source);
   if (flush) writeFlush(out, component, source);
   if (component.dev) writeChecks(out, component, source);
   writeSync(out, component);

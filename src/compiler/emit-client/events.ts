@@ -4,6 +4,7 @@ import type { Splice } from "../splice.ts";
 import { anyMarker, copyCode, elementOf, indent, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
 import { listName } from "./branches.ts";
 import { writeRun } from "./flush.ts";
+import { listOfHandler, writeItem } from "./lists.ts";
 
 function bodyRanges(handler: Handler): readonly Range[] {
   return handler.source.kind === "inline" ? [handler.source.fn] : [];
@@ -49,8 +50,18 @@ function writeBody(
   flush: boolean,
   el: string,
 ): void {
+  const flushes = flush && handler.assignsMask !== 0;
+  const list = listOfHandler(component, handler);
+  if (list !== undefined) {
+    const inside = depth + indent;
+    out.insert(`${depth}const $it = $at${list.marker}(${el});\n${depth}if ($it) {\n`);
+    const block = writeItem(out, source, list, handler, inside);
+    writeRun(out, inside, flushes, handler.guarded, block, (inner) => writeCall(out, component, source, handler, inner, el));
+    out.insert(`${depth}}\n`);
+    return;
+  }
   writeLoopLocals(out, component, source, handler.element, el, bodyRanges(handler), depth);
-  writeRun(out, depth, flush && handler.assignsMask !== 0, handler.guarded, false, (inner) => writeCall(out, component, source, handler, inner, el));
+  writeRun(out, depth, flushes, handler.guarded, false, (inner) => writeCall(out, component, source, handler, inner, el));
 }
 
 function selector(component: ComponentModel, handler: Handler): string {
@@ -66,7 +77,7 @@ function listenerOptions(component: ComponentModel, event: string, capture: bool
 
 function needsMatch(component: ComponentModel, handler: Handler): boolean {
   const bound = handler.source.kind === "inline" ? handler.source.functionExpression : handler.source.readsThis;
-  return bound || component.nested || handler.currentTargets.length > 0 || readsLoop(component, handler.element, bodyRanges(handler));
+  return bound || component.nested || handler.currentTargets.length > 0 || listOfHandler(component, handler) !== undefined || readsLoop(component, handler.element, bodyRanges(handler));
 }
 
 function writeDelegated(out: Splice, component: ComponentModel, source: string, event: string, flush: boolean): void {

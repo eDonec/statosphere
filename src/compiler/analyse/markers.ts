@@ -1,6 +1,6 @@
 import { isJsxElement, isJsxExpression, isJsxSelfClosingElement, isMapCallback, type Node } from "../ts/nodes.ts";
 import { hostElementOf, isFunctionLike } from "./components.ts";
-import { type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
+import { type ComponentWork, contains, type HostElement, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
 import type { MarkedElement } from "./model.ts";
 import { hostNames } from "./tags.ts";
 
@@ -69,6 +69,8 @@ export function numberMarkers(work: Work): void {
     const elements = new Set<Node>();
     for (const side of branchSites(component).keys()) elements.add(side);
     for (const { list } of syntax.bindings) if (list !== undefined) elements.add(list.row);
+    const lists = syntax.bindings.flatMap(({ clientList }) => clientList ?? []);
+    for (const { site } of lists) elements.add(site);
     for (const found of syntax.bindingFor.values()) if (found.element !== root) elements.add(found.element);
     for (const found of syntax.handlerFor.values()) if (found.element !== root) elements.add(found.element);
     for (const ref of component.refs) {
@@ -76,6 +78,21 @@ export function numberMarkers(work: Work): void {
     }
     const sorted = [...elements].sort((a, b) => a.getStart() - b.getStart());
     sorted.forEach((element, marker) => {
+      syntax.marked.set(element, marker);
+      const list = lists.find(({ site }) => site === element)?.model;
+      if (list !== undefined) {
+        const { scope } = placeOf(work, component, element);
+        list.marker = marker;
+        list.scope = scope === undefined ? undefined : syntax.marked.get(scope);
+        return;
+      }
+      const row = lists.find((form) => contains(form.row, element));
+      if (row !== undefined) {
+        const place = { count: "one", index: undefined, indexReads: [], scope: undefined, each: "one" } as const;
+        row.model.elements.push({ marker, opening: rangeOf(openingOf(element)), wrapper: isJsxExpression(element), html: isHtml(work, element, root), ...place });
+        if (element === row.row) row.model.root = marker;
+        return;
+      }
       const { count, scope, each } = placeOf(work, component, element);
       const index = syntax.loopIndex.get(element);
       const marked: MarkedElement = {
@@ -90,10 +107,12 @@ export function numberMarkers(work: Work): void {
         each,
       };
       component.elements.push(marked);
-      syntax.marked.set(element, marker);
     });
     for (const [binding, found] of syntax.bindingFor) binding.element = syntax.marked.get(found.element) ?? -1;
-    for (const [handler, found] of syntax.handlerFor) handler.element = syntax.marked.get(found.element) ?? -1;
+    for (const [handler, found] of syntax.handlerFor) {
+      handler.element = syntax.marked.get(found.element) ?? -1;
+      handler.list = lists.find(({ row }) => contains(row, found.element))?.model.marker;
+    }
     for (const ref of component.refs) {
       if (ref.reads.length > 0) ref.elements = ref.placed.map(({ element }) => syntax.marked.get(element) ?? -1);
     }

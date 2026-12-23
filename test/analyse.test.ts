@@ -91,10 +91,10 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "reserved",
   ],
   [
-    "map-state",
-    box(['let items = $state(["a"]);', "return <ul>{items.map((item) => <li>{item}</li>)}</ul>;"]),
-    "items.map",
-    "A `.map()` over an array held in state",
+    "row-branch",
+    box(['let items = $state(["a"]);', "return <ul>{items.map((item) => <li key={item}>{item === \"a\" && <b>x</b>}</li>)}</ul>;"]),
+    'item === "a"',
+    "A branch in a client-list row",
     5,
   ],
   [

@@ -1,0 +1,21 @@
+import type { DiagnosticDefinition } from "./index.ts";
+
+export type RowProblem = { kind: "type"; text: string; type: string } | { kind: "jsx" } | { kind: "await" };
+
+const what = (problem: RowProblem): string => {
+  if (problem.kind === "type") return `\`${problem.text}\` in a row of this list has the type \`${problem.type}\`, which may be more than text`;
+  return problem.kind === "jsx" ? "This expression in a row of a list makes JSX in a form the browser cannot fill" : "A row of this list waits for a promise";
+};
+
+const ss1310 = {
+  code: "SS1310",
+  severity: "error",
+  message: (problem: RowProblem) => `${what(problem)}.\nThe browser makes the rows of a list held in state, and it writes only text and attributes into them, at once.`,
+  fix: (problem: RowProblem) => {
+    if (problem.kind === "type") return "Give the field a type that is a `string` or a `number`, and write the element in the row itself.";
+    if (problem.kind === "jsx") return "Write the element in the row, as `{item.isNew && <b>New</b>}`, and put only text in other expressions.";
+    return "Wait for the value before you assign it to state, and keep the result in the item.";
+  },
+} satisfies DiagnosticDefinition<[problem: RowProblem]>;
+
+export default ss1310;

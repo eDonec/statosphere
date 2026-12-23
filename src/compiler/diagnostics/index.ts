@@ -30,6 +30,9 @@ import ss1210 from "./ss1210.ts";
 import ss1410 from "./ss1410.ts";
 import ss1300 from "./ss1300.ts";
 import ss1301 from "./ss1301.ts";
+import ss1310 from "./ss1310.ts";
+import ss1311 from "./ss1311.ts";
+import ss1312 from "./ss1312.ts";
 import ss1320 from "./ss1320.ts";
 import ss2001 from "./ss2001.ts";
 import ss2002 from "./ss2002.ts";
@@ -46,6 +49,7 @@ import ss4001 from "./ss4001.ts";
 import ss4002 from "./ss4002.ts";
 import ss4003 from "./ss4003.ts";
 import ss4004 from "./ss4004.ts";
+import ss4005 from "./ss4005.ts";
 
 export type DiagnosticCode = `SS${number}`;
 
@@ -99,6 +103,9 @@ const all: readonly DiagnosticDefinition[] = [
   ss1410,
   ss1300,
   ss1301,
+  ss1310,
+  ss1311,
+  ss1312,
   ss1320,
   ss2001,
   ss2002,
@@ -115,6 +122,7 @@ const all: readonly DiagnosticDefinition[] = [
   ss4002,
   ss4003,
   ss4004,
+  ss4005,
 ];
 
 export const definitions: ReadonlyMap<DiagnosticCode, DiagnosticDefinition> = new Map(
