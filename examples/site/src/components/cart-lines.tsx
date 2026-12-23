@@ -1,4 +1,4 @@
-import { cart } from "./cart";
+import { cart } from "../stores/cart";
 import { Money } from "./money";
 
 export function CartLines() {

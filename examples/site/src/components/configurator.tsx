@@ -1,6 +1,6 @@
 import type { Children } from "statosphere";
 import { formatMoney } from "../money";
-import { addLine } from "./cart";
+import { addLine } from "../stores/cart";
 
 export const Config = $context.live<{ size: string; colour: string }>();
 export const BasePrice = $context<number>();

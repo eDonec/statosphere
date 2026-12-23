@@ -958,8 +958,11 @@ reads stay as the author wrote them and are always current.
 
 The source of a static component could be copied into the row that uses it. The
 names of its own module would have to be renamed in the copy, and the types the
-compiler asks for belong to the component's file. The component's module exports
-a fill function instead, which the row's fill calls with the props.
+compiler asks for belong to the component's file. The client build compiles a
+fill function from the component's module instead, under the name
+`stato:part/<file>#<Name>`, which the row's fill calls with the props. The build
+renders the component as it does anywhere else and only adds the row's marker to
+its root; the row's template gets the component's literal markup.
 
 ## Risks and mitigations
 
@@ -1875,7 +1878,8 @@ the place where they are written.
 | `src/compiler/analyse/live-props.ts`   | M6 | `Live` declarations in a child and state passed by a parent (`SS1140`, `SS1141`)                        |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
 | `src/compiler/analyse/parts.ts`        | M6 | A static component as part of a client-list row: its fill function's model and what a row refuses in it |
-| `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations, field reads and assignments, the `key` rule (`SS1420`)                           |
+| `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
+| `src/compiler/analyse/shared.ts`       | M6 | The fields of stores and live contexts a component reads and assigns, as state variables, and its channels |
 
 #### 6. `src/compiler/emit-server/` and `src/compiler/emit-client/`
 
@@ -1887,6 +1891,7 @@ the place where they are written.
 | `src/compiler/emit-server/markers.ts`     | M1 | Writes `data-c`, `data-r`, `data-i`, `data-v` and the capture attributes into the output; from M3 `data-l` and the attributes for `use` and behaviours; from M4 control bindings and data islands; from M6 `data-o`, `data-x` and build-time context providers           |
 | `src/compiler/emit-server/branches.ts`    | M3 | Active branch in place, inactive branch in a template with its bindings left out                   |
 | `src/compiler/emit-server/lists.ts`       | M4 | Projection rows in order with their data island; client-list rows with keys and the row template   |
+| `src/compiler/emit-server/parts.ts`       | M6 | The skeleton of a static component inside a row's template                                         |
 | `src/compiler/emit-client/index.ts`       | M1 | Writes a module's client variant: kept module-scope code plus one attach function per live component |
 | `src/compiler/emit-client/attach.ts`      | M1 | The attach function: reading captures, element lookups, the ownership check, the attach order (SPEC.md 10.2)      |
 | `src/compiler/emit-client/flush.ts`       | M1 | The flush function and the call to it at the end of a handler; from M3 the other runs of SPEC.md 8.11 |
@@ -1897,10 +1902,9 @@ the place where they are written.
 | `src/compiler/emit-client/controls.ts`    | M4 | Reads and writes controls at attach and at `pageshow`                                              |
 | `src/compiler/emit-client/lists.ts`       | M4 | Projection recomputation; in M5 the fill function and the call to `reconcile`                      |
 | `src/compiler/emit-client/resource.ts`    | M5 | The inline code of a resource: request, abort, stale-result check                                  |
-| `src/compiler/emit-client/live-props.ts`  | M6 | The parent's push and the child's receive                                                          |
-| `src/compiler/emit-client/context.ts`     | M6 | Provider registration and consumer subscription                                                    |
+| `src/compiler/emit-client/shared.ts`      | M6 | What a component does with live props, live contexts and stores: receive, provide, consume, compare, tell the other readers. One file, because the three share the flush |
 | `src/compiler/emit-client/parts.ts`       | M6 | The fill function of a static component used in a client-list row                                  |
-| `src/compiler/emit-client/stores.ts`      | M6 | Store reads, assignments and subscription                                                          |
+| `src/compiler/emit-client/stores.ts`      | M6 | A module's `$store` calls, written as calls of the store helpers                                   |
 
 #### 7. `src/compiler/diagnostics/`: one file per code
 
@@ -1990,6 +1994,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/worker.ts`       | M0 | The worker's entry: imports the newest render entry by its file URL, reports `SS2002`, answers `paths`, `render` and `renderFile` |
 | `src/build/render-pool.ts`  | M0 | Starts and ends workers. A build grows from one worker up to the config's `workers`; dev uses one, through `src/dev/renderer.ts`, which holds the recycle rules. A free worker takes the next waiting route, and all pages of a dynamic route go to the worker that ran its `paths`. Turns a worker crash or a 30-second timeout in a build into a build error naming the route. Reports `SS2003`. (The recycle limits rest on the spike's memory figures; the 30 seconds is a starting value.) |
 | `src/build/paths-store.ts`  | M0 | Runs inside the worker: keeps each route's `paths` result by reference together with the page module that produced it, and reuses it while that module is still the one the render entry exports; reports the time of a `paths` call over 100 ms |
+| `src/render/store.ts`       | M6 | `$store`, a store's values in the build, and `$reflects`, which notes the stores a page mirrors |
 | `src/build/reflect.ts`      | M6 | The text of the blocking script of a store's `reflect`, shared by the build and the dev server |
 | `src/build/finalise.ts`     | M0 | Replaces the head placeholder with the tags a page needs, in the order of SPEC.md 6.3; writes `modulepreload` links (SPEC.md 17.3); from M6 the blocking inline script for store `reflect` (SPEC.md 13.3); from M7 the `speculation` rules (SPEC.md 5.3)                      |
 | `src/build/links.ts`        | M0 | Checks recorded internal links against pages, the other files the build writes, public files and redirects |
@@ -2155,6 +2160,12 @@ A diagnostics folder has one of three shapes:
 | `examples/site/src/components/configurator.tsx`  | M6 | A live context provider and two consumers                                 |
 | `examples/site/src/stores/cart.ts`               | M6 | A persisted store with a version and a migration                          |
 | `examples/site/src/stores/theme.ts`              | M6 | A store with `reflect`                                                    |
+| `examples/site/src/components/theme-toggle.tsx`  | M6 | Reads and assigns the theme                                               |
+| `examples/site/src/components/cart-badge.tsx`    | M6 | The number of units in the cart, on both pages                            |
+| `examples/site/src/components/cart-lines.tsx`    | M6 | A client list whose source is a store field                               |
+| `examples/site/src/components/money.tsx`         | M6 | A static component, used on a page and in a row                           |
+| `examples/site/src/pages/configure.tsx`          | M6 | Hosts the configurator, the stepper and the badge                         |
+| `examples/site/src/pages/cart.tsx`               | M6 | Hosts the cart                                                            |
 | `examples/ui-kit/package.json`                   | M7 | A source package with `"statosphere": true`                               |
 | `examples/ui-kit/src/notice.tsx`                 | M7 | One component the reference site imports from that package                  |
 

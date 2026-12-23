@@ -1,4 +1,4 @@
-import { theme } from "./theme";
+import { theme } from "../stores/theme";
 
 export function ThemeToggle() {
   return (
