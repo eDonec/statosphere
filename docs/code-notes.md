@@ -791,6 +791,13 @@ Terms are defined in `SPEC.md` section 3.
   Exceptions: none.
   Source: SPEC 24.
 
+- `scripts/upstream-suites.ts` runs the tests of two other projects, unchanged but for the two lines below, at the commits it names. Their packages are installed in their own checkout under `.tmp/upstream/`, so Cypress and the rest are no dependency of this repository.
+  Why: a copy of a suite drifts from it, and a pass then proves little. The specs `todomvc.spec.ts` and `js-framework-benchmark.spec.ts` ask the same in three browsers and offline, which is why they are in the gate and the script is not.
+- The TodoMVC suite at that commit cannot pass for any app that stores its todos: it calls `reset` on a spy, which its version of Cypress no longer has, and after a reload it goes on with rows of the page before. Its own `knockoutjs` app fails the same three tests. `todomvcRepairs` renames the call and looks the rows up again, changes no assertion, and stops the run when a line it repairs is not there exactly once. Upstream leaves these checks out for the apps it maintains; stato runs all 29.
+- The TodoMVC app writes its own `localStorage` entry instead of using `persist`, because the suite looks for a key that holds a bare array of todos and a store writes `[version, fields]`.
+- `examples/js-framework-benchmark/package.json` declares issue 1139, "does not work under a strict CSP", because the page entry is an inline script until M7 builds `entry: "file"` and `csp`. The upstream CSP check fails when the flag is missing and also when it is no longer true, so it will ask for its removal then.
+- A component cannot be the row of a list (`SS1300`), so in both apps the row is an `<li>` or a `<tr>` that holds components.
+
 ## Tooling and CI
 
 - Only files under `src/compiler/ts/` import `typescript` or any `typescript/*` path, type-only imports and re-exports included.

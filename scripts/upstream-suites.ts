@@ -1,0 +1,179 @@
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join, resolve } from "node:path";
+import { chromium } from "@playwright/test";
+import { copySite, repoRoot } from "../test/helpers/site.ts";
+
+interface Upstream {
+  url: string;
+  commit: string;
+  folders: readonly string[];
+}
+
+const upstreams = {
+  todomvc: {
+    url: "https://github.com/tastejs/todomvc.git",
+    commit: "ff43b02e59dfa604386bb382034b2cd07c2bcd8a",
+    folders: ["/*", "!/examples/"],
+  },
+  "js-framework-benchmark": {
+    url: "https://github.com/krausest/js-framework-benchmark.git",
+    commit: "b1b9f732a174c03f5bc9ecc8b1aeec89ff04b144",
+    folders: ["/*", "!/frameworks/", "!/broken-frameworks/", "!/retired/"],
+  },
+} as const satisfies Record<string, Upstream>;
+
+type Suite = keyof typeof upstreams;
+
+const cli = join(repoRoot, "dist", "cli", "main.js");
+const cache = join(repoRoot, ".tmp", "upstream");
+
+interface Run {
+  cwd: string;
+  env?: Readonly<Record<string, string>>;
+}
+
+function run(program: string, args: readonly string[], { cwd, env = {} }: Run): string {
+  const shell = program === "npm" && process.platform === "win32";
+  const result = spawnSync(program, args, { cwd, env: { ...process.env, ...env }, encoding: "utf8", shell, stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1 << 28 });
+  process.stdout.write(result.stdout ?? "");
+  if (result.error !== undefined) throw result.error;
+  if (result.status !== 0) throw new Error(`${program} ${args.join(" ")} failed in ${cwd} with exit code ${result.status}.`);
+  return result.stdout;
+}
+
+function checkout(suite: Suite): string {
+  const { url, commit, folders } = upstreams[suite];
+  const root = join(cache, suite);
+  const stamp = join(root, ".git", "stato-ready");
+  if (existsSync(stamp) && readFileSync(join(root, ".git", "HEAD"), "utf8").trim() === commit) return root;
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  run("git", ["init", "--quiet"], { cwd: root });
+  run("git", ["remote", "add", "origin", url], { cwd: root });
+  run("git", ["sparse-checkout", "set", "--no-cone", ...folders], { cwd: root });
+  run("git", ["fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", commit], { cwd: root });
+  run("git", ["checkout", "--quiet", "--detach", commit], { cwd: root });
+  return root;
+}
+
+function installOnce(root: string, install: () => void): void {
+  const stamp = join(root, ".git", "stato-ready");
+  if (existsSync(stamp)) return;
+  install();
+  cpSync(join(root, ".git", "HEAD"), stamp);
+}
+
+function buildExample(example: Suite, base: string): string {
+  const root = copySite(`upstream-${example}`, join(repoRoot, "examples", example), ["dist", "node_modules"]);
+  run(process.execPath, [cli, "build"], { cwd: root, env: { EXAMPLE_BASE: base } });
+  return root;
+}
+
+function freePort(): Promise<number> {
+  return new Promise((done, fail) => {
+    const server = createServer();
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => done(typeof address === "object" && address !== null ? address.port : 0));
+    });
+  });
+}
+
+async function serving(url: string, args: readonly string[], { cwd, env = {} }: Run, work: () => void): Promise<void> {
+  const server: ChildProcess = spawn(process.execPath, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "ignore", "inherit"] });
+  try {
+    const deadline = Date.now() + 30_000;
+    while (!(await fetch(url).then(() => true, () => false))) {
+      if (server.exitCode !== null || Date.now() > deadline) throw new Error(`The upstream server did not answer at ${url}.`);
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    work();
+  } finally {
+    server.kill();
+  }
+}
+
+const todomvcRepairs: readonly (readonly [string, string])[] = [
+  [".invoke('reset')", ".invoke('resetHistory')"],
+  [
+    "cy.reload().then(testState)",
+    "cy.reload(); cy.get(selectors.todoItems).eq(0).as('firstTodo'); cy.get(selectors.todoItems).eq(1).as('secondTodo').then(testState)",
+  ],
+];
+
+function repairTodomvc(root: string): void {
+  const file = join("cypress", "e2e", "spec.cy.js");
+  run("git", ["checkout", "--quiet", "--", file], { cwd: root });
+  let spec = readFileSync(join(root, file), "utf8");
+  for (const [from, to] of todomvcRepairs) {
+    if (spec.split(from).length !== 2) throw new Error(`The TodoMVC suite does not hold ${from} once. Look at its repairs again.`);
+    spec = spec.replace(from, () => to);
+  }
+  writeFileSync(join(root, file), spec);
+}
+
+async function todomvc(): Promise<void> {
+  const root = checkout("todomvc");
+  installOnce(root, () => {
+    run("npm", ["ci"], { cwd: root });
+    run(process.execPath, [join("node_modules", "cypress", "bin", "cypress"), "install"], { cwd: root });
+  });
+  repairTodomvc(root);
+  const target = join(root, "examples", "stato");
+  rmSync(target, { recursive: true, force: true });
+  cpSync(join(buildExample("todomvc", "/examples/stato/"), "dist"), target, { recursive: true });
+  const port = String(await freePort());
+  await serving(`http://localhost:${port}/examples/stato/`, [join("tests", "server.js")], { cwd: root, env: { PORT: port } }, () => {
+    const output = run(
+      process.execPath,
+      [join("node_modules", "cypress", "bin", "cypress"), "run", "--env", "framework=stato", "--config", `baseUrl=http://localhost:${port}/examples/`],
+      { cwd: root, env: { NO_COLOR: "1" } },
+    );
+    const count = (name: string): number => Number(new RegExp(`${name}:\\s+(\\d+)`).exec(output)?.[1] ?? Number.NaN);
+    if (!(count("Passing") > 0 && count("Pending") === 0 && count("Skipped") === 0)) throw new Error("The TodoMVC suite did not run every test.");
+  });
+}
+
+async function benchmark(): Promise<void> {
+  const root = checkout("js-framework-benchmark");
+  const driver = join(root, "webdriver-ts");
+  const host = join(root, "server");
+  installOnce(root, () => {
+    run("npm", ["ci"], { cwd: host });
+    run("npm", ["ci", "--ignore-scripts"], { cwd: driver });
+    run("npm", ["run", "compile"], { cwd: driver });
+  });
+  const target = join(root, "frameworks", "keyed", "stato");
+  rmSync(target, { recursive: true, force: true });
+  const built = buildExample("js-framework-benchmark", "/frameworks/keyed/stato/dist/");
+  for (const entry of ["dist", "package.json", "package-lock.json"]) cpSync(join(built, entry), join(target, entry), { recursive: true });
+  const port = String(await freePort());
+  await serving(`http://localhost:${port}/ls`, [join("node_modules", "tsx", "dist", "cli.mjs"), "index.ts"], { cwd: host, env: { PORT: port } }, () => {
+    const upstream = (script: string, ...args: readonly string[]): string =>
+      run(process.execPath, [join("dist", script), "--headless", "--chromeBinary", chromium.executablePath(), ...args, "--framework", "keyed/stato"], {
+        cwd: driver,
+        env: { PORT: port, LANG: "en_US.UTF-8" },
+      });
+    const keyed = upstream("isKeyed.js");
+    if (!/stato\S* is keyed for 'run benchmark' and keyed for 'remove row benchmark' and keyed for 'swap rows benchmark'/.test(keyed)) {
+      throw new Error("The keyed check did not run on stato.");
+    }
+    if (!upstream("isCSPCompliant.js", "keyed/stato").includes("checking keyed/stato")) throw new Error("The CSP check did not run on stato.");
+    if (!upstream("benchmarkRunner.js", "--smoketest").includes("successful run")) throw new Error("The benchmark operations did not all succeed.");
+  });
+}
+
+const suites: Readonly<Record<Suite, () => Promise<void>>> = { todomvc, "js-framework-benchmark": benchmark };
+const isSuite = (name: string): name is Suite => Object.hasOwn(suites, name);
+
+const asked = process.argv.slice(2);
+const unknown = asked.filter((name) => !isSuite(name));
+if (unknown.length > 0) throw new Error(`No suite named ${unknown.join(", ")}. The suites are ${Object.keys(suites).join(" and ")}.`);
+if (!existsSync(resolve(cli))) throw new Error(`${cli} is missing. Run npm run build first.`);
+for (const name of asked.length > 0 ? asked.filter(isSuite) : (Object.keys(suites) as Suite[])) {
+  await suites[name]();
+  process.stdout.write(`\n${name}: every upstream check passed.\n`);
+}
