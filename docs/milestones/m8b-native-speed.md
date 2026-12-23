@@ -23,7 +23,10 @@ Medians in milliseconds, upstream's runner with its default counts, headless Chr
 | `05_swap1k` | 39.2 | 256.9 | 6.55 |
 | `06_remove-one-1k` | 32.5 | 73.0 | 2.25 |
 | `07_create10k` | 425.9 | 671.8 | 1.58 |
-| `08_create1k-after1k_x2`, `09_clear1k_x8` | BENCH_PENDING | | |
+| `08_create1k-after1k_x2` | 41.0 | 73.9 | 1.80 |
+| `09_clear1k_x8` | 21.2 | 30.9 | 1.46 |
+
+The geometric mean of the nine ratios is 2.76. In the same run it is 1.15 for Solid, 1.26 for Svelte, 1.29 for Vue and 1.79 for React with hooks, so none of them meets the target of this milestone either. Stato is ahead in size, at 2.0 kB compressed against 2.5 for `vanillajs`, and level in memory with 1000 rows, at 1.08 times.
 
 Two causes are counted, with `reconcile` alone on 1000 rows:
 
