@@ -39,6 +39,15 @@ export function collect(parts: readonly Part[], finish: (texts: readonly string[
   };
 }
 
+// The parser drops one newline after the opening tag of these elements.
+export function keepNewline(text: string): string {
+  return /^[\r\n]/.test(text) ? `\n${text}` : text;
+}
+
+export function $nl(...parts: readonly Part[]): Part {
+  return map(join(parts), keepNewline);
+}
+
 export function join(parts: readonly Part[]): Part {
   return collect(parts, (texts) => texts.join(""));
 }

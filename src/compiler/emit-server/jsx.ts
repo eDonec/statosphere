@@ -7,6 +7,7 @@ import {
   booleanAttributes,
   decodeReferences,
   isUrlAttribute,
+  newlineEaters,
   rawTextElements,
   reactAttributeNames,
   valueElements,
@@ -302,9 +303,17 @@ function contentPieces(
     const island = e.live?.island(opening) === true;
     const inner: Piece[] = island ? [() => e.out.insert("$data")] : pieces;
     if (held !== undefined) heldPieces(e, held, tag, children, inner);
+    else if (newlineEaters.has(tag)) keptNewlinePieces(e, children, inner);
     else childrenPieces(e, children, inner, e.headTarget?.element === node ? e.headTarget : undefined);
     if (island) pieces.push(() => writeCall(e, "$d", inner));
   }
+}
+
+function keptNewlinePieces(e: ServerEmit, children: readonly Child[], pieces: Piece[]): void {
+  const inner: Piece[] = [];
+  childrenPieces(e, children, inner, undefined);
+  if (typeof inner[0] === "function") pieces.push(() => writeCall(e, "$nl", inner));
+  else pieces.push(...inner);
 }
 
 function heldValue(opening: JsxTagged): JsxAttribute | undefined {

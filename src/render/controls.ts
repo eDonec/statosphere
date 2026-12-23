@@ -1,5 +1,5 @@
 import { decodeReferences } from "../compiler/html-tables.ts";
-import { escapeText, join, map, type Part } from "./html.ts";
+import { escapeText, join, keepNewline, map, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
 
 const isNothing = (value: unknown): boolean => value === undefined || value === null || value === false;
@@ -22,8 +22,6 @@ export function $select(value: unknown, ...children: readonly Part[]): Part {
   return isNothing(value) ? html : map(html, (text) => choose(value, text));
 }
 
-// The parser drops one newline after the opening tag.
 export function $textarea(value: unknown): string {
-  const text = isNothing(value) ? "" : String(value);
-  return `${/^[\r\n]/.test(text) ? "\n" : ""}${escapeText(text)}`;
+  return keepNewline(escapeText(isNothing(value) ? "" : String(value)));
 }
