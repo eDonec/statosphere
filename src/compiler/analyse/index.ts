@@ -134,7 +134,6 @@ export interface BindingSyntax {
   branch?: BranchForm | undefined;
   list?: ListForm | undefined;
   clientList?: ClientListForm;
-  // The client list whose row holds the expression, and whether it is the `key` of that row.
   inRow?: ClientListForm;
   key?: true;
   control?: boolean;

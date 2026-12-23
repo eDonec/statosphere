@@ -53,6 +53,12 @@ const branches = `export function Panels({ rows }: { rows: string[] }) {
 }
 `;
 
+const list = `export function List() {
+  let names = $state<string[] | null>(null);
+  return <ul onClick={() => (names = ["a"])}>{names?.map((name) => <li key={name}>{name}</li>)}</ul>;
+}
+`;
+
 const links = `export function Link() {
   let to = $state<string | null>("/a/");
   let face = $state("/a.png");
@@ -92,6 +98,7 @@ const emitter = openEmitter("dev-emit", {
   "branches.tsx": branches,
   "waits.tsx": waits,
   "links.tsx": links,
+  "list.tsx": list,
   "effects.tsx": effects, "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
 after(() => {
   emitter.close();
@@ -162,6 +169,14 @@ describe("the dev form of the client variant", () => {
     assert.ok(text.includes('(to) == null || (to) === false ? $copy.removeAttribute("href") : $copy.setAttribute("href", $safeUrl('));
   });
 
+  test("the keys of a list are checked before its rows are made, its template is looked for and its row is not compared", () => {
+    const text = code("list.tsx");
+    assert.match(text, /\{\n {6}const \$items = \(names\) \?\? \[\];\n {6}\$keys\("List_[a-z]{4}", 0, \$items\.map\(\$k0\)\);\n {6}\$reconcile\(\$t0, \$items, \$k0, \$fill0\);/);
+    assert.match(text, /\$find\("List_[a-z]{4}", \[\[0, \$t0\]\]\);/);
+    assert.match(text, /querySelector\("\[data-t=\\"List_[a-z]{4}\.0\\"\]"\)/);
+    assert.doesNotMatch(text, /\$same\(/);
+  });
+
   test("dispose ends the flush first and then runs the cleanups of the effects", () => {
     const text = code("effects.tsx");
     assert.match(
@@ -200,7 +215,7 @@ describe("the dev form of the client variant", () => {
     const text = emitter.emit("panel.tsx").client?.code ?? "";
     const waiting = emitter.emit("waits.tsx").client?.code ?? "";
     assert.match(waiting, /await fetch\("\/a"\)/);
-    for (const code of [text, waiting]) assert.doesNotMatch(code, /\$stop|\$freeze|\$same|\$shown|\$find|\$me|\$run|\$instance|stato:dev/);
+    for (const code of [text, waiting]) assert.doesNotMatch(code, /\$stop|\$freeze|\$same|\$shown|\$find|\$me|\$run|\$instance|\$keys|stato:dev/);
   });
 });
 

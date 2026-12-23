@@ -131,6 +131,16 @@ describe("stato explain", { concurrency: false }, () => {
     assert.match(part(out, "captures") ?? "", /^0 instance people, of each item \{ .*name.* \}$/m);
   });
 
+  test("names the template and the row of a client list among the markers", async () => {
+    const root = site("explain-client-list", {
+      "src/pages/index.tsx":
+        'function Names() {\n  let names = $state(["a"]);\n  return <ul>{names.map((name) => <li key={name} onClick={() => (names = [name])}><b>{name}</b></li>)}</ul>;\n}\nexport default function Page() {\n  return <Names />;\n}\n',
+    });
+    const { code, out, err } = await run(root, "Names");
+    assert.equal(code, 0, err);
+    assert.equal(part(out, "markers"), "0 template\n1 li handler row\n2 b binding");
+  });
+
   test("tells two components of one name apart by file, and renders nothing", async () => {
     const card = (text: string): string => `export function Card() {\n  return <p>${text}</p>;\n}\n`;
     const root = site("explain-shared", {

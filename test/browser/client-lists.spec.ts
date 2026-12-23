@@ -1,0 +1,157 @@
+import { join } from "node:path";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { build } from "../../src/build/index.ts";
+import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
+import { devFiles } from "../helpers/dev-site.ts";
+import { removeSite, writeSite } from "../helpers/site.ts";
+
+const files: Readonly<Record<string, string>> = {
+  ...devFiles,
+  "src/components/tasks.tsx": `interface Task { id: string; name: string; link: string }
+
+const START: Task[] = [
+  { id: "a", name: "First", link: "/a/" },
+  { id: 'b"]', name: "Second", link: "/b/" },
+  { id: "c", name: "Third", link: "/c/" },
+];
+
+export function Tasks({ prefix }: { prefix: string }) {
+  let tasks = $state(START);
+  let picked = $state("");
+  let left = $state(0);
+  return (
+    <section id="tasks">
+      <button onClick={() => (tasks = [...tasks, { id: "d", name: "<b>bold</b>", link: "javascript:alert(1)" }])}>Add</button>
+      <button onClick={() => (tasks = tasks.toReversed())}>Reverse</button>
+      <button onClick={() => (tasks = tasks.map((task) => ({ ...task, name: task.name + "!", link: "/new" + task.link })))}>Refill</button>
+      <button onClick={() => (tasks = [])}>Clear</button>
+      <ul>
+        <li>Start</li>
+        {tasks.map((task, i) => (
+          <li key={task.id} class={{ on: picked === task.id }} onMousedown={() => (left += 1)}>
+            <a href={task.link}>{prefix}{task.name}</a>
+            <button onClick={() => (picked = task.id)}>Pick {i}</button>
+            <button onClick={() => (tasks = tasks.filter((other) => other.id !== task.id))}>Remove</button>
+            <button onClick={() => (tasks = tasks.toSorted((a, b) => (a.id === task.id ? 1 : b.id === task.id ? -1 : 0)))}>Last</button>
+          </li>
+        ))}
+        <li>End</li>
+      </ul>
+      <output>{picked} {left}</output>
+    </section>
+  );
+}
+
+export function Later() {
+  let found = $state<{ id: number; name: string }[] | null>(null);
+  let open = $state(false);
+  return (
+    <div id="later">
+      <button onClick={() => (found = [{ id: 2, name: "two" }, { id: 1, name: "one" }])}>Find</button>
+      <button onClick={() => (found = null)}>Forget</button>
+      <button onClick={() => (open = !open)}>Open</button>
+      <p>{found?.map((one) => <i key={one.id}>{one.name}</i>)}</p>
+      {open && <ol>{found?.toSorted((a, b) => a.id - b.id).map((one) => <li key={one.id}>{one.name}</li>)}</ol>}
+    </div>
+  );
+}
+`,
+  "src/pages/index.tsx": `import { Later, Tasks } from "../components/tasks.tsx";
+export default function Home() {
+  return <main><Tasks prefix="> " /><Later /></main>;
+}
+`,
+};
+
+let site = "";
+let server: StaticServer;
+let problems: string[] = [];
+
+test.beforeAll(async ({ browserName }, info) => {
+  site = `client-lists-${browserName}-${info.workerIndex}`;
+  const root = writeSite(site, files);
+  const { diagnostics, ok } = await build({ root });
+  expect(diagnostics).toEqual([]);
+  expect(ok).toBe(true);
+  server = await startStaticServer({ root: join(root, "dist"), port: 0, level: 1 });
+});
+
+test.afterAll(async () => {
+  await server.close();
+  removeSite(site);
+});
+
+test.beforeEach(async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  await page.goto(server.url);
+  for (const id of ["tasks", "later"]) await expect(page.locator(`#${id}`)).toHaveAttribute("data-enhanced", "");
+});
+
+test.afterEach(() => expect(problems).toEqual([]));
+
+const press = (page: Page | Locator, name: string | RegExp): Promise<void> => page.getByRole("button", { name, exact: true }).click();
+const links = (page: Page): Promise<string[]> => page.locator("#tasks a").allTextContents();
+const row = (page: Page, name: string): Locator => page.locator("#tasks li", { hasText: name });
+const ends = (page: Page): Promise<string[]> => page.locator("#tasks li").evaluateAll((all) => [all[0], all.at(-1)].map((one) => one?.textContent ?? ""));
+
+test("rows are added, reversed, refilled and removed between their static siblings", async ({ page }) => {
+  expect(await links(page)).toEqual(["> First", "> Second", "> Third"]);
+  await press(page, "Reverse");
+  expect(await links(page)).toEqual(["> Third", "> Second", "> First"]);
+  await expect(row(page, "Third")).toContainText("Pick 0");
+  await press(page, "Refill");
+  expect(await links(page)).toEqual(["> Third!", "> Second!", "> First!"]);
+  await expect(page.locator("#tasks a").first()).toHaveAttribute("href", "/new/c/");
+  await press(row(page, "Second!"), "Remove");
+  expect(await links(page)).toEqual(["> Third!", "> First!"]);
+  expect(await ends(page)).toEqual(["Start", "End"]);
+  await press(page, "Clear");
+  expect(await links(page)).toEqual([]);
+  expect(await ends(page)).toEqual(["Start", "End"]);
+  await press(page, "Add");
+  expect(await links(page)).toEqual(["> <b>bold</b>"]);
+});
+
+test("a new row shows markup as text and an unsafe URL as #", async ({ page }) => {
+  await press(page, "Add");
+  const link = page.locator("#tasks a").last();
+  await expect(link).toHaveText("> <b>bold</b>");
+  await expect(link).toHaveAttribute("href", "#");
+  await expect(page.locator("#tasks b")).toHaveCount(0);
+});
+
+test("a handler in a row gets the item of its row, whatever its key holds and wherever it stands", async ({ page }) => {
+  await press(page, "Reverse");
+  await press(row(page, "Second"), /^Pick/);
+  await expect(page.locator("#tasks output")).toHaveText('b"] 1');
+  await expect(row(page, "Second")).toHaveClass("on");
+  await press(page, "Add");
+  await press(row(page, "bold"), /^Pick/);
+  await expect(page.locator("#tasks output")).toHaveText("d 2");
+  await expect(row(page, "bold")).toHaveClass("on");
+  await expect(row(page, "Second")).not.toHaveClass("on");
+});
+
+test("a focused button keeps the focus and its element when its row moves", async ({ page }) => {
+  const last = row(page, "First").getByRole("button", { name: "Last" });
+  await last.evaluate((button) => Object.assign(button, { mine: true }));
+  await last.focus();
+  await last.press("Enter");
+  expect(await links(page)).toEqual(["> Second", "> Third", "> First"]);
+  await expect(last).toBeFocused();
+  expect(await last.evaluate((button) => "mine" in button)).toBe(true);
+});
+
+test("a source that is null shows no row, then the rows, in a branch too", async ({ page }) => {
+  const [inline, branch] = [page.locator("#later i"), page.locator("#later li")];
+  await expect(inline).toHaveCount(0);
+  await press(page, "Find");
+  expect(await inline.allTextContents()).toEqual(["two", "one"]);
+  await expect(branch).toHaveCount(0);
+  await press(page, "Open");
+  expect(await branch.allTextContents()).toEqual(["one", "two"]);
+  await press(page, "Forget");
+  await expect(inline).toHaveCount(0);
+  await expect(branch).toHaveCount(0);
+});

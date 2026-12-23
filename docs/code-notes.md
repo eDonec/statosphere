@@ -187,7 +187,7 @@ Terms are defined in `SPEC.md` section 3.
 - `identifiersIn`, `declaredNames`, `significant` and `Child` live in `ts/nodes.ts`, because both analyse and emit-server read JSX children and identifiers and neither may import the other.
   Both skip type nodes, and `isTypeNode` in `typescript/ast` also accepts `ExpressionWithTypeArguments`, which is the syntax of a class's `extends` expression; `classExtendsExpression` walks that expression (not its type arguments), so `class Store extends Base` reaches the import of `Base`, while `implements` and an interface's `extends` stay skipped.
 - `facts.ts` reads a module's facts from its syntax alone (`moduleFacts`), and `linkFacts` follows re-exports over a graph the caller has already resolved, so analyse stays synchronous.
-  The plugin resolves that graph only for a module that puts `load` on a tag that is not lower-case (`readsFacts`); such a module counts as typed in the model cache, because an edit to another module can turn its component static.
+  The plugin resolves that graph only for a module that puts `load` on a tag that is not lower-case, or that has such a tag in a row the browser may make (`readsFacts`); such a module counts as typed in the model cache, because an edit to another module can turn its component static.
   A name that two `export *` give from different modules is left out, as in ECMAScript, so `load` on it is refused.
 - A handler on a tag held in a variable makes a component `unknown` in the facts; a capitalised tag that names a component function of the same module does not, since a handler given to a component is a prop.
 - `checkLoad` in `load.ts` runs before analyse stops for a module with no live component, because most uses of `load` and `use` are in static pages.
@@ -209,6 +209,13 @@ Terms are defined in `SPEC.md` section 3.
 - `fieldsOfItems` follows every use of the source and answers `undefined`, for the whole item, at the first use it cannot follow. The names a destructured callback binds are in `nodesTypesStepMayAsk`, because their types are asked in the one request of the module.
 - `bounded` in `ts/queries.ts` decides whether a capture can pass 2048 bytes: strings, template types and arrays can, literals and numbers cannot, an object is as its properties are. It is asked only of types the capture check has accepted, because only those are primed.
 - A projection makes the flush reentrant under the same conditions as a branch: a row that is moved can lose the focus and run a handler.
+- A client list is a `.map()` whose source starts at state. `chainRoot` in `analyse/lists.ts` is the one place that says what such a start is; `clientListForm` runs before the branches and the projections, because a ternary of rows is `SS1300` and not a branch. A state source that leaves the chain is not a client list and gets the refusal of a projection.
+  It becomes a `ClientList` in `component.lists`, and its row's elements and bindings are there only, never in the component's own lists: whatever reads `component.elements` or `component.bindings` leaves rows out, and code that must see them adds `component.lists` itself (the server's marked elements, `last`, the masks).
+- Every `{…}` of a row is a `BindingSyntax` with `inRow`, whether or not it reads state, except a value that `isLiteralInitialiser` accepts, which stays in the skeleton; of a `style` object only the entries that are not literal are bindings. The `key` is one too, with `key: true`, so that its names are captured or bundled; it never becomes a `Binding`.
+- The names a row's callback binds are of the class `row`. They are resolved as `iteration` first, since names are resolved before lists are found, and `parametersOf` changes the class. Nothing captures a `row` name.
+- A derived constant read in a row or a key is never inlined there: a parameter of the callback could shadow a name of its initialiser. The one inlined is read in the source.
+- The marker of the row template is numbered at the `.map()` call, so it comes before the markers of the row.
+- `SS1311` needs to know whether a component of another module is live, so `readsFacts` also answers yes for a module that holds `$state` and has a component tag inside a `.map()` callback.
 - A control that is only written gets a dirty bit after the effects' own when the component has an effect that reads state, so that `pageshow` writes it without running the effect again. With 30 states or more it keeps the bits of its state.
 
 ## Emit
@@ -235,6 +242,11 @@ Terms are defined in `SPEC.md` section 3.
   State an effect reads is compared with `Object.is` first, except in `x = !x` (`Assignment.toggles`), which always changes it.
 - A derived constant that is read and not inlined becomes `const $d_<name> = () => (<initialiser>)<accessor>;` for each name it binds, after the dirty variable and before the client functions; a read becomes `$d_<name>()`, and a shorthand property `{ d }` becomes `{ d: $d_d() }`.
 - A projection (`emit-client/lists.ts`) finds a row by the place of its item in the source: `$o<n>` holds the place in the page of the row of each source item. The rows on show are kept in a `Set`, and a placed row is deleted from it, so the first child of the list that is in the set is always the next place to fill. Static siblings and hidden rows are walked past and never moved.
+- A client list (`emit-client/lists.ts`) becomes `$k<n>`, its key, `$fill<n>`, which writes one row, and `$at<n>`, which finds the item of a row for a handler; `<n>` is the marker of its template, looked up as `$t<n>`. The fill is not `$f<n>`, because `$f<n>` is already a branch side that is looked up in either place and a handler that may have fired before attach.
+  `$at<n>` compares keys and never builds a selector from one, since a key may hold any character. When it finds nothing the handler does not run.
+  A handler declares only the parameters it reads, with holes for the others, and gets a block of its own when one of them is a pattern, which can bind a name the handler declares too.
+- A URL attribute in a row reads its value once into `$u<i>`, takes the general form whatever its type, and is written only when `$v<i>` differs from the attribute, so a pass does not load a media element or a frame again.
+- A list whose component assigns nothing has no flush, so it has no template lookup, no fill and no `reconcile` import; `$k<n>` and `$at<n>` stay when a handler reads its row.
 - A derived projection that a flush reads more than once is `($c_<name> ||= $d_<name>())`, with `$c_<name> = 0;` at the start of a pass. An array is always truthy, so an empty result is kept too. Code outside the flush calls `$d_<name>()`.
 - `$sync` (`emit-client/controls.ts`) reads the controls back into state and flushes, before the listeners and the `$client` bodies and again at `pageshow`. A component with effects then has `$live`, so the first of those flushes runs none. Measured on 2026-12-22 with Playwright's browsers: on back navigation Chromium restores the values between `load` and `pageshow` and fires no `input` or `change`; Firefox and WebKit restore them before a module script runs. On reload only Firefox restored them. In a build the listener is never removed, like every other.
 - A number control is written only when `Object.is` finds `+value` and the state different, or typing `1.` would be cut to `1` and `-` replaced by `NaN`. A `<select>` is written after the bindings of its options.
@@ -385,6 +397,7 @@ Terms are defined in `SPEC.md` section 3.
 - `$island` makes one object per call of a live component, passed to its root and its rows: `$c` decides where the captures go, `$list` adds the places of its rows, and `$d`, around the children of the root, writes the script last. A stack in the context would mix siblings up when one of them awaits.
 - `<` in an island is written `\u003c`, so the data can neither close the script nor open a comment in it.
 - In a branch that is not shown, `$list` gets `null` for the shown rows: the chain is not evaluated, because what guards it may be false, and every row is written in source order with none hidden. The first flush that shows the branch puts them right.
+- `$rows` writes `data-k` at the end of the start tag of a row's root, then the row template. The rows are emitted with `e.side` `"on"` even inside a branch, because `items` is `null` where the branch is not shown and no row is made; the skeleton is emitted with `"off"`, which leaves every binding out, so it cannot read a parameter of the callback.
 - `SS3020` measures the instance captures and not the places of rows, which a list of 2000 rows would pass alone.
 
 ## Router
@@ -543,6 +556,7 @@ Terms are defined in `SPEC.md` section 3.
   An `on…` handler of its sockets, channels and workers no longer runs: `close` fires after dispose, and `socket.onclose = connect` would connect again without end.
 - `ownersReach` reads `data-t` as well as `data-r`: a branch of an outer component that is hidden inside an inner root leaves only its template there.
 - `$find` for a side of a branch runs right after its lookup, before the template's content is read, so a missing side is `SS4004` and not a `TypeError` with no explanation.
+- `$keys` runs before `$reconcile` in the flush, on the keys of the whole source. It sends a repeated key as JSON and a missing one as `null` or `undefined`, which is how the message tells them apart. The index of `SS4005` is the place of the list in `component.lists`.
 
 - `<script data-d>` is data and never runs, so `runs` lets hot reload insert and replace it with its root; any other script reloads the page.
 - An island that is missing is `SS4004` with the index -1, reported at the root of the component.
@@ -649,9 +663,9 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by `test/sizes.test.ts`; the measured size is in the failure message, and an empty bundle fails too. Measured in M5: `reconcile` 450 bytes, `safeUrl` 149.
   Exceptions: none.
   Source: SPEC 25.1.
-- Every `setAttribute` of a URL attribute in a fixture's `client.ts` takes its value from `$safeUrl(...)`.
+- Every `setAttribute` of a URL attribute in a fixture's `client.ts` takes its value from `$safeUrl(...)`, or from a local `$v<i>` declared as `null` or `$safeUrl(...)`, the form of a client-list row.
   Why: a URL from state or from a response could otherwise run script when it is followed.
-  Enforced by `uncheckedUrls` over every `fixtures/*/client.ts` (`test/invariants.test.ts`), before minification, while the helper still has its name; guarded by the guard case beside it, with an unchecked attribute, one whose check is not the outermost call, a checked one and `srcset`.
+  Enforced by `uncheckedUrls` over every `fixtures/*/client.ts` (`test/invariants.test.ts`), before minification, while the helper still has its name; guarded by the guard case beside it, with an unchecked attribute, one whose check is not the outermost call, a local declared without the check, a local declared with it, a checked one and `srcset`.
   Exceptions: `data`, which is a URL attribute on `<object>` only, and the emitted text does not name the element.
   Source: SPEC 21.
 - No output file contains the text `innerHTML`, read byte for byte as Latin-1 so binary files are scanned too.
@@ -669,7 +683,7 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by `treeDifferences` over the two output trees (`test/invariants.test.ts`); guarded by the guard case beside it, which feeds it a changed byte, a file only in the first tree and a file only in the second.
   Exceptions: none.
   Source: SPEC 16.6 and 23.2.
-- Every reserved attribute of SPEC 7.5 in an HTML file of the output sits where its owner puts it: `data-p`, `data-l` and `data-enhanced` only on an element with `data-c`; `data-l` with one of the values `visible`, `idle`, `interact` and `media:<query>`; `data-i` and `data-v` only on an element with `data-r`; every `data-r` value is the `data-c` value of some ancestor with `data-c` followed by digits only, not necessarily the nearest, since an element passed as children into another live component's root keeps its own instance's marker (owner decision of 2026-11-23); `data-t` only on a `<template>`, under the same rule as `data-r`, and a `data-r` inside the template obeys it too; `data-d` only on a `<script type="application/json">` whose parent is a root with no `data-p`; and `data-x`, `data-o` and `data-k`, which M5 and M6 write, appear on no element.
+- Every reserved attribute of SPEC 7.5 in an HTML file of the output sits where its owner puts it: `data-p`, `data-l` and `data-enhanced` only on an element with `data-c`; `data-l` with one of the values `visible`, `idle`, `interact` and `media:<query>`; `data-i` and `data-v` only on an element with `data-r`; every `data-r` value is the `data-c` value of some ancestor with `data-c` followed by digits only, not necessarily the nearest, since an element passed as children into another live component's root keeps its own instance's marker (owner decision of 2026-11-23); `data-t` only on a `<template>`, under the same rule as `data-r`, and a `data-r` inside the template obeys it too; `data-d` only on a `<script type="application/json">` whose parent is a root with no `data-p`; `data-k` only on an element that is followed, among the later children of its parent, by nothing but others with `data-k` and then a `<template data-t>`, its value being free text; and `data-x` and `data-o`, which M6 writes, appear on no element.
   The media page of `examples/site` holds every form of `data-l` and one `<template data-t>` for each of its five `Signup` forms, which the test asserts; the scan reads the fixtures' `page.html` files as well as the example site, for the cases the site does not have.
   Attribute names are read from inside start tags only, ignoring case, and the content of `<script>` and `<style>` is skipped, so text and attribute values that mention a name do not count.
   Why: those attributes belong to the compiler and the page entry, and one in the wrong place would make client code attach to the wrong element or read another instance's data.

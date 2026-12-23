@@ -2,7 +2,6 @@ import type { ClientList, Projection } from "../analyse/model.ts";
 import { type CallExpression, isJsxElementLike, type Node, type PropertyAccessExpression, unwrapAll, walk } from "../ts/nodes.ts";
 import { emitJsx, literal, type JsxNode, type ServerEmit, type SideState } from "./jsx.ts";
 
-// What the list shows, which is null in a side that is not shown.
 function writeShown(e: ServerEmit, site: CallExpression): void {
   if (e.side === "off") e.out.insert("null");
   else {
@@ -31,7 +30,6 @@ function inSide(e: ServerEmit, side: SideState, write: () => void): void {
   e.side = outer;
 }
 
-// The rows are written with the real items, and the template once with every binding of the row left out.
 export function writeRows(e: ServerEmit, expression: Node, list: ClientList): void {
   const site = unwrapAll(expression) as CallExpression;
   e.helpers.add("$rows");
