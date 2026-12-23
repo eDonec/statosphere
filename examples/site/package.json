@@ -5,9 +5,12 @@
   "scripts": {
     "dev": "stato dev",
     "build": "stato build",
-    "preview": "stato preview"
+    "preview": "stato preview",
+    "build:file": "stato build --config stato.file.config.ts",
+    "preview:file": "stato preview --config stato.file.config.ts --level 0"
   },
   "dependencies": {
-    "statosphere": "file:../.."
+    "statosphere": "file:../..",
+    "statosphere-example-ui-kit": "file:../ui-kit"
   }
 }

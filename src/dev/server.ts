@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import { devPolicy } from "../build/csp.ts";
 import { mimeType } from "../build/manifest.ts";
-import { publicPath } from "../compiler/plugin.ts";
+import { publicPath, toRootPath } from "../compiler/plugin.ts";
 import type { SessionOptions } from "../compiler/ts/session.ts";
 import { defaults } from "../config/defaults.ts";
 import { configFileName } from "../config/load.ts";
@@ -15,7 +15,7 @@ import { createEventStream, type ShownError } from "./events.ts";
 import { entryModule, messagePage, type PageInfo } from "./page.ts";
 import { type CheckReport, createDevSite, devPrefix, type DevSite, type GoodBuild } from "./site.ts";
 import { hostAllowed, isLoopbackName, openHttp, plain, regularFile, segments, send, type StaticServer } from "./static.ts";
-import { watchProject } from "./watch.ts";
+import { type Watcher, watchProject } from "./watch.ts";
 
 export interface DevServerOptions {
   root: string;
@@ -236,17 +236,29 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     const failed = running.errors();
     if (failed.length > 0) options.log(failed.map((error) => error.text).join("\n\n"));
     else options.log(`${what} in ${Math.round(performance.now() - start)} ms`);
+    watchPackages();
   };
-  const watcher = watchProject({
-    root,
+  const watchFolder = (folder: string): Watcher => watchProject({
+    root: folder,
     outDir: () => running.outDir(),
     onChange: (changes) => {
-      const files = [...changes.added, ...changes.changed, ...changes.removed].map((file) => file.slice(root.length + 1).replaceAll("\\", "/"));
+      const files = [...changes.added, ...changes.changed, ...changes.removed].map((file) => toRootPath(root, file));
       const more = files.length > 1 ? ` and ${files.length - 1} more` : "";
       void apply(changes, `Rebuilt after ${files[0] ?? "a change"}${more}`);
     },
     onError: (error) => options.log(`Watching files failed: ${error.message}`),
   });
+  const watchers = new Map([[root, watchFolder(root)]]);
+  let closed = false;
+  const watchPackages = (): void => {
+    const wanted = new Set([root, ...(closed ? [] : running.packages())]);
+    for (const folder of wanted) if (!watchers.has(folder) && !closed) watchers.set(folder, watchFolder(folder));
+    for (const [folder, watcher] of watchers) {
+      if (wanted.has(folder)) continue;
+      watcher.close();
+      watchers.delete(folder);
+    }
+  };
   const first = options.configPath ?? join(root, configFileName);
   const ready = apply({ added: [first], changed: [], removed: [] }, "Built").finally(started);
   return {
@@ -254,7 +266,8 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     port: http.port,
     ready,
     async close() {
-      watcher.close();
+      closed = true;
+      for (const watcher of watchers.values()) watcher.close();
       events.close();
       await http.close();
       await running.close();

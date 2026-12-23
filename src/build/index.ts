@@ -261,7 +261,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
           captures: page.usage.captures.flatMap(({ component: id, bytes }) => {
             const found = findComponent(server.models, id);
             const fields = found === undefined ? [] : capturedFields(found);
-            return found === undefined || fields.length === 0 ? [] : [{ component: found.component.name, file: found.analysis.model.file, fields, bytes }];
+            return found === undefined || bytes === 0 ? [] : [{ component: found.component.name, file: found.analysis.model.file, fields, bytes }];
           }),
           captureGzipBytes: page.usage.captureGzipBytes,
         })),

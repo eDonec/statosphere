@@ -24,6 +24,10 @@ export const referenceHosts: readonly Host[] = [
 
 export const previewHost: Host = { key: "PREVIEW", name: "stato preview --level 2", program: "node" };
 
+export const fileHost: Host = { key: "FILE", name: "stato preview --level 0", program: "node" };
+
+const fileConfig = "stato.file.config.ts";
+
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const siteRoot = join(repoRoot, "examples", "site");
 const outDir = join(siteRoot, "dist");
@@ -74,14 +78,14 @@ function hasBusyboxHttpd(): boolean {
   return result.status === 0 && result.stdout.split(/\r?\n/).includes("httpd");
 }
 
-function buildSite(): void {
+function buildSite(flags: readonly string[] = []): void {
   if (!existsSync(cli)) throw new Error(`${cli} is missing. Run npm run build first.`);
-  if (!existsSync(join(siteRoot, "node_modules", "statosphere"))) {
-    throw new Error(`examples/site has no node_modules/statosphere. Run npm install in ${siteRoot}.`);
+  for (const root of [siteRoot, join(repoRoot, "examples", "ui-kit")]) {
+    if (!existsSync(join(root, "node_modules", "statosphere"))) throw new Error(`Run npm install in ${root}: it has no node_modules/statosphere.`);
   }
-  const result = spawnSync(process.execPath, [cli, "build"], { cwd: siteRoot, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [cli, "build", ...flags], { cwd: siteRoot, encoding: "utf8" });
   if (result.status !== 0) {
-    throw new Error(`stato build failed in examples/site with exit code ${result.status}:\n${result.stdout}${result.stderr}`);
+    throw new Error(`stato build ${flags.join(" ")} failed in examples/site with exit code ${result.status}:\n${result.stdout}${result.stderr}`);
   }
 }
 
@@ -120,12 +124,12 @@ async function start(command: Command): Promise<ChildProcess> {
 
 async function commandFor(host: Host): Promise<Command | undefined> {
   const port = await freePort();
-  if (host === previewHost) {
+  if (host === previewHost || host === fileHost) {
     return {
       program: process.execPath,
-      args: [cli, "preview", "--level", "2", "--port", String(port)],
+      args: [cli, "preview", ...(host === fileHost ? ["--config", fileConfig, "--level", "0"] : ["--level", "2"]), "--port", String(port)],
       cwd: siteRoot,
-      url: `http://localhost:${port}/`,
+      url: `http://localhost:${port}/${host === fileHost ? "index.html" : ""}`,
     };
   }
   const url = `http://127.0.0.1:${port}/`;
@@ -141,6 +145,7 @@ async function commandFor(host: Host): Promise<Command | undefined> {
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
   buildSite();
+  buildSite(["--config", fileConfig]);
   const children: ChildProcess[] = [];
   const stop = async (): Promise<void> => {
     await Promise.all(
@@ -158,7 +163,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     );
   };
   try {
-    for (const host of [...referenceHosts, previewHost]) {
+    for (const host of [...referenceHosts, previewHost, fileHost]) {
       const command = await commandFor(host);
       if (command === undefined) {
         if (process.env.CI) throw new Error(`${host.program} is not installed, and CI runs every browser test on ${host.name}.`);

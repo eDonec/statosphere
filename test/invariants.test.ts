@@ -233,12 +233,13 @@ describe("the output of examples/site", () => {
     for (const name of names) removeSite(name);
   });
 
-  test("the build writes the ten pages, 404.html, sitemap.xml, the files of public/, the manifest and one stylesheet", () => {
+  test("the build writes the ten pages, 404.html, a redirect, sitemap.xml, the files of public/, the manifest and one stylesheet", () => {
     const paths = [...first.keys()];
     assert.deepEqual(
       paths.filter((path) => !path.startsWith("_stato/")),
       [
         "404.html",
+        "about-us/index.html",
         "about/index.html",
         "api/products.json",
         "blog/first-post/index.html",
