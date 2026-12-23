@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
@@ -20,7 +20,7 @@ const upstreams = {
   "js-framework-benchmark": {
     url: "https://github.com/krausest/js-framework-benchmark.git",
     commit: "b1b9f732a174c03f5bc9ecc8b1aeec89ff04b144",
-    folders: ["/*", "!/frameworks/", "!/broken-frameworks/", "!/retired/"],
+    folders: ["/*", "!/frameworks/", "!/broken-frameworks/", "!/retired/", "/frameworks/keyed/vanillajs/"],
   },
 } as const satisfies Record<string, Upstream>;
 
@@ -137,7 +137,7 @@ async function todomvc(): Promise<void> {
   });
 }
 
-async function benchmark(): Promise<void> {
+async function withBenchmark(work: (driver: string, upstream: (script: string, framework: string, ...args: readonly string[]) => string) => void): Promise<void> {
   const root = checkout("js-framework-benchmark");
   const driver = join(root, "webdriver-ts");
   const host = join(root, "server");
@@ -152,23 +152,74 @@ async function benchmark(): Promise<void> {
   for (const entry of ["dist", "package.json", "package-lock.json"]) cpSync(join(built, entry), join(target, entry), { recursive: true });
   const port = String(await freePort());
   await serving(`http://localhost:${port}/ls`, [join("node_modules", "tsx", "dist", "cli.mjs"), "index.ts"], { cwd: host, env: { PORT: port } }, () => {
-    const upstream = (script: string, ...args: readonly string[]): string =>
-      run(process.execPath, [join("dist", script), "--headless", "--chromeBinary", chromium.executablePath(), ...args, "--framework", "keyed/stato"], {
+    work(driver, (script, framework, ...args) =>
+      run(process.execPath, [join("dist", script), "--headless", "--chromeBinary", chromium.executablePath(), ...args, "--framework", framework], {
         cwd: driver,
         env: { PORT: port, LANG: "en_US.UTF-8" },
-      });
-    const keyed = upstream("isKeyed.js");
+      }));
+  });
+}
+
+const benchmark = (): Promise<void> =>
+  withBenchmark((_, upstream) => {
+    const keyed = upstream("isKeyed.js", "keyed/stato");
     if (!/stato\S* is keyed for 'run benchmark' and keyed for 'remove row benchmark' and keyed for 'swap rows benchmark'/.test(keyed)) {
       throw new Error("The keyed check did not run on stato.");
     }
-    if (!upstream("isCSPCompliant.js", "keyed/stato").includes("checking keyed/stato")) throw new Error("The CSP check did not run on stato.");
-    if (!upstream("benchmarkRunner.js", "--smoketest").includes("successful run")) throw new Error("The benchmark operations did not all succeed.");
+    if (!upstream("isCSPCompliant.js", "keyed/stato", "keyed/stato").includes("checking keyed/stato")) throw new Error("The CSP check did not run on stato.");
+    if (!upstream("benchmarkRunner.js", "keyed/stato", "--smoketest").includes("successful run")) throw new Error("The benchmark operations did not all succeed.");
   });
+
+const median = (values: readonly number[]): number => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const half = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? (sorted[half] as number) : ((sorted[half - 1] as number) + (sorted[half] as number)) / 2;
+};
+
+function ratioInterval(ours: readonly number[], theirs: readonly number[]): [low: number, high: number] {
+  const drawn = (values: readonly number[]): number[] => values.map(() => values[Math.floor(Math.random() * values.length)] as number);
+  const ratios = Array.from({ length: 2000 }, () => median(drawn(ours)) / median(drawn(theirs))).sort((a, b) => a - b);
+  return [ratios[50] as number, ratios[1949] as number];
 }
+
+const timedOperations = ["01_", "02_", "03_", "04_", "05_", "06_", "07_", "08_", "09_"];
+const samplesInARound = 3;
+
+// The two entries take turns, so that what slows the machine for a while slows both.
+const timings = (rounds: number, operations: readonly string[]): Promise<void> =>
+  withBenchmark((driver, upstream) => {
+    const results = join(driver, "results");
+    const taken = new Map<string, { stato: number[]; vanillajs: number[]; script: number[] }>();
+    for (let round = 0; round < rounds; round += 1) {
+      const order = ["stato", "vanillajs"] as const;
+      for (const entry of round % 2 === 0 ? order : order.toReversed()) {
+        rmSync(results, { recursive: true, force: true });
+        upstream("benchmarkRunner.js", `keyed/${entry}`, "--count", String(samplesInARound), "--benchmark", ...operations);
+        for (const file of readdirSync(results)) {
+          const { benchmark: name, values } = JSON.parse(readFileSync(join(results, file), "utf8")) as { benchmark: string; values: { total: { values: number[] }; script: { values: number[] } } };
+          const found = taken.get(name) ?? { stato: [], vanillajs: [], script: [] };
+          taken.set(name, found);
+          found[entry].push(...values.total.values);
+          if (entry === "stato") found.script.push(...values.script.values);
+        }
+      }
+    }
+    const lines = [...taken].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, { stato, vanillajs, script }]) => {
+      const [low, high] = ratioInterval(stato, vanillajs);
+      const figures = [median(vanillajs).toFixed(1), median(stato).toFixed(1), (median(stato) / median(vanillajs)).toFixed(2), `${low.toFixed(2)} to ${high.toFixed(2)}`, median(script).toFixed(1), String(stato.length)];
+      return `| \`${name}\` | ${figures.join(" | ")} |\n`;
+    });
+    process.stdout.write(`\n| Operation | vanillajs, ms | stato, ms | Ratio | 95% interval | stato, script alone | Samples |\n| --- | --- | --- | --- | --- | --- | --- |\n${lines.join("")}`);
+  });
 
 const suites: Readonly<Record<Suite, () => Promise<void>>> = { todomvc, "js-framework-benchmark": benchmark };
 const isSuite = (name: string): name is Suite => Object.hasOwn(suites, name);
 
+const [mode, rounds, ...operations] = process.argv.slice(2);
+if (mode === "time") {
+  await timings(Number(rounds ?? 5), operations.length > 0 ? operations : timedOperations);
+  process.exit();
+}
 const asked = process.argv.slice(2);
 const unknown = asked.filter((name) => !isSuite(name));
 if (unknown.length > 0) throw new Error(`No suite named ${unknown.join(", ")}. The suites are ${Object.keys(suites).join(" and ")}.`);
