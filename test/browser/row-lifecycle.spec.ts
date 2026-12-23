@@ -431,7 +431,7 @@ test("an image that failed before the script came may tell a store its row reads
     await route.continue();
   });
   await page.goto(new URL("/photos/", server.url).href, { waitUntil: "commit" });
-  await page.waitForFunction("document.images.length === 2 && [...document.images].every((image) => image.complete)");
+  await expect.poll(() => page.evaluate("document.images.length === 2 && [...document.images].every((image) => image.complete)")).toBe(true);
   release();
   await expect(page.locator(".photo b")).toHaveText(["2", "2"]);
   await page.locator(".empty").click();

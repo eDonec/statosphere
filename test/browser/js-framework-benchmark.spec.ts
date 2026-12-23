@@ -26,7 +26,11 @@ test.beforeEach(async ({ page }) => {
   problems = [];
   page.on("pageerror", (error) => problems.push(error.message));
   await page.goto(server.url);
-  await page.addStyleTag({ content: ".glyphicon { display: inline-block; width: 1em; height: 1em; }" });
+  await page.evaluate(`(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(".glyphicon { display: inline-block; width: 1em; height: 1em; }");
+    document.adoptedStyleSheets.push(sheet);
+  })()`);
   await expect(page.locator("[data-c]:not([data-enhanced])")).toHaveCount(0);
 });
 

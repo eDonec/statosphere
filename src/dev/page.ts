@@ -2,7 +2,6 @@ import type { ClientBuild } from "../build/client-graph.ts";
 import type { LoadConfig } from "../build/entry.ts";
 import type { Usage } from "../build/protocol.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
-import type { ComponentModel, Range } from "../compiler/analyse/model.ts";
 import type { LiveComponent } from "../compiler/plugin.ts";
 import { escapeAttribute } from "../render/html.ts";
 import type { ShownError } from "./events.ts";
@@ -60,12 +59,6 @@ export function entryModule(info: PageInfo, clientUrl: string): string {
 export function messagePage(title: string, text: string, entry?: string): string {
   const script = entry === undefined ? "" : `<script type="module" src="${entry}"></script>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeAttribute(title)}</title>${script}</head><body><h1>${escapeAttribute(title)}</h1><pre>${escapeAttribute(text)}</pre></body></html>`;
-}
-
-export function captureNames({ analysis, component }: { analysis: Analysis; component: ComponentModel }): string[] {
-  const textOf = ({ start, end }: Range): string => analysis.source.slice(start, end);
-  const captures = component.captures.filter((capture) => capture.scope === "instance").sort((a, b) => a.slot - b.slot);
-  return [...captures.map(({ expression }) => textOf(expression)), ...component.projections.map(({ source }) => `the rows of ${textOf(source)}`)];
 }
 
 const buildId = (id: string): string => id.slice(id.lastIndexOf("_") + 1);

@@ -1,11 +1,19 @@
 import { escapeAttribute, escapeText } from "../render/html.ts";
-import { type LinkSite, fileForm, isInternal, samePath, withBase } from "./routes.ts";
+import { decodePath, type LinkSite, fileForm, isInternal, plainPath, redirectForm, samePath, withBase } from "./routes.ts";
 
-export interface Redirect {
+interface Redirect {
   from: string;
   to: string;
   file: string;
 }
+
+interface RedirectSite {
+  site: string;
+  base: string;
+  urls: LinkSite["urls"];
+}
+
+export const asciiUrl = (url: string): string => url.replace(/[^\x21-\x7e]+/g, encodeURIComponent);
 
 const pathOf = (url: string): string => url.replace(/[?#].*$/s, "");
 
@@ -21,6 +29,7 @@ function fromProblem(from: string): string | undefined {
       return "is not a valid URL path";
     }
     if (decoded === "" || decoded === "." || decoded === ".." || /[/\\\0]/.test(decoded)) return "is not a valid URL path";
+    if (decoded.includes("*") || decoded.startsWith(":")) return "holds a pattern, and a redirect has one path";
   }
   return undefined;
 }
@@ -32,35 +41,64 @@ function toProblem(to: unknown): string | undefined {
   return /^https?:\/\//i.test(to) && URL.canParse(to) ? undefined : 'is neither a path that starts with "/" nor an http or https URL';
 }
 
-export function redirectProblem(redirects: Readonly<Record<string, unknown>>): string | undefined {
-  const entries = Object.entries(redirects);
-  for (const [index, [from, to]] of entries.entries()) {
+function ownPath(to: string, { site, base }: RedirectSite): string | undefined {
+  if (isInternal(to)) return pathOf(to);
+  const { origin, pathname } = new URL(to);
+  const root = base.replace(/\/$/, "");
+  return origin === new URL(site).origin && pathname.startsWith(`${root}/`) ? pathname.slice(root.length) : undefined;
+}
+
+export function redirectFrom(redirects: readonly Redirect[], path: string): Redirect | undefined {
+  return redirects.find(({ from, file }) => samePath(from, path) || plainPath(path) === `/${file}`);
+}
+
+export function redirectProblem(redirects: Readonly<Record<string, string>>, site: RedirectSite): string | undefined {
+  for (const [from, to] of Object.entries(redirects)) {
     const bad = fromProblem(from);
     if (bad !== undefined) return `has the old path ${JSON.stringify(from)}, which ${bad}`;
     const wrong = toProblem(to);
     if (wrong !== undefined) return `has ${JSON.stringify(from)}, whose new path ${wrong}`;
-    const twin = entries.slice(0, index).find(([other]) => samePath(other, from));
-    if (twin !== undefined) return `has ${JSON.stringify(twin[0])} and ${JSON.stringify(from)}, which are one path`;
   }
-  for (const [from] of entries) {
-    const seen = new Set<string>();
-    for (let at: string | undefined = from; at !== undefined; ) {
-      if (seen.has(at)) return `has ${JSON.stringify(from)}, which leads back to ${JSON.stringify(at)}`;
+  const all = redirectsOf(redirects, site.urls);
+  for (const [index, redirect] of all.entries()) {
+    const { from, file } = redirect;
+    const twin = all.slice(0, index).find((other) => samePath(other.from, from) || other.file === file);
+    if (twin !== undefined) return `has ${JSON.stringify(twin.from)} and ${JSON.stringify(from)}, which are one path`;
+  }
+  for (const start of all) {
+    const seen = new Set<Redirect>();
+    for (let at: Redirect | undefined = start; at !== undefined; ) {
+      if (seen.has(at)) return `has ${JSON.stringify(start.from)}, which leads back to ${JSON.stringify(at.from)}`;
       seen.add(at);
-      const to = pathOf(String(redirects[at]));
-      at = entries.find(([other]) => samePath(other, to))?.[0];
+      const path = ownPath(at.to, site);
+      at = path === undefined ? undefined : redirectFrom(all, path);
     }
   }
   return undefined;
 }
 
 export function redirectsOf(redirects: Readonly<Record<string, string>>, urls: LinkSite["urls"]): Redirect[] {
-  return Object.entries(redirects).map(([from, to]) => ({ from, to, file: decodeURIComponent(fileForm(from, { urls, routes: [], redirects: [from] }).slice(1)) }));
+  return Object.entries(redirects).map(([from, to]) => ({ from, to, file: decodePath(redirectForm(from, urls)).slice(1) }));
+}
+
+export function redirectLinks(redirects: Readonly<Record<string, string>>, urls: LinkSite["urls"], stubs: boolean): Record<string, string> {
+  return Object.fromEntries(Object.keys(redirects).map((from) => [from, stubs ? redirectForm(from, urls) : from]));
+}
+
+export function redirectClash(redirects: readonly Redirect[], stubs: boolean, built: ReadonlyMap<string, string>, publicFiles: readonly string[]): string | undefined {
+  for (const { from, file } of redirects) {
+    const plain = plainPath(from).slice(1);
+    const nested = (other: string): boolean => other === plain || file.startsWith(`${other}/`) || other.startsWith(`${file}/`);
+    const [taken, by] = [...built].find(([other]) => other === file || nested(other)) ?? [];
+    const other = taken ?? publicFiles.find((path) => (path === file ? !stubs : nested(path)));
+    if (other !== undefined) return `has the old path ${JSON.stringify(from)}, but ${by ?? "the public folder"} writes ${other}. Remove one of the two`;
+  }
+  return undefined;
 }
 
 export function redirectTarget(to: string, site: LinkSite & { base: string }): string {
-  if (!isInternal(to)) return to;
-  return withBase(site.base, site.urls === "file" ? fileForm(to, site) : to);
+  if (!isInternal(to)) return new URL(to).href;
+  return withBase(site.base, asciiUrl(site.urls === "file" ? fileForm(to, site) : to));
 }
 
 export function redirectStub(target: string, site: string, policy: string): string {

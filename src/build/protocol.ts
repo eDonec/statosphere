@@ -14,7 +14,7 @@ export interface SiteInfo {
   urls: "directory" | "file";
   assetsDir: string;
   routes: readonly Route[];
-  redirects?: readonly string[];
+  redirects?: Readonly<Record<string, string>>;
 }
 
 export interface BuiltPage {

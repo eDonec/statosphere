@@ -191,10 +191,22 @@ test("redirects take paths to paths or URLs, each path once and in no circle", (
     { "/old/": "/a/", "/old": "/b/" },
     { "/old/": "/old" },
     { "/a/": "/b/", "/b/": "/a/" },
+    { "/old/": "https://example.com/old/" },
+    { "/old": "/old/index.html" },
+    { "/old": "/a/", "/old/index.html": "/b/" },
+    { "/blog/*": "/new/" },
+    { "/blog/:slug": "/new/" },
     [],
   ]) {
     refusal({ site, redirects: wrong }, "redirects");
   }
+  refusal({ site, urls: "file", redirects: { "/old": "/a/", "/old.html": "/b/" } }, "redirects");
+  refusal({ site, base: "/docs/", redirects: { "/old/": "https://example.com/docs/old/" } }, "redirects");
+  validateConfig({ site, base: "/docs/", redirects: { "/old/": "https://example.com/old/" } });
+});
+
+test("base is a path prefix alone", () => {
+  for (const base of ["docs", "//docs/", "/a b/", "/a\n  X: 1/", "/a?b", "/a#b", "/a\\b", "/*"]) refusal({ site: "https://example.com", base }, "base");
 });
 
 test("scripts, entry and speculation take their own values, and an inline script has no entry file", () => {

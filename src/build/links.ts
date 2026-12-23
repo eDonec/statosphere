@@ -1,6 +1,6 @@
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2010 from "../compiler/diagnostics/ss2010.ts";
-import { byCodeUnit, matchRoute, outputFile, type Route, samePath } from "../router/routes.ts";
+import { decodePath, byCodeUnit, matchRoute, outputFile, type Route, samePath } from "../router/routes.ts";
 import type { Link } from "./protocol.ts";
 
 export interface LinkedPage {
@@ -15,19 +15,6 @@ export interface LinkTargets {
   assetsDir: string;
   written: ReadonlySet<string>;
   redirects: readonly string[];
-}
-
-function decodePath(path: string): string {
-  return path
-    .split("/")
-    .map((segment) => {
-      try {
-        return decodeURIComponent(segment);
-      } catch {
-        return segment;
-      }
-    })
-    .join("/");
 }
 
 export function linkResolves(href: string, targets: LinkTargets): boolean {

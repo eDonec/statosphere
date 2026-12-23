@@ -576,12 +576,16 @@ Terms are defined in `SPEC.md` section 3.
 - A browser hashes the text its parser made, in which every line ending is one newline, so `sourceHash` does the same.
 - Hashes go to the directive a browser reads: `script-src-elem`, else `script-src`, else a `script-src` made from `default-src`; the same for styles.
 - The type table is in `src/build/manifest.ts`, so the manifest and `src/dev/static.ts` cannot disagree.
+- `redirectFrom` is the one rule for which redirect a path belongs to: its old path, or the file of its stub. The config check for circles and the dev server both use it, so a config the build takes cannot loop in dev.
+- `redirectClash` compares folders too, because a stub at `rss.xml/index.html` cannot be written beside the file `rss.xml`.
+- `stato preview` refuses the manifest by the real path of the file it found, since Windows gives a file a short second name.
 - With `--emit redirects` no stub is written: Netlify serves a file that exists before it reads its redirects, and the `!` that turns this round is an error on other hosts that read `_redirects`.
 - `_headers` has one rule for each file with a policy and one for the folder of hashed files, and no two match one URL, because some hosts join the values of every rule that matches.
 
 ### The page script
 
 - `inlineScript` bundles the page entry with the chunks the client build wrote, not with the modules, so the compiler plugin runs once and the component budgets measure what other pages would load. The entry imports every chunk statically there, and lazy roots still wait for their trigger.
+- The wrapper closes on a line of its own: esbuild keeps a `//!` licence comment at the end of the bundle, and it would take the rest of the line.
 - The script listens for the first `readystatechange`, which is the change to `interactive`: module scripts run right after it, so both forms start with the same document. `<!--` and `</script` in it are written with `\x3C`.
 - The name of an entry file is a hash of its text, made here and not by esbuild, because the entry is known only when its page is rendered.
 
@@ -596,6 +600,7 @@ Terms are defined in `SPEC.md` section 3.
 - The server build keeps packages external, and `build.resolve` answers with that rule, so the file of a source package is asked of a small build without it (`resolveSourcePackage`). The hook that does this must accept an empty namespace: `build.resolve` passes one when the compiler looks up facts, and a skipped lookup makes a read of a package's store a constant.
 - A linked package keeps its real path, such as `../ui-kit/src/notice.tsx`, in diagnostics and frames. Ids use `modulePath`, the package name and the path inside it, so they are the same linked and installed.
 - npm does not install the peer of a linked package, so `examples/ui-kit` has `statosphere` as a dev dependency and its own `npm install`. Without it TypeScript finds no JSX types for its files.
+- When the site is inside its package (`kit/example`), the package folder is watched and what changes under the site is left to the site's own watcher.
 - `copySite` copies the `file:` packages of a site into its `node_modules`, so the unit tests use the kit installed and the browser tests use it linked.
 
 ## Dev server

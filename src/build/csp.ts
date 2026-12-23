@@ -6,7 +6,7 @@ import { scan } from "../render/scan.ts";
 import type { Usage } from "./protocol.ts";
 
 type Policy = Map<string, string>;
-type Kind = "script" | "style";
+type Kind = "script" | "style" | "connect";
 
 const headerOnly: ReadonlySet<string> = new Set(["frame-ancestors", "sandbox", "report-uri", "report-to"]);
 
@@ -19,12 +19,14 @@ const allowsInline = (sources: string): boolean => /'unsafe-inline'/i.test(sourc
 function allow(policy: Policy, kind: Kind, sources: readonly string[]): void {
   if (sources.length === 0) return;
   const name = [`${kind}-src-elem`, `${kind}-src`, "default-src"].find((candidate) => policy.has(candidate));
-  const given = name === undefined ? undefined : (policy.get(name) as string);
-  if (name === undefined || given === undefined || allowsInline(given)) return;
-  policy.set(name === "default-src" ? `${kind}-src` : name, [given.replace(/^'none'$/i, ""), ...sources].join(" ").trim());
+  if (name === undefined) return;
+  const given = policy.get(name) ?? "";
+  if (allowsInline(given)) return;
+  const kept = given.split(/\s+/).filter((source) => source !== "" && source.toLowerCase() !== "'none'");
+  policy.set(name === "default-src" ? `${kind}-src` : name, [...new Set([...kept, ...sources])].join(" "));
 }
 
-export interface PagePolicy {
+interface PagePolicy {
   meta: string;
   header: string;
 }
@@ -56,6 +58,6 @@ export function devPolicy(csp: CspDirectives | false): string | undefined {
   for (const [name, sources] of policy) if (/^(script|style)-src/.test(name)) policy.set(name, sources.split(/\s+/).filter((source) => !/^'(sha\d+-|nonce-|strict-dynamic|none')/i.test(source)).join(" "));
   allow(policy, "script", ["'self'", "'unsafe-inline'"]);
   allow(policy, "style", ["'self'", "'unsafe-inline'"]);
-  if (policy.has("connect-src")) policy.set("connect-src", `'self' ${policy.get("connect-src")?.replace(/^'none'$/i, "")}`.trim());
+  allow(policy, "connect", ["'self'"]);
   return write(policy);
 }

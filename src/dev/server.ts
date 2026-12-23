@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import { devPolicy } from "../build/csp.ts";
@@ -9,8 +9,8 @@ import { publicPath, toRootPath } from "../compiler/plugin.ts";
 import type { SessionOptions } from "../compiler/ts/session.ts";
 import { defaults } from "../config/defaults.ts";
 import { configFileName } from "../config/load.ts";
-import { redirectTarget } from "../router/redirects.ts";
-import { matchRoute, pageUrl, type Route, samePath, withBase } from "../router/routes.ts";
+import { redirectFrom, redirectLinks, redirectsOf, redirectTarget } from "../router/redirects.ts";
+import { matchRoute, pageUrl, type Route, withBase } from "../router/routes.ts";
 import { createEventStream, type ShownError } from "./events.ts";
 import { entryModule, messagePage, type PageInfo } from "./page.ts";
 import { type CheckReport, createDevSite, devPrefix, type DevSite, type GoodBuild } from "./site.ts";
@@ -57,8 +57,8 @@ export function findTarget({ config, routes }: Pick<GoodBuild, "config" | "route
   const inner = path.slice(root.length) || "/";
   const file = routes.find((route) => route.kind === "file" && route.pattern === inner);
   if (file !== undefined) return { kind: "file", route: file };
-  const redirect = Object.entries(config.redirects).find(([from]) => samePath(from, inner) || samePath(from, inner.replace(/\/index\.html$/, "/")) || samePath(from, inner.replace(/\.html$/, "")));
-  if (redirect !== undefined) return { kind: "redirect", url: redirectTarget(redirect[1], { base: config.base, urls: config.urls, routes, redirects: Object.keys(config.redirects) }) };
+  const redirect = redirectFrom(redirectsOf(config.redirects, config.urls), inner);
+  if (redirect !== undefined) return { kind: "redirect", url: redirectTarget(redirect.to, { base: config.base, urls: config.urls, routes, redirects: redirectLinks(config.redirects, config.urls, true) }) };
   for (const form of new Set([inner, inner.replace(/\/index\.html$/, "/"), inner.replace(/\.html$/, "")])) {
     const found = matchRoute(routes, form);
     if (found !== undefined) return { kind: "page", ...found, url: withBase(config.base, pageUrl(found.route, found.params, config.urls)) };
@@ -241,7 +241,10 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
   const watchFolder = (folder: string): Watcher => watchProject({
     root: folder,
     outDir: () => running.outDir(),
-    onChange: (changes) => {
+    onChange: (all) => {
+      const own = (files: readonly string[]): readonly string[] => (root.startsWith(folder + sep) ? files.filter((file) => !file.startsWith(root + sep)) : files);
+      const changes = { added: own(all.added), changed: own(all.changed), removed: own(all.removed) };
+      if (changes.added.length + changes.changed.length + changes.removed.length === 0) return;
       const files = [...changes.added, ...changes.changed, ...changes.removed].map((file) => toRootPath(root, file));
       const more = files.length > 1 ? ` and ${files.length - 1} more` : "";
       void apply(changes, `Rebuilt after ${files[0] ?? "a change"}${more}`);

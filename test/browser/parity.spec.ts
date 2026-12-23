@@ -19,7 +19,7 @@ test.afterAll(async () => {
 
 const snapshot = `(() => {
   const root = document.documentElement.cloneNode(true);
-  for (const extra of root.querySelectorAll('script[type="module"], link[rel="modulepreload"], stato-overlay')) extra.remove();
+  for (const extra of root.querySelectorAll('script[type="module"], link[rel="modulepreload"], meta[http-equiv="Content-Security-Policy"], stato-overlay')) extra.remove();
   const names = ["data-c", "data-r", "data-t", "data-x", "data-o"];
   const normalise = (tree) => {
     for (const element of tree.querySelectorAll("[data-c], [data-r], [data-t], [data-x], [data-o]")) {

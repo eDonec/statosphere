@@ -167,21 +167,20 @@ async function respond(
   }
   const url = req.url ?? "";
   const asked = segments(url);
-  if (asked?.parts.join("/").toLowerCase() === manifestName) {
-    plain(req, res, 404, "Not found");
-    return;
-  }
   const manifest = await manifestOf(root, options.level);
-  const query = url.slice(url.split(/[?#]/, 1)[0]?.length);
+  const path = url.split(/[?#]/, 1)[0] ?? "";
+  const query = url.slice(path.length);
   const moved = (to: string): void => plain(req, res, 301, `Moved to ${to}`, { Location: to });
-  const redirect = manifest === undefined ? undefined : redirectAt(manifest, url.split(/[?#]/, 1)[0] ?? "");
+  const redirect = manifest === undefined ? undefined : redirectAt(manifest, path);
   if (redirect !== undefined) {
     moved(redirect.includes("?") || redirect.includes("#") ? redirect : redirect + query);
     return;
   }
-  const file = await lookup(root, options.level, url);
-  if (file === undefined && options.level === 2 && asked?.folder === false && asked.parts.length > 0 && (await lookup(root, 2, `/${asked.parts.map(encodeURIComponent).join("/")}/`)) !== undefined) {
-    moved(`/${asked.parts.map(encodeURIComponent).join("/")}/${query}`);
+  const found = await lookup(root, options.level, url);
+  const file = found !== undefined && relative(root, found).toLowerCase() === manifestName ? undefined : found;
+  const folder = asked?.folder === false && asked.parts.length > 0 ? `/${asked.parts.map(encodeURIComponent).join("/")}/` : undefined;
+  if (file === undefined && options.level === 2 && folder !== undefined && (await lookup(root, 2, folder)) !== undefined) {
+    moved(folder + query);
     return;
   }
   if (file !== undefined) {

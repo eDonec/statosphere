@@ -15,25 +15,16 @@ interface StackMapOptions {
   mapped(): Promise<Mapped>;
 }
 
-const frame = /file:\/\/[^\s()]+?\.mjs(?=:\d+:\d+)/g;
-const position = /:(\d+):(\d+)/y;
+const frame = /(file:\/\/\S+?\.mjs):(\d+):(\d+)/g;
 
 const withoutHashes = (text: string): string => text.replace(/-[A-Z0-9]{8}\.mjs/g, "-HASH.mjs");
 
 const keyOf = ({ entryPoint, inputs }: Metafile["outputs"][string]): string => JSON.stringify([entryPoint, Object.keys(inputs)]);
 
-function pathOf(url: string): string | undefined {
-  try {
-    return fileURLToPath(url);
-  } catch {
-    return undefined;
-  }
-}
-
 export function createStackMap({ root, metafile, files, mapped }: StackMapOptions): StackMap {
   const texts = new Map(files.map((file) => [toRootPath(root, file.path), file]));
   const maps = new Map<string, SourceMap | undefined>();
-  let twin: Promise<Mapped> | undefined;
+  let twin: Promise<Mapped | undefined> | undefined;
 
   const mapOf = (output: string, { metafile: made, outputFiles }: Mapped): SourceMap | undefined => {
     if (maps.has(output)) return maps.get(output);
@@ -55,30 +46,23 @@ export function createStackMap({ root, metafile, files, mapped }: StackMapOption
     return `${source}:${entry.originalLine + 1}:${entry.originalColumn + 1}`;
   };
 
-  return async (stack) => {
-    const found = [...stack.matchAll(frame)].flatMap((match) => {
-      const path = pathOf(match[0]);
-      const output = path === undefined ? undefined : toRootPath(root, path);
-      return output !== undefined && texts.has(output) ? [{ start: match.index, end: match.index + match[0].length, output }] : [];
-    });
-    if (found.length === 0) return stack;
-    twin ??= mapped();
-    let from: Mapped;
+  const outputOf = (url: string): string | undefined => {
     try {
-      from = await twin;
+      const output = toRootPath(root, fileURLToPath(url));
+      return texts.has(output) ? output : undefined;
     } catch {
-      return stack;
+      return undefined;
     }
-    let text = "";
-    let at = 0;
-    for (const { start, end, output } of found) {
-      position.lastIndex = end;
-      const [all = "", line, column] = position.exec(stack) ?? [];
-      const to = place(output, Number(line), Number(column), from);
-      if (to === undefined) continue;
-      text += stack.slice(at, start) + to;
-      at = end + all.length;
-    }
-    return text + stack.slice(at);
+  };
+
+  return async (stack) => {
+    if (![...stack.matchAll(frame)].some(([, url = ""]) => outputOf(url) !== undefined)) return stack;
+    twin ??= mapped().catch(() => undefined);
+    const from = await twin;
+    if (from === undefined) return stack;
+    return stack.replace(frame, (all, url: string, line: string, column: string) => {
+      const output = outputOf(url);
+      return (output === undefined ? undefined : place(output, Number(line), Number(column), from)) ?? all;
+    });
   };
 }

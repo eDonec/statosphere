@@ -29,7 +29,7 @@ const anOrigin: Check = (value) => {
 
 const aBase: Check = (value) => {
   if (typeof value !== "string") return "must be a string";
-  return value.startsWith("/") ? undefined : "must be a path prefix starting with \"/\", such as \"/docs/\"";
+  return /^\/(?!\/)[^\s?#\\*]*$/.test(value) ? undefined : "must be a path prefix starting with \"/\", such as \"/docs/\", with no space, \"?\", \"#\", \"\\\" or \"*\"";
 };
 
 const anAssetsDir: Check = (value) => {
@@ -110,7 +110,7 @@ const checks: Readonly<Record<string, Check>> = {
   entry: oneOf("inline", "file"),
   csp: aPolicy,
   budgets: byteLimits,
-  redirects: (value) => (isRecord(value) ? redirectProblem(value) : "must be an object that maps an old path to a new path or URL"),
+  redirects: (value) => (isRecord(value) ? undefined : "must be an object that maps an old path to a new path or URL"),
   speculation: aBoolean,
 };
 
@@ -156,5 +156,8 @@ export function validateConfig(value: unknown): ResolvedConfig {
   if (value.csp !== undefined && value.csp !== false) resolved.csp = { ...filled.csp, ...(value.csp as object) };
   const limits = Object.entries((value.budgets ?? {}) as Partial<Defaults["budgets"]>).filter(([, limit]) => limit !== undefined);
   resolved.budgets = { ...filled.budgets, ...Object.fromEntries(limits) };
-  return resolved as unknown as ResolvedConfig;
+  const config = resolved as unknown as ResolvedConfig;
+  const wrong = redirectProblem(config.redirects, config);
+  if (wrong !== undefined) refuse("redirects", wrong);
+  return config;
 }

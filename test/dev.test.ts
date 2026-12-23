@@ -716,3 +716,26 @@ test("a folder replaced within one collection is still watched", async () => {
     removeSite("dev-watch");
   }
 });
+
+test("dev sends the site's policy with inline code allowed, answers an old path", async () => {
+  const root = writeSite("dev-hosting", {
+    ...devFiles,
+    "stato.config.ts": 'export default { site: "https://example.com", base: "/docs/", csp: { "img-src": "\'self\' https://img.example.com" }, redirects: { "/old/": "/", "/away": "https://other.example/", "/jp": "/日本/" } };\n',
+  });
+  const project = await openDev(root, {}, "/docs/");
+  try {
+    const ask = (path: string): Promise<Response> => fetch(new URL(path, project.url), { redirect: "manual" });
+    const policy = (await ask("/docs/")).headers.get("content-security-policy") ?? "";
+    assert.match(policy, /img-src 'self' https:\/\/img\.example\.com/);
+    assert.match(policy, /script-src 'self' 'unsafe-inline';/);
+    assert.match((await ask("/docs/?nojs")).headers.get("content-security-policy") ?? "", /^sandbox/);
+    for (const [path, to] of [["/docs/old/", "/docs/"], ["/docs/old", "/docs/"], ["/docs/old/index.html", "/docs/"], ["/docs/away", "https://other.example/"], ["/docs/jp", "/docs/%E6%97%A5%E6%9C%AC/"]] as const) {
+      const answer = await ask(path);
+      assert.equal(answer.status, 302, path);
+      assert.equal(answer.headers.get("location"), to, path);
+    }
+  } finally {
+    await project.close();
+    removeSite("dev-hosting");
+  }
+});

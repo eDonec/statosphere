@@ -125,8 +125,9 @@ describe("the policy", () => {
   test("dev allows inline scripts and styles and keeps the origins of the site", () => {
     const policy = devPolicy({ ...defaults, "script-src": "'strict-dynamic' https://cdn.example.com", "connect-src": "https://api.example.com", "report-uri": "/r" }) ?? "";
     assert.match(policy, /script-src https:\/\/cdn\.example\.com 'self' 'unsafe-inline'/);
-    assert.match(policy, /style-src 'self' 'self' 'unsafe-inline'|style-src 'self' 'unsafe-inline'/);
-    assert.match(policy, /connect-src 'self' https:\/\/api\.example\.com/);
+    assert.match(policy, /style-src 'self' 'unsafe-inline';/);
+    assert.match(policy, /connect-src https:\/\/api\.example\.com 'self'/);
+    assert.match(devPolicy({ "default-src": "'none'" }) ?? "", /connect-src 'self'/);
     assert.doesNotMatch(policy, /report-uri|strict-dynamic/);
     assert.equal(devPolicy(false), undefined);
   });
@@ -200,7 +201,7 @@ describe("level 2 of the preview", () => {
   let html = "";
 
   before(async () => {
-    const { root, read } = await built("hosting-preview", 'csp: { "frame-ancestors": "\'none\'" }, redirects: { "/old/": "/about/", "/away": "https://other.example/" }');
+    const { root, read } = await built("hosting-preview", 'csp: { "frame-ancestors": "\'none\'" }, redirects: { "/old/": "/about/", "/away": "https://other.example/", "/jp": "https://other.example/日本" }');
     html = read("index.html");
     server = await startStaticServer({ root: join(root, "dist"), level: 2, port: 0 });
   });
@@ -224,10 +225,11 @@ describe("level 2 of the preview", () => {
       assert.equal(reply.headers.get("location"), "/about/?a=1");
     }
     assert.equal((await ask("/away")).headers.get("location"), "https://other.example/");
+    assert.equal((await ask("/jp")).headers.get("location"), "https://other.example/%E6%97%A5%E6%9C%AC");
   });
 
   test("never serves the manifest", async () => {
-    for (const path of ["/stato-manifest.json", "/STATO-MANIFEST.JSON", "/stato-manifest%2Ejson"]) assert.equal((await ask(path)).status, 404, path);
+    for (const path of ["/stato-manifest.json", "/STATO-MANIFEST.JSON", "/stato-manifest%2Ejson", "/STATO-~1.JSO"]) assert.equal((await ask(path)).status, 404, path);
   });
 });
 
@@ -249,11 +251,28 @@ test('urls: "file" writes a stub beside its target and links to the files', asyn
   assert.match(read("about.html"), /<a href="\/old\.html#top">/);
 });
 
+test('--emit redirects with urls: "file" leaves a link to an old path as the host knows it', async () => {
+  const { read } = await built("hosting-emit-file", 'urls: "file", redirects: { "/old": "/about/", "/older": "/old" }', { emit: ["redirects"] }, { "src/pages/about.tsx": 'export default function About() {\n  return <a href="/old">Old</a>;\n}\n' });
+  assert.match(read("about.html"), /<a href="\/old">/);
+  assert.equal(read("_redirects"), "/old /about.html 301\n/older /old 301\n");
+});
+
+test("a public file in the folder of hashed files has the headers of that folder", async () => {
+  const { read } = await built("hosting-public-asset", "", { emit: ["headers"] }, { "public/_stato/a.txt": "x" });
+  assert.doesNotMatch(read("_headers"), /a\.txt/);
+  assert.match((JSON.parse(read("stato-manifest.json")) as Manifest).files["_stato/a.txt"]?.cache ?? "", /immutable/);
+});
+
 describe("redirects that cannot be written", () => {
   const failing = async (name: string, redirects: string, extra: Readonly<Record<string, string>> = {}): Promise<BuildResult> => build({ root: site(name, `redirects: ${redirects}`, extra), workers: 1 });
 
   test("one from the path of a page is refused by name", async () => {
     await assert.rejects(failing("hosting-clash", '{ "/about/": "/" }', { "src/pages/about.tsx": "export default function About() {\n  return <p>x</p>;\n}\n" }), /redirects.*"\/about\/".*about\/index\.html/s);
+  });
+
+  test("one from the path of a page is refused where its stub has another name, and one below a file is too", async () => {
+    await assert.rejects(build({ root: site("hosting-clash", 'urls: "file", redirects: { "/blog": "/about/" }', { "src/pages/blog/index.tsx": "export default function Blog() {\n  return <p>x</p>;\n}\n" }), workers: 1 }), /"\/blog", which is the path of a page of .*blog\/index\.tsx/);
+    await assert.rejects(failing("hosting-clash", '{ "/robots.txt": "/about/" }'), /the public folder writes robots\.txt/);
   });
 
   test("one to a missing page is a broken link of the config", async () => {
@@ -271,7 +290,7 @@ describe('entry: "file"', () => {
   test("the entry is a file, its chunks are preloaded, and no script hash is needed", async () => {
     const { read, result } = await built("hosting-entry", 'entry: "file"', {}, { "src/pages/_layout.tsx": pages["src/pages/_layout.tsx"]?.replace(/<script>.*<\/script>/, "") ?? "" });
     const html = read("index.html");
-    const src = /<script type="module" src="\/(_stato\/entry-[A-Z0-9]{8}\.js)"><\/script>/.exec(html)?.[1] ?? "";
+    const src = /<script type="module" src="\/(_stato\/entry-[a-f0-9]{12}\.js)"><\/script>/.exec(html)?.[1] ?? "";
     const entry = read(src);
     assert.equal(inlineScripts(html).length, 0);
     assert.doesNotMatch(policyIn(html), /sha256/);
@@ -301,6 +320,13 @@ describe('scripts: "inline"', () => {
     assert.match(one.read("index.html"), /<link rel="stylesheet" href="_stato\/site-/);
     assert.match(one.read("about/index.html"), /<link rel="stylesheet" href="\.\.\/_stato\/site-/);
     assert.match(one.read("404.html"), /<link rel="stylesheet" href="\/_stato\/site-/);
+  });
+
+  test("a licence comment at the end of the bundle does not take the end of the script", async () => {
+    const { read } = await built("hosting-licence", 'scripts: "inline"', {}, { "src/lib/twice.ts": `//! MIT licence\n${pages["src/lib/twice.ts"]}` });
+    const script = inlineScripts(read("index.html"))[0] ?? "";
+    assert.match(script, /MIT licence/);
+    assert.doesNotThrow(() => new Function(script));
   });
 
   test("the script is a classic one that waits for the document", () => {

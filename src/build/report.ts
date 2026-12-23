@@ -1,20 +1,21 @@
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { ComponentModel, Fields, Range } from "../compiler/analyse/model.ts";
 import { type BudgetReport, gzipBytes } from "./budgets.ts";
+import type { Usage } from "./protocol.ts";
 
 export interface PageReport {
   url: string;
   file: string;
   htmlBytes: number;
+  htmlGzipBytes: number;
   scriptBytes: number;
   scriptGzipBytes: number;
   chunks: readonly string[];
-  htmlGzipBytes: number;
   captures: readonly CaptureReport[];
   captureGzipBytes: number;
 }
 
-export interface CaptureReport {
+interface CaptureReport {
   component: string;
   file: string;
   fields: readonly string[];
@@ -49,6 +50,13 @@ export function capturedFields({ analysis, component }: { analysis: Analysis; co
   ];
 }
 
+export function capturesOf(models: ReadonlyMap<string, Analysis>, captures: Usage["captures"]): CaptureReport[] {
+  return captures.flatMap(({ component: id, bytes }) => {
+    const found = bytes === 0 ? undefined : findComponent(models, id);
+    return found === undefined ? [] : [{ component: found.component.name, file: found.analysis.model.file, fields: capturedFields(found), bytes }];
+  });
+}
+
 export function textReport(report: Report): string {
   const width = Math.max(0, ...report.pages.map((page) => page.file.length));
   const htmlWidth = Math.max(0, ...report.pages.map((page) => String(page.htmlBytes).length));
@@ -63,24 +71,7 @@ export function textReport(report: Report): string {
 }
 
 export function jsonReport(report: Report): string {
-  return JSON.stringify(
-    {
-      pages: report.pages.map((page) => ({
-        url: page.url,
-        file: page.file,
-        htmlBytes: page.htmlBytes,
-        htmlGzipBytes: page.htmlGzipBytes,
-        scriptBytes: page.scriptBytes,
-        scriptGzipBytes: page.scriptGzipBytes,
-        chunks: page.chunks,
-        captures: page.captures,
-        captureGzipBytes: page.captureGzipBytes,
-      })),
-      budgets: report.budgets,
-    },
-    null,
-    2,
-  );
+  return JSON.stringify(report, null, 2);
 }
 
 export function pageScript(
