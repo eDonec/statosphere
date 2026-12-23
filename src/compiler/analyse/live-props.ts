@@ -80,7 +80,7 @@ export function livePropsOf(tree: SourceFile, fn: ComponentFunction): LiveProp[]
 const isLive = ({ origin }: StateVariable): boolean => origin === "live";
 
 export function readLiveProps(work: Work): void {
-  for (const component of liveComponents(work)) {
+  for (const component of work.components) {
     const props = propsIn(work.input.tree, component.fn);
     for (const { whole, node } of props) if (!whole) refuse(work, node, "`Live` inside a larger type of a prop, where it must be the whole type of the prop,", "none");
     if (props.length === 0) continue;

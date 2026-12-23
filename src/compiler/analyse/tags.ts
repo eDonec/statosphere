@@ -24,6 +24,7 @@ import {
   type Node,
   runeOf,
   significant,
+  typeImports,
   walk,
 } from "../ts/nodes.ts";
 import type { TagKind, Type } from "../ts/queries.ts";
@@ -66,8 +67,8 @@ function variableTags(work: Work): JsxTagged[] {
   return jsxOpenings(work.input.tree).filter((opening) => !isHostTag(opening));
 }
 
-function mayBeLive(tree: Node): boolean {
-  let found = false;
+function mayBeLive({ input: { tree }, shared }: Work): boolean {
+  let found = typeImports(tree, "Live").size > 0 || [...shared.values()].some((fact) => fact.kind === "store" || fact.live);
   walk(tree, (node) => {
     if (found) return false;
     if (isLiveSyntax(node, () => true)) found = true;
@@ -138,10 +139,10 @@ function nameTags(work: Work, openings: readonly JsxTagged[], types: ReadonlyMap
 }
 
 export function findTags(work: Work): void {
-  const { tree, session } = work.input;
+  const { session } = work.input;
   const openings = variableTags(work);
   if (openings.length === 0) return;
-  const later = mayBeLive(tree) ? nodesTypesStepMayAsk(work) : [];
+  const later = mayBeLive(work) ? nodesTypesStepMayAsk(work) : [];
   const nodes = [...new Set<Node>([...openings.map((opening) => opening.tagName), ...later])];
   retryOnce(work, () => {
     const answers = session.types(nodes);

@@ -1,7 +1,6 @@
 import { relative, resolve, sep } from "node:path";
 import {
   componentFunctions,
-  findJsxAttribute,
   isBlock,
   isHostTag,
   isJsxAttribute,

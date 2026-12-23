@@ -27,7 +27,8 @@ const box = (body: string, before = "", top = ""): string =>
   ].join("\n");
 const row = (inside: string, attributes = "", source = "items"): string => `<ul>{${source}.map((p, i) => <li key={p.id}${attributes}>${inside}</li>)}</ul>`;
 const none = "is not compiled yet; no milestone builds it yet.";
-const later = (milestone: number): string => `is not compiled yet; it arrives in Milestone ${milestone}.`;
+const pair = (body: string): string => `function Pair({ a }: { a: string; b?: JSX.Element; children?: JSX.Element }) {\n  return ${body};\n}`;
+const inPair = (what: string): string => `${what} in the component \`Pair\`, which a client-list row uses,`;
 const attached = (name: string): string => `An \`${name}\` handler in a client-list row that is attached to its element and not delegated on the root`;
 
 const offChain = "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`";
@@ -37,10 +38,18 @@ const onScript = "A binding on a `<script>` element";
 const refused: readonly (readonly [string, string, string, string, string])[] = [
   ["a branch in `<svg>` in a row", box(row("<svg>{p.done && <circle />}</svg>")), "{p.done", "A branch inside `<svg>` or `<math>`", none],
   ["a branch in a text element in a row", box(row("<textarea>{p.done && <b>x</b>}</textarea>")), "{p.done", "A branch as a child of `<textarea>`", none],
-  ["a static component as a side", box(row("{p.done && <Plain />}")), "<Plain", "A component in a client-list row that is not live", later(6)],
+  ["a static component as a side", box(row("{p.done && <Plain />}")), "<Plain", "A component as the side of a branch in a client-list row", none],
   ["a `ref` in a side", box(row("{p.done && <input ref={field} />}"), "const field = $ref<HTMLInputElement>();"), "ref={field}", "A `ref` attribute in a client-list row", none],
   ["a direct handler in a side", box(row('{p.done && <input onFocus={() => (q = "a")} />}')), "onFocus", attached("onFocus"), none],
-  ["a static component", box(row("<Plain />")), "<Plain", "A component in a client-list row that is not live", later(6)],
+  ["children of a component in a row", box(row("<Pair a={p.name}>x</Pair>"), "", pair("<b>{a}</b>")), "<Pair", "Children of `<Pair>` in a client-list row", none],
+  ["a spread on a component in a row", box(row("<Pair {...p} a={p.name} />"), "", pair("<b>{a}</b>")), "{...p}", "A spread on `<Pair>` in a client-list row", none],
+  ["JSX in an attribute of a component in a row", box(row("<Pair a={p.name} b={<i />} />"), "", pair("<b>{a}</b>")), "{<i />}", "JSX in an attribute of `<Pair>` in a client-list row", none],
+  ["a component in a row that returns a component", box(row("<Pair a={p.name} />"), "", pair("<Plain />")), "", inPair("A result other than one host element"), none],
+  ["a component in a row that holds a component", box(row("<Pair a={p.name} />"), "", pair("<b><Plain /></b>")), "", inPair("A component or a tag held in a variable"), none],
+  ["a component in a row that holds a branch", box(row("<Pair a={p.name} />"), "", pair("<b>{a && <i />}</b>")), "", inPair("JSX in an expression"), none],
+  ["a component in a row with text beside a value", box(row("<Pair a={p.name} />"), "", pair("<b>by {a}</b>")), "", inPair("A text beside other children, rather than one template literal,"), none],
+  ["a component in a row with a statement", box(row("<Two a={p.name} />"), "", "function Two({ a }: { a: string }) {\n  const b = a;\n  return <b>{b}</b>;\n}"), "", inPair("A statement before the `return`").replace("Pair", "Two"), none],
+  ["a component in a row that calls `$id`", box(row("<Pair a={p.name} />"), "", pair("<b id={$id()}>{a}</b>")), "", inPair("A call of `$id`"), none],
   ["a third parameter", box("<ul>{items.map((p, i, all) => <li key={p.id}>{all.length}</li>)}</ul>"), "all)", "The callback of a client list with a third parameter", none],
   ["a default value", box("<ul>{items.map((p, i = 1) => <li key={p.id}>{i}</li>)}</ul>"), "i = 1", "A default value or a rest parameter in the callback of a client list", none],
   ["a rest parameter", box("<ul>{items.map((...all) => <li key={all[0].id}>x</li>)}</ul>"), "...all", "A default value or a rest parameter in the callback of a client list", none],

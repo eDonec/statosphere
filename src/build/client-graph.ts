@@ -129,6 +129,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           ...(options.devUrl === undefined ? {} : { devUrl: options.devUrl }),
           session: options.session,
           queries,
+          plainUrls: config.base === "/" && config.urls === "directory",
           srcDir: resolve(root, config.srcDir),
           diagnostics,
           assets,

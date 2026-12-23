@@ -11,6 +11,7 @@ import { main } from "../src/cli/main.ts";
 import { statoPlugin } from "../src/compiler/plugin.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
 import type { Diagnostic } from "../src/compiler/diagnostics/index.ts";
+import type { Queries } from "../src/compiler/ts/queries.ts";
 import { openSession, type Session } from "../src/compiler/ts/session.ts";
 import type { ResolvedConfig } from "../src/config/define.ts";
 import { validateConfig } from "../src/config/validate.ts";
@@ -1270,6 +1271,9 @@ describe("live components in a build", () => {
               components: [],
               models: () => new Map(),
               session: {} as Session,
+              queries: {} as Queries,
+              srcDir: repoRoot,
+              plainUrls: true,
               diagnostics: [],
               assets: new Map(),
             }),

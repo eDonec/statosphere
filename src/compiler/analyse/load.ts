@@ -10,7 +10,6 @@ import {
   type JsxTagged,
   jsxOpenings,
   jsxTagName,
-  type Node,
   runeOf,
   type SourceFile,
   typeImports,

@@ -383,10 +383,10 @@ export function analyse(input: AnalyseInput): Analysis {
     model: { file: input.file, tags: work.tags, components: work.components.map(strip), ...work.module },
     diagnostics: work.diagnostics,
   });
+  work.shared = sharedNames(work);
   findTags(work);
   if (hasErrors(work)) return finish();
   refuseSpreads(work);
-  work.shared = sharedNames(work);
   readStores(work);
   findComponents(work);
   readContexts(work);

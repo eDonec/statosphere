@@ -34,7 +34,10 @@ export function writeSkeleton(e: ServerEmit, part: RowPart, tree: SourceFile): v
   const out = createSplice(tree.text);
   const emitNode = (node: Node): void => {
     const inner = unwrap(node);
-    if (!isObjectLiteralExpression(inner)) return out.copy(node.getStart(), node.end);
+    if (!isObjectLiteralExpression(inner)) {
+      out.copy(node.getStart(), node.end);
+      return;
+    }
     out.insert("{");
     for (const entry of inner.properties) {
       if (!isPropertyAssignment(entry)) continue;

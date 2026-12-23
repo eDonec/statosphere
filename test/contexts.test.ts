@@ -129,10 +129,11 @@ describe("a context in the compiler", () => {
         "export function Configurator() {",
         "  const outer = $use(Config);",
         "  let open = $state(true);",
+        '  let size = $state("m");',
         "  return (",
         "    <form onClick={() => (open = !open)}>",
         "      {outer.size}",
-        '      <Config.Provider value={{ size: "m" }}><b>x</b></Config.Provider>',
+        '      <Config.Provider value={{ size }}><b>x</b></Config.Provider>',
         "    </form>",
         "  );",
         "}",
@@ -158,9 +159,9 @@ describe("a context in the compiler", () => {
     assert.ok(server.code.includes(`const Config = $xl("Config", "${id}");`), server.code);
     assert.ok(server.code.includes('$h("<form", $c($ctx, "'), server.code);
     assert.match(server.code, new RegExp(`\\$o\\(\\[Config\\], \\$h\\("<form", \\$c\\([^\\n]*\\$load\\), " data-x=\\\\"${id}\\\\">`));
-    assert.match(server.code, /\$p\(\$ctx, Config, \{ size: "m" \}, \$h\("<b>x<\/b>"\), \$file, "10:8"\)/);
+    assert.match(server.code, /\$p\(\$ctx, Config, \{ size \}, \$h\("<b>x<\/b>"\), \$file, "11:8"\)/);
     assert.deepEqual(model?.components.map(({ provides }) => provides.map(({ id, name }) => [id, name])), [[[id, "Config"]]]);
-    assert.ok(emit("live.tsx", { dev: true }).server.code.includes(`$xl("Config", "Config_${id}")`));
+    assert.ok(emit("live.tsx", { dev: true }).server.code.includes(`$xl("Config", "Settings_${id}")`));
   });
 
   test("a tag named X.Provider is a provider when X is imported", () => {
