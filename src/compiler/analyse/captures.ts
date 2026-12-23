@@ -580,12 +580,12 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
     }
     if (holdsAwait(statement)) {
       if (read === undefined) return false;
-      reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value computed with \`await\`,`);
+      reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value computed with \`await\`,`, undefined, false, work.input.part);
       continue;
     }
     if (holdsJsx(statement)) {
       if (read === undefined) return false;
-      reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope declaration that holds JSX`, undefined, true);
+      reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope declaration that holds JSX`, undefined, true, work.input.part);
       continue;
     }
     if (read === undefined && callsAtLoad(statement) && !declaresStore(work, statement)) return false;
@@ -594,7 +594,7 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
       const site = name?.declaration?.start;
       if (name?.class === "node") {
         if (read === undefined) return false;
-        reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value that reads ${nodeName(work, inner, name)},`);
+        reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value that reads ${nodeName(work, inner, name)},`, undefined, false, work.input.part);
         break;
       }
       if (name?.class !== "bundled" || site === undefined) continue;

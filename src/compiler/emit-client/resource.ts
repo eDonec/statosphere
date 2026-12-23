@@ -44,6 +44,7 @@ export function writeResources(out: Splice, component: ComponentModel, source: s
     };
     const fails = isRead(resource, "error");
     out.insert(`${one}let ${controller};\n${one}const ${memberLocal(resource, "refresh")} = async () => {\n`);
+    if (component.row) out.insert(`${two}if ($busy > 1) return;\n`);
     out.insert(`${two}${controller}?.abort();\n${two}const $c = (${controller} = new AbortController());\n`);
     set("loading", "true", two);
     if (fails) out.insert(`${two}let $error;\n`);

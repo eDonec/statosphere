@@ -36,14 +36,11 @@ export const $Clock = ($root, $props, $kept, $row) => {
     }
   };
   $flush();
-  $rows.set($root, ($props) => {
-    $take($props);
-    $flush();
-  });
+  $rows.set($root, $take);
   $kept.push([$row, ($on) => {
     if (!$on) return $stop();
-    if (!$live) {
-      $dirty = $live = 8;
+    if ($root.isConnected) {
+      if (!$live) $dirty = $live = 8;
       $flush();
     }
     return 1;
@@ -65,6 +62,7 @@ export const $Stock = ($root, $props, $kept, $row) => {
   let $rl_stock = false;
   let $rc_stock;
   const $rf_stock = async () => {
+    if ($busy > 1) return;
     $rc_stock?.abort();
     const $c = ($rc_stock = new AbortController());
     ($dirty |= 4, $rl_stock = true);
@@ -103,14 +101,11 @@ export const $Stock = ($root, $props, $kept, $row) => {
     }
   };
   $flush();
-  $rows.set($root, ($props) => {
-    $take($props);
-    $flush();
-  });
+  $rows.set($root, $take);
   $kept.push([$row, ($on) => {
     if (!$on) return $stop();
-    if (!$live) {
-      $dirty = $live = 16;
+    if ($root.isConnected) {
+      if (!$live) $dirty = $live = 16;
       $flush();
     }
     return 1;
@@ -146,6 +141,8 @@ export const $Sized = ($root, $props, $kept, $row, $at) => {
     $root.textContent = `${name} ${config.size}`;
   };
   $flush();
+  const $hear = () => queueMicrotask(() => $root.isConnected && $flush());
+  $y0.add($hear);
   $root.addEventListener("click", () => {
     (($out |= 1, $x0.size = name));
     $flush();
@@ -154,8 +151,6 @@ export const $Sized = ($root, $props, $kept, $row, $at) => {
     $take($props);
     $flush();
   });
-  const $hear = () => $root.isConnected && $flush();
-  $y0.add($hear);
   $kept.push([$row, ($on) => $on || $stop()]);
 };
 
@@ -168,20 +163,16 @@ export const $Hello = ($root, $props, $kept, $row) => {
     $busy = 2;
     $u0?.($u0 = undefined);
   };
-  const $flush = () => {
-    if ($busy) return;
-  };
-  $flush();
-  $rows.set($root, () => {
-    $flush();
-  });
+  $rows.set($root, () => {});
   $kept.push([$row, ($on) => {
     if (!$on) return $stop();
-    if (!$live) {
-      $live = 1;
-      {
-        document.title = "Hello";
-        $u0 = () => (document.title = "");
+    if ($root.isConnected) {
+      if (!$live) {
+        $live = 1;
+        {
+          document.title = "Hello";
+          $u0 = () => (document.title = "");
+        }
       }
     }
     return 1;
@@ -218,6 +209,8 @@ export const $Line = ($root, $props, $kept, $row) => {
     $e0.textContent = (cart.lines.find((entry) => entry.id === id)!).name;
   };
   $flush();
+  const $hear = () => queueMicrotask(() => $root.isConnected && $flush());
+  $y0.add($hear);
   $e1.addEventListener("click", () => {
     (($x0.lines = cart.lines.filter((entry) => entry.id !== id), $out |= 1));
     $flush();
@@ -226,7 +219,5 @@ export const $Line = ($root, $props, $kept, $row) => {
     $take($props);
     $flush();
   });
-  const $hear = () => $root.isConnected && $flush();
-  $y0.add($hear);
   $kept.push([$row, ($on) => $on || $stop()]);
 };

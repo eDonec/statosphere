@@ -93,7 +93,7 @@ function writeStartedFlush(out: Splice, component: ComponentModel, source: strin
   writeInstanceFill(out, component, source, list, depth);
   if (loops) {
     writeEffects(out, component, source, four);
-    out.insert(`${three}} while ($busy < 2 && ${pulls(component) ? "!$pull() && " : ""}$dirty);\n${two}} finally {\n${three}if (--$busy) $stop();\n${tells ? `${three}$tell();\n` : ""}${two}}\n${pulls(component) ? `${two}if ($dirty) queueMicrotask($hear);\n` : ""}`);
+    out.insert(`${three}} while ($busy < 2 && ${pulls(component) ? "!$pull() && " : ""}$dirty);\n${two}} finally {\n${three}if (--$busy) $stop();\n${tells ? `${three}$tell();\n` : ""}${two}}\n${pulls(component) ? `${two}if ($dirty) $hear();\n` : ""}`);
   }
   out.insert(`${value ? `${two}return $v;\n` : ""}${indent}};\n`);
 }
@@ -121,18 +121,30 @@ function writeStarted(out: Splice, component: ComponentModel, source: string, li
   out.insert(`${indent}const $stop = () => {\n${two}$busy = 2;\n${loops ? `${two}$live = 0;\n` : ""}`);
   writeStops(out, component, two);
   out.insert(`${indent}};\n`);
-  writeStartedFlush(out, component, source, list);
-  writeReads(out, component);
-  out.insert(`${indent}$flush();\n`);
-  writeListeners(out, component, source, needsFlush(component));
-  out.insert(`${indent}$rows.set($root, (${takes ? "$props" : ""}) => {\n${takes ? `${two}$take($props);\n` : ""}${two}$flush();\n${indent}});\n`);
-  writeHears(out, component);
-  if (component.effects.length === 0) out.insert(`${indent}$kept.push([$row, ($on) => $on || $stop()]);\n};\n`);
-  else {
-    out.insert(`${indent}$kept.push([$row, ($on) => {\n${two}if (!$on) return $stop();\n${two}if (!$live) {\n${once ? `${three}$live = 1;\n` : ""}`);
-    writeFirstEffects(out, component, source, three);
-    out.insert(`${two}}\n${two}return 1;\n${indent}}]);\n};\n`);
+  const writes = loops || needsFlush(component) || list.bindings.length > 0;
+  if (writes) {
+    writeStartedFlush(out, component, source, list);
+    writeReads(out, component);
+    out.insert(`${indent}$flush();\n`);
   }
+  writeHears(out, component);
+  writeListeners(out, component, source, needsFlush(component));
+  const effects = component.effects.length > 0;
+  if (takes || (writes && !effects)) {
+    out.insert(`${indent}$rows.set($root, ${effects ? "$take" : `(${takes ? "$props" : ""}) => {\n${takes ? `${two}$take($props);\n` : ""}${two}$flush();\n${indent}}`});\n`);
+  } else out.insert(`${indent}$rows.set($root, () => {});\n`);
+  if (!effects) {
+    out.insert(`${indent}$kept.push([$row, ($on) => $on || $stop()]);\n};\n`);
+    return;
+  }
+  out.insert(`${indent}$kept.push([$row, ($on) => {\n${two}if (!$on) return $stop();\n${two}if ($root.isConnected) {\n`);
+  if (loops) out.insert(`${three}if (!$live) $dirty = $live = ${1 << component.states.length};\n${three}$flush();\n`);
+  else {
+    out.insert(`${writes ? `${three}$flush();\n` : ""}${three}if (!$live) {\n${three}${indent}$live = 1;\n`);
+    writeFirstEffects(out, component, source, three + indent);
+    out.insert(`${three}}\n`);
+  }
+  out.insert(`${two}}\n${two}return 1;\n${indent}}]);\n};\n`);
 }
 
 function writeReads(out: Splice, component: ComponentModel): void {

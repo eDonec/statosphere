@@ -5,7 +5,7 @@ import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector } from "./attach.ts";
 import { bindingStatement, mediaFlag, rowUrlLines } from "./bindings.ts";
 import { writeShows } from "./branches.ts";
-import { hasStarted } from "./shared.ts";
+import { hasStarted, pulls } from "./shared.ts";
 import { needsFlush, writeStatement, writeValue } from "./flush.ts";
 
 const elementSlot = "\u0000";
@@ -252,6 +252,10 @@ export function writeUrlFunction(out: Splice, component: ComponentModel, outer: 
 export function writeListFunctions(out: Splice, component: ComponentModel, source: string): void {
   const flush = needsFlush(component);
   if (flush) writeUrlFunction(out, component, indent);
+  if (flush && component.lists.some(hasStarted)) {
+    out.insert(`${indent}const $safe = ($r, $on) => {\n${indent}${indent}try {\n${indent.repeat(3)}return $r[1]($on);\n${indent}${indent}} catch ($x) {\n`);
+    out.insert(`${indent.repeat(3)}reportError($x);\n${indent.repeat(3)}return $on || $safe($r);\n${indent}${indent}}\n${indent}};\n`);
+  }
   for (const list of component.lists) {
     const finds = findsItem(component, list);
     if (sharesSource(component, source, list)) {
@@ -284,9 +288,11 @@ export function writeClientList(out: Splice, component: ComponentModel, source: 
   if (component.dev) out.insert(`${depth}$keys(${JSON.stringify(component.id)}, ${block.list}, $items.map($k${marker}));\n`);
   if (started) {
     out.insert(`${depth}const $ids = new Set($items.map(($x, $n) => \`\${$k${marker}($x, $n)}\`));\n`);
-    out.insert(`${depth}$kept${marker} = $kept${marker}.filter(([$row, $run]) => ($ids.has($row.dataset.k) && $row.parentNode) || $run());\n`);
-  }
-  out.insert(`${depth}$reconcile($t${marker}, $items, $k${marker}, $fill${marker});\n`);
-  if (started) out.insert(`${depth}$kept${marker}.forEach(([, $run]) => $run(1));\n`);
+    out.insert(`${depth}$kept${marker} = $kept${marker}.filter(($r) => $ids.has($r[0].dataset.k) || $safe($r));\n`);
+    const moved = `(${pulls(component) ? "$pull()" : "$dirty"} & ${block.mask})`;
+    out.insert(`${depth}if (!${moved}) {\n${depth}${indent}$reconcile($t${marker}, $items, $k${marker}, $fill${marker});\n`);
+    out.insert(`${depth}${indent}$kept${marker} = $kept${marker}.filter(($r) => $r[0].parentNode || $safe($r));\n`);
+    out.insert(`${depth}${indent}$kept${marker}.every(($r) => $safe($r, 1) && !${moved});\n${depth}}\n`);
+  } else out.insert(`${depth}$reconcile($t${marker}, $items, $k${marker}, $fill${marker});\n`);
   out.insert(`${outer}}\n`);
 }

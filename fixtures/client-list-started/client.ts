@@ -109,6 +109,14 @@ export function $Rows($root) {
   const $own = ($el) => $el.closest("[data-c=rkjr]") === $root;
   const $e0 = [...$root.querySelectorAll("[data-r=rkjr0]")].find($own);
   const $t1 = [...$root.querySelectorAll("[data-t=rkjr1]")].find($own);
+  const $safe = ($r, $on) => {
+    try {
+      return $r[1]($on);
+    } catch ($x) {
+      reportError($x);
+      return $on || $safe($r);
+    }
+  };
   const $k1 = (id) => id;
   let $kept1 = [];
   const $fill1 = ($row, id) => {
@@ -128,9 +136,12 @@ export function $Rows($root) {
         if ($mask & 1) {
           const $items = ids;
           const $ids = new Set($items.map(($x, $n) => `${$k1($x, $n)}`));
-          $kept1 = $kept1.filter(([$row, $run]) => ($ids.has($row.dataset.k) && $row.parentNode) || $run());
-          $reconcile($t1, $items, $k1, $fill1);
-          $kept1.forEach(([, $run]) => $run(1));
+          $kept1 = $kept1.filter(($r) => $ids.has($r[0].dataset.k) || $safe($r));
+          if (!($dirty & 1)) {
+            $reconcile($t1, $items, $k1, $fill1);
+            $kept1 = $kept1.filter(($r) => $r[0].parentNode || $safe($r));
+            $kept1.every(($r) => $safe($r, 1) && !($dirty & 1));
+          }
         }
       } while ($dirty);
     } finally {
@@ -151,6 +162,14 @@ export function $Lines($root) {
   let $dirty = 0;
   let $busy;
   const $t0 = $root.querySelector("[data-t=trre0]");
+  const $safe = ($r, $on) => {
+    try {
+      return $r[1]($on);
+    } catch ($x) {
+      reportError($x);
+      return $on || $safe($r);
+    }
+  };
   const $k0 = (line) => line.id;
   let $kept0 = [];
   const $fill0 = ($row, line) => {
@@ -171,9 +190,12 @@ export function $Lines($root) {
         if ($mask & 1) {
           const $items = cart.lines;
           const $ids = new Set($items.map(($x, $n) => `${$k0($x, $n)}`));
-          $kept0 = $kept0.filter(([$row, $run]) => ($ids.has($row.dataset.k) && $row.parentNode) || $run());
-          $reconcile($t0, $items, $k0, $fill0);
-          $kept0.forEach(([, $run]) => $run(1));
+          $kept0 = $kept0.filter(($r) => $ids.has($r[0].dataset.k) || $safe($r));
+          if (!($pull() & 1)) {
+            $reconcile($t0, $items, $k0, $fill0);
+            $kept0 = $kept0.filter(($r) => $r[0].parentNode || $safe($r));
+            $kept0.every(($r) => $safe($r, 1) && !($pull() & 1));
+          }
         }
       } while ($pull());
     } finally {
