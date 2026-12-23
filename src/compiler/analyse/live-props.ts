@@ -102,13 +102,14 @@ function propsRead(work: Work, fn: ComponentFunction): LiveProp[] {
 export function readLiveProps(work: Work): void {
   const inRow = work.input.part !== undefined;
   for (const component of inRow ? liveComponents(work).filter(({ fn }) => isStarted(work, fn)) : work.components) {
+    const [what, whole] = inRow ? ["prop", "a component that a client-list row starts"] : ["live prop", "a component with a live prop"];
     const props = inRow ? propsRead(work, component.fn) : propsIn(work.input.tree, component.fn);
     for (const { whole, node } of props) if (!whole) refuse(work, node, "`Live` inside a larger type of a prop, where it must be the whole type of the prop,", "none");
     if (props.length === 0) continue;
     const parameter = component.fn.parameters[0];
     const pattern = parameter?.name;
     if (parameter === undefined || pattern === undefined) continue;
-    if (parameter.initializer !== undefined) refuse(work, parameter.initializer, "A default for the whole props of a component with a live prop", "none");
+    if (parameter.initializer !== undefined) refuse(work, parameter.initializer, `A default for the whole props of ${whole}`, "none");
     for (const { name } of props) {
       const state: StateVariable = {
         name: isIdentifier(pattern) ? `${pattern.text}.${name}` : name,
@@ -131,12 +132,12 @@ export function readLiveProps(work: Work): void {
         return entry !== rest && key !== undefined && (isIdentifier(key) || isStringLiteral(key)) && key.text === name;
       });
       if (element === undefined) {
-        if (rest !== undefined) refuse(work, rest, `A rest element that holds the live prop \`${name}\``, "none");
+        if (rest !== undefined) refuse(work, rest, `A rest element that holds the ${what} \`${name}\``, "none");
         component.receives.push({ state: undefined, fallback: undefined, reads: [] });
         continue;
       }
-      if (element.name === undefined || !isIdentifier(element.name)) refuse(work, element, `A pattern in place of the name of the live prop \`${name}\``, "none");
-      if (element.initializer !== undefined && !isLiteralInitialiser(element.initializer)) refuse(work, element.initializer, `A default of the live prop \`${name}\` that is not a literal`, "none");
+      if (element.name === undefined || !isIdentifier(element.name)) refuse(work, element, `A pattern in place of the name of the ${what} \`${name}\``, "none");
+      if (element.initializer !== undefined && !isLiteralInitialiser(element.initializer)) refuse(work, element.initializer, `A default of the ${what} \`${name}\` that is not a literal`, "none");
       state.name = (element.name as { text: string }).text;
       state.declaration = rangeOf(element);
       component.states.push(state);
@@ -155,7 +156,7 @@ export function resolveProps(work: Work, names: Map<Node, NameInfo>): void {
       const info = names.get(node);
       if (info?.declaration?.start !== parameter.getStart() || node === parameter.name) return undefined;
       const { parent } = node;
-      if (!isPropertyAccessExpression(parent) || parent.expression !== node) refuse(work, node, `A use of \`${base}\` other than \`${base}.name\` in a component with a live prop`, "none");
+      if (!isPropertyAccessExpression(parent) || parent.expression !== node) refuse(work, node, `A use of \`${base}\` other than \`${base}.name\` in ${work.input.part === undefined ? "a component with a live prop" : "a component that a client-list row starts"}`, "none");
       const state = component.states.find((found) => isLive(found) && found.name === `${base}.${parent.name.text}`);
       if (state === undefined) return undefined;
       names.set(node, { ...info, class: "own", own: { kind: "state", state } });

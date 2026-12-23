@@ -41,7 +41,7 @@ const heardAs = ({ row }: ComponentModel): string => (row ? "$hear" : "$flush");
 
 export function writeHears(out: Splice, component: ComponentModel): void {
   const told = heard(component);
-  if (told.length > 0) out.insert(`${indent}const $hear = () => $root.isConnected && $flush();\n`);
+  if (told.length > 0) out.insert(`${indent}const $hear = () => queueMicrotask(() => $root.isConnected && $flush());\n`);
   component.channels.forEach((channel, at) => {
     if (told.includes(channel)) out.insert(`${indent}$y${at}.add($hear);\n`);
   });
@@ -134,7 +134,7 @@ export function writeJoin(out: Splice, component: ComponentModel): void {
   const marks = rows.length > 0 && hasDirty(component) ? `${indent}$dirty |= ${rows.reduce((all, { mask }) => all | mask, 0)};\n` : "";
   const later = hasControls(component);
   if (!later) out.insert(marks);
-  if (sharedReads(component).length > 0 || (rows.length > 0 && !later)) out.insert(`${indent}$flush();\n`);
+  if (later ? marks === "" && sharedReads(component).length > 0 : sharedReads(component).length > 0 || rows.length > 0) out.insert(`${indent}$flush();\n`);
   if (later) out.insert(marks);
 }
 

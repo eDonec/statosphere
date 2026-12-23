@@ -983,7 +983,9 @@ they are gone and after the code that is running. The component that owns the
 list keeps a function for each row that started something instead. It stops the
 rows whose key is gone before `reconcile` removes them, so an event of the
 removal finds the row stopped, and starts the new ones after it, when they are in
-the page.
+the page. Rows run the author's code, which may change the list, so each step of a
+pass looks whether it did and starts the pass again rather than going on with
+items that are gone.
 
 ## Risks and mitigations
 
@@ -1924,7 +1926,7 @@ the place where they are written.
 | `src/compiler/emit-client/lists.ts`       | M4 | Projection recomputation; in M5 the fill function and the call to `reconcile`                      |
 | `src/compiler/emit-client/resource.ts`    | M5 | The inline code of a resource: request, abort, stale-result check                                  |
 | `src/compiler/emit-client/shared.ts`      | M6 | What a component does with live props, live contexts and stores: receive, provide, consume, compare, tell the other readers. One file, because the three share the flush |
-| `src/compiler/emit-client/parts.ts`       | M6 | The row variant of a component: a fill function, or with state one that keeps an instance by element|
+| `src/compiler/emit-client/parts.ts`       | M6 | The row variant of a component: a fill function, with state one that keeps an instance by element, or with effects, resources, contexts or stores one that its list also starts and stops |
 | `src/compiler/emit-client/stores.ts`      | M6 | A module's `$store` calls, written as calls of the store helpers                                   |
 
 #### 7. `src/compiler/diagnostics/`: one file per code

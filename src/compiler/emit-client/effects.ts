@@ -131,8 +131,8 @@ export function writeEffects(out: Splice, component: ComponentModel, source: str
 
 export function writeStops(out: Splice, component: ComponentModel, depth: string): void {
   for (const leave of leaves(component)) out.insert(`${depth}${leave}\n`);
-  for (const result of results(component)) out.insert(`${depth}${cleanupCall(result)}\n`);
   for (const { name } of component.resources) out.insert(`${depth}$rc_${name} = $rc_${name}?.abort();\n`);
+  for (const result of results(component)) out.insert(`${depth}${cleanupCall(result)}\n`);
 }
 
 export function writeDispose(out: Splice, component: ComponentModel): void {
@@ -146,6 +146,6 @@ export function writeDispose(out: Splice, component: ComponentModel): void {
   out.insert(`${indent}return () => {\n${depth}$stop.abort();\n`);
   if (isReentrant(component)) out.insert(`${depth}$busy = 1;\n`);
   writeStops(out, component, depth);
-  for (const { marker } of rows) out.insert(`${depth}$kept${marker}.forEach(([, $run]) => $run());\n`);
+  for (const { marker } of rows) out.insert(`${depth}$kept${marker}.forEach(($r) => $safe($r));\n`);
   out.insert(`${indent}};\n`);
 }
