@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { ComponentModel } from "../src/compiler/analyse/model.ts";
 import { build } from "../src/build/index.ts";
@@ -162,14 +164,19 @@ describe("the model of a resource", () => {
 
   test("makes its component live, for the module that imports it too", () => {
     assert.equal(emit("only.tsx").model?.components[0]?.live, true);
-    assert.deepEqual(emit("row.tsx").diagnostics.map(({ code }) => code), ["SS1311"]);
+    const { model, diagnostics } = emit("row.tsx");
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(model?.components.flatMap(({ lists }) => lists).flatMap(({ parts }) => parts).map(({ started }) => started), [true]);
   });
 
   test("makes a build read the facts of what its rows hold, with no `$state` in the module", async () => {
     const page = 'import { Box } from "../components/row.tsx";\nexport default function Page() {\n  return <Box />;\n}\n';
     const root = writeSite("resource-row", { ...devFiles, "src/components/row.tsx": row, "src/components/only.tsx": only, "src/pages/index.tsx": page });
-    const { diagnostics } = await build({ root });
-    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1311"]);
+    const { ok, diagnostics } = await build({ root });
+    assert.deepEqual(diagnostics, []);
+    assert.equal(ok, true);
+    const chunks = readdirSync(join(root, "dist", "_stato"), { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".js"));
+    assert.ok(chunks.some((name) => readFileSync(join(root, "dist", "_stato", name), "utf8").includes("new AbortController")), "the row's request is in a chunk");
   });
 });
 

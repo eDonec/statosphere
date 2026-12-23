@@ -528,7 +528,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     if (args.suffix.startsWith(partSuffix)) {
       const file = toRootPath(root, args.path);
       const part = args.suffix.slice(partSuffix.length);
-      const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(args.path), session, queries: options.queries, pageModule: false, part });
+      const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(args.path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: options.models().get(file)?.facts, part });
       options.diagnostics.push(...diagnostics);
       if (diagnostics.some(({ severity }) => severity === "error")) return { contents: `export const $${part} = () => {};`, loader: "js" };
       const url = options.plainUrls ? undefined : model.components.flatMap(({ lists }) => lists).flatMap(({ bindings }) => bindings).find(({ target }) => target.kind === "url");

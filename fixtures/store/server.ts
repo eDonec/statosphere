@@ -18,10 +18,10 @@ export function AddButton({ item }: { item: Item }, $ctx: RenderContext, $load?:
   );
 }
 
-export function CartCount($props: unknown, $ctx: RenderContext, $load?: string) {
+export function CartCount($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   return (
-    $h("<span class=\"count\"", $a("hidden", cart.items.length === 0), $c($ctx, "wcbd", $file, [], [], $load), ">", $t(cart.items.length), "</span>")
+    $h("<span class=\"count\"", $a("hidden", cart.items.length === 0), $own === "" ? "" : $c($ctx, "wcbd", $file, [], [], $load), ">", $t(cart.items.length), "</span>")
   );
 }
 

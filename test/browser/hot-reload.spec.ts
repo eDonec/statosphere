@@ -613,7 +613,10 @@ export function Shown() {
 `,
   "src/components/like.tsx": 'export function Like({ name }: { name: string }) {\n  let n = $state(0);\n  return <button class="like" onClick={() => (n += 1)}>{name + " " + n}</button>;\n}\n',
   "src/components/likes.tsx": 'import { Like } from "./like.tsx";\nexport function Likes() {\n  let names = $state(["a"]);\n  return <div><button class="more" onClick={() => (names = [...names, "b"])}>More</button>{names.map((name) => <p key={name}><Like name={name} /></p>)}</div>;\n}\n',
-  "src/pages/index.tsx": `import { Buy } from "../components/buy.tsx";
+  "src/components/beat.tsx": 'import { cart } from "./cart.ts";\nimport { Pick } from "./pick.tsx";\nexport function Beat({ name }: { name: string }) {\n  const pick = $use(Pick);\n  $effect(() => {\n    const timer = setInterval(() => document.dispatchEvent(new CustomEvent("beat", { detail: name + 1 })), 20);\n    return () => clearInterval(timer);\n  });\n  return <s class="beat">{name + cart.n + pick.at}</s>;\n}\n',
+  "src/components/beats.tsx": 'import { Beat } from "./beat.tsx";\nexport function Beats() {\n  let names = $state(["x"]);\n  return <div><button class="beats" onClick={() => (names = [...names, "y"])}>More</button>{names.map((name) => <p key={name}><Beat name={name} /></p>)}</div>;\n}\n',
+  "src/pages/index.tsx": `import { Beats } from "../components/beats.tsx";
+import { Buy } from "../components/buy.tsx";
 import { Counter } from "../components/counter.tsx";
 import { Choose, Picker, Shown } from "../components/pick.tsx";
 import { Likes } from "../components/likes.tsx";
@@ -628,7 +631,7 @@ export default function Home() {
       <Buy />
       <Total />
       <Stepper />
-      <Picker><Choose /><Shown /></Picker>
+      <Picker><Choose /><Shown /><Beats /></Picker>
       <Likes />
     </main>
   );
@@ -682,5 +685,20 @@ test("an edit to a component that a list's rows hold reaches each row once (shar
   await likes.nth(1).click();
   await likes.nth(1).click();
   await expect(likes).toHaveText(["a 10", "b 20"]);
+  expect(problems).toEqual([]);
+});
+
+test("an edit stops what the rows of a list had started, and starts it again once (shared)", async ({ page }) => {
+  const beats = page.locator(".beat");
+  await page.locator(".beats").click();
+  await page.locator(".buy").click();
+  await expect(beats).toHaveText(["x1a", "y1a"]);
+  await page.evaluate("globalThis.heard = new Set(); document.addEventListener('beat', (event) => globalThis.heard.add(event.detail))");
+  await expect.poll(() => page.evaluate("[...globalThis.heard].sort().join()")).toBe("x1,y1");
+  project.edit("src/components/beat.tsx", "name + 1", "name + 2");
+  await expect(beats).toHaveText(["x1a"]);
+  await page.evaluate("globalThis.heard.clear()");
+  await expect.poll(() => page.evaluate("globalThis.heard.has('x2')")).toBe(true);
+  expect(await page.evaluate("[...globalThis.heard].join()")).toBe("x2");
   expect(problems).toEqual([]);
 });

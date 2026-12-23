@@ -327,11 +327,16 @@ export function addLine(item: Omit<Line, "quantity">): void {
     : [...cart.lines, { ...item, quantity: 1 }];
 }
 `,
-  "keep.tsx": `export function Keep({ name }: { name: string }) {
+  "keep.tsx": `import { cart } from "./cart";
+
+export function Keep({ name }: { name: string }) {
   let kept = $state(false);
+  $effect(() => {
+    if (kept) document.title = name;
+  });
   return (
     <button type="button" aria-pressed={kept} onClick={() => (kept = !kept)}>
-      {kept ? \`Kept \${name}\` : \`Keep \${name}\`}
+      {kept ? \`Kept \${name} of \${cart.lines.length}\` : \`Keep \${name}\`}
     </button>
   );
 }

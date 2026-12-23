@@ -1,8 +1,7 @@
 function Clock() {
   let seconds = $state(0);
-  $effect(() => {
-    const timer = setInterval(() => seconds++, 1000);
-    return () => clearInterval(timer);
+  $client(() => {
+    setInterval(() => seconds++, 1000);
   });
   return <b>{seconds}</b>;
 }

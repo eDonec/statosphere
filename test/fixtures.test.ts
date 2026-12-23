@@ -28,7 +28,7 @@ const helpersOf = (name: string): string[] =>
   readdirSync(join(fixturesRoot, name)).filter((file) => file.endsWith(".ts") && !expectedFiles.has(file)).sort();
 
 const helperOf = (name: string, file: string): string =>
-  isBehaviour(file) ? behaviourStub(behaviourOf({ file, root: "/", srcDir: "/" }).id, file) : (sources[`${name}/${file}`] as string);
+  isBehaviour(file) ? behaviourStub(behaviourOf({ file, root: "/", srcDir: "/" }).id, file) : (sources[`${name}/${file}`] as string).includes("$store") ? emitter.emit(`${name}/${file}`, { file }).server.code : (sources[`${name}/${file}`] as string);
 
 const sources: Record<string, string> = {};
 for (const name of folders) {

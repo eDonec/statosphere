@@ -23,10 +23,10 @@ export function SizePicker($props: unknown, $ctx: RenderContext, $load?: string)
   );
 }
 
-export function Preview({ alt }: { alt: string }, $ctx: RenderContext, $load?: string) {
+export function Preview({ alt }: { alt: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   const config = $get($ctx, Config, $file, 912, 924, "33:18");
-  return $h("<img", $url("src", `/shirt-${config.colour}.png`, "img"), $a("alt", alt), $c($ctx, "fgua", $file, [], [], $load), ">");
+  return $h("<img", $url("src", `/shirt-${config.colour}.png`, "img"), $a("alt", alt), $own === "" ? "" : $c($ctx, "fgua", $file, [], [], $load), ">");
 }
 
 export default function Page($props: unknown, $ctx: RenderContext) {

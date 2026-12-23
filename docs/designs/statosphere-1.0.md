@@ -975,6 +975,16 @@ one function by element, which takes the next props, and nothing in the list or
 in `reconcile` changes. The price is a second copy of a component that is used in
 a row and outside one.
 
+### Alternative X: Stopping a row
+
+`reconcile` could call a function for each row it removes, at the cost of bytes
+in every list. An observer on the list could report removed rows, but only after
+they are gone and after the code that is running. The component that owns the
+list keeps a function for each row that started something instead. It stops the
+rows whose key is gone before `reconcile` removes them, so an event of the
+removal finds the row stopped, and starts the new ones after it, when they are in
+the page.
+
 ## Risks and mitigations
 
 | Risk | What is done about it |
@@ -2112,6 +2122,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/stores.test.ts` | M6 | Stores by name: options and their refusals, the emitted calls, and the `reflect` script against stored text of every kind |
 | `test/shared-edges.test.ts` | M6 | The refusals and emitted code the reviews of M6 asked for |
 | `test/browser/row-components.spec.ts` | M6 | Components with state in the rows of a client list: state by key, new and removed rows, new props, a list that never changes, and one in a branch |
+| `test/browser/row-lifecycle.spec.ts` | M6 | Effects, resources, live contexts and stores of components in the rows of a client list: start, stop, props, hidden lists, rows that remove themselves |
 | `test/browser/shared-edges.spec.ts` | M6 | A small site built for real: one page for each fault the reviews of M6 found |
 | `test/browser/configure.spec.ts` | M6 | The configurator of the example site on both hosts: live props, a live context, and no script |
 | `test/browser/shared-state.spec.ts` | M6 | The cart and the theme on both hosts: across pages and tabs, after Back, from an older version, and before the first paint |

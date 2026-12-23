@@ -6,6 +6,7 @@ import {
   isArrowFunction,
   isBlock,
   isFunctionDeclaration,
+  isExpressionStatement,
   isFunctionExpression,
   isHostTag,
   isJsxAttribute,
@@ -40,6 +41,7 @@ import type { Names } from "./captures.ts";
 import type { RowPart } from "./model.ts";
 import { holdsJsx } from "./classify.ts";
 import { isHtml } from "./markers.ts";
+import { usesShared } from "./shared.ts";
 
 const openingOf = (element: HostElement): JsxTagged => (isJsxElement(element) ? element.openingElement : element);
 
@@ -58,10 +60,13 @@ interface Problem {
   what: string;
 }
 
-const rowRunes: ReadonlySet<string | undefined> = new Set(["$state", "$derived"]);
+const rowRunes: ReadonlySet<string | undefined> = new Set(["$state", "$derived", "$effect", "$resource", "$use"]);
+
+const starting: ReadonlySet<string | undefined> = new Set(["$effect", "$resource", "$use"]);
 
 function isRowStatement(statement: Node): boolean {
   if (isFunctionDeclaration(statement)) return true;
+  if (isExpressionStatement(statement)) return runeOf(unwrap(statement.expression)) === "$effect";
   if (!isVariableStatement(statement)) return false;
   return statement.declarationList.declarations.every(({ initializer }) => {
     if (initializer === undefined) return false;
@@ -70,8 +75,21 @@ function isRowStatement(statement: Node): boolean {
   });
 }
 
+function holds(fn: ComponentFunction, matches: (node: Node) => boolean): boolean {
+  let found = false;
+  walk(fn, (node) => {
+    found ||= matches(node);
+    return found ? false : undefined;
+  });
+  return found;
+}
+
+const calls = (fn: ComponentFunction, runes: ReadonlySet<string | undefined>): boolean => holds(fn, (node) => runes.has(runeOf(node)));
+
+export const isStarted = (work: Work, fn: ComponentFunction): boolean => calls(fn, starting) || usesShared(work, fn);
+
 export function keepsInstance(fn: ComponentFunction): boolean {
-  let keeps = false;
+  let keeps = calls(fn, starting);
   walk(fn, (node) => {
     keeps ||= runeOf(node) === "$state" || (isJsxAttribute(node) && /^on/i.test(jsxAttributeName(node)));
     return keeps ? false : undefined;
@@ -97,7 +115,7 @@ export function rowRoot(fn: ComponentFunction): HostElement | Problem {
   const statements = body !== undefined && isBlock(body) ? [...body.statements] : [];
   const last = statements.pop();
   const other = statements.find((statement) => !isRowStatement(statement));
-  if (other !== undefined) return no(other, "A statement other than a `$state`, a `$derived` or a function before the `return`");
+  if (other !== undefined) return no(other, "A statement before the `return` that is not a `$state`, a `$derived`, an `$effect`, a `$resource`, a `$use` or a function");
   const returned = body !== undefined && isBlock(body) ? (last !== undefined && isReturnStatement(last) ? last.expression : undefined) : body;
   const root = returned === undefined ? undefined : unwrapAll(returned);
   if (root === undefined || !(isJsxElement(root) || isJsxSelfClosingElement(root)) || !isHostTag(openingOf(root))) return no(root ?? fn, "A result other than one host element");
@@ -197,20 +215,10 @@ export function numberPart(work: Work, component: ComponentWork): void {
     if (handler.fired !== undefined) handler.fired = ["isConnected", ...handler.fired];
   }
   component.elements = list.elements;
+  list.mask = list.bindings.reduce((all, { mask }) => all | mask, 0);
 }
 
 const buildOnly: ReadonlySet<string> = new Set(["key", "ref", "use", "load"]);
-
-const unstopped: ReadonlySet<string | undefined> = new Set(["$effect", "$client", "$resource", "$use"]);
-
-function startedBy(fn: ComponentFunction, fact: ComponentFact): string | undefined {
-  let rune: string | undefined;
-  walk(fn, (node) => {
-    if (unstopped.has(runeOf(node))) rune ??= runeOf(node);
-    return rune === undefined ? undefined : false;
-  });
-  return rune === undefined ? (fact.shared ? "uses a store or a live context" : undefined) : `calls \`${rune}\``;
-}
 
 export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact): { part: RowPart; filled: JsxAttribute[] } | "reported" {
   const { input } = work;
@@ -222,11 +230,13 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact): {
   const tree = path === resolve(input.root, input.file) ? input.tree : input.session.tree(path);
   const fn = componentFunctions(tree).get(fact.name === "default" ? "" : fact.name);
   const live = fact.liveness === "live";
-  const started = live && fn !== undefined ? startedBy(fn, fact) : undefined;
-  if (started !== undefined) {
-    reportAt(work, ss1311, opening.tagName, tag, started);
+  if (fn !== undefined && calls(fn, new Set(["$client"]))) {
+    reportAt(work, ss1311, opening.tagName, tag);
     return "reported";
   }
+  if (fact.built) no(opening.tagName, "A build-time context read by");
+  const consumes = fn !== undefined && calls(fn, new Set(["$use"]));
+  const started = fact.shared || (live && fn !== undefined && calls(fn, starting));
   const filled: JsxAttribute[] = [];
   const literals: { name: string; text: string }[] = [];
   for (const attribute of opening.attributes.properties) {
@@ -242,7 +252,7 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact): {
     } else literals.push({ name, text: literalText(attribute) });
   }
   partElement(tree, file, fact.name);
-  return { part: { marker: -1, tag, file, name: fact.name, literals, local: `${live ? "$$" : "$"}${tag}`, instance: fn !== undefined && keepsInstance(fn) }, filled };
+  return { part: { marker: -1, tag, file, name: fact.name, literals, local: `${live ? "$$" : "$"}${tag}`, instance: started || (fn !== undefined && keepsInstance(fn)), started, consumes }, filled };
 }
 
 export function literalText({ initializer }: JsxAttribute): string {

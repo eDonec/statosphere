@@ -17,17 +17,17 @@ export const cart = $store(
 
 export const theme = $store({ mode: "light", dense: false }, { persist: "local", key: "theme", reflect: { mode: "data-theme", dense: "data-dense" } });
 
-export function ThemeToggle($props: unknown, $ctx: RenderContext, $load?: string) {
+export function ThemeToggle($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file), $reflects($ctx, theme);
   return (
-    $h("<button type=\"button\"", $a("aria-pressed", theme.mode === "dark"), $c($ctx, "yeli", $file, [], [], $load), ">Dark</button>")
+    $h("<button type=\"button\"", $a("aria-pressed", theme.mode === "dark"), $own === "" ? "" : $c($ctx, "yeli", $file, [], [], $load), ">Dark</button>")
   );
 }
 
-export function Clear($props: unknown, $ctx: RenderContext, $load?: string) {
+export function Clear($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   return (
-    $h("<button type=\"button\"", $c($ctx, "ykkx", $file, [], [], $load), ">Clear</button>")
+    $h("<button type=\"button\"", $own === "" ? "" : $c($ctx, "ykkx", $file, [], [], $load), ">Clear</button>")
   );
 }
 
