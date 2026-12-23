@@ -652,6 +652,7 @@ Terms are defined in `SPEC.md` section 3.
 - WebKit gives Playwright one `pageerror` for uncaught errors that have the same text and the same stack, though the page gets an `error` event for each, so a test that counts errors gives each its own text.
 - The product list of `examples/site` asks for its data only on Refresh (`when: "manual"`): a request at attach would replace the built rows at a moment no test controls, and the parity test compares the document right after attach.
   Its image and link addresses in `public/api/products.json` are files of `public/` and anchors on the shop page, because a JSON file cannot name a hashed asset and the site test follows every link.
+- `python3 -m http.server` lets 5 connections wait, and Windows refuses the next one, so with many Playwright workers a chunk or an image of any page may fail with `ERR_CONNECTION_REFUSED`. The two lists of the shop page therefore use one image each. `--workers=2` makes it rare.
 - Playwright's WebKit on Windows never fires `load` on a page with a `<video>` whose file it fetches, with no code of ours on it, so every test that opens the media page of `examples/site` times out there in `page.goto`.
 - WebKit runs in Playwright's own image where the machine cannot start it. From the repository root, with the tag of the installed `@playwright/test`:
   `docker run --rm --init --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" mcr.microsoft.com/playwright:v1.65.1-noble npx playwright test --project=webkit`

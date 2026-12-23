@@ -13,9 +13,9 @@ const markup = `<img src=x onerror="globalThis.ran = 1"><script>globalThis.ran =
 const hostile = [
   { id: "bad", name: markup, price: 1, image: "javascript:globalThis.ran=1", url: " java\nscript:globalThis.ran=1", stock: 1 },
   { id: "plain", name: 42, price: "2", url: "/shop/", stock: "none" },
-  { name: "No id", price: 3, image: "/products/mug.png", url: "/shop/", stock: 0 },
-  { id: "twin", name: "Twin one", price: 4, image: "/products/mug.png", url: "/shop/", stock: 1 },
-  { id: "twin", name: "Twin two", price: 5, image: "/products/mug.png", url: "/shop/", stock: 1 },
+  { name: "No id", price: 3, image: "/products/fresh.png", url: "/shop/", stock: 0 },
+  { id: "twin", name: "Twin one", price: 4, image: "/products/fresh.png", url: "/shop/", stock: 1 },
+  { id: "twin", name: "Twin two", price: 5, image: "/products/fresh.png", url: "/shop/", stock: 1 },
   { id: 'q"]', name: "Quote", image: null, url: null },
 ];
 
@@ -60,7 +60,7 @@ for (const host of [...referenceHosts, previewHost]) {
       await expect(page.locator("#clock")).toHaveCount(0);
       await expect(page.locator("#lamp span")).toHaveText("€62.00");
       await expect(page.locator("#mug em")).toHaveText("Out of stock");
-      await expect(page.locator("#basket img")).toHaveAttribute("src", "/products/basket.png");
+      await expect(page.locator("#basket img")).toHaveAttribute("src", "/products/fresh.png");
       await expect(page.locator("#basket a")).toHaveAttribute("href", "/shop/#basket");
       expect(await mug?.evaluate((row) => row.isConnected)).toBe(true);
       expect(problems).toEqual([]);
