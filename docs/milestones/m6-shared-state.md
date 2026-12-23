@@ -219,3 +219,4 @@ Beyond the design's M6 rows: `src/compiler/analyse/parts.ts` (a static component
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
+| 2026-12-23 | `bb2297a` | Claude Code, for the owner, who was away | The exit test passes on CI (run 51326405816, Node 22.18.0 and 24): 997 browser tests in the three engines and on the three hosts, and `npm test` with no failure. The local browser run fails 59 WebKit tests on the media page of M3, which CI passes. The 300 ms edit target of the bench is not met on the new bench site and waits for the owner |
