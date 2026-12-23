@@ -41,13 +41,11 @@ function readParameters(list: ClientList, handler: Handler): readonly boolean[] 
   return list.parameters.map(({ reads }) => source.kind === "inline" && reads.some((read) => isWithin(source.fn, read)));
 }
 
-// The list whose item or index a handler reads.
 export function listOfHandler(component: ComponentModel, handler: Handler): ClientList | undefined {
   const list = component.lists.find(({ marker }) => marker === handler.list);
   return list !== undefined && readParameters(list, handler).includes(true) ? list : undefined;
 }
 
-// Declares what the handler reads of its row, and tells whether the pattern may declare more names than that.
 export function writeItem(out: Splice, source: string, list: ClientList, handler: Handler, depth: string): boolean {
   const read = readParameters(list, handler);
   const last = read.lastIndexOf(true);
@@ -137,7 +135,6 @@ function writeAt(out: Splice, component: ComponentModel, source: string, list: C
   out.insert(`${two}return $i < 0 ? undefined : [$items[$i], $i];\n${one}};\n`);
 }
 
-// The key, the fill and the item of each list, as functions of the instance.
 export function writeListFunctions(out: Splice, component: ComponentModel, source: string): void {
   const flush = needsFlush(component);
   for (const list of component.lists) {

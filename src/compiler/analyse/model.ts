@@ -214,7 +214,6 @@ export interface ClientList {
   optional: boolean;
   key: Range;
   row: Range;
-  // The marker of the row's own element, when it has a binding or a handler.
   root: number | undefined;
   parameters: readonly RowParameter[];
   mask: number;
@@ -224,7 +223,6 @@ export interface ClientList {
   conditionals: readonly Conditional[];
 }
 
-// A parameter of the callback: its name or pattern with no type, and where code of the row reads it.
 export interface RowParameter {
   pattern: Range;
   reads: readonly Range[];
@@ -259,7 +257,6 @@ export interface Binding {
 
 export interface Handler {
   element: number;
-  // The client list whose row holds the element, by its marker.
   list: number | undefined;
   event: string;
   capture: boolean;

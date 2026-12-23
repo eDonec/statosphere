@@ -83,6 +83,7 @@ const written: readonly (readonly [string, string, readonly string[], readonly s
   ["a derived source is written once where one place reads it", box(row("x", "", "left"), "const left = $derived(items.filter((p) => p.done));"), ["$reconcile($t1, (items.filter((p) => p.done)), "], ["$d_left"]],
   ["a derived constant read in a row stays a function", box("<ul>{items.map((q2) => <li key={q2.id}>{more}</li>)}</ul>", "const more = $derived(q + label);"), ["$row.textContent = $d_more()"], []],
   ["a key that is an object is wrapped", box("<ul>{items.map((p) => <li key={p.id + label}>x</li>)}</ul>"), ["const $k1 = (p) => (p.id + label);"], []],
+  ["a component that holds another looks its own template up", box(`<Plain />${row("{p.name}")}`), ['const $t1 = [...$root.querySelectorAll("[data-t='], []],
   ["a list with no assignment to its state", "export function Box() {\n  let items = $state([{ id: 1 }]);\n  return <ul>{items.map((p) => <li key={p.id} onClick={() => console.log(p.id)}>x</li>)}</ul>;\n}\n", ["const $at0"], ["$reconcile", "$fill0", "$flush", "$t0"]],
 ];
 
@@ -98,6 +99,43 @@ function placeOf(file: string, source: string, marker: string): string {
   const before = source.slice(0, source.indexOf(marker, from)).split("\n");
   return `${file}:${before.length}:${(before.at(-1) ?? "").length + 1}: `;
 }
+
+describe("the model of a client list", () => {
+  const source = box(`<p title={q}>{label}</p>{q === "" && <ol>${row("a<b>{p.name}</b>{label}", ' class={p.id} onKeydown={() => (q = p.id + i)}', "items?.filter((x) => x.name !== q)")}</ol>}`);
+
+  test("is a record of its own, and nothing of its row is in the lists of the component", () => {
+    const own = openEmitter("client-lists-model", { "box.tsx": source });
+    const component = own.emit("box.tsx", { pageModule: false }).model?.components.find(({ name }) => name === "Box");
+    own.close();
+    removeSite("client-lists-model");
+    const textOf = ({ start, end }: { start: number; end: number }): string => source.slice(start, end);
+    assert.ok(component);
+    const [list] = component.lists;
+    assert.ok(list);
+    assert.equal(component.lists.length, 1);
+    assert.deepEqual([list.marker, list.root, list.scope, list.optional, list.mask], [3, 4, 2, true, 3]);
+    assert.equal(textOf(list.source), "items?.filter((x) => x.name !== q)");
+    assert.ok(textOf(list.site).startsWith("items?.filter") && textOf(list.site).endsWith("</li>)"));
+    assert.equal(textOf(list.key), "p.id");
+    assert.ok(textOf(list.row).startsWith("<li key"));
+    assert.deepEqual(list.parameters.map(({ pattern, reads }) => [textOf(pattern), reads.map(textOf)]), [["p", ["p", "p", "p", "p"]], ["i", ["i"]]]);
+    assert.deepEqual(list.elements.map(({ marker, wrapper }) => [marker, wrapper]), [[4, false], [5, false], [6, true]]);
+    assert.deepEqual(list.bindings.map(({ element, target, expression, mask }) => [element, target.kind, textOf(expression), mask]), [
+      [4, "class", "p.id", 0],
+      [5, "text", "p.name", 0],
+      [6, "text", "label", 0],
+    ]);
+    assert.deepEqual(list.conditionals, []);
+    assert.deepEqual(component.elements.map(({ marker }) => marker), [0, 1, 2]);
+    assert.deepEqual(component.bindings.map(({ element }) => element), [1]);
+    assert.deepEqual(component.handlers.map(({ element, list: of, delegated }) => [element, of, delegated]), [[0, undefined, false], [4, 3, true]]);
+    assert.deepEqual(component.captures.map(({ expression, scope }) => [textOf(expression), scope]), [["label", "instance"]]);
+    assert.deepEqual(component.flush.blocks, [
+      { mask: 2, bindings: [0] },
+      { mask: 2, conditional: 0, sides: [[{ mask: 3, list: 0 }]] },
+    ]);
+  });
+});
 
 describe("what a client list refuses by position", () => {
   refused.forEach(([name, source, marker, what, ending], index) => {

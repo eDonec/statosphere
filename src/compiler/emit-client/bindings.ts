@@ -10,7 +10,6 @@ function absentOrSet(test: string, remove: string, set: string): string {
   return `(${test}) == null || (${test}) === false ? ${remove} : ${set}`;
 }
 
-// In a row the value comes from data, so it takes every form, and it is written only when it changes.
 export function rowUrlStatements(target: BindingTarget & { kind: "url" }, element: string, at: number): readonly string[] {
   const name = JSON.stringify(target.name);
   const [value, url] = [`$u${at}`, `$v${at}`];

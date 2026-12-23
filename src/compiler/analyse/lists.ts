@@ -208,7 +208,6 @@ function isOptional(site: CallExpression): boolean {
   return false;
 }
 
-// The parameters of a row's callback. Their names become a class of their own, which nothing captures.
 function parametersOf(names: Names, callback: ArrowFunction | FunctionExpression): RowParameter[] {
   const read = identifiersIn(callback);
   return callback.parameters.map(({ name }) => {
@@ -259,7 +258,6 @@ function checkRowTag(work: Work, names: Names, opening: JsxTagged): "reported" |
   return "reported";
 }
 
-// What a `{…}` of a row may hold: a value the browser can write.
 function checkRowValue(work: Work, value: Node, child: boolean): "reported" | undefined {
   const inner = firstIn(value, (node) => {
     const callback = isCallExpression(node) ? mapCallbackOf(node) : undefined;
@@ -327,7 +325,6 @@ function checkCallback(work: Work, callback: ArrowFunction | FunctionExpression)
   }
 }
 
-// The client list of a `{…}`, with a binding for its source, for its key and for each part of its row.
 export function clientListForm(
   work: Work,
   component: ComponentWork,
@@ -379,7 +376,6 @@ export function checkRowControl(work: Work, names: Names, attribute: JsxAttribut
   refuse(work, attribute, `\`${jsxAttributeName(attribute)}\` bound to a state variable alone in a client-list row`, "none");
 }
 
-// Whether the text of a row has a type the browser can write as text; SS1310 is reported for JSX and for a type nothing is known of.
 export function isRowText(work: Work, node: Node, type: Type | undefined): boolean {
   const verdict = type === undefined ? "unknown" : work.input.queries.serialisable(type, true);
   if (verdict !== "html" && verdict !== "unknown") return true;
