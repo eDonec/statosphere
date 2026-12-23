@@ -26,6 +26,7 @@ import { holdsJsx } from "./classify.ts";
 import { type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
 import { isHtml, placeOf, rowPlaceOf } from "./markers.ts";
 import type { ComponentModel, Conditional, ConditionalTest, Range } from "./model.ts";
+import { stateOf } from "./resource.ts";
 import { hostNames, isHostElement } from "./tags.ts";
 
 export type SideElement = JsxElement | JsxSelfClosingElement;
@@ -134,14 +135,14 @@ const isObject = (known: { value: unknown }): boolean => typeof known.value === 
 function constantOf(component: ComponentWork, names: Names, node: Node): Known {
   const found = unwrapAll(node);
   if (isLiteralInitialiser(found)) return literalValue(found);
+  const state = stateOf(names, found);
+  if (state !== undefined) {
+    const initial = component.syntax.initials.get(state);
+    if (initial === undefined) return { value: component.resources.some(({ bit }) => bit + 1 === state.bit) ? false : undefined };
+    return isLiteralInitialiser(initial) ? literalValue(initial) : undefined;
+  }
   if (isIdentifier(found)) {
     const name = names.get(found);
-    if (name?.own?.kind === "state") {
-      const { state } = name.own;
-      const argument = component.syntax.stateCalls.get(state)?.arguments[0];
-      if (argument === undefined) return { value: undefined };
-      return isLiteralInitialiser(argument) ? literalValue(argument) : undefined;
-    }
     return found.text === "undefined" && name?.class === "global" ? { value: undefined } : undefined;
   }
   if (isPrefixUnaryExpression(found) && found.operator === SyntaxKind.ExclamationToken) {

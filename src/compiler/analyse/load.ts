@@ -28,7 +28,8 @@ function inMapCallback(node: Node): boolean {
 function holdsState(tree: SourceFile): boolean {
   let found = false;
   walk(tree, (node) => {
-    if (runeOf(node) === "$state") found = true;
+    const rune = runeOf(node);
+    if (rune === "$state" || rune === "$resource") found = true;
     return found ? false : undefined;
   });
   return found;

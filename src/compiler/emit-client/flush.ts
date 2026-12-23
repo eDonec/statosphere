@@ -12,7 +12,7 @@ const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
   const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.projections.length > 0 || component.lists.length > 0 || component.effects.some((effect) => effect.mask !== 0);
-  return updates && (component.assignments.length > 0 || hasControls(component));
+  return updates && (component.assignments.length > 0 || component.resources.length > 0 || hasControls(component));
 }
 
 export function hasDirty(component: ComponentModel): boolean {
@@ -71,7 +71,7 @@ function groups(component: ComponentModel, indices: readonly number[]): Binding[
 
 export function writeFreeze(out: Splice, component: ComponentModel, depth: string): void {
   if (component.states.length === 0) return;
-  out.insert(`${depth}$freeze([${component.states.map((state) => state.name).join(", ")}]);\n`);
+  out.insert(`${depth}$freeze([${component.states.map((state) => state.local ?? state.name).join(", ")}]);\n`);
 }
 
 function writeShown(out: Splice, component: ComponentModel, binding: Binding, el: string, depth: string): void {
@@ -240,26 +240,21 @@ function writeChecked(out: Splice, assignment: Assignment, copy: (range: Range) 
   }
 }
 
-function assignmentRewrite(component: ComponentModel, assignment: Assignment): Rewrite {
+export function writeAssignment(out: Splice, component: ComponentModel, assignment: Assignment, copy: (range: Range) => void): void {
   const { form, range, value, late, used } = assignment;
   const set = `$dirty |= ${assignment.mask}`;
-  return {
-    ...range,
-    write(out, copy) {
-      if (form === "loop" && value !== undefined) {
-        copy({ start: range.start, end: value.start });
-        out.insert(`{ ${set}; `);
-        copy(value);
-        out.insert(" }");
-      } else if (isChecked(component, assignment)) {
-        writeChecked(out, assignment, copy);
-      } else {
-        out.insert(late ? (used ? "($old = " : "(") : `(${set}, `, range.start);
-        copy(range);
-        out.insert(late ? `, ${set}${used ? ", $old" : ""})` : ")");
-      }
-    },
-  };
+  if (form === "loop" && value !== undefined) {
+    copy({ start: range.start, end: value.start });
+    out.insert(`{ ${set}; `);
+    copy(value);
+    out.insert(" }");
+  } else if (isChecked(component, assignment)) {
+    writeChecked(out, assignment, copy);
+  } else {
+    out.insert(late ? (used ? "($old = " : "(") : `(${set}, `, range.start);
+    copy(range);
+    out.insert(late ? `, ${set}${used ? ", $old" : ""})` : ")");
+  }
 }
 
 function runRewrite(run: Run, source: string): Rewrite {
@@ -301,7 +296,7 @@ export function flushRewrites(component: ComponentModel): Rewrite[] {
   const wrapped = component.clientFunctions.flatMap(({ name, wrapper, values }) =>
     wrapper === undefined ? [] : values.map(({ range, shorthand }): Rewrite => ({ ...range, write: (out) => out.insert(`${shorthand ? `${name}: ` : ""}$w_${name}`, range.start) })),
   );
-  const assignments = hasDirty(component) ? component.assignments.map((assignment) => assignmentRewrite(component, assignment)) : [];
+  const assignments = hasDirty(component) ? component.assignments.map((assignment): Rewrite => ({ ...assignment.range, write: (out, copy) => writeAssignment(out, component, assignment, copy) })) : [];
   return [...waits, ...wrapped, ...assignments];
 }
 

@@ -9,6 +9,7 @@ import { islandText, orderNames, writeListFunctions } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
+import { memberLocal, writeResources } from "./resource.ts";
 
 export const indent = "  ";
 
@@ -59,6 +60,9 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
     }
   }
   for (const derived of component.derived) rewrites.push(...derivedRewrites(derived, source));
+  for (const resource of component.resources) {
+    for (const { range, member } of resource.reads) rewrites.push(replace(range, memberLocal(resource, member)));
+  }
   for (const ref of component.refs) {
     for (const read of ref.reads) rewrites.push(replace(read.range, `${read.shorthand ? `${ref.name}: ` : ""}${refLocal(component, ref)}`));
   }
@@ -150,7 +154,8 @@ function writeCaptures(out: Splice, component: ComponentModel, source: string): 
 
 function writeState(out: Splice, component: ComponentModel): void {
   for (const state of component.states) {
-    out.insert(`${indent}let ${state.name}`, state.declaration.start);
+    out.insert(`${indent}let ${state.local ?? state.name}`, state.declaration.start);
+    if (component.resources.some(({ bit }) => bit + 1 === state.bit)) out.insert(" = false");
     if (state.capture !== undefined) {
       out.insert(` = $p${state.capture}`);
     } else if (state.initialiser.start !== state.initialiser.end) {
@@ -291,6 +296,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeDerived(out, component, source);
   writeClientFunctions(out, component, source);
   if (flush) writeWrappers(out, component);
+  writeResources(out, component, source);
   writeLookups(out, component, source, flush);
   writeListFunctions(out, component, source);
   if (flush) writeFlush(out, component, source);

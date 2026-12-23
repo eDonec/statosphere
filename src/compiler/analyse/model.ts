@@ -43,6 +43,7 @@ export interface ComponentModel {
   runs: readonly Run[];
   waits: readonly Wait[];
   refs: readonly Ref[];
+  resources: readonly Resource[];
   effects: readonly Effect[];
   clients: readonly ClientBody[];
   controls: Controls;
@@ -78,10 +79,21 @@ export interface Lifecycle {
   guarded: boolean;
 }
 
+// With `resource`, the place in `resources` of the one that refreshes here instead of a body.
 export interface Effect extends Lifecycle {
+  resource?: number;
   trailing: { statement: Range; value: Range } | undefined;
   cleanup: "none" | "function" | "maybe";
   mask: number;
+}
+
+// Its value, its loading flag and its error are the state variables of `bit` and the two after it.
+export interface Resource {
+  name: string;
+  bit: number;
+  site: Range;
+  fetcher: Range;
+  reads: readonly { range: Range; member: "value" | "loading" | "error" | "refresh" }[];
 }
 
 export type ClientBody = Lifecycle;
@@ -126,6 +138,8 @@ export interface Assignment {
 
 export interface StateVariable {
   name: string;
+  // The name in client code, where it is another one.
+  local?: string;
   bit: number;
   declaration: Range;
   initialiser: Range;
@@ -265,7 +279,8 @@ export interface Handler {
   delegated: boolean;
   source:
     | { kind: "inline"; fn: Range; body: Range; parameter: string | undefined; spliced: boolean; functionExpression: boolean; takesEvent: boolean }
-    | { kind: "named"; name: string; readsThis: boolean };
+    | { kind: "named"; name: string; readsThis: boolean }
+    | { kind: "refresh"; resource: string };
   currentTargets: readonly Range[];
   assignsMask: number;
   guarded: boolean;

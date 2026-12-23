@@ -45,10 +45,11 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
-import { assignmentOf, assignsIn, callsMask, isCallee, isClientCode, maskOf, regionOf } from "./classify.ts";
+import { assignmentOf, assignsIn, callsMask, functionsOf, isCallee, isClientCode, maskOf, regionOf } from "./classify.ts";
 import { ownNodes } from "./components.ts";
 import { type BodyFunction, type ComponentWork, contains, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
 import type { Assignment, Range, Run, Wait } from "./model.ts";
+import { loadingMask } from "./resource.ts";
 
 // Globals of the browser whose callback has the return type `undefined` in the HTML, DOM and observer standards.
 const discardingGlobals: ReadonlySet<string> = new Set([
@@ -120,6 +121,8 @@ function sitesOf(names: Names, fn: Node): Site[] {
     if (own?.kind === "state") {
       const assignment = assignmentOf(node);
       if (assignment !== undefined) found.push({ node: assignment, mask: 1 << own.state.bit, called: undefined });
+    } else if (own?.kind === "refresh" && isCallee(node.parent)) {
+      found.push({ node: callOf(node), mask: loadingMask(own.resource), called: undefined });
     } else if (own?.kind === "function" && isCallee(node) && !own.fn.settles && own.fn.run !== 0) {
       found.push({ node: callOf(node), mask: own.fn.run, called: own.fn });
     }
@@ -212,7 +215,7 @@ function isGuarded(names: Names, sites: readonly Site[], fn: Node, inside: boole
 }
 
 function settleRuns(component: ComponentWork, names: Names): void {
-  const functions = component.syntax.bodyFunctions;
+  const functions = functionsOf(component);
   for (const fn of functions) fn.settles = settles(fn.fn);
   for (let changed = true; changed; ) {
     changed = false;
@@ -265,7 +268,7 @@ function clientRoots(component: ComponentWork): Node[] {
   return [
     ...syntax.handlers.flatMap((handler) => (handler.value === undefined ? [] : [unwrap(handler.value)])),
     ...syntax.lifecycle.map((entry) => entry.fn),
-    ...syntax.bodyFunctions.filter((fn) => fn.client).map((fn) => fn.fn),
+    ...functionsOf(component).filter((fn) => fn.client).map((fn) => fn.fn),
   ];
 }
 

@@ -35,6 +35,7 @@ import { assignmentOf, isCallee, isClientCode, isPureWrite, type Region, regionO
 import { ownNodes } from "./components.ts";
 import { type ComponentWork, contains, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { DerivedConstant } from "./model.ts";
+import { readResource } from "./resource.ts";
 
 export function declarationOf(call: CallExpression): VariableDeclaration | undefined {
   let node: Node = call;
@@ -96,7 +97,7 @@ function derivedNames(work: Work, declaration: VariableDeclaration): { names: st
 
 function isRuneCall(node: Node): node is CallExpression {
   const rune = runeOf(node);
-  return (rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression);
+  return rune === "$resource" || ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression));
 }
 
 function runeCalls(component: ComponentWork): CallExpression[] {
@@ -119,11 +120,18 @@ function reportMisplaced(work: Work, call: CallExpression): void {
 
 export function readState(work: Work): void {
   walk(work.input.tree, (node) => {
-    if (isRuneCall(node) && !work.components.some((component) => contains(component.fn, node))) reportMisplaced(work, node);
+    if (isRuneCall(node) && !work.components.some((component) => contains(component.fn, node))) {
+      if (runeOf(node) === "$resource") readResource(work, undefined, node);
+      reportMisplaced(work, node);
+    }
     return undefined;
   });
   for (const component of work.components) {
     for (const call of runeCalls(component)) {
+      if (runeOf(call) === "$resource") {
+        readResource(work, component, call);
+        continue;
+      }
       const rune = (call.expression as Identifier).text as "$state" | "$derived";
       const declaration = declarationOf(call);
       const argument = call.arguments[0];
@@ -144,7 +152,7 @@ export function readState(work: Work): void {
           capture: undefined,
         };
         component.states.push(state);
-        component.syntax.stateCalls.set(state, call);
+        if (argument !== undefined) component.syntax.initials.set(state, argument);
         component.syntax.own.set(declaration.getStart(), { kind: "state", state });
         continue;
       }
@@ -218,8 +226,8 @@ export function reportMutating(work: Work, call: CallExpression, callee: Propert
   reportAt(work, ss1102, call, undefined, `\`${method}\``, fix);
 }
 
-function mutation(work: Work, id: Identifier): { range: Node; method: string; fix: string } | undefined {
-  let node: Node = id;
+function mutation(work: Work, id: Node, name: string): { range: Node; method: string; fix: string } | undefined {
+  let node = id;
   let depth = 0;
   for (let parent = node.parent; ; parent = node.parent) {
     if ((isPropertyAccessExpression(parent) || isElementAccessExpression(parent)) && parent.expression === node) depth += 1;
@@ -227,7 +235,6 @@ function mutation(work: Work, id: Identifier): { range: Node; method: string; fi
     node = parent;
   }
   if (depth === 0) return undefined;
-  const name = id.text;
   const call = node.parent;
   if (isPropertyAccessExpression(node) && isCallExpression(call) && call.expression === node) {
     const method = node.name.text;
@@ -249,6 +256,15 @@ function mutation(work: Work, id: Identifier): { range: Node; method: string; fi
     }
   }
   return { range: assignment, method: `an assignment to \`${source(work, node)}\``, fix };
+}
+
+// A member of a resource cannot be assigned, so the fix makes a copy where one is read, or asks for new data.
+function memberFix(work: Work, changed: Node, resource: string): string {
+  const callee = isCallExpression(changed) && isPropertyAccessExpression(changed.expression) ? changed.expression : undefined;
+  const method = callee?.name.text;
+  const copied = method === "sort" ? `toSorted(${argumentsText(work, changed as CallExpression)})` : method === "reverse" ? "toReversed()" : undefined;
+  if (callee !== undefined && copied !== undefined) return `${source(work, callee.expression)}.${copied}`;
+  return `Keep what the component changes in a \`$state\` of its own, or call \`${resource}.refresh()\` for new data.`;
 }
 
 function isServer(region: Region): boolean {
@@ -278,11 +294,17 @@ export function checkState(work: Work, names: Names): void {
         }
         return undefined;
       }
+      if (own.kind === "resource") return undefined;
+      if (own.kind === "refresh") {
+        if (isCallee(node.parent) && isServer(region)) reportAt(work, ss1101, node.parent.parent, `${own.resource.name}.loading`);
+        return undefined;
+      }
       const name = own.kind === "state" ? own.state.name : node.text;
       if (own.kind === "state") {
-        const changed = mutation(work, node);
+        const member = own.state.local !== undefined;
+        const changed = mutation(work, member ? node.parent : node, name);
         if (changed !== undefined) {
-          reportAt(work, ss1102, changed.range, name, changed.method, changed.fix);
+          reportAt(work, ss1102, changed.range, name, changed.method, member ? memberFix(work, changed.range, node.text) : changed.fix);
           return undefined;
         }
         const assignment = assignmentOf(node);

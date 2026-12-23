@@ -20,6 +20,8 @@ function writeCall(out: Splice, component: ComponentModel, source: string, handl
   const extra = hitRewrites(handler);
   if (from.kind === "named") {
     out.insert(from.readsThis ? `${depth}${from.name}.call(${el}, $ev);\n` : `${depth}${from.name}($ev);\n`);
+  } else if (from.kind === "refresh") {
+    out.insert(`${depth}$rf_${from.resource}();\n`);
   } else if (!from.spliced) {
     out.insert(`${depth}(`);
     copyCode(out, component, source, from.fn, extra);
@@ -76,7 +78,8 @@ function listenerOptions(component: ComponentModel, event: string, capture: bool
 }
 
 function needsMatch(component: ComponentModel, handler: Handler): boolean {
-  const bound = handler.source.kind === "inline" ? handler.source.functionExpression : handler.source.readsThis;
+  const { source } = handler;
+  const bound = source.kind === "inline" ? source.functionExpression : source.kind === "named" && source.readsThis;
   return bound || component.nested || handler.currentTargets.length > 0 || listOfHandler(component, handler) !== undefined || readsLoop(component, handler.element, bodyRanges(handler));
 }
 
@@ -133,7 +136,7 @@ function writeFunction(out: Splice, component: ComponentModel, source: string, h
     copyCode(out, component, source, from.fn);
     return;
   }
-  const parameter = from.kind === "inline" && from.spliced ? (from.parameter ?? "") : "$ev";
+  const parameter = from.kind === "refresh" ? "" : from.kind === "inline" && from.spliced ? (from.parameter ?? "") : "$ev";
   out.insert(`(${parameter}) => {\n`);
   writeBody(out, component, source, handler, `${depth}${indent}`, flush, target);
   out.insert(`${depth}}`);
@@ -148,7 +151,7 @@ function writeListener(out: Splice, component: ComponentModel, source: string, h
 }
 
 function takesEvent({ source }: Handler): boolean {
-  return source.kind === "named" || source.takesEvent;
+  return source.kind === "named" || (source.kind === "inline" && source.takesEvent);
 }
 
 function firedCall(component: ComponentModel, handler: Handler, flush: boolean, target: string, name: string): string {

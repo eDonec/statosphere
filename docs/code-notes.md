@@ -215,10 +215,17 @@ Terms are defined in `SPEC.md` section 3.
 - The names a row's callback binds are of the class `row`. They are resolved as `iteration` first, since names are resolved before lists are found, and `parametersOf` changes the class. Nothing captures a `row` name.
 - A derived constant read in a row or a key is never inlined there: a parameter of the callback could shadow a name of its initialiser. The one inlined is read in the source.
 - The marker of the row template is numbered at the `.map()` call, so it comes before the markers of the row.
-- `SS1311` needs to know whether a component of another module is live, so `readsFacts` also answers yes for a module that holds `$state` and has a component tag inside a `.map()` callback.
+- `SS1311` needs to know whether a component of another module is live, so `readsFacts` also answers yes for a module that holds `$state` or `$resource` and has a component tag inside a `.map()` callback.
 - A branch in a row is a binding of the row with `branch` set, and its `Conditional` is in the list's `conditionals`, never in the component's. Its `scope`, and that of the elements in its sides, stops at the row (`rowPlaceOf`): a branch around the list is no side of the row. The row has no initial side, because a row is made at any time.
   `planFlush` orders the row's blocks into `ClientList.fill` with the functions it uses for a component, without masks, so the `value` of a `<select>` comes after a branch among its options.
 - A control that is only written gets a dirty bit after the effects' own when the component has an effect that reads state, so that `pageshow` writes it without running the effect again. With 30 states or more it keeps the bits of its state.
+- A resource is three `StateVariable`s, `r.value`, `r.loading` and `r.error`, pushed by `readResource` in `readState`'s own loop, so their bits follow source order. `StateVariable.local` is the name in client code (`$rv_r`, `$rl_r`, `$re_r`); `name` is what the author wrote and what messages show.
+- `resolveMembers` in `analyse/resource.ts` runs right after the names are resolved. It gives the identifier `r` of `r.value` the own `state` of that member, and that of `r.refresh` the own `refresh`, so masks, positions, branches, list sources and the capture check need no case for a resource.
+  It is also where every other use of the name is refused. The identifier still covers only the `r` of `r.value`: code that needs the whole expression asks `stateOf` or takes the parent.
+- The fetcher is a `BodyFunction` that is client code from the start. `functionsOf` in `classify.ts` gives it beside the component's own functions; it is not in `component.clientFunctions`, because emit-client writes it inside the refresh function.
+  Its reads are an effect's (SPEC 8.10), nested functions included: a listener on `signal` that reads state makes the resource refresh when that state changes. The bits of its own members are taken out in `refreshEffect`.
+- `r.refresh()` is an assignment of the `loading` bit in `assignsIn` and `sitesOf`, and nothing in `maskOf`, so an effect that calls it does not depend on it. In code the build evaluates it is `SS1101`.
+- `when: "attach"` adds an `Effect` with `resource` set, sorted into `component.effects` by its statement. Everything that indexes effects, `SS4002` included, counts it.
 
 ## Emit
 
@@ -327,6 +334,10 @@ Terms are defined in `SPEC.md` section 3.
 - `$m<n>` is the mask inside a branch, set to `-1` when a side moves so all its bindings run once. `$mask` itself is never widened: what follows the branch did not change.
 - A branch with zero or several copies is a list `$k<n>` of flush functions, one for each copy, which close over that copy's elements. The copies of two sides pair by position, since each site writes one element or template per side. An element inside a copy that a direct listener or a ref needs is also pushed to `$l<n>`.
 - A lookup inside a side starts from the side's element and takes no `$own` filter, because a live component cannot sit in a branch (`SS1320`).
+- The refresh function of a resource is `$rf_<name>`, and `$rc_<name>` holds the controller of the request in flight. It is cleared when the request settles, because a later `abort()` would fire the author's `abort` listeners for a request that has ended.
+  Each write goes through `writeAssignment` in `emit-client/flush.ts`, as a source assignment does, so it checks for an unchanged value exactly where state would.
+  The `await 0` in its `catch` makes a fetcher that throws at once fail after the code that called `refresh()`, as a rejection does; without it that code would see `loading` already `false`.
+- At build a resource is the object `{ value, loading: false, error: undefined, refresh() {} }`. A capture of `initial` is written `r.value`, so `initial` is evaluated once. An import only a fetcher uses is client-only.
 
 ## Diagnostics
 
@@ -370,6 +381,7 @@ Terms are defined in `SPEC.md` section 3.
   TypeScript does not report these: `$client` takes `(() => void) | (() => Promise<void>)`, and a function that returns something is assignable to one that returns `void`.
   `() => void | Promise<void>` would not do: `void` in a union loses that rule, so an expression body such as `() => items.push(1)`, which SPEC 10.1 allows, would be a type error.
 - `SS1201` is reported on the whole attribute, with the component's tag and the prop name.
+- A resource outside the forms of SPEC 12.4 is refused by position with no `SS` code; `SS1102` on `r.value` has a fix of its own (`memberFix` in `analyse/state.ts`), because a member cannot be assigned.
 
 ## Render
 
@@ -562,6 +574,9 @@ Terms are defined in `SPEC.md` section 3.
 - `ownersReach` reads `data-t` as well as `data-r`: a branch of an outer component that is hidden inside an inner root leaves only its template there.
 - `$find` for a side of a branch runs right after its lookup, before the template's content is read, so a missing side is `SS4004` and not a `TypeError` with no explanation.
 - `$keys` runs before `$reconcile` in the flush, on the keys of the whole source. It sends a repeated key as JSON and a missing one as `null` or `undefined`, which is how the message tells them apart. The index of `SS4005` is the place of the list in `component.lists`.
+- `$signal` makes the object a fetcher is given in dev, with `signal` as a getter. The check is a microtask queued before the fetcher runs, so it comes after the fetcher returned and before anything it waits for; a fetcher that first reads `signal` after an `await` is `SS4006`.
+  The index of `SS4006` is the place in `component.resources`. `report` sends one code once for each component and index, so two instances of a component give one report.
+- Dispose aborts a resource's request and clears its controller, so what the old instance asked for changes nothing when it comes back.
 
 - `<script data-d>` is data and never runs, so `runs` lets hot reload insert and replace it with its root; any other script reloads the page.
 - An island that is missing is `SS4004` with the index -1, reported at the root of the component.
@@ -666,6 +681,11 @@ Terms are defined in `SPEC.md` section 3.
 - The `reconcile` helper is at most 450 bytes and the `safeUrl` helper at most 150, each its own module of `src/client/` bundled alone and minified for the default `target`.
   Why: a helper is paid for by every page that uses it (SPEC 25.1); a miss is a finding for the owner, never an edited number.
   Enforced by `test/sizes.test.ts`; the measured size is in the failure message, and an empty bundle fails too. Measured in M5: `reconcile` 450 bytes, `safeUrl` 149.
+  Exceptions: none.
+  Source: SPEC 25.1.
+- The inline code of a resource is at most 350 bytes: a component with one resource less its twin with three state variables and the same bindings, both minified as a build writes them.
+  Why: the code is written in every component that fetches (SPEC 25.1); a miss is a finding for the owner, never an edited number.
+  Enforced by `test/sizes.test.ts`, whose two sources are fixed by decision Z3 of M5; the fetcher's text counts. Measured in M5: 260 bytes.
   Exceptions: none.
   Source: SPEC 25.1.
 - Every `setAttribute` of a URL attribute in a fixture's `client.ts` takes its value from `$safeUrl(...)`, or from a local `$v<i>` declared as `null` or `$safeUrl(...)`, the form of a client-list row.

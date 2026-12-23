@@ -6,9 +6,10 @@ import { build as esbuild } from "esbuild";
 import { pageEntry } from "../src/build/entry.ts";
 import { defaults } from "../src/config/defaults.ts";
 import { build } from "../src/build/index.ts";
-import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
+import { devFiles } from "./helpers/dev-site.ts";
+import { copySite, removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
-const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, table: 1200, entry: 200, lazyEntry: 900, reconcile: 450, safeUrl: 150 };
+const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, table: 1200, entry: 200, lazyEntry: 900, reconcile: 450, safeUrl: 150, resource: 350 };
 
 function staticImports(source: string): string[] {
   return [...source.matchAll(/(?:\bfrom|\bimport)\s*"([^"]+)"/g)].map((match) => match[1] as string);
@@ -154,4 +155,46 @@ describe("the ceilings of SPEC 25.1 on the browser helpers", () => {
       assert.ok(bytes > 0 && bytes <= ceiling, `${name} is ${bytes} bytes`);
     });
   }
+});
+
+describe("the ceiling of SPEC 25.1 on the inline cost of a resource", () => {
+  const name = "sizes-resource";
+  const shown = (value: string, loading: string, error: string, click: string): string =>
+    `<section aria-busy={${loading}}><p hidden={!${error}}>Could not load</p><output>{${value}.length}</output><button onClick={${click}}>Refresh</button></section>`;
+  const one = `export function One({ initial }: { initial: string[] }) {
+  const r = $resource(({ signal }) => fetch("/api/x", { signal }).then((x) => x.json() as Promise<string[]>), { initial });
+  return ${shown("r.value", "r.loading", "r.error", "r.refresh")};
+}
+`;
+  const three = `export function Three({ initial }: { initial: string[] }) {
+  let value = $state(initial);
+  let loading = $state(false);
+  let error = $state<unknown>(null);
+  return ${shown("value", "loading", "error", "() => (loading = true)")};
+}
+`;
+  const page = (component: string, file: string): string =>
+    `import { ${component} } from "../components/${file}.tsx";\nexport default function Page() {\n  return <main><${component} initial={["a"]} /></main>;\n}\n`;
+
+  after(() => removeSite(name));
+
+  test(`a component with one resource is at most ${ceilings.resource} bytes over its twin with three state variables`, async () => {
+    const root = writeSite(name, {
+      ...devFiles,
+      "src/components/one.tsx": one,
+      "src/components/three.tsx": three,
+      "src/pages/index.tsx": page("One", "one"),
+      "src/pages/twin.tsx": page("Three", "three"),
+    });
+    const { diagnostics } = await build({ root });
+    assert.deepEqual(diagnostics, []);
+    const dist = join(root, "dist");
+    const bytesOf = (path: string, file: string): number => {
+      const url = new RegExp(`/_stato/${file}-[A-Z0-9]{8}\\.js`).exec(readFileSync(join(dist, path), "utf8"))?.[0];
+      assert.ok(url !== undefined, `${path} imports the chunk of ${file}`);
+      return componentBytes(dist, url.slice(1)).bytes;
+    };
+    const [resource, twin] = [bytesOf("index.html", "one"), bytesOf("twin/index.html", "three")];
+    assert.ok(resource > twin && resource - twin <= ceilings.resource, `a resource is ${resource - twin} bytes: ${resource} against ${twin}`);
+  });
 });
