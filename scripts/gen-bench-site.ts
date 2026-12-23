@@ -12,8 +12,13 @@ const componentsPerPage = 10;
 const componentsPerPost = 5;
 const liveEvery = 4;
 const variantEvery = 20;
+const livePropVariant = 2;
+const liveContextVariant = 3;
 const listVariant = 7;
+const storeVariant = 9;
+const rowPartVariant = 11;
 const resourceVariant = 13;
+const contextVariant = 17;
 
 const pad = (n: number): string => String(n).padStart(3, "0");
 const pad2 = (n: number): string => String(n).padStart(2, "0");
@@ -83,6 +88,97 @@ export function ${name}({ label }: { label: string }) {
         ))}
       </ul>
       <button onClick={entries.refresh}>Refresh</button>${nested}
+    </section>
+  );
+}
+`;
+  }
+  if (i % variantEvery === livePropVariant) {
+    return `${importLine}import { Badge } from "../shared/badge";
+
+export function ${name}({ label, max = 9 }: { label: string; max?: number }) {
+  let count = $state(0);
+
+  return (
+    <section class="c${pad(i)}">
+      <h2>{label}</h2>
+      <button onClick={() => (count = Math.min(max, count + 1))}>Add</button>
+      <Badge count={count} label="Items" />
+      <Badge count={${i}} label="Fixed" />${nested}
+    </section>
+  );
+}
+`;
+  }
+  if (i % variantEvery === liveContextVariant) {
+    return `${importLine}import { Size, SizeLabel, SizePicker } from "../shared/size";
+
+export function ${name}({ label }: { label: string }) {
+  let size = $state("m");
+
+  return (
+    <section class="c${pad(i)}">
+      <h2>{label}</h2>
+      <Size.Provider value={{ size }}>
+        <SizePicker sizes={["s", "m", "l"]} />
+        <SizeLabel />
+      </Size.Provider>
+      <button onClick={() => (size = "m")}>Reset</button>${nested}
+    </section>
+  );
+}
+`;
+  }
+  if (i % variantEvery === storeVariant) {
+    return `${importLine}import { addLine, cart } from "../shared/cart";
+
+export function ${name}({ label }: { label: string }) {
+  const units = $derived(cart.lines.reduce((sum, line) => sum + line.quantity, 0));
+
+  return (
+    <section class="c${pad(i)}">
+      <h2>{label}</h2>
+      <output hidden={units === 0}>{units}</output>
+      <button onClick={() => addLine({ id: "p${i}", name: label, price: ${i * 100} })}>Add to cart</button>
+      <button onClick={() => (cart.lines = [])}>Empty</button>${nested}
+    </section>
+  );
+}
+`;
+  }
+  if (i % variantEvery === rowPartVariant) {
+    return `${importLine}import { cart } from "../shared/cart";
+import { Money } from "../shared/money";
+
+export function ${name}({ label }: { label: string }) {
+  return (
+    <section class="c${pad(i)}">
+      <h2>{label}</h2>
+      <Money cents={${i * 100}} note="From" />
+      <ul>
+        {cart.lines.map((line) => (
+          <li key={line.id}>
+            <b>{line.name}</b>
+            <Money cents={line.price * line.quantity} note={label} />
+          </li>
+        ))}
+      </ul>${nested}
+    </section>
+  );
+}
+`;
+  }
+  if (i % variantEvery === contextVariant) {
+    return `${importLine}import { Region, RegionName } from "../shared/region";
+
+export function ${name}({ label }: { label: string }) {
+  return (
+    <section class="c${pad(i)}">
+      <h2>{label}</h2>
+      <RegionName />
+      <Region.Provider value="Region ${i}">
+        <RegionName />${nested}
+      </Region.Provider>
     </section>
   );
 }
@@ -185,7 +281,81 @@ export default function Post({ props }: PageProps<typeof paths>) {
 `;
 };
 
+const sharedSources: Readonly<Record<string, string>> = {
+  "badge.tsx": `import type { Live } from "statosphere";
+
+export function Badge({ count, label }: { count: Live<number>; label: string }) {
+  return (
+    <span class="badge" hidden={count === 0} aria-label={label}>
+      {count}
+    </span>
+  );
+}
+`,
+  "size.tsx": `export const Size = $context.live<{ size: string }>();
+
+export function SizePicker({ sizes }: { sizes: string[] }) {
+  const chosen = $use(Size);
+  return (
+    <fieldset>
+      {sizes.map((size) => (
+        <button type="button" aria-pressed={chosen.size === size} onClick={() => (chosen.size = size)}>
+          {size}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+export function SizeLabel() {
+  const chosen = $use(Size);
+  return <output>{chosen.size}</output>;
+}
+`,
+  "cart.ts": `export type Line = { id: string; name: string; price: number; quantity: number };
+
+export const cart = $store(
+  { lines: [] as Line[] },
+  { persist: "local", key: "bench-cart", version: 2, migrate: (old) => ({ lines: (old as { items: Line[] }).items }) },
+);
+
+export function addLine(item: Omit<Line, "quantity">): void {
+  cart.lines = cart.lines.some(({ id }) => id === item.id)
+    ? cart.lines.map((line) => (line.id === item.id ? { ...line, quantity: line.quantity + 1 } : line))
+    : [...cart.lines, { ...item, quantity: 1 }];
+}
+`,
+  "money.tsx": `const format = (cents: number): string => (cents / 100).toFixed(2);
+
+export function Money({ cents, note }: { cents: number; note: string }) {
+  return (
+    <span class="money" title={note}>
+      <data value={String(cents)}>{format(cents)}</data>
+    </span>
+  );
+}
+`,
+  "region.tsx": `export const Region = $context("Everywhere");
+
+export function RegionName() {
+  const region = $use(Region);
+  return <small>{region}</small>;
+}
+`,
+  "theme.tsx": `export const theme = $store({ mode: "light" }, { persist: "local", key: "bench-theme", reflect: { mode: "data-theme" } });
+
+export function ThemeToggle() {
+  return (
+    <button class="theme" aria-pressed={theme.mode === "dark"} onClick={() => (theme.mode = theme.mode === "dark" ? "light" : "dark")}>
+      Dark theme
+    </button>
+  );
+}
+`,
+};
+
 const layoutSource = `import type { LayoutProps } from "statosphere";
+import { ThemeToggle } from "../shared/theme";
 import "../site.css";
 
 export default function Layout({ children }: LayoutProps) {
@@ -196,7 +366,10 @@ export default function Layout({ children }: LayoutProps) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Bench</title>
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <ThemeToggle />
+      </body>
     </html>
   );
 }
@@ -240,6 +413,8 @@ export default defineConfig({
 write("public/entries.json", `${JSON.stringify([{ id: 2, title: "Two" }, { id: 3, title: "Three" }, { id: 1, title: "One" }])}\n`);
 write("src/site.css", "@utilities;\nbody { margin: 0; }\n");
 write("src/pages/_layout.tsx", layoutSource);
+
+for (const [file, text] of Object.entries(sharedSources)) write(`src/shared/${file}`, text);
 
 for (let i = 0; i < componentCount; i++) {
   write(`src/components/c${pad(i)}.tsx`, componentSource(i));

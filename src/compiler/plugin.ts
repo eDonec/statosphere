@@ -126,7 +126,9 @@ export function publicPath(base: string): string {
 }
 
 export function toRootPath(root: string, path: string): string {
-  return relative(root, path).split(sep).join("/");
+  // `relative` cost 10 ms an edit on the bench site, and most paths are plain ones under the root.
+  const plain = path.startsWith(root + sep) && !/[\\/]\.{0,2}([\\/]|$)/.test(path.slice(root.length));
+  return (plain ? path.slice(root.length + 1) : relative(root, path)).split(sep).join("/");
 }
 
 export function cssEntryPath(index: number): string {

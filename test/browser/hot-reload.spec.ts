@@ -29,7 +29,7 @@ const count = (page: Page) => page.locator("#first output");
 
 test.beforeEach(async ({ page }, info) => {
   test.setTimeout(30_000);
-  const files = info.title.includes("rule together") ? { ...hotFiles, ...utilityFiles } : hotFiles;
+  const files = info.title.includes("rule together") ? { ...hotFiles, ...utilityFiles } : info.title.endsWith("(shared)") ? sharedFiles : hotFiles;
   await open(`hot-${info.project.name}-${info.workerIndex}`, page, files);
 });
 
@@ -587,4 +587,81 @@ test("the wrapped constructors are still the browser's own to the code that uses
     typeof setTimeout(() => {}, 0) === "number",
   ]`);
   expect(answers).toEqual([true, true, true, true, true, true]);
+});
+
+const sharedFiles: Readonly<Record<string, string>> = {
+  ...hotFiles,
+  "src/components/cart.ts": 'export const cart = $store({ n: 0 });\nexport const step = (): number => 1;\n',
+  "src/components/buy.tsx": 'import { cart, step } from "./cart.ts";\nexport function Buy() {\n  return <button class="buy" onClick={() => (cart.n = cart.n + step())}>Buy</button>;\n}\n',
+  "src/components/total.tsx": 'import { cart } from "./cart.ts";\nexport function Total() {\n  return <output class="cart">{cart.n}</output>;\n}\n',
+  "src/components/badge.tsx": 'import type { Live } from "statosphere";\nexport function Badge({ n }: { n: Live<number> }) {\n  return <i class="badge" title={String(n)}>{n}</i>;\n}\n',
+  "src/components/stepper.tsx": 'import { Badge } from "./badge.tsx";\nexport function Stepper() {\n  let n = $state(0);\n  return <p class="stepper"><button onClick={() => (n += 1)}>Step</button><Badge n={n} /></p>;\n}\n',
+  "src/components/pick.tsx": `import type { Children } from "statosphere";
+export const Pick = $context.live<{ at: string }>();
+export function Picker({ children }: { children: Children }) {
+  let at = $state("a");
+  return <section class="picker"><Pick.Provider value={{ at }}>{children}</Pick.Provider></section>;
+}
+export function Choose() {
+  const pick = $use(Pick);
+  return <button class="choose" onClick={() => (pick.at = "b")}>{pick.at}</button>;
+}
+export function Shown() {
+  const pick = $use(Pick);
+  return <em class="shown">{pick.at}</em>;
+}
+`,
+  "src/pages/index.tsx": `import { Buy } from "../components/buy.tsx";
+import { Counter } from "../components/counter.tsx";
+import { Choose, Picker, Shown } from "../components/pick.tsx";
+import { Stepper } from "../components/stepper.tsx";
+import { Total } from "../components/total.tsx";
+export default function Home() {
+  return (
+    <main>
+      <h1>Home</h1>
+      <input aria-label="Name" />
+      <Counter name="first" />
+      <Buy />
+      <Total />
+      <Stepper />
+      <Picker><Choose /><Shown /></Picker>
+    </main>
+  );
+}
+`,
+};
+
+test("components that share a value still do after an edit to one of them, and to the module of the store (shared)", async ({ page }) => {
+  const total = page.locator(".cart");
+  const badge = page.locator(".badge");
+  await page.locator(".buy").click();
+  await expect(total).toHaveText("1");
+  project.edit("src/components/total.tsx", "{cart.n}</output>", "{cart.n + 100}</output>");
+  await expect(total).toHaveText("101");
+  await page.locator(".buy").click();
+  await expect(total).toHaveText("102");
+
+  await page.locator(".stepper button").click();
+  await expect(badge).toHaveText("1");
+  project.edit("src/components/badge.tsx", "title={String(n)}", 'title={"n " + n}');
+  await expect(badge).toHaveAttribute("title", /^n /);
+  await page.locator(".stepper button").click();
+  await expect(badge).toHaveText(/^[12]$/);
+  await expect(badge).toHaveAttribute("title", /^n [12]$/);
+
+  await page.locator(".choose").click();
+  await expect(page.locator(".shown")).toHaveText("b");
+  project.edit("src/components/pick.tsx", 'pick.at = "b"', 'pick.at = "c"');
+  await expect(page.locator(".shown")).toHaveText("a");
+  await page.locator(".choose").click();
+  await expect(page.locator(".shown")).toHaveText("c");
+
+  project.edit("src/components/cart.ts", "=> 1", "=> 5");
+  await expect.poll(async () => {
+    const before = Number(await total.textContent());
+    await page.locator(".buy").click();
+    return Number(await total.textContent()) - before;
+  }).toBe(5);
+  expect(problems).toEqual([]);
 });
