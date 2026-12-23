@@ -51,6 +51,7 @@ import { type BindingSyntax, type ComponentWork, contains, type HostElement, liv
 import { innerLoop, isHtml, placeOf } from "./markers.ts";
 import { livenessOf } from "./load.ts";
 import type { Binding, ClientList, Conditional, DerivedConstant, MarkedElement, RowParameter } from "./model.ts";
+import { memberOf } from "./resource.ts";
 import { reportMutating } from "./state.ts";
 import { hostNames, isHostElement } from "./tags.ts";
 
@@ -87,7 +88,7 @@ function chainRoot(component: ComponentWork, names: Names, node: Node, work?: Wo
   while (isPropertyAccessExpression(base)) base = unwrapAll(base.expression);
   if (!isIdentifier(base)) return undefined;
   const name = names.get(base);
-  if (name?.own?.kind === "state") return { kind: "state" };
+  if (name?.own?.kind === "state") return (memberOf(component, name.own.state)?.member ?? "value") === "value" ? { kind: "state" } : undefined;
   if (name?.own?.kind === "derived") {
     const { derived } = name.own;
     if (derived.mask === 0) return { kind: "source", node };
