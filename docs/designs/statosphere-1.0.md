@@ -2050,6 +2050,10 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/helpers/attach.ts` | M4 | Attaches the expected `client.ts` of a fixture to its `page.html` in a browser page, for `reactivity.spec.ts` and `lists.spec.ts` |
 | `test/browser/lists.spec.ts` | M4 | Attaches the expected `client.ts` of `projection`, `data-island`, `capture-narrowing` and `control-binding` to their `page.html` and drives filters, sorts, static siblings and restored controls |
 | `test/browser/shop.spec.ts` | M5 | The product list on both hosts: refetch, reorder with the focus kept, hostile API data, and no script |
+| `test/client-lists.test.ts` | M5 | Client lists by name: the model of a list and its row, every refusal with its place, `SS1310` to `SS1312`, and the emitted fill, key and handler code. Added in M5 because `test/analyse.test.ts` holds analyse by stage and a list crosses all of them |
+| `test/resource.test.ts` | M5 | `$resource` by name: its three bits, every refusal with its place, the build form and the emitted request code. Added in M5 for the same reason |
+| `test/browser/client-lists.spec.ts` | M5 | A small site built for real: rows added, removed, moved and refilled, branches in rows, the focus kept, hostile values in items. Added in M5 because `lists.spec.ts` attaches fixture output and a client list needs the bundled `reconcile` |
+| `test/browser/resource.spec.ts` | M5 | A small site built for real: the first request, `loading` and `error`, an aborted request, `when: "manual"`, a fetcher that reads state. Added in M5 because the requests need a served site |
 | `test/browser/people.spec.ts` | M4 | The people table on both hosts: filter, sort, paginate, reload with a restored control, and no script |
 | `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
 
