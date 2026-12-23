@@ -2049,7 +2049,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/report.ts`       | M0 | The per-page size report, as text and as JSON                                                              |
 | `src/build/client-graph.ts` | M1 | The client esbuild build, run after render: entries from the registry of live components and behaviours, limited to those a page rendered. When a module holds more than one live component, each entry's name is followed by `_` and the component name in lower case. Output names are `_stato/[name]-[hash]` for entries, chunks and assets, where `[name]` is the source file's base name in lower case with every character outside `a-z0-9` replaced by `_`, and `[hash]` is esbuild's content hash              |
 | `src/build/entry.ts`        | M1 | Generates a page's entry script from its usage record; lazy strategies arrive in M3; `entry: "file"` arrives in M7                        |
-| `src/build/csp.ts`          | M7 | Builds the policy, hashes inline scripts and styles, merges config                                         |
+| `src/build/csp.ts`          | M7 | Builds the policy of a page from the config's directives and the hashes of its inline scripts and styles, which `src/render/html.ts` records as it renders them (`sourceHash` in `src/render/context.ts`)                                         |
 | `src/build/manifest.ts`     | M7 | Makes `stato-manifest.json` and holds the MIME table and cache policies it shares with `stato preview` |
 | `src/build/budgets.ts`      | M7 | Measures gzip sizes against `budgets`                                                                      |
 | `src/build/inline.ts`       | M7 | `scripts: "inline"`: one classic script per page with no imports                                           |
@@ -2188,9 +2188,8 @@ A diagnostics folder has one of three shapes:
 | M4        | `projection`, `data-island`, `capture-narrowing`, `control-binding`                                         |
 | M5        | `client-list`, `client-list-branch`, `resource`                                                             |
 | M6        | `live-props`, `live-props-static-use`, `build-context`, `live-context`, `store`, `store-persist`            |
-| M7        | none: neither inline scripts nor source packages change what the emitters write, which is what a fixture holds |
 | after M6  | `client-list-parts`, `client-list-state`, `client-list-started`, `kept-this`, `first-newline`, `row-root`       |
-| M7        | `inline-scripts`, `source-package`                                                                          |
+| M7        | none: neither inline scripts nor source packages change what the emitters write, which is what a fixture holds |
 | M8        | none                                                                                                        |
 | All       | `diagnostics/ss<code>/`, one folder per code, created with that code's file                                 |
 

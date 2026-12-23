@@ -22,7 +22,7 @@ const ss2060 = {
   message: (budget: Budget, at: string, bytes: number, limit: number, others: number) =>
     `${what[budget](at)} is ${bytes} bytes with gzip, over the budget \`${budget}\` of ${limit}.\n${
       others > 0 ? `So ${others === 1 ? "is 1 other page" : `are ${others} other pages`} of this file. ` : ""
-    }Every visitor of the page downloads it.`,
+    }${budget === "component" ? "Every page that uses the component downloads it for its visitors." : "Every visitor of the page downloads it."}`,
   fix: (budget: Budget, _at: string, bytes: number, _limit: number, _others: number) => `${fixes[budget]} Or raise \`budgets: { ${budget}: ${bytes} }\` in the config, on purpose.`,
 } satisfies DiagnosticDefinition<[budget: Budget, at: string, bytes: number, limit: number, others: number]>;
 

@@ -1,5 +1,5 @@
 import { escapeAttribute, escapeText } from "../render/html.ts";
-import { decodePath, type LinkSite, fileForm, isInternal, plainPath, redirectForm, samePath, withBase } from "./routes.ts";
+import { decodePath, type LinkSite, fileForm, isInternal, matchRoute, plainPath, type Route, redirectForm, samePath, withBase } from "./routes.ts";
 
 interface Redirect {
   from: string;
@@ -63,6 +63,8 @@ export function redirectProblem(redirects: Readonly<Record<string, string>>, sit
   for (const [index, redirect] of all.entries()) {
     const { from, file } = redirect;
     const twin = all.slice(0, index).find((other) => samePath(other.from, from) || other.file === file);
+    const above = all.find((other) => file.startsWith(`${other.file}/`));
+    if (above !== undefined) return `has ${JSON.stringify(from)}, which is below ${JSON.stringify(above.from)}, and that is a file`;
     if (twin !== undefined) return `has ${JSON.stringify(twin.from)} and ${JSON.stringify(from)}, which are one path`;
   }
   for (const start of all) {
@@ -83,6 +85,15 @@ export function redirectsOf(redirects: Readonly<Record<string, string>>, urls: L
 
 export function redirectLinks(redirects: Readonly<Record<string, string>>, urls: LinkSite["urls"], stubs: boolean): Record<string, string> {
   return Object.fromEntries(Object.keys(redirects).map((from) => [from, stubs ? redirectForm(from, urls) : from]));
+}
+
+export function redirectOverRoute(redirects: Readonly<Record<string, string>>, routes: readonly Route[]): string | undefined {
+  for (const from of Object.keys(redirects)) {
+    const page = matchRoute(routes, from)?.route;
+    const route = page?.params.length === 0 ? page : routes.find(({ kind, pattern }) => kind === "file" && samePath(pattern, from));
+    if (route !== undefined) return `has the old path ${JSON.stringify(from)}, which is the path of \`${route.file}\`. Remove one of the two`;
+  }
+  return undefined;
 }
 
 export function redirectClash(redirects: readonly Redirect[], stubs: boolean, built: ReadonlyMap<string, string>, publicFiles: readonly string[]): string | undefined {

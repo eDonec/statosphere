@@ -240,7 +240,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     if (hasError(diagnostics)) return failed(diagnostics);
 
     const listed: Listed[] = [
-      ...publicFiles.map((path): Listed => ({ path, from: path.startsWith(`${config.assetsDir}/`) ? "asset" : "public" })),
+      ...publicFiles.map((path): Listed => ({ path, from: "public" })),
       ...pages.map((page): Listed => ({ path: page.file, from: "page", csp: page.policy })),
       ...files.map(({ file }): Listed => ({ path: file, from: "page" })),
       ...stubs.map(({ file }): Listed => ({ path: file, from: "page", csp: stubPolicy?.header })),

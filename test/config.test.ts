@@ -194,6 +194,7 @@ test("redirects take paths to paths or URLs, each path once and in no circle", (
     { "/old/": "https://example.com/old/" },
     { "/old": "/old/index.html" },
     { "/old": "/a/", "/old/index.html": "/b/" },
+    { "/a.html": "/new/", "/a.html/b": "/new/" },
     { "/blog/*": "/new/" },
     { "/blog/:slug": "/new/" },
     [],

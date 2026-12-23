@@ -106,6 +106,11 @@ test.describe('scripts: "inline"', () => {
     await expect(page.locator("h1")).toHaveCSS("color", "rgb(26, 54, 93)");
     await counts(page);
     expect((await blocked()).filter((entry) => entry.startsWith("script-src"))).toEqual([]);
+    await page.setViewportSize({ width: 500, height: 700 });
+    await page.goto(pathToFileURL(join(root, "dist", "media", "index.html")).href, { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#visible [data-c]").first()).not.toHaveAttribute("data-enhanced");
+    await page.locator("#visible [data-c]").first().scrollIntoViewIfNeeded();
+    await expect(page.locator("#visible [data-c]").first()).toHaveAttribute("data-enhanced");
     await page.goto(pathToFileURL(join(root, "dist", "shop", "index.html")).href, { waitUntil: "domcontentloaded" });
     await closesTheNotice(page);
   });

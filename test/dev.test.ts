@@ -728,6 +728,10 @@ test("dev sends the site's policy with inline code allowed, answers an old path"
     const policy = (await ask("/docs/")).headers.get("content-security-policy") ?? "";
     assert.match(policy, /img-src 'self' https:\/\/img\.example\.com/);
     assert.match(policy, /script-src 'self' 'unsafe-inline';/);
+    assert.doesNotMatch(await (await ask("/docs/")).text(), /speculationrules|http-equiv/);
+    await project.after(() => project.edit("stato.config.ts", '"/old/": "/"', '"/": "/away"'));
+    assert.match(await (await ask("/docs/")).text(), /the path of .*src\/pages\/index\.tsx/);
+    await project.after(() => project.edit("stato.config.ts", '"/": "/away"', '"/old/": "/"'));
     assert.match((await ask("/docs/?nojs")).headers.get("content-security-policy") ?? "", /^sandbox/);
     for (const [path, to] of [["/docs/old/", "/docs/"], ["/docs/old", "/docs/"], ["/docs/old/index.html", "/docs/"], ["/docs/away", "https://other.example/"], ["/docs/jp", "/docs/%E6%97%A5%E6%9C%AC/"]] as const) {
       const answer = await ask(path);
