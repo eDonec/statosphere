@@ -11,6 +11,9 @@ const dynamicPageCount = 480;
 const componentsPerPage = 10;
 const componentsPerPost = 5;
 const liveEvery = 4;
+const variantEvery = 20;
+const listVariant = 7;
+const resourceVariant = 13;
 
 const pad = (n: number): string => String(n).padStart(3, "0");
 const pad2 = (n: number): string => String(n).padStart(2, "0");
@@ -26,6 +29,65 @@ const componentSource = (i: number): string => {
   const inner = i >= 10 ? i - 10 : -1;
   const importLine = inner >= 0 ? `import { C${pad(inner)} } from "./c${pad(inner)}";\n\n` : "";
   const nested = inner >= 0 ? `\n      <C${pad(inner)} label="Nested ${pad(inner)}" />` : "";
+  if (i % variantEvery === listVariant) {
+    return `${importLine}type Row = { id: string; name: string; url: string; done: boolean };
+
+const start: Row[] = [
+  { id: "a", name: "First ${i}", url: "/p00/", done: false },
+  { id: "b", name: "Second ${i}", url: "/p01/", done: true },
+  { id: "c", name: "Third ${i}", url: "/p02/", done: false },
+];
+
+export function ${name}({ label }: { label: string }) {
+  let rows = $state(start);
+  let picked = $state("");
+
+  return (
+    <section class="c${pad(i)}">
+      <h2>{label}</h2>
+      <a href={\`/p00/#\${picked}\`}>Open</a>
+      <ul>
+        {rows.map((row, at) => (
+          <li key={row.id} class={{ on: picked === row.id }}>
+            <a href={row.url}>{row.name}</a>
+            {row.done && <em>Done</em>}
+            <button onClick={() => (picked = row.id)}>{at + 1}</button>
+          </li>
+        ))}
+      </ul>
+      <button onClick={() => (rows = rows.toReversed())}>Reverse</button>${nested}
+    </section>
+  );
+}
+`;
+  }
+  if (i % variantEvery === resourceVariant) {
+    return `${importLine}type Entry = { id: number; title: string };
+
+const first: Entry[] = [
+  { id: 1, title: "One ${i}" },
+  { id: 2, title: "Two ${i}" },
+];
+
+const read = (response: Response): Promise<Entry[]> => response.json();
+
+export function ${name}({ label }: { label: string }) {
+  const entries = $resource(({ signal }) => fetch("/entries.json", { signal }).then(read), { initial: first, when: "manual" });
+
+  return (
+    <section class="c${pad(i)}">
+      <h2>{label}</h2>
+      <ul aria-busy={entries.loading}>
+        {entries.value.map((entry) => (
+          <li key={entry.id}>{entry.title}</li>
+        ))}
+      </ul>
+      <button onClick={entries.refresh}>Refresh</button>${nested}
+    </section>
+  );
+}
+`;
+  }
   if (i % liveEvery === 0) {
     return `${importLine}export function ${name}({ label, step = 1 }: { label: string; step?: number }) {
   let n = $state(0);
@@ -175,6 +237,7 @@ export default defineConfig({
 `,
 );
 
+write("public/entries.json", `${JSON.stringify([{ id: 2, title: "Two" }, { id: 3, title: "Three" }, { id: 1, title: "One" }])}\n`);
 write("src/site.css", "@utilities;\nbody { margin: 0; }\n");
 write("src/pages/_layout.tsx", layoutSource);
 
