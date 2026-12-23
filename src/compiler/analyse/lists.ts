@@ -6,7 +6,6 @@ import { decodeReferences, voidElements } from "../html-tables.ts";
 import {
   type ArrowFunction,
   type CallExpression,
-  type ComponentFunction,
   findJsxAttribute,
   type FunctionExpression,
   type Identifier,
@@ -47,7 +46,7 @@ import { type BranchForm, branchForm, type SideElement } from "./branches.ts";
 import { accessedFrom, awaitIn, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
 import { assignmentOf, holdsJsx, hostOf, readMask } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
-import { type BindingSyntax, type ComponentWork, contains, type HostElement, liveComponents, type PartWork, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import { type BindingSyntax, type ComponentWork, contains, type HostElement, liveComponents, type PartWork, rangeOf, refuse, refuseAt, reportAt, type Work } from "./index.ts";
 import { innerLoop, isHtml, placeOf } from "./markers.ts";
 import type { ComponentFact } from "./facts.ts";
 import { factOf } from "./load.ts";
@@ -156,8 +155,8 @@ export function isChain(component: ComponentWork, names: Names, derived: Derived
   return rootOf(component, names, argument)?.kind === "source";
 }
 
-export function resultOf(fn: ComponentFunction): Node | undefined {
-  if (fn.body === undefined || !isBlock(fn.body)) return fn.body;
+export function resultOf(fn: ArrowFunction | FunctionExpression): Node | undefined {
+  if (!isBlock(fn.body)) return fn.body;
   const returned: Node[] = [];
   walk(fn.body, (node) => {
     if (isFunctionLike(node)) return false;
@@ -170,7 +169,7 @@ export function resultOf(fn: ComponentFunction): Node | undefined {
 function nameOfResult(result: Node | undefined): string {
   if (result === undefined) return "one of several results";
   if (isJsxFragment(result)) return "a fragment";
-  if (isJsxElementLike(result)) return `the component \`<${jsxTagName(openingOf(result as SideElement))}>\`, which is not known to return one host element`;
+  if (isJsxElementLike(result)) return `the component \`<${jsxTagName(openingOf(result as SideElement))}>\``;
   return "an expression";
 }
 
@@ -183,14 +182,14 @@ function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client:
   const isHost = isElement && isHostElement(work.tags, openingOf(result));
   const written = isElement && !isHost ? elementOfComponent(work, factOf(work, openingOf(result))) : undefined;
   if (!isElement || (!isHost && written === undefined)) {
-    reportAt(work, ss1300, result ?? callback, nameOfResult(result));
+    reportAt(work, ss1300, result ?? callback, nameOfResult(result), isElement);
     return undefined;
   }
   const opening = openingOf(result);
-  const hidden = findJsxAttribute(written === undefined ? opening : openingOf(written), "hidden");
+  const hidden = findJsxAttribute(written === undefined ? opening : openingOf(written.element), "hidden");
   if (hidden !== undefined && !client) {
     if (written === undefined) refuse(work, hidden, "A `hidden` attribute on the row of a projection, which sets it,", "none");
-    refuse(work, opening.tagName, `A \`hidden\` attribute on the element of \`<${jsxTagName(opening)}>\` as the row of a projection, which sets it,`, "none");
+    refuseAt(written.tree, written.file, hidden, `A \`hidden\` attribute on the element of \`<${jsxTagName(opening)}>\` as the row of a projection, which sets it,`, "none");
   }
   const key = findJsxAttribute(opening, "key");
   if (key !== undefined && (!client || keyOf(key) !== undefined)) return result;

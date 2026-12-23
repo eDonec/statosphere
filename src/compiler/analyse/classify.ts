@@ -352,7 +352,6 @@ function styleParts(component: ComponentWork, names: Names, expression: JsxExpre
     .filter((initialiser) => readMask(component, names, initialiser) !== 0);
 }
 
-// An entry of a `class` object is written as its value alone, so its short form has no name to repeat.
 function isClassEntry(work: Work, entry: Node): boolean {
   let value = entry.parent;
   while (isWrapper(value.parent)) value = value.parent;

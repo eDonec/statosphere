@@ -66,7 +66,6 @@ export interface LiveParts {
   island(opening: JsxTagged): boolean;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
-  // The marker of a projected row that is a component.
   rowMark(opening: JsxTagged): readonly Piece[] | undefined;
   passive(node: Node): boolean;
   provided(root: Node): readonly string[];

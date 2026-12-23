@@ -392,7 +392,7 @@ const Heading = isH1 ? "h1" : "h2";
 
 - The rule is decided by type. A tag that is a name or a property access, and not a lower-case name, is a host element when every member of its static type is a string literal, and a component when no member is. Where the name is declared does not matter: it may be a `const`, a prop or an import. A tag whose type is a type parameter is judged by its constraint; a type parameter that is only one member of a union is not.
 - Such a tag is a host element for every rule. It may be the root of a live component, carry handlers, bindings, `ref` and `use`, and be a branch. A React attribute name on it is `SS1010`, and `load` on it without `use` is `SS1210`.
-- A rule that reads the element's name must give one answer for every member of the type. These rules are: void elements, the children of `<style>` and `<script>`, URL attributes (`data` on `<object>` and `src` on a media element included), the elements where a text wrapper or a branch is refused, the already-fired and passive event rules, and `<html>`, `<head>` and `<body>` in the root layout. Members that disagree, as in `"div" | "br"`, are `SS1013`.
+- A rule that reads the element's name must give one answer for every member of the type. These rules are: void elements, the children of `<style>` and `<script>`, children of `<pre>`, `<textarea>` and `<listing>` that start with an expression or a component ([7.4](#74-children-and-escaping)), URL attributes (`data` on `<object>` and `src` on a media element included), the elements where a text wrapper or a branch is refused, the already-fired and passive event rules, and `<html>`, `<head>` and `<body>` in the root layout. Members that disagree, as in `"div" | "br"`, are `SS1013`.
 - A member name is written in lower case, as the HTML tables are. A name with an upper-case letter, such as the SVG name `linearGradient`, is `SS1013`; write such an element directly.
 - A tag whose type is not a union of host element names is `SS1013`. That covers `string`, `any`, `unknown`, an error type, a type parameter with no constraint, and a type that mixes names and components.
 - The tag's value is a build-time value, since the browser cannot rename an element. A tag that reads state or a derived constant is refused by the rules that already cover such a read: `SS1104` when the tag is itself state or a derived constant, `SS1105` when it is a plain declaration that reads one, or the positions of [section 26](#26-milestones).
@@ -2098,7 +2098,7 @@ The output is as close to hand-written HTML and JavaScript as the compiler can m
 
 ## 26. Milestones
 
-Estimates are for one person and are rough. Each milestone ends with its exit test passing in CI.
+Estimates are for one person and are rough. Each milestone ends with its exit test passing in CI, except that the timings of M8B are taken by hand, as those of [25.3](#253-speed-targets) are, because a shared CI machine cannot resolve them; CI holds what each operation writes and moves.
 
 | #   | Scope                                                                                                                                                                                                     | Weeks | Exit test                                                                                                                                                  |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2233,7 +2233,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Edit to fresh types.** About 12 ms at the 95th percentile, of which 2 to 3 ms is the type query (the TypeScript 7 API entry above).
 - **Server graph files.** The server graph is written as one file per module with a content hash in its name, so an edit reloads only what changed ([17.1](#171-steps)).
 - **Fixture files.** The expected files of a compiler fixture are `server.ts` and `client.ts`, the emitters' own output before esbuild, with `page.html` ([23.2](#232-for-the-framework)).
-- **Scope of 1.0.** 1.0 is M0 to M6, about 31 weeks; M7 and M8 follow it ([26](#26-milestones)).
+- **Scope of 1.0.** 1.0 is M0 to M6, about 31 weeks; M7, M8 and M8B follow it ([26](#26-milestones)).
 - **No upload command.** StatoSphere does not upload the output. Section 19 gives the upload order as guidance for any tool ([19.4](#194-upload-order)).
 - **Render entry point.** The package also exports `statosphere/render`, which emitted server code imports. It is internal, and site code must not import it ([24](#24-the-frameworks-own-repository)).
 - **The `routes` entries.** Each entry is `{ route, url, params }`: the route pattern, the page's URL with `base` applied in the link form of the `urls` mode, and its params. Entries are in route order, then `paths` order ([6.5](#65-non-html-routes)).
