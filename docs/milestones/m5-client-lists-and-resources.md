@@ -136,7 +136,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | C3 | B | A call of `refresh()` has no value, as its type says: awaiting it does not wait for the response | Let the call be awaited: the build's `refresh` returns nothing, so the two would differ |
 | C4 | B | In a row an element carries `data-r` only when client code finds it by that marker. The row's root is reached through the row and the element of a branch through its template, so neither has one unless a handler is delegated to it. This replaces the first wording of A6 | A marker on every element with a binding: on the shop page that was 210 bytes of 5000 that nothing read, growing with the rows |
 | C5 | B | A component whose blocks all read the same state has no mask (16.4), so its list runs in every flush, and at attach when a flush runs there. L5 holds for every other component | A mask for a single group: 16.4 leaves it out to save its bytes |
-| C6 | B | A fill with two or more URL attributes writes them through one function of the chunk, which is the only place that calls `safeUrl` for them | One pair of statements per attribute: 165 bytes each |
+| C6 | B | When a row of a component has two or more URL attributes, every URL attribute in that component's rows is written through one function of the chunk, which is the only place that calls `safeUrl` for them. A single URL attribute stays written in place | One pair of statements per attribute: 165 bytes each |
 
 ### Sizes
 
@@ -214,6 +214,7 @@ export function $ProductList($root) {
 ```
 
 - Marker numbers follow source order (16.5), so the list's template takes its number before the elements of its row; the numbers drawn here only tell the elements apart, and the fill is `$fill<marker>` (B6).
+- The sketch was drawn before the code and the reviews: the refresh function, the URL statements and the lookup of a side are shorter as built, and `fixtures/client-list`, `fixtures/client-list-branch` and `fixtures/resource` hold the real text.
 - The sketch gives the shape, not the bytes: the emitter writes each line in its shortest form, and every write of a resource goes through the helper that writes a source assignment (A3).
 - The three variables of a resource take three bits in declaration order, where the `const` stands among the state declarations.
 - The lookups of a side in a row are made on the side's element, which is in the row or in its template, so a nested branch is found in both cases. In a ternary the side that leaves moves out before the other moves in.
@@ -226,12 +227,12 @@ export function $ProductList($root) {
 
 ```html
 <ul>
-  <li class="" data-r="abcd0" data-k="p1"><img src="/img/lamp.jpg" alt="" data-r="abcd2"><span data-r="abcd3">Lamp</span><template data-t="abcd4"><em data-r="abcd4">Sold out</em></template></li>
-  <template data-t="abcd1"><li data-r="abcd0"><img alt="" data-r="abcd2"><span data-r="abcd3"></span><template data-t="abcd4"><em data-r="abcd4">Sold out</em></template></li></template>
+  <li class="" data-k="p1"><img src="/img/lamp.jpg" alt="" data-r="abcd2"><span data-r="abcd3">Lamp</span><template data-t="abcd4"><em>Sold out</em></template></li>
+  <template data-t="abcd1"><li><img alt="" data-r="abcd2"><span data-r="abcd3"></span><template data-t="abcd4"><em>Sold out</em></template></li></template>
 </ul>
 ```
 
-A side that is active at build is written before its template, which is then empty: `<em data-r="abcd4">Sold out</em><template data-t="abcd4"></template>`.
+A side that is active at build is written before its template, which is then empty: `<em>Sold out</em><template data-t="abcd4"></template>`. The row and the `<em>` carry no `data-r`, since no handler is delegated to them (C4).
 
 ### The helpers
 
