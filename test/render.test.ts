@@ -726,6 +726,21 @@ describe("$b", () => {
     assert.deepEqual(told, [false, true, false, false]);
   });
 
+  test("in a row every side keeps its template, empty right after the side that is shown", async () => {
+    const outer = (active: number, inner: number, ctx = createContext(site)) => {
+      const nested = side("", { marker: "abcd2", html: () => new Html('<i data-r="abcd2">n</i>') });
+      const first = side("", { html: () => $h("<p>", $b(ctx, "box.tsx", "3:9", inner, [nested], true), "</p>") });
+      return $b(ctx, "box.tsx", "3:7", active, [first, side("<b>x</b>", { marker: "abcd3", last: 3 })], true);
+    };
+    const [closed, open] = ['<template data-t="abcd2"><i data-r="abcd2">n</i></template>', '<i data-r="abcd2">n</i><template data-t="abcd2"></template>'];
+    assert.equal(outer(0, 0), `<p>${open}</p><template data-t="abcd1"></template><template data-t="abcd3"><b>x</b></template>`);
+    assert.equal(outer(1, -1), `<template data-t="abcd1"><p>${closed}</p></template><b>x</b><template data-t="abcd3"></template>`);
+    assert.equal(outer(-1, -1), `<template data-t="abcd1"><p>${closed}</p></template><template data-t="abcd3"><b>x</b></template>`);
+    const ctx = createContext(site);
+    assert.equal(await $b(ctx, "box.tsx", "3:7", 0, [side("", { html: () => later(new Html("<p></p>"), 1) })], true), '<p></p><template data-t="abcd1"></template>');
+    assert.deepEqual(finish(ctx, "").usage.diagnostics, []);
+  });
+
   test("marks the element of a component side after the author's attributes, and waits for an async one", async () => {
     const mark = [' data-r="abcd1"', ' data-i="0"'];
     assert.equal(run(0, side('<p class="a">x</p>', { mark })).html, '<p class="a" data-r="abcd1" data-i="0">x</p>');
