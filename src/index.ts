@@ -24,5 +24,3 @@ export interface LayoutProps {
   params: Record<string, string>;
   url: URL;
 }
-
-export type Live<T> = T;

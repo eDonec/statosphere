@@ -1,6 +1,4 @@
-import type { Live } from "statosphere";
-
-export function Badge({ count, label }: { count: Live<number>; label: string }) {
+export function Badge({ count, label }: { count: number; label: string }) {
   return (
     <span class="badge" hidden={count === 0} aria-label={label}>
       {count}
@@ -20,7 +18,7 @@ export function Stepper({ max }: { max: number }) {
   );
 }
 
-export function Meter(props: { value: Live<number>; unit: Live<string> }) {
+export function Meter(props: { value: number; unit: string }) {
   let open = $state(false);
   $effect(() => {
     document.title = `${props.value}${props.unit}`;

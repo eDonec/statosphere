@@ -594,7 +594,7 @@ const sharedFiles: Readonly<Record<string, string>> = {
   "src/components/cart.ts": 'export const cart = $store({ n: 0 });\nexport const step = (): number => 1;\n',
   "src/components/buy.tsx": 'import { cart, step } from "./cart.ts";\nexport function Buy() {\n  return <button class="buy" onClick={() => (cart.n = cart.n + step())}>Buy</button>;\n}\n',
   "src/components/total.tsx": 'import { cart } from "./cart.ts";\nexport function Total() {\n  return <output class="cart">{cart.n}</output>;\n}\n',
-  "src/components/badge.tsx": 'import type { Live } from "statosphere";\nexport function Badge({ n }: { n: Live<number> }) {\n  return <i class="badge" title={String(n)}>{n}</i>;\n}\n',
+  "src/components/badge.tsx": 'export function Badge({ n }: { n: number }) {\n  return <i class="badge" title={String(n)}>{n}</i>;\n}\n',
   "src/components/stepper.tsx": 'import { Badge } from "./badge.tsx";\nexport function Stepper() {\n  let n = $state(0);\n  return <p class="stepper"><button onClick={() => (n += 1)}>Step</button><Badge n={n} /></p>;\n}\n',
   "src/components/pick.tsx": `import type { Children } from "statosphere";
 export const Pick = $context.live<{ at: string }>();
@@ -700,5 +700,23 @@ test("an edit stops what the rows of a list had started, and starts it again onc
   await page.evaluate("globalThis.heard.clear()");
   await expect.poll(() => page.evaluate("globalThis.heard.has('x2')")).toBe(true);
   expect(await page.evaluate("[...globalThis.heard].join()")).toBe("x2");
+  expect(problems).toEqual([]);
+});
+
+test("an edit of a parent alone turns what it passes to into a live prop, and back (shared)", async ({ page }) => {
+  const badge = page.locator(".badge");
+  const step = page.locator(".stepper button");
+  await step.click();
+  await expect(badge).toHaveText("1");
+  project.edit("src/components/stepper.tsx", "<Badge n={n} />", "<Badge n={7} />");
+  await expect(badge).toHaveText("7");
+  await step.click();
+  await expect(badge).toHaveText("7");
+  await expect(badge).not.toHaveAttribute("data-c");
+  project.edit("src/components/stepper.tsx", "<Badge n={7} />", "<Badge n={n * 10} />");
+  await expect(badge).toHaveAttribute("data-c");
+  const before = Number(await badge.textContent());
+  await step.click();
+  await expect(badge).toHaveText(String(before + 10));
   expect(problems).toEqual([]);
 });

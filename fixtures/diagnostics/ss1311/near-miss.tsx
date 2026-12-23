@@ -1,11 +1,9 @@
-import type { Live } from "statosphere";
-
 function Like({ name }: { name: string }) {
   let liked = $state(false);
   return <button onClick={() => (liked = !liked)}>{liked ? `Liked ${name}` : `Like ${name}`}</button>;
 }
 
-function Age({ years }: { years: Live<number> }) {
+function Age({ years }: { years: number }) {
   return <i>{years}</i>;
 }
 

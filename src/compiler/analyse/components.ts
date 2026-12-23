@@ -43,7 +43,7 @@ export function ownNodes(fn: ComponentFunction, visit: (node: Node) => boolean |
 }
 
 function isLive(work: Work, fn: ComponentFunction): boolean {
-  let live = livePropsOf(work.input.tree, fn).length > 0 || usesShared(work, fn);
+  let live = livePropsOf(work, fn).length > 0 || usesShared(work, fn);
   ownNodes(fn, (node) => {
     if (live) return false;
     if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening))) live = true;

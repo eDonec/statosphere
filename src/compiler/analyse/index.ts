@@ -36,7 +36,7 @@ import { delegateLoops, findHandlers, handlerProps } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
-import { checkLiveProps, keepLiveProps, type PassSyntax, readLiveProps, resolveProps, setPassive } from "./live-props.ts";
+import { checkLiveProps, explainFollowed, keepLiveProps, passedTo, type PassSyntax, readLiveProps, resolveProps, setPassive } from "./live-props.ts";
 import { type ChannelWork, readConsumers, resolveShared, sharedNames } from "./shared.ts";
 import { readStores } from "./stores.ts";
 import { setIds } from "./ids.ts";
@@ -71,6 +71,7 @@ import type {
   StoreModel,
   TagUse,
 } from "./model.ts";
+import type { Followed } from "./passes.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
 import { resolveMembers, type ResourceWork } from "./resource.ts";
 import { findRuns } from "./runs.ts";
@@ -90,6 +91,7 @@ export interface AnalyseInput {
   dev?: boolean;
   facts?: ReadonlyMap<string, Facts>;
   part?: string;
+  followed?: Followed;
 }
 
 export interface Analysis {
@@ -308,10 +310,10 @@ function refuseLiveShapes(work: Work): void {
   if (live.length === 0) return;
   for (const component of live) {
     if (!isTopLevel(component.fn, work.input.tree)) {
-      refuse(work, component.fn, "A live component declared inside another function", "none");
+      refuse(work, component.fn, `A live component declared inside another function${passedTo(work, component.fn)}`, "none");
     }
     const second = component.syntax.returns[1];
-    if (second !== undefined) refuse(work, second, "A live component with more than one `return`", "none");
+    if (second !== undefined) refuse(work, second, `A live component with more than one \`return\`${passedTo(work, component.fn)}`, "none");
   }
   for (const name of declaredNames(work.input.tree)) {
     if (name.text.startsWith("$")) {
@@ -384,7 +386,7 @@ export function analyse(input: AnalyseInput): Analysis {
   const finish = (): Analysis => ({
     source: input.tree.text,
     model: { file: input.file, tags: work.tags, components: work.components.map(strip), ...work.module },
-    diagnostics: work.diagnostics,
+    diagnostics: explainFollowed(work),
     facts: input.facts,
   });
   work.shared = sharedNames(work);

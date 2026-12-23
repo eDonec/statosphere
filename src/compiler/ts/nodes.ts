@@ -105,6 +105,7 @@ export type {
   TypeNode,
 } from "typescript/ast";
 export {
+  isParameterDeclaration,
   isMethodDeclaration,
   NodeFlags,
   isAssignmentOperator,
@@ -573,17 +574,6 @@ export function valueImports(tree: SourceFile): NamedImport[] {
   return found;
 }
 
-export function typeImports(tree: SourceFile, wanted: string): ReadonlySet<string> {
-  const found = new Set<string>();
-  for (const statement of tree.statements) {
-    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== "statosphere") continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings === undefined || !isNamedImports(bindings)) continue;
-    for (const element of bindings.elements) if (importedName(element) === wanted) found.add(element.name.text);
-  }
-  return found;
-}
-
 export function moduleConstants(tree: SourceFile): { name: string; declaration: VariableDeclaration; value: Node }[] {
   return tree.statements.filter(isVariableStatement).flatMap((statement) =>
     statement.declarationList.declarations.flatMap((declaration) =>
@@ -750,7 +740,7 @@ export function declaredNames(root: Node): Identifier[] {
   return found;
 }
 
-function scopeOf(id: Identifier): Node {
+export function scopeOf(id: Identifier): Node {
   let declaration: Node = id.parent;
   while (isBindingElement(declaration) || isObjectBindingPattern(declaration) || isArrayBindingPattern(declaration)) declaration = declaration.parent;
   const { parent } = declaration;

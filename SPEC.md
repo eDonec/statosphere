@@ -99,7 +99,7 @@ Applications that are mostly client state, such as editors and dashboards, are t
 | Server code      | Everything else in a component. Runs once, at build time                                                                         |
 | Binding          | A JSX attribute or child expression that reads state. Re-evaluated in the browser when that state changes                        |
 | Derived constant | A `const` in a component body declared with `$derived(…)`                                                                        |
-| Live prop        | A prop declared `Live<T>`, through which a parent passes state to a child ([section 8.12](#812-live-props))                      |
+| Live prop        | A prop to which some parent passes state, so that it follows the parent ([section 8.12](#812-live-props))                        |
 | Branch           | One side of a conditional on state. Outside the document while its condition is false ([section 8.7](#87-conditional-rendering)) |
 | Capture          | A build-time value that client code reads. Serialised into the HTML                                                              |
 | Marker           | An attribute the compiler adds so client code can find an element (`data-r`)                                                     |
@@ -371,7 +371,7 @@ Version 1 has no built-in internationalisation. The supported pattern is a `[loc
 
 A component is a function from props to JSX. It may be `async`. Components are used only through JSX; calling one as a plain function is unsupported, because the compiler threads a hidden render context through JSX calls.
 
-A component is **live** when its body declares `$state`, calls `$effect` or `$client`, or uses another rune that produces client code, or writes an `on*` handler on a host element, or when it declares a live prop ([8.12](#812-live-props)), reads or assigns a store ([13.3](#133-stores)), or uses a live context ([13.2](#132-live-context)). `$derived` alone does not make a component live: a derived constant that no client code reads compiles to nothing ([8.3](#83-derived-constants)). `$ref` alone does not either, and a ref that no client code reads compiles to nothing ([8.5](#85-refs)). `use` does not make a component live: the element it is written on becomes a root of its own ([section 14](#14-behaviours-the-escape-hatch)). Otherwise it is **static** and leaves no trace in the browser.
+A component is **live** when its body declares `$state`, calls `$effect` or `$client`, or uses another rune that produces client code, or writes an `on*` handler on a host element, or when it has a live prop ([8.12](#812-live-props)), reads or assigns a store ([13.3](#133-stores)), or uses a live context ([13.2](#132-live-context)). `$derived` alone does not make a component live: a derived constant that no client code reads compiles to nothing ([8.3](#83-derived-constants)). `$ref` alone does not either, and a ref that no client code reads compiles to nothing ([8.5](#85-refs)). `use` does not make a component live: the element it is written on becomes a root of its own ([section 14](#14-behaviours-the-escape-hatch)). Otherwise it is **static** and leaves no trace in the browser.
 
 A live component:
 
@@ -782,12 +782,10 @@ A run may happen during attach, before effects first run: the synchronous part o
 
 ### 8.12 Live props
 
-State crosses a component boundary downwards through a **live prop**. The child declares it, and the parent passes any expression.
+State crosses a component boundary downwards through a **live prop**. The author writes nothing for it: a prop is live when some parent in the site passes it an expression that reads state, and the compiler finds those parents.
 
 ```tsx
-import type { Live } from "statosphere";
-
-export function Badge({ count, label }: { count: Live<number>; label: string }) {
+export function Badge({ count, label }: { count: number; label: string }) {
   return <span class="badge" hidden={count === 0} aria-label={label}>{count}</span>;
 }
 
@@ -796,31 +794,33 @@ export function Badge({ count, label }: { count: Live<number>; label: string }) 
 
 In the child:
 
-- `Live<T>` is `T` to the type checker, so the marker does not survive on the resolved type. It must be written as `Live<…>` on the property itself in the component's props type, where the compiler reads it from the declaration. The props type is a type literal, or an alias, an interface or an intersection of those declared in the same module. `Live` inside a larger type of such a property is refused ([section 26](#26-milestones)). A parent therefore compiles knowing only the child's declaration, as with `$context.live`.
+- Before it compiles a module, the compiler reads the syntax of every module the pages reach and follows each value passed to a component back to where it comes from: a `$state`, a `$derived`, a `$resource`, a function of the component, a store, a live context, or a prop that is itself live. State is so followed through every component between. A prop is live or not for the whole site, and the same component costs nothing where it is used with values of the build only (below).
+- A parameter that shadows a state variable is not state, and what stands in a row of a client list does not count, because components there are inlined ([11.2](#112-client-lists)).
+- An error that a component has only because a parent passes it state names that parent and its place, which may be in another file.
 - A live prop is read like state. Bindings, derived constants, effects and client functions that read it follow it.
 - It is read by its name in a destructured parameter, renamed or with a default, or as `props.name`. In a component with a live prop any other use of the props object, and a rest element that would hold a live prop, is refused ([section 26](#26-milestones)): a copy of it would not follow the parent.
 - It is read-only. Assigning it is `SS1141`.
-- Top-level statements must not read it (`SS1104`). A `$state` initialiser that reads it takes the build-time value and does not follow later changes; the same holds for a field of a store or of a live context.
-- A component that declares a live prop is live, so it returns one host root. Each live prop takes one of the 31 bits ([8.2](#82-state)).
+- Top-level statements must not read it (`SS1104`), and a plain constant made from it is `SS1105`; `$derived` follows it. A `$state` initialiser that reads it takes the build-time value and does not follow later changes, so a prop such as `start` gives a first value only; the same holds for a field of a store or of a live context.
+- A component with a live prop is live, so it returns one host root. Each live prop takes one of the 31 bits ([8.2](#82-state)).
 - `T` must be JSON-serialisable (`SS1131`), because the initial value may be captured. It is captured only when client code can read the prop before a push arrives: in a handler, an effect, `$client`, a client function, a client list, a binding that also reads other state, or a side of a branch whose condition does. `children` and JSX-valued props cannot be live.
 
 In the parent:
 
-- A prop expression on a component that reads state, a derived constant, a live prop, a live context, a store or a resource must target a prop declared `Live`. Anything else is `SS1140`, naming the prop. Inside a client-list row the rule does not apply, because components there are inlined and their props become plain expressions ([11.2](#112-client-lists)).
+- Any prop of a component may be passed an expression that reads state, a derived constant, a live prop, a live context, a store or a resource. State that reaches a component by a way the compiler does not follow is refused, never written once ([section 26](#26-milestones)).
 - A build-time value passed to a live prop is fine and costs nothing extra.
 - A live value passed to a tag the compiler cannot follow ([10.3](#103-load-strategies)), or beside a spread, is refused ([section 26](#26-milestones)).
 - The pass is a binding of the parent. The build writes the parent's marker on the child's root as `data-o`, with `data-i` and `data-v` when the child is inside a loop, and the parent's flush has one statement per child.
 
 In the browser:
 
-- When any live prop of a child changes, the parent pushes all of that child's live props in one call, in the order the child declares them; one the usage does not pass is `undefined`, and the default of the parameter, which must be a literal, applies to it as it does in the build. The child flushes once. It leaves out the values that are `Object.is`-equal to the ones it holds wherever that can be observed: when it has an effect, or blocks that read different props. A child whose bindings all read the same props writes them again, which changes nothing on the page.
+- When any live prop of a child changes, the parent pushes all of that child's live props in one call, in the order of their names; one the usage does not pass is `undefined`, and the default of the parameter, which must be a literal, applies to it as it does in the build. The child flushes once. It leaves out the values that are `Object.is`-equal to the ones it holds wherever that can be observed: when it has an effect, or blocks that read different props. A child whose bindings all read the same props writes them again, which changes nothing on the page.
 - A push to a child that has not attached is kept for it.
 - The child flushes inside the parent's binding pass, so the child's effects run before the parent's effects of the same pass.
 - A child that has not attached yet, because its `load` is lazy or because the parent flushed during its own attach, takes the kept values at step 2 of its attach ([10.2](#102-attach-order)) and flushes once. Until then its HTML shows the build-time value.
 - Pushed values are passed by reference. Nothing is serialised after the initial capture.
-- The channel is one shared module of about 120 bytes holding a `WeakMap` from root to pending values and receiver. Only components that pass or declare a live prop import it.
+- The channel is one shared module of about 120 bytes holding a `WeakMap` from root to pending values and receiver. Only components that pass or have a live prop import it.
 
-An instance attaches only when it has to. If a component's only client code is bindings and branches on its live props, and a usage passes build-time values to all of them, that instance is written without `data-c`, with no marker and with only the side of a branch that is shown, and the page does not load the chunk for it. A `load` on that usage is dropped with the root. The wrapper `<span>` of a text binding stays, so the elements are the same in both forms. Such an instance is no live root, so it may stand in a branch. A component with a client list or a projection always attaches.
+An instance attaches only when it has to. If a component's only client code is bindings and branches on its live props and passing them on, and a usage passes build-time values to all of them, that instance is written without `data-c`, with no marker and with only the side of a branch that is shown, and the page does not load the chunk for it. A `load` on that usage is dropped with the root. The components it passes them to are then written in the same way. The wrapper `<span>` of a text binding stays, so the elements are the same in both forms. Such an instance is no live root, so it may stand in a branch. A component with a client list or a projection always attaches.
 
 Live props go one way. A child reaches its parent through a live context or a store ([section 13](#13-shared-state)); passing a handler down is still `SS1201`.
 
@@ -1162,12 +1162,12 @@ Rules:
 - A control's `value` or `checked` in a row is written by the fill only; the write at attach and at `pageshow` ([8.9](#89-form-controls)) does not reach into rows.
 - A client list makes the flush re-entrant ([8.11](#811-flush-timing)): removing a row that holds the focus fires `blur` and `focusout` in the middle of the pass. A component in the row may handle these too, and reach the list through a store, a live context or a live prop.
 - **Everything in the row must compile for the browser** (`SS1310`). Every `{…}` child and every attribute whose value is not a literal is evaluated in the browser by the fill function, whether or not it reads state; literal text and literal attributes are the skeleton. A value of the instance that the row reads is a capture ([8.8](#88-captures)). Functions such as `formatPrice` are bundled through the import graph. `SS1310` is a child expression whose type is or may hold JSX, `any`, `unknown` or an error type, an expression that holds JSX and is neither a branch nor a `.map()`, and `await` in a row. A row may use components; the compiler inlines them, provided they read no build-time context and are not `async`. Inlined means that the row's fill calls a fill function compiled from the component, which sets what varies in its element; the component's own body and elements follow the rules of a row. Before its `return` it holds only `$state`, `$derived`, `$effect`, `$resource`, `$use` and functions. It holds no branch and no other component, no element of it is itself the side of a branch in the row, and a text beside other children is written as one template literal. Its root carries the row's `data-r`; its other elements carry no marker and are found by their place. A URL that a row fills in a component is refused on a site with a `base` or with `urls: "file"`, because the browser would write another URL than the build. Its props are plain expressions: children, JSX in a prop and a spread are refused ([section 26](#26-milestones)).
-- **A component in a row may keep state.** One with `$state` or handlers has an instance for each row. The build writes its first HTML in the row, with no root, marker or captures of its own. The first pass of the list makes the instance from the row's element, for a built row and for a new one alike, so a list with such a component runs once at attach. Its state belongs to the key: it stays while the row stays, wherever the row moves and also while a branch hides the list, and a row that is removed and comes back starts again. Each later pass gives it its new props and writes every binding of it; a `$state` initialiser runs in the browser in the first pass, with the props of that pass, so one that reads the clock or a random number changes what the build wrote. A control the visitor changed in a built row before the first pass keeps its value, which its state takes. Its handlers are attached to their elements, and `value` or `checked` may be bound to its state. A `Live` prop is a plain prop there. The code is a variant of the component that only lists import, so a component used in a row and outside one ships in both forms. For the same reason a module-scope value of the component's own file that the file changes is refused when the variant reaches it: each form would have its own. It moves to a module of its own, which both import.
+- **A component in a row may keep state.** One with `$state` or handlers has an instance for each row. The build writes its first HTML in the row, with no root, marker or captures of its own. The first pass of the list makes the instance from the row's element, for a built row and for a new one alike, so a list with such a component runs once at attach. Its state belongs to the key: it stays while the row stays, wherever the row moves and also while a branch hides the list, and a row that is removed and comes back starts again. Each later pass gives it its new props and writes every binding of it; a `$state` initialiser runs in the browser in the first pass, with the props of that pass, so one that reads the clock or a random number changes what the build wrote. A control the visitor changed in a built row before the first pass keeps its value, which its state takes. Its handlers are attached to their elements, and `value` or `checked` may be bound to its state. A live prop is a plain prop there. The code is a variant of the component that only lists import, so a component used in a row and outside one ships in both forms. For the same reason a module-scope value of the component's own file that the file changes is refused when the variant reaches it: each form would have its own. It moves to a module of its own, which both import.
 - **A component in a row may start work.** It may call `$effect` and `$resource`, read a live context with `$use`, and read and write stores. Each instance starts and stops with its row:
   - Its effects and first requests run once the pass that made the row has put every row in the page, and before the listeners of the component that owns the list when that pass is the one at attach. Later changes of its props reach its bindings and its effects at that same point of a pass.
   - An item that is gone stops its row before the row is removed: subscriptions end, a request in flight is aborted, and the cleanup of each effect runs. After that a handler or a timer that is still running changes no binding of the row and starts no request, but what it assigns to a store or a context still reaches the others. A row whose key another item has too is stopped when it is replaced.
   - An effect or a cleanup of a row that throws is reported with `reportError`, and the other rows and the component that owns the list go on.
-  - An effect, and a fetcher, also follows the props it reads, `Live` or not, because a pass can give a row new ones. A cleanup sees the current value of a prop, as it does of state. The props are then read as `props.name` or through a pattern of names with literal defaults.
+  - An effect, and a fetcher, also follows the props it reads, because a pass can give a row new ones. A cleanup sees the current value of a prop, as it does of state. The props are then read as `props.name` or through a pattern of names with literal defaults.
   - While a branch hides the list its rows keep running, but no store or context asks them; they catch up when the list shows again.
   - A row follows a store or a context after the code that changed it has ended, in a microtask, so the list has first removed the rows that go. A row that assigns tells the others before it writes its own bindings, because the list may remove it.
   - A component in a side of a branch in the row starts when the side is first shown, and runs until the row is removed.
@@ -1874,7 +1874,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1132` | A capture derived from a non-`PUBLIC_` environment variable                                       |
 | `SS1133` | Client code assigns to a build-time value                                                         |
 | `SS1134` | Client code reaches `process`, a Node module or a module-scope value only the build can compute   |
-| `SS1140` | A prop that reads state passed to a component prop not declared `Live`                            |
+| `SS1140` | Retired before 1.0, never reused: every prop may follow state ([8.12](#812-live-props))           |
 | `SS1141` | A live prop assigned in the component that receives it                                            |
 | `SS1142` | State bound to `value` or `checked` has a type the control cannot hold                            |
 | `SS1150` | A `$client` body returns a value                                                                  |
@@ -2012,7 +2012,7 @@ Rules:
 - **Node 22 or later.**
 - Every module in `src/client/` has no top-level side effects and no module-level mutable state except one `WeakMap` each in `context` and `props`. The package declares `sideEffects: false`. A lint rule enforces this, because tree shaking depends on it.
 - `jsx.d.ts` (element and attribute types) is generated by a script from TypeScript's DOM library, with a hand-kept exception table, and checked in.
-- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types including `Live`), `statosphere/jsx-runtime` (types only), `statosphere/test`, `statosphere/register`. The compiler's API is internal until 1.0.
+- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types), `statosphere/jsx-runtime` (types only), `statosphere/test`, `statosphere/register`. The compiler's API is internal until 1.0.
 - The package also exports `statosphere/render`, which emitted server code imports. It is internal, and site code must not import it.
 
 ## 25. Size and speed budgets
@@ -2154,7 +2154,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 
 **From Milestone 6.** The rows built by M6 are built. Milestone 6 still refuses these by position, and no milestone is assigned to them:
 
-- `Live` inside a larger type of a property; in a component with a live prop, a use of the props object other than `props.name` and a rest element that would hold a live prop.
+- In a component with a live prop, a use of the props object other than `props.name` and a rest element that would hold a live prop. State passed to a component by a way the compiler does not follow.
 - A live value passed to a tag the compiler cannot follow or beside a spread.
 - `$context`, `$context.live`, `$use` and `$store` outside the forms of [section 13](#13-shared-state), a live context read through a pattern, and a use of a store or of a live context in a component other than `name.field`, one read through `import * as` included. A `const` at module scope that only gives a store or a context another name, and an `export { cart }` of an imported one, stand for it. A store held in an object at module scope is not seen: a component that reads it there gets its build-time value.
 - On a component in a client-list row: children, JSX in a prop, a spread, `load`, a build-time context, and a component that has a branch (a `hidden` attribute does the same), another component, a `ref`, a `use` or another statement before its `return`, a rest element in the props of one that starts work, a derived constant read in the initialiser of a `$state`, that does not return one host element, or that has a `<tr>`, `<td>`, `<th>` or `<col>` without the parent the HTML parser would add, and a store of its own module that its code reaches. An `export default` function with no name is not a component outside a page, so a row cannot use it.
@@ -2387,7 +2387,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 
 The answers below were chosen by Milestone 6 with the owner away. Each is a proposal until the owner merges its pull request, and `docs/milestones/m6-shared-state.md` gives the other option of each.
 
-- **Where `Live` is read.** In a type written in the component's own module, as the whole type of a property ([8.12](#812-live-props)).
+- **No `Live` annotation.** By the owner's decision of 2026-12-23 the compiler finds which props follow state, from what the parents pass, and the type `Live<T>` and `SS1140` are gone. A prop is live for the whole site or not at all, rather than compiled once for each kind of use, so a component keeps one id and one chunk ([8.12](#812-live-props)).
 - **What a push holds.** Every live prop of the child, in the order of its declaration ([8.12](#812-live-props)).
 - **When a child compares.** Only where it can be observed, since comparing costs `Badge` a third of its ceiling ([8.12](#812-live-props)).
 - **An instance with no script.** Bindings and branches on live props alone, all given build-time values ([8.12](#812-live-props)).

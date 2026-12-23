@@ -29,7 +29,6 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { ownNodes } from "./components.ts";
-import { livePropsOf } from "./live-props.ts";
 
 export type Liveness = "live" | "static" | "unknown";
 
@@ -50,7 +49,7 @@ export type Fact = ComponentFact | SharedFact;
 
 export type Facts = ReadonlyMap<string, Fact>;
 
-type Own = (Omit<ComponentFact, "file"> & { uses: readonly NamedImport[] }) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
+type Own = (Omit<ComponentFact, "file" | "live"> & { uses: readonly NamedImport[] }) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -136,30 +135,32 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
     if (found !== undefined) facts.set(name, found);
   }
   for (const [name, fn] of exportedComponents(tree)) {
-    const live = livePropsOf(tree, fn).map((prop) => prop.name);
     const used = usedAsShared(fn, candidates);
     const shared = [...used].some((name) => makesLive(sharedAs(name)));
-    facts.set(name, { kind: "component", liveness: live.length > 0 || shared ? "live" : livenessOf(fn, local), live, shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf) });
+    facts.set(name, { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf) });
   }
   const uses = [...facts.values()].flatMap((fact) => (fact.kind === "component" ? fact.uses.map(({ specifier }) => specifier) : []));
   return { ...exportEdges(tree), facts, uses: [...new Set(uses)] };
 }
 
-export function linkFacts(
-  file: string,
-  factsOf: (file: string) => ModuleFacts,
-  fileOf: (specifier: string, importer: string) => string | undefined,
-): Facts {
+export interface Links {
+  factsOf(file: string): ModuleFacts;
+  fileOf(specifier: string, importer: string): string | undefined;
+  liveOf(file: string, component: string): readonly string[];
+}
+
+function finder({ factsOf, fileOf, liveOf }: Links): (from: string, name: string, seen: Set<string>) => Found | undefined {
   const settle = (from: string, fact: Own | undefined, seen: ReadonlySet<string>): Fact | undefined => {
     if (fact?.kind === "context") return { ...fact, file: from };
     if (fact?.kind !== "component") return fact;
-    const { kind, live, uses, leaf, name: declared } = fact;
+    const { kind, uses, leaf, name: declared } = fact;
+    const live = liveOf(from, declared);
     const reads = (matches: (fact: Fact | undefined) => boolean) => ({ specifier, name: imported }: NamedImport): boolean => {
       const target = fileOf(specifier, from);
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact);
     };
     const shared = fact.shared || uses.some(reads(makesLive));
-    return { kind, live, leaf, shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, liveness: shared ? "live" : fact.liveness };
+    return { kind, live, leaf, shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, liveness: shared || live.length > 0 ? "live" : fact.liveness };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const key = `${from}\n${name}`;
@@ -181,6 +182,16 @@ export function linkFacts(
     }
     return origins.size === 1 ? [...origins.values()][0] : undefined;
   };
+  return find;
+}
+
+export function findFact(file: string, name: string, links: Links): Fact | undefined {
+  return finder(links)(file, name, new Set())?.fact;
+}
+
+export function linkFacts(file: string, links: Links): Facts {
+  const { factsOf, fileOf } = links;
+  const find = finder(links);
   const names = new Set<string>();
   const reached = new Set([file]);
   for (const from of reached) {

@@ -35,7 +35,7 @@ import {
 import { writeRowBranch } from "./branches.ts";
 import { findHeadTarget } from "./head.ts";
 import { emitJsx, type LiveParts, literal, type Piece, positionOf, type ServerEmit, type SideState } from "./jsx.ts";
-import { markerParts, rootPart } from "./markers.ts";
+import { markerParts, ownTest, rootPart } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -141,10 +141,10 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const at = opening.getStart();
       return live.some((component) => component.root.start <= at && at < component.root.end);
     },
-    own(opening: JsxTagged): readonly Piece[] {
+    own(opening: JsxTagged) {
       const found = marked.get(opening.getStart());
       const passed = found?.[0].bindings.some(({ element, target }) => element === found[1].marker && target.kind === "pass");
-      return found === undefined || passed !== true ? [] : markerParts(out, helpers, found[0], found[1], source, "data-o");
+      return found === undefined || passed !== true ? undefined : { test: ownTest(found[0]), pieces: markerParts(out, helpers, found[0], found[1], source, "data-o") };
     },
     inRow(opening: JsxTagged) {
       const [component, element] = marked.get(opening.getStart()) ?? [];

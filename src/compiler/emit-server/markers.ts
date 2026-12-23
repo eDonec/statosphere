@@ -56,8 +56,13 @@ export function markerParts(
       out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}])`);
     });
   }
-  const unmarked = unmarkedTest(component);
+  const unmarked = name === "data-o" ? undefined : unmarkedTest(component);
   return unmarked === undefined ? parts : parts.map((part) => unless(out, unmarked, part));
+}
+
+export function ownTest(component: ComponentModel): string {
+  if (component.passive) return "$own === undefined ? undefined : ";
+  return component.inRows ? '$own === "" ? "" : ' : "";
 }
 
 function unmarkedTest(component: ComponentModel): string | undefined {

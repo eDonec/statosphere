@@ -63,7 +63,7 @@ export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
   skipsHandlers(opening: JsxTagged): boolean;
   island(opening: JsxTagged): boolean;
-  own(opening: JsxTagged): readonly Piece[];
+  own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   passive(node: Node): boolean;
   provided(root: Node): readonly string[];
@@ -459,9 +459,9 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     writeLoad(e, load);
   }
   if (inRow) e.out.insert(', undefined, ""');
-  const own = e.live?.own(opening) ?? [];
-  if (own.length > 0) e.out.insert(load === undefined ? ", undefined, " : ", ");
-  own.forEach((piece, index) => {
+  const own = e.live?.own(opening);
+  if (own !== undefined) e.out.insert(`${load === undefined ? ", undefined, " : ", "}${own.test}`);
+  own?.pieces.forEach((piece, index) => {
     if (index > 0) e.out.insert(" + ");
     if (typeof piece === "string") e.out.insert(literal(piece));
     else piece();

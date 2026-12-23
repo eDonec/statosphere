@@ -6,10 +6,11 @@ import { build as esbuild, type Loader, type PartialMessage, type Plugin, type P
 import type { Route } from "../router/routes.ts";
 import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
-import { type Facts, linkFacts, type ModuleFacts, moduleFacts } from "./analyse/facts.ts";
+import { type Facts, findFact, type Links, linkFacts, type ModuleFacts, moduleFacts } from "./analyse/facts.ts";
 import { behaviourOf } from "./analyse/ids.ts";
 import { type Analysis, analyse, refuseAt } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
+import { type Followed, followPasses, type ModulePasses, modulePasses } from "./analyse/passes.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { devModule, emitClient } from "./emit-client/index.ts";
 import { emitPart, partPrefix } from "./emit-client/parts.ts";
@@ -186,6 +187,7 @@ export function isTyped(path: string): boolean {
 
 export interface Compiled {
   ids: string;
+  followed: string;
   typed: boolean;
   imports: readonly string[];
   records: readonly ModuleImport[];
@@ -259,6 +261,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const siblings = options.siblings ?? createSiblingCache(() => true);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
   const facts = new Map<string, ModuleFacts>();
+  const files = new Map<string, string>();
+  const passes = new Map<string, { text: string; found: ModulePasses }>();
+  let followed: Promise<ReadonlyMap<string, Followed>> | undefined;
 
   const factsOf = (path: string): ModuleFacts => {
     const known = facts.get(path) ?? moduleFacts(session.tree(path));
@@ -266,9 +271,40 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     return known;
   };
 
-  const importedFacts = async (path: string, specifiers: readonly string[]): Promise<Map<string, Facts>> => {
-    const files = new Map<string, string>();
-    const fileOf = (specifier: string, importer: string): string | undefined => files.get(`${importer}\n${specifier}`);
+  const fileOf = (specifier: string, importer: string): string | undefined => files.get(`${importer}\n${specifier}`);
+  const linksTo = (live: ReadonlyMap<string, Followed>): Links => ({ factsOf, fileOf, liveOf: (file, name) => [...(live.get(file)?.get(name)?.keys() ?? [])] });
+
+  const passesOf = (path: string): ModulePasses => {
+    const tree = session.tree(path);
+    const known = passes.get(path);
+    if (known?.text === tree.text) return known.found;
+    const found = modulePasses(tree, toRootPath(root, path));
+    passes.set(path, { text: tree.text, found });
+    return found;
+  };
+
+  const findFollowed = async (): Promise<ReadonlyMap<string, Followed>> => {
+    const modules = new Map<string, ModulePasses>();
+    const reached = new Set(options.routes.flatMap(({ file, layouts }) => [file, ...layouts]).map((file) => resolve(root, file)).filter(isSiteModule));
+    for (const path of reached) {
+      if (isBehaviour(path)) continue;
+      const found = passesOf(path);
+      modules.set(path, found);
+      for (const specifier of found.imports) {
+        const file = cssFilter.test(specifier) ? undefined : await resolveSite(specifier, path);
+        if (file === undefined) continue;
+        files.set(`${path}\n${specifier}`, file);
+        reached.add(file);
+      }
+    }
+    const links = linksTo(new Map());
+    return followPasses(modules, (specifier, name, importer) => {
+      const file = fileOf(specifier, importer);
+      return file === undefined ? undefined : findFact(file, name, links);
+    });
+  };
+
+  const importedFacts = async (path: string, specifiers: readonly string[], live: ReadonlyMap<string, Followed>): Promise<Map<string, Facts>> => {
     const follow = async (importer: string, asked: readonly string[]): Promise<void> => {
       for (const specifier of asked) {
         if (fileOf(specifier, importer) !== undefined) continue;
@@ -283,7 +319,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const linked = new Map<string, Facts>();
     for (const specifier of specifiers) {
       const file = fileOf(specifier, path);
-      if (file !== undefined) linked.set(specifier, linkFacts(file, factsOf, fileOf));
+      if (file !== undefined) linked.set(specifier, linkFacts(file, linksTo(live)));
     }
     return linked;
   };
@@ -291,17 +327,21 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const compile = async (path: string): Promise<Compiled | PartialMessage[]> => {
     const file = toRootPath(root, path);
     const ids = idsFor(options.ids, srcDir, path);
+    followed ??= findFollowed();
+    const live = await followed;
+    const own = live.get(path);
+    const followedBy = (imports: readonly string[]): string => JSON.stringify([path, ...imports.map((other) => resolve(root, other))].map((other) => [...(live.get(other) ?? [])].map(([name, props]) => [name, ...props.keys()])));
     const previous = cache.get(file);
-    const fresh = previous?.ids === ids && (options.cache !== undefined || previous.analysis.source === session.tree(path).text);
+    const fresh = previous?.ids === ids && previous.followed === followedBy(previous.imports) && (own === undefined || previous.diagnostics.length === 0) && (options.cache !== undefined || previous.analysis.source === session.tree(path).text);
     if (previous !== undefined && fresh) return previous;
     const tree = session.tree(path);
     const errors = session.syntaxErrors(path);
     if (errors.length > 0) return errors.map(({ start, message }) => syntaxMessage(file, tree.text, start, message));
     const pageModule = pages.has(file);
     const rootLayout = file === options.rootLayout;
-    const usesFacts = readsFacts(tree);
-    const facts = usesFacts ? await importedFacts(path, runtimeImports(tree).filter((specifier) => !cssFilter.test(specifier))) : new Map<string, Facts>();
-    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts });
+    const usesFacts = readsFacts(tree, own !== undefined);
+    const facts = usesFacts ? await importedFacts(path, runtimeImports(tree).filter((specifier) => !cssFilter.test(specifier)), live) : new Map<string, Facts>();
+    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own });
     const emitted = emitServer({
       file,
       sourceText: tree.text,
@@ -313,10 +353,12 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     });
     const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
     const typed = usesFacts || analysis.model.tags.length > 0 || analysis.model.stores.length > 0 || analysis.model.components.some((component) => component.live);
+    const imports = await importedFiles(path, typed);
     const compiled: Compiled = {
       ids,
+      followed: followedBy(imports),
       typed,
-      imports: await importedFiles(path, typed),
+      imports,
       records: await recordsOf(path, runtimeImports(tree), clientOnly),
       code: emitted.code,
       component: analysis.model.components.length > 0,
@@ -331,6 +373,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     direct.clear();
     if (options.siblings === undefined) siblings.clear();
     facts.clear();
+    files.clear();
+    followed = undefined;
     options.models.clear();
     record.modules.clear();
     record.codes.clear();
