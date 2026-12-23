@@ -7,6 +7,7 @@ import {
   type Expression,
   headImportNames,
   identifiersIn,
+  entryOf,
   isArrayLiteralExpression,
   isBinaryExpression,
   isConditionalExpression,
@@ -16,8 +17,6 @@ import {
   isJsxExpression,
   isLiteralInitialiser,
   isObjectLiteralExpression,
-  isPropertyAssignment,
-  isShorthandPropertyAssignment,
   isSourceFile,
   isStringLiteral,
   type JsxAttribute,
@@ -75,10 +74,10 @@ function isClassArrayEntry(entry: Node): boolean {
   return isConditionalExpression(inner) && isStringLiteral(unwrap(inner.whenTrue)) && isStringLiteral(unwrap(inner.whenFalse));
 }
 
-function keyOf(entry: Node): string | undefined {
-  if (!isPropertyAssignment(entry)) return undefined;
-  if (isIdentifier(entry.name) || isStringLiteral(entry.name)) return entry.name.text;
-  return undefined;
+function keyedValue(entry: Node): { key: string; value: Node } | undefined {
+  const found = entryOf(entry);
+  if (found === undefined || !(isIdentifier(found.name) || isStringLiteral(found.name))) return undefined;
+  return { key: found.name.text, value: found.value };
 }
 
 function classEntries(work: Work, value: Node): ClassEntry[] | undefined {
@@ -90,10 +89,8 @@ function classEntries(work: Work, value: Node): ClassEntry[] | undefined {
   }
   if (!isObjectLiteralExpression(value)) return undefined;
   return value.properties.map((entry) => {
-    if (isShorthandPropertyAssignment(entry)) return { name: entry.name.getText(), value: rangeOf(entry.name) };
-    const key = keyOf(entry);
-    if (key === undefined || !isPropertyAssignment(entry)) refuseClass(work, entry);
-    return { name: key, value: rangeOf((entry as { initializer: Node }).initializer) };
+    const { key, value: given } = keyedValue(entry) ?? refuseClass(work, entry);
+    return { name: key, value: rangeOf(given) };
   });
 }
 
@@ -120,12 +117,10 @@ function addPass(component: ComponentWork, nodes: Node[], found: BindingSyntax, 
 
 function styleEntries(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, value: ObjectLiteralExpression): void {
   for (const entry of value.properties) {
-    const key = keyOf(entry);
-    if (key === undefined || !isPropertyAssignment(entry)) refuseStyle(work, entry);
-    const initialiser = (entry as { initializer: Expression }).initializer;
+    const { key: property, value: initialiser } = keyedValue(entry) ?? refuseStyle(work, entry);
     const read = maskOf(component, names, initialiser);
     const mask = read.reads | callsMask(read.calls, "reads");
-    if (found.inRow === undefined ? mask !== 0 : !isLiteralInitialiser(unwrap(initialiser))) add(component, nodes, found, { kind: "style", form: "literal", property: key as string }, initialiser, mask);
+    if (found.inRow === undefined ? mask !== 0 : !isLiteralInitialiser(unwrap(initialiser))) add(component, nodes, found, { kind: "style", form: "literal", property }, initialiser, mask);
   }
 }
 
