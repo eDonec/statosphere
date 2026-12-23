@@ -6,7 +6,7 @@ export function TodoItem({ todo }: { todo: Todo }) {
   let draft = $state("");
 
   function edit(label: HTMLElement) {
-    const field = label.closest(".todo")?.querySelector<HTMLInputElement>(".edit");
+    const field = label.closest("li")?.querySelector<HTMLInputElement>(".edit");
     draft = todo.title;
     editing = true;
     queueMicrotask(() => field?.focus());
@@ -19,7 +19,7 @@ export function TodoItem({ todo }: { todo: Todo }) {
   }
 
   return (
-    <div class={{ todo: true, editing: editing }}>
+    <li class={{ completed: todo.completed, editing }}>
       <div class="view">
         <input
           class="toggle"
@@ -42,6 +42,6 @@ export function TodoItem({ todo }: { todo: Todo }) {
         }}
         onBlur={save}
       />
-    </div>
+    </li>
   );
 }
