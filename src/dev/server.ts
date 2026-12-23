@@ -79,7 +79,7 @@ function parseReport(body: string | undefined): CheckReport | undefined {
   }
   const { code, component, index, values } = value;
   if (typeof code !== "string" || typeof component !== "string" || typeof index !== "number" || !Array.isArray(values)) return undefined;
-  return { code, component, index, values: values.map((item) => String(item).slice(0, 200).replace(/[\u007f-\u009f]/g, "")) };
+  return { code, component, index, values: values.map((item) => String(item).slice(0, 200).replace(/\p{Cc}/gu, "")) };
 }
 
 export async function startDevServer(options: DevServerOptions): Promise<DevServer> {
