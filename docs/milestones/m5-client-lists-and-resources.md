@@ -112,6 +112,17 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | A17 | S | A client list is a record of its own in the model: the template's marker, the `.map()` call, the receiver, the key, the row, the names of the callback's parameters, its mask and its side, and the elements, bindings and conditionals of its row. None of these enters the component's own lists of elements, bindings and conditionals, so the lookups at attach, `data-i`, `data-v`, `$find` on row markers and `SS4001` never see them. A handler in a row is an entry of the component's handlers with the list it belongs to. The names of the callback are a class of their own in `captures.ts`, never captured. `$find` checks the list's template | The loop machinery with a flag: every stage that reads `count === "many"` would learn the exception |
 | A18 | S | Signatures. `$rows(ctx, file, start, end, marker, items, row, skeleton)`, where `items` is `null` in a side that is not shown, `row` returns what `$row` returns and `skeleton` is the row's static HTML. In dev, `$keys(component, list, keys)` and `$signal(component, index, signal)`, which returns the object the fetcher is given. In a chunk, `$at<marker>(element)` returns the item and its index, or nothing. The helper imports are `reconcile as $reconcile` and `safeUrl as $safeUrl`, because an author may use the plain names. A client list does not force the data island: its captures follow 8.8 | |
 
+### While the lists were built
+
+| # | Kind | Decision | Other option, and why it was not chosen |
+| - | ---- | -------- | --------------------------------------- |
+| B1 | B | A literal written in braces in a row, such as `{" "}`, is part of the skeleton, like literal text | A binding, as L4 read to the letter: each `{" "}` would get a wrapper `<span>` |
+| B2 | B | Refused by position in the callback of a client list: a parameter with a default value, a rest parameter, and a `function` that reads `this` or `arguments` | |
+| B3 | B | Also refused by position in a row: `use`, `load`, and a tag read from the item | |
+| B4 | B | A row handler that assigns to a parameter of the callback or to a member of the item is not reported: 8.2 leaves a change made through another name unchecked | |
+| B5 | B | A component in a row whose liveness the compiler cannot tell gets the refusal that names Milestone 6 | `SS1311`: it would claim the component is live |
+| B6 | B | The fill function is named `$fill<marker>`, since `$f<n>` already names a side of a branch | |
+
 ### Sizes
 
 | # | Kind | Decision | Other option, and why it was not chosen |
@@ -187,6 +198,7 @@ export function $ProductList($root) {
 }
 ```
 
+- Marker numbers follow source order (16.5), so the list's template takes its number before the elements of its row; the numbers drawn here only tell the elements apart, and the fill is `$fill<marker>` (B6).
 - The sketch gives the shape, not the bytes: the emitter writes each line in its shortest form, and every write of a resource goes through the helper that writes a source assignment (A3).
 - The three variables of a resource take three bits in declaration order, where the `const` stands among the state declarations.
 - The lookups of a side in a row are made on the side's element, which is in the row or in its template, so a nested branch is found in both cases. In a ternary the side that leaves moves out before the other moves in.

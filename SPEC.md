@@ -1153,6 +1153,7 @@ Rules:
 - `reconcile` reuses rows by key, clones the template for new keys, removes rows whose key is gone and moves only rows that are out of place, so a focused row keeps focus. Keys are compared as strings. It walks the rows from the last to the first and moves a row only when it does not already stand right before its successor; the row that holds the focus is never moved, the rows between it and its place move instead. It is one shared module, imported only by components with a client list.
 - The list runs in a flush when state read by its source, by its key or by anything in its row changed. It reconciles the rows and fills every one of them, so a row that keeps its key keeps its element and shows the item's new values. Nothing runs at attach.
 - When items have the same key at run time each still gets a row, and the dev server warns (`SS4005`). Which of them keeps the element it had is not defined: rows with an equal key may be replaced at every pass. An item that is not an object makes the key expression throw, as it would anywhere; the pass ends there.
+- A literal written in braces in a row, such as `{" "}`, is part of the row's static HTML and no binding.
 - The fill uses the statements of [8.4](#84-bindings) and [8.6](#86-text-bindings). Two differ in a row: a URL attribute always takes the general form with its value as a string, because the data comes from outside the program, and it is written only when it differs from the attribute the element has, so a pass does not reload a `<video>` or an `<iframe>`.
 - A control's `value` or `checked` in a row is written by the fill only; the write at attach and at `pageshow` ([8.9](#89-form-controls)) does not reach into rows.
 - A client list makes the flush re-entrant ([8.11](#811-flush-timing)): removing a row that holds the focus fires `blur` and `focusout` in the middle of the pass.
@@ -2109,8 +2110,8 @@ A use in any other position is refused, with the `SS` code that covers it where 
 **From Milestone 5.** The rows built by M5 are built. A component that is not live in a client-list row is refused until M6, which inlines it ([11.2](#112-client-lists)). Milestone 5 still refuses these by position, and no milestone is assigned to them:
 
 - A client list in a loop, in the children of a component, inside `<svg>` or `<math>`, in a branch with several copies, or not a child of a host element.
-- A callback of a client list with a third parameter, or with statements before its `return`, and a `key` that reads state.
-- In a client-list row: a handler that [9.2](#92-what-the-compiler-does-for-you) attaches directly, a `ref`, and `value` or `checked` bound to a state variable alone.
+- A callback of a client list with a third parameter, a parameter with a default value, a rest parameter, a `function` that reads `this` or `arguments`, or statements before its `return`, and a `key` that reads state.
+- In a client-list row: a handler that [9.2](#92-what-the-compiler-does-for-you) attaches directly, a `ref`, `use`, `load`, a tag read from the item, and `value` or `checked` bound to a state variable alone.
 - `$resource` outside the form of [12.4](#124-resource), a use of a resource other than its four members, an assignment to a member, `refresh` named as a value outside an `on*` attribute, and `value` or `checked` bound to a member alone.
 
 1.0 is M0 to M6, about 31 weeks. M7 and M8 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
