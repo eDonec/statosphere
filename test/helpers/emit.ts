@@ -5,6 +5,7 @@ import { analyse } from "../../src/compiler/analyse/index.ts";
 import type { ModuleModel } from "../../src/compiler/analyse/model.ts";
 import type { Diagnostic } from "../../src/compiler/diagnostics/index.ts";
 import { type EmitClientResult, emitClient } from "../../src/compiler/emit-client/index.ts";
+import { emitPart } from "../../src/compiler/emit-client/parts.ts";
 import { type EmitServerResult, emitServer } from "../../src/compiler/emit-server/index.ts";
 import { createQueries } from "../../src/compiler/ts/queries.ts";
 import { runtimeImports } from "../../src/compiler/ts/nodes.ts";
@@ -34,6 +35,7 @@ export interface Emitted {
 
 export interface Emitter {
   emit(path: string, options?: { file?: string; pageModule?: boolean; rootLayout?: boolean; dev?: boolean }): Emitted;
+  part(path: string, name: string): { code: string; diagnostics: readonly Diagnostic[] };
   readonly session: Session;
   close(): void;
 }
@@ -75,6 +77,12 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
         ? emitClient({ sourceText: tree.text, model })
         : undefined;
       return { server, client, model, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };
+    },
+    part(path, part) {
+      const tree = session.tree(join(root, path));
+      const file = path.split("/").at(-1) as string;
+      const { model, diagnostics } = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule: false, facts: factsOf(join(root, path)), part });
+      return { code: diagnostics.some(({ severity }) => severity === "error") ? "" : emitPart({ sourceText: tree.text, model }).code, diagnostics };
     },
     close() {
       session.close();

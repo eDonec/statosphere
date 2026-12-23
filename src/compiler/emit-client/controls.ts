@@ -1,4 +1,4 @@
-import type { ComponentModel } from "../analyse/model.ts";
+import type { ComponentModel, ControlRead } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { indent, lookupName } from "./attach.ts";
 import { sendsOf } from "../analyse/shared.ts";
@@ -8,6 +8,8 @@ export function hasControls({ controls }: ComponentModel): boolean {
   return controls.reads.length > 0 || controls.written !== 0;
 }
 
+export const controlRead = ({ state, element, property, number }: ControlRead): string => `${state} = ${number ? "+" : ""}${lookupName(element)}.${property}`;
+
 export function writeSync(out: Splice, component: ComponentModel): void {
   if (!hasControls(component)) return;
   const { reads, written } = component.controls;
@@ -15,8 +17,9 @@ export function writeSync(out: Splice, component: ComponentModel): void {
   const dirty = hasDirty(component);
   out.insert(`${indent}const $sync = () => {\n`);
   if (dirty && written !== 0) out.insert(`${depth}$dirty |= ${written};\n`);
-  for (const { state, mask, element, property, number } of reads) {
-    const read = `${state} = ${number ? "+" : ""}${lookupName(element)}.${property}`;
+  for (const control of reads) {
+    const { state, mask } = control;
+    const read = controlRead(control);
     const sent = sendsOf(component, mask);
     const tell = sent === 0 ? "" : `$out |= ${sent}`;
     if (dirty) out.insert(`${depth}if (${state} !== (${read})) $dirty |= ${mask}${tell && `, ${tell}`};\n`);

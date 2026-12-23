@@ -63,7 +63,8 @@ export function findControls(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const reads: ControlRead[] = [];
     const others: Binding[] = [];
-    for (const binding of component.bindings) {
+    const own = work.input.part === undefined ? component.bindings : component.lists.flatMap(({ bindings }) => bindings);
+    for (const binding of own) {
       if (component.syntax.bindingFor.get(binding)?.control !== true || !isEditable(component, binding)) continue;
       const read = readOf(component, names, binding);
       if (read !== undefined && !reads.some(({ state }) => state === read.state)) reads.push(read);

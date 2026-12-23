@@ -10,6 +10,7 @@ function movesRunHandlers(component: ComponentWork): boolean {
   return (
     component.handlers.some((handler) => removalEvents.has(handler.event)) ||
     component.runs.length > 0 ||
+    ((component.channels.length > 0 || component.receives.length > 0) && component.lists.some(({ parts }) => parts.some(({ instance }) => instance))) ||
     component.clientFunctions.some((fn) => fn.wrapper !== undefined && fn.values.length > 0)
   );
 }

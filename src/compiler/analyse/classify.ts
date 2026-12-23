@@ -405,7 +405,7 @@ function checkPositions(work: Work, component: ComponentWork, names: Names, read
   }
 }
 
-function markClientCode(component: ComponentWork, names: Names): Node[] {
+function markClientCode(component: ComponentWork, names: Names, inRow: boolean): Node[] {
   const { syntax } = component;
   const queue: Node[] = [];
   const roots: Node[] = [];
@@ -423,6 +423,7 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
   }
   for (const entry of syntax.lifecycle) queue.push(entry.fn);
   for (const { fn } of component.resources) queue.push(fn.fn);
+  if (inRow) queue.push(...syntax.initials.values());
   for (const binding of syntax.bindings) queue.push(...(binding.parts ?? [binding.expression]));
   const sources = syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [list.source]));
   const seen = new Set<Node>();
@@ -566,7 +567,7 @@ export function classify(work: Work, names: Names): void {
         syntax.bindings.push({ expression, element, reads, pass });
       }
     }
-    const roots = markClientCode(component, names);
+    const roots = markClientCode(component, names, work.input.part !== undefined);
     checkPositions(work, component, names, reads);
     reportRaw(work, names, roots);
     for (const fn of syntax.bodyFunctions) {

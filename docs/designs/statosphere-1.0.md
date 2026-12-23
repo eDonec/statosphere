@@ -1949,7 +1949,8 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/events.ts`                      | 1200, 1201                                 |
 | `analyse/load.ts`                        | 1210, 1410                                 |
 | `analyse/tags.ts`                        | 1013                                       |
-| `analyse/lists.ts`                       | 1300, 1301, 1310, 1311, 1312               |
+| `analyse/lists.ts`                       | 1300, 1301, 1310, 1312                     |
+| `analyse/parts.ts`                       | 1311                                       |
 | `analyse/controls.ts`                    | 1142                                       |
 | `analyse/live-props.ts`                  | 1140, 1141                                 |
 | `analyse/context.ts`                     | 1400                                       |
