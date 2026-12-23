@@ -13,6 +13,7 @@ import {
   isJsxSelfClosingElement,
   isLiveSyntax,
   isReturnStatement,
+  type JsxTagged,
   type Node,
   type ReturnStatement,
   unwrap,
@@ -20,6 +21,7 @@ import {
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import { type ComponentSyntax, type ComponentWork, type HostElement, rangeOf, reportAt, type Work } from "./index.ts";
+import { factOf } from "./load.ts";
 import { livePropsOf } from "./live-props.ts";
 import { reflectedBy, usesShared } from "./shared.ts";
 import { hostNames, isHostElement } from "./tags.ts";
@@ -120,6 +122,7 @@ export function findComponents(work: Work): void {
       island: "never",
       dev: work.input.dev ?? false,
       nested: false,
+      hosts: false,
       root: { start: 0, end: 0 },
       rootHtml: true,
       states: [],
@@ -157,13 +160,14 @@ export function findComponents(work: Work): void {
 export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>): void {
   for (const component of work.components) {
     if (!component.live) continue;
-    let other: Node | undefined;
+    const others: JsxTagged[] = [];
     ownNodes(component.fn, (node) => {
-      if (other !== undefined) return false;
-      if ((isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) && !isHostElement(work.tags, node)) other = node;
+      if ((isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) && !isHostElement(work.tags, node)) others.push(node);
       return undefined;
     });
     const type = props.get(component);
-    component.nested = other !== undefined || (type !== undefined && work.input.queries.holdsHtml(type));
+    const given = type !== undefined && work.input.queries.holdsHtml(type);
+    component.hosts = given || others.length > 0;
+    component.nested = given || others.some((opening) => factOf(work, opening)?.leaf !== true);
   }
 }

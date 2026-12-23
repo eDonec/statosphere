@@ -5,9 +5,8 @@ export function $Lines($root) {
   const [$p0] = JSON.parse($root.dataset.p ?? [...$root.querySelectorAll("[data-d]")].at(-1).textContent);
   let lines = $p0;
   let currency = "EUR";
-  const $own = ($el) => $el.closest("[data-c=trre]") === $root;
-  const $e0 = [...$root.querySelectorAll("[data-r=trre0]")].find($own);
-  const $t1 = [...$root.querySelectorAll("[data-t=trre1]")].find($own);
+  const $e0 = $root.querySelector("[data-r=trre0]");
+  const $t1 = $root.querySelector("[data-t=trre1]");
   const $k1 = (line) => line.id;
   const $fill1 = ($row, line) => {
     const $q = ($n) => $row.querySelector("[data-r=trre" + $n + "]");

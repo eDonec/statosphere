@@ -86,9 +86,8 @@ function groups(component: ComponentModel, indices: readonly number[]): Binding[
 }
 
 export function writeFreeze(out: Splice, component: ComponentModel, depth: string, received: readonly StateVariable[] = []): void {
-  const states = [...keptStates(component), ...received];
-  if (states.length === 0) return;
-  out.insert(`${depth}$freeze([${states.map((state) => state.local ?? state.name).join(", ")}]);\n`);
+  const held = [...keptStates(component), ...received].map(({ origin, local, name }) => (origin === "store" || origin === "context" ? name : (local ?? name)));
+  if (held.length > 0) out.insert(`${depth}$freeze([${held.join(", ")}]);\n`);
 }
 
 function writeShown(out: Splice, component: ComponentModel, binding: Binding, el: string, depth: string): void {

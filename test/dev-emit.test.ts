@@ -98,6 +98,7 @@ const emitter = openEmitter("dev-emit", {
   "branches.tsx": branches,
   "waits.tsx": waits,
   "links.tsx": links,
+  "shared.tsx": 'export const cart = $store({ lines: [] as string[] });\nexport function Size() {\n  return <b>{cart.lines.length}</b>;\n}\nexport function Clear() {\n  return <button onClick={() => (cart.lines = [])}>{cart.lines.length}</button>;\n}\n',
   "list.tsx": list,
   "effects.tsx": effects, "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
 after(() => {
@@ -124,6 +125,12 @@ describe("the dev form of the client variant", () => {
     assert.equal(id, `Counter_${build}`);
     assert.ok(server.code.includes(` data-r=\\"${id}.0\\"`));
     assert.ok(code("counter.tsx").includes(JSON.stringify(`[data-r="${id}.0"]`)));
+  });
+
+  test("what a component reads of a store is frozen by the name the author gave it", () => {
+    const text = code("shared.tsx");
+    assert.equal(text.split("$freeze([cart.lines]);").length - 1, 2);
+    assert.doesNotMatch(text, /\$freeze\(\[\$/);
   });
 
   test("every listener has the signal, and the function returns a dispose function", () => {

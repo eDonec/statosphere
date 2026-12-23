@@ -187,6 +187,7 @@ export interface ComponentWork {
   island: Island;
   dev: boolean;
   nested: boolean;
+  hosts: boolean;
   root: Range;
   rootHtml: boolean;
   states: StateVariable[];

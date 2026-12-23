@@ -7,6 +7,8 @@ const pages: readonly { path: string; heading: string }[] = [
   { path: "/media/", heading: "Load strategies" },
   { path: "/people/", heading: "People" },
   { path: "/shop/", heading: "Shop" },
+  { path: "/configure/", heading: "Configure a shirt" },
+  { path: "/cart/", heading: "Cart" },
   { path: "/blog/first-post/", heading: "The first post" },
   { path: "/blog/second-post/", heading: "The second post" },
   { path: "/blog/third-post/", heading: "The third post" },

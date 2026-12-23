@@ -10,7 +10,7 @@ import { needsFlush, writeStatement, writeValue } from "./flush.ts";
 const elementSlot = "\u0000";
 
 export function islandText(component: ComponentModel): string {
-  const found = component.nested ? '[...$root.querySelectorAll("[data-d]")].at(-1)' : '$root.querySelector("[data-d]")';
+  const found = component.hosts ? '[...$root.querySelectorAll("[data-d]")].at(-1)' : '$root.querySelector("[data-d]")';
   if (component.island === "always") return `${found}.textContent`;
   return component.island === "auto" ? `$root.dataset.p ?? ${found}.textContent` : "$root.dataset.p";
 }

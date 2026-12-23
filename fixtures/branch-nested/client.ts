@@ -126,23 +126,22 @@ export function $Nested($root) {
 export function $Saved($root) {
   const [$p0] = JSON.parse($root.dataset.p);
   let saved = $p0;
-  const $own = ($el) => $el.closest("[data-c=fsih]") === $root;
-  const $e0 = [...$root.querySelectorAll("[data-r=fsih0]")].find($own);
-  const $f1 = [...$root.querySelectorAll("[data-r=fsih1],[data-t=fsih1]")].find($own);
+  const $e0 = $root.querySelector("[data-r=fsih0]");
+  const $f1 = $root.querySelector("[data-r=fsih1],[data-t=fsih1]");
   const $on1 = !$f1.dataset.t;
   const $e1 = $on1 ? $f1 : $f1.content.firstElementChild;
   const $t1 = $on1 ? document.createElement("template") : $f1;
-  const $f2 = [...$root.querySelectorAll("[data-r=fsih2],[data-t=fsih2]")].find($own);
+  const $f2 = $root.querySelector("[data-r=fsih2],[data-t=fsih2]");
   const $on2 = !$f2.dataset.t;
   const $e2 = $on2 ? $f2 : $f2.content.firstElementChild;
   const $t2 = $on2 ? document.createElement("template") : $f2;
   const $s1 = [[$e1, $t1], [$e2, $t2]];
   let $i1 = $on1 ? 0 : $on2 ? 1 : -1;
-  const $f3 = [...$root.querySelectorAll("[data-r=fsih3],[data-t=fsih3]")].find($own);
+  const $f3 = $root.querySelector("[data-r=fsih3],[data-t=fsih3]");
   let $on3 = !$f3.dataset.t;
   const $e3 = $on3 ? $f3 : $f3.content.firstElementChild;
   const $t3 = $on3 ? document.createElement("template") : $f3;
-  const $f4 = [...$root.querySelectorAll("[data-r=fsih4],[data-t=fsih4]")].find($own);
+  const $f4 = $root.querySelector("[data-r=fsih4],[data-t=fsih4]");
   let $on4 = !$f4.dataset.t;
   const $e4 = $on4 ? $f4 : $f4.content.firstElementChild;
   const $t4 = $on4 ? document.createElement("template") : $f4;
@@ -213,9 +212,8 @@ export function $Cards($root) {
   let open = false;
   let n = 0;
   let $dirty = 0;
-  const $own = ($el) => $el.closest("[data-c=poen]") === $root;
   const $l3 = [];
-  const $k2 = [...$root.querySelectorAll("[data-t=poen2]")].filter($own).map(($t2) => {
+  const $k2 = [...$root.querySelectorAll("[data-t=poen2]")].map(($t2) => {
     const $e2 = $t2.content.firstElementChild;
     let $on2 = false;
     const $e3 = $e2.querySelector("[data-r=poen3]");
@@ -236,8 +234,8 @@ export function $Cards($root) {
       }
     };
   });
-  const $q6 = [...$root.querySelectorAll("[data-r=poen6]")].filter($own);
-  const $k5 = [...$root.querySelectorAll("[data-t=poen5]")].filter($own).map(($t5, $at) => {
+  const $q6 = [...$root.querySelectorAll("[data-r=poen6]")];
+  const $k5 = [...$root.querySelectorAll("[data-t=poen5]")].map(($t5, $at) => {
     const $e5 = $t5.content.firstElementChild;
     const $e6 = $q6[$at];
     const $t6 = document.createElement("template");
@@ -269,13 +267,13 @@ export function $Cards($root) {
     $k5.forEach(($run) => $run($mask));
   };
   $root.addEventListener("click", ($ev) => {
-    let $hit;
-    if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=poen0]") && $own($el)))) {
+    const $in = ($n) => $ev.target.closest("[data-r=poen" + $n + "]");
+    if ($in(0)) {
       (($dirty |= 1, open = true));
       $flush();
-    } else if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=poen1]") && $own($el)))) {
+    } else if ($in(1)) {
       $r_close.click();
-    } else if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=poen3]") && $own($el)))) {
+    } else if ($in(3)) {
       (($dirty |= 1, open = false));
       $flush();
     }
@@ -331,9 +329,8 @@ export function $Picks($root) {
   let open = false;
   let n = 0;
   let $dirty = 0;
-  const $own = ($el) => $el.closest("[data-c=zoql]") === $root;
-  const $q4 = [...$root.querySelectorAll("[data-r=zoql4],[data-t=zoql4]")].filter($own);
-  const $k2 = [...$root.querySelectorAll("[data-r=zoql2],[data-t=zoql2]")].filter($own).map(($f2, $at) => {
+  const $q4 = [...$root.querySelectorAll("[data-r=zoql4],[data-t=zoql4]")];
+  const $k2 = [...$root.querySelectorAll("[data-r=zoql2],[data-t=zoql2]")].map(($f2, $at) => {
     const $on2 = !$f2.dataset.t;
     const $e2 = $on2 ? $f2 : $f2.content.firstElementChild;
     const $t2 = $on2 ? document.createElement("template") : $f2;
@@ -363,8 +360,8 @@ export function $Picks($root) {
       }
     };
   });
-  const $q7 = [...$root.querySelectorAll("[data-t=zoql7]")].filter($own);
-  const $k6 = [...$root.querySelectorAll("[data-t=zoql6]")].filter($own).map(($t6, $at) => {
+  const $q7 = [...$root.querySelectorAll("[data-t=zoql7]")];
+  const $k6 = [...$root.querySelectorAll("[data-t=zoql6]")].map(($t6, $at) => {
     const $e6 = $t6.content.firstElementChild;
     const $t7 = $q7[$at];
     const $e7 = $t7.content.firstElementChild;
@@ -389,9 +386,9 @@ export function $Picks($root) {
       }
     };
   });
-  const $t8 = [...$root.querySelectorAll("[data-t=zoql8]")].find($own);
+  const $t8 = $root.querySelector("[data-t=zoql8]");
   const $e8 = $t8.content.firstElementChild;
-  const $t9 = [...$root.querySelectorAll("[data-t=zoql9]")].find($own);
+  const $t9 = $root.querySelector("[data-t=zoql9]");
   const $e9 = $t9.content.firstElementChild;
   const $s8 = [[$e8, $t8], [$e9, $t9]];
   let $i8 = -1;
@@ -417,14 +414,15 @@ export function $Picks($root) {
     }
   };
   $root.addEventListener("click", ($ev) => {
+    const $in = ($n) => $ev.target.closest("[data-r=zoql" + $n + "]");
     let $hit;
-    if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=zoql0]") && $own($el)))) {
+    if ($in(0)) {
       (($dirty |= 2, open = !open));
       $flush();
-    } else if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=zoql1]") && $own($el)))) {
+    } else if ($in(1)) {
       (($dirty |= 4, n += 1));
       $flush();
-    } else if (($hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=zoql5]") && $own($el)))) {
+    } else if (($hit = $in(5))) {
       const $p5_0 = $hit.dataset.v;
       (($dirty |= 1, picked = $p5_0));
       $flush();
