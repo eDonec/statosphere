@@ -794,7 +794,7 @@ export function Badge({ count, label }: { count: number; label: string }) {
 
 In the child:
 
-- Before it compiles a module, the compiler reads the syntax of every module the pages reach and follows each value passed to a component back to where it comes from: a `$state`, a `$derived`, a `$resource`, a function of the component, a store, a live context, or a prop that is itself live. State is so followed through every component between. A prop is live or not for the whole site, and the same component costs nothing where it is used with values of the build only (below).
+- Before it compiles a module, the compiler reads the syntax of every module the pages reach and follows each value passed to a component back to where it comes from: a `$state`, a `$derived`, a `$resource`, a function of the component, a store, a live context, or a prop that is itself live. State is so followed through every component between. A module counts when a page reaches it through imports, used or not. A prop is live or not for the whole site, and the same component costs nothing where it is used with values of the build only (below).
 - A parameter that shadows a state variable is not state, and what stands in a row of a client list does not count, because components there are inlined ([11.2](#112-client-lists)).
 - An error that a component has only because a parent passes it state names that parent and its place, which may be in another file.
 - A live prop is read like state. Bindings, derived constants, effects and client functions that read it follow it.
@@ -802,11 +802,11 @@ In the child:
 - It is read-only. Assigning it is `SS1141`.
 - Top-level statements must not read it (`SS1104`), and a plain constant made from it is `SS1105`; `$derived` follows it. A `$state` initialiser that reads it takes the build-time value and does not follow later changes, so a prop such as `start` gives a first value only; the same holds for a field of a store or of a live context.
 - A component with a live prop is live, so it returns one host root. Each live prop takes one of the 31 bits ([8.2](#82-state)).
-- `T` must be JSON-serialisable (`SS1131`), because the initial value may be captured. It is captured only when client code can read the prop before a push arrives: in a handler, an effect, `$client`, a client function, a client list, a binding that also reads other state, or a side of a branch whose condition does. `children` and JSX-valued props cannot be live.
+- The type of a live prop must be JSON-serialisable (`SS1131`), because the initial value may be captured. It is captured only when client code can read the prop before a push arrives: in a handler, an effect, `$client`, a client function, a client list, a binding that also reads other state, or a side of a branch whose condition does. `children` and a prop given JSX are never live: state inside that JSX is bound by the component that wrote it.
 
 In the parent:
 
-- Any prop of a component may be passed an expression that reads state, a derived constant, a live prop, a live context, a store or a resource. State that reaches a component by a way the compiler does not follow is refused, never written once ([section 26](#26-milestones)).
+- Any prop of a component may be passed an expression that reads state, a derived constant, a live prop, a live context, a store or a resource. State the compiler finds in such an expression and cannot follow to the component is refused ([section 26](#26-milestones)). A function of another module that reads a store is not looked into, here as in every binding: read the store in the component.
 - A build-time value passed to a live prop is fine and costs nothing extra.
 - A live value passed to a tag the compiler cannot follow ([10.3](#103-load-strategies)), or beside a spread, is refused ([section 26](#26-milestones)).
 - The pass is a binding of the parent. The build writes the parent's marker on the child's root as `data-o`, with `data-i` and `data-v` when the child is inside a loop, and the parent's flush has one statement per child.
@@ -2388,7 +2388,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 The answers below were chosen by Milestone 6 with the owner away. Each is a proposal until the owner merges its pull request, and `docs/milestones/m6-shared-state.md` gives the other option of each.
 
 - **No `Live` annotation.** By the owner's decision of 2026-12-23 the compiler finds which props follow state, from what the parents pass, and the type `Live<T>` and `SS1140` are gone. A prop is live for the whole site or not at all, rather than compiled once for each kind of use, so a component keeps one id and one chunk ([8.12](#812-live-props)).
-- **What a push holds.** Every live prop of the child, in the order of its declaration ([8.12](#812-live-props)).
+- **What a push holds.** Every live prop of the child, in the order of their names ([8.12](#812-live-props)).
 - **When a child compares.** Only where it can be observed, since comparing costs `Badge` a third of its ceiling ([8.12](#812-live-props)).
 - **An instance with no script.** Bindings and branches on live props alone, all given build-time values ([8.12](#812-live-props)).
 - **The order of the build's render.** From the top down, so that a provider reaches children written outside it, and a layout reaches its page ([13.1](#131-build-time-context)).

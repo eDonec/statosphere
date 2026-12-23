@@ -133,7 +133,10 @@ function originsIn(tree: SourceFile, fn: ComponentFunction): { of(node: Node): O
   };
   const read = (node: Node, seen: Set<Node>): Origin[] =>
     identifiersIn(node).flatMap((id) => {
-      for (let outer = id.parent; id !== node && outer !== node; outer = outer.parent) if (isJsx(outer)) return [];
+      for (let outer: Node = id; outer !== node; ) {
+        outer = outer.parent;
+        if (isJsx(outer)) return [];
+      }
       return from(id, seen, (inner) => read(inner, seen));
     });
   // What the items of a `.map()` come from, by the names `rootOf` follows; what a `.filter()` reads is left out.
@@ -172,7 +175,7 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       if (given === undefined || isStringLiteral(given) || prop === "key" || prop === "load") continue;
       const inner = unwrap(given);
       origins ??= originsIn(tree, fn);
-      if (origins.isFunctionName(inner) || (/^on/i.test(prop) && (isFunction(inner) || (isPropertyAccessExpression(inner) && inner.name.text === "refresh")))) continue;
+      if (isJsx(inner) || origins.isFunctionName(inner) || (/^on/i.test(prop) && (isFunction(inner) || (isPropertyAccessExpression(inner) && inner.name.text === "refresh")))) continue;
       const value = origins.of(given);
       if (value.length === 0) continue;
       const row: Origin[] = [];
@@ -204,7 +207,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     if (found.length > 0) components.set(name, [...(components.get(name) ?? []), ...found]);
   }
   const imports = new Set(runtimeImports(tree));
-  if (tree.text.includes("import(")) {
+  if (/\bimport\s*\(/.test(tree.text)) {
     walk(tree, (node) => {
       const [specifier] = isCallExpression(node) && node.expression.kind === SyntaxKind.ImportKeyword ? node.arguments : [];
       if (specifier !== undefined && isStringLiteral(specifier)) imports.add(specifier.text);

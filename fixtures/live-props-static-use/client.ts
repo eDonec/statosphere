@@ -7,19 +7,9 @@ export function $Amount($root) {
 }
 
 export function $Total($root) {
-  let count = $root;
-  let $dirty = 0;
   const $e0 = $root.querySelector("[data-o=znrc0]");
-  const $flush = () => {
-    const $mask = $dirty;
-    $dirty = 0;
-    if ($mask & 1) {
-      $push($e0, [count * 2]);
-    }
-  };
-  $receive($root, ([$n0]) => {
-    Object.is(count, count = $n0) || ($dirty |= 1);
-    $flush();
+  $receive($root, ([count]) => {
+    $push($e0, [count * 2]);
   });
 }
 
