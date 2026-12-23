@@ -564,6 +564,7 @@ Terms are defined in `SPEC.md` section 3.
 - `src/client/` is its own TypeScript project (`src/client/tsconfig.json`), emitting to `dist/client/`; the root `tsconfig.json` excludes the folder and references the project.
   `src/render/attributes.ts` imports `../client/safe-url.ts`, which `tsc` rewrites to `../client/safe-url.js`: the same relative path in `dist/` as in `src/`, so it resolves at run time.
 - `safeUrl(url, media)` reads the scheme as a browser does: leading control characters and spaces skipped, tabs and line breaks removed anywhere, case ignored.
+  It must be given a string. Removing every white-space character would be shorter, but `data: image/png` would then pass as `data:image/`, which the browser test of `test/browser/helpers.spec.ts` caught.
   It returns the URL unchanged when it is allowed; the caller says whether the attribute is a media `src`.
   A first path segment that holds a colon is read as a scheme, so `a_b:c` is `#` and `./a_b:c` passes.
 - `stato:helper/<name>` resolves in the client build to the module beside the running compiler, with the extension of the plugin's own file: `dist/client/<name>.js`, or `src/client/<name>.ts` when tests run the source. An unknown name throws.
