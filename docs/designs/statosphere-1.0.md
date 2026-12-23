@@ -1920,7 +1920,7 @@ the place where they are written.
 | `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component and the state a parent passes to them (`SS1141`)                          |
 | `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state, over all the modules the pages reach, from syntax alone |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
-| `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
+| `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
 | `src/compiler/analyse/shared.ts`       | M6 | The fields of stores and live contexts a component reads and assigns, as state variables, and its channels |
 
@@ -2181,6 +2181,7 @@ A diagnostics folder has one of three shapes:
 | M4        | `projection`, `data-island`, `capture-narrowing`, `control-binding`                                         |
 | M5        | `client-list`, `client-list-branch`, `resource`                                                             |
 | M6        | `live-props`, `live-props-static-use`, `build-context`, `live-context`, `store`, `store-persist`            |
+| after M6  | `client-list-parts`, `client-list-state`, `client-list-started`, `kept-this`, `first-newline`, `row-root`       |
 | M7        | `inline-scripts`, `source-package`                                                                          |
 | M8        | none                                                                                                        |
 | All       | `diagnostics/ss<code>/`, one folder per code, created with that code's file                                 |

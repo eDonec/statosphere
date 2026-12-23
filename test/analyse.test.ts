@@ -716,6 +716,7 @@ const refusedTags: readonly (readonly [string, string, string, string, string])[
   ["upper-case", '{ as: Tag }: { as: "p" | "sCRIPT" }', "", "<Tag>x</Tag>", 'is `"p" | "sCRIPT"`'],
   ["not-a-name", '{ as: Tag }: { as: "p onclick=x" }', "", "<Tag />", 'is `"p onclick=x"`'],
   ["void", '{ as: Tag }: { as: "div" | "br" }', "", "<Tag />", "children and the closing tag"],
+  ["first-newline", '{ as: Tag, code }: { as: "div" | "pre"; code: string }', "", "<Tag>{code}</Tag>", "a newline at the start of their content"],
   ["raw", '{ as: Tag }: { as: "style" | "script" }', "", "<Tag>x</Tag>", "the text inside them"],
   ["url", '{ as: Tag }: { as: "object" | "div" }', "", '<Tag data="/x" />', "the `data` attribute"],
   ["media", '{ as: Tag }: { as: "video" | "iframe" }', "", '<Tag src="/x" />', "the `src` attribute"],
@@ -728,6 +729,7 @@ for (const [name, params, body, jsx] of refusedTags) files[`tags/${name}.tsx`] =
 
 const acceptedTags: readonly (readonly [string, string, string, string])[] = [
   ["style-names", '{ as: Tag }: { as: "div" | "style" }', "", "<Tag />"],
+  ["fixed-start", '{ as: Tag, code }: { as: "div" | "pre"; code: string }', "", "<Tag>a {code}</Tag>"],
   ["object-alone", '{ as: Tag }: { as: "object" | "div" }', "", '<Tag title="x" />'],
   ["video-click", '{ as: Tag }: { as: "video" | "div" }', "", "<Tag onClick={() => {}} />"],
   ["option-alone", '{ as: Tag }: { as: "option" | "li" }', "  let n = $state(0);", "<div onClick={() => (n += 1)}><Tag>{n}</Tag></div>"],

@@ -160,6 +160,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     rowMark(opening: JsxTagged) {
       const [component, element] = marked.get(opening.getStart()) ?? [];
       if (component === undefined || element === undefined || !component.projections.some((list) => list.component && list.element === element.marker)) return undefined;
+      if (component.bindings.some((binding) => binding.element === element.marker && binding.target.kind === "pass")) return undefined;
       return markerParts(out, helpers, component, element, source).slice(0, 1);
     },
     passive: (node: Node) => ownerAt(node)?.passive === true,

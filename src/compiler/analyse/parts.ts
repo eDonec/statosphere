@@ -34,9 +34,10 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { decodeReferences } from "../html-tables.ts";
+import { isFunctionLike } from "./components.ts";
 import type { ComponentFact } from "./facts.ts";
 import { type ComponentWork, type HostElement, rangeOf, refuse, refuseAt, reportAt, type Work } from "./index.ts";
-import { type ClientListForm, resultOf, rowBindings } from "./lists.ts";
+import { type ClientListForm, rowBindings } from "./lists.ts";
 import type { Names } from "./captures.ts";
 import type { RowPart } from "./model.ts";
 import { holdsJsx } from "./classify.ts";
@@ -146,13 +147,24 @@ export function rowRoot(fn: ComponentFunction): HostElement | Problem {
   return problem ?? root;
 }
 
-// The one host element a component returns, or nothing where the compiler cannot say which one that is.
-export function elementOfComponent(work: Work, fact: ComponentFact | undefined): HostElement | undefined {
+export function elementOfComponent(work: Work, fact: ComponentFact | undefined): { element: HostElement; tree: SourceFile; file: string } | undefined {
   if (fact === undefined) return undefined;
-  const fn = declarationOf(work, fact).fn;
-  const result = fn === undefined ? undefined : resultOf(fn);
+  const { tree, file, fn } = declarationOf(work, fact);
+  const result = fn === undefined ? undefined : onlyResult(fn);
   const root = result === undefined ? undefined : unwrapAll(result);
-  return root !== undefined && (isJsxElement(root) || isJsxSelfClosingElement(root)) && isHostTag(openingOf(root)) ? root : undefined;
+  return root !== undefined && (isJsxElement(root) || isJsxSelfClosingElement(root)) && isHostTag(openingOf(root)) ? { element: root, tree, file } : undefined;
+}
+
+function onlyResult({ body }: ComponentFunction): Node | undefined {
+  if (body === undefined || !isBlock(body)) return body;
+  let returns = 0;
+  walk(body, (node) => {
+    if (isFunctionLike(node)) return false;
+    if (isReturnStatement(node)) returns += 1;
+    return undefined;
+  });
+  const last = body.statements.at(-1);
+  return returns === 1 && last !== undefined && isReturnStatement(last) ? last.expression : undefined;
 }
 
 function declarationOf({ input }: Work, fact: ComponentFact): { tree: SourceFile; file: string; fn: ComponentFunction | undefined } {

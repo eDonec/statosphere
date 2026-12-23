@@ -44,17 +44,17 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
   ["a chain after an optional one on the next line", list("data?.rows\n  .slice(n)\n  ", "const data = rows.length > 0 ? { rows } : null;"), ["$p0?\n  .slice(n)"], []],
   ["a computed key after an optional chain", control("<b title={data?.labels[lang]} onClick={() => (lang = 'b')}>x</b>", "let lang = $state<'a' | 'b'>('a'); const data = globalThis.name ? { labels: { a: '1', b: '2' } } : null;"), ["$p0?.[lang]"], []],
   ["a void root written with a closing tag keeps data-p", control("").replace(/return .*;/, "return <input onClick={() => console.log(label)}></input>;").replace("Box()", "Box({ label }: { label: string })"), ["$root.dataset.p"], ["data-d"]],
-  ["a row that is a component is found by the marker on its element", itemRow(), ["$root.querySelectorAll(\"[data-r=", "$el.hidden = !"], []],
   ["a control is read before a listener or a `$client` body can run", control(input, "$client(() => { n = 1; }); $effect(() => { document.title = s; });"), ["$live", "$sync();\n  addEventListener(\"pageshow\", $sync);\n  $e0.addEventListener"], []],
   ["state alone is read back and synced", control(input), ["if (s !== (s = $e0.value)) $flush();", 'addEventListener("pageshow", $sync);'], []],
   ["a control that is only written has its own bit beside an effect", control(`${input}<input type="checkbox" checked={s === "a"} /><b onClick={() => (n += 1)}>{n}</b>`, "$effect(() => { document.title = s; });"), ["$dirty |= 8;", "$dirty = $live = 4;"], []],
   ["a number is written only when it differs", control('<input type="number" value={n} onInput={(e) => (n = +e.currentTarget.value)} />'), ["n !== (n = +$e0.value)", "Object.is(+$e0.value, n) ||"], []],
+  ["a row that is a component is found by the marker on its element", itemRow(), ["$root.querySelectorAll(\"[data-r=", "$el.hidden = !"], []],
 ];
 
 const inline = (body: string): string => list("rows").replace(/return .*;/, () => `return <div onClick={() => (n += 1)}>${body}</div>;`);
 const none = "no milestone builds it yet";
 const keyless = list("rows.slice(n)").replace(" key={row.id}", "");
-const reported: readonly (readonly [string, string, readonly string[]])[] = [
+const reported: (readonly [string, string, readonly string[]])[] = [
   ["a row with no key beside a client function", keyless.replace("{ q = \"a\"; n += 1; }", "bump()").replace("  return", "  const bump = () => { n += 1; };\n  return"), ["SS1301"]],
   ["a row with no key before another component", `${keyless}export function Other() {\n  let on = $state(false);\n  function toggle() { on = !on; }\n  return <button onClick={toggle}>{on ? "on" : "off"}</button>;\n}\n`, ["SS1301"]],
   ["`.sort()` in a derived chain", list("shown", "const shown = $derived(rows.slice(n).sort((a, b) => a.id - b.id));"), ["SS1102"]],
@@ -69,6 +69,11 @@ const tainted: readonly (readonly [string, string])[] = [
   ["a module-scope source", `const ALL = JSON.parse(${secret} ?? "[]") as Row[];\n${list("ALL.slice(n)")}`],
   ["a module-scope source over another", `const RAW = ${secret} ?? "[]";\nconst ALL = JSON.parse(RAW) as Row[];\n${list("ALL.filter((r) => r.id > 1).slice(n)")}`],
 ];
+const early = (body: string): string => itemRow().replace("  return <li>{row.name}</li>;", () => body);
+reported.push(
+  ["a row component that may return nothing", early('  if (row.name === "") return;\n  return <li>{row.name}</li>;'), ["SS1300"]],
+  ["a row component whose `return` may not be reached", early("  if (row.id > 1) {\n    return <li>{row.name}</li>;\n  }"), ["SS1300"]],
+);
 const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a list that is not a chain", inline("<ul>{rows.flatMap((r) => (n ? [r] : [])).map((r) => <li key={r.id}>x</li>)}</ul>"), /not a chain/],
   ["a projection in a loop", inline("{rows.map((o) => <ul>{rows.slice(n).map((r) => <li key={r.id}>x</li>)}</ul>)}"), /inside a loop/],
@@ -82,7 +87,12 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["`value` on a file input", control('<input type="file" value={s} onClick={() => (s = "a")} />'), /file input/],
 ];
 
-const emitter = openEmitter("lists", Object.fromEntries([...narrowed, ...texts, ...refused, ...tainted, ...reported].map(([, source], index) => [`${index}.tsx`, source])));
+const passed = itemRow().replace("row={row} />", "row={row} n={n} />").replace("{ row }: { row: Row }", "{ row, n }: { row: Row; n: number }").replace("{row.name}</li>", "{row.name}<b>{n}</b></li>");
+const emitter = openEmitter("lists", {
+  ...Object.fromEntries([...narrowed, ...texts, ...refused, ...tainted, ...reported].map(([, source], index) => [`${index}.tsx`, source])),
+  "own.tsx": itemRow(),
+  "passed.tsx": passed,
+});
 after(() => {
   emitter.close();
   removeSite("lists");
@@ -139,6 +149,15 @@ describe("the client code of lists and controls", () => {
       for (const part of present) assert.ok(client?.code.includes(part), `${part}\nis not in\n${client?.code}`);
       for (const part of absent) assert.ok(!client?.code.includes(part), `${part}\nis in\n${client?.code}`);
     });
+  });
+
+  test("a projected row that is a component has one marker, `data-o` when it is given a live prop", () => {
+    for (const [file, own, other] of [["own.tsx", "data-r", "data-o"], ["passed.tsx", "data-o", "data-r"]] as const) {
+      const row = emitter.emit(file, { pageModule: false }).server.code;
+      const code = row.slice(row.indexOf("$list("), row.indexOf("function Item("));
+      assert.ok(code.includes(` ${own}=`), code);
+      assert.ok(!code.includes(` ${other}=`), code);
+    }
   });
 
   test("in dev, `pageshow` stops with the instance", () => {

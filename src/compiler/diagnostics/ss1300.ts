@@ -3,9 +3,14 @@ import type { DiagnosticDefinition } from "./index.ts";
 const ss1300 = {
   code: "SS1300",
   severity: "error",
-  message: (found: string) =>
-    `A row of this list is ${found}, not one host element or a component that returns one.\nThe browser shows, hides and moves a row as one element.`,
-  fix: (_found: string) => "Return one host element with a `key` from the callback, and put the rest inside it: `<li key={item.id}>…</li>`.",
-} satisfies DiagnosticDefinition<[found: string]>;
+  message: (found: string, isComponent: boolean) =>
+    isComponent
+      ? `A row of this list is ${found}, and the compiler cannot see that it always returns one host element.\nThe browser shows, hides and moves a row as one element, so the component needs a single \`return\`, at its end, of an element such as \`<li>\`, and a name the compiler can follow to its declaration.`
+      : `A row of this list is ${found}, not one host element or a component that returns one.\nThe browser shows, hides and moves a row as one element.`,
+  fix: (_found: string, isComponent: boolean) =>
+    isComponent
+      ? "Return one host element from the component, or write the element in the callback and put the component inside it: `<li key={item.id}>…</li>`."
+      : "Return one host element with a `key` from the callback, and put the rest inside it: `<li key={item.id}>…</li>`.",
+} satisfies DiagnosticDefinition<[found: string, isComponent: boolean]>;
 
 export default ss1300;

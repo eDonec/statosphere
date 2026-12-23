@@ -1,5 +1,5 @@
 import ss1013, { type TagProblem } from "../diagnostics/ss1013.ts";
-import { isMediaUrl, isUrlAttribute, rawTextElements, valueElements, voidElements } from "../html-tables.ts";
+import { isMediaUrl, isUrlAttribute, newlineEaters, rawTextElements, valueElements, voidElements } from "../html-tables.ts";
 import {
   headImportNames,
   identifiersIn,
@@ -103,6 +103,7 @@ function checkMembers(work: Work, opening: JsxTagged): void {
   oneAnswer(work, opening, (tag) => voidElements.has(tag), "children and the closing tag");
   if (isJsxOpeningElement(opening) && isJsxElement(opening.parent) && significant(opening.parent.children).length > 0) {
     oneAnswer(work, opening, (tag) => (rawTextElements.has(tag) ? tag : ""), "the text inside them");
+    if (significant(opening.parent.children)[0]?.text === undefined) oneAnswer(work, opening, (tag) => newlineEaters.has(tag), "a newline at the start of their content");
   }
   for (const attribute of opening.attributes.properties) {
     if (!isJsxAttribute(attribute)) continue;
