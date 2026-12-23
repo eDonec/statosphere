@@ -11,7 +11,7 @@ import { islandText, orderNames, writeListFunctions } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
-import { liveRewrites, receivesInPlace, sharedLocals, sharedRewrites, writeChannels, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
+import { liveRewrites, receivesInPlace, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
 import { keptStates, memberLocal, writeResources } from "./resource.ts";
 
 export const indent = "  ";
@@ -163,7 +163,7 @@ function writeCaptures(out: Splice, component: ComponentModel, source: string): 
   out.insert(`${indent}const [${locals.join(", ")}] = JSON.parse(${text});\n`);
 }
 
-export function writeState(out: Splice, component: ComponentModel): void {
+export function writeState(out: Splice, component: ComponentModel, copy = (range: Range): void => out.copy(range.start, range.end)): void {
   for (const state of keptStates(component)) {
     out.insert(`${indent}let ${state.local ?? state.name}`, state.declaration.start);
     if (memberOf(component, state)?.member === "loading") out.insert(" = false");
@@ -171,7 +171,7 @@ export function writeState(out: Splice, component: ComponentModel): void {
       out.insert(` = $p${state.capture}`);
     } else if (state.initialiser.start !== state.initialiser.end) {
       out.insert(" = ");
-      out.copy(state.initialiser.start, state.initialiser.end);
+      copy(state.initialiser);
     }
     out.insert(";\n");
   }
@@ -325,6 +325,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeReceive(out, component, source);
   writeJoin(out, component);
   writeSync(out, component);
+  writeFirstRows(out, component);
   writeListeners(out, component, source, flush);
   writeClients(out, component, source);
   writeFirstEffects(out, component, source);

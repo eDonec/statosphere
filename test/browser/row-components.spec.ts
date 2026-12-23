@@ -93,12 +93,60 @@ export function Folded() {
   "src/pages/folded.tsx": 'import { Folded } from "../components/lists.tsx";\nexport default function Page() {\n  return <main><Folded /></main>;\n}\n',
 };
 
+const early: Readonly<Record<string, string>> = {
+  "src/cart.ts": `export const cart = $store({ lines: [{ id: "a", name: "ada" }, { id: "b", name: "bob" }] });
+export const rename = (id: string, name: string): void => {
+  cart.lines = cart.lines.map((line) => (line.id === id ? { ...line, name } : line));
+};
+export const drop = (id: string): void => {
+  cart.lines = cart.lines.filter((line) => line.id !== id);
+};
+`,
+  "src/components/early.tsx": `import { cart, drop, rename } from "../cart.ts";
+import Heart from "./parts.tsx";
+
+function Field({ name }: { name: string }) {
+  const start = () => name.toUpperCase();
+  let text = $state(start());
+  return <p class="field"><input aria-label={name} value={text} onInput={(e) => (text = e.currentTarget.value)} /><b>{text}</b></p>;
+}
+
+function Photo({ src }: { src: string }) {
+  let broken = $state(0);
+  return <p class="photo"><img alt="" src={src} onError={() => (broken += 1)} /><b>{broken}</b></p>;
+}
+
+function Edit({ id, name }: { id: string; name: string }) {
+  let edits = $state(0);
+  return <input class="edit" title={String(edits)} value={name} onChange={(e) => { edits += 1; rename(id, e.currentTarget.value); }} onKeydown={(e) => { if (e.key === "Enter") drop(id); }} />;
+}
+
+export function Search() {
+  let q = $state("");
+  let names = $state(["apple", "berry"]);
+  return (
+    <div class="search">
+      <input class="q" value={q} onInput={(e) => (q = e.currentTarget.value)} />
+      <button type="button" class="more" onClick={() => (names = [...names, "bread"])}>More</button>
+      <ul>{names.filter((name) => name.includes(q)).map((name) => <li key={name}><i>{name}</i><Heart /><Field name={name} /><Photo src={"/dot.svg?" + name} /></li>)}</ul>
+    </div>
+  );
+}
+
+export function Editor() {
+  return <ol>{cart.lines.map((line) => <li key={line.id}><Edit id={line.id} name={line.name} /></li>)}</ol>;
+}
+`,
+  "public/dot.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>',
+  "src/pages/early.tsx": 'import { Editor, Search } from "../components/early.tsx";\nexport default function Page() {\n  return <main><Search /><Editor /></main>;\n}\n',
+};
+
 const site = `row-components-${process.pid}`;
 let server: StaticServer;
 const errors: string[] = [];
 
 test.beforeAll(async () => {
-  const root = writeSite(site, files);
+  const root = writeSite(site, { ...files, ...early });
   const result = await build({ root });
   if (!result.ok) throw new Error(result.diagnostics.map(({ message }) => message).join("\n"));
   server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
@@ -189,6 +237,40 @@ test("the rows of a list in a branch keep their state while it is hidden", async
   await expect(page.locator(".like")).toHaveCount(0);
   await page.locator(".open").click();
   await expect(page.locator(".like")).toHaveText(["Like", "Liked"]);
+});
+
+test("what the visitor typed before the script came is kept, in the owner and in a row", async ({ page }) => {
+  let release = (): void => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route("**/*.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(new URL("/early/", server.url).href, { waitUntil: "commit" });
+  await page.locator(".q").fill("ber");
+  await page.getByLabel("berry").fill("typed");
+  release();
+  await expect(page.locator(".search li i")).toHaveText(["berry"]);
+  await expect(page.locator(".q")).toHaveValue("ber");
+  await expect(page.locator(".field b")).toHaveText(["typed"]);
+});
+
+test("a new row runs its initialisers in order, and hears no error of an image that has no address yet", async ({ page }) => {
+  await open(page, "/early/");
+  await page.locator(".more").click();
+  await expect(page.locator(".field b")).toHaveText(["APPLE", "BERRY", "BREAD"]);
+  await expect(page.getByLabel("bread")).toHaveValue("BREAD");
+  await expect(page.locator(".photo b")).toHaveText(["0", "0", "0"]);
+});
+
+test("a row's handler that writes a store while its row is being removed does no harm", async ({ page }) => {
+  await open(page, "/early/");
+  await page.locator(".edit").first().fill("changed");
+  await page.locator(".edit").first().press("Enter");
+  await expect(page.locator(".edit")).toHaveCount(1);
+  await expect(page.locator(".edit")).toHaveValue("bob");
 });
 
 test.describe("without script", () => {

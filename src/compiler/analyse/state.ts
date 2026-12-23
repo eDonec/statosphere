@@ -195,6 +195,19 @@ const mutatingMethods: ReadonlySet<string> = new Set([
   "copyWithin",
 ]);
 
+const changingMethods: ReadonlySet<string> = new Set([...mutatingMethods, "set", "add", "delete", "clear"]);
+
+export function isChanged(id: Node): boolean {
+  let node = id;
+  for (;;) {
+    const { parent } = node;
+    if (assignmentOf(node) !== undefined || isDeleteExpression(parent)) return true;
+    if (isPropertyAccessExpression(node) && isCallExpression(parent) && parent.expression === node) return changingMethods.has(node.name.text);
+    if (!isWrapper(parent) && !((isPropertyAccessExpression(parent) || isElementAccessExpression(parent)) && parent.expression === node)) return false;
+    node = parent;
+  }
+}
+
 function source(work: Work, node: Node | undefined): string {
   return node === undefined ? "" : work.input.tree.text.slice(node.getStart(), node.end);
 }

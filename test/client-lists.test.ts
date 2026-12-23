@@ -152,7 +152,16 @@ const files = Object.fromEntries([...refused, ...reported, ...written].map(([, s
 const far = (name: string, from: string): string =>
   `import { ${name} } from "./${from}.tsx";\nexport function Box() {\n  let items = $state(["a"]);\n  return <ul onClick={() => (items = [])}>{items.map((p) => <li key={p}><${name} /></li>)}</ul>;\n}\n`;
 
-const emitter = openEmitter("client-lists", { ...files, "far.tsx": far("Badge", "badge"), "far-store.tsx": far("Total", "total"), "far-effect.tsx": far("Tick", "total"), "store.ts": "export const cart = $store({ n: 1 });\n", "total.tsx": 'import { cart } from "./store.ts";\nexport function Total() {\n  return <b>{cart.n}</b>;\n}\nexport function Tick() {\n  let n = $state(0);\n  $effect(() => console.log(n));\n  return <b onClick={() => n++}>x</b>;\n}\n', "badge.tsx": "export function Badge() {\n  let on = $state(false);\n  return <button onClick={() => (on = !on)}>x</button>;\n}\n" });
+const emitter = openEmitter("client-lists", { ...files, "scope.tsx": [
+  'const picked = new Set<string>();',
+  "let ticks = 0;",
+  'const labels = { a: "A" };',
+  "const tick = (): void => {\n  ticks += 1;\n};",
+  "export function Pick({ id }: { id: string }) {\n  return <b onClick={() => picked.add(id)}>x</b>;\n}",
+  "export function Tick() {\n  return <b onClick={() => tick()}>x</b>;\n}",
+  "export function Fine() {\n  let on = $state(false);\n  return <b onClick={() => (on = !on)}>{on ? labels.a : \"\"}</b>;\n}",
+  'export function Env() {\n  let api = $state(process.env.PUBLIC_API ?? "none");\n  return <b onClick={() => (api = "")}>{api}</b>;\n}',
+].join("\n"), "far.tsx": far("Badge", "badge"), "far-store.tsx": far("Total", "total"), "far-effect.tsx": far("Tick", "total"), "store.ts": "export const cart = $store({ n: 1 });\n", "total.tsx": 'import { cart } from "./store.ts";\nexport function Total() {\n  return <b>{cart.n}</b>;\n}\nexport function Tick() {\n  let n = $state(0);\n  $effect(() => console.log(n));\n  return <b onClick={() => n++}>x</b>;\n}\n', "badge.tsx": "export function Badge() {\n  let on = $state(false);\n  return <button onClick={() => (on = !on)}>x</button>;\n}\n" });
 after(() => {
   emitter.close();
   removeSite("client-lists");
@@ -243,10 +252,24 @@ describe("the codes a client list reports", () => {
     });
   });
 
+  test("a module-scope value that is changed cannot be shared with a row", () => {
+    for (const [name, value] of [["Pick", "picked"], ["Tick", "ticks"]] as const) {
+      assert.throws(() => emitter.part("scope.tsx", name), new RegExp(`A change of \`${value}\`, .* move to a module of its own`));
+    }
+    assert.deepEqual(emitter.part("scope.tsx", "Fine").diagnostics, []);
+  });
+
+  test("a value of the build in a row's component names the row and a fix that works", () => {
+    const [found] = emitter.part("scope.tsx", "Env").diagnostics;
+    assert.equal(found?.code, "SS1134");
+    assert.match(found?.message ?? "", /^The component `Env`, which runs in the browser because a client-list row uses it, reaches `process`/);
+    assert.match(found?.fix ?? "", /pass it to `Env` as a prop/);
+  });
+
   test("a component of another module, by what it does", () => {
     const codes = (name: string): string[] => emitter.emit(name, { pageModule: false }).diagnostics.map(({ message }) => message.split("\n")[0] as string);
     assert.deepEqual(codes("far.tsx"), []);
-    assert.deepEqual(codes("far-store.tsx"), ["`<Total>` reads a store or a live context, and it is in a row of a list held in state."]);
+    assert.deepEqual(codes("far-store.tsx"), ["`<Total>` uses a store or a live context, and it is in a row of a list held in state."]);
     assert.deepEqual(codes("far-effect.tsx"), ["`<Tick>` calls `$effect`, and it is in a row of a list held in state."]);
   });
 });

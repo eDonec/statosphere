@@ -23,7 +23,7 @@ const folders = readdirSync(fixturesRoot)
   .filter((name) => name !== "diagnostics" && statSync(join(fixturesRoot, name)).isDirectory())
   .sort();
 
-const expectedFiles = new Set(["server.ts", "client.ts", "layout.server.ts"]);
+const expectedFiles = new Set(["server.ts", "client.ts", "parts.ts", "layout.server.ts"]);
 const helpersOf = (name: string): string[] =>
   readdirSync(join(fixturesRoot, name)).filter((file) => file.endsWith(".ts") && !expectedFiles.has(file)).sort();
 
@@ -347,6 +347,12 @@ describe("feature fixtures", () => {
         assert.ok(update || existsSync(clientPath), `${clientPath} is missing, but input.tsx has a live component`);
         expectFile(clientPath, page.client.code);
         assert.deepEqual(slotDisagreements(page.model as ModuleModel, page.server.code, page.client.code), [], "capture slots agree between server.ts and client.ts");
+      }
+      const parts = [...new Set((page.model as ModuleModel).components.flatMap(({ lists }) => lists).flatMap((list) => list.parts).filter(({ file }) => file === "input.tsx").map((part) => part.name))];
+      if (parts.length > 0) {
+        const emitted = parts.map((part) => emitter.part(`${name}/input.tsx`, part));
+        assert.deepEqual(emitted.flatMap(({ diagnostics }) => diagnostics), []);
+        expectFile(join(folder, "parts.ts"), emitted.map(({ code }) => code).join("\n"));
       }
       const hasLayout = `${name}/layout.tsx` in sources;
       const layout = hasLayout

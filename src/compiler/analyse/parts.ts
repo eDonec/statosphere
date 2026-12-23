@@ -70,7 +70,6 @@ function isRowStatement(statement: Node): boolean {
   });
 }
 
-// Whether a row has to keep something for the component between two passes of its list.
 export function keepsInstance(fn: ComponentFunction): boolean {
   let keeps = false;
   walk(fn, (node) => {
@@ -195,6 +194,7 @@ export function numberPart(work: Work, component: ComponentWork): void {
   for (const [handler, { element }] of syntax.handlerFor) {
     handler.element = syntax.marked.get(element) ?? -1;
     handler.delegated = false;
+    if (handler.fired !== undefined) handler.fired = ["isConnected", ...handler.fired];
   }
   component.elements = list.elements;
 }
@@ -203,14 +203,13 @@ const buildOnly: ReadonlySet<string> = new Set(["key", "ref", "use", "load"]);
 
 const unstopped: ReadonlySet<string | undefined> = new Set(["$effect", "$client", "$resource", "$use"]);
 
-// What a live component starts that a row could not stop when the list removes it.
 function startedBy(fn: ComponentFunction, fact: ComponentFact): string | undefined {
   let rune: string | undefined;
   walk(fn, (node) => {
     if (unstopped.has(runeOf(node))) rune ??= runeOf(node);
     return rune === undefined ? undefined : false;
   });
-  return rune === undefined ? (fact.shared ? "reads a store or a live context" : undefined) : `calls \`${rune}\``;
+  return rune === undefined ? (fact.shared ? "uses a store or a live context" : undefined) : `calls \`${rune}\``;
 }
 
 export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact): { part: RowPart; filled: JsxAttribute[] } | "reported" {

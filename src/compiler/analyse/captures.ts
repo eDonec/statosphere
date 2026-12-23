@@ -5,6 +5,7 @@ import ss1130 from "../diagnostics/ss1130.ts";
 import ss1131 from "../diagnostics/ss1131.ts";
 import ss1132 from "../diagnostics/ss1132.ts";
 import ss1133 from "../diagnostics/ss1133.ts";
+import { isChanged } from "./state.ts";
 import ss1134 from "../diagnostics/ss1134.ts";
 import {
   type ArrowFunction,
@@ -467,7 +468,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const name = names.get(id);
     if (name === undefined) continue;
     if (name.class === "node") {
-      reportAt(work, ss1134, id, nodeName(work, id, name));
+      reportAt(work, ss1134, id, nodeName(work, id, name), undefined, false, work.input.part);
       continue;
     }
     const captured = isCapturedModule(name, chainOf(work, id).path);
@@ -654,6 +655,11 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
   if (part !== undefined) {
     const store = [...marked].find((statement) => declaresStore(work, statement));
     if (store !== undefined) refuse(work, store, `A store of its own module that the component \`${part}\`, which a client-list row uses, reaches`, "none");
+    const changed = identifiersIn(work.input.tree).find((id) => {
+      const at = names.get(id)?.declaration?.start;
+      return at !== undefined && isChanged(id) && [...marked].some((statement) => !isImportDeclaration(statement) && statement.getStart() <= at && at < statement.end && topLevelNames(statement).includes(id.text));
+    });
+    if (changed !== undefined) refuse(work, changed, `A change of \`${changed.text}\`, a module-scope value that the component \`${part}\`, which a client-list row uses, also reads and that has to move to a module of its own,`, "none");
   } else reachExports(work, names, marked);
   const sorted = [...marked].sort((a, b) => a.getStart() - b.getStart());
   work.module.clientImports = sorted.filter(isImportDeclaration).map(rangeOf);

@@ -113,8 +113,15 @@ export function writeJoin(out: Splice, component: ComponentModel): void {
     if (channel.kind !== "provider" && told.includes(channel)) out.insert(`${indent}$y${at}.add($flush);\n`);
   });
   const rows = component.lists.filter(hasInstances);
-  if (rows.length > 0 && hasDirty(component)) out.insert(`${indent}$dirty |= ${rows.reduce((all, { mask }) => all | mask, 0)};\n`);
-  if (sharedReads(component).length > 0 || rows.length > 0) out.insert(`${indent}$flush();\n`);
+  const marks = rows.length > 0 && hasDirty(component) ? `${indent}$dirty |= ${rows.reduce((all, { mask }) => all | mask, 0)};\n` : "";
+  const later = hasControls(component);
+  if (!later) out.insert(marks);
+  if (sharedReads(component).length > 0 || (rows.length > 0 && !later)) out.insert(`${indent}$flush();\n`);
+  if (later) out.insert(marks);
+}
+
+export function writeFirstRows(out: Splice, component: ComponentModel): void {
+  if (hasControls(component) && component.controls.written === 0 && !hasDirty(component) && component.lists.some(hasInstances)) out.insert(`${indent}$flush();\n`);
 }
 
 export function leaves(component: ComponentModel): string[] {

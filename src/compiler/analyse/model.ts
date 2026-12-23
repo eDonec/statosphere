@@ -70,7 +70,6 @@ export interface ComponentModel {
   flush: FlushPlan;
   receives: readonly Received[];
   passive: boolean;
-  // Whether a client-list row can hold it as an instance: its markup then has a form without markers.
   inRows: boolean;
   reflects: readonly string[];
   channels: readonly Channel[];
@@ -285,7 +284,6 @@ export interface RowPart {
   name: string;
   literals: readonly { name: string; text: string }[];
   local: string;
-  // Whether each row holds an instance of it, with state or handlers of its own.
   instance: boolean;
 }
 
