@@ -58,7 +58,7 @@ import {
   type Work,
 } from "./index.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
-import { isChain, listForm } from "./lists.ts";
+import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
 import { isHostElement } from "./tags.ts";
 
 export type Region =
@@ -339,7 +339,7 @@ function styleParts(component: ComponentWork, names: Names, expression: JsxExpre
     .filter((initialiser) => readMask(component, names, initialiser) !== 0);
 }
 
-function hostOf(expression: JsxExpression): Node {
+export function hostOf(expression: JsxExpression): Node {
   const parent = expression.parent;
   if (isJsxAttribute(parent)) {
     const opening = parent.parent.parent as JsxTagged;
@@ -356,7 +356,7 @@ function checkBindingRegion(work: Work, component: ComponentWork, expression: Js
   const parent = expression.parent;
   if (isJsxAttribute(parent) && jsxAttributeName(parent) === "key") refuse(work, id, "State read in a `key`", "none");
   const found = bindingAt(component, expression, id);
-  if (found?.branch === undefined && found?.list === undefined && expression.expression !== undefined && holdsJsx(expression.expression)) {
+  if (found?.branch === undefined && found?.list === undefined && found?.clientList === undefined && expression.expression !== undefined && holdsJsx(expression.expression)) {
     refuse(work, id, "A JSX expression that reads state and holds JSX", "none");
   }
   if (jsxPlace(work, expression) === "component-attribute") refuse(work, id, "State read in an attribute passed to a component", 6);
@@ -457,10 +457,11 @@ export function setInlined(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     for (const derived of component.derived) {
       const [read] = derived.reads;
+      const isRead = (part: Range): boolean => read !== undefined && holds(part, read.range);
       const element =
-        component.bindings.find(({ expression }) => read !== undefined && holds(expression, read.range))?.element ??
-        component.conditionals.find(({ test }) => conditionsOf(test).some((condition) => read !== undefined && holds(condition, read.range)))?.sides[0]?.marker;
-      const once = element === undefined ? component.projections.some(({ list }) => read !== undefined && holds(list, read.range)) : !hasLoopLocals(component, element);
+        component.bindings.find(({ expression }) => isRead(expression))?.element ??
+        component.conditionals.find(({ test }) => conditionsOf(test).some(isRead))?.sides[0]?.marker;
+      const once = element === undefined ? component.projections.some(({ list }) => isRead(list)) || component.lists.some(({ source }) => isRead(source)) : !hasLoopLocals(component, element);
       const many = component.elements.find(({ marker }) => marker === element)?.count === "many";
       const chain = isChain(component, names, derived);
       derived.inlined = derived.reads.length === 1 && once && !(chain && many);
@@ -503,7 +504,17 @@ export function classify(work: Work, names: Names): void {
     settleMasks(component, names);
     const expressions = new Set<JsxExpression>();
     for (const { region } of reads) if (region.kind === "jsx") expressions.add(region.expression);
+    const rows: ClientListForm[] = [];
     for (const expression of expressions) {
+      if (rows.some(({ row }) => contains(row, expression))) continue;
+      const clientList = jsxPlace(work, expression) === "child" ? clientListForm(work, component, names, expression) : undefined;
+      if (clientList === "reported") return;
+      if (clientList !== undefined) {
+        rows.push(clientList.form);
+        component.lists.push(clientList.form.model);
+        syntax.bindings.push(...clientList.bindings);
+        continue;
+      }
       if (expression.expression === undefined || jsxPlace(work, expression) === "component-attribute") continue;
       const readsOf = (nodes: readonly Node[]): number =>
         nodes.reduce((mask, node) => mask | readMask(component, names, node), 0);

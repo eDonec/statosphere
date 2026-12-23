@@ -2,6 +2,7 @@ import type { ModuleModel } from "../analyse/model.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
 import { writeAttach } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
+import { needsFlush } from "./flush.ts";
 
 export const devModule = "stato:dev";
 
@@ -19,9 +20,12 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   const { sourceText: source, model } = input;
   const out = createSplice(source);
   if (model.components.some((component) => component.live && component.dev)) {
-    out.insert(`import { $find, $freeze, $instance, $loop, $same, $shown } from "${devModule}";\n`);
+    out.insert(`import { $find, $freeze, $instance, $keys, $loop, $same, $shown } from "${devModule}";\n`);
   }
-  if (model.components.some((component) => component.live && component.bindings.some(({ target }) => target.kind === "url"))) {
+  const lists = model.components.filter((component) => component.live && needsFlush(component)).flatMap((component) => component.lists);
+  if (lists.length > 0) out.insert('import { reconcile as $reconcile } from "stato:helper/reconcile";\n');
+  const bindings = [...model.components.filter((component) => component.live).flatMap((component) => component.bindings), ...lists.flatMap((list) => list.bindings)];
+  if (bindings.some(({ target }) => target.kind === "url")) {
     out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
   }
   const kept = [...model.clientImports, ...model.clientScope];

@@ -6,20 +6,40 @@ import {
   importedAs,
   isHostTag,
   isIdentifier,
+  isMapCallback,
+  isSourceFile,
   type JsxTagged,
   jsxOpenings,
   jsxTagName,
+  type Node,
+  runeOf,
   type SourceFile,
+  walk,
 } from "../ts/nodes.ts";
 import type { Liveness } from "./facts.ts";
 import { liveComponents, refuse, reportAt, type Work } from "./index.ts";
 import { isHostElement } from "./tags.ts";
 
-export function readsFacts(tree: SourceFile): boolean {
-  return jsxOpenings(tree).some((opening) => !isHostTag(opening) && findJsxAttribute(opening, "load") !== undefined);
+function inMapCallback(node: Node): boolean {
+  for (let current = node.parent; current !== undefined && !isSourceFile(current); current = current.parent) if (isMapCallback(current)) return true;
+  return false;
 }
 
-function livenessOf(work: Work, opening: JsxTagged): Liveness | undefined {
+function holdsState(tree: SourceFile): boolean {
+  let found = false;
+  walk(tree, (node) => {
+    if (runeOf(node) === "$state") found = true;
+    return found ? false : undefined;
+  });
+  return found;
+}
+
+export function readsFacts(tree: SourceFile): boolean {
+  const components = jsxOpenings(tree).filter((opening) => !isHostTag(opening));
+  return components.some((opening) => findJsxAttribute(opening, "load") !== undefined) || (components.some(inMapCallback) && holdsState(tree));
+}
+
+export function livenessOf(work: Work, opening: JsxTagged): Liveness | undefined {
   const { tree, facts } = work.input;
   const { tagName } = opening;
   if (!isIdentifier(tagName)) return undefined;

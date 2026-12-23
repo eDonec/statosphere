@@ -38,7 +38,7 @@ import { checkControls, findControls } from "./controls.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
 import { setIds } from "./ids.ts";
-import { type ListForm, setProjections } from "./lists.ts";
+import { type ClientListForm, type ClientListWork, type ListForm, setProjections } from "./lists.ts";
 import { checkLoad } from "./load.ts";
 import { numberMarkers } from "./markers.ts";
 import type {
@@ -133,6 +133,10 @@ export interface BindingSyntax {
   parts?: readonly Node[] | undefined;
   branch?: BranchForm | undefined;
   list?: ListForm | undefined;
+  clientList?: ClientListForm;
+  // The client list whose row holds the expression, and whether it is the `key` of that row.
+  inRow?: ClientListForm;
+  key?: true;
   control?: boolean;
 }
 
@@ -175,6 +179,7 @@ export interface ComponentWork {
   elements: MarkedElement[];
   conditionals: Conditional[];
   projections: Projection[];
+  lists: ClientListWork[];
   bindings: Binding[];
   handlers: Handler[];
   captures: Capture[];

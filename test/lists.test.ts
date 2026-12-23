@@ -67,7 +67,6 @@ const tainted: readonly (readonly [string, string])[] = [
   ["a module-scope source over another", `const RAW = ${secret} ?? "[]";\nconst ALL = JSON.parse(RAW) as Row[];\n${list("ALL.filter((r) => r.id > 1).slice(n)")}`],
 ];
 const refused: readonly (readonly [string, string, RegExp])[] = [
-  ["a list held in state", inline("{[...q].map((c) => <li key={c}>{c}</li>)}").replace("[...q]", "(items as string[])").replace("let n =", "let items = $state<string[]>([]);\n  let n ="), /array held in state.*Milestone 5/],
   ["a list that is not a chain", inline("<ul>{rows.flatMap((r) => (n ? [r] : [])).map((r) => <li key={r.id}>x</li>)}</ul>"), /not a chain/],
   ["a projection in a loop", inline("{rows.map((o) => <ul>{rows.slice(n).map((r) => <li key={r.id}>x</li>)}</ul>)}"), /inside a loop/],
   ["a projection in `<svg>`", inline("<svg>{rows.slice(n).map((r) => <circle key={r.id} />)}</svg>"), /inside `<svg>` or `<math>`/],

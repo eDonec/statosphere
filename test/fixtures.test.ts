@@ -291,18 +291,19 @@ async function importDefault(path: string): Promise<Component> {
 
 function withLookups(client: string): string {
   return client.split(/(?=export function)/).map((code) => {
-    const id = /const \$one = \(\$n\) => \$root\.querySelector\("\[data-r=([a-z]+)" \+ \$n \+ "\]"\);/.exec(code)?.[1];
+    const id = /const \$(?:one|q) = \(\$n\) => \$(?:root|row)\.querySelector\("\[data-r=([a-z]+)" \+ \$n \+ "\]"\);/.exec(code)?.[1];
     const event = /const \$in = \(\$n\) => \$ev\.target\.closest\("\[data-r=([a-z]+)"/.exec(code)?.[1];
-    return code.replace(/\$in\((\d+)\)/g, (_whole, marker: string) => `$ev.target.closest("[data-r=${event}${marker}]")`).replace(/\$one\((\d+)\)/g, (_whole, marker: string) => `$root.querySelector("[data-r=${id}${marker}]")`);
+    return code.replace(/\$in\((\d+)\)/g, (_whole, marker: string) => `$ev.target.closest("[data-r=${event}${marker}]")`).replace(/\$(?:one|q)\((\d+)\)/g, (_whole, marker: string) => `$root.querySelector("[data-r=${id}${marker}]")`);
   }).join("");
 }
 
 function unmatchedMarkers(html: string, code: string): string[] {
   const client = withLookups(code);
   const wrappers = new Set([...html.matchAll(/<span data-r="([^"]+)">/g)].map((match) => match[1]));
+  const rows = new Set([...html.matchAll(/ data-r="([^"]+)" data-k="|<template data-t="[^"]+"><\w+[^>]* data-r="([^"]+)"/g)].map((match) => match[1] ?? match[2]));
   return [...html.matchAll(/ data-r="([^"]+)"/g)]
     .map((match) => match[1] as string)
-    .filter((marker) => !wrappers.has(marker) && !new RegExp(`[",]\\[data-[rt]=${marker}\\][",]`).test(client));
+    .filter((marker) => !wrappers.has(marker) && !(rows.has(marker) && client.includes("$row.")) && !new RegExp(`[",]\\[data-[rt]=${marker}\\][",]`).test(client));
 }
 
 function slotDisagreements(model: ModuleModel, server: string, client: string): string[] {

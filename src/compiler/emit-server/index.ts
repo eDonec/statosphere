@@ -31,7 +31,7 @@ import {
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
 import { findHeadTarget } from "./head.ts";
-import { emitJsx, type LiveParts, literal, type Piece, type ServerEmit } from "./jsx.ts";
+import { emitJsx, type LiveParts, literal, type Piece, type ServerEmit, type SideState } from "./jsx.ts";
 import { markerParts, rootPart } from "./markers.ts";
 
 export interface EmitServerInput {
@@ -104,10 +104,11 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
   const live = model?.components.filter((component) => component.live) ?? [];
   if (live.length === 0) return undefined;
   const roots = new Map<number, ComponentModel>(live.map((component) => [component.root.start, component]));
+  const elementsOf = (component: ComponentModel): MarkedElement[] => [...component.elements, ...component.lists.flatMap(({ elements }) => elements)];
   const marked = new Map<number, [ComponentModel, MarkedElement]>(
-    live.flatMap((component) => component.elements.map((element): [number, [ComponentModel, MarkedElement]] => [element.opening.start, [component, element]])),
+    live.flatMap((component) => elementsOf(component).map((element): [number, [ComponentModel, MarkedElement]] => [element.opening.start, [component, element]])),
   );
-  const bound = live.flatMap((component) => component.bindings).map(({ expression }) => expression);
+  const bound = live.flatMap((component) => [...component.bindings, ...component.lists.flatMap(({ bindings }) => bindings)]).map(({ expression }) => expression);
   const ownerOf = (node: Node): ComponentModel => {
     const at = node.getStart();
     return live.find(({ root }) => root.start <= at && at < root.end) as ComponentModel;
@@ -133,7 +134,9 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       }
       return undefined;
     },
-    isRow: (element: Node) => live.some(({ projections }) => projections.some(({ row }) => isAt(element, row))),
+    clientList: (expression: Node) => live.flatMap(({ lists }) => lists).find(({ site }) => isAt(unwrapAll(expression), site)),
+    isRow: (element: Node, side: SideState) =>
+      live.some(({ projections, lists }) => projections.some(({ row }) => isAt(element, row)) || (side !== "off" && lists.some(({ row }) => isAt(element, row)))),
     wrapper(expression: Node): readonly Piece[] | undefined {
       const found = marked.get(expression.getStart());
       return found?.[1].wrapper === true ? markerParts(out, helpers, found[0], found[1], source) : undefined;
@@ -145,7 +148,10 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       return markerParts(out, helpers, component, component.elements.find((element) => element.marker === marker) as MarkedElement, source);
     },
     last: (side: Node) =>
-      Math.max(...ownerOf(side).elements.filter(({ opening }) => side.getStart() <= opening.start && opening.start < side.end).map(({ marker }) => marker)),
+      Math.max(
+        ...elementsOf(ownerOf(side)).filter(({ opening }) => side.getStart() <= opening.start && opening.start < side.end).map(({ marker }) => marker),
+        ...ownerOf(side).lists.filter(({ site }) => side.getStart() <= site.start && site.start < side.end).map(({ marker }) => marker),
+      ),
     markerOf: (marker: number, side: Node) => markerOf(ownerOf(side), marker),
   };
 }

@@ -1,4 +1,4 @@
-import type { Conditional, Projection, TagUse } from "../analyse/model.ts";
+import type { ClientList, Conditional, Projection, TagUse } from "../analyse/model.ts";
 import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
@@ -35,7 +35,7 @@ import {
   significant,
 } from "../ts/nodes.ts";
 import { writeBranch } from "./branches.ts";
-import { writeList } from "./lists.ts";
+import { writeList, writeRows } from "./lists.ts";
 import { type HeadKey, type HeadTarget, headKey, headToken } from "./head.ts";
 
 export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
@@ -60,7 +60,8 @@ export interface LiveParts {
   skipsHandlers(opening: JsxTagged): boolean;
   island(opening: JsxTagged): boolean;
   projection(expression: Node): [Projection, number] | undefined;
-  isRow(element: Node): boolean;
+  clientList(expression: Node): ClientList | undefined;
+  isRow(element: Node, side: SideState): boolean;
   wrapper(expression: Node): readonly Piece[] | undefined;
   branch(expression: Node): Conditional | undefined;
   isBinding(expression: Node): boolean;
@@ -112,7 +113,7 @@ export function writePieces(e: ServerEmit, pieces: readonly Piece[]): void {
 export function emitJsx(e: ServerEmit, node: JsxNode): void {
   const pieces: Piece[] = [];
   nodePieces(e, node, pieces);
-  const key = !isJsxFragment(node) && e.live?.isRow(node) === true ? findJsxAttribute(openingOf(node), "key") : undefined;
+  const key = !isJsxFragment(node) && e.live?.isRow(node, e.side) === true ? findJsxAttribute(openingOf(node), "key") : undefined;
   if (key !== undefined) {
     e.helpers.add("$row");
     e.out.insert("$row(");
@@ -158,6 +159,11 @@ function childPieces(e: ServerEmit, child: Child, pieces: Piece[]): void {
     const projection = e.live?.projection(expression);
     if (projection !== undefined) {
       pieces.push(() => writeList(e, expression, ...projection));
+      return;
+    }
+    const list = e.live?.clientList(expression);
+    if (list !== undefined) {
+      pieces.push(() => writeRows(e, expression, list));
       return;
     }
     const wrapper = e.live?.wrapper(node);

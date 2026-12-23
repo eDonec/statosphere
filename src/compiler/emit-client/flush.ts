@@ -6,12 +6,12 @@ import { bindingStatement } from "./bindings.ts";
 import { copiesAround, sharedLoop, sideTest, writeConditionalBlock } from "./branches.ts";
 import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
-import { writeProjection } from "./lists.ts";
+import { writeClientList, writeProjection } from "./lists.ts";
 
 const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
-  const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.projections.length > 0 || component.effects.some((effect) => effect.mask !== 0);
+  const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.projections.length > 0 || component.lists.length > 0 || component.effects.some((effect) => effect.mask !== 0);
   return updates && (component.assignments.length > 0 || hasControls(component));
 }
 
@@ -23,7 +23,7 @@ function passesValue(component: ComponentModel): boolean {
   return component.runs.some((run) => run.value || run.awaits.length > 0) || component.clientFunctions.some(({ wrapper }) => wrapper?.value === true && !wrapper.guarded);
 }
 
-function writeValue(out: Splice, component: ComponentModel, source: string, binding: Binding): void {
+export function writeValue(out: Splice, component: ComponentModel, source: string, binding: Binding): void {
   const { target } = binding;
   if (target.kind !== "class" || target.form !== "literal") {
     copyCode(out, component, source, binding.expression);
@@ -43,8 +43,11 @@ function writeValue(out: Splice, component: ComponentModel, source: string, bind
   out.insert('].filter(Boolean).join(" ")');
 }
 
-function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string): void {
-  const html = binding.element === -1 ? component.rootHtml : (elementOf(component, binding.element)?.html ?? true);
+function isHtml(component: ComponentModel, { element }: Binding): boolean {
+  return element === -1 ? component.rootHtml : (elementOf(component, element)?.html ?? true);
+}
+
+export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
   const parts = bindingStatement(binding.target, binding.shape, html, el, valueSlot).split(valueSlot);
   out.insert(depth);
   parts.forEach((part, at) => {
@@ -93,7 +96,8 @@ export function writeCheck(out: Splice, component: ComponentModel, source: strin
 export function writeChecks(out: Splice, component: ComponentModel, source: string): void {
   const single = component.elements
     .filter(({ count, marker }) => count === "one" && sideOf(component, marker) !== marker)
-    .map(({ marker }) => `[${marker}, ${lookupName(marker)}]`);
+    .map(({ marker }) => `[${marker}, ${lookupName(marker)}]`)
+    .concat(needsFlush(component) ? component.lists.map(({ marker }) => `[${marker}, $t${marker}]`) : []);
   if (single.length > 0) out.insert(`${indent}$find(${JSON.stringify(component.id)}, [${single.join(", ")}]);\n`);
   for (const binding of component.bindings) {
     if (copiesAround(component, binding.element) === undefined) writeCheck(out, component, source, binding, indent);
@@ -141,6 +145,8 @@ export function writeBlocks(out: Splice, component: ComponentModel, source: stri
       writeProjection(out, component, source, block, mask, depth);
     } else if ("sides" in block) {
       writeConditionalBlock(out, component, source, block, mask, depth);
+    } else if ("list" in block) {
+      writeClientList(out, component, source, block, mask, depth);
     } else if (block.mask === undefined) {
       writeBlock(out, component, source, block.bindings, depth);
     } else {

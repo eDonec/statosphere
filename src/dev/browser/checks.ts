@@ -44,6 +44,18 @@ export function $shown(element: HTMLElement | null, component: string, binding: 
   if (display !== "none") report("SS4003", component, binding, [display]);
 }
 
+export function $keys(component: string, list: number, keys: readonly unknown[]): void {
+  const seen = new Set<string>();
+  for (const key of keys) {
+    const text = String(key);
+    if (key == null || seen.has(text)) {
+      report("SS4005", component, list, [key == null ? text : JSON.stringify(text)]);
+      return;
+    }
+    seen.add(text);
+  }
+}
+
 const maxPasses = 100;
 
 // True when the flush of a component has run its hundredth pass and must end.

@@ -6,7 +6,7 @@ import type { Binding, ConditionalBlock, FlushBlock } from "./model.ts";
 const removalEvents: ReadonlySet<string> = new Set(["blur", "change", "focusout"]);
 
 function movesRunHandlers(component: ComponentWork): boolean {
-  if (component.conditionals.length === 0 && component.projections.length === 0) return false;
+  if (component.conditionals.length === 0 && component.projections.length === 0 && component.lists.length === 0) return false;
   return (
     component.handlers.some((handler) => removalEvents.has(handler.event)) ||
     component.runs.length > 0 ||
@@ -15,7 +15,7 @@ function movesRunHandlers(component: ComponentWork): boolean {
 }
 
 // A control is written after the other bindings of its element and of what it holds: they can limit or remove its value.
-function placeInFlush(component: ComponentWork, binding: Binding): number {
+export function placeInFlush(component: ComponentWork, binding: Binding): number {
   const found = component.syntax.bindingFor.get(binding);
   return found?.control === true ? found.element.end : binding.expression.start;
 }
@@ -25,6 +25,7 @@ function blocksOf(component: ComponentWork, scope: number | undefined, masked: b
     ...component.bindings.map((binding, index) => ({ at: placeInFlush(component, binding), side: sideOf(component, binding.element), binding, index })),
     ...component.conditionals.map((conditional, index) => ({ at: conditional.site.start, side: conditional.scope, conditional, index })),
     ...component.projections.map((projection, index) => ({ at: projection.site.start, side: projection.scope, projection, index })),
+    ...component.lists.map((list, index) => ({ at: list.site.start, side: list.scope, list, index })),
   ];
   const blocks: FlushBlock[] = [];
   for (const item of items.filter(({ side }) => side === scope).sort((a, b) => a.at - b.at)) {
@@ -34,6 +35,10 @@ function blocksOf(component: ComponentWork, scope: number | undefined, masked: b
     }
     if ("projection" in item) {
       blocks.push({ mask: masked ? item.projection.mask : undefined, projection: item.index });
+      continue;
+    }
+    if ("list" in item) {
+      blocks.push({ mask: masked ? item.list.mask : undefined, list: item.index });
       continue;
     }
     const mask = masked ? item.binding.mask : undefined;
@@ -58,7 +63,7 @@ function conditionalBlock(component: ComponentWork, index: number, masked: boole
 
 export function planFlush(work: Work): void {
   for (const component of liveComponents(work)) {
-    const masks = new Set([...component.bindings, ...component.conditionals, ...component.projections].map(({ mask }) => mask));
+    const masks = new Set([...component.bindings, ...component.conditionals, ...component.projections, ...component.lists].map(({ mask }) => mask));
     const reentrant = movesRunHandlers(component);
     const masked = masks.size > 1 || reentrant || component.effects.some((effect) => effect.mask !== 0);
     component.flush = { blocks: blocksOf(component, undefined, masked), reentrant };

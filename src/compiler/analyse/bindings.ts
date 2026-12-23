@@ -12,6 +12,7 @@ import {
   isIdentifier,
   isJsxAttribute,
   isJsxElement,
+  isLiteralInitialiser,
   isObjectLiteralExpression,
   isPropertyAssignment,
   isSourceFile,
@@ -32,8 +33,9 @@ import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
 import { callsMask, maskOf } from "./classify.ts";
 import { inputType, isControl } from "./controls.ts";
+import { placeInFlush } from "./flush.ts";
 import { type BindingSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
-import { checkListPosition } from "./lists.ts";
+import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
@@ -91,7 +93,7 @@ function classEntries(work: Work, value: Node): ClassEntry[] | undefined {
 
 function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, target: BindingTarget, value: Node, mask: number): void {
   const binding: Binding = { element: -1, target, expression: rangeOf(value), shape: "general", mask };
-  component.bindings.push(binding);
+  (found.inRow?.model.bindings ?? component.bindings).push(binding);
   component.syntax.bindingFor.set(binding, { ...found, value });
   nodes.push(value);
 }
@@ -103,7 +105,7 @@ function styleEntries(work: Work, component: ComponentWork, names: Names, nodes:
     const initialiser = (entry as { initializer: Expression }).initializer;
     const read = maskOf(component, names, initialiser);
     const mask = read.reads | callsMask(read.calls, "reads");
-    if (mask !== 0) add(component, nodes, found, { kind: "style", form: "literal", property: key as string }, initialiser, mask);
+    if (found.inRow === undefined ? mask !== 0 : !isLiteralInitialiser(unwrap(initialiser))) add(component, nodes, found, { kind: "style", form: "literal", property: key as string }, initialiser, mask);
   }
 }
 
@@ -135,10 +137,11 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         checkBranchPosition(work, component, expression);
         continue;
       }
-      if (found.list !== undefined) {
-        checkListPosition(work, component, expression);
+      if (found.list !== undefined || found.clientList !== undefined) {
+        checkListPosition(work, component, expression, found.list === undefined ? "A client list" : "A projection");
         continue;
       }
+      if (found.key === true) continue;
       const value = expression.expression as Expression;
       const parent = expression.parent;
       if (isJsxAttribute(parent)) {
@@ -150,11 +153,12 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const control = oneAnswer(work, opening, (name) => isControl(name, lower), `\`${lower}\` bound to state`);
         if (control === undefined) continue;
         if (control) {
+          if (found.inRow !== undefined) checkRowControl(work, names, parent, value);
           if (lower === "value" && inputType(opening) === "file") refuse(work, parent, "`value` bound to state on a file input, which a page may not set,", "none");
           add(component, nodes, { ...found, control }, { kind: "property", name: lower }, value, found.reads);
           continue;
         }
-        if (lower === "srcdoc") refuse(work, parent, "An `srcdoc` attribute bound to state", "none");
+        if (lower === "srcdoc") refuse(work, parent, found.inRow === undefined ? "An `srcdoc` attribute bound to state" : "An `srcdoc` attribute filled in a client-list row", "none");
         const inner = unwrap(value);
         if (tags.some((name) => isUrlAttribute(lower, name))) {
           add(component, nodes, found, { kind: "url", name: lower, media: tags.every((name) => isMediaUrl(lower, name)) }, value, found.reads);
@@ -177,7 +181,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
       const host = isHostElement(work.tags, parent.openingElement);
       if (!host || significant(parent.children).length !== 1) {
         const tag = jsxTagName(parent.openingElement);
-        const bare = host && oneAnswer(work, parent.openingElement, (name) => unwrappable.has(name), "text bound to state beside other children");
+        const bare = host && oneAnswer(work, parent.openingElement, (name) => unwrappable.has(name), found.inRow === undefined ? "text bound to state beside other children" : "text filled beside other children");
         if (bare === undefined) continue;
         if (bare || !isHtml(work, expression, component.syntax.rootElement as HostElement)) {
           refuse(work, expression, `A text binding that needs a \`<span>\` wrapper in \`<${tag}>\``, "none");
@@ -187,6 +191,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
       add(component, nodes, found, { kind: "text" }, value, found.reads);
     }
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);
+    for (const { bindings } of component.lists) bindings.sort((a, b) => placeInFlush(component, a) - placeInFlush(component, b));
   }
   return nodes;
 }
@@ -211,6 +216,7 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
       const type = types.get(node);
       binding.shape = type === undefined ? "general" : work.input.queries.shape(type);
       const { target, shape } = binding;
+      if (target.kind === "text" && found.inRow !== undefined && !isRowText(work, node, type)) continue;
       if (target.kind === "text" && shape !== "string" && shape !== "number") {
         refuse(work, node, "A text binding whose type is not `string` or `number`", "none");
       }

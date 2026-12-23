@@ -61,7 +61,7 @@ export function dataVForm(shapes: readonly Shape[]): "s" | "n" | "j" {
   return "j";
 }
 
-export type NameClass = "own" | "local" | "bundled" | "global" | "instance" | "iteration" | "node";
+export type NameClass = "own" | "local" | "bundled" | "global" | "instance" | "iteration" | "row" | "node";
 
 export interface NameInfo {
   class: NameClass;

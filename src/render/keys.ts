@@ -21,21 +21,23 @@ export function checkCount(place: ListPlace, rows: number): void {
   report(place, { code: ss3030.code, severity: ss3030.severity, message: ss3030.message(rows), fix: ss3030.fix(rows) });
 }
 
-function problemOf(items: readonly unknown[], keys: readonly unknown[]): KeyProblem | undefined {
+function problemOf(items: readonly unknown[] | undefined, keys: readonly unknown[]): KeyProblem | undefined {
   const seen = new Set<string>();
   const values = new Set<unknown>();
   for (const [index, key] of keys.entries()) {
     if (typeof key !== "string" && typeof key !== "number") return { kind: "invalid", found: key === null ? "null" : typeof key };
     const text = String(key);
     if (seen.has(text)) return { kind: "repeated", key: JSON.stringify(text) };
-    if (values.has(items[index])) return { kind: "item", key: JSON.stringify(text) };
     seen.add(text);
+    if (items === undefined) continue;
+    if (values.has(items[index])) return { kind: "item", key: JSON.stringify(text) };
     values.add(items[index]);
   }
   return undefined;
 }
 
-export function checkKeys(place: ListPlace, items: readonly unknown[], keys: readonly unknown[]): void {
+// Without `items` the same item may stand in the list twice.
+export function checkKeys(place: ListPlace, items: readonly unknown[] | undefined, keys: readonly unknown[]): void {
   const problem = problemOf(items, keys);
   if (problem !== undefined) report(place, { code: ss2040.code, severity: ss2040.severity, message: ss2040.message(problem), fix: ss2040.fix(problem) });
 }
