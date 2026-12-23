@@ -2,7 +2,7 @@
 
 - **Written against:** `0fd66a6`, the head of pull request 10 (`feat/event-types`), which stands on `e713f56` of `master`
 - **Approved by the owner:** 2026-12-23, in advance and unread: "plan out the next milestone and build it in one go, I will not be around to answer any of your questions so pick the best defaults and move on, just keep a note of it in the PR". The owner's message names M4, which was merged and walked on 2026-12-22, so the next milestone is taken to be M5. Every row of "Decisions" is therefore a proposal until the owner merges the pull request.
-- **Readiness review:** see "Review" at the end of this file.
+- **Readiness review:** 2026-12-23, the implementation-readiness reviewer of the EGM review, 25 findings, each resolved in "After the readiness review" and under "Review".
 
 A milestone file never introduces a decision. The questions M5 met are the rows of "Decisions"; each is recorded in `SPEC.md` (section 28.2 and the section it changes) or in the 1.0 design, in the first commits of the branch.
 
@@ -57,7 +57,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | L9 | B | A component in a row: a live component is `SS1311`; any other component tag is refused by position until M6, which inlines static components | Inline now: the callee may live in another module and needs its own skeleton and fill, which is the component-boundary work of M6 |
 | L10 | B | `SS1312` is a `.map()` that holds JSX inside a row, whatever its receiver: each of its rows would be created in the browser | Allow a `.map()` over a build-time array in a row: the skeleton would need a loop, and the data flattens into the one list |
 | L11 | B | The callback is written in place, takes at most two parameters, and its body is an expression or one `return`. The row is one host element (`SS1300`) with a `key` (`SS1301`). A `key` may read the callback's parameters and captures, never state | Statements before the `return`: they would be copied into the fill and the key function both |
-| L12 | B | At build, keys are checked as in a projection (`SS2040`). `SS3030` does not apply: a client list has no row limit | |
+| L12 | B | At build a key must be a string or a number and may not repeat (`SS2040`). The same item twice is allowed, since a row is found by its key, and `SS3030` does not apply: a client list has no row limit | The whole check of a projection: `["a", "a"].map((s, i) => <li key={i}>)` would fail the build and be legal in the browser |
 | L13 | B | In a row these are refused by position: a `ref`, and a control whose `value` or `checked` is bound to a state variable alone (8.9 reads such state back from one control) | Read state back from the first row: the rows change, so no control is "the" control |
 | L14 | B | The dev check `SS4001` does not cover the bindings of a row in M5 | Run every row's fill against a copy at attach: the first flush that touches the list does the same work for real |
 
@@ -89,13 +89,36 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | Q7 | B | `name.refresh` as the whole value of an `on*` attribute is a handler (9.1) with a direct listener. The event is not passed to it | |
 | Q8 | B | `SS4006` is reported in dev when a fetcher returns without having read `signal` from its argument | Detect a `fetch` call without the signal in the source: a fetcher may hand the request to a function in another module |
 
+### After the readiness review
+
+| # | Kind | Decision | Other option, and why it was not chosen |
+| - | ---- | -------- | --------------------------------------- |
+| A1 | B | `$resource` makes a component live, as the glossary of `SPEC.md` 3 already says, and its writes count as assignments: the component has a flush and a dirty variable whenever a binding, an effect or a list reads a member | |
+| A2 | B | A call `name.refresh()` in client code is an assignment of `loading` for the run and flush rules of 8.11, so the code that calls it flushes as it would after `loading = true`. As the whole value of an `on*` attribute the listener calls it and flushes. `name.refresh` named as a value anywhere else is refused by position; write `() => name.refresh()`. A call of `refresh()` adds no dependency to the effect that makes it | A flush inside `refresh` itself: it would run in the middle of the flush that an effect calls it from |
+| A3 | B | The writes of a resource follow 8.2 as source assignments do: a write that does not change the value marks nothing dirty where an effect reads that member | Always mark: an effect that reads `loading` would run again with no change |
+| A4 | B | In dev, disposing an instance aborts the request in flight and drops its controller, so the request settles into nothing. `SS4006` looks at the fetcher's synchronous return: a fetcher that first reads `signal` after an `await` is reported | |
+| A5 | B | A control's `value` or `checked` in a row is written by the fill only. The write at attach and at `pageshow` (8.9, 10.2 step 4) does not reach into rows | Run the list at `pageshow` when a row holds a control: the rows the build wrote already hold the build's values |
+| A6 | B | The root of a row is filled through the row itself. It carries `data-r` when it has a handler or a binding, as any element does, and `data-k` is its last attribute: author's attributes, then `data-r`, then `data-k` | |
+| A7 | B | A client list makes the flush re-entrant, as a branch and a projection do: removing a row that holds the focus fires `blur`, `focusout` and `change` in the middle of the pass | |
+| A8 | B | A list inside a branch is a block of its side: it runs while the side is shown and when the side moves in, which then creates the rows. At build a side that is not shown writes the row template and no rows, whatever the source holds | |
+| A9 | B | A source written with `?.map` that is `null` or `undefined` is an empty list, at build and in the browser. Without `?.` nothing is added: `stato check` already reports a source that may be `undefined` | Refuse by type: the optional chain is how a resource without `initial` is written outside a branch |
+| A10 | B | In a row the fill uses the statements of 8.4 and 8.6 unchanged, so a text child whose type is not `string` or `number` is the plain refusal of 8.6 unless L8 makes it `SS1310`. Two statements differ in a row. A URL attribute always takes the general form, with the value as a string, because the data comes from outside the program. And a URL attribute is written only when it differs from the attribute the element has, so a pass does not reload a `<video>`, an `<iframe>` or an `<object>` | The short URL form where the type allows: `image: null` in a response typed `string` would throw inside the pass |
+| A11 | B | Handlers of one event that nest are direct (9.2), so in a row they are refused like any direct handler, and so is a row handler under a handler of the same event outside the row. `name.refresh` as the whole value of an `on*` attribute in a row is refused the same way. The error is on the handler in the row | Delegate nested handlers in a row in bubbling order: 9.2 leaves that order to the browser |
+| A12 | B | When no item of the source has the row's key, the handler does not run | Run it with no item: its body would throw on the first read |
+| A13 | B | When items have equal keys, which of them keeps the element it had is not defined: rows with an equal key may be replaced at every pass. An item that is not an object makes the author's key expression throw, as it would anywhere; the pass ends and the list keeps the rows it had, filled as far as the pass went | |
+| A14 | B | `value` or `checked` bound to a member of a resource alone is refused, since 8.9 would assign the member from the control. `name.value.push()` and the other mutating methods are `SS1102`, as on state. A source that leaves the chain of L1, such as `items.concat(x).map()` or `items.flatMap(f).map()`, stays the refusal of M4 | |
+| A15 | B | The options of a resource may be left out: `$resource(fetcher)` is `when: "attach"` with no `initial` | |
+| A16 | B | The row template is an element of the list's parent, so `:last-child`, `:only-child` and `:nth-last-child()` do not see the last row as last. `:last-of-type` does. This is the cost 28.1, item 1, names for the text wrapper | |
+| A17 | S | A client list is a record of its own in the model: the template's marker, the `.map()` call, the receiver, the key, the row, the names of the callback's parameters, its mask and its side, and the elements, bindings and conditionals of its row. None of these enters the component's own lists of elements, bindings and conditionals, so the lookups at attach, `data-i`, `data-v`, `$find` on row markers and `SS4001` never see them. A handler in a row is an entry of the component's handlers with the list it belongs to. The names of the callback are a class of their own in `captures.ts`, never captured. `$find` checks the list's template | The loop machinery with a flag: every stage that reads `count === "many"` would learn the exception |
+| A18 | S | Signatures. `$rows(ctx, file, start, end, marker, items, row, skeleton)`, where `items` is `null` in a side that is not shown, `row` returns what `$row` returns and `skeleton` is the row's static HTML. In dev, `$keys(component, list, keys)` and `$signal(component, index, signal)`, which returns the object the fetcher is given. In a chunk, `$at<marker>(element)` returns the item and its index, or nothing. The helper imports are `reconcile as $reconcile` and `safeUrl as $safeUrl`, because an author may use the plain names. A client list does not force the data island: its captures follow 8.8 | |
+
 ### Sizes
 
 | # | Kind | Decision | Other option, and why it was not chosen |
 | - | ---- | -------- | --------------------------------------- |
 | Z1 | B | The ceiling of the `reconcile` helper is corrected from 400 to 450 bytes: the helper measures 450. A helper's size is that of its module bundled alone and minified. 25.1 has each design target measured, and corrected if need be, by the milestone that builds it, as M3 did for `AmbientVideo`. This one is for the owner to confirm | Drop the rule that the focused row never moves (about 50 bytes) or the handling of equal keys (about 30 bytes): the first is the exit test, and without the second a hostile response grows the list at every refresh |
 | Z2 | B | The `safeUrl` helper keeps its ceiling of 150 bytes and measures 149, after U2 | |
-| Z3 | B | The inline cost of a resource is the size of a component with one resource less the size of the same component with three state variables in its place. The ceiling of 350 bytes stands unless the measurement at the gate says otherwise, and then the figure goes to the owner | |
+| Z3 | B | The inline cost of a resource is the size of a component with one resource less the size of its twin with three state variables. Both are sources in `test/sizes.test.ts`. The first holds `const r = $resource(({ signal }) => fetch("/api/x", { signal }).then((x) => x.json() as Promise<string[]>), { initial })`, shows `r.value.length` as text, binds `aria-busy` to `r.loading` and `hidden` to `!r.error`, and has a button with `onClick={r.refresh}`. The twin holds three `$state` variables with the same three bindings and a button whose handler sets the second to `true`. The fetcher's own text counts. The ceiling of 350 bytes stands unless the measurement at the gate says otherwise, and then the figure goes to the owner | |
 
 ### Structure
 
@@ -113,9 +136,9 @@ By position, with a plain error and no `SS` code (`SPEC.md` 26). No milestone is
 
 - A component in a client-list row that is not live: M6 (L9).
 - A client list in a loop, in the children of a component, inside `<svg>` or `<math>`, in a branch with several copies, or not a child of a host element (L2).
-- A callback of a client list with a third parameter, or with statements before its `return` (L11).
-- In a row: a handler that cannot be delegated (L7), a `ref`, and `value` or `checked` bound to a state variable alone (L13).
-- `$resource` outside the form of Q1, a use of a resource other than its four members, and an assignment to a member (Q2).
+- A callback of a client list with a third parameter, or with statements before its `return`, and a `key` that reads state (L11).
+- In a row: a handler that cannot be delegated (L7, A11), a `ref`, and `value` or `checked` bound to a state variable alone (L13).
+- `$resource` outside the form of Q1, a use of a resource other than its four members, an assignment to a member (Q2), `refresh` named as a value outside an `on*` attribute (A2), and `value` or `checked` bound to a member alone (A14).
 
 ## Design
 
@@ -124,11 +147,11 @@ By position, with a plain error and no `SS` code (`SPEC.md` 26). No milestone is
 The component of 11.2, with a branch in its row and a resource behind it, compiles to this shape. Names are the emitter's; the minifier shortens them.
 
 ```js
-import { reconcile } from "stato:helper/reconcile";
-import { safeUrl } from "stato:helper/safe-url";
+import { reconcile as $reconcile } from "stato:helper/reconcile";
+import { safeUrl as $safeUrl } from "stato:helper/safe-url";
 
 export function $ProductList($root) {
-  const [$p0] = JSON.parse($root.querySelector("[data-d]").textContent);
+  const [$p0] = JSON.parse($root.dataset.p ?? $root.querySelector("[data-d]").textContent);
   let $rv_products = $p0, $rl_products = false, $re_products, $rc_products;
   let $dirty = 0;
   const $rq_products = ({ signal }) => fetch("/api/products.json", { signal }).then((r) => r.json());
@@ -145,7 +168,10 @@ export function $ProductList($root) {
   const $k1 = (p) => p.id;
   const $f1 = ($row, p) => {
     const $q = ($n) => $row.querySelector("[data-r=abcd" + $n + "]");
-    $q(2).setAttribute("src", safeUrl(p.image, 1));
+    $row.className = p.stock === 0 ? "out" : "";
+    const $e2 = $q(2), $u2 = p.image;
+    const $v2 = $u2 == null || $u2 === false ? null : $safeUrl("" + $u2, 1);
+    if ($v2 !== $e2.getAttribute("src")) $v2 == null ? $e2.removeAttribute("src") : $e2.setAttribute("src", $v2);
     $q(3).textContent = p.name;
     const $t4 = $row.querySelector("[data-t=abcd4]");
     const $e4 = $t4.content.firstChild || $t4.previousSibling;
@@ -154,14 +180,17 @@ export function $ProductList($root) {
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
-    if ($mask & 1) reconcile($t1, $rv_products, $k1, $f1);
+    if ($mask & 1) $reconcile($t1, $rv_products, $k1, $f1);
     …
   };
   …
 }
 ```
 
+- The sketch gives the shape, not the bytes: the emitter writes each line in its shortest form, and every write of a resource goes through the helper that writes a source assignment (A3).
 - The three variables of a resource take three bits in declaration order, where the `const` stands among the state declarations.
+- The lookups of a side in a row are made on the side's element, which is in the row or in its template, so a nested branch is found in both cases. In a ternary the side that leaves moves out before the other moves in.
+- The build writes no white space between a row's elements, between a side's element and its template, or inside the row template: the fill reads `firstChild` and `previousSibling`.
 - A read of `products.value` is copied as `$rv_products`, of `loading` as `$rl_products`, of `error` as `$re_products`, and `products.refresh` as `$rf_products`. The fetcher is copied with the same rewrites as any client code.
 - A handler in a row finds its item before its body runs: `const [p, i] = $at1($hit)`, where `$at1` reads `data-k` from the closest row and looks the item up in the receiver with `$k1`. `$at1` is written only when a handler of the list reads a parameter of the callback.
 - In dev the list block first calls `$keys`, and the fetcher is given the object `$signal` returns.
@@ -170,8 +199,8 @@ export function $ProductList($root) {
 
 ```html
 <ul>
-  <li data-k="p1"><img alt="" data-r="abcd2" src="/img/lamp.jpg"><span data-r="abcd3">Lamp</span><template data-t="abcd4"><em data-r="abcd4">Sold out</em></template></li>
-  <template data-t="abcd1"><li><img alt="" data-r="abcd2"><span data-r="abcd3"></span><template data-t="abcd4"><em data-r="abcd4">Sold out</em></template></li></template>
+  <li class="" data-r="abcd0" data-k="p1"><img src="/img/lamp.jpg" alt="" data-r="abcd2"><span data-r="abcd3">Lamp</span><template data-t="abcd4"><em data-r="abcd4">Sold out</em></template></li>
+  <template data-t="abcd1"><li data-r="abcd0"><img alt="" data-r="abcd2"><span data-r="abcd3"></span><template data-t="abcd4"><em data-r="abcd4">Sold out</em></template></li></template>
 </ul>
 ```
 
@@ -192,8 +221,14 @@ From the **M** column of the design, "Target Files to Create/Modify", plus the r
 | `src/compiler/analyse/model.ts` | Modify | The client list and the resource in the model |
 | `src/compiler/analyse/lists.ts` | Modify | Client lists, row rules, `SS1310` to `SS1312` |
 | `src/compiler/analyse/resource.ts` | Create | `$resource`: its three variables, dependencies and options |
-| `src/compiler/analyse/index.ts`, `classify.ts`, `captures.ts`, `bindings.ts`, `markers.ts`, `events.ts`, `flush.ts`, `state.ts` | Modify | Row bindings, the names of a callback as locals, URL bindings, the list block of the flush plan, resource members as state |
-| `src/compiler/emit-server/lists.ts`, `jsx.ts`, `branches.ts`, `index.ts` | Modify | Rows with keys, the row template, the standing template of a branch in a row, the resource at build |
+| `src/compiler/analyse/index.ts`, `classify.ts`, `captures.ts`, `bindings.ts`, `markers.ts`, `events.ts`, `flush.ts`, `state.ts`, `runs.ts`, `effects.ts`, `branches.ts`, `controls.ts`, `refs.ts`, `components.ts` | Modify | Row bindings, the names of a callback as locals, URL bindings, the list block of the flush plan, resource members as state, `refresh()` as an assignment, the refusals in a row |
+| `src/compiler/ts/nodes.ts` | Modify | `$resource` in the rule that makes a component live (A1) |
+| `src/compiler/emit-server/lists.ts`, `jsx.ts`, `branches.ts`, `markers.ts`, `index.ts` | Modify | Rows with keys, the row template, the standing template of a branch in a row, the resource at build |
+| `src/compiler/emit-client/effects.ts`, `branches.ts` | Modify | The first request, the refresh among the effects and the dispose in dev; the side of a branch that holds a list |
+| `src/dev/site.ts` | Modify | The source place of an `SS4005` or `SS4006` report |
+| `src/cli/commands/explain.ts` | Modify, if it lists what M5 adds | A client list and a resource in the output of `stato explain` |
+| `fixtures/diagnostics/ss1310`, `ss1311`, `ss1312`, `ss4005`, `ss4006` | Create | A trigger and a near miss each |
+| `SPEC.md`, `Architecture.md`, `docs/code-notes.md`, `README.md`, the design | Modify | Task 8 |
 | `src/compiler/emit-client/lists.ts` | Modify | The fill function, the key function and the call of `reconcile` |
 | `src/compiler/emit-client/resource.ts` | Create | The inline code of a resource |
 | `src/compiler/emit-client/attach.ts`, `flush.ts`, `events.ts`, `bindings.ts`, `index.ts` | Modify | Helper imports, the list block, row handlers, URL bindings |
@@ -216,9 +251,9 @@ From the **M** column of the design, "Target Files to Create/Modify", plus the r
 | `SS1312` | 11.2, 20 | Trigger: `p.tags.map()` holding JSX in a row. Near miss: `p.tags.join(", ")` as text |
 | `SS4005` | 18.4, 20 | Browser shape. Trigger: state assigned two items with one id. Near miss: distinct ids |
 | `SS4006` | 18.4, 20 | Browser shape. Trigger: a fetcher that takes no argument. Near miss: one that passes `signal` to `fetch` |
-| `fixtures/client-list` | 11.2 | The component of 11.2: a state array, a URL, text, a property, a bundled function, a handler that reads the item, static siblings |
+| `fixtures/client-list` | 11.2 | The component of 11.2: a state array, a URL, text, an attribute, a bundled function, a handler that reads the item and one on the row's root, static siblings, a source through a `$derived`, and one written with `?.map` |
 | `fixtures/client-list-branch` | 8.7, 11.2 | Both forms of a branch in a row, one nested, and a list inside a branch |
-| `fixtures/resource` | 12.4, 12.5 | A resource with `initial`, one without in a branch, `when: "manual"`, a fetcher that reads state, `refresh` as a handler |
+| `fixtures/resource` | 12.4, 12.5 | A resource with `initial` feeding a list, one without in a branch that holds a list, `when: "manual"`, a fetcher that reads state, `refresh` as a handler and as a call |
 | `fixtures/bindings` | 21 | Extended with a URL attribute bound to state, on a link and on a media element |
 
 ## Tasks
@@ -227,9 +262,9 @@ Each task starts with its tests and ends with `npm run build`, `npm run check`, 
 
 1. **Helpers.** `reconcile` and the smaller `safeUrl`, with their sizes in `test/sizes.test.ts`, the cases of U2 in `test/render.test.ts`, and `test/browser/helpers.spec.ts`: reuse, clone, removal, a move that keeps the focus, equal keys, and both helpers in three engines.
 2. **URL bindings.** Lift the refusal of a URL attribute bound to state; `stato:helper/<name>`; the build side of U1; `fixtures/bindings`.
-3. **`$resource`.** `analyse/resource.ts`, `emit-client/resource.ts`, the server form, `SS4006`, `fixtures/resource`, the refusals of Q1 and Q2, the inline cost of Z3.
-4. **Client lists.** The model, `analyse/lists.ts`, row bindings, `$rows`, the fill and key functions, row handlers, `SS1310` to `SS1312`, `SS4005`, `fixtures/client-list`, the refusals of L2, L7, L9, L11 and L13.
-5. **Branches in rows.** R1 to R3, `fixtures/client-list-branch`.
+3. **Client lists.** The model (A17), `analyse/lists.ts`, row bindings, `$rows`, the fill and key functions, row handlers, `SS1310` to `SS1312`, `SS4005`, `fixtures/client-list`, the refusals of L2, L7, L9, L11, L13 and A11.
+4. **Branches in rows.** R1 to R3, A8, `fixtures/client-list-branch`.
+5. **`$resource`.** `analyse/resource.ts`, `emit-client/resource.ts`, the server form, `SS4006`, `fixtures/resource`, the refusals of Q1, Q2, A2 and A14, the inline cost of Z3. It comes after the lists because its fixture feeds one.
 6. **The lint rule.** `lint-rules/no-client-side-effects.grit`, with `test/lint-rule.test.ts` proving it fires.
 7. **The reference site and the bench.** The product list and its page, `test/browser/shop.spec.ts` on the reference hosts with and without script, the parity and invariant cases, and the generated bench site.
 8. **Documents.** `SPEC.md` 25.1 with the measured sizes, `Architecture.md`, `docs/code-notes.md`, `README.md`.
@@ -242,7 +277,7 @@ Each task starts with its tests and ends with `npm run build`, `npm run check`, 
 | `npm run verify` on CI, Node 22.18.0 and Node 24 | passes | |
 | The product list refetches: `Refresh` asks the API again and the rows show the new values, with `aria-busy` set while it waits | passes in Chromium, Firefox and WebKit | |
 | The product list reorders with focus kept: the button of a row still has the focus after its row moved | passes in the three engines | |
-| The product list survives hostile data: a `javascript:` URL becomes `#`, markup in a name is shown as text, an equal or missing id breaks nothing, and no script of the response runs | passes in the three engines | |
+| The product list survives hostile data: a `javascript:` URL becomes `#`, markup in a name is shown as text, a field that is missing or of another type breaks nothing, an equal or missing id breaks nothing, and no script of the response runs. An item that is not an object is outside this check (A13) | passes in the three engines | |
 | Without script the page shows the rows the build rendered | passes on both reference hosts | |
 | `reconcile` helper (25.1, Z1) | at most 450 bytes | |
 | `safeUrl` helper (25.1) | at most 150 bytes | |
@@ -253,7 +288,37 @@ Each task starts with its tests and ends with `npm run build`, `npm run check`, 
 
 ## Review
 
-To be filled as the reviews run.
+**Readiness review, 2026-12-23.** One fresh-context pass of the implementation-readiness reviewer over this file, `SPEC.md` and the code, after tasks 1, 2 and 6 had landed. It returned 25 findings, 5 of them blockers. Each is resolved here:
+
+| Finding | Resolution |
+| ------- | ---------- |
+| 1. A resource alone made no component live and no flush | A1 |
+| 2. `refresh` set a bit and nobody flushed | A2 |
+| 3. No model shape for a row; the loop machinery would claim it | A17, A18 |
+| 4. Controls in a row against the attach write of 8.9 | A5 |
+| 5. The row's root could not be found by the fill | A6 |
+| 6. Attribute order in the drawn HTML | A6; the sketch is corrected |
+| 7. Unprefixed helper names; the island read | A18; the sketch is corrected |
+| 8. Resource writes against the unchanged-value rule of 8.2 | A3 |
+| 9. A request in flight at dispose; what "returns" means for `SS4006` | A4 |
+| 10. Re-entry while a row is removed | A7 |
+| 11. A list in a branch, and a source that is `undefined` | A8, A9 |
+| 12. Files missing from the table | Added |
+| 13. `$resource` before the lists its fixture needs | Tasks 3 to 5 reordered; a list over `value` is in `fixtures/resource` |
+| 14. Nested handlers and `refresh` as a handler in a row | A11 |
+| 15. Text types in a row; `value` on `<data>` | A10; the example of 11.2 uses `setAttribute` |
+| 16. A URL field of another type throws in the fill | A10 |
+| 17. A fill rewrites every URL at every pass | A10 |
+| 18. The key check of a projection is too strict | L12, reworded |
+| 19. The corrected ceiling reads as decided | The entry of 28.2 says it is proposed; it is the first note of the pull request. The sentence of 11.2 on the corrected example is checked against the fixtures in task 8 |
+| 20. Equal keys: which item keeps its element | A13, and L6 as SPEC 11.2 now words it |
+| 21. White space, nested lookups and the order of a ternary | The three notes under "The chunk" |
+| 22. The measurement of Z3 was not reproducible | Z3 names both sources |
+| 23. Resource members under the other state rules | A14, A15; Q4 as SPEC 12.4 now words it |
+| 24. No item for a row's key; `key` and `hidden` | A12; `key` is in "Refused in M5"; `hidden` on a row of a client list is an ordinary attribute |
+| 25. `:last-child`; the stale rows of 8.4 | A16; 8.4 is corrected |
+
+The three lenses and the final review are recorded here when they run.
 
 ## Walked
 
