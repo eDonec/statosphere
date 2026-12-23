@@ -39,7 +39,7 @@ function report(ctx: RenderContext, file: string, side: Side, code: typeof ss112
   reportOnce(ctx, { code, severity: "error", file, start: side.start, end: side.end, message, fix });
 }
 
-function write(ctx: RenderContext, file: string, at: string, side: Side, on: boolean, html: string): string {
+function write(ctx: RenderContext, file: string, at: string, side: Side, on: boolean, standing: boolean, html: string): string {
   const found = scan(html);
   const shape = shapeOf(found);
   const part = foreignPart(found, side);
@@ -53,7 +53,8 @@ function write(ctx: RenderContext, file: string, at: string, side: Side, on: boo
     }
     text = html.slice(0, root.end) + side.mark.join("") + html.slice(root.end);
   }
-  return on ? text : `<template data-t="${side.marker}">${text}</template>`;
+  if (on && !standing) return text;
+  return `${on ? text : ""}<template data-t="${side.marker}">${on ? "" : text}</template>`;
 }
 
 class HiddenSideError extends Error {}
@@ -70,7 +71,8 @@ function hiddenError(error: unknown, file: string, at: string, side: Side): unkn
   return found;
 }
 
-export function $b(ctx: RenderContext, file: string, at: string, active: number, sides: readonly Side[]): Part {
+// With `standing`, as in the row of a client list, the template of a side stays in the page while the side is shown.
+export function $b(ctx: RenderContext, file: string, at: string, active: number, sides: readonly Side[], standing = false): Part {
   return join(
     sides.map((side, index) => {
       const on = index === active;
@@ -83,7 +85,7 @@ export function $b(ctx: RenderContext, file: string, at: string, active: number,
       } catch (error) {
         return fail(error);
       }
-      const done = ({ html }: Html): string => write(ctx, file, at, side, on, html);
+      const done = ({ html }: Html): string => write(ctx, file, at, side, on, standing, html);
       return html instanceof Html ? done(html) : html.then(done, fail);
     }),
   );
