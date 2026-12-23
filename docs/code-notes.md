@@ -637,7 +637,7 @@ Terms are defined in `SPEC.md` section 3.
 - `test/fixtures.test.ts` also checks that capture slots agree between `server.ts` and `client.ts`: the offsets each `$c` and `$v` writes are the model's slots in order, and the `data-p` and `data-v` destructurings in `client.ts` read as many values. `emit` returns the `model` for this.
 - `srcdoc` bound to state, on any element, is refused in `analyse/bindings.ts` with no milestone (SPEC 21); its case sits with the owner decisions in `test/analyse.test.ts`, outside the count.
   A binding on a `<script>` element is refused beside it, by `checkScript`: its text, and its `src`, `href` or `xlink:href`. A row's bindings pass through the same function.
-- `test/analyse.test.ts` holds the 19 named-refusal cases and asserts the count, one case per allowed position, the uses an `SS` code covers, and the uses the allow-list rule refuses with no code and no row.
+- `test/analyse.test.ts` holds the 18 named-refusal cases and asserts the count, one case per allowed position, the uses an `SS` code covers, and the uses the allow-list rule refuses with no code and no row.
   The cases of the code review of PR 4 (a derived constant or a state-reading call in a refused binding position) sit in their own `describe`, outside the count, because each is a further form of a row that already has its case.
 - The collision test of `test/build.test.ts` counts the server build's runs with a site plugin in `stato.config.ts` that records each `onStart` per esbuild context on `globalThis`, since the config is imported in the test's own process.
 - `copySite(name, from, skip)` in `test/helpers/site.ts` leaves out the top-level entries named in `skip`; `test/invariants.test.ts` skips `node_modules`, `dist` and `package-lock.json` of `examples/site`, because the copy has its own `node_modules/statosphere` junction.
@@ -689,7 +689,7 @@ Terms are defined in `SPEC.md` section 3.
   Measured in task 3 of M1: `Counter` 260 bytes, entry 181 bytes; in task 5: `Tabs` 356 bytes, and 423 bytes with `Tab.body` typed as JSX, which turns the ownership filter on; after the final review of M1, 449 bytes with the filter on (428 before the delegated lookup took the first own match on the event's path), and `Tabs` with the filter off still 356.
   Exceptions: none.
   Source: SPEC 25.1.
-- The `reconcile` helper is at most 450 bytes and the `safeUrl` helper at most 150, each its own module of `src/client/` bundled alone and minified for the default `target`.
+- The `reconcile` helper is at most 450 bytes (proposed by M5 in place of the design target of 400, for the owner to confirm: decision Z1 of the M5 milestone file) and the `safeUrl` helper at most 150, each its own module of `src/client/` bundled alone and minified for the default `target`.
   Why: a helper is paid for by every page that uses it (SPEC 25.1); a miss is a finding for the owner, never an edited number.
   Enforced by `test/sizes.test.ts`; the measured size is in the failure message, and an empty bundle fails too. Measured in M5: `reconcile` 440 bytes, `safeUrl` 149.
   Exceptions: none.
