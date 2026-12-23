@@ -231,12 +231,12 @@ export default defineConfig({
 | `entry`          | `"inline"`    | `"inline"` or `"file"` ([section 17.3](#173-page-entry))                                                 |
 | `css`            | `"split"`     | `"split"` or `"site"` ([section 15.1](#151-css))                                                         |
 | `target`         | `"es2022"`    | Passed to esbuild                                                                                        |
-| `csp`            | see 17.6      | Content Security Policy directives, or `false`                                                           |
-| `budgets`        | see 25        | Byte limits that fail the build                                                                          |
+| `csp`            | see 17.6      | Content Security Policy directives, each a string or `false` to remove it, or `false` for no policy      |
+| `budgets`        | see 25        | Byte limits that fail the build. A key left out keeps its default                                        |
 | `redirects`      | `{}`          | Map of old path to new path or URL                                                                       |
 | `links`          | `"error"`     | What to do about a broken internal link: `"error"`, `"warn"`, `"off"`                                    |
 | `load`           | see 10.3      | `{ visibleMargin, idleTimeout }`: a margin in the syntax of `IntersectionObserver`'s `rootMargin` (lengths in `px` or `%`), and a whole number of milliseconds of at least 0 |
-| `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links                                   |
+| `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links: one inline rule on every page, for links under `base`, at `moderate` eagerness. A build only |
 | `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin    |
 | `workers`        | `"auto"`      | The most render workers a build opens, a whole number of at least 1. `"auto"` allows one per processor less one ([section 17.1](#171-steps)) |
 
@@ -252,7 +252,7 @@ The config file is bundled with esbuild on its own, before the site's builds, so
 | `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output                 |
 | `stato explain <name>` | Prints one component's server module, client module, markers and captures. Answers "what ships?"  |
 
-Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)).
+Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)).
 
 `stato dev` defaults to `--port 5173` and `--host localhost`, and checks the `Host` header of every request by the rule below. A `--host` other than `localhost` prints a warning that source is exposed to the network. A port in use is an error.
 
@@ -333,7 +333,7 @@ export default function Root({ children, url }: LayoutProps) {
 }
 ```
 
-The build writes `<!doctype html>` and injects into `<head>`, in this order: the CSP `<meta>`, hoisted `<Head>` content, the `reflect` script of a store ([13.3](#133-stores)), stylesheet links, `modulepreload` links and the page entry. The author's `<meta charset>` and viewport tags stay first. The injected tags follow them and come before the rest of the author's head content, so the policy is in force before any author script or stylesheet. The root layout file must write `<html>`, `<head>` and `<body>` itself, with `<html>` as the outermost element. A root layout that does not is `SS2004`, and so is one whose `<head>` is rendered by a component the layout calls.
+The build writes `<!doctype html>` and injects into `<head>`, in this order: the CSP `<meta>`, hoisted `<Head>` content, the `reflect` script of a store ([13.3](#133-stores)), stylesheet links, `modulepreload` links, the page entry and the speculation rules. The author's `<meta charset>` and viewport tags stay first. The injected tags follow them and come before the rest of the author's head content, so the policy is in force before any author script or stylesheet. The root layout file must write `<html>`, `<head>` and `<body>` itself, with `<html>` as the outermost element. A root layout that does not is `SS2004`, and so is one whose `<head>` is rendered by a component the layout calls.
 
 ### 6.4 `<Head>`
 
@@ -360,6 +360,8 @@ A `.ts` file whose name carries another extension default-exports a function ret
 - With `urls: "file"`, the build rewrites internal page links in server-rendered `href` attributes to `/` plus the page's file name ([6.1](#61-files-to-routes)), so `/` becomes `/index.html` and `/blog/` becomes `/blog/index.html`. `/blog` without the slash is rewritten the same way. A query string and a fragment are kept.
 - `base` is prepended to internal URLs in server-rendered attributes and to every URL the build emits. URLs set by client code are not rewritten; pass the base in as a prop where one is needed.
 - Each `redirects` entry writes a stub HTML file at the old path containing `<meta http-equiv="refresh">` and a canonical link, so redirects work on any host. The entry is also listed in the manifest for hosts that can send a real `301` ([section 19.3](#193-the-deploy-manifest)).
+- The old path starts with `/` and has no query or fragment. The new one is a path that starts with `/` or an `http:` or `https:` URL. `/old/` is written to `old/index.html`, a path that ends in `.html` to that file, and `/old` to `old/index.html`, or to `old.html` with `urls: "file"`. A redirect with the path of a page or of another file the build writes, or one that leads back to itself, is an error in the config. One to a path the build does not write is a broken link of the stub (`SS2010`).
+- With `urls: "file"`, a link to a redirected path is rewritten to the stub's file, and the stub points at the new page's file. The dev server answers an old path with a redirect.
 
 ### 6.7 Languages
 
@@ -1523,7 +1525,7 @@ The API talks to the native compiler in another process. The compiler therefore 
 
 Where a rule needs a type and the compiler finds `any`, `unknown` or an error type, it refuses with that rule's diagnostic (`SS1013`, `SS1130`, `SS1131`, `SS1142`) and never guesses. The dev server does not report type errors in general, but one that blocks emit surfaces this way.
 
-Packages are external to the server graph and are not compiled, with one exception. A package whose `package.json` sets `"statosphere": true` ships TSX source. It is bundled and compiled with the site in both graphs, and its components, stores and contexts behave like the project's own. Such a package exports `.tsx` files, not built JavaScript, and lists `statosphere` as a peer dependency.
+Packages are external to the server graph and are not compiled, with one exception. A package whose `package.json` sets `"statosphere": true` ships TSX source. It is bundled and compiled with the site in both graphs, and its components, stores and contexts behave like the project's own. Such a package exports `.tsx` files, not built JavaScript, and lists `statosphere` as a peer dependency. A file belongs to it when the nearest `package.json` above the file sets the field, whether the package is installed or linked. The packages it imports are external like any other, and are found from the site, so the site must have them installed. The dev server watches its folder.
 
 ### 16.2 Pipeline
 
@@ -1589,8 +1591,8 @@ Dev serves source maps for client chunks. Handler, effect and `$client` bodies k
 - It is always on, in `stato build` and in dev, and has no flag. `--sourcemap` is about client chunks only.
 - A frame in code the compiler copied maps to its original position. A frame in code it generated maps to the nearest code it does have a position for: the element or the component's declaration.
 - It covers every module the compiler compiles for the build, source packages included. Frames in other packages and in Node stay as they are.
-- The maps stay in the build's cache. Nothing of them reaches `outDir`, and the output is the same bytes with and without them ([16.6](#166-determinism)).
-- An edit that only moves code within a module still gives the right lines, and does not make dev reload modules that did not change. Reading the maps counts towards the edit target of [25.3](#253-speed-targets).
+- The maps are made when an error needs them. Nothing of them reaches `outDir`, and the output is the same bytes with and without them ([16.6](#166-determinism)).
+- An edit that only moves code within a module still gives the right lines, and does not make dev reload modules that did not change. An edit pays nothing for them.
 
 ## 17. Build output
 
@@ -1633,7 +1635,7 @@ Everything under `_stato/` has a content hash in its name and never changes once
 
 The entry is generated per page from what that page rendered.
 
-- **No live component, no behaviour:** no entry and no `<script>` added by the compiler. A `<script>` the author writes in JSX, such as `<script type="application/ld+json">`, is the author's own markup and is written as it stands ([7.4](#74-children-and-escaping)).
+- **No live component, no behaviour:** no entry and no `<script>` added by the compiler, unless the site asks for speculation rules ([5.3](#53-statoconfigts)). A `<script>` the author writes in JSX, such as `<script type="application/ld+json">`, is the author's own markup and is written as it stands ([7.4](#74-children-and-escaping)).
 - **Eager components:** static imports and one pass over `[data-c]:not([data-l])` in document order ([section 4](#4-at-a-glance)). When every component of the page is eager, the pass is over `[data-c]` with the `try` inside the loop and no `A` function; the `A` function below arrives with the first lazy strategy on the page.
 - **Both on one page:** a component used eagerly and lazily is imported statically, once, and its lazy roots still wait for their trigger ([10.3](#103-load-strategies)).
 - **Lazy strategies:** only the code for the strategies present. For example, with one `visible` component:
@@ -1649,7 +1651,7 @@ Q("[data-l^=v]", (r) => new IntersectionObserver((s, o) =>
 </script>
 ```
 
-- `entry: "inline"` puts the entry in the HTML. `entry: "file"` writes it to `_stato/entry-<hash>.js`, shared by pages with the same component set, and allows a CSP with no script hashes.
+- `entry: "inline"` puts the entry in the HTML. `entry: "file"` writes it to `_stato/entry-<hash>.js`, shared by pages with the same component set, and allows a CSP with no script hashes, unless the page also holds an inline script of the author's, a `reflect` script or speculation rules. The page then preloads its eager chunks too, which the HTML no longer names.
 - The entry sits in `<head>`. Module scripts are deferred, so it does not block parsing.
 - The build adds `<link rel="modulepreload">` for chunks an eager chunk imports statically, so the browser does not discover them one round trip at a time. Lazy chunks are not preloaded.
 
@@ -1661,7 +1663,9 @@ Each page gets `<link rel="stylesheet">` tags for its CSS subset in the global o
 
 `scripts: "inline"` bundles each page's client code into the page itself as one classic inline script, with no imports.
 
-- No script requests at all. The page works from `file://` and on a host that serves the wrong MIME type for `.js`.
+- No script requests at all. The page works from `file://` and on a host that serves the wrong MIME type for `.js`. Stylesheet links are relative to the page, except in `404.html`, which a host serves at any path. Links and image URLs that start with `/` stay as they are, so those need a host.
+- The script stands in the head and starts when the document becomes interactive, just before module scripts would run.
+- It cannot be combined with `entry: "file"`. `--sourcemap` has nothing to write. A module that client code imports cannot use a top-level `await`.
 - Lazy strategies still delay attaching, though the code is already present.
 - Pages repeat shared code, so this suits small sites, single documents and hostile hosts. It is not the default.
 
@@ -1675,14 +1679,16 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 ```
 
 - A bucket cannot issue a nonce per response. The build knows every inline script it wrote, so it adds a `sha256` hash for each.
-- Config directives are merged over the defaults. `csp: false` writes no policy.
-- A `<meta>` policy cannot carry `frame-ancestors`, `sandbox` or reporting. The same policy is written to the manifest for hosts that can send it as a header.
-- An inline `<script>` or `<style>` written by the author is hashed too.
+- Config directives are merged over the defaults, and `false` removes one. `csp: false` writes no policy.
+- `'unsafe-inline'` in `default-src` or a script directive is refused: a browser ignores it beside a hash. Where a style directive holds it, no style hash is added, for the same reason.
+- A `<meta>` policy cannot carry `frame-ancestors`, `sandbox` or reporting. The same policy is written to the manifest for hosts that can send it as a header. Those directives, when the config gives them, are in the manifest only.
+- An inline `<script>` or `<style>` written by the author in JSX is hashed too. One inside `raw()` is not, so the policy blocks it. The hash of a `<style>` is that of its first text: a site that binds the text of a `<style>` to state adds `'unsafe-inline'` to `style-src`.
 - Inline `style` attributes are allowed by default through `style-src-attr 'unsafe-inline'`, because `style` is a documented attribute ([7.3](#73-attribute-values)) whose values the build escapes. A site that removes the directive gets `SS3010` on every page that renders a `style` attribute.
+- The dev server sends the same policy as a header with inline scripts and styles allowed, so a blocked origin shows in dev.
 
 ### 17.7 Report
 
-`stato build` prints, per page: HTML bytes, script bytes (raw and gzip), the chunks referenced, and the captures written. The script bytes are what the page loads before any lazy trigger: the entry and the chunks of eager roots. The chunks are listed eager first, then lazy. `--report json` prints one JSON document to standard output in place of the text report: `{ "pages": [{ "url", "file", "htmlBytes", "scriptBytes", "scriptGzipBytes", "chunks", "captures" }] }`, with pages in route order. Everything else the build prints goes to standard error.
+`stato build` prints, per page: HTML bytes, script bytes (raw and gzip), the chunks referenced, and the captures written. A last line gives the largest value measured against each budget ([25.2](#252-site-budgets)). The script bytes are what the page loads before any lazy trigger: the entry and the chunks of eager roots. The chunks are listed eager first, then lazy. `--report json` prints one JSON document to standard output in place of the text report: `{ "pages": [{ "url", "file", "htmlBytes", "htmlGzipBytes", "scriptBytes", "scriptGzipBytes", "chunks", "captures", "captureGzipBytes" }], "budgets" }`, with pages in route order. An entry of `captures` is `{ "component", "file", "fields", "bytes" }`, one for each component of the page that captures. `budgets` maps each budget to `{ "limit", "largest", "at" }`, where `at` is the component or the page of the largest value. Everything else the build prints goes to standard error.
 
 ## 18. Dev server
 
@@ -1713,7 +1719,8 @@ The transform is the same. These are the only differences:
 | State values are frozen ([8.2](#82-state))          | Not frozen              |
 | Entry is a served file that includes the dev client | Inline or hashed entry  |
 | No CSP hashes; a permissive dev policy              | Hashed policy           |
-| Budgets are reported, not enforced                  | Budgets fail the build  |
+| No speculation rules                                | Written with `speculation: true` |
+| Budgets are reported by `?explain`, not enforced    | Budgets fail the build  |
 
 `stato preview` serves a real build, for checking anything on the right-hand side.
 
@@ -1799,7 +1806,7 @@ A binding that reads a store, a live context or a live prop is left out of `SS40
 | ----- | ----------------------------------------------------------------------- | -------------------------------------------------------- |
 | 0     | Return a file's bytes for its exact path, with a MIME type by extension | Everything, with `urls: "file"`                          |
 | 1     | Also serve `index.html` for a folder path                               | Clean URLs (`urls: "directory"`, the default)            |
-| 2     | Also set headers, send redirects, serve a custom 404, compress          | Long caching, real `301`s, header CSP, smaller transfers |
+| 2     | Also set headers, send redirects, serve a custom 404, compress          | Long caching, real `301`s, also for a folder path without its slash, header CSP, smaller transfers |
 
 **The site must be fully functional at level 1, and at level 0 with `urls: "file"`.** Level 2 only improves it. A host that cannot even label `.js` as JavaScript is covered by `scripts: "inline"`.
 
@@ -1826,16 +1833,18 @@ JavaScript must be served as `text/javascript`, or module scripts will not run.
   "version": 1,
   "files": {
     "index.html": { "type": "text/html; charset=utf-8", "cache": "no-cache", "csp": "default-src 'self'; …" },
-    "_stato/tabs-91BC77DE.js": { "type": "text/javascript", "cache": "public, max-age=31536000, immutable" }
+    "_stato/tabs-91BC77DE.js": { "type": "text/javascript; charset=utf-8", "cache": "public, max-age=31536000, immutable" }
   },
   "redirects": [{ "from": "/old/", "to": "/new/", "status": 301 }],
   "notFound": "404.html"
 }
 ```
 
-The manifest must not be served publicly.
+`files` lists every file of the output but the manifest itself and the files of `--emit`, with those of `public/`. `csp` is on the pages the build renders and on redirect stubs. Redirects carry `base`. `notFound` is left out when the site has no 404 page.
 
-Hosts that read `_headers` and `_redirects` files are covered by `stato build --emit headers,redirects`.
+The manifest must not be served publicly, and `stato preview` never serves it. At level 2 it sends the types, cache policies, policies and redirects the manifest lists.
+
+Hosts that read `_headers` and `_redirects` files are covered by `stato build --emit headers,redirects`, or one of the two. With `redirects` the stub files are not written, because some of these hosts serve a file that exists and skip its redirect. The two files hold paths of the host, with `base`, so they are for a site that is uploaded at the root of the host.
 
 ### 19.4 Upload order
 
@@ -2070,7 +2079,7 @@ Measured in Milestone 6 (2026-12-23, esbuild 0.28.2): 251 bytes for `Stepper` an
 
 ### 25.2 Site budgets
 
-`budgets` in config fails the build with `SS2060` when exceeded. Sizes are gzip.
+`budgets` in config fails the build with `SS2060` when exceeded. Sizes are gzip. A budget that several pages of one page file exceed is reported once, for the largest.
 
 | Key         | Default | Applies to                                |
 | ----------- | ------- | ----------------------------------------- |
@@ -2422,3 +2431,15 @@ The answers below were chosen by Milestone 6 with the owner away. Each is a prop
 - **Source maps for build-time code.** Stack traces of code that runs in a build or in dev name the author's file and line, always on and never written to `outDir`; built in M7 ([16.7](#167-source-maps)).
 - **Static components in a row.** Compiled to a fill function of their own ([11.2](#112-client-lists)).
 - **The size of `Stepper` and `Badge`.** Their entry file alone ([25.1](#251-framework-ceilings)).
+
+The answers below were chosen by Milestone 7 with the owner away. Each is a proposal until the owner merges its pull request, and `docs/milestones/m7-policy-and-packages.md` gives the other option of each.
+
+- **Removing a directive.** `false`; directives a `<meta>` cannot carry go to the manifest only; `'unsafe-inline'` is refused for scripts ([17.6](#176-content-security-policy)).
+- **The dev policy.** The site's own, with inline scripts and styles allowed ([17.6](#176-content-security-policy)).
+- **Redirects.** Where a stub is written, what is an error and what is a broken link, and no stubs with `--emit redirects` ([6.6](#66-links-and-redirects), [19.3](#193-the-deploy-manifest)).
+- **What the manifest lists.** Every file but itself and those of `--emit` ([19.3](#193-the-deploy-manifest)).
+- **The inline script.** In the head, started when the document is interactive, with stylesheet links relative to the page ([17.5](#175-inline-scripts-mode)).
+- **Speculation rules.** The one script the compiler adds to a static page, and only when asked ([5.3](#53-statoconfigts)).
+- **Budgets.** One report for each budget and page file; dev reports them in `?explain` ([25.2](#252-site-budgets)).
+- **Whose packages.** What a source package imports is found from the site ([16.1](#161-shape)).
+- **When maps of build-time code are made.** When an error needs them ([16.7](#167-source-maps)).
