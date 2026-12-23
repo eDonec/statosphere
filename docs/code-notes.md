@@ -689,6 +689,12 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by Biome's `noRestrictedImports` rule, with an override that turns it off for `src/compiler/ts/**` (`biome.json`); guarded by `test/invariants.test.ts`, which lints probe files in a temporary copy of the config.
   Exceptions: `src/compiler/ts/**`, the session's own folder.
   Source: design, "Choices made here that SPEC.md leaves open".
+- No module in `src/client/` has a top-level side effect or module-level mutable state: no top-level statement that runs, no top-level `let` or `var`, and no top-level `const` whose initialiser calls, constructs or awaits something outside a function body.
+  Why: each helper is imported only by the components that use it, and a module that does work or keeps state on import cannot be tree-shaken, so its bytes would reach pages that never use it.
+  Enforced by the Biome plugin `lint-rules/no-client-side-effects.grit`, which `biome.json` runs on `src/client/**` only; guarded by `test/lint-rule.test.ts`, which lints probe files in a temporary copy of the config and of `lint-rules/`. Any test that copies `biome.json` must copy `lint-rules/` too, or Biome stops at the missing plugin.
+  Exceptions: one `const` holding a `new WeakMap()` in each of `src/client/props.ts` and `src/client/context.ts`, which the rule accepts by path; a second one in either file is reported. A `const` holding an array or object literal with no call in it is not reported.
+  In the rule, a declaration's `kind` cannot be matched, so `let` and `var` are found by the declaration's text not starting with `const`; and two bound nodes compare correctly only inside an `if`, so keep that shape when editing it.
+  Source: SPEC 24; design, "Alternative M".
 - `biome.json` leaves out `.claude/worktrees`, where an agent's git worktree holds its own copy of `biome.json`, which Biome refuses as a second root configuration.
 - `biome.json` turns off Biome's formatter and its assist actions, because the repository uses no formatter and no tool rewrites the source's layout or import order.
 - `tsconfig.check.json` extends `tsconfig.json`, emits nothing, and allows `.ts` import extensions, because tests and scripts import `src/` files by their `.ts` path and Node runs them by stripping types.
