@@ -112,6 +112,7 @@ for (const host of [...referenceHosts, previewHost]) {
       await open(page);
       await page.route(api, (route) => route.fulfill({ json: hostile }));
       await button(page, "Refresh").click();
+      await expect(page.locator("#bad")).toHaveCount(1);
       await expect(page.locator(".products li")).toHaveCount(hostile.length);
       expect((await names(page)).toSorted()).toEqual([markup, "42", "No id", "Twin one", "Twin two", "Quote"].toSorted());
       const bad = page.locator("#bad");
