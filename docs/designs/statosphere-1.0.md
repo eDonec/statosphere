@@ -2121,7 +2121,10 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/output.test.ts`              | M0 | Head tag order, CSS order and per-page subset, the report; from M2 source maps; from M7 stack traces of build-time code that name the `.tsx` line, the policy tag, the manifest, budgets, inline-scripts mode, redirect stubs and `--emit` files |
 | `test/bench.test.ts`               | M2 | Runs the edit loop and a full build on the generated site and compares with SPEC.md 25.3; run by `npm run bench`, skipped by `npm test` |
 | `scripts/gen-bench-site.ts`        | M0 | Writes a StatoSphere site to `.tmp/bench-site`: 200 components, 20 static pages and one dynamic route of 480 pages, the sizes the worker spike used. Static components in M0; M1 makes some of them live |
+| `scripts/upstream-suites.ts` | after M6 | Checks out TodoMVC and js-framework-benchmark at fixed commits under `.tmp/upstream/` and runs their own tests on the two examples of those names |
 | `test/browser/hosts.ts`            | M0 | Builds `examples/site`, then starts and stops `python3 -m http.server`, `busybox httpd -f -p <port>` and `stato preview --level 2` on the build output, each on a free port. When a host program is missing, as on Windows, its tests are skipped with a message that names the program. When the `CI` environment variable is set, a missing program is an error and not a skip                    |
+| `test/browser/todomvc.spec.ts`, `test/browser/js-framework-benchmark.spec.ts` | after M6 | Drive the two examples in three browsers, offline, with what the upstream suites ask |
+| `test/browser/edge-cases.spec.ts`, `test/browser/reconcile-orders.spec.ts` | after M6 | Edge cases of escaping, controls, events and rows, chosen from the test lists of React, Solid and Svelte, and every order of a small list with each focus |
 | `test/browser/site.spec.ts`        | M0 | Drives the reference site in real browsers on both hosts, with and without script                        |
 | `test/browser/helpers.spec.ts`     | M5 | The client helpers in a real browser: list reconciling with focus, URL checking, stores across tabs    |
 | `test/browser/bindings.spec.ts`    | M1 | Runs each binding statement of SPEC.md 8.4 in a blank page and compares the attribute with what `$a` writes for the same value |
@@ -2186,6 +2189,7 @@ A diagnostics folder has one of three shapes:
 | File                                             | M  | Purpose                                                                   |
 | ------------------------------------------------ | -- | ------------------------------------------------------------------------- |
 | `examples/site/package.json`                     | M0 | Depends on the package as `file:../..` and, from M7, on the kit as `file:../ui-kit`; CI runs `npm install` in this folder after the root build; scripts for dev and build                   |
+| `examples/todomvc/`, `examples/js-framework-benchmark/`, `examples/edge-cases/` | after M6 | The apps of those tests, each split into components as a real site is |
 | `examples/site/tsconfig.json`                    | M0 | The author-side config of SPEC.md 5.2                                     |
 | `examples/site/stato.config.ts`                  | M0 | `site`, and in M7 the redirects and budgets                               |
 | `examples/site/public/robots.txt`                | M0 | Lets the build test check that `public/` is copied unchanged                                      |

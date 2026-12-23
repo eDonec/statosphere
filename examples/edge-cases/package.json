@@ -1,0 +1,13 @@
+{
+  "name": "statosphere-example-edge-cases",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "stato dev",
+    "build": "stato build",
+    "preview": "stato preview"
+  },
+  "dependencies": {
+    "statosphere": "file:../.."
+  }
+}

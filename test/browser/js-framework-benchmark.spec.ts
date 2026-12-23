@@ -1,0 +1,140 @@
+import { join } from "node:path";
+import { expect, type JSHandle, type Locator, type Page, test } from "@playwright/test";
+import { build } from "../../src/build/index.ts";
+import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
+import { copySite, removeSite, repoRoot } from "../helpers/site.ts";
+
+let site = "";
+let server: StaticServer;
+let problems: string[] = [];
+
+test.beforeAll(async ({ browserName }, info) => {
+  site = `js-framework-benchmark-${browserName}-${info.workerIndex}`;
+  const root = copySite(site, join(repoRoot, "examples", "js-framework-benchmark"), ["dist", "node_modules"]);
+  const { diagnostics, ok } = await build({ root });
+  expect(diagnostics).toEqual([]);
+  expect(ok).toBe(true);
+  server = await startStaticServer({ root: join(root, "dist"), port: 0, level: 1 });
+});
+
+test.afterAll(async () => {
+  await server.close();
+  removeSite(site);
+});
+
+test.beforeEach(async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  await page.goto(server.url);
+  await page.addStyleTag({ content: ".glyphicon { display: inline-block; width: 1em; height: 1em; }" });
+  await expect(page.locator("[data-c]:not([data-enhanced])")).toHaveCount(0);
+});
+
+test.afterEach(() => expect(problems).toEqual([]));
+
+const row = (page: Page, at: number): Locator => page.locator(`tbody>tr:nth-of-type(${at})`);
+const id = (page: Page, at: number): Locator => row(page, at).locator("td:nth-of-type(1)");
+const label = (page: Page, at: number): Locator => row(page, at).locator("td:nth-of-type(2)>a");
+const removal = (page: Page, at: number): Locator => row(page, at).locator("td:nth-of-type(3)>a>span:nth-of-type(1)");
+const count = (page: Page): Promise<number> => page.locator("tbody>tr").count();
+const press = (page: Page, name: string): Promise<void> => page.locator(`#${name}`).click();
+
+interface Changes {
+  added: unknown[];
+  removed: unknown[];
+}
+
+const watch = (page: Page): Promise<JSHandle<Changes>> =>
+  page.evaluateHandle<Changes>(`(() => {
+    const seen = { added: [], removed: [] };
+    const rows = (nodes) => [...nodes].filter((node) => node.localName === "tr");
+    new MutationObserver((records) => {
+      for (const { addedNodes, removedNodes } of records) {
+        seen.added.push(...rows(addedNodes));
+        seen.removed.push(...rows(removedNodes));
+      }
+    }).observe(document.querySelector("table.table"), { childList: true, subtree: true });
+    return seen;
+  })()`);
+
+test("a row has the markup and the classes the benchmark asks for", async ({ page }) => {
+  await press(page, "add");
+  await expect(id(page, 1000)).toHaveText("1000");
+  const last = row(page, 1000);
+  expect(await last.evaluate((tr) => [...tr.querySelectorAll("*")].map((element) => element.localName))).toEqual(["td", "td", "a", "td", "a", "span", "td"]);
+  expect(await last.evaluate((tr) => [...tr.children].map((cell) => cell.className))).toEqual(["col-md-1", "col-md-4", "col-md-1", "col-md-6"]);
+  await expect(removal(page, 1000)).toHaveClass("glyphicon glyphicon-remove");
+  await expect(removal(page, 1000)).toHaveAttribute("aria-hidden", "true");
+});
+
+test("run replaces every row, and swap and remove keep the rows they do not name", async ({ page }) => {
+  await press(page, "run");
+  await expect(id(page, 1000)).toHaveText("1000");
+  const [second, fifth] = [await row(page, 2).elementHandle(), await row(page, 5).elementHandle()];
+
+  let changes = await watch(page);
+  await press(page, "swaprows");
+  await expect(id(page, 2)).toHaveText("999");
+  await expect(id(page, 999)).toHaveText("2");
+  expect(await changes.evaluate(({ added, removed }) => [added.length === removed.length, added.length > 0, added.every((one) => removed.includes(one))])).toEqual([true, true, true]);
+  expect(await row(page, 999).evaluate((tr, before) => tr === before, second)).toBe(true);
+  expect(await row(page, 5).evaluate((tr, before) => tr === before, fifth)).toBe(true);
+
+  changes = await watch(page);
+  await press(page, "run");
+  await expect(id(page, 1000)).toHaveText("2000");
+  expect(await changes.evaluate(({ added, removed }) => [added.length, removed.length])).toEqual([1000, 1000]);
+
+  const doomed = await row(page, 2).elementHandle();
+  changes = await watch(page);
+  await removal(page, 2).click();
+  await expect(id(page, 2)).toHaveText("1003");
+  expect(await changes.evaluate(({ added, removed }, node) => [added.length, removed.length, removed[0] === node], doomed)).toEqual([0, 1, true]);
+});
+
+test("update changes every tenth label and no element", async ({ page }) => {
+  await press(page, "run");
+  const changes = await watch(page);
+  for (const times of [1, 2, 3, 4]) {
+    await press(page, "update");
+    await expect(label(page, 991)).toHaveText(new RegExp(`[a-z]${" !!!".repeat(times)}$`));
+  }
+  await expect(label(page, 992)).not.toHaveText(/!/);
+  expect(await changes.evaluate(({ added, removed }) => added.length + removed.length)).toBe(0);
+});
+
+test("select marks one row at a time, and the mark stays with its row", async ({ page }) => {
+  await press(page, "run");
+  await label(page, 5).click();
+  await expect(row(page, 5)).toHaveClass("danger");
+  await label(page, 2).click();
+  await expect(row(page, 2)).toHaveClass("danger");
+  await expect(page.locator("tbody>tr.danger")).toHaveCount(1);
+  await press(page, "swaprows");
+  await expect(row(page, 999)).toHaveClass("danger");
+  await expect(page.locator("tbody>tr.danger")).toHaveCount(1);
+});
+
+test("rows are removed one after another", async ({ page }) => {
+  await press(page, "run");
+  for (const at of [9, 8, 7, 6, 5]) {
+    await removal(page, at).click();
+    await expect(id(page, at)).toHaveText("10");
+  }
+  await removal(page, 4).click();
+  await expect(id(page, 4)).toHaveText("10");
+  expect(await count(page)).toBe(994);
+});
+
+test("ten thousand rows are made, a thousand more are appended, and clear removes them all", async ({ page }) => {
+  await press(page, "runlots");
+  await expect(id(page, 10_000)).toHaveText("10000");
+  await press(page, "add");
+  await expect(id(page, 11_000)).toHaveText("11000");
+  await press(page, "clear");
+  expect(await count(page)).toBe(0);
+  await press(page, "swaprows");
+  expect(await count(page)).toBe(0);
+  await press(page, "run");
+  await expect(id(page, 1)).toHaveText("11001");
+});
