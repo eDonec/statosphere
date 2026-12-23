@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +28,8 @@ export function copySite(name: string, from: string, skip: readonly string[] = [
   const root = freshSite(name);
   const left = new Set(skip.map((entry) => join(from, entry)));
   cpSync(from, root, { recursive: true, filter: (source) => !left.has(source) });
-  const { dependencies = {} } = JSON.parse(readFileSync(join(from, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
+  const manifest = join(from, "package.json");
+  const { dependencies = {} } = JSON.parse(existsSync(manifest) ? readFileSync(manifest, "utf8") : "{}") as { dependencies?: Record<string, string> };
   for (const [dependency, at] of Object.entries(dependencies)) {
     if (dependency === "statosphere" || !at.startsWith("file:")) continue;
     const kit = join(from, at.slice("file:".length));

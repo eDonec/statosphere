@@ -18,6 +18,7 @@ import { emitServer } from "./emit-server/index.ts";
 import type { SiteResolve } from "./site-resolve.ts";
 import { forgetPackages, modulePath, resolveSourcePackage, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
+import type { CopiedRange } from "./splice.ts";
 import { allImports, holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
 import type { Queries } from "./ts/queries.ts";
 import type { Session } from "./ts/session.ts";
@@ -66,6 +67,7 @@ export interface OutputAsset {
 export interface ServerRecord {
   modules: Map<string, ModuleRecord>;
   codes: Map<string, string>;
+  ranges: Map<string, readonly CopiedRange[]>;
   assets: Map<string, Uint8Array>;
   behaviours: Set<string>;
   diagnostics: Diagnostic[];
@@ -88,6 +90,7 @@ export interface ServerPluginOptions {
   dev?: boolean;
   cache?: ModelCache<Compiled>;
   siblings?: SiblingCache;
+  written?: ReadonlyMap<string, string>;
 }
 
 export interface LiveComponent {
@@ -195,6 +198,7 @@ export interface Compiled {
   imports: readonly string[];
   records: readonly ModuleImport[];
   code: string;
+  ranges: readonly CopiedRange[];
   component: boolean;
   diagnostics: readonly Diagnostic[];
   analysis: Analysis;
@@ -379,6 +383,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       imports,
       records: await recordsOf(path, runtimeImports(tree), clientOnly),
       code: emitted.code,
+      ranges: emitted.ranges,
       component: analysis.model.components.length > 0,
       diagnostics: [...analysis.diagnostics, ...emitted.diagnostics],
       analysis,
@@ -397,6 +402,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     options.models.clear();
     record.modules.clear();
     record.codes.clear();
+    record.ranges.clear();
     record.assets.clear();
     record.behaviours.clear();
     record.diagnostics.length = 0;
@@ -506,6 +512,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   build.onLoad({ filter: siteModuleFilter }, async (args) => {
     if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
     const file = toRootPath(root, args.path);
+    const written = options.written?.get(file);
+    if (written !== undefined) return { contents: written, loader: "ts", resolveDir: dirname(args.path) };
     if (isBehaviour(args.path)) {
       record.behaviours.add(file);
       record.modules.set(file, { component: true, imports: await clientCss(args.path, new Set()) });
@@ -516,6 +524,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if ("length" in compiled) return { errors: compiled };
     options.models.set(file, compiled.analysis);
     record.codes.set(file, compiled.code);
+    record.ranges.set(file, compiled.ranges);
     record.modules.set(file, { component: compiled.component, imports: compiled.records });
     record.diagnostics.push(...compiled.diagnostics);
     return { contents: compiled.code, loader: "ts", resolveDir: dirname(args.path) };

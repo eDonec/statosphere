@@ -55,6 +55,7 @@ export interface ServerEmit {
   readonly live: LiveParts | undefined;
   treeOf(file: string): SourceFile;
   side: SideState;
+  at: number | undefined;
   emitNode(node: Node): void;
 }
 
@@ -121,7 +122,21 @@ export function writePieces(e: ServerEmit, pieces: readonly Piece[]): void {
   });
 }
 
+// What is written for an element maps to the element, so a frame in it names the line of its tag.
+function from(e: ServerEmit, node: Node, write: () => void): void {
+  const around = e.at;
+  e.at = node.getStart();
+  e.out.glue(e.at);
+  write();
+  e.at = around;
+  e.out.glue(around);
+}
+
 export function emitJsx(e: ServerEmit, node: JsxNode): void {
+  from(e, node, () => writeJsx(e, node));
+}
+
+function writeJsx(e: ServerEmit, node: JsxNode): void {
   const pieces: Piece[] = [];
   nodePieces(e, node, pieces);
   const key = !isJsxFragment(node) && e.live?.isRow(node, e.side) === true ? findJsxAttribute(openingOf(node), "key") : undefined;
@@ -146,6 +161,12 @@ function openingOf(node: JsxElement | JsxSelfClosingElement): JsxTagged {
 }
 
 function nodePieces(e: ServerEmit, node: JsxNode, pieces: Piece[]): void {
+  const own: Piece[] = [];
+  ownPieces(e, node, own);
+  pieces.push(...own.map((piece) => (typeof piece === "string" ? piece : () => from(e, node, piece))));
+}
+
+function ownPieces(e: ServerEmit, node: JsxNode, pieces: Piece[]): void {
   if (isJsxFragment(node)) {
     childrenPieces(e, significant(node.children), pieces, undefined);
     return;

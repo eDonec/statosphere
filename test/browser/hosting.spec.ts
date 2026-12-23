@@ -65,10 +65,10 @@ for (const [host, level] of [[fileHost, 0], ...referenceHosts.map((reference) =>
 }
 
 test.describe("level 0", () => {
-  test("every internal link names a file", async ({ page }) => {
+  test("every link the build wrote names a file", async ({ page }) => {
     for (const given of paths) {
       await page.goto(at(fileHost, fileOf(given)), { waitUntil: "domcontentloaded" });
-      const links = await page.locator("a[href^='/']").evaluateAll((all) => all.map((link) => link.getAttribute("href") ?? ""));
+      const links = await page.locator("a[href^='/']:not([data-c] *)").evaluateAll((all) => all.map((link) => link.getAttribute("href") ?? ""));
       for (const href of new Set(links)) expect((await page.request.get(at(fileHost, href))).status(), href).toBe(200);
     }
   });

@@ -277,6 +277,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     headTarget: input.rootLayout === true ? findHeadTarget(tree, tags) : undefined,
     live,
     side: "on",
+    at: undefined,
     treeOf: (path) => (path === file ? tree : input.treeOf(path)),
     emitNode: (node) => emitNode(node),
   };

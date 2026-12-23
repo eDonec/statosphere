@@ -23,6 +23,7 @@ import type { Link, SiteInfo, Usage } from "./protocol.ts";
 import { createRenderPool, type RenderPool } from "./render-pool.ts";
 import { capturedFields, findComponent, type PageReport, pageScript, type Report } from "./report.ts";
 import { cacheDir, createServerGraph, rootLayoutOf, type ServerGraph } from "./server-graph.ts";
+import type { StackMap } from "./stack-map.ts";
 import { listFiles, type OutputFile, publicClashes, removeLeftovers, writeOutput } from "./write.ts";
 
 export interface BuildOptions {
@@ -77,6 +78,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
   let session: Session | undefined;
   let graph: ServerGraph | undefined;
   let pool: RenderPool | undefined;
+  let mapStack: StackMap = async (stack) => stack;
   try {
     const config = await loadConfig(root, options.configPath);
     const outDir = resolve(root, config.outDir);
@@ -89,6 +91,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     session = openSession(join(root, "tsconfig.json"));
     graph = createServerGraph(config, routes, session, root);
     const server = await graph.rebuild();
+    mapStack = server.mapStack;
     if (hasError(server.diagnostics)) return failed(server.diagnostics);
     const css = await buildCss(config, root, routes, server.modules);
 
@@ -268,6 +271,9 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         budgets: budgetReport(config.budgets, measured),
       },
     };
+  } catch (error) {
+    if (error instanceof Error && error.stack !== undefined) error.stack = await mapStack(error.stack);
+    throw error;
   } finally {
     await pool?.close();
     await graph?.close();
