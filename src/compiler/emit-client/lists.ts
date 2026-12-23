@@ -1,10 +1,12 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, FlushBlock, Handler, ListBlock, Projection, ProjectionBlock, Range } from "../analyse/model.ts";
-import { type Splice, writeIndex } from "../splice.ts";
+import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector } from "./attach.ts";
-import { rowUrlStatements } from "./bindings.ts";
+import { bindingStatement, mediaFlag, rowUrlLines } from "./bindings.ts";
 import { writeShows } from "./branches.ts";
 import { needsFlush, writeStatement, writeValue } from "./flush.ts";
+
+const elementSlot = "\u0000";
 
 export function islandText(component: ComponentModel): string {
   const found = component.nested ? '[...$root.querySelectorAll("[data-d]")].at(-1)' : '$root.querySelector("[data-d]")';
@@ -61,10 +63,27 @@ export function writeItem(out: Splice, source: string, list: ClientList, handler
   return list.parameters.some(({ pattern }, at) => read[at] === true && "{[".includes(source[pattern.start] as string));
 }
 
-function writeSource(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
+function findsItem(component: ComponentModel, list: ClientList): boolean {
+  return component.handlers.some((handler) => listOfHandler(component, handler) === list);
+}
+
+// Whether the source is a function because the flush and a handler both read it and it is more than a name.
+function sharesSource(component: ComponentModel, source: string, list: ClientList): boolean {
+  if (!needsFlush(component) || !findsItem(component, list)) return false;
+  const copy = createSplice(source);
+  copyCode(copy, component, source, list.source);
+  return !/^[\w$.]+(?:\(\))?$/.test(copy.finish().text);
+}
+
+function copySource(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
   if (list.optional) out.insert("(");
   copyCode(out, component, source, list.source);
   if (list.optional) out.insert(") ?? []");
+}
+
+function writeSource(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
+  if (sharesSource(component, source, list)) out.insert(`$s${list.marker}()`);
+  else copySource(out, component, source, list);
 }
 
 function writeKey(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
@@ -99,7 +118,7 @@ function writeFill(out: Splice, component: ComponentModel, source: string, list:
   }
   out.insert(") => {\n");
   if (shared) out.insert(`${indent.repeat(2)}const $q = ($n) => $row.querySelector(${anyMarker(component)});\n`);
-  writeRowBlocks({ out, component, source, list, shared, named: new Set() }, list.fill, "$row", indent.repeat(2));
+  writeRowBlocks({ out, component, source, list, shared, declared: new Set() }, list.fill, "$row", indent.repeat(2));
   out.insert(`${indent}};\n`);
 }
 
@@ -110,7 +129,7 @@ interface Fill {
   list: ClientList;
   shared: boolean;
   // The elements that have a local already.
-  named: Set<number>;
+  declared: Set<number>;
 }
 
 function writeRowBlocks(fill: Fill, blocks: readonly FlushBlock[], base: string, depth: string): void {
@@ -120,19 +139,27 @@ function writeRowBlocks(fill: Fill, blocks: readonly FlushBlock[], base: string,
   }
 }
 
-function writeRowBinding({ out, component, source, list, shared, named }: Fill, index: number, base: string, depth: string): void {
+function writeRowBinding({ out, component, source, list, shared, declared }: Fill, index: number, base: string, depth: string): void {
   const binding = list.bindings[index] as Binding;
   const { element: marker, target } = binding;
   const isBase = marker === list.root || base === lookupName(marker);
   const found = shared && base === "$row" ? `$q(${marker})` : `${base}.querySelector(${markerSelector(component, marker)})`;
-  const once = target.kind !== "url" && usesElementOnce(binding) && list.bindings.filter(({ element }) => element === marker).length === 1;
+  const html = list.elements.find((element) => element.marker === marker)?.html ?? true;
+  const helper = target.kind === "url" && sharesUrl(component);
+  const once = (target.kind === "url" ? helper : usesElementOnce(binding, html)) && list.bindings.filter(({ element }) => element === marker).length === 1;
   const el = isBase ? base : once ? found : lookupName(marker);
-  if (!isBase && !once && !named.has(marker)) {
-    named.add(marker);
+  if (!isBase && !once && !declared.has(marker)) {
+    declared.add(marker);
     out.insert(`${depth}const ${el} = ${found};\n`);
   }
-  if (target.kind === "url") writeUrl(out, component, source, binding, el, index, depth);
-  else writeStatement(out, component, source, binding, el, depth, list.elements.find((element) => element.marker === marker)?.html ?? true);
+  if (target.kind !== "url") {
+    writeStatement(out, component, source, binding, el, depth, html);
+    return;
+  }
+  const name = JSON.stringify(target.name);
+  out.insert(helper ? `${depth}$url(${el}, ${name}, ` : `${depth}let $u${index} = `);
+  writeValue(out, component, source, binding);
+  out.insert(helper ? `, ${mediaFlag(target)});\n` : `;\n${rowUrlLines(el, name, `$u${index}`, mediaFlag(target)).map((line) => `${depth}${line}\n`).join("")}`);
 }
 
 // The row tells where a side is: in its template, or right before it.
@@ -144,23 +171,23 @@ function writeSides(fill: Fill, block: ConditionalBlock, base: string, depth: st
   const [first] = markers;
   for (const marker of markers) {
     out.insert(`${depth}const $t${marker} = ${base}.querySelector(${templateSelector(component, marker)});\n`);
-    out.insert(`${depth}const $e${marker} = $t${marker}.content.firstChild || $t${marker}.previousSibling;\n`);
+    out.insert(`${depth}const $c${marker} = $t${marker}.content.firstChild;\n${depth}const $e${marker} = $c${marker} || $t${marker}.previousSibling;\n`);
   }
   if (markers.length === 1) {
     out.insert(`${depth}const $on${first} = `);
     writeShows(out, copy, conditional.test);
-    out.insert(`;\n${depth}if ($on${first} === !!$t${first}.content.firstChild) $on${first} ? $t${first}.before($e${first}) : $t${first}.content.append($e${first});\n`);
+    out.insert(`;\n${depth}if ($on${first} === !!$c${first}) $on${first} ? $t${first}.before($e${first}) : $t${first}.content.append($e${first});\n`);
   } else {
     out.insert(`${depth}const $n${first} = `);
     writeIndex(out, conditional.test, copy);
     out.insert(";\n");
     markers.forEach((marker, index) => {
-      out.insert(`${depth}if ($n${first} !== ${index} && !$t${marker}.content.firstChild) $t${marker}.content.append($e${marker});\n`);
+      out.insert(`${depth}if ($n${first} !== ${index} && !$c${marker}) $t${marker}.content.append($e${marker});\n`);
     });
   }
   markers.forEach((marker, index) => {
     const blocks = block.sides[index] ?? [];
-    const enters = markers.length > 1 ? `$t${marker}.content.firstChild` : undefined;
+    const enters = markers.length > 1 ? `$c${marker}` : undefined;
     const test = enters === undefined ? `$on${marker}` : `$n${first} === ${index}`;
     if (blocks.length === 0) {
       if (enters !== undefined) out.insert(`${depth}if (${test} && ${enters}) $t${marker}.before($e${marker});\n`);
@@ -173,32 +200,39 @@ function writeSides(fill: Fill, block: ConditionalBlock, base: string, depth: st
   });
 }
 
-function usesElementOnce({ target, shape }: Binding): boolean {
-  if (target.kind === "property") return target.name !== "value" || shape !== "number";
-  if (target.kind === "style") return target.form === "string" || shape === "string" || shape === "number";
-  return target.kind !== "attribute" || shape !== "general";
-}
-
-function writeUrl(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, at: number, depth: string): void {
-  if (binding.target.kind !== "url") return;
-  out.insert(`${depth}const $u${at} = `);
-  writeValue(out, component, source, binding);
-  out.insert(";\n");
-  for (const statement of rowUrlStatements(binding.target, el, at)) out.insert(`${depth}${statement};\n`);
+function usesElementOnce({ target, shape }: Binding, html: boolean): boolean {
+  return bindingStatement(target, shape, html, elementSlot, "").split(elementSlot).length === 2;
 }
 
 function writeAt(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
   const [one, two] = [indent, indent.repeat(2)];
-  out.insert(`${one}const $at${list.marker} = ($el) => {\n${two}const $key = $el.closest("[data-k]").dataset.k;\n${two}const $items = `);
+  out.insert(`${one}const $at${list.marker} = ($el) => {\n${two}const $key = $el.closest("[data-k]").dataset.k;\n${two}let $it;\n${two}`);
+  const wraps = list.optional && !sharesSource(component, source, list);
+  if (wraps) out.insert("(");
   writeSource(out, component, source, list);
-  out.insert(`;\n${two}const $i = $items.findIndex(($x, $n) => String($k${list.marker}($x, $n)) === $key);\n`);
-  out.insert(`${two}return $i < 0 ? undefined : [$items[$i], $i];\n${one}};\n`);
+  if (wraps) out.insert(")");
+  out.insert(`.some(($x, $n) => \`\${$k${list.marker}($x, $n)}\` === $key && ($it = [$x, $n]));\n${two}return $it;\n${one}};\n`);
+}
+
+const hasUrl = ({ target }: Binding): boolean => target.kind === "url";
+
+function sharesUrl({ lists }: ComponentModel): boolean {
+  return lists.some(({ bindings }) => bindings.filter(hasUrl).length > 1);
 }
 
 export function writeListFunctions(out: Splice, component: ComponentModel, source: string): void {
   const flush = needsFlush(component);
+  if (flush && sharesUrl(component)) {
+    const lines = rowUrlLines("$el", "$name", "$u", "$media").map((line) => `${indent.repeat(2)}${line}\n`);
+    out.insert(`${indent}const $url = ($el, $name, $u, $media) => {\n${lines.join("")}${indent}};\n`);
+  }
   for (const list of component.lists) {
-    const finds = component.handlers.some((handler) => listOfHandler(component, handler) === list);
+    const finds = findsItem(component, list);
+    if (sharesSource(component, source, list)) {
+      out.insert(`${indent}const $s${list.marker} = () => `);
+      copySource(out, component, source, list);
+      out.insert(";\n");
+    }
     if (flush || finds) writeKey(out, component, source, list);
     if (flush) writeFill(out, component, source, list);
     if (finds) writeAt(out, component, source, list);

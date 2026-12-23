@@ -78,28 +78,9 @@ const reported: readonly (readonly [string, string, string, string, string])[] =
   ["a 32nd state variable", box(`${Array.from({ length: 28 }, (_, i) => `let s${i} = $state(0);`).join("\n")}\n${basic}`), "SS1103", "r = $resource", ""],
 ];
 
-const attachForm = `  const $rf_r = async () => {
-    $rc_r?.abort();
-    const $c = ($rc_r = new AbortController());`;
 const written: readonly (readonly [string, string, readonly string[], readonly string[]])[] = [
-  ["three variables, a controller and the first request", box(basic, "<p>{r.value.length}</p><p hidden={!r.error} aria-busy={r.loading}>x</p>"), [
-    "let $rv_r = $p0;\n  let $rl_r = false;\n  let $re_r;\n",
-    `let $rc_r;\n${attachForm}
-    ($dirty |= 4, $rl_r = true);
-    try {
-      const $x = await (({ signal }) => fetch("/api", { signal }).then((x) => x.json() as Promise<string[]>))({ signal: $c.signal });
-      if ($c !== $rc_r) return;
-      ($dirty |= 2, $rv_r = $x);
-      ($dirty |= 8, $re_r = undefined);
-    } catch ($x) {
-      await 0;
-      if ($c !== $rc_r) return;
-      ($dirty |= 8, $re_r = $x);
-    }
-    $rc_r = undefined;
-    ($dirty |= 4, $rl_r = false);
-    $flush();
-  };`,
+  ["the first request starts after the flush function, and its writes mark what shows them", box(basic, "<p>{r.value.length}</p><p hidden={!r.error} aria-busy={r.loading}>x</p>"), [
+    "($dirty |= 8, $re_r = $error);",
     "  $rf_r();\n  $flush();\n}",
     ".textContent = $rv_r.length;",
     ".hidden = !$re_r;",
@@ -119,7 +100,9 @@ const written: readonly (readonly [string, string, readonly string[], readonly s
   ["`refresh()` in a client function named as a value gets a wrapper", box(`${empty}\nconst go = () => { r.refresh(); };\n$client(() => { addEventListener("online", go); });`, "<p>{String(r.value)}</p>"), ['addEventListener("online", $w_go)'], []],
   ["`refresh()` before an `await` flushes there", box(empty, "<p>{String(r.value)}</p><button onClick={async () => { r.refresh(); await 0; console.log(1); }}>x</button>"), ["void $rf_r(); await $flush(0);"], []],
   ["a call of `refresh()` has no value where something reads one", box(`${empty}\nlet n = $state(0);`, "<p>{String(r.value)}{n}</p><button onClick={async () => { await r.refresh(); n++; }}>x</button><button onClick={() => { Promise.resolve().then(() => (r.refresh)()).then(() => n++); }}>y</button>"), ["await $flush(void $rf_r());", "=> $flush(void ($rf_r)())"], []],
-  ["a component that shows no member has no flush", box(empty), ["$rl_r = true;", "  $rf_r();\n}"], ["$flush", "$dirty"]],
+  ["a component that shows no member has no flush, no flag and no error", box(empty), ["if ($c === $rc_r) $rv_r = $x;\n    } catch {\n      await 0;\n    }", "  $rf_r();\n}"], ["$flush", "$dirty", "$rl_r", "$re_r", "$error"]],
+  ["an error nothing reads is not kept, and the bits stay where they are", box(`${empty}\nlet z = $state(0);`, "<p aria-busy={r.loading}>{z}</p><button onClick={() => (z += 1)}>x</button>"), ["($dirty |= 4, $rl_r = false);", "($dirty |= 16, z += 1)"], ["$re_r", "$error"]],
+  ["a flag nothing reads is not kept", box(empty, "<p>{String(r.error)}</p>"), ["$re_r = $error"], ["$rl_r"]],
   ["a list starts at `value`", box(basic, "<ul>{r.value.filter((x) => x !== q).map((x) => <li key={x}>{x}</li>)}</ul>"), ['$reconcile($t0, $rv_r.filter((x) => x !== q), $k0, $fill0);'], []],
   ["a list in a branch on `value`", box(empty, "{r.value && <ul>{r.value.map((x) => <li key={x}>{x}</li>)}</ul>}"), ["!!($rv_r)", "$reconcile($t1, $rv_r, $k1, $fill1);", "let $on0 = false;"], []],
   ["a derived constant and a function read a member", box(`${basic}\nconst first = $derived(r.value[0] ?? "");\nconst count = () => r.value.length;`, "<p>{first}</p><p title={first}>{count()}</p>"), ['const $d_first = () => ($rv_r[0] ?? "");', "const count = () => $rv_r.length;"], []],
@@ -241,7 +224,7 @@ describe("a resource in dev", () => {
     assert.match(code, /\)\(\$signal\("Box_[a-z]{4}", 0, \$c\.signal\)\);/);
     assert.match(code, /\)\(\$signal\("Box_[a-z]{4}", 1, \$c\.signal\)\);/);
     assert.match(code, /return \(\) => \{\n {4}\$stop\.abort\(\);\n {4}\$busy = 1;\n {4}\$rc_r = \$rc_r\?\.abort\(\);\n {4}\$rc_m = \$rc_m\?\.abort\(\);\n {2}\};/);
-    assert.match(code, /\$freeze\(\[q, \$rv_r, \$rl_r, \$re_r, \$rv_m, \$rl_m, \$re_m\]\);/);
+    assert.match(code, /\$freeze\(\[q, \$rv_r, \$rv_m\]\);/);
     assert.doesNotMatch(emit("dev.tsx").client?.code ?? "", /\$signal/);
   });
 });

@@ -300,10 +300,9 @@ function withLookups(client: string): string {
 function unmatchedMarkers(html: string, code: string): string[] {
   const client = withLookups(code);
   const wrappers = new Set([...html.matchAll(/<span data-r="([^"]+)">/g)].map((match) => match[1]));
-  const rows = new Set([...html.matchAll(/ data-r="([^"]+)" data-k="|<template data-t="[^"]+"><\w+[^>]* data-r="([^"]+)"/g)].map((match) => match[1] ?? match[2]));
   return [...html.matchAll(/ data-r="([^"]+)"/g)]
     .map((match) => match[1] as string)
-    .filter((marker) => !wrappers.has(marker) && !(rows.has(marker) && client.includes("$row.")) && !new RegExp(`[",]\\[data-[rt]=${marker}\\][",]`).test(client));
+    .filter((marker) => !wrappers.has(marker) && !new RegExp(`[",]\\[data-[rt]=${marker}\\][",]`).test(client));
 }
 
 function slotDisagreements(model: ModuleModel, server: string, client: string): string[] {

@@ -26,7 +26,7 @@ import { holdsJsx } from "./classify.ts";
 import { type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
 import { isHtml, placeOf, rowPlaceOf } from "./markers.ts";
 import type { ComponentModel, Conditional, ConditionalTest, Range } from "./model.ts";
-import { stateOf } from "./resource.ts";
+import { memberOf, stateOf } from "./resource.ts";
 import { hostNames, isHostElement } from "./tags.ts";
 
 export type SideElement = JsxElement | JsxSelfClosingElement;
@@ -138,7 +138,7 @@ function constantOf(component: ComponentWork, names: Names, node: Node): Known {
   const state = stateOf(names, found);
   if (state !== undefined) {
     const initial = component.syntax.initials.get(state);
-    if (initial === undefined) return { value: component.resources.some(({ bit }) => bit + 1 === state.bit) ? false : undefined };
+    if (initial === undefined) return { value: memberOf(component, state)?.member === "loading" ? false : undefined };
     return isLiteralInitialiser(initial) ? literalValue(initial) : undefined;
   }
   if (isIdentifier(found)) {

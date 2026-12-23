@@ -14,19 +14,20 @@ export function $Products($root) {
     $rc_products?.abort();
     const $c = ($rc_products = new AbortController());
     (Object.is($rl_products, $rl_products = true) || ($dirty |= 4));
+    let $error;
     try {
       const $x = await (({ signal }) => fetch(`/api/products?c=${category}`, { signal }).then(read))({ signal: $c.signal });
-      if ($c !== $rc_products) return;
-      (Object.is($rv_products, $rv_products = $x) || ($dirty |= 2));
-      ($dirty |= 8, $re_products = undefined);
+      if ($c === $rc_products) (Object.is($rv_products, $rv_products = $x) || ($dirty |= 2));
     } catch ($x) {
       await 0;
-      if ($c !== $rc_products) return;
-      ($dirty |= 8, $re_products = $x);
+      $error = $x;
     }
-    $rc_products = undefined;
-    (Object.is($rl_products, $rl_products = false) || ($dirty |= 4));
-    $flush();
+    if ($c === $rc_products) {
+      ($dirty |= 8, $re_products = $error);
+      $rc_products = undefined;
+      (Object.is($rl_products, $rl_products = false) || ($dirty |= 4));
+      $flush();
+    }
   };
   const $e0 = $root.querySelector("[data-r=cpbc0]");
   const $e2 = $root.querySelector("[data-r=cpbc2]");
@@ -89,28 +90,22 @@ export function $Search($root) {
   let query = "";
   let open = false;
   let $rv_found;
-  let $rl_found = false;
-  let $re_found;
   let $dirty = 0;
   let $busy, $live;
   let $rc_found;
   const $rf_found = async () => {
     $rc_found?.abort();
     const $c = ($rc_found = new AbortController());
-    ($dirty |= 8, $rl_found = true);
     try {
       const $x = await (({ signal }) => fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal }).then(read))({ signal: $c.signal });
-      if ($c !== $rc_found) return;
-      ($dirty |= 4, $rv_found = $x);
-      ($dirty |= 16, $re_found = undefined);
-    } catch ($x) {
+      if ($c === $rc_found) ($dirty |= 4, $rv_found = $x);
+    } catch {
       await 0;
-      if ($c !== $rc_found) return;
-      ($dirty |= 16, $re_found = $x);
     }
-    $rc_found = undefined;
-    ($dirty |= 8, $rl_found = false);
-    $flush();
+    if ($c === $rc_found) {
+      $rc_found = undefined;
+      $flush();
+    }
   };
   const $e0 = $root.querySelector("[data-r=sxxz0]");
   const $e1 = $root.querySelector("[data-r=sxxz1]");
@@ -176,26 +171,20 @@ export function $Search($root) {
 
 export function $Report($root) {
   let $rv_report = "";
-  let $rl_report = false;
-  let $re_report;
   let $rc_report;
   const $rf_report = async () => {
     $rc_report?.abort();
     const $c = ($rc_report = new AbortController());
-    $rl_report = true;
     try {
       const $x = await (({ signal }) => fetch("/api/report", { signal }).then((response) => response.text()))({ signal: $c.signal });
-      if ($c !== $rc_report) return;
-      $rv_report = $x;
-      $re_report = undefined;
-    } catch ($x) {
+      if ($c === $rc_report) $rv_report = $x;
+    } catch {
       await 0;
-      if ($c !== $rc_report) return;
-      $re_report = $x;
     }
-    $rc_report = undefined;
-    $rl_report = false;
-    $flush();
+    if ($c === $rc_report) {
+      $rc_report = undefined;
+      $flush();
+    }
   };
   const $e0 = $root.querySelector("[data-r=oehh0]");
   const $e1 = $root.querySelector("[data-r=oehh1]");

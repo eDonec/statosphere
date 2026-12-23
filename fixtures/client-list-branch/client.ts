@@ -8,42 +8,47 @@ export function $Tasks($root) {
   const $fill0 = ($row, t, i) => {
     $row.querySelector("[data-r=lpjy1]").textContent = t.name;
     const $t2 = $row.querySelector("[data-t=lpjy2]");
-    const $e2 = $t2.content.firstChild || $t2.previousSibling;
+    const $c2 = $t2.content.firstChild;
+    const $e2 = $c2 || $t2.previousSibling;
     const $on2 = !!(t.note);
-    if ($on2 === !!$t2.content.firstChild) $on2 ? $t2.before($e2) : $t2.content.append($e2);
+    if ($on2 === !!$c2) $on2 ? $t2.before($e2) : $t2.content.append($e2);
     if ($on2) {
       $e2.setAttribute("title", t.note);
       const $t3 = $e2.querySelector("[data-t=lpjy3]");
-      const $e3 = $t3.content.firstChild || $t3.previousSibling;
+      const $c3 = $t3.content.firstChild;
+      const $e3 = $c3 || $t3.previousSibling;
       const $on3 = !!(picked === t.id);
-      if ($on3 === !!$t3.content.firstChild) $on3 ? $t3.before($e3) : $t3.content.append($e3);
+      if ($on3 === !!$c3) $on3 ? $t3.before($e3) : $t3.content.append($e3);
       if ($on3) {
         $e3.textContent = i + 1;
       }
       $e2.querySelector("[data-r=lpjy4]").textContent = label;
     }
     const $t5 = $row.querySelector("[data-t=lpjy5]");
-    const $e5 = $t5.content.firstChild || $t5.previousSibling;
+    const $c5 = $t5.content.firstChild;
+    const $e5 = $c5 || $t5.previousSibling;
     const $t6 = $row.querySelector("[data-t=lpjy6]");
-    const $e6 = $t6.content.firstChild || $t6.previousSibling;
+    const $c6 = $t6.content.firstChild;
+    const $e6 = $c6 || $t6.previousSibling;
     const $n5 = (t.done) ? 0 : 1;
-    if ($n5 !== 0 && !$t5.content.firstChild) $t5.content.append($e5);
-    if ($n5 !== 1 && !$t6.content.firstChild) $t6.content.append($e6);
-    if ($n5 === 0 && $t5.content.firstChild) $t5.before($e5);
+    if ($n5 !== 0 && !$c5) $t5.content.append($e5);
+    if ($n5 !== 1 && !$c6) $t6.content.append($e6);
+    if ($n5 === 0 && $c5) $t5.before($e5);
     if ($n5 === 1) {
-      if ($t6.content.firstChild) $t6.before($e6);
+      if ($c6) $t6.before($e6);
       $e6.querySelector("[data-r=lpjy7]").textContent = t.name;
     }
     const $t8 = $row.querySelector("[data-t=lpjy8]");
-    const $e8 = $t8.content.firstChild || $t8.previousSibling;
+    const $c8 = $t8.content.firstChild;
+    const $e8 = $c8 || $t8.previousSibling;
     const $on8 = !!(picked === "");
-    if ($on8 === !!$t8.content.firstChild) $on8 ? $t8.before($e8) : $t8.content.append($e8);
+    if ($on8 === !!$c8) $on8 ? $t8.before($e8) : $t8.content.append($e8);
   };
   const $at0 = ($el) => {
     const $key = $el.closest("[data-k]").dataset.k;
-    const $items = all;
-    const $i = $items.findIndex(($x, $n) => String($k0($x, $n)) === $key);
-    return $i < 0 ? undefined : [$items[$i], $i];
+    let $it;
+    all.some(($x, $n) => `${$k0($x, $n)}` === $key && ($it = [$x, $n]));
+    return $it;
   };
   const $flush = () => {
     $reconcile($t0, all, $k0, $fill0);
@@ -97,9 +102,10 @@ export function $Views($root) {
   const $k10 = (t) => t.id;
   const $fill10 = ($row, t) => {
     const $t11 = $row.querySelector("[data-t=amau11]");
-    const $e11 = $t11.content.firstChild || $t11.previousSibling;
+    const $c11 = $t11.content.firstChild;
+    const $e11 = $c11 || $t11.previousSibling;
     const $on11 = !!(t.done);
-    if ($on11 === !!$t11.content.firstChild) $on11 ? $t11.before($e11) : $t11.content.append($e11);
+    if ($on11 === !!$c11) $on11 ? $t11.before($e11) : $t11.content.append($e11);
     if ($on11) {
       $e11.textContent = t.name;
     }

@@ -2,6 +2,7 @@ import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { sideOf } from "../analyse/branches.ts";
 import { markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range, Ref } from "../analyse/model.ts";
+import { memberOf } from "../analyse/resource.ts";
 import type { Splice } from "../splice.ts";
 import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { writeSync } from "./controls.ts";
@@ -9,7 +10,7 @@ import { islandText, orderNames, writeListFunctions } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
-import { memberLocal, writeResources } from "./resource.ts";
+import { keptStates, memberLocal, writeResources } from "./resource.ts";
 
 export const indent = "  ";
 
@@ -160,9 +161,9 @@ function writeCaptures(out: Splice, component: ComponentModel, source: string): 
 }
 
 function writeState(out: Splice, component: ComponentModel): void {
-  for (const state of component.states) {
+  for (const state of keptStates(component)) {
     out.insert(`${indent}let ${state.local ?? state.name}`, state.declaration.start);
-    if (component.resources.some(({ bit }) => bit + 1 === state.bit)) out.insert(" = false");
+    if (memberOf(component, state)?.member === "loading") out.insert(" = false");
     if (state.capture !== undefined) {
       out.insert(` = $p${state.capture}`);
     } else if (state.initialiser.start !== state.initialiser.end) {

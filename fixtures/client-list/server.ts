@@ -33,7 +33,7 @@ export function InStock({ products }: { products: Product[] }, $ctx: RenderConte
   let open = true;
   const left = all.filter((p) => !p.sold);
   return (
-    $h("<section", $c($ctx, "zrou", $file, [all], [1224], $load, $data), ">", $d($data, "<button type=\"button\" data-r=\"zrou0\">Turn</button><button type=\"button\" data-r=\"zrou1\">Open</button>", $b($ctx, $file, "45:8", 0, [{ marker: "zrou2", last: 4, name: "ol", start: 1511, end: 1574, html: () => $h("<ol data-r=\"zrou2\">", $rows($ctx, $file, 1516, 1568, "zrou3", left, ({ id, name }) => $row(id, $h("<li data-r=\"zrou4\">", $t(name), "</li>")), $h("<li data-r=\"zrou4\"></li>")), "</ol>") }])), "</section>")
+    $h("<section", $c($ctx, "zrou", $file, [all], [1224], $load, $data), ">", $d($data, "<button type=\"button\" data-r=\"zrou0\">Turn</button><button type=\"button\" data-r=\"zrou1\">Open</button>", $b($ctx, $file, "45:8", 0, [{ marker: "zrou2", last: 4, name: "ol", start: 1511, end: 1574, html: () => $h("<ol data-r=\"zrou2\">", $rows($ctx, $file, 1516, 1568, "zrou3", left, ({ id, name }) => $row(id, $h("<li>", $t(name), "</li>")), $h("<li></li>")), "</ol>") }])), "</section>")
   );
 }
 
@@ -41,7 +41,7 @@ export function Later($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   let found = null;
   return (
-    $h("<div", $c($ctx, "gjed", $file, [], [], $load), "><button type=\"button\" data-r=\"gjed0\">Find</button>", $rows($ctx, $file, 1832, 1892, "gjed1", found, (p) => $row(p.id, $h("<a", $url("href", p.image, "a"), " data-r=\"gjed2\">", $t(p.name), "</a>")), $h("<a data-r=\"gjed2\"></a>")), "</div>")
+    $h("<div", $c($ctx, "gjed", $file, [], [], $load), "><button type=\"button\" data-r=\"gjed0\">Find</button>", $rows($ctx, $file, 1832, 1920, "gjed1", found, (p) => $row(p.id, $h("<a", $url("href", p.image, "a"), "><img", $url("src", p.image, "img"), " alt=\"\" data-r=\"gjed3\"><span data-r=\"gjed4\">", $t(p.name), "</span></a>")), $h("<a><img alt=\"\" data-r=\"gjed3\"><span data-r=\"gjed4\"></span></a>")), "</div>")
   );
 }
 

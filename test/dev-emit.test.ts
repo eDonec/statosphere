@@ -166,7 +166,7 @@ describe("the dev form of the client variant", () => {
     const text = code("links.tsx");
     assert.match(text, /^import \{ \$find, .* \} from "stato:dev";\nimport \{ safeUrl as \$safeUrl \} from "stato:helper\/safe-url";\n/);
     assert.match(text, /\$same\(\$e1, "Link_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\$copy\.setAttribute\("src", \$safeUrl\(face, 1\)\);/);
-    assert.ok(text.includes('(to) == null || (to) === false ? $copy.removeAttribute("href") : $copy.setAttribute("href", $safeUrl('));
+    assert.ok(text.includes('{ const $u = to; ($u ?? false) === false ? $copy.removeAttribute("href") : $copy.setAttribute("href", $safeUrl('));
   });
 
   test("the keys of a list are checked before its rows are made, its template is looked for and its row is not compared", () => {
