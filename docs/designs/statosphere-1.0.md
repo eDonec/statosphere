@@ -686,6 +686,7 @@ SPEC.md is edited to match in M0.
 | M6        | Live props, contexts, stores and their helpers                                                      |
 | M7 (after 1.0) | Policy tag, manifest, redirect stubs, the level-0 browser run of `urls: "file"`, `scripts: "inline"`, budgets, source packages, source maps for build-time code |
 | M8 (after 1.0) | Test helpers, the register hook, docs                                                          |
+| M8B (after 1.0) | Native speed: the client-list emitter and `reconcile`, against js-framework-benchmark |
 
 1.0 ends with M6. Until M8, the only documentation is `README.md` and the
 diagnostic messages.
@@ -1119,7 +1120,7 @@ This plan is detailed enough to start M0. Before each later milestone starts,
 its files get a short plan of their own with exported signatures and an ordered
 task list, written against the code that exists by then.
 
-1.0 is M0 to M6. Rows marked M7 or M8 are built after 1.0. They are listed so
+1.0 is M0 to M6. Rows marked M7, M8 or M8B are built after 1.0. They are listed so
 that the 1.0 files leave room for them, and they are not part of this plan's
 commitment.
 

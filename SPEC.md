@@ -2092,6 +2092,10 @@ On a 200-component, 500-page site on a current laptop, with or without plugins i
 
 Type queries cross a process boundary to the native compiler. A spike measured that round trip at a few milliseconds per edited module, far inside the first two targets ([section 28](#28-open-questions)).
 
+### 25.4 Speed in the browser
+
+The output is as close to hand-written HTML and JavaScript as the compiler can make it, and that is measured. For every operation js-framework-benchmark times, the median of `examples/js-framework-benchmark` is at most 5% above the median of that project's own `vanillajs` entry, taken in the same run on the same idle machine. The aim is 2%. The target holds for each operation alone, not for their mean. Milestone 8B builds it ([26](#26-milestones)); until then it is not met.
+
 ## 26. Milestones
 
 Estimates are for one person and are rough. Each milestone ends with its exit test passing in CI.
@@ -2107,6 +2111,7 @@ Estimates are for one person and are rough. Each milestone ends with its exit te
 | M6  | Live props, build-time context, live context, stores with `persist`, `version`, `migrate` and `reflect`                                                                                                   | 5     | `Stepper` and `Badge` meet their ceilings; a configurator and a persisted cart work across pages, with no flash on the theme and a store migration applied |
 | M7  | CSP, manifest, redirect stubs, `scripts: "inline"`, budgets, with budgets and captures added to the report, source packages, source maps for build-time code ([16.7](#167-source-maps))                                                                               | 4     | The example site, using one source package, runs at host levels 0, 1 and 2                                                                                 |
 | M8  | Test helpers, docs, error-message review, performance pass                                                                                                                                                | 3     | A new user builds the tutorial site from the docs alone and uploads it by hand                                                                             |
+| M8B | Native speed: rounds of measuring, finding the cause and removing it, on js-framework-benchmark ([25.4](#254-speed-in-the-browser)) | open | No operation of js-framework-benchmark takes more than 5% longer than its `vanillajs` entry, and the aim is 2% |
 
 Each diagnostic code is built in the milestone that builds its feature.
 
@@ -2172,7 +2177,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 - On a component in a client-list row: children, JSX in a prop, a spread, `load`, a build-time context, and a component that has a branch (a `hidden` attribute does the same), another component, a `ref`, a `use` or another statement before its `return`, a rest element in the props of one that starts work, a derived constant read in the initialiser of a `$state`, that does not return one host element, or that has a `<tr>`, `<td>`, `<th>` or `<col>` without the parent the HTML parser would add, and a store of its own module that its code reaches. An `export default` function with no name is not a component outside a page, so a row cannot use it.
 - A default of a live prop that is not a literal.
 
-1.0 is M0 to M6, about 31 weeks. M7 and M8 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
+1.0 is M0 to M6, about 31 weeks. M7, M8 and M8B follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
 The order is chosen so each milestone tests the riskiest unproven idea next. The TypeScript 7 layer comes first because every later milestone stands on it; the spike in [section 28](#28-open-questions) covers its feasibility, and M0 turns it into code. M1 answers whether the compiler approach holds at all: if `Counter` and `Tabs` cannot meet their ceilings with readable diagnostics, the design is revisited before anything else is built. M3 does the same for branches, the one mechanism that moves nodes.
 
@@ -2205,6 +2210,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 7. **Internationalisation.** Whether the `[locale]` pattern is enough or routing needs to know about languages (alternate links, per-locale 404s).
 8. **Reserved attribute prefix.** `data-c`, `data-r` and the others are short but could collide with a site's own attributes. `SS1012` reports the collision; a configurable prefix would avoid it.
 9. **Live components in conditional branches.** A branch cannot contain a live root (`SS1320`), so `{data && <Results data={data} />}` with a live `Results` is refused and the markup must be host elements or sit under a `hidden` binding. Supporting it needs the page entry to attach roots inside templates, and a child that tolerates being rendered before its live props have a value.
+10. **What a list writes in a pass.** [11.2](#112-client-lists) fills every row at each pass and moves rows from the last to the first, so a selection rewrites every row and a swap moves nearly all of them. The target of [25.4](#254-speed-in-the-browser) cannot be met with that. Which writes and moves may be left out, what the code that does so may weigh ([25.1](#251-framework-ceilings)), and whether an item changed in place is still seen, is for the owner to decide in Milestone 8B.
 
 ### 28.2 Decided
 
@@ -2243,6 +2249,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Preview hosts.** On `localhost` the preview listens on `127.0.0.1` and `::1`. With `--host 0.0.0.0` or `::` it accepts a `Host` header naming a loopback name or an address of the machine's own interfaces, and refuses any other name ([5.4](#54-cli)).
 - **The JSON report.** `--report json` prints one JSON document to standard output in place of the text report, and everything else goes to standard error ([17.7](#177-report)).
 - **`urls: "file"` and the report.** Both are built in M0, because the reference hosts and the gate need them. M7 adds budgets and captures to the report ([26](#26-milestones)).
+- **Speed in the browser.** At most 5% above vanilla JavaScript in every operation of js-framework-benchmark, with 2% as the aim, reached in rounds in Milestone 8B, by the owner's decision of 2026-12-23 ([25.4](#254-speed-in-the-browser)).
 - **Exit tests of M7 and M8.** M7: the example site, using one source package, runs at host levels 0, 1 and 2. M8: a new user builds the tutorial site from the docs alone and uploads it by hand ([26](#26-milestones)).
 - **No upload settings.** The config has no upload option, the manifest section names no upload tool, and the repository tree has no folder for one ([5.3](#53-statoconfigts), [19.3](#193-the-deploy-manifest), [24](#24-the-frameworks-own-repository)).
 - **Node types.** Development adds `@types/node`, types only, because `tsc` cannot check code that imports `node:fs` without it ([24](#24-the-frameworks-own-repository)).
