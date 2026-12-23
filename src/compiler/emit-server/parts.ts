@@ -50,6 +50,7 @@ export function writeSkeleton(e: ServerEmit, part: RowPart, tree: SourceFile): v
     }
     out.insert("}");
   };
-  emitJsx({ file: part.file, out, helpers: e.helpers, diagnostics: [], headNames: new Set(), tags: [], headTarget: undefined, live: nothing, side: "off", treeOf: e.treeOf, emitNode }, partElement(tree, part.file, part.name));
+  emitJsx({ file: part.file, out, helpers: e.helpers, diagnostics: [], headNames: new Set(), tags: [], headTarget: undefined, live: nothing, side: "off",
+    at: undefined, treeOf: e.treeOf, emitNode }, partElement(tree, part.file, part.name));
   e.out.insert(`(($file: string) => ($ctx.used($file), ${out.finish().text}))(${literal(part.file)})`);
 }

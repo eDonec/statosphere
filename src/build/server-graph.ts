@@ -1,6 +1,6 @@
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { type BuildContext, context, type Metafile } from "esbuild";
+import { build as bundle, type BuildContext, type BuildOptions, context, type Metafile } from "esbuild";
 import { behaviourOf, fiveLetterIds, idKey } from "../compiler/analyse/ids.ts";
 import type { ModelCache } from "../compiler/analyse/cache.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
@@ -16,12 +16,14 @@ import {
   toRootPath,
   type SiblingCache,
 } from "../compiler/plugin.ts";
-import { createSiteResolve } from "../compiler/site-resolve.ts";
+import { createSiteResolve, type SiteResolve } from "../compiler/site-resolve.ts";
+import { withSourceMap } from "../compiler/sourcemap.ts";
 import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
 import { createModuleStore, type ModuleStore } from "./module-store.ts";
+import { createStackMap, type StackMap } from "./stack-map.ts";
 
 export interface ServerBuild {
   inputs: ReadonlySet<string>;
@@ -33,6 +35,7 @@ export interface ServerBuild {
   components: readonly LiveComponent[];
   models: ReadonlyMap<string, Analysis>;
   codes: ReadonlyMap<string, string>;
+  mapStack: StackMap;
 }
 
 interface Registered extends LiveComponent {
@@ -83,13 +86,14 @@ export function createServerGraph(
 ): ServerGraph {
   const absRoot = resolve(root);
   const store = dev?.store ?? createModuleStore(cacheDir(absRoot));
-  const record: ServerRecord = { modules: new Map(), codes: new Map(), assets: new Map(), behaviours: new Set(), diagnostics: [] };
+  const emptyRecord = (): ServerRecord => ({ modules: new Map(), codes: new Map(), ranges: new Map(), assets: new Map(), behaviours: new Set(), diagnostics: [] });
+  const record = emptyRecord();
   const srcDir = resolve(absRoot, config.srcDir);
   const models = new Map<string, Analysis>();
   const ids = new Map<string, string>();
   const siteResolve = createSiteResolve(config.esbuildPlugins);
-  const plugin = statoPlugin({
-    mode: "server",
+  const pluginOptions = {
+    mode: "server" as const,
     root: absRoot,
     srcDir,
     routes,
@@ -103,7 +107,8 @@ export function createServerGraph(
     models,
     ids,
     ...(dev === undefined ? {} : { dev: true, cache: dev.cache, siblings: dev.siblings }),
-  });
+  };
+  const plugin = statoPlugin(pluginOptions);
 
   const behaviours = (): Registered[] =>
     [...record.behaviours].map((file) => ({ ...behaviourOf({ file, root: absRoot, srcDir, ids, dev: dev !== undefined }), file, behaviour: true }));
@@ -127,10 +132,12 @@ export function createServerGraph(
   let entries = routeFiles;
   let current: BuildContext<{ metafile: true; write: false }> | undefined;
 
-  const open = (): Promise<BuildContext<{ metafile: true; write: false }>> =>
-    context({
+  const entryPointsOf = (files: readonly string[]) => [{ in: renderEntryPath, out: "render-entry" }, ...files.map((file) => join(absRoot, file))];
+
+  const optionsOf = (compiler: ReturnType<typeof statoPlugin>, site: SiteResolve) =>
+    ({
       absWorkingDir: absRoot,
-      entryPoints: [{ in: renderEntryPath, out: "render-entry" }, ...entries.map((file) => join(absRoot, file))],
+      entryPoints: entryPointsOf(entries),
       bundle: true,
       splitting: true,
       format: "esm",
@@ -147,8 +154,23 @@ export function createServerGraph(
       write: false,
       metafile: true,
       logLevel: "silent",
-      plugins: [plugin, ...siteResolve.plugins],
-    });
+      plugins: [compiler, ...site.plugins],
+    }) satisfies BuildOptions;
+
+  const open = (): Promise<BuildContext<{ metafile: true; write: false }>> => context(optionsOf(plugin, siteResolve));
+
+  const mapped = (): (() => ReturnType<typeof bundle<{ metafile: true; write: false }>>) => {
+    const site = createSiteResolve(config.esbuildPlugins);
+    const codes = new Map(record.codes);
+    const ranges = new Map(record.ranges);
+    const sources = new Map([...models].map(([file, { source }]) => [file, source]));
+    const compiler = (): ReturnType<typeof statoPlugin> => {
+      const written = new Map([...codes].map(([file, code]) => [file, withSourceMap(basename(file), sources.get(file) ?? "", code, ranges.get(file) ?? [])]));
+      return statoPlugin({ ...pluginOptions, siteResolve: site, record: emptyRecord(), models: new Map(), written });
+    };
+    const from = entries;
+    return () => bundle({ ...optionsOf(compiler(), site), entryPoints: entryPointsOf(from), sourcemap: "external" });
+  };
 
   const settle = async () => {
     for (;;) {
@@ -216,6 +238,7 @@ export function createServerGraph(
         components: registry().map(({ key: _key, ...component }) => component),
         models: new Map([...models].sort(([a], [b]) => byCodeUnit(a, b))),
         codes: new Map(record.codes),
+        mapStack: createStackMap({ root: absRoot, metafile: result.metafile, files: result.outputFiles, mapped: mapped() }),
       };
     },
     async close() {

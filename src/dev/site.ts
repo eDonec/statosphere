@@ -10,6 +10,7 @@ import { gzipBytes } from "../build/budgets.ts";
 import { findComponent } from "../build/report.ts";
 import type { SiteInfo } from "../build/protocol.ts";
 import { createServerGraph, rootLayoutOf, type ServerBuild, type ServerGraph } from "../build/server-graph.ts";
+import type { StackMap } from "../build/stack-map.ts";
 import { createModelCache, type ModelCache } from "../compiler/analyse/cache.ts";
 import { type Diagnostic, format } from "../compiler/diagnostics/index.ts";
 import ss4001 from "../compiler/diagnostics/ss4001.ts";
@@ -113,6 +114,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   let known: ReadonlySet<string> = new Set();
   let errors: readonly ShownError[] = [];
   let version = 0;
+  let mapStack: StackMap | undefined;
   let reload = false;
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -153,6 +155,11 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     if (Array.isArray(messages) && messages.length > 0) return messages.map(showMessage);
     if (!(error instanceof Error)) return [{ title: "Error", text: String(error) }];
     return [{ title: error.message.split("\n")[0] ?? "Error", text: error.stack ?? error.message }];
+  };
+
+  const mapped = async (error: unknown): Promise<unknown> => {
+    if (error instanceof Error && error.stack !== undefined && mapStack !== undefined) error.stack = await mapStack(error.stack);
+    return error;
   };
 
   const report = (diagnostics: readonly Diagnostic[]): void => {
@@ -220,6 +227,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   const compile = async (current: Opened): Promise<GoodBuild> => {
     const { config, routes } = current;
     const server = await current.server.rebuild();
+    mapStack = server.mapStack;
     known = new Set([...known, ...server.inputs]);
     report(server.diagnostics);
     const stale = server.entryUrl !== good?.server.entryUrl || good.routes !== routes;
@@ -316,7 +324,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       const found = classify(stateOf(before), stateOf(after));
       return hadErrors ? [cleared, ...found] : found;
     } catch (error) {
-      errors = shownOf(error);
+      errors = shownOf(await mapped(error));
       return [{ type: "error", errors }];
     }
   };
@@ -401,7 +409,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
           };
           return { ok: true, page: entry === undefined ? html : finalise(entry), info };
         } catch (error) {
-          return { ok: false, errors: shownOf(error) };
+          return { ok: false, errors: shownOf(await mapped(error)) };
         }
       }),
 
@@ -410,7 +418,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         try {
           return { ok: true, body: await renderer.file(route) };
         } catch (error) {
-          return { ok: false, errors: shownOf(error) };
+          return { ok: false, errors: shownOf(await mapped(error)) };
         }
       }),
 
