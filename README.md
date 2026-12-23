@@ -6,24 +6,27 @@ StatoSphere is a compiler and build tool that turns JSX and TypeScript into plai
 
 ## Status
 
-Milestones 0 to 6 are built: the static build, the compiler core, the dev server, what completes a self-contained interactive component, projections (a list that filters, sorts and paginates rows the build rendered) with form controls bound to state, and client lists (a list whose rows the browser makes from state or from a response) with `$resource`, and shared state: live props, contexts and stores that persist. A multi-page site builds with `stato build`, is served with `stato preview` and is developed with `stato dev`, which applies an edit to the open page and keeps the state of the components it did not change.
+Milestones 0 to 7 are built: the static build, the compiler core, the dev server, what completes a self-contained interactive component, projections (a list that filters, sorts and paginates rows the build rendered) with form controls bound to state, and client lists (a list whose rows the browser makes from state or from a response) with `$resource`, shared state (live props, contexts and stores that persist), and hosting: a content security policy with hashes, a manifest, redirects, budgets and pages with one inline script. A multi-page site builds with `stato build`, is served with `stato preview` and is developed with `stato dev`, which applies an edit to the open page and keeps the state of the components it did not change.
 
 A component that declares `$state` or `$resource`, calls `$effect` or `$client`, or handles an event gets one small script. State, derived constants, bindings, handlers with delegation, loops, captures, `$ref`, `$effect`, `$client`, `$resource`, lists held in state, URLs bound to state and branches on state compile. `load` picks when a component's script is fetched: at once, when it becomes visible, when the browser is idle, on the first interaction or when a media query matches. A hand-written behaviour in a `.client.ts` file attaches to an element with `use`. A page with no such component or behaviour has no `<script>` added.
 
-`stato check` reports TypeScript's errors and the compiler's without writing output, and `stato explain` prints what one component compiles to. What is not compiled yet is refused with an error that says so and names its milestone where it has one, such as source packages.
+`stato check` reports TypeScript's errors and the compiler's without writing output, and `stato explain` prints what one component compiles to. What is not compiled yet is refused with an error that says so.
 
 ## Using it
 
 A site holds `stato.config.ts`, a `tsconfig.json` as in `SPEC.md` 5.2, and its pages under `src/pages/`. `examples/site/` is the reference site.
 
+A page works on a host that only returns files. The build also writes `stato-manifest.json`, which lists the headers and redirects a better host can send; leave it out of what you upload. A package that sets `"statosphere": true` in its `package.json` and exports `.tsx` files is compiled with the site; `examples/ui-kit/` is one. A package linked from another folder needs `statosphere` installed there too, so that its types resolve.
+
 ```sh
 npx statosphere dev               # serves the site on http://localhost:5173 and applies edits
 npx statosphere build             # writes dist/ and prints the size report
 npx statosphere build --report json
+npx statosphere build --emit headers,redirects # also writes _headers and _redirects
 npx statosphere check             # TypeScript's errors and the compiler's, no output written
 npx statosphere explain Counter   # one component's markers, captures, server module and client module
 npx statosphere preview           # serves dist/ on http://localhost:4173
-npx statosphere preview --level 2 # emulates a host that serves 404.html and gzip
+npx statosphere preview --level 2 # emulates a host that sends the headers and redirects of the manifest
 ```
 
 Inside package scripts the binary is `stato`. In dev, `?nojs` on any page shows it without script and `?explain` labels each live component with its size and captures.
@@ -37,6 +40,7 @@ Node 22.18 or later is needed, because the tests and scripts are TypeScript file
 ```sh
 npm install
 npx playwright install    # the browsers for the browser tests
+npm install --prefix examples/site && npm install --prefix examples/ui-kit
 npm run verify            # build, check, lint, test and test:browser, in that order
 ```
 
@@ -47,8 +51,7 @@ npm run verify            # build, check, lint, test and test:browser, in that o
 | `npm run lint` | Biome |
 | `npm test` | The `node:test` files under `test/`. Needs `npm run build` first |
 | `npm run bench` | Generates the bench site and measures the dev server and a full build against `SPEC.md` 25.3 |
-| `npm run upstream` | The test suites of TodoMVC and js-framework-benchmark, on `examples/todomvc` and `examples/js-framework-benchmark`. Needs the network and `npm run build` first |
-| `npm run test:browser` | Playwright, over the other examples and over `examples/site` on `python3 -m http.server`, `busybox httpd` and `stato preview`, with and without script, and over `stato dev`. A missing host program is skipped locally and is an error on CI |
+| `npm run test:browser` | Playwright, over `examples/site` on `python3 -m http.server`, `busybox httpd` and `stato preview` at levels 0 and 2, with and without script, and over `stato dev`. A missing host program is skipped locally and is an error on CI |
 
 `UPDATE_FIXTURES=1 npm test` (in PowerShell, `$env:UPDATE_FIXTURES=1; npm test`) rewrites the expected fixture files. Run it only on purpose and read the whole diff before keeping it.
 

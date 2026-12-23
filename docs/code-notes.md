@@ -570,6 +570,34 @@ Terms are defined in `SPEC.md` section 3.
 - `pageScript` in `report.ts` counts the entry text and every chunk the page loads (entries and preloads); `scriptGzipBytes` is the same bytes, concatenated, through `gzipSync` at level 9.
 - `paths-store.ts` keeps each route's entries with the page module object that produced them, and gives them back only while that module object is the one asked about; a failed `paths` is not kept.
 
+### Policy, manifest and redirects
+
+- `$r` records the text of each author `<script>` and `<style>` in the page context, where the render knows it came from JSX, and `finish` hashes it after the `$id` and head tokens are replaced. A scan of the finished page would hash what `raw()` wrote too, and allow it.
+- A browser hashes the text its parser made, in which every line ending is one newline, so `sourceHash` does the same.
+- Hashes go to the directive a browser reads: `script-src-elem`, else `script-src`, else a `script-src` made from `default-src`; the same for styles.
+- The type table is in `src/build/manifest.ts`, so the manifest and `src/dev/static.ts` cannot disagree.
+- With `--emit redirects` no stub is written: Netlify serves a file that exists before it reads its redirects, and the `!` that turns this round is an error on other hosts that read `_redirects`.
+- `_headers` has one rule for each file with a policy and one for the folder of hashed files, and no two match one URL, because some hosts join the values of every rule that matches.
+
+### The page script
+
+- `inlineScript` bundles the page entry with the chunks the client build wrote, not with the modules, so the compiler plugin runs once and the component budgets measure what other pages would load. The entry imports every chunk statically there, and lazy roots still wait for their trigger.
+- The script listens for the first `readystatechange`, which is the change to `interactive`: module scripts run right after it, so both forms start with the same document. `<!--` and `</script` in it are written with `\x3C`.
+- The name of an entry file is a hash of its text, made here and not by esbuild, because the entry is known only when its page is rendered.
+
+### Stack traces
+
+- `createStackMap` builds the server modules a second time only when a frame needs a map. esbuild counts a source map in the hash of a file name, so maps made with every build would give a module a new name when only its lines moved, and dev would reload it.
+- That second build compiles nothing: the plugin gives esbuild the code the first build kept (`written`), with its map. An output is used only when its text equals the first one's, apart from hashes; if a file on disk changed in between, the frame stays as it was.
+- In `emit-server`, `from` sets the splice's glue to the element being written, so generated code maps to its tag and not to the author code copied before it.
+
+### Source packages
+
+- The server build keeps packages external, and `build.resolve` answers with that rule, so the file of a source package is asked of a small build without it (`resolveSourcePackage`). The hook that does this must accept an empty namespace: `build.resolve` passes one when the compiler looks up facts, and a skipped lookup makes a read of a package's store a constant.
+- A linked package keeps its real path, such as `../ui-kit/src/notice.tsx`, in diagnostics and frames. Ids use `modulePath`, the package name and the path inside it, so they are the same linked and installed.
+- npm does not install the peer of a linked package, so `examples/ui-kit` has `statosphere` as a dev dependency and its own `npm install`. Without it TypeScript finds no JSX types for its files.
+- `copySite` copies the `file:` packages of a site into its `node_modules`, so the unit tests use the kit installed and the browser tests use it linked.
+
 ## Dev server
 
 ### `stato dev`
@@ -647,7 +675,8 @@ Terms are defined in `SPEC.md` section 3.
 
 - `src/dev/static.ts` splits the request path on `/` and percent-decodes each segment on its own, so `%2F` and `%5C` can never join two segments; a segment that is `.` or `..`, or holds `/`, `\` or a NUL (and on Windows a `:`), makes the request a 404, and empty segments are dropped.
   The file found is then passed through `realpath` and must still be inside the `realpath` of the root, so a link inside the folder cannot serve a file outside it.
-- A folder path is one ending in `/`; a request for a folder without the trailing slash is a 404 at every level, because a redirect is level 2 behaviour that arrives with the manifest in M7.
+- A folder path is one ending in `/`; a request for a folder without the trailing slash is a 404 below level 2, where it is a `301` to the folder. `Location` is made from the decoded segments, encoded again, so a path such as `//host` cannot lead to another site.
+- Level 2 reads the manifest on each request, so a build made while the preview runs is served with its own headers. An output without one, of any tool, is served with the types of the extension table and no policy.
 - With `host` given, the `Host` header must name an allowed host, alone or with the bound port, ignoring case (an IPv6 host in brackets); a request without a `Host` header is refused too.
   The allowed hosts are the host itself; for `localhost` also `127.0.0.1` and `::1`; for `0.0.0.0` and `::` those three and every address of `os.networkInterfaces()`, read on each request so a changed address is picked up. `0.0.0.0` itself is never allowed, so the printed URL for it uses `localhost`.
 - For `localhost`, given or not, the server listens on `127.0.0.1` and then on `::1` at the same port, because Node binds only the first address `localhost` resolves to; `EADDRNOTAVAIL` or `EAFNOSUPPORT` on `::1` is ignored. Without `host` nothing is checked.
@@ -797,7 +826,7 @@ Terms are defined in `SPEC.md` section 3.
   Why: a copy of a suite drifts from it, and a pass then proves little. The specs `todomvc.spec.ts` and `js-framework-benchmark.spec.ts` ask the same in three browsers and offline, which is why they are in the gate and the script is not.
 - The TodoMVC suite at that commit cannot pass for any app that stores its todos: it calls `reset` on a spy, which its version of Cypress no longer has, and after a reload it goes on with rows of the page before. Its own `knockoutjs` app fails the same three tests. `todomvcRepairs` renames the call and looks the rows up again, changes no assertion, and stops the run when a line it repairs is not there exactly once. Upstream leaves these checks out for the apps it maintains; stato runs all 29.
 - The TodoMVC app writes its own `localStorage` entry instead of using `persist`, because the suite looks for a key that holds a bare array of todos and a store writes `[version, fields]`.
-- `examples/js-framework-benchmark/package.json` declares issue 1139, "does not work under a strict CSP", because the page entry is an inline script until M7 builds `entry: "file"` and `csp`. The upstream CSP check fails when the flag is missing and also when it is no longer true, so it will ask for its removal then.
+- `examples/js-framework-benchmark/stato.config.ts` sets `entry: "file"`, because the policy the upstream CSP check serves allows no inline script, not even by hash.
 
 ## Tooling and CI
 

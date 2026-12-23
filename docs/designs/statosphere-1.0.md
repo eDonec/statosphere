@@ -672,6 +672,7 @@ SPEC.md is edited to match in M0.
 | 5.3, 19.3, 24: other mentions of `stato deploy`                      | Removed with it: the `deploy` option row in 5.3, "`stato deploy` skips it" in 19.3 and the `deploy/` folder in the tree of 24 |
 | 24: development adds a browser test driver "and nothing more"        | Also adds `@types/node`, types only. `tsc` cannot check code that imports `node:fs` without it               |
 | 5.3: no option for the number of render workers                       | `workers`, by default `"auto"`: the most a build opens, the number growing with the work                    |
+| 16.7: maps of build-time code stay in the build's cache               | Made in memory when an error needs them. esbuild counts a map in the hash of a file name, so a stored one would make dev reload modules whose lines only moved |
 
 ### How the plan maps to the milestones
 
@@ -1888,6 +1889,7 @@ the place where they are written.
 | `src/compiler/splice.ts`            | M0 | Builds output text by copying source ranges and inserting generated text, recording each copied range        |
 | `src/compiler/sourcemap.ts`         | M2 | Turns the recorded ranges into a source map; from M7 also for server variants (SPEC.md 16.7)                                                                  |
 | `src/compiler/site-resolve.ts`      | M2 | Records the `onResolve` callbacks of the site's plugins and asks them about one import, so that an import no plugin claims is found on disk |
+| `src/compiler/source-packages.ts`   | M7 | Which files belong to a source package, the name of a module inside one, and the file an import of one leads to (SPEC.md 16.1). The ids, the plugin and the dev server ask it |
 | `src/compiler/plugin.ts`            | M0 | The esbuild plugin: picks the variant by build mode, defines the virtual modules, strips CSS imports from the server and client graphs and records them; resolves imported assets to hashed URLs (SPEC.md 15.2) with esbuild's `file` loader for `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, `.mp4`, `.webm`, `.mp3` and `.pdf`, other types being the job of `esbuildPlugins`; keeps packages external in the server build (SPEC.md 17.1); sets `$dev` to `false` in builds so esbuild removes its branches (SPEC.md 18.2); from M7 compiles source packages marked `"statosphere": true` |
 | `src/compiler/diagnostics/index.ts` | M0 | The diagnostic type, the registry of codes, and the formatter that prints the code frame and the fix         |
 
@@ -2024,7 +2026,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | ------------------------- | -- | ------------------------------------------------------------------------------------------------ |
 | `src/router/discover.ts`  | M0 | Walks `src/pages/`, builds the route list and the layout chain of each page, reports `SS2001`    |
 | `src/router/routes.ts`    | M0 | Route types, URL and output file name for each `urls` mode, percent-encoding of params           |
-| `src/router/redirects.ts` | M7 | The stub HTML file for a redirect and its manifest entry                                         |
+| `src/router/redirects.ts` | M7 | Checks the `redirects` option; the stub HTML file for a redirect and where it leads |
 
 #### 10. `src/build/`
 
@@ -2048,10 +2050,11 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/client-graph.ts` | M1 | The client esbuild build, run after render: entries from the registry of live components and behaviours, limited to those a page rendered. When a module holds more than one live component, each entry's name is followed by `_` and the component name in lower case. Output names are `_stato/[name]-[hash]` for entries, chunks and assets, where `[name]` is the source file's base name in lower case with every character outside `a-z0-9` replaced by `_`, and `[hash]` is esbuild's content hash              |
 | `src/build/entry.ts`        | M1 | Generates a page's entry script from its usage record; lazy strategies arrive in M3; `entry: "file"` arrives in M7                        |
 | `src/build/csp.ts`          | M7 | Builds the policy, hashes inline scripts and styles, merges config                                         |
-| `src/build/manifest.ts`     | M7 | Writes `stato-manifest.json`                                                                               |
+| `src/build/manifest.ts`     | M7 | Makes `stato-manifest.json` and holds the MIME table and cache policies it shares with `stato preview` |
 | `src/build/budgets.ts`      | M7 | Measures gzip sizes against `budgets`                                                                      |
 | `src/build/inline.ts`       | M7 | `scripts: "inline"`: one classic script per page with no imports                                           |
 | `src/build/host-files.ts`   | M7 | Writes `_headers` and `_redirects` for `--emit`                                                            |
+| `src/build/stack-map.ts`    | M7 | Rewrites the frames of an error thrown by server code to the author's files (SPEC.md 16.7), from a second build with maps made only when an error needs it. A part of its own, because the build and the dev server both use it |
 
 #### 11. `src/dev/`
 
@@ -2119,7 +2122,11 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/dev.test.ts`                 | M2 | The change classifier; `paths` results reused while the page module is unchanged and rerun when it or one of its imports changes; a class instance in a stored result passes `instanceof` after an edit elsewhere; a content file change recycles the worker |
 | `test/lint-rule.test.ts`           | M5 | The custom lint rule reports a side effect and module-level state, and accepts the two allowed `WeakMap`s |
 | `test/config.test.ts`              | M0 | Defaults, unknown keys, wrong types; flag parsing                                                      |
-| `test/output.test.ts`              | M0 | Head tag order, CSS order and per-page subset, the report; from M2 source maps; from M7 stack traces of build-time code that name the `.tsx` line, the policy tag, the manifest, budgets, inline-scripts mode, redirect stubs and `--emit` files |
+| `test/hosting.test.ts`             | M7 | The policy, redirects, the manifest, `--emit`, `entry: "file"`, inline scripts, speculation and budgets, on built sites |
+| `test/source-packages.test.ts`     | M7 | A source package, installed and linked, in a build and in dev |
+| `test/stack-map.test.ts`           | M7 | Stack traces of build-time code, in a build and in dev |
+| `test/browser/hosting.spec.ts`     | M7 | The example site at host levels 0, 1 and 2 with nothing its policy blocks, and an inline page opened from disk |
+| `test/output.test.ts`              | M0 | Head tag order, CSS order and per-page subset, the report; from M2 source maps |
 | `test/bench.test.ts`               | M2 | Runs the edit loop and a full build on the generated site and compares with SPEC.md 25.3; run by `npm run bench`, skipped by `npm test` |
 | `scripts/gen-bench-site.ts`        | M0 | Writes a StatoSphere site to `.tmp/bench-site`: 200 components, 20 static pages and one dynamic route of 480 pages, the sizes the worker spike used. Static components in M0; M1 makes some of them live |
 | `scripts/upstream-suites.ts` | after M6 | Checks out TodoMVC and js-framework-benchmark at fixed commits under `.tmp/upstream/` and runs their own tests on the two examples of those names |
@@ -2181,6 +2188,7 @@ A diagnostics folder has one of three shapes:
 | M4        | `projection`, `data-island`, `capture-narrowing`, `control-binding`                                         |
 | M5        | `client-list`, `client-list-branch`, `resource`                                                             |
 | M6        | `live-props`, `live-props-static-use`, `build-context`, `live-context`, `store`, `store-persist`            |
+| M7        | none: neither inline scripts nor source packages change what the emitters write, which is what a fixture holds |
 | after M6  | `client-list-parts`, `client-list-state`, `client-list-started`, `kept-this`, `first-newline`, `row-root`       |
 | M7        | `inline-scripts`, `source-package`                                                                          |
 | M8        | none                                                                                                        |
@@ -2194,6 +2202,7 @@ A diagnostics folder has one of three shapes:
 | `examples/todomvc/`, `examples/js-framework-benchmark/`, `examples/edge-cases/` | after M6 | The apps of those tests, each split into components as a real site is |
 | `examples/site/tsconfig.json`                    | M0 | The author-side config of SPEC.md 5.2                                     |
 | `examples/site/stato.config.ts`                  | M0 | `site`, and in M7 the redirects and budgets                               |
+| `examples/site/stato.file.config.ts`             | M7 | The same site with `urls: "file"`, in its own output folder, for the browser run at host level 0 |
 | `examples/site/public/robots.txt`                | M0 | Lets the build test check that `public/` is copied unchanged                                      |
 | `examples/site/src/site.css`                     | M0 | Site styles, including the `[hidden]` rule and the `data-enhanced` rules  |
 | `examples/site/src/pages/_layout.tsx`            | M0 | The root layout                                                           |
@@ -2228,6 +2237,7 @@ A diagnostics folder has one of three shapes:
 | `examples/site/src/pages/cart.tsx`               | M6 | Hosts the cart                                                            |
 | `examples/ui-kit/package.json`                   | M7 | A source package with `"statosphere": true`                               |
 | `examples/ui-kit/src/notice.tsx`                 | M7 | One component the reference site imports from that package                  |
+| `examples/ui-kit/src/notice.css`                 | M7 | Its stylesheet, for CSS that comes from a package |
 
 #### 17. `docs/` and its generator
 

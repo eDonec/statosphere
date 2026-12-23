@@ -95,7 +95,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 
 ## Target files
 
-Those with M7 in the design, plus `examples/site/stato.file.config.ts` and `src/compiler/source-packages.ts`, which the design gains with this milestone. `src/build/manifest.ts` also holds the MIME table `src/dev/static.ts` used to hold.
+Those with M7 in the design, plus `src/build/stack-map.ts`, `src/compiler/source-packages.ts`, `examples/site/stato.file.config.ts` and the test files, which the design gains with this milestone. `src/build/manifest.ts` also holds the MIME table `src/dev/static.ts` used to hold.
 
 ## Diagnostics and fixtures
 
@@ -104,7 +104,7 @@ Those with M7 in the design, plus `examples/site/stato.file.config.ts` and `src/
 | `SS2060` | 25.2 | Project fixture |
 | `SS3010` | 17.6 | Project fixture |
 
-The design's `inline-scripts` and `source-package` folders are not made: a fixture holds the output of the emitters, which neither feature changes. `test/output.test.ts`, `test/source-packages.test.ts` and the browser tests cover both.
+The design's `inline-scripts` and `source-package` folders are not made: a fixture holds the output of the emitters, which neither feature changes. `test/hosting.test.ts`, `test/source-packages.test.ts` and `test/browser/hosting.spec.ts` cover both.
 
 ## Tasks
 
