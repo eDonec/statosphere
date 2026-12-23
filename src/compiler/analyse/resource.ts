@@ -111,7 +111,6 @@ function memberOwn(work: Work, component: ComponentWork, resource: ResourceWork,
   return { kind: "refresh", resource };
 }
 
-// The name of a resource stands for the state variable or the function its member names, so what reads names needs no case for it.
 export function resolveMembers(work: Work, names: Names): Names {
   const resolved = new Map<Node, NameInfo>(names);
   for (const [id, info] of names) {
@@ -145,7 +144,6 @@ export function refreshOf(names: Names, node: Node): ResourceWork | undefined {
 
 const members = ["value", "loading", "error"] as const;
 
-// The member of a resource that a state variable is.
 export function memberOf({ resources }: { resources: readonly Resource[] }, { bit }: StateVariable): { resource: Resource; member: (typeof members)[number] } | undefined {
   const resource = resources.find((found) => found.bit <= bit && bit < found.bit + members.length);
   const member = members[bit - (resource?.bit ?? bit + 1)];

@@ -102,7 +102,6 @@ function indentBefore(source: string, offset: number): string | undefined {
 
 const isAt = (node: Node, range: Range): boolean => node.getStart() === range.start && node.end === range.end;
 
-// In a row, the root is reached through the row and a side through its template, unless a handler is delegated to them.
 function isFoundByMarker({ handlers }: ComponentModel, list: ClientList, marker: number): boolean {
   return handlers.some(({ element }) => element === marker) || (marker !== list.root && sideOf(list, marker) !== marker);
 }

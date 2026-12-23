@@ -51,6 +51,7 @@ import {
   contains,
   type HandlerSyntax,
   type HostElement,
+  isWithin,
   liveComponents,
   rangeOf,
   refuse,
@@ -187,7 +188,6 @@ export function candidates(work: Work): readonly Node[] {
   return identifiersIn(work.input.tree);
 }
 
-// The fetcher of a resource is client code with a body of its own, as a client function is.
 export function functionsOf(component: ComponentWork): BodyFunction[] {
   return [...component.syntax.bodyFunctions, ...component.resources.map(({ fn }) => fn)];
 }
@@ -443,8 +443,6 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
   return roots;
 }
 
-const holds = (outer: Range, inner: Range): boolean => outer.start <= inner.start && inner.end <= outer.end;
-
 function sharedReads(component: ComponentWork, derived: DerivedConstant): DerivedRead[] {
   const inFlush = [
     ...component.bindings.map(({ expression }) => expression),
@@ -452,7 +450,7 @@ function sharedReads(component: ComponentWork, derived: DerivedConstant): Derive
     ...component.projections.map(({ list }) => list),
   ];
   const flushed = ({ range }: DerivedRead): boolean =>
-    inFlush.some((part) => holds(part, range)) || component.derived.some((outer) => holds(outer.expression, range) && outer.reads.every(flushed));
+    inFlush.some((part) => isWithin(part, range)) || component.derived.some((outer) => isWithin(outer.expression, range) && outer.reads.every(flushed));
   return derived.reads.filter(flushed);
 }
 
@@ -466,7 +464,7 @@ export function setInlined(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     for (const derived of component.derived) {
       const [read] = derived.reads;
-      const isRead = (part: Range): boolean => read !== undefined && holds(part, read.range);
+      const isRead = (part: Range): boolean => read !== undefined && isWithin(part, read.range);
       const element =
         component.bindings.find(({ expression }) => isRead(expression))?.element ??
         component.conditionals.find(({ test }) => conditionsOf(test).some(isRead))?.sides[0]?.marker;

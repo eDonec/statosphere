@@ -12,7 +12,6 @@ import {
   type Identifier,
   identifiersIn,
   isArrowFunction,
-  isAwaitExpression,
   isBlock,
   isCallExpression,
   isElementAccessExpression,
@@ -45,7 +44,7 @@ import {
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import { type BranchForm, branchForm, type SideElement } from "./branches.ts";
-import { accessedFrom, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
+import { accessedFrom, awaitIn, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
 import { assignmentOf, holdsJsx, hostOf, readMask } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
 import { type BindingSyntax, type ComponentWork, contains, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
@@ -135,7 +134,6 @@ export function namesOfSource(component: ComponentWork, names: Names, source: No
   return argument === undefined ? [base] : [base, ...namesOfSource(component, names, argument)];
 }
 
-// Whether the array is made from state, and not only chosen or sorted by it.
 function isMadeFromState(component: ComponentWork, names: Names, source: Node): boolean {
   const base = unwrapAll(source);
   if (isCallExpression(base) && isPropertyAccessExpression(base.expression)) {
@@ -154,7 +152,7 @@ export function isChain(component: ComponentWork, names: Names, derived: Derived
   return rootOf(component, names, argument)?.kind === "source";
 }
 
-function resultOf(fn: ArrowFunction | FunctionExpression): Node | undefined {
+export function resultOf(fn: ArrowFunction | FunctionExpression): Node | undefined {
   if (!isBlock(fn.body)) return fn.body;
   const returned: Node[] = [];
   walk(fn.body, (node) => {
@@ -250,16 +248,6 @@ function firstIn(root: Node, matches: (node: Node) => boolean): Node | undefined
   walk(root, (node) => {
     if (found === undefined && matches(node)) found = node;
     return found === undefined ? undefined : false;
-  });
-  return found;
-}
-
-function awaitIn(root: Node): Node | undefined {
-  let found: Node | undefined;
-  walk(root, (node) => {
-    if (isFunctionLike(node)) return false;
-    if (isAwaitExpression(node)) found ??= node;
-    return undefined;
   });
   return found;
 }

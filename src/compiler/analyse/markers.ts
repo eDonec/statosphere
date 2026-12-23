@@ -62,7 +62,6 @@ export function placeOf(work: Work, component: ComponentWork, element: Node): Pl
   return { count, scope: inner?.scope, each: inner?.each ?? count };
 }
 
-// A row is made alone, so what it holds is counted from the row.
 export function rowPlaceOf(work: Work, component: ComponentWork, row: Node, element: Node): Place {
   const scope = element === row ? undefined : placeOf(work, component, element).scope;
   return { count: "one", scope: scope !== undefined && contains(row, scope) ? scope : undefined, each: "one" };
@@ -93,15 +92,8 @@ export function numberMarkers(work: Work): void {
         return;
       }
       const row = lists.find((form) => contains(form.row, element));
-      if (row !== undefined) {
-        const { scope, ...counts } = rowPlaceOf(work, component, row.row, element);
-        const place = { ...counts, index: undefined, indexReads: [], scope: scope === undefined ? undefined : syntax.marked.get(scope) };
-        row.model.elements.push({ marker, opening: rangeOf(openingOf(element)), wrapper: isJsxExpression(element), html: isHtml(work, element, root), ...place });
-        if (element === row.row) row.model.root = marker;
-        return;
-      }
-      const { count, scope, each } = placeOf(work, component, element);
-      const index = syntax.loopIndex.get(element);
+      const { count, scope, each } = row === undefined ? placeOf(work, component, element) : rowPlaceOf(work, component, row.row, element);
+      const index = row === undefined ? syntax.loopIndex.get(element) : undefined;
       const marked: MarkedElement = {
         marker,
         opening: rangeOf(openingOf(element)),
@@ -113,7 +105,8 @@ export function numberMarkers(work: Work): void {
         scope: scope === undefined ? undefined : syntax.marked.get(scope),
         each,
       };
-      component.elements.push(marked);
+      (row?.model ?? component).elements.push(marked);
+      if (row !== undefined && element === row.row) row.model.root = marker;
     });
     for (const [binding, found] of syntax.bindingFor) binding.element = syntax.marked.get(found.element) ?? -1;
     for (const [handler, found] of syntax.handlerFor) {

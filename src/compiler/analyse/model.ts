@@ -79,7 +79,6 @@ export interface Lifecycle {
   guarded: boolean;
 }
 
-// With `resource`, the place in `resources` of the one that refreshes here instead of a body.
 export interface Effect extends Lifecycle {
   resource?: number;
   trailing: { statement: Range; value: Range } | undefined;
@@ -87,7 +86,6 @@ export interface Effect extends Lifecycle {
   mask: number;
 }
 
-// Its value, its loading flag and its error are the state variables of `bit` and the two after it.
 export interface Resource {
   name: string;
   bit: number;
@@ -139,7 +137,6 @@ export interface Assignment {
 
 export interface StateVariable {
   name: string;
-  // The name in client code, where it is another one.
   local?: string;
   bit: number;
   declaration: Range;
@@ -220,9 +217,7 @@ export interface Projection {
   scope: number | undefined;
 }
 
-// A list whose rows the browser makes. What its row holds is here only, never in the component's own lists.
 export interface ClientList {
-  // The marker of the row template.
   marker: number;
   site: Range;
   source: Range;
@@ -237,7 +232,6 @@ export interface ClientList {
   elements: readonly MarkedElement[];
   bindings: readonly Binding[];
   conditionals: readonly Conditional[];
-  // What writes one row, in order. No block has a mask.
   fill: readonly FlushBlock[];
 }
 

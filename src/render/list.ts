@@ -47,7 +47,6 @@ export function $list<T>(
   return rows.some((found) => found instanceof Promise) ? Promise.all(rows).then(write) : write(rows as Row[]);
 }
 
-// The rows of a list the browser makes, then its row template. `items` is null in a branch that is not shown.
 export function $rows<T>(
   ctx: RenderContext,
   file: string,

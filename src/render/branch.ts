@@ -71,7 +71,6 @@ function hiddenError(error: unknown, file: string, at: string, side: Side): unkn
   return found;
 }
 
-// With `standing`, as in the row of a client list, the template of a side stays in the page while the side is shown.
 export function $b(ctx: RenderContext, file: string, at: string, active: number, sides: readonly Side[], standing = false): Part {
   return join(
     sides.map((side, index) => {

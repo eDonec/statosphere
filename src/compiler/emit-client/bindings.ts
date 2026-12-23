@@ -14,7 +14,6 @@ export const mediaFlag = ({ media }: BindingTarget & { kind: "url" }): string =>
 
 const checkedUrl = (value: string, media: string): string => `${urlCheck}(${value} === true ? "" : \`\${${value}}\`, ${media})`;
 
-// Writes the URL in the local `value`, which it changes, only where the attribute has another one.
 export function rowUrlLines(element: string, name: string, value: string, media: string): readonly [string, string] {
   return [
     `if ((${value} ?? false) === false) ${element}.removeAttribute(${name});`,
