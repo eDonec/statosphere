@@ -26,7 +26,7 @@ import { openSession, type Session, type SessionOptions } from "../compiler/ts/s
 import type { ResolvedConfig } from "../config/define.ts";
 import { configFileName, readConfig } from "../config/load.ts";
 import { discoverRoutes } from "../router/discover.ts";
-import { redirectLinks } from "../router/redirects.ts";
+import { redirectLinks, redirectOverRoute } from "../router/redirects.ts";
 import type { Route } from "../router/routes.ts";
 import { classify } from "./classify.ts";
 import type { DevChange, ShownError } from "./events.ts";
@@ -181,6 +181,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const { config, session, cache, siblings } = graphs;
     const { routes, diagnostics } = discoverRoutes(join(root, config.srcDir, "pages"), root);
     report(diagnostics);
+    const wrong = redirectOverRoute(config.redirects, routes);
+    if (wrong !== undefined) throw new Error(`Config option "redirects" ${wrong}.`);
     return { ...graphs, routes, server: createServerGraph(config, routes, session, root, { store, cache, siblings }) };
   };
 

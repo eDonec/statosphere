@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { type BuildOptions, type BuildResult, build } from "../src/build/index.ts";
+import { checkBudgets } from "../src/build/budgets.ts";
 import type { Manifest } from "../src/build/manifest.ts";
 import { textReport } from "../src/build/report.ts";
 import { devPolicy, pagePolicy } from "../src/build/csp.ts";
@@ -257,10 +258,39 @@ test('--emit redirects with urls: "file" leaves a link to an old path as the hos
   assert.equal(read("_redirects"), "/old /about.html 301\n/older /old 301\n");
 });
 
-test("a public file in the folder of hashed files has the headers of that folder", async () => {
+test("a public file in the folder of hashed files keeps the short cache, and no two rules match one file", async () => {
   const { read } = await built("hosting-public-asset", "", { emit: ["headers"] }, { "public/_stato/a.txt": "x" });
-  assert.doesNotMatch(read("_headers"), /a\.txt/);
-  assert.match((JSON.parse(read("stato-manifest.json")) as Manifest).files["_stato/a.txt"]?.cache ?? "", /immutable/);
+  assert.match(read("_headers"), /\n\/_stato\/a\.txt\n {2}Cache-Control: public, max-age=3600\n/);
+  assert.match(read("_headers"), /\/_stato\/counter-[A-Z0-9]+\.js\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
+  assert.doesNotMatch(read("_headers"), /\/_stato\/\*/);
+});
+
+test("a script or a style inside raw() gets no hash", async () => {
+  const { read } = await built("hosting-raw", "", {}, {
+    "src/pages/about.tsx": 'import { raw } from "statosphere";\n\nexport default function About() {\n  return <main>{raw("<script>window.x = 1</script><style>p{}</style>")}</main>;\n}\n',
+    "src/pages/_layout.tsx": 'export default function Layout({ children }: { children: unknown }) {\n  return <html><head><meta charset="utf-8" /></head><body>{children}</body></html>;\n}\n',
+  });
+  assert.match(read("about/index.html"), /<script>window\.x = 1<\/script>/);
+  assert.doesNotMatch(policyIn(read("about/index.html")), /sha256/);
+});
+
+test("the manifest names a 404 page only where there is one, and no level serves it", async () => {
+  const root = site("hosting-no-404", "");
+  rmSync(join(root, "src/pages/404.tsx"));
+  assert.deepEqual((await build({ root, workers: 1 })).diagnostics, []);
+  assert.equal("notFound" in JSON.parse(readFileSync(join(root, "dist", "stato-manifest.json"), "utf8")), false);
+  for (const level of [0, 1] as const) {
+    const server = await startStaticServer({ root: join(root, "dist"), level, port: 0 });
+    assert.equal((await fetch(new URL("/stato-manifest.json", server.url))).status, 404);
+    await server.close();
+  }
+});
+
+test("a value at its budget is inside it", () => {
+  const limits = { component: 10, pageJs: 10, pageHtml: 10, captures: 10 };
+  const measured = (bytes: number) => [{ budget: "component" as const, at: "A", file: "a.tsx", bytes }];
+  assert.deepEqual(checkBudgets(limits, measured(10)), []);
+  assert.deepEqual(checkBudgets(limits, measured(11)).map(({ code }) => code), ["SS2060"]);
 });
 
 describe("redirects that cannot be written", () => {

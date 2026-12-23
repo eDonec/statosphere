@@ -580,7 +580,9 @@ Terms are defined in `SPEC.md` section 3.
 - `redirectClash` compares folders too, because a stub at `rss.xml/index.html` cannot be written beside the file `rss.xml`.
 - `stato preview` refuses the manifest by the real path of the file it found, since Windows gives a file a short second name.
 - With `--emit redirects` no stub is written: Netlify serves a file that exists before it reads its redirects, and the `!` that turns this round is an error on other hosts that read `_redirects`.
-- `_headers` has one rule for each file with a policy and one for the folder of hashed files, and no two match one URL, because some hosts join the values of every rule that matches.
+- `_headers` has one rule for the folder of hashed files and one for each other file; where a public file is in that folder, each hashed file has its own rule instead. No two rules match one URL, because some hosts join the values of every rule that matches.
+
+- A `<script>` of a data type, such as `application/ld+json`, is hashed like any other. No browser asks for that hash, and it does no harm.
 
 ### The page script
 
@@ -597,6 +599,7 @@ Terms are defined in `SPEC.md` section 3.
 
 ### Source packages
 
+- esbuild runs the resolve hook for every import of every module at each rebuild, so what `node_modules` holds is read once per rebuild (`installed`) and forgotten at the next start.
 - The server build keeps packages external, and `build.resolve` answers with that rule, so the file of a source package is asked of a small build without it (`resolveSourcePackage`). The hook that does this must accept an empty namespace: `build.resolve` passes one when the compiler looks up facts, and a skipped lookup makes a read of a package's store a constant.
 - A linked package keeps its real path, such as `../ui-kit/src/notice.tsx`, in diagnostics and frames. Ids use `modulePath`, the package name and the path inside it, so they are the same linked and installed.
 - npm does not install the peer of a linked package, so `examples/ui-kit` has `statosphere` as a dev dependency and its own `npm install`. Without it TypeScript finds no JSX types for its files.

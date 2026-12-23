@@ -76,7 +76,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | B1 | B | A key left out of `budgets` keeps its default | |
 | B2 | B | `component` is one component's own chunk. `pageJs` and `pageHtml` are the gzip sizes of the report. `captures` counts `data-p`, islands and `data-v` | |
 | B3 | B | One `SS2060` for each budget and source file, naming the largest page and how many others are over | One for each page: a dynamic route would print hundreds |
-| B4 | B | In dev, `?explain` gives each component's gzip size and says when it is over | |
+| B4 | B | In dev, `?explain` says when a component is over the budget, with its gzip size | |
 
 ### Source packages
 

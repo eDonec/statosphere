@@ -6,9 +6,11 @@ const encoded = (path: string): string => path.split("/").map((part) => encodeUR
 function headers({ files }: Manifest, { base, assetsDir }: { base: string; assetsDir: string }): string {
   const root = publicPath(base);
   const rules: [path: string, headers: string[]][] = [];
-  if (Object.values(files).some(({ cache }) => cache === immutable)) rules.push([`${root}${encoded(assetsDir)}/*`, [`Cache-Control: ${immutable}`]]);
-  for (const [file, { cache, csp }] of Object.entries(files)) {
-    if (cache === immutable) continue;
+  const listed = Object.entries(files);
+  const whole = listed.every(([file, { cache }]) => cache === immutable || !file.startsWith(`${assetsDir}/`));
+  if (whole && listed.some(([, { cache }]) => cache === immutable)) rules.push([`${root}${encoded(assetsDir)}/*`, [`Cache-Control: ${immutable}`]]);
+  for (const [file, { cache, csp }] of listed) {
+    if (whole && cache === immutable) continue;
     const path = root + encoded(file.replace(/(^|\/)index\.html$/, "$1"));
     rules.push([path, [`Cache-Control: ${cache}`, ...(csp === undefined ? [] : [`Content-Security-Policy: ${csp}`])]]);
   }

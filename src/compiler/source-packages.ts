@@ -10,8 +10,12 @@ interface SourcePackage {
 type Nearest = SourcePackage | "other" | undefined;
 
 const nearest = new Map<string, Nearest>();
+const installed = new Map<string, Nearest>();
 
-export const forgetPackages = (): void => nearest.clear();
+export function forgetPackages(): void {
+  nearest.clear();
+  installed.clear();
+}
 
 function readPackage(dir: string): Nearest {
   let text: string;
@@ -53,11 +57,17 @@ function names(specifier: string, importer: string): boolean {
   if (specifier.startsWith("#")) return sourcePackageOf(importer) !== undefined;
   const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
   if (sourcePackageOf(importer)?.name === name) return true;
-  for (let dir = dirname(importer), up = ""; dir !== up; up = dir, dir = dirname(dir)) {
-    const found = readPackage(join(dir, "node_modules", name));
-    if (found !== undefined) return found !== "other";
-  }
-  return false;
+  const found = installedFrom(dirname(importer), name);
+  return found !== undefined && found !== "other";
+}
+
+function installedFrom(dir: string, name: string): Nearest {
+  const key = join(dir, "node_modules", name);
+  if (installed.has(key)) return installed.get(key);
+  const up = dirname(dir);
+  const found = readPackage(key) ?? (up === dir ? undefined : installedFrom(up, name));
+  installed.set(key, found);
+  return found;
 }
 
 // The server graph keeps packages external, so the file of this one is asked of a build that does not.

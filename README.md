@@ -51,7 +51,8 @@ npm run verify            # build, check, lint, test and test:browser, in that o
 | `npm run lint` | Biome |
 | `npm test` | The `node:test` files under `test/`. Needs `npm run build` first |
 | `npm run bench` | Generates the bench site and measures the dev server and a full build against `SPEC.md` 25.3 |
-| `npm run test:browser` | Playwright, over `examples/site` on `python3 -m http.server`, `busybox httpd` and `stato preview` at levels 0 and 2, with and without script, and over `stato dev`. A missing host program is skipped locally and is an error on CI |
+| `npm run upstream` | The test suites of TodoMVC and js-framework-benchmark, on `examples/todomvc` and `examples/js-framework-benchmark`. Needs the network and `npm run build` first |
+| `npm run test:browser` | Playwright, over the other examples and over `examples/site` on `python3 -m http.server`, `busybox httpd` and `stato preview` at levels 0 and 2, with and without script, and over `stato dev`. A missing host program is skipped locally and is an error on CI |
 
 `UPDATE_FIXTURES=1 npm test` (in PowerShell, `$env:UPDATE_FIXTURES=1; npm test`) rewrites the expected fixture files. Run it only on purpose and read the whole diff before keeping it.
 
