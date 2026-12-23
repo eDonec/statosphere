@@ -8,8 +8,8 @@ import { type DevProject, openDev } from "./helpers/dev.ts";
 import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
 const kit: Readonly<Record<string, string>> = {
-  "package.json": JSON.stringify({ name: "@acme/kit", type: "module", statosphere: true, exports: { "./*": "./src/*" }, imports: { "#text": "./src/lib/text.ts" } }),
-  "src/lib/text.ts": 'import { suffix } from "plain";\nexport const label = (name: string): string => name + suffix;\n',
+  "package.json": JSON.stringify({ name: "@acme/kit", type: "module", statosphere: true, exports: { "./*": "./src/*" }, imports: { "#text": "./src/lib/text.ts", "#plain": "plain" } }),
+  "src/lib/text.ts": 'import { suffix } from "#plain";\nexport const label = (name: string): string => name + suffix;\n',
   "src/panel.css": ".panel { color: green; }\n",
   "src/theme.ts": "export const Theme = $context<{ tone: string }>({ tone: \"plain\" });\n",
   "src/count.ts": "export const count = $store({ clicks: 0 });\n",
@@ -74,7 +74,7 @@ function writeInto(dir: string, files: Readonly<Record<string, string>>): void {
   }
 }
 
-const linkedKit = join(repoRoot, ".tmp", "packages-linked-kit");
+const linkedKit = join(repoRoot, ".tmp", "packages-link");
 
 function install(name: string, how: "installed" | "linked"): string {
   const root = writeSite(name, site);
@@ -141,14 +141,34 @@ describe("a site with a source package", () => {
   test("a package without the field is not compiled", async () => {
     const root = results.installed?.root ?? "";
     writeInto(join(root, "node_modules", "@acme", "kit"), { "package.json": (kit["package.json"] ?? "").replace("true", "false") });
-    await assert.rejects(async () => {
-      const { diagnostics } = await build({ root, workers: 1 });
-      throw new Error(diagnostics.map(({ code }) => code).join() || "built");
-    }, (error: Error) => error.message !== "built");
+    const built = await build({ root, workers: 1 }).then(({ ok }) => ok, () => false);
+    assert.equal(built, false);
   });
 });
 
 describe("dev with a source package", () => {
+  test("an edit in a package that holds the site reaches the page, and one in the site rebuilds once", async () => {
+    const holder = join(repoRoot, ".tmp", "packages-holder");
+    rmSync(holder, { recursive: true, force: true });
+    writeInto(holder, { "package.json": JSON.stringify({ name: "holder", type: "module", statosphere: true, exports: { "./*": "./src/*" } }), "src/word.ts": 'export const word = "one";\n' });
+    mkdirSync(join(holder, "node_modules"));
+    symlinkSync(repoRoot, join(holder, "node_modules", "statosphere"), "junction");
+    const root = join(holder, "example");
+    writeInto(root, { ...site, "package.json": '{ "name": "example", "type": "module" }', "src/pages/index.tsx": 'import { word } from "../../../src/word.ts";\n\nexport default () => <p>{word}</p>;\n' });
+    const project = await openDev(root);
+    try {
+      await project.after(() => project.edit("../src/word.ts", '"one"', '"two"'));
+      assert.match(await (await fetch(project.url)).text(), /<p>two<\/p>/);
+      const before = project.log.length;
+      await project.after(() => project.edit("src/pages/index.tsx", "<p>{word}</p>", "<b>{word}</b>"));
+      await new Promise((done) => setTimeout(done, 400));
+      assert.equal(project.log.length, before + 1);
+    } finally {
+      await project.close();
+      rmSync(holder, { recursive: true, force: true });
+    }
+  });
+
   for (const how of ["installed", "linked"] as const) {
     test(`an edit in an ${how} package reaches the page`, async () => {
       const root = install(`packages-${how}`, how);
@@ -157,7 +177,7 @@ describe("dev with a source package", () => {
         project = await openDev(root);
         assert.match(await (await fetch(project.url)).text(), /Close!/);
         const open = project;
-        await open.after(() => open.edit(`${how === "linked" ? "../packages-linked-kit" : "node_modules/@acme/kit"}/src/panel.tsx`, '"Close"', '"Shut"'));
+        await open.after(() => open.edit(`${how === "linked" ? "../packages-link" : "node_modules/@acme/kit"}/src/panel.tsx`, '"Close"', '"Shut"'));
         assert.match(open.log.at(-1) ?? "", /^Rebuilt after .*src\/panel\.tsx/);
         assert.match(await (await fetch(project.url)).text(), /Shut!/);
       } finally {

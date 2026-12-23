@@ -1,12 +1,12 @@
 import { posix } from "node:path";
 import { build } from "esbuild";
 
-const wrap = (code: string): string => `document.addEventListener("readystatechange",()=>{"use strict";${code}},{once:!0});`;
+const wrap = (code: string): string => `document.addEventListener("readystatechange",()=>{"use strict";${code}\n},{once:!0});`;
 
 // The text stands inside a <script>, where these two would end it or change how it is read.
 const inert = (code: string): string => code.trim().replace(/<(?=!--|\/script)/gi, "\\x3C");
 
-export async function inlineScript(entry: string, chunks: ReadonlyMap<string, Uint8Array>, target: string): Promise<string> {
+export async function inlineScript(entry: string, chunks: ReadonlyMap<string, { contents: Uint8Array }>, target: string): Promise<string> {
   const result = await build({
     stdin: { contents: entry, loader: "js" },
     bundle: true,
@@ -25,7 +25,7 @@ export async function inlineScript(entry: string, chunks: ReadonlyMap<string, Ui
             if (chunks.has(url)) return { path: url, namespace: "chunk" };
             throw new Error(`Client code imports ${JSON.stringify(path)} from the network, which a page with scripts: "inline" cannot do.`);
           });
-          chunk.onLoad({ filter: /.*/, namespace: "chunk" }, ({ path }) => ({ contents: chunks.get(path) as Uint8Array, loader: "js" }));
+          chunk.onLoad({ filter: /.*/, namespace: "chunk" }, ({ path }) => ({ contents: chunks.get(path)?.contents ?? "", loader: "js" }));
         },
       },
     ],

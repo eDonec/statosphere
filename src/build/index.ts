@@ -7,8 +7,8 @@ import { openSession, type Session } from "../compiler/ts/session.ts";
 import { defaults } from "../config/defaults.ts";
 import { configFileName, loadConfig } from "../config/load.ts";
 import { discoverRoutes } from "../router/discover.ts";
-import { redirectStub, redirectsOf, redirectTarget } from "../router/redirects.ts";
-import { withBase } from "../router/routes.ts";
+import { asciiUrl, redirectClash, redirectLinks, redirectStub, redirectsOf, redirectTarget } from "../router/redirects.ts";
+import { matchRoute, outputFile, withBase } from "../router/routes.ts";
 import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
 import { buildClient, type ClientBuild } from "./client-graph.ts";
 import { buildCss } from "./css-graph.ts";
@@ -21,7 +21,7 @@ import { checkLinks } from "./links.ts";
 import { createManifest, type Listed, manifestName } from "./manifest.ts";
 import type { Link, SiteInfo, Usage } from "./protocol.ts";
 import { createRenderPool, type RenderPool } from "./render-pool.ts";
-import { capturedFields, findComponent, type PageReport, pageScript, type Report } from "./report.ts";
+import { capturesOf, type PageReport, pageScript, type Report } from "./report.ts";
 import { cacheDir, createServerGraph, rootLayoutOf, type ServerGraph } from "./server-graph.ts";
 import type { StackMap } from "./stack-map.ts";
 import { listFiles, type OutputFile, publicClashes, removeLeftovers, writeOutput } from "./write.ts";
@@ -53,6 +53,12 @@ function unique(diagnostics: readonly Diagnostic[]): Diagnostic[] {
   });
 }
 
+function pageClash(from: string, { routes, urls }: SiteInfo, built: ReadonlyMap<string, string>): string | undefined {
+  const page = matchRoute(routes, from);
+  const by = page && built.get(outputFile(page.route, page.params, urls));
+  return by && `has the old path ${JSON.stringify(from)}, which is the path of a page of ${by}. Remove one of the two`;
+}
+
 const failed = (diagnostics: readonly Diagnostic[]): BuildResult => ({ ok: false, diagnostics, report: { pages: [], budgets: budgetReport(defaults().budgets, []) } });
 
 function pageChunks(client: ClientBuild | undefined, components: Usage["components"]): { eager: string[]; preloads: string[]; lazy: string[] } {
@@ -68,9 +74,7 @@ function pageChunks(client: ClientBuild | undefined, components: Usage["componen
 }
 
 function entryName(text: string): string {
-  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const hash = [...createHash("sha256").update(text).digest().subarray(0, 8)].map((byte) => letters[byte % 32]).join("");
-  return `entry-${hash}.js`;
+  return `entry-${createHash("sha256").update(text).digest("hex").slice(0, 12)}.js`;
 }
 
 export async function build(options: BuildOptions): Promise<BuildResult> {
@@ -95,7 +99,9 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     if (hasError(server.diagnostics)) return failed(server.diagnostics);
     const css = await buildCss(config, root, routes, server.modules);
 
-    const site: SiteInfo = { site: config.site, base: config.base, urls: config.urls, assetsDir: config.assetsDir, routes, redirects: Object.keys(config.redirects) };
+    const emit = [...new Set(options.emit)];
+    const hasStubs = !emit.includes("redirects");
+    const site: SiteInfo = { site: config.site, base: config.base, urls: config.urls, assetsDir: config.assetsDir, routes, redirects: redirectLinks(config.redirects, config.urls, hasStubs) };
     pool = createRenderPool({
       entryUrl: server.entryUrl,
       site,
@@ -120,13 +126,11 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const serverAssets = new Set(server.assets.map((file) => file.path));
     const clientFiles = (client?.files ?? []).filter((file) => !serverAssets.has(file.path));
     const chunkFiles = new Map(clientFiles.map((file) => [prefix + file.path, file]));
-    const chunkContents = new Map(clientFiles.map((file) => [prefix + file.path, file.contents]));
-    const chunkUrls = new Set(client?.imports.keys());
     const entryFiles = new Map<string, OutputFile>();
     const inlined = new Map<string, string>();
     const entryOf = async (text: string): Promise<Entry> => {
       if (inline) {
-        const script = inlined.get(text) ?? (await inlineScript(text, chunkContents, config.target));
+        const script = inlined.get(text) ?? (await inlineScript(text, chunkFiles, config.target));
         inlined.set(text, script);
         return { classic: script };
       }
@@ -139,7 +143,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const rootLayout = rootLayoutOf(config, root, routes);
     const expectedLayout = `${toRootPath(root, join(root, config.srcDir, "pages"))}/_layout.tsx`;
     const linked = new Set<string>();
-    const pages: { url: string; file: string; source: string; html: string; policy: string | undefined; links: readonly Link[]; usage: Usage; script: Pick<PageReport, "scriptBytes" | "scriptGzipBytes" | "chunks"> }[] = [];
+    const pages: { url: string; file: string; source: string; html: string; policy: string | undefined; links: readonly Link[]; report: PageReport }[] = [];
     const finaliseDiagnostics: Diagnostic[] = [];
     const renderDiagnostics = rendered.flatMap((page) => page.usage.diagnostics);
     for (const page of rendered) {
@@ -165,7 +169,16 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       const filesOf = (urls: readonly string[]) => urls.flatMap((url) => chunkFiles.get(url) ?? []);
       const script = typeof entry === "object" && "classic" in entry ? pageScript(entry.classic, []) : pageScript(text, filesOf(eager), filesOf(lazy));
       if (result.ok) {
-        pages.push({ url: page.url, file: page.file, source: page.route.file, html: result.html, policy: result.policy, links: page.usage.links, usage: page.usage, script });
+        const report = {
+          url: page.url,
+          file: page.file,
+          htmlBytes: Buffer.byteLength(result.html),
+          htmlGzipBytes: gzipBytes(result.html),
+          ...script,
+          captures: capturesOf(server.models, page.usage.captures),
+          captureGzipBytes: page.usage.captureGzipBytes,
+        };
+        pages.push({ url: page.url, file: page.file, source: page.route.file, html: result.html, policy: result.policy, links: page.usage.links, report });
         const warning = styleAttributeWarning(config.csp, { url: page.url, html: result.html, file: page.route.file });
         if (warning !== undefined) finaliseDiagnostics.push(warning);
       }
@@ -175,10 +188,9 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     if (hasError(early)) return failed(early);
 
     const writtenCss = css.files.filter((file) => !file.path.endsWith(".css") || linked.has(prefix + file.path));
-    const writtenClient = [...clientFiles.filter((file) => !(inline && chunkUrls.has(prefix + file.path))), ...entryFiles.values()];
-    const emit = [...new Set(options.emit)];
-    const redirects = redirectsOf(config.redirects, config.urls).map((redirect) => ({ ...redirect, target: redirectTarget(redirect.to, { ...site, base: config.base }) }));
-    const stubs = emit.includes("redirects") ? [] : redirects;
+    const writtenClient = [...clientFiles.filter((file) => !(inline && client?.imports.has(prefix + file.path))), ...entryFiles.values()];
+    const redirects = redirectsOf(config.redirects, config.urls).map((redirect) => ({ ...redirect, target: redirectTarget(redirect.to, site) }));
+    const stubs = hasStubs ? redirects : [];
     const stubPolicy = pagePolicy(config.csp, { scripts: [], styles: [] }, []);
     const output: OutputFile[] = [
       ...pages.map((page) => ({ path: page.file, contents: page.html })),
@@ -198,10 +210,8 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       ...files.map((file): [string, string] => [file.file, `\`${file.route.file}\``]),
       ...rendered.map((page): [string, string] => [page.file, `\`${page.route.file}\``]),
     ]);
-    for (const { from, file } of redirects) {
-      const by = builtBy.get(file);
-      if (by !== undefined) throw new Error(`Config option "redirects" has the old path ${JSON.stringify(from)}, but ${by} writes ${file}. Remove one of the two.`);
-    }
+    const clash = redirectClash(redirects, hasStubs, builtBy, publicFiles) ?? redirects.map(({ from }) => pageClash(from, site, builtBy)).find((found) => found !== undefined);
+    if (clash !== undefined) throw new Error(`Config option "redirects" ${clash}.`);
     for (const { from, file } of stubs) builtBy.set(file, `the redirect from \`${from}\``);
     const clashes = publicClashes(toRootPath(root, publicDir), publicFiles, builtBy);
     if (clashes.length > 0) return failed([...early, ...clashes]);
@@ -211,39 +221,32 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         ? []
         : checkLinks(
             [...pages, ...redirects.filter(({ to }) => to.startsWith("/")).map(({ from, to }) => ({ url: from, links: [{ href: to, attribute: "href", file: toRootPath(root, resolve(root, options.configPath ?? configFileName)), start: 0 }] }))],
-            {
-              routes,
-              urls: config.urls,
-              base: config.base,
-              assetsDir: config.assetsDir,
-              written,
-              redirects: Object.keys(config.redirects),
-            },
+            { ...site, written, redirects: Object.keys(config.redirects) },
             config.links === "warn" ? "warning" : "error",
           );
     const measured: Measured[] = [
       ...live.map(({ id, name, file }): Measured => {
         const root = server.models.get(file)?.model.components.find((component) => component.id === id)?.fn;
-        const chunk = chunkContents.get(client?.chunks.get(id) ?? "");
-        return { budget: "component", at: name, file, bytes: chunk === undefined ? 0 : gzipBytes(chunk), ...(root === undefined ? {} : root) };
+        const chunk = chunkFiles.get(client?.chunks.get(id) ?? "");
+        return { budget: "component", at: name, file, bytes: chunk === undefined ? 0 : gzipBytes(chunk.contents), ...(root === undefined ? {} : root) };
       }),
-      ...pages.flatMap(({ url: at, source: file, html, script, usage }): Measured[] => [
-        { budget: "pageJs", at, file, bytes: script.scriptGzipBytes },
-        { budget: "pageHtml", at, file, bytes: gzipBytes(html) },
-        { budget: "captures", at, file, bytes: usage.captureGzipBytes },
+      ...pages.flatMap(({ url: at, source: file, report }): Measured[] => [
+        { budget: "pageJs", at, file, bytes: report.scriptGzipBytes },
+        { budget: "pageHtml", at, file, bytes: report.htmlGzipBytes },
+        { budget: "captures", at, file, bytes: report.captureGzipBytes },
       ]),
     ];
     const diagnostics = [...early, ...linkDiagnostics, ...checkBudgets(config.budgets, measured)];
     if (hasError(diagnostics)) return failed(diagnostics);
 
     const listed: Listed[] = [
-      ...publicFiles.map((path): Listed => ({ path, from: "public" })),
+      ...publicFiles.map((path): Listed => ({ path, from: path.startsWith(`${config.assetsDir}/`) ? "asset" : "public" })),
       ...pages.map((page): Listed => ({ path: page.file, from: "page", csp: page.policy })),
       ...files.map(({ file }): Listed => ({ path: file, from: "page" })),
       ...stubs.map(({ file }): Listed => ({ path: file, from: "page", csp: stubPolicy?.header })),
       ...[...writtenCss, ...server.assets, ...writtenClient].map(({ path }): Listed => ({ path, from: "asset" })),
     ];
-    const manifest = createManifest(listed, redirects.map(({ from, target }) => ({ from: withBase(config.base, from), to: target })));
+    const manifest = createManifest(listed, redirects.map(({ from, target }) => ({ from: withBase(config.base, asciiUrl(from)), to: target })));
     output.push(
       ...stubs.map(({ file, target }) => ({ path: file, contents: redirectStub(target, config.site, stubPolicy === undefined ? "" : policyTag(stubPolicy.meta)) })),
       { path: manifestName, contents: `${JSON.stringify(manifest, null, 2)}\n` },
@@ -255,19 +258,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       ok: true,
       diagnostics,
       report: {
-        pages: pages.map((page) => ({
-          url: page.url,
-          file: page.file,
-          htmlBytes: Buffer.byteLength(page.html),
-          ...page.script,
-          htmlGzipBytes: gzipBytes(page.html),
-          captures: page.usage.captures.flatMap(({ component: id, bytes }) => {
-            const found = findComponent(server.models, id);
-            const fields = found === undefined ? [] : capturedFields(found);
-            return found === undefined || bytes === 0 ? [] : [{ component: found.component.name, file: found.analysis.model.file, fields, bytes }];
-          }),
-          captureGzipBytes: page.usage.captureGzipBytes,
-        })),
+        pages: pages.map(({ report }) => report),
         budgets: budgetReport(config.budgets, measured),
       },
     };

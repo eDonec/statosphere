@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { build } from "esbuild";
 
-export interface SourcePackage {
+interface SourcePackage {
   name: string;
   dir: string;
 }
@@ -49,7 +49,7 @@ export function modulePath(srcDir: string, path: string): string {
 }
 
 function names(specifier: string, importer: string): boolean {
-  if (/^[./\\]|^[a-z][a-z\d+.-]*:/i.test(specifier)) return false;
+  if (/^[a-z][a-z\d+.-]*:/i.test(specifier)) return false;
   if (specifier.startsWith("#")) return sourcePackageOf(importer) !== undefined;
   const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
   if (sourcePackageOf(importer)?.name === name) return true;
@@ -83,5 +83,5 @@ export async function resolveSourcePackage(specifier: string, importer: string, 
       },
     ],
   });
-  return file;
+  return file === undefined || sourcePackageOf(file) === undefined ? undefined : file;
 }

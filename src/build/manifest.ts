@@ -4,7 +4,7 @@ import { byCodeUnit, samePath } from "../router/routes.ts";
 export const manifestName = "stato-manifest.json";
 export const immutable = "public, max-age=31536000, immutable";
 
-export interface ManifestFile {
+interface ManifestFile {
   type: string;
   cache: string;
   csp?: string;
@@ -39,7 +39,7 @@ export function redirectAt({ redirects }: Manifest, path: string): string | unde
   return redirects.find(({ from }) => samePath(from, path))?.to;
 }
 
-export interface MimeType {
+interface MimeType {
   type: string;
   text: boolean;
 }

@@ -55,7 +55,6 @@ export interface ServerEmit {
   readonly live: LiveParts | undefined;
   treeOf(file: string): SourceFile;
   side: SideState;
-  at: number | undefined;
   emitNode(node: Node): void;
 }
 
@@ -124,11 +123,8 @@ export function writePieces(e: ServerEmit, pieces: readonly Piece[]): void {
 
 // What is written for an element maps to the element, so a frame in it names the line of its tag.
 function from(e: ServerEmit, node: Node, write: () => void): void {
-  const around = e.at;
-  e.at = node.getStart();
-  e.out.glue(e.at);
+  const around = e.out.glue(node.getStart());
   write();
-  e.at = around;
   e.out.glue(around);
 }
 

@@ -7,7 +7,7 @@ import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph
 import { finalisePage } from "../build/finalise.ts";
 import { createModuleStore } from "../build/module-store.ts";
 import { gzipBytes } from "../build/budgets.ts";
-import { findComponent } from "../build/report.ts";
+import { capturedFields, findComponent } from "../build/report.ts";
 import type { SiteInfo } from "../build/protocol.ts";
 import { createServerGraph, rootLayoutOf, type ServerBuild, type ServerGraph } from "../build/server-graph.ts";
 import type { StackMap } from "../build/stack-map.ts";
@@ -26,10 +26,11 @@ import { openSession, type Session, type SessionOptions } from "../compiler/ts/s
 import type { ResolvedConfig } from "../config/define.ts";
 import { configFileName, readConfig } from "../config/load.ts";
 import { discoverRoutes } from "../router/discover.ts";
+import { redirectLinks } from "../router/redirects.ts";
 import type { Route } from "../router/routes.ts";
 import { classify } from "./classify.ts";
 import type { DevChange, ShownError } from "./events.ts";
-import { buildForm, captureNames, type Explained, type PageInfo, pageComponents } from "./page.ts";
+import { buildForm, type Explained, type PageInfo, pageComponents } from "./page.ts";
 import { createRenderer, PageProblem } from "./renderer.ts";
 import { type FileChanges, ignored } from "./watch.ts";
 
@@ -203,7 +204,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     urls: config.urls,
     assetsDir: config.assetsDir,
     routes,
-    redirects: Object.keys(config.redirects),
+    redirects: redirectLinks(config.redirects, config.urls, true),
   });
 
   const shellOf = ({ config, routes, session }: Opened, models: ServerBuild["models"]): string => {
@@ -256,7 +257,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
   const packages = (): string[] => {
     const dirs = [...known].map((file) => sourcePackageOf(resolve(root, file))?.dir);
-    return [...new Set(dirs.filter((dir) => dir !== undefined && !root.startsWith(dir)))].sort() as string[];
+    return [...new Set(dirs.filter((dir) => dir !== undefined && dir !== root))].sort() as string[];
   };
 
   const isConfig = (path: string): boolean =>
@@ -352,7 +353,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         file: found.analysis.model.file,
         ...(await componentBytes(build, component)),
         budget: build.config.budgets.component,
-        captures: captureNames(found),
+        captures: capturedFields(found),
       };
     }
     return out;

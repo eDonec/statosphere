@@ -7,7 +7,7 @@ export interface CopiedRange {
 export interface Splice {
   copy(start: number, end: number): void;
   insert(text: string, mapTo?: number): void;
-  glue(mapTo: number | undefined): void;
+  glue(mapTo: number | undefined): number | undefined;
   finish(): { text: string; ranges: readonly CopiedRange[] };
 }
 
@@ -52,7 +52,9 @@ export function createSplice(source: string): Splice {
       length += text.length;
     },
     glue(mapTo) {
+      const before = glue;
       glue = mapTo;
+      return before;
     },
     finish() {
       return { text: chunks.join(""), ranges };

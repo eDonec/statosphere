@@ -69,31 +69,30 @@ export function pageUrl(route: Route, params: Params, urls: Urls): string {
 export interface LinkSite {
   urls: Urls;
   routes: readonly Route[];
-  redirects?: readonly string[];
+  redirects?: Readonly<Record<string, string>>;
 }
 
 export function isInternal(url: string): boolean {
   return url.startsWith("/") && url[1] !== "/" && url[1] !== "\\";
 }
 
-const plainPath = (path: string): string => path.split("/").map((segment) => decode(segment) ?? segment).join("/").replace(/\/$/, "");
+export const decodePath = (path: string): string => path.split("/").map((segment) => decode(segment) ?? segment).join("/");
+
+export const plainPath = (path: string): string => decodePath(path).replace(/\/$/, "");
 
 export const samePath = (a: string, b: string): boolean => plainPath(a) === plainPath(b);
 
-function redirectForm(from: string, urls: Urls): string {
+export function redirectForm(from: string, urls: Urls): string {
   if (from.endsWith(".html")) return from;
   return from.endsWith("/") || urls === "directory" ? `${from.replace(/\/$/, "")}/index.html` : `${from}.html`;
 }
 
-// The form of a link that names its file, for a host that resolves no folder.
-export function fileForm(url: string, { urls, routes, redirects = [] }: LinkSite): string {
+export function fileForm(url: string, { routes, redirects = {} }: LinkSite): string {
   const end = url.search(/[?#]/);
   const path = end === -1 ? url : url.slice(0, end);
-  const redirect = redirects.find((from) => samePath(from, path));
-  const found = redirect === undefined ? matchRoute(routes, path) : undefined;
-  if (redirect === undefined && found === undefined) return url;
-  const file = redirect === undefined ? pageUrl((found as NonNullable<typeof found>).route, (found as NonNullable<typeof found>).params, "file") : redirectForm(redirect, urls);
-  return file + (end === -1 ? "" : url.slice(end));
+  const found = matchRoute(routes, path);
+  const file = Object.entries(redirects).find(([from]) => samePath(from, path))?.[1] ?? (found && pageUrl(found.route, found.params, "file"));
+  return file === undefined ? url : file + (end === -1 ? "" : url.slice(end));
 }
 
 export function withBase(base: string, url: string): string {
