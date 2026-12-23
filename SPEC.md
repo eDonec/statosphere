@@ -1135,7 +1135,7 @@ const fill = (li, p) => {
   const q = (n) => li.querySelector("[data-r=p" + n + "]");
   q(1).setAttribute("src", safeUrl(p.image, 1));
   q(2).textContent = p.name;
-  q(3).value = p.price;
+  q(3).setAttribute("value", p.price);
   q(3).textContent = formatPrice(p.price);
 };
 const list = () => reconcile(tpl, products, (p) => p.id, fill);
@@ -1145,15 +1145,20 @@ The HTML and the JavaScript drawn here were corrected from the emitted output wh
 
 Rules:
 
-- The row template is written inside the list's parent, right after the last row. The rows of a list are the run of elements with `data-k` that ends at its template, so a list may have static siblings on both sides.
-- Rows rendered at build time carry `data-k`, so the first assignment reuses them instead of rebuilding. Their keys are checked as in a projection (`SS2040`).
+- The row template is written inside the list's parent, right after the last row. The rows of a list are the run of elements with `data-k` that ends at its template, so a list may have static siblings on both sides. The template is an element of that parent, so `:last-child`, `:only-child` and `:nth-last-child()` do not see the last row as last; `:last-of-type` does.
+- Rows rendered at build time carry `data-k`, so the first assignment reuses them instead of rebuilding. `data-k` is the last attribute of a row, after `data-r` where the row has one. A key must be a string or a number and may not repeat (`SS2040`); the same item twice is allowed, since a row is found by its key.
+- A source written with `?.map` that is `null` or `undefined` is an empty list, at build and in the browser.
+- A list inside a branch runs while its side is shown and when the side moves in. At build a side that is not shown writes the row template and no rows.
 - The callback is written in place, takes at most two parameters, and its body is an expression or one `return`. The row is one host element (`SS1300`) with a `key` (`SS1301`). A `key` may read the callback's parameters and captures, never state.
 - `reconcile` reuses rows by key, clones the template for new keys, removes rows whose key is gone and moves only rows that are out of place, so a focused row keeps focus. Keys are compared as strings. It walks the rows from the last to the first and moves a row only when it does not already stand right before its successor; the row that holds the focus is never moved, the rows between it and its place move instead. It is one shared module, imported only by components with a client list.
 - The list runs in a flush when state read by its source, by its key or by anything in its row changed. It reconciles the rows and fills every one of them, so a row that keeps its key keeps its element and shows the item's new values. Nothing runs at attach.
-- When two items have the same key at run time each still gets a row, the second a fresh one at every pass, and the dev server warns (`SS4005`).
+- When items have the same key at run time each still gets a row, and the dev server warns (`SS4005`). Which of them keeps the element it had is not defined: rows with an equal key may be replaced at every pass. An item that is not an object makes the key expression throw, as it would anywhere; the pass ends there.
+- The fill uses the statements of [8.4](#84-bindings) and [8.6](#86-text-bindings). Two differ in a row: a URL attribute always takes the general form with its value as a string, because the data comes from outside the program, and it is written only when it differs from the attribute the element has, so a pass does not reload a `<video>` or an `<iframe>`.
+- A control's `value` or `checked` in a row is written by the fill only; the write at attach and at `pageshow` ([8.9](#89-form-controls)) does not reach into rows.
+- A client list makes the flush re-entrant ([8.11](#811-flush-timing)): removing a row that holds the focus fires `blur` and `focusout` in the middle of the pass.
 - **Everything in the row must compile for the browser** (`SS1310`). Every `{…}` child and every attribute whose value is not a literal is evaluated in the browser by the fill function, whether or not it reads state; literal text and literal attributes are the skeleton. A value of the instance that the row reads is a capture ([8.8](#88-captures)). Functions such as `formatPrice` are bundled through the import graph. `SS1310` is a child expression whose type is or may hold JSX, `any`, `unknown` or an error type, an expression that holds JSX and is neither a branch nor a `.map()`, and `await` in a row. A row may use static components; the compiler inlines them, provided they read no build-time context and are not `async`.
 - **A live component inside a client-list row is `SS1311`.** This is the line the framework does not cross. Per-row interaction is state on the owning component, keyed by row: `let expanded = $state<string | null>(null)`.
-- Handlers in a row are delegated on the root, as every handler in a loop is ([9.2](#92-what-the-compiler-does-for-you)). The row is the closest element with `data-k`, and its item is the first item of the source's current value whose key, as a string, equals `data-k`; the index is that item's place. A handler that 9.2 attaches directly is refused in a row ([section 26](#26-milestones)).
+- Handlers in a row are delegated on the root, as every handler in a loop is ([9.2](#92-what-the-compiler-does-for-you)). The row is the closest element with `data-k`, and its item is the first item of the source's current value whose key, as a string, equals `data-k`; the index is that item's place. When no item has the row's key the handler does not run. A handler that 9.2 attaches directly is refused in a row ([section 26](#26-milestones)); that includes handlers of one event that nest, a row handler under a handler of the same event outside the row, and a resource's `refresh` as the handler.
 - URL attributes filled in the browser pass through `safeUrl` ([section 21](#21-security)).
 - The template is filled with properties, attributes and `textContent`. No markup is ever built from strings.
 - A row may contain a conditional. The row template holds each branch as a nested template, and the fill function moves the active one in ([8.7](#87-conditional-rendering)).
@@ -1277,19 +1282,21 @@ const products = $resource(
 | `error`     | `unknown`                                  | The last failure, cleared on the next success |
 | `refresh()` | `() => void`                               | Starts a request and aborts the one in flight |
 
-- The form is `const name = $resource(fetcher, options)`, the whole initialiser of a top-level `const` of a component body. The fetcher is an inline arrow function or function expression. The options are an object literal, and `when` is a string literal. Any other form is refused ([section 26](#26-milestones)).
+- The form is `const name = $resource(fetcher, options)`, the whole initialiser of a top-level `const` of a component body. The fetcher is an inline arrow function or function expression. The options may be left out; when given they are an object literal, and `when` is a string literal. Any other form is refused ([section 26](#26-milestones)).
+- A resource makes its component live.
 - Options: `initial` (the build-time value) and `when: "attach" | "manual"` (default `"attach"`). `initial` is a capture, as the initial value of state is ([8.8](#88-captures)).
-- A resource is read only as `name.value`, `name.loading`, `name.error` and `name.refresh`. Any other use of the name, and an assignment to a member, is refused.
+- A resource is read only as `name.value`, `name.loading`, `name.error` and `name.refresh`. Any other use of the name, and an assignment to a member, is refused. `refresh` is called, or is the whole value of an `on*` attribute; named as a value anywhere else it is refused, so write `() => name.refresh()`. `value` or `checked` bound to a member alone is refused, and a mutating method on `name.value` is `SS1102`.
+- A call of `refresh()` is an assignment of `loading` for the rules of [8.11](#811-flush-timing), so the code that calls it flushes as it would after any assignment, and the three members follow [8.2](#82-state): a write that does not change a value marks nothing. The call adds no dependency to an effect that makes it.
 - At build the fetcher is not evaluated: `value` is `initial`, `loading` is `false`, `error` is `undefined` and `refresh` does nothing.
 - With `when: "attach"` the first request starts with the effects ([10.2](#102-attach-order), step 7), in source order among them.
-- If the fetcher reads state, the resource refreshes when that state changes: at the end of a flush in which it changed. The fetcher's dependencies are found as an effect's are ([8.10](#810-effect)); the resource's own members do not count.
+- If the fetcher reads state, the resource refreshes when that state changes: with the effects of the flush in which it changed, in source order among them. The fetcher's dependencies are found as an effect's are ([8.10](#810-effect)); the resource's own members do not count.
 - With `when: "manual"` only a call of `refresh()` starts a request: none starts at attach, and none when state the fetcher reads changes.
 - `refresh()` aborts the request in flight, sets `loading` and calls the fetcher with `{ signal }`. When the request settles and no newer one has started, a result sets `value` and clears `error` and `loading`; a rejection, or a fetcher that throws, sets `error`, clears `loading` and keeps `value`. One flush follows either way.
 - A request that is aborted, or that finishes after a newer one started, is ignored.
 - It compiles to three state variables and one `AbortController`, inline in the component that uses it. It counts as three towards the limit of 31.
 - A non-2xx response is not an error unless the fetcher throws.
 - `name.refresh` as the whole value of an `on*` attribute is a handler ([9.1](#91-handlers)) with a direct listener. The event is not passed to it.
-- In dev, a fetcher that returns without having read `signal` from its argument is reported (`SS4006`).
+- In dev, a fetcher that returns without having read `signal` from its argument is reported (`SS4006`); a fetcher that first reads it after an `await` has returned by then. Disposing an instance on hot reload aborts the request in flight, which then changes nothing.
 
 ### 12.5 Branches on fetched data
 
@@ -2102,9 +2109,9 @@ A use in any other position is refused, with the `SS` code that covers it where 
 **From Milestone 5.** The rows built by M5 are built. A component that is not live in a client-list row is refused until M6, which inlines it ([11.2](#112-client-lists)). Milestone 5 still refuses these by position, and no milestone is assigned to them:
 
 - A client list in a loop, in the children of a component, inside `<svg>` or `<math>`, in a branch with several copies, or not a child of a host element.
-- A callback of a client list with a third parameter, or with statements before its `return`.
+- A callback of a client list with a third parameter, or with statements before its `return`, and a `key` that reads state.
 - In a client-list row: a handler that [9.2](#92-what-the-compiler-does-for-you) attaches directly, a `ref`, and `value` or `checked` bound to a state variable alone.
-- `$resource` outside the form of [12.4](#124-resource), a use of a resource other than its four members, and an assignment to a member.
+- `$resource` outside the form of [12.4](#124-resource), a use of a resource other than its four members, an assignment to a member, `refresh` named as a value outside an `on*` attribute, and `value` or `checked` bound to a member alone.
 
 1.0 is M0 to M6, about 31 weeks. M7 and M8 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
@@ -2322,5 +2329,8 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **The form of `$resource`.** A top-level `const`, an inline fetcher, literal options, and four members that are the only way to read it ([12.4](#124-resource)).
 - **`when: "manual"`.** Only `refresh()` starts a request, also when state the fetcher reads changes ([12.4](#124-resource)).
 - **When a resource refreshes by itself.** With the effects at attach, then at the end of a flush that changed state its fetcher reads ([12.4](#124-resource)).
-- **The ceiling of `reconcile`.** 450 bytes, corrected from 400 by Milestone 5, which measured 450 with the focus rule and equal keys handled ([25.1](#251-framework-ceilings)).
+- **The ceiling of `reconcile`.** Proposed by Milestone 5 for the owner to confirm: 450 bytes, corrected from 400. The helper measures 450 with the focus rule and equal keys handled, each of which the exit test needs ([25.1](#251-framework-ceilings)).
+- **A resource under the state rules.** It makes its component live, `refresh()` counts as an assignment of `loading`, and its members follow the unchanged-value rule ([12.4](#124-resource)).
+- **Controls and URLs in a row.** A control is written by the fill only; a URL is written as a string and only when it differs ([11.2](#112-client-lists)).
+- **An empty source.** `?.map` over `null` or `undefined` is an empty list ([11.2](#112-client-lists)).
 - **The size of a helper.** That of its module bundled alone and minified; the inline cost of a resource is a component with one less the same component with three state variables ([25.1](#251-framework-ceilings)).
