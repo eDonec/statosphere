@@ -1,4 +1,4 @@
-import { cart } from "./cart";
+import { cart } from "../stores/cart";
 
 export function CartBadge() {
   const units = $derived(cart.lines.reduce((sum, line) => sum + line.quantity, 0));

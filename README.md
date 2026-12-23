@@ -6,11 +6,11 @@ StatoSphere is a compiler and build tool that turns JSX and TypeScript into plai
 
 ## Status
 
-Milestones 0 to 5 are built: the static build, the compiler core, the dev server, what completes a self-contained interactive component, projections (a list that filters, sorts and paginates rows the build rendered) with form controls bound to state, and client lists (a list whose rows the browser makes from state or from a response) with `$resource`. A multi-page site builds with `stato build`, is served with `stato preview` and is developed with `stato dev`, which applies an edit to the open page and keeps the state of the components it did not change.
+Milestones 0 to 6 are built: the static build, the compiler core, the dev server, what completes a self-contained interactive component, projections (a list that filters, sorts and paginates rows the build rendered) with form controls bound to state, and client lists (a list whose rows the browser makes from state or from a response) with `$resource`, and shared state: live props, contexts and stores that persist. A multi-page site builds with `stato build`, is served with `stato preview` and is developed with `stato dev`, which applies an edit to the open page and keeps the state of the components it did not change.
 
 A component that declares `$state` or `$resource`, calls `$effect` or `$client`, or handles an event gets one small script. State, derived constants, bindings, handlers with delegation, loops, captures, `$ref`, `$effect`, `$client`, `$resource`, lists held in state, URLs bound to state and branches on state compile. `load` picks when a component's script is fetched: at once, when it becomes visible, when the browser is idle, on the first interaction or when a media query matches. A hand-written behaviour in a `.client.ts` file attaches to an element with `use`. A page with no such component or behaviour has no `<script>` added.
 
-`stato check` reports TypeScript's errors and the compiler's without writing output, and `stato explain` prints what one component compiles to. What is not compiled yet is refused with an error that says so and names its milestone where it has one, such as live props, contexts and stores.
+`stato check` reports TypeScript's errors and the compiler's without writing output, and `stato explain` prints what one component compiles to. What is not compiled yet is refused with an error that says so and names its milestone where it has one, such as source packages.
 
 ## Using it
 

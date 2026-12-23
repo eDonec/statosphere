@@ -87,8 +87,8 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 
 | # | Kind | Decision | Other option, and why it was not chosen |
 | - | ---- | -------- | --------------------------------------- |
-| V1 | S | A row part is compiled on demand, from the component's module with `?part`, in both builds. Its root carries the marker of the row that uses it, and its other elements a marker of its own id, found from that root | Markers in every static component: a static page would carry them |
-| V2 | B | A static component in a row holds no branch, no other component and no statement before its `return` | Allow them: each needs a further form of the fill, and the author can write the element in the row |
+| V1 | S | A row part is compiled on demand, from the component's module with `?part`, in the client build only. The build renders the component as usual and adds the row's marker to its root; its other elements have no marker and are found by their place (`.children[1]`) | Compile it in both builds, with markers of its own (the first plan): the build would hold two variants of a module and the page more markers. Markers in every static component: a static page would carry them |
+| V2 | B | A static component in a row holds no branch, no other component and no statement before its `return`. It is not itself the side of a branch, and a text beside other children is one template literal | Allow them: each needs a further form of the fill, and the author can write the element in the row |
 | V3 | S | `needsFlush` is also true for a component that reads or assigns a shared value; stores and contexts declare no local state | |
 | V4 | B | An exported `$store` is kept in the client variant although its initialiser is a call, so a store may stand in any module | Refuse one beside a live component |
 | V5 | S | A provider keeps its state as locals. The channel's `values` are an object with a getter and a setter per field over them, and the setter marks the provider's bit | Move the state into the channel: the provider's own reads would be longer |
@@ -99,6 +99,11 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | V10 | B | The `reflect` script comes only with a component that names the store | Follow imports: every page of a site that shares a module would carry it |
 | V11 | B | Bad or missing storage gives the initial value, and the stored text stays until the next assignment | Keep the current value: another tab that cleared the cart would not be followed |
 | V12 | B | `load` on an instance written with no script is dropped | |
+| V13 | B | A URL that a row fills in a static component is refused on a site with a `base` or with `urls: "file"` | Write it: the build adds the base and the file name to an author's URL, and the browser does not |
+| V14 | B | The ownership check of 16.4 is also skipped when every component inside is known to render host elements only | Keep it for every component inside: `Stepper` was 338 bytes against its 300 |
+| V15 | B | An optional live prop with no default that client code reads before a push is `SS1131`, as any capture of `undefined` is | |
+| V16 | B | `$context(undefined)` counts as having a fallback, and `const { x } = $use(Live)` is refused | |
+| V17 | B | An error in a component passed as children that are never written is ignored | Fail the page: the component is not part of it (C2) |
 
 ### Rows
 
@@ -137,8 +142,8 @@ $y0.add($flush);
 | Module | Exports |
 | ------ | ------- |
 | `src/client/props.ts` | `push(root, values)`, `receive(root, run)` |
-| `src/client/context.ts` | `provide(root, channels)`, `consume(from, id)` |
-| `src/client/store.ts` | `store(initial)`, `persist(initial, options)`, `reflect(store, map)` |
+| `src/client/context.ts` | `provide(root, contexts)`, `consume(root, id)` |
+| `src/client/store.ts` | `store(values, readers?)`, `persist(initial, area, key, version, migrate?)`, `reflect(shared, attributes)` |
 
 ## Target files
 
