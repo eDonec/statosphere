@@ -67,6 +67,14 @@ function isListRow(all: readonly Element[], row: Element): boolean {
   return next?.tag === "template" && next.attributes.has("data-t");
 }
 
+// The client reads a side that is shown as the node right before its template, so no text may stand between them.
+function standsAfterItsSide(html: string, all: readonly Element[], template: Element): boolean {
+  const parent = template.ancestors.at(-1);
+  const marker = template.attributes.get("data-t");
+  const before = all.slice(0, all.indexOf(template)).findLast((other) => other.ancestors.at(-1) === parent);
+  return before?.attributes.get("data-r") === marker && !new RegExp(`[^>]<template data-t="${marker}"></template>`).test(html);
+}
+
 function markerProblems(html: string): string[] {
   const problems: string[] = [];
   const all = elements(html);
@@ -87,6 +95,9 @@ function markerProblems(html: string): string[] {
     if (load !== undefined && !/^(visible|idle|interact|media:.*\S.*)$/s.test(load)) problems.push(`<${element.tag} data-l="${load}"> is no load strategy`);
     if (has("data-k") && !isListRow(all, element)) problems.push(`<${element.tag} data-k> is not a row before its template`);
     if (has("data-t") && element.tag !== "template") problems.push(`<${element.tag} data-t> is not a template`);
+    if (has("data-t") && !all.some((other) => other.ancestors.includes(element)) && !standsAfterItsSide(html, all, element)) {
+      problems.push(`<${element.tag} data-t="${element.attributes.get("data-t")}"> is empty and not right after its side`);
+    }
     for (const name of ["data-r", "data-t"]) {
       const marker = element.attributes.get(name);
       if (marker === undefined) continue;
@@ -367,7 +378,7 @@ describe("the output of examples/site", () => {
       '<template data-t="wxyz0"> is not a marker of "abcd"',
       '<p data-r="wxyz0"> is not a marker of "abcd"',
     ]);
-    assert.deepEqual(markerProblems('<template data-t="abcd0"></template>'), ['<template data-t="abcd0"> is not a marker of any root']);
+    assert.deepEqual(markerProblems('<template data-t="abcd0"><p>x</p></template>'), ['<template data-t="abcd0"> is not a marker of any root']);
     assert.deepEqual(markerProblems('<div data-c="abcd"><script>"<b data-r=x>"</script><b data-r="abcd0">b</b></div>'), []);
   });
 
@@ -381,6 +392,18 @@ describe("the output of examples/site", () => {
     assert.deepEqual(markerProblems(list(`${template}<li data-k="a">x</li>`)), [problem]);
     assert.deepEqual(markerProblems(list(`<li><p data-k="a">x</p></li>${template}`)), ["<p data-k> is not a row before its template"]);
     assert.ok(fixturePages().some(([, html]) => html.includes(' data-k="')), "a fixture page has rows of a client list");
+  });
+
+  test("the marker scan finds an empty template that is not right after the side it stands for", () => {
+    const row = (inner: string): string => `<ul data-c="abcd"><li>${inner}</li></ul>`;
+    const empty = '<template data-t="abcd1"></template>';
+    const problem = '<template data-t="abcd1"> is empty and not right after its side';
+    assert.deepEqual(markerProblems(row(`<b data-r="abcd1">x</b>${empty}`)), []);
+    assert.deepEqual(markerProblems(row(`<img data-r="abcd1">${empty}`)), []);
+    for (const before of ["", '<b data-r="abcd1">x</b> ', '<b data-r="abcd2">x</b>', '<b data-r="abcd1">x</b><i>y</i>', '<p><b data-r="abcd1">x</b></p>']) {
+      assert.deepEqual(markerProblems(row(before + empty)), [problem]);
+    }
+    assert.ok(fixturePages().some(([, html]) => /<template data-t="[^"]*"><\/template>/.test(html)), "a fixture page has a side that is shown in a row");
   });
 
   test("the reserved attribute scan finds every name of a later milestone on an element, and not in text or values", () => {
