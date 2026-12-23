@@ -108,14 +108,14 @@ function checkRoot(work: Work, component: ComponentWork): void {
 }
 
 export function findComponents(work: Work): void {
-  const { tree, pageModule } = work.input;
+  const { tree, pageModule, part } = work.input;
   walk(tree, (node) => {
     if (!isComponentFunction(node, { pageModule })) return undefined;
     const component: ComponentWork = {
       name: functionNameOf(node) ?? "default",
       exportName: exportNameOf(node),
       fn: node,
-      live: isLive(work, node),
+      live: part === undefined ? isLive(work, node) : (functionNameOf(node) ?? "default") === part,
       id: "",
       island: "never",
       dev: work.input.dev ?? false,

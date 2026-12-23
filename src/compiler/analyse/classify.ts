@@ -61,6 +61,7 @@ import {
 } from "./index.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
+import { partForm } from "./parts.ts";
 import { passOf, valueOfAttribute } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
 import { isProviderValue } from "./shared.ts";
@@ -512,6 +513,10 @@ export function classify(work: Work, names: Names): void {
     const { syntax } = component;
     const reads = ownReads(component, names);
     settleMasks(component, names);
+    if (work.input.part !== undefined) {
+      partForm(work, component, names);
+      continue;
+    }
     const expressions = new Set<JsxExpression>();
     for (const { region } of reads) if (region.kind === "jsx") expressions.add(region.expression);
     const rows: ClientListForm[] = [];
@@ -549,7 +554,9 @@ export function classify(work: Work, names: Names): void {
       const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
       const maskIn = (attribute: JsxAttribute): number => {
         const value = valueOfAttribute(attribute);
-        return value === undefined ? 0 : readMask(component, names, value);
+        const inner = value === undefined ? undefined : unwrap(value);
+        // A function passed down is SS1201, whatever it reads.
+        return value === undefined || (inner !== undefined && names.get(inner)?.own?.kind === "function") ? 0 : readMask(component, names, value);
       };
       const pass = passOf(work, opening, (attribute) => maskIn(attribute) !== 0);
       if (pass === undefined) continue;

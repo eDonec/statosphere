@@ -45,6 +45,7 @@ export interface EmitServerInput {
   model: ModuleModel | undefined;
   pageModule?: boolean;
   rootLayout?: boolean;
+  treeOf(file: string): SourceFile;
 }
 
 export interface EmitServerResult {
@@ -143,7 +144,14 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     },
     own(opening: JsxTagged): readonly Piece[] {
       const found = marked.get(opening.getStart());
-      return found === undefined || roots.has(opening.getStart()) ? [] : markerParts(out, helpers, found[0], found[1], source, "data-o");
+      const passed = found?.[0].bindings.some(({ element, target }) => element === found[1].marker && target.kind === "pass");
+      return found === undefined || passed !== true ? [] : markerParts(out, helpers, found[0], found[1], source, "data-o");
+    },
+    inRow(opening: JsxTagged) {
+      const [component, element] = marked.get(opening.getStart()) ?? [];
+      const part = component?.lists.flatMap(({ parts }) => parts).find(({ marker }) => marker === element?.marker);
+      if (component === undefined || element === undefined || part === undefined) return undefined;
+      return { part, mark: markerParts(out, helpers, component, element, source) };
     },
     passive: (node: Node) => ownerAt(node)?.passive === true,
     island: (opening: JsxTagged) => (roots.get(opening.getStart())?.island ?? "never") !== "never",
@@ -259,6 +267,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     headTarget: input.rootLayout === true ? findHeadTarget(tree, tags) : undefined,
     live,
     side: "on",
+    treeOf: (path) => (path === file ? tree : input.treeOf(path)),
     emitNode: (node) => emitNode(node),
   };
   if (live !== undefined) e.helpers.add("$c");

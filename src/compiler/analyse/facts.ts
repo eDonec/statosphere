@@ -5,6 +5,7 @@ import {
   type ExportEdges,
   exportEdges,
   exportedComponents,
+  functionNameOf,
   identifiersIn,
   isCallExpression,
   isHostTag,
@@ -29,6 +30,9 @@ export interface ComponentFact {
   liveness: Liveness;
   // The live props it declares, in order.
   live: readonly string[];
+  // Where it is declared, and its name there.
+  file: string;
+  name: string;
 }
 
 // `file` and `name` are where it is declared, which its id depends on.
@@ -38,7 +42,7 @@ export type Fact = ComponentFact | SharedFact;
 
 export type Facts = ReadonlyMap<string, Fact>;
 
-type Own = (ComponentFact & { uses: readonly NamedImport[] }) | { kind: "context"; live: boolean } | { kind: "store"; reflects: boolean };
+type Own = (Omit<ComponentFact, "file"> & { uses: readonly NamedImport[] }) | { kind: "context"; live: boolean } | { kind: "store"; reflects: boolean };
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -100,7 +104,7 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
     const live = livePropsOf(tree, fn).map((prop) => prop.name);
     const used = usedAsShared(fn, candidates);
     const surely = live.length > 0 || [...used].some((id) => makesLive(shared.get(id)));
-    facts.set(name, { kind: "component", liveness: surely ? "live" : livenessOf(fn, local), live, uses: imports.filter((entry) => used.has(entry.local)) });
+    facts.set(name, { kind: "component", liveness: surely ? "live" : livenessOf(fn, local), live, name: functionNameOf(fn) ?? "default", uses: imports.filter((entry) => used.has(entry.local)) });
   }
   const uses = [...facts.values()].flatMap((fact) => (fact.kind === "component" && fact.liveness !== "live" ? fact.uses.map(({ specifier }) => specifier) : []));
   return { ...exportEdges(tree), facts, uses: [...new Set(uses)] };
@@ -115,12 +119,12 @@ export function linkFacts(
   const settle = (from: string, name: string, fact: Own | undefined, seen: ReadonlySet<string>): Fact | undefined => {
     if (fact?.kind === "context") return { ...fact, file: from, name };
     if (fact?.kind !== "component") return fact;
-    const { kind, live, uses } = fact;
+    const { kind, live, uses, name: declared } = fact;
     const reads = ({ specifier, name: imported }: NamedImport): boolean => {
       const target = fileOf(specifier, from);
       return target !== undefined && makesLive(find(target, imported, new Set(seen))?.fact);
     };
-    return { kind, live, liveness: fact.liveness !== "live" && uses.some(reads) ? "live" : fact.liveness };
+    return { kind, live, file: from, name: declared, liveness: fact.liveness !== "live" && uses.some(reads) ? "live" : fact.liveness };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const key = `${from}\n${name}`;

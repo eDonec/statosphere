@@ -11,7 +11,7 @@ import { emitterTsconfig } from "./helpers/emit.ts";
 import { repoRoot, writeSite } from "./helpers/site.ts";
 
 const refusals: readonly (readonly [string, string, string])[] = [
-  ["store", "  const s = $store(0);", "2:13: A call of `$store` is not compiled yet; it arrives in Milestone 6."],
+  ["store", "  const s = $store(0);", "2:13: A `$store` that is not `export const name = $store(initial, { … })` at module scope, with literal options, is not compiled yet; no milestone builds it yet."],
 ];
 
 const attributeRefusals: readonly (readonly [string, string, string])[] = [
@@ -92,13 +92,6 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     box(['let items = $state(["a"]);', "return <ul>{items.map((item) => <li key={item}><Card v={item} /></li>)}</ul>;"], "", card),
     "<Card v={item}",
     "A component in a client-list row that is not live",
-    6,
-  ],
-  [
-    "live-prop",
-    box(["let n = $state(0);", "return <div><Card v={n} /></div>;"], "", card),
-    "n} />",
-    "State read in an attribute passed to a component",
     6,
   ],
   [
@@ -686,8 +679,6 @@ const callBody = ["let n = $state(0);", "const total = () => n + 1;"];
 const notChain = "A `.map()` over a value that is not a chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` on a build-time array";
 const offChain = "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`";
 const prReviewRefusals: readonly (readonly [string, string, string, string, number | "none"])[] = [
-  ["derived-prop", box([...derivedBody, "return <div onClick={() => n++}><Card v={d} /></div>;"], "", card), "d} />", "State read in an attribute passed to a component", 6],
-  ["call-prop", box([...callBody, "return <div onClick={() => n++}><Card v={total()} /></div>;"], "", card), "total()} />", "State read in an attribute passed to a component", 6],
   [
     "derived-outside-return",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the source under test holds a template literal
@@ -898,9 +889,10 @@ function workOf(file: string, pageModule = false): Work {
     tags: [],
     fetched: undefined,
     components: [],
+    shared: new Map(),
     refAttributes: [],
     diagnostics: [],
-    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], contexts: [] },
+    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], contexts: [], stores: [] },
   };
 }
 

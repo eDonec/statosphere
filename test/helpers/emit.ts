@@ -69,6 +69,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
         model,
         pageModule,
         rootLayout: options?.rootLayout ?? false,
+        treeOf: (other) => session.tree(join(root, other)),
       });
       const client = model !== undefined && (model.stores.length > 0 || model.components.some((c) => c.live))
         ? emitClient({ sourceText: tree.text, model })

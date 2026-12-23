@@ -4,12 +4,13 @@ export const Config = $context.live<{ size: string }>();
 
 export function Configurator({ children }: { children?: Children }) {
   let open = $state(true);
+  let size = $state("m");
   return (
     <form>
       <button type="button" onClick={() => (open = !open)}>
         {open ? "Close" : "Open"}
       </button>
-      <Config.Provider value={{ size: "m" }}>{children}</Config.Provider>
+      <Config.Provider value={{ size }}>{children}</Config.Provider>
     </form>
   );
 }

@@ -12,6 +12,7 @@ import { type Analysis, analyse } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { devModule, emitClient } from "./emit-client/index.ts";
+import { emitPart, partPrefix } from "./emit-client/parts.ts";
 import { emitServer } from "./emit-server/index.ts";
 import type { SiteResolve } from "./site-resolve.ts";
 import { withSourceMap } from "./sourcemap.ts";
@@ -102,6 +103,8 @@ export interface ClientPluginOptions {
   components: readonly LiveComponent[];
   models(): ReadonlyMap<string, Analysis>;
   session: Session;
+  queries: Queries;
+  srcDir: string;
   diagnostics: Diagnostic[];
   assets: Map<string, Uint8Array>;
   sourceMaps?: boolean;
@@ -303,6 +306,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       model: analysis.diagnostics.some((d) => d.severity === "error") ? undefined : analysis.model,
       pageModule,
       rootLayout,
+      treeOf: (other) => session.tree(resolve(root, other)),
     });
     const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
     const typed = usesFacts || analysis.model.tags.length > 0 || analysis.model.components.some((component) => component.live);
@@ -451,6 +455,8 @@ function helperFile(name: string): string {
 
 const builtinProbe = Symbol("builtin probe");
 
+export const partSuffix = "?part=";
+
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
   const byId = new Map(options.components.map((component) => [component.id, component]));
@@ -501,8 +507,22 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     loadAsset(args.path, options, (path, contents) => options.assets.set(path, contents)),
   );
 
+  build.onResolve({ filter: /^stato:part\// }, (args) => {
+    const [file = "", name = ""] = args.path.slice(partPrefix.length).split("#");
+    return { path: resolve(root, file), suffix: `${partSuffix}${name}` };
+  });
+
   build.onLoad({ filter: siteModuleFilter }, (args) => {
     if (args.namespace !== "file" || !isSiteModule(args.path)) return undefined;
+    if (args.suffix.startsWith(partSuffix)) {
+      const file = toRootPath(root, args.path);
+      const part = args.suffix.slice(partSuffix.length);
+      const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(args.path), session, queries: options.queries, pageModule: false, part });
+      options.diagnostics.push(...diagnostics);
+      if (diagnostics.some(({ severity }) => severity === "error")) return { contents: `export const $${part} = () => {};`, loader: "js" };
+      const { code, ranges } = emitPart({ sourceText: source, model });
+      return { contents: options.sourceMaps === true ? withSourceMap(basename(args.path), source, code, ranges) : code, loader: "ts", resolveDir: dirname(args.path) };
+    }
     const analysis = options.models().get(toRootPath(root, args.path));
     if (analysis === undefined) return undefined;
     const { model, source } = analysis;

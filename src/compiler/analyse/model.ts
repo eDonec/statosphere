@@ -244,6 +244,8 @@ export interface MarkedElement {
   // The side of a branch this element is looked up from, and how many of it one such side holds.
   scope: number | undefined;
   each: "one" | "many";
+  // In a component that a row uses: where it stands under the root, as property reads.
+  path?: string;
 }
 
 export interface ConditionalTest {
@@ -290,6 +292,16 @@ export interface ClientList {
   bindings: readonly Binding[];
   conditionals: readonly Conditional[];
   fill: readonly FlushBlock[];
+  parts: readonly RowPart[];
+}
+
+// A static component in a row that has something to fill. `file` and `name` are where it is declared.
+export interface RowPart {
+  marker: number;
+  tag: string;
+  file: string;
+  name: string;
+  literals: readonly { name: string; text: string }[];
 }
 
 export interface RowParameter {
@@ -309,7 +321,9 @@ export type BindingTarget =
   | { kind: "style"; form: "literal"; property: string }
   | { kind: "text" }
   // One live prop of a child, by its place among the live props the child declares.
-  | { kind: "pass"; slot: number; text: string | undefined };
+  | { kind: "pass"; slot: number; text: string | undefined }
+  // One prop of a static component in a row.
+  | { kind: "part"; prop: string };
 
 export type Shape = "string" | "number" | "boolean" | "general";
 

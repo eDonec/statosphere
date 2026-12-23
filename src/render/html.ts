@@ -74,6 +74,15 @@ export function $t(child: unknown): Part {
   return escapeText(String(child));
 }
 
+// Writes a marker on the root of what a component returned.
+export function $m(mark: readonly string[], part: Part | Html): Part {
+  return map(part instanceof Html ? part.html : part, (html) => {
+    const end = /^<[^\s/>]+/.exec(html)?.[0].length;
+    if (end === undefined) throw new Error("A component in a client-list row returned something other than one host element.");
+    return html.slice(0, end) + mark.join("") + html.slice(end);
+  });
+}
+
 export function $n(value: unknown, members: readonly string[], file: string, position: string): string {
   const found = members.find((member) => member === value);
   if (found !== undefined) return found;

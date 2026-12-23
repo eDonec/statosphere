@@ -65,6 +65,7 @@ import type {
   Range,
   Received,
   Ref,
+  RowPart,
   Run,
   Wait,
   StateVariable,
@@ -89,6 +90,8 @@ export interface AnalyseInput {
   ids?: ReadonlyMap<string, string>;
   dev?: boolean;
   facts?: ReadonlyMap<string, Facts>;
+  // The static component to compile as part of a client-list row, instead of the live ones.
+  part?: string;
 }
 
 export interface Analysis {
@@ -144,9 +147,12 @@ export interface BindingSyntax {
   clientList?: ClientListForm;
   inRow?: ClientListForm;
   key?: true;
+  part?: PartWork;
   control?: boolean;
   pass?: PassSyntax;
 }
+
+export type PartWork = { -readonly [Key in keyof RowPart]: RowPart[Key] };
 
 export interface ComponentSyntax {
   returns: ReturnStatement[];
@@ -241,12 +247,16 @@ export function contains(outer: Node, inner: Node): boolean {
 }
 
 export function refuse(work: Work, node: Node | number, what: string, milestone: number | "none"): never {
+  return refuseAt(work.input.tree, work.input.file, node, what, milestone);
+}
+
+export function refuseAt(tree: SourceFile, file: string, node: Node | number, what: string, milestone: number | "none"): never {
   const ending =
     milestone === "none"
       ? "is not compiled yet; no milestone builds it yet."
       : `is not compiled yet; it arrives in Milestone ${milestone}.`;
   const at = typeof node === "number" ? node : node.getStart();
-  throw new Error(`${location(work.input.tree.text, work.input.file, at)}: ${what} ${ending}`);
+  throw new Error(`${location(tree.text, file, at)}: ${what} ${ending}`);
 }
 
 export function reportAt<Args extends readonly unknown[]>(
