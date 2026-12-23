@@ -8,6 +8,8 @@ import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
 
 export const hasInstances = ({ parts }: ClientList): boolean => parts.some(({ instance }) => instance);
 
+export const hasStarted = ({ parts }: ClientList): boolean => parts.some(({ started }) => started);
+
 export const holdsInstances = ({ lists }: ComponentModel): boolean => lists.some(hasInstances);
 
 const isShared = ({ origin }: StateVariable): boolean => origin === "store" || origin === "context";
@@ -35,8 +37,18 @@ function heard(component: ComponentModel): Channel[] {
   return component.channels.filter(({ kind, fields }) => (kind === "provider" ? needsFlush(component) : fields.some(({ state }) => reads.includes(state))));
 }
 
+const heardAs = ({ row }: ComponentModel): string => (row ? "$hear" : "$flush");
+
+export function writeHears(out: Splice, component: ComponentModel): void {
+  const told = heard(component);
+  if (told.length > 0) out.insert(`${indent}const $hear = () => $root.isConnected && $flush();\n`);
+  component.channels.forEach((channel, at) => {
+    if (told.includes(channel)) out.insert(`${indent}$y${at}.add($hear);\n`);
+  });
+}
+
 export const onlySends = (component: ComponentModel): boolean =>
-  sends(component) && component.channels.length === 1 && component.channels[0]?.kind !== "provider" && component.flush.blocks.length === 0 && effectMask(component) === 0 && !component.dev && component.assignments.every((assignment) => sendsOf(component, assignment.mask) !== 0);
+  sends(component) && !component.row && component.channels.length === 1 && component.channels[0]?.kind !== "provider" && component.flush.blocks.length === 0 && effectMask(component) === 0 && !component.dev && component.assignments.every((assignment) => sendsOf(component, assignment.mask) !== 0);
 
 export const keepsSends = (component: ComponentModel): boolean => sends(component) && !onlySends(component);
 
@@ -49,7 +61,7 @@ export function writeChannels(out: Splice, component: ComponentModel): void {
   component.channels.forEach((channel, at) => {
     const { kind, name, id, writes } = channel;
     if (kind === "provider") return;
-    if (kind === "context") out.insert(`${indent}const ${name} = $consume($root, "${id}");\n`);
+    if (kind === "context") out.insert(`${indent}const ${name} = $consume(${component.row ? "$at" : "$root"}, "${id}");\n`);
     const readers = told.includes(channel) || writes.length > 0;
     if (!readers) return;
     out.insert(`${indent}const [${writes.length > 0 ? `$x${at}` : ""}, $y${at}] = ${name}.$;\n`);
@@ -91,6 +103,12 @@ export function writePull(out: Splice, component: ComponentModel): void {
   out.insert(`${indent}${indent}return $dirty;\n${indent}};\n`);
 }
 
+export function writeMoved(out: Splice, component: ComponentModel): void {
+  if (!pulls(component)) return;
+  const seen = sharedReads(component).map(({ bit, name }) => `Object.is($z${bit}, $z${bit} = ${name}) || ($dirty |= ${1 << bit})`);
+  out.insert(`${indent}const $pull = () => [${seen.join(", ")}].some(($n) => $n !== true);\n`);
+}
+
 export const pulls = (component: ComponentModel): boolean => sharedReads(component).length > 0 && hasDirty(component);
 
 export function writeSends(out: Splice, component: ComponentModel, depth: string): void {
@@ -103,7 +121,7 @@ export function writeSends(out: Splice, component: ComponentModel, depth: string
     const bit = 1 << at;
     if ((sentMask(component) & bit) === 0) return;
     out.insert(`${depth}if ($out & ${bit}) {\n${depth}${indent}$out &= ${~bit};\n`);
-    out.insert(`${depth}${indent}$y${at}.forEach(($f) => ${told.includes(channel) ? "$f !== $flush && " : ""}$f());\n${depth}}\n`);
+    out.insert(`${depth}${indent}$y${at}.forEach(($f) => ${told.includes(channel) ? `$f !== ${heardAs(component)} && ` : ""}$f());\n${depth}}\n`);
   });
 }
 
@@ -126,7 +144,7 @@ export function writeFirstRows(out: Splice, component: ComponentModel): void {
 
 export function leaves(component: ComponentModel): string[] {
   const told = heard(component);
-  return component.channels.flatMap((channel, at) => (told.includes(channel) ? [`$y${at}.delete($flush);`] : []));
+  return component.channels.flatMap((channel, at) => (told.includes(channel) ? [`$y${at}.delete(${heardAs(component)});`] : []));
 }
 
 export function sharedRewrites(component: ComponentModel): Rewrite[] {

@@ -4,7 +4,7 @@ import { copyCode, indent, type Rewrite, trimBlock } from "./attach.ts";
 import { hasControls } from "./controls.ts";
 import { needsFlush, writeRun } from "./flush.ts";
 import { memberLocal } from "./resource.ts";
-import { holdsInstances, leaves, sharedReads } from "./shared.ts";
+import { hasStarted, holdsInstances, leaves, sharedReads } from "./shared.ts";
 
 export function hasEffectsInFlush(component: ComponentModel): boolean {
   return needsFlush(component) && component.effects.some((effect) => effect.mask !== 0);
@@ -12,13 +12,13 @@ export function hasEffectsInFlush(component: ComponentModel): boolean {
 
 export function isReentrant(component: ComponentModel): boolean {
   if (needsFlush(component) && component.flush.reentrant) return true;
-  return hasEffectsInFlush(component) && (component.dev || component.effects.some((effect) => effect.calls || effect.assigns !== 0 || effect.cleanup !== "none"));
+  return hasEffectsInFlush(component) && (component.row || component.dev || component.effects.some((effect) => effect.calls || effect.assigns !== 0 || effect.cleanup !== "none"));
 }
 
 // Whether a flush may happen before step 7 of the attach order.
 export function isGated(component: ComponentModel): boolean {
   if (!hasEffectsInFlush(component)) return false;
-  return hasControls(component) || component.receives.length > 0 || sharedReads(component).length > 0 || holdsInstances(component) || component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
+  return component.row || hasControls(component) || component.receives.length > 0 || sharedReads(component).length > 0 || holdsInstances(component) || component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
 }
 
 export function effectMask(component: ComponentModel): number {
@@ -39,7 +39,7 @@ function resultOf(component: ComponentModel, entry: Effect, name: string, kept: 
 }
 
 function results(component: ComponentModel): Result[] {
-  const kept = hasEffectsInFlush(component);
+  const kept = component.row || hasEffectsInFlush(component);
   return component.effects.map((entry, index) => resultOf(component, entry, `$u${index}`, kept)).filter((result) => result !== undefined);
 }
 
@@ -98,22 +98,22 @@ function writeEntry(out: Splice, component: ComponentModel, source: string, entr
   out.insert(";\n");
 }
 
-function writeOnce(out: Splice, component: ComponentModel, source: string, entry: ClientBody | Effect, result: Result | undefined): void {
+function writeOnce(out: Splice, component: ComponentModel, source: string, entry: ClientBody | Effect, result: Result | undefined, outer = indent): void {
   const flushes = entry.flushes && needsFlush(component);
-  writeRun(out, indent, flushes, entry.guarded, entry.form === "block", (depth) => writeEntry(out, component, source, entry, result, depth));
+  writeRun(out, outer, flushes, entry.guarded, entry.form === "block", (depth) => writeEntry(out, component, source, entry, result, depth));
 }
 
 export function writeClients(out: Splice, component: ComponentModel, source: string): void {
   for (const entry of component.clients) writeOnce(out, component, source, entry, undefined);
 }
 
-export function writeFirstEffects(out: Splice, component: ComponentModel, source: string): void {
+export function writeFirstEffects(out: Splice, component: ComponentModel, source: string, outer = indent): void {
   if (hasEffectsInFlush(component)) {
-    out.insert(`${indent}$dirty = ${isGated(component) ? "$live = " : ""}${firstBit(component)};\n${indent}$flush();\n`);
+    out.insert(`${outer}$dirty = ${isGated(component) ? "$live = " : ""}${firstBit(component)};\n${outer}$flush();\n`);
     return;
   }
   component.effects.forEach((entry, index) => {
-    writeOnce(out, component, source, entry, resultOf(component, entry, `$u${index}`, false));
+    writeOnce(out, component, source, entry, resultOf(component, entry, `$u${index}`, component.row), outer);
   });
 }
 
@@ -129,17 +129,23 @@ export function writeEffects(out: Splice, component: ComponentModel, source: str
   });
 }
 
+export function writeStops(out: Splice, component: ComponentModel, depth: string): void {
+  for (const leave of leaves(component)) out.insert(`${depth}${leave}\n`);
+  for (const result of results(component)) out.insert(`${depth}${cleanupCall(result)}\n`);
+  for (const { name } of component.resources) out.insert(`${depth}$rc_${name} = $rc_${name}?.abort();\n`);
+}
+
 export function writeDispose(out: Splice, component: ComponentModel): void {
   const cleanups = results(component);
-  if (cleanups.length === 0 && component.resources.length === 0 && leaves(component).length === 0) {
+  const rows = component.lists.filter(hasStarted);
+  if (cleanups.length === 0 && component.resources.length === 0 && leaves(component).length === 0 && rows.length === 0) {
     out.insert(`${indent}return () => $stop.abort();\n`);
     return;
   }
   const depth = indent.repeat(2);
   out.insert(`${indent}return () => {\n${depth}$stop.abort();\n`);
   if (isReentrant(component)) out.insert(`${depth}$busy = 1;\n`);
-  for (const leave of leaves(component)) out.insert(`${depth}${leave}\n`);
-  for (const result of cleanups) out.insert(`${depth}${cleanupCall(result)}\n`);
-  for (const { name } of component.resources) out.insert(`${depth}$rc_${name} = $rc_${name}?.abort();\n`);
+  writeStops(out, component, depth);
+  for (const { marker } of rows) out.insert(`${depth}$kept${marker}.forEach(([, $run]) => $run());\n`);
   out.insert(`${indent}};\n`);
 }

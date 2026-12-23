@@ -29,11 +29,11 @@ export function Search($props: unknown, $ctx: RenderContext, $load?: string) {
   );
 }
 
-export function Report($props: unknown, $ctx: RenderContext, $load?: string) {
+export function Report($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   const report = { value: "", loading: false, error: undefined, refresh() {} };
   return (
-    $h("<p", $c($ctx, "oehh", $file, [], [], $load), "><button type=\"button\" data-r=\"oehh0\">Read</button><output data-r=\"oehh1\">", $t(report.value), "</output></p>")
+    $h("<p", $own === "" ? "" : $c($ctx, "oehh", $file, [], [], $load), "><button type=\"button\"", $own === "" ? "" : " data-r=\"oehh0\"", ">Read</button><output", $own === "" ? "" : " data-r=\"oehh1\"", ">", $t(report.value), "</output></p>")
   );
 }
 

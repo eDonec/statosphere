@@ -38,7 +38,13 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   out.insert(helperImport("context", { consume: channels.some(({ kind }) => kind === "context"), provide: provides }));
   out.insert(storeHelpers(model.stores, provides));
   if (live.length === 0 && model.clientScope.length === 0) {
-    copyWithStores(out, model.stores, { start: 0, end: source.length });
+    let start = 0;
+    for (const { call } of [...model.contexts].sort((one, other) => one.call.start - other.call.start)) {
+      copyWithStores(out, model.stores, { start, end: call.start });
+      out.insert("void 0");
+      start = call.end;
+    }
+    copyWithStores(out, model.stores, { start, end: source.length });
     const { text, ranges } = out.finish();
     return { code: text, ranges };
   }

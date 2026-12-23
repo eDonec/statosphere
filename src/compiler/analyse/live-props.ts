@@ -1,3 +1,4 @@
+import { readsBuiltContext } from "./shared.ts";
 import ss1140 from "../diagnostics/ss1140.ts";
 import ss1141 from "../diagnostics/ss1141.ts";
 import {
@@ -33,7 +34,7 @@ import { ownNodes } from "./components.ts";
 import { type ComponentWork, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
 import type { StateVariable } from "./model.ts";
-import { keepsInstance, rowRoot } from "./parts.ts";
+import { isStarted, keepsInstance, rowRoot } from "./parts.ts";
 import { accessOf } from "./state.ts";
 
 export interface LiveProp {
@@ -79,10 +80,29 @@ export function livePropsOf(tree: SourceFile, fn: ComponentFunction): LiveProp[]
 
 const isLive = ({ origin }: StateVariable): boolean => origin === "live";
 
+function propsRead(work: Work, fn: ComponentFunction): LiveProp[] {
+  const pattern = fn.parameters[0]?.name;
+  if (pattern === undefined) return [];
+  const found = new Map<string, Node>();
+  if (isObjectBindingPattern(pattern)) {
+    for (const element of pattern.elements) {
+      const key = element.propertyName ?? element.name;
+      if (element.dotDotDotToken !== undefined || key === undefined || !(isIdentifier(key) || isStringLiteral(key))) refuse(work, element, "A rest element or a computed name in the props of a component that a client-list row starts", "none");
+      else found.set(key.text, element);
+    }
+  } else if (isIdentifier(pattern)) {
+    walk(fn, (node) => {
+      if (isPropertyAccessExpression(node) && isIdentifier(node.expression) && node.expression.text === pattern.text) found.set(node.name.text, node);
+      return undefined;
+    });
+  }
+  return [...found].map(([name, node]) => ({ name, whole: true, node }));
+}
+
 export function readLiveProps(work: Work): void {
-  if (work.input.part !== undefined) return;
-  for (const component of work.components) {
-    const props = propsIn(work.input.tree, component.fn);
+  const inRow = work.input.part !== undefined;
+  for (const component of inRow ? liveComponents(work).filter(({ fn }) => isStarted(work, fn)) : work.components) {
+    const props = inRow ? propsRead(work, component.fn) : propsIn(work.input.tree, component.fn);
     for (const { whole, node } of props) if (!whole) refuse(work, node, "`Live` inside a larger type of a prop, where it must be the whole type of the prop,", "none");
     if (props.length === 0) continue;
     const parameter = component.fn.parameters[0];
@@ -100,7 +120,7 @@ export function readLiveProps(work: Work): void {
       };
       if (isIdentifier(pattern)) {
         state.local = `$l_${name.replace(/[^\w$]/g, "_")}`;
-        component.receives.push({ state, fallback: undefined, reads: [] });
+        component.receives.push({ state, prop: name, fallback: undefined, reads: [] });
         component.states.push(state);
         continue;
       }
@@ -120,7 +140,7 @@ export function readLiveProps(work: Work): void {
       state.name = (element.name as { text: string }).text;
       state.declaration = rangeOf(element);
       component.states.push(state);
-      component.receives.push({ state, fallback: element.initializer === undefined ? undefined : rangeOf(element.initializer), reads: [] });
+      component.receives.push({ state, prop: name, fallback: element.initializer === undefined ? undefined : rangeOf(element.initializer), reads: [] });
       component.syntax.own.set(element.getStart(), { kind: "state", state });
     }
   }
@@ -186,6 +206,7 @@ export function valueOfAttribute(attribute: JsxAttribute): Node | undefined {
 }
 
 export function keepLiveProps(work: Work, names: Names): void {
+  if (work.input.part !== undefined) return;
   for (const component of liveComponents(work)) {
     const live = component.states.filter(isLive);
     if (live.length === 0) continue;
@@ -238,7 +259,7 @@ function nameOf(component: ComponentWork, names: Names, state: StateVariable): N
 
 export function setPassive(work: Work): void {
   for (const component of liveComponents(work)) {
-    component.inRows = keepsInstance(component.fn) && !("what" in rowRoot(component.fn)) && component.channels.length === 0;
+    component.inRows = (keepsInstance(component.fn) || component.channels.length > 0) && !("what" in rowRoot(component.fn)) && !readsBuiltContext(work, component.fn);
     const { receives, states, handlers, effects, clients, projections, lists, refs, bindings, resources, channels } = component;
     component.passive = receives.length > 0 && states.every(isLive) && [handlers, effects, clients, projections, lists, resources, channels].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && bindings.every(({ target }) => target.kind !== "pass");
   }

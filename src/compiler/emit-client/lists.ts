@@ -5,6 +5,7 @@ import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector } from "./attach.ts";
 import { bindingStatement, mediaFlag, rowUrlLines } from "./bindings.ts";
 import { writeShows } from "./branches.ts";
+import { hasStarted } from "./shared.ts";
 import { needsFlush, writeStatement, writeValue } from "./flush.ts";
 
 const elementSlot = "\u0000";
@@ -153,7 +154,7 @@ function writePart({ out, component, source, list }: Fill, binding: Binding, ele
     out.insert(`${at === 0 ? "" : ", "}${keyOf(target.prop)}: `);
     copyCode(out, component, source, expression);
   });
-  out.insert(" });\n");
+  out.insert(` }${part.started ? `, $kept${list.marker}, $row${part.consumes ? ", $root" : ""}` : ""});\n`);
 }
 
 function writeRowBinding(fill: Fill, index: number, base: string, depth: string): void {
@@ -259,6 +260,7 @@ export function writeListFunctions(out: Splice, component: ComponentModel, sourc
       out.insert(";\n");
     }
     if (flush || finds) writeKey(out, component, source, list);
+    if (flush && hasStarted(list)) out.insert(`${indent}let $kept${list.marker} = [];\n`);
     if (flush) writeFill(out, component, source, list);
     if (finds) writeAt(out, component, source, list);
   }
@@ -268,7 +270,8 @@ export function writeClientList(out: Splice, component: ComponentModel, source: 
   const list = component.lists[block.list] as ClientList;
   const { marker } = list;
   const test = block.mask === undefined ? "" : `if (${mask} & ${block.mask}) `;
-  if (!component.dev) {
+  const started = hasStarted(list);
+  if (!component.dev && !started) {
     out.insert(`${outer}${test}$reconcile($t${marker}, `);
     writeSource(out, component, source, list);
     out.insert(`, $k${marker}, $fill${marker});\n`);
@@ -277,6 +280,13 @@ export function writeClientList(out: Splice, component: ComponentModel, source: 
   const depth = outer + indent;
   out.insert(`${outer}${test}{\n${depth}const $items = `);
   writeSource(out, component, source, list);
-  out.insert(`;\n${depth}$keys(${JSON.stringify(component.id)}, ${block.list}, $items.map($k${marker}));\n`);
-  out.insert(`${depth}$reconcile($t${marker}, $items, $k${marker}, $fill${marker});\n${outer}}\n`);
+  out.insert(";\n");
+  if (component.dev) out.insert(`${depth}$keys(${JSON.stringify(component.id)}, ${block.list}, $items.map($k${marker}));\n`);
+  if (started) {
+    out.insert(`${depth}const $ids = new Set($items.map(($x, $n) => \`\${$k${marker}($x, $n)}\`));\n`);
+    out.insert(`${depth}$kept${marker} = $kept${marker}.filter(([$row, $run]) => ($ids.has($row.dataset.k) && $row.parentNode) || $run());\n`);
+  }
+  out.insert(`${depth}$reconcile($t${marker}, $items, $k${marker}, $fill${marker});\n`);
+  if (started) out.insert(`${depth}$kept${marker}.forEach(([, $run]) => $run(1));\n`);
+  out.insert(`${outer}}\n`);
 }

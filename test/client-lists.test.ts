@@ -18,7 +18,7 @@ const box = (body: string, before = "", top = ""): string =>
     "}",
     "",
     "function Timer() {",
-    "  $effect(() => console.log(1));",
+    "  $client(() => console.log(1));",
     "  return <b>timer</b>;",
     "}",
     "",
@@ -53,11 +53,11 @@ const refused: readonly (readonly [string, string, string, string, string])[] = 
   ["a component in a row that holds a component", box(row("<Pair a={p.name} />"), "", pair("<b><Plain /></b>")), "", inPair("A component or a tag held in a variable"), none],
   ["a component in a row that holds a branch", box(row("<Pair a={p.name} />"), "", pair("<b>{a && <i />}</b>")), "", inPair("JSX in an expression, where a `hidden` attribute can show and hide an element,"), none],
   ["a component in a row with text beside a value", box(row("<Pair a={p.name} />"), "", pair("<b>by {a}</b>")), "", inPair("A text beside other children, rather than one template literal,"), none],
-  ["a component in a row with a statement", box(row("<Two a={p.name} />"), "", "function Two({ a }: { a: string }) {\n  const b = a;\n  return <b>{b}</b>;\n}"), "", inPair("A statement other than a `$state`, a `$derived` or a function before the `return`").replace("Pair", "Two"), none],
+  ["a component in a row with a statement", box(row("<Two a={p.name} />"), "", "function Two({ a }: { a: string }) {\n  const b = a;\n  return <b>{b}</b>;\n}"), "", inPair("A statement before the `return` that is not a `$state`, a `$derived`, an `$effect`, a `$resource`, a `$use` or a function").replace("Pair", "Two"), none],
   ["a component in a row that calls `$id`", box(row("<Pair a={p.name} />"), "", pair("<b id={$id()}>{a}</b>")), "", inPair("A call of `$id`"), none],
   ["a component with state as a side", box(row("{p.done && <Live />}")), "<Live", "A component as the side of a branch in a client-list row", none],
   ["a component with state that holds a branch", box(row("<Fold />"), "", "function Fold() {\n  let on = $state(false);\n  return <b onClick={() => (on = !on)}>{on && <i />}</b>;\n}"), "", inPair("JSX in an expression, where a `hidden` attribute can show and hide an element,").replace("Pair", "Fold"), none],
-  ["a component with a `$ref`", box(row("<Reach />"), "", "function Reach() {\n  const at = $ref<HTMLElement>();\n  return <b ref={at} onClick={() => at?.focus()}>x</b>;\n}"), "", inPair("A statement other than a `$state`, a `$derived` or a function before the `return`").replace("Pair", "Reach"), none],
+  ["a component with a `$ref`", box(row("<Reach />"), "", "function Reach() {\n  const at = $ref<HTMLElement>();\n  return <b ref={at} onClick={() => at?.focus()}>x</b>;\n}"), "", inPair("A statement before the `return` that is not a `$state`, a `$derived`, an `$effect`, a `$resource`, a `$use` or a function").replace("Pair", "Reach"), none],
   ["a third parameter", box("<ul>{items.map((p, i, all) => <li key={p.id}>{all.length}</li>)}</ul>"), "all)", "The callback of a client list with a third parameter", none],
   ["a default value", box("<ul>{items.map((p, i = 1) => <li key={p.id}>{i}</li>)}</ul>"), "i = 1", "A default value or a rest parameter in the callback of a client list", none],
   ["a rest parameter", box("<ul>{items.map((...all) => <li key={all[0].id}>x</li>)}</ul>"), "...all", "A default value or a rest parameter in the callback of a client list", none],
@@ -100,11 +100,11 @@ const reported: readonly (readonly [string, string, string, string])[] = [
   ["a child of type `unknown`", box(row("{p.hidden}")), "SS1310", "p.hidden"],
   ["JSX in an expression that is no branch", box(row("{[<b>x</b>]}")), "SS1310", "[<b>"],
   ["`await`", box("<ul>{items.map(async (p) => <li key={p.id}>{await Promise.resolve(p.name)}</li>)}</ul>"), "SS1310", "await Promise"],
-  ["a component that starts an effect", box(row("<Timer />")), "SS1311", "Timer />"],
+  ["a component with a `$client` body", box(row("<Timer />")), "SS1311", "Timer />"],
   ["a list of the item", box(row("{p.tags.map((t) => <b>{t}</b>)}")), "SS1312", "p.tags"],
   ["a list over a build-time array", box(row("{start.map((t) => <b>{t.name}</b>)}")), "SS1312", "start.map"],
-  ["a component that starts an effect as a side", box(row("{p.done && <Timer />}")), "SS1311", "Timer />"],
-  ["a component that starts an effect inside a side", box(row("{p.done ? null : <b><Timer /></b>}")), "SS1311", "Timer />"],
+  ["a component with a `$client` body as a side", box(row("{p.done && <Timer />}")), "SS1311", "Timer />"],
+  ["a component with a `$client` body inside a side", box(row("{p.done ? null : <b><Timer /></b>}")), "SS1311", "Timer />"],
   ["a side that is text", box(row('{p.done ? <b>x</b> : "none"}')), "SS1310", "p.done"],
   ["a side of a type nothing is known of", box(row("{p.done && <b>{p.loose}</b>}")), "SS1310", "p.loose"],
   ["`await` in a condition", box("<ul>{items.map(async (p) => <li key={p.id}>{(await Promise.resolve(p.done)) && <b>x</b>}</li>)}</ul>"), "SS1310", "await Promise"],
@@ -161,7 +161,7 @@ const emitter = openEmitter("client-lists", { ...files, "scope.tsx": [
   "export function Tick() {\n  return <b onClick={() => tick()}>x</b>;\n}",
   "export function Fine() {\n  let on = $state(false);\n  return <b onClick={() => (on = !on)}>{on ? labels.a : \"\"}</b>;\n}",
   'export function Env() {\n  let api = $state(process.env.PUBLIC_API ?? "none");\n  return <b onClick={() => (api = "")}>{api}</b>;\n}',
-].join("\n"), "far.tsx": far("Badge", "badge"), "far-store.tsx": far("Total", "total"), "far-effect.tsx": far("Tick", "total"), "store.ts": "export const cart = $store({ n: 1 });\n", "total.tsx": 'import { cart } from "./store.ts";\nexport function Total() {\n  return <b>{cart.n}</b>;\n}\nexport function Tick() {\n  let n = $state(0);\n  $effect(() => console.log(n));\n  return <b onClick={() => n++}>x</b>;\n}\n', "badge.tsx": "export function Badge() {\n  let on = $state(false);\n  return <button onClick={() => (on = !on)}>x</button>;\n}\n" });
+].join("\n"), "far.tsx": far("Badge", "badge"), "far-store.tsx": far("Total", "total"), "far-effect.tsx": far("Tick", "total"), "far-client.tsx": far("Watch", "total"), "far-site.tsx": far("Site", "total"), "store.ts": "export const cart = $store({ n: 1 });\nexport const Place = $context(\"here\");\n", "total.tsx": 'import { cart, Place } from "./store.ts";\nexport function Watch() {\n  $client(() => console.log(1));\n  return <b>x</b>;\n}\nexport function Site() {\n  const place = $use(Place);\n  return <b>{place}</b>;\n}\nexport function Total() {\n  return <b>{cart.n}</b>;\n}\nexport function Tick() {\n  let n = $state(0);\n  $effect(() => console.log(n));\n  return <b onClick={() => n++}>x</b>;\n}\n', "badge.tsx": "export function Badge() {\n  let on = $state(false);\n  return <button onClick={() => (on = !on)}>x</button>;\n}\n" });
 after(() => {
   emitter.close();
   removeSite("client-lists");
@@ -269,8 +269,10 @@ describe("the codes a client list reports", () => {
   test("a component of another module, by what it does", () => {
     const codes = (name: string): string[] => emitter.emit(name, { pageModule: false }).diagnostics.map(({ message }) => message.split("\n")[0] as string);
     assert.deepEqual(codes("far.tsx"), []);
-    assert.deepEqual(codes("far-store.tsx"), ["`<Total>` uses a store or a live context, and it is in a row of a list held in state."]);
-    assert.deepEqual(codes("far-effect.tsx"), ["`<Tick>` calls `$effect`, and it is in a row of a list held in state."]);
+    assert.deepEqual(codes("far-store.tsx"), []);
+    assert.deepEqual(codes("far-effect.tsx"), []);
+    assert.deepEqual(codes("far-client.tsx"), ["`<Watch>` calls `$client`, and it is in a row of a list held in state."]);
+    assert.throws(() => codes("far-site.tsx"), /A build-time context read by `<Site>` in a client-list row is not compiled yet/);
   });
 });
 

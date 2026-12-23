@@ -4,9 +4,12 @@ import { copyCode, indent, lookupName, writeClientFunctions, writeDerived, write
 import { urlCheck } from "./bindings.ts";
 import { controlRead } from "./controls.ts";
 import { writeListeners } from "./events.ts";
-import { needsFlush, passesValue, writeWrappers } from "./flush.ts";
+import { hasDirty, needsFlush, passesValue, usesOld, writeWrappers } from "./flush.ts";
 import { writeFill, writeInstanceFill, writeUrlFunction } from "./lists.ts";
-import { copyWithStores, storeHelpers } from "./stores.ts";
+import { lifecycleLocals, writeEffects, writeFirstEffects, writeStops } from "./effects.ts";
+import { writeResources } from "./resource.ts";
+import { keepsSends, pulls, sharedLocals, writeChannels, writeHears, writeMoved, writeSends } from "./shared.ts";
+import { copyWithStores, helperImport, storeHelpers } from "./stores.ts";
 
 export const partPrefix = "stato:part/";
 
@@ -42,8 +45,7 @@ function writeInstance(out: Splice, component: ComponentModel, source: string, l
     out.insert(`${indent}const $flush = (${value ? "$v" : ""}) => {\n`);
     writeInstanceFill(out, component, source, list, two);
     out.insert(`${value ? `${two}return $v;\n` : ""}${indent}};\n`);
-    const reads = component.controls.reads.map((read) => `${two}${controlRead(read)};\n`).join("");
-    if (reads !== "") out.insert(`${indent}if ($root.isConnected) {\n${reads}${indent}}\n`);
+    writeReads(out, component);
     out.insert(`${indent}$flush();\n`);
   }
   writeListeners(out, component, source, needsFlush(component));
@@ -55,11 +57,95 @@ function writeInstance(out: Splice, component: ComponentModel, source: string, l
   out.insert("};\n");
 }
 
+function writeTake(out: Splice, component: ComponentModel): void {
+  const { receives } = component;
+  if (receives.length === 0) return;
+  const [two, dirty] = [indent.repeat(2), hasDirty(component)];
+  const local = (at: number): string => receives[at]?.state?.local ?? (receives[at]?.state?.name as string);
+  out.insert(`${indent}let ${receives.map((_, at) => local(at)).join(", ")};\n${indent}const $take = ({ `);
+  receives.forEach(({ prop, fallback }, at) => {
+    out.insert(`${at === 0 ? "" : ", "}${JSON.stringify(prop)}: $n${at}`);
+    if (fallback === undefined) return;
+    out.insert(" = ");
+    out.copy(fallback.start, fallback.end);
+  });
+  out.insert(" }) => {\n");
+  receives.forEach(({ state }, at) => {
+    out.insert(dirty ? `${two}Object.is(${local(at)}, ${local(at)} = $n${at}) || ($dirty |= ${1 << (state?.bit as number)});\n` : `${two}${local(at)} = $n${at};\n`);
+  });
+  out.insert(`${indent}};\n${indent}$take($props);\n`);
+}
+
+function writeStartedFlush(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
+  const [two, three, four] = [2, 3, 4].map((times) => indent.repeat(times)) as [string, string, string];
+  const value = passesValue(component);
+  const tells = keepsSends(component);
+  const loops = hasDirty(component);
+  if (tells) {
+    out.insert(`${indent}const $tell = () => {\n`);
+    writeSends(out, component, two);
+    out.insert(`${indent}};\n`);
+  }
+  out.insert(`${indent}const $flush = (${value ? "$v" : ""}) => {\n${tells ? `${two}$tell();\n` : ""}${two}if ($busy) return${value ? " $v" : ""};\n`);
+  const depth = loops ? four : two;
+  if (loops) out.insert(`${two}$busy = 1;\n${pulls(component) ? `${two}$pull();\n` : ""}${two}try {\n${three}do {\n${four}const $mask = $dirty;\n${four}$dirty = 0;\n`);
+  for (const derived of component.derived) if (derived.shared.length > 0) out.insert(`${depth}$c_${derived.names[0]} = 0;\n`);
+  writeInstanceFill(out, component, source, list, depth);
+  if (loops) {
+    writeEffects(out, component, source, four);
+    out.insert(`${three}} while ($busy < 2 && ${pulls(component) ? "!$pull() && " : ""}$dirty);\n${two}} finally {\n${three}if (--$busy) $stop();\n${tells ? `${three}$tell();\n` : ""}${two}}\n${pulls(component) ? `${two}if ($dirty) queueMicrotask($hear);\n` : ""}`);
+  }
+  out.insert(`${value ? `${two}return $v;\n` : ""}${indent}};\n`);
+}
+
+function writeStarted(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
+  const [two, three] = [indent.repeat(2), indent.repeat(3)];
+  const takes = component.receives.length > 0;
+  const loops = hasDirty(component);
+  const consumes = component.channels.some(({ kind }) => kind === "context");
+  out.insert(`const $rows = new WeakMap();\nexport const $${component.name} = ($root, $props, $kept, $row${consumes ? ", $at" : ""}) => {\n`);
+  out.insert(`${indent}const $next = $rows.get($root);\n${indent}if ($next) return $next($props);\n`);
+  writeChannels(out, component);
+  if (loops) out.insert(`${indent}let $dirty = 0;\n`);
+  const once = !loops && component.effects.length > 0;
+  const locals = [...new Set(["$busy", ...(once ? ["$live"] : []), ...lifecycleLocals(component), ...(usesOld(component) ? ["$old"] : []), ...sharedLocals(component)])];
+  out.insert(`${indent}let ${locals.join(", ")};\n`);
+  writeTake(out, component);
+  writeDerived(out, component, source);
+  writeClientFunctions(out, component, source);
+  writeState(out, component, (range) => copyCode(out, component, source, range));
+  if (needsFlush(component)) writeWrappers(out, component);
+  writeResources(out, component, source);
+  for (const { marker, path } of list.elements) out.insert(`${indent}const ${lookupName(marker)} = $root${path};\n`);
+  writeMoved(out, component);
+  out.insert(`${indent}const $stop = () => {\n${two}$busy = 2;\n${loops ? `${two}$live = 0;\n` : ""}`);
+  writeStops(out, component, two);
+  out.insert(`${indent}};\n`);
+  writeStartedFlush(out, component, source, list);
+  writeReads(out, component);
+  out.insert(`${indent}$flush();\n`);
+  writeListeners(out, component, source, needsFlush(component));
+  out.insert(`${indent}$rows.set($root, (${takes ? "$props" : ""}) => {\n${takes ? `${two}$take($props);\n` : ""}${two}$flush();\n${indent}});\n`);
+  writeHears(out, component);
+  if (component.effects.length === 0) out.insert(`${indent}$kept.push([$row, ($on) => $on || $stop()]);\n};\n`);
+  else {
+    out.insert(`${indent}$kept.push([$row, ($on) => {\n${two}if (!$on) return $stop();\n${two}if (!$live) {\n${once ? `${three}$live = 1;\n` : ""}`);
+    writeFirstEffects(out, component, source, three);
+    out.insert(`${two}}\n${two}return 1;\n${indent}}]);\n};\n`);
+  }
+}
+
+function writeReads(out: Splice, component: ComponentModel): void {
+  const reads = component.controls.reads.map((read) => `${indent.repeat(2)}${controlRead(read)};\n`).join("");
+  if (reads !== "") out.insert(`${indent}if ($root.isConnected) {\n${reads}${indent}}\n`);
+}
+
 export function emitPart({ sourceText: source, model }: { sourceText: string; model: ModuleModel }): { code: string; ranges: readonly CopiedRange[] } {
   const component = model.components.find(({ live }) => live) as ComponentModel;
   const out = createSplice(source);
   const [list] = component.lists;
   if (list?.bindings.some(({ target }) => target.kind === "url") === true) out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
+  out.insert(helperImport("context", { consume: component.channels.some(({ kind }) => kind === "context") }));
   out.insert(storeHelpers(model.stores, false));
   for (const range of [...model.clientImports, ...model.clientScope]) {
     copyWithStores(out, model.stores, range);
@@ -67,7 +153,8 @@ export function emitPart({ sourceText: source, model }: { sourceText: string; mo
   }
   if (list === undefined) return { code: "", ranges: [] };
   writeUrlFunction(out, component, "");
-  if (component.states.length > 0 || component.handlers.length > 0) writeInstance(out, component, source, list);
+  if (component.effects.length + component.resources.length + component.channels.length > 0) writeStarted(out, component, source, list);
+  else if (component.states.length > 0 || component.handlers.length > 0) writeInstance(out, component, source, list);
   else {
     writeFill(out, component, source, list, `export const $${component.name}`, "", () => {
       writeDerived(out, component, source);

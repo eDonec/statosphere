@@ -1,3 +1,4 @@
+import { readsBuiltContext } from "./shared.ts";
 import ss1210 from "../diagnostics/ss1210.ts";
 import ss1410 from "../diagnostics/ss1410.ts";
 import {
@@ -56,7 +57,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   }
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
-  return { kind: "component", liveness: component.live ? "live" : "static", live: livePropsOf(tree, component.fn).map(({ name }) => name), file: work.input.file, name: component.name, leaf: isLeaf(component.fn), shared: component.channels.length > 0 };
+  return { kind: "component", liveness: component.live ? "live" : "static", live: livePropsOf(tree, component.fn).map(({ name }) => name), file: work.input.file, name: component.name, leaf: isLeaf(component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn) };
 }
 
 export function checkLoad(work: Work): void {

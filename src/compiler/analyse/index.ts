@@ -96,6 +96,7 @@ export interface Analysis {
   source: string;
   model: ModuleModel;
   diagnostics: readonly Diagnostic[];
+  facts?: AnalyseInput["facts"];
 }
 
 export type HostElement = JsxElement | JsxSelfClosingElement;
@@ -210,6 +211,7 @@ export interface ComponentWork {
   receives: Received[];
   passive: boolean;
   inRows: boolean;
+  row: boolean;
   reflects: readonly string[];
   channels: ChannelWork[];
   syntax: ComponentSyntax;
@@ -383,6 +385,7 @@ export function analyse(input: AnalyseInput): Analysis {
     source: input.tree.text,
     model: { file: input.file, tags: work.tags, components: work.components.map(strip), ...work.module },
     diagnostics: work.diagnostics,
+    facts: input.facts,
   });
   work.shared = sharedNames(work);
   findTags(work);

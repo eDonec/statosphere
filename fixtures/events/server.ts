@@ -2,7 +2,7 @@ import { $a, $c, $h, $k, $t, $u, $v, type RenderContext } from "statosphere/rend
 import { report } from "./report.ts";
 const $file = "input.tsx";
 
-export function Picture({ src }: { src: string }, $ctx: RenderContext, $load?: string) {
+export function Picture({ src }: { src: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let status = "waiting";
 
@@ -14,7 +14,7 @@ export function Picture({ src }: { src: string }, $ctx: RenderContext, $load?: s
   
 
   return (
-    $h("<figure class=\"picture\"", $c($ctx, "huud", $file, [], [], $load), "><img", $u("src", src, $ctx, $file, 349, "img"), " alt=\"\" title=\"photo\" data-r=\"huud0\"><output data-r=\"huud1\">", $t(status), "</output></figure>")
+    $h("<figure class=\"picture\"", $own === "" ? "" : $c($ctx, "huud", $file, [], [], $load), "><img", $u("src", src, $ctx, $file, 349, "img"), " alt=\"\" title=\"photo\"", $own === "" ? "" : " data-r=\"huud0\"", "><output", $own === "" ? "" : " data-r=\"huud1\"", ">", $t(status), "</output></figure>")
   );
 }
 

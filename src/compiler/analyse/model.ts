@@ -71,12 +71,14 @@ export interface ComponentModel {
   receives: readonly Received[];
   passive: boolean;
   inRows: boolean;
+  row: boolean;
   reflects: readonly string[];
   channels: readonly Channel[];
 }
 
 export interface Received {
   state: StateVariable | undefined;
+  prop?: string;
   fallback: Range | undefined;
   reads: Range[];
 }
@@ -285,6 +287,8 @@ export interface RowPart {
   literals: readonly { name: string; text: string }[];
   local: string;
   instance: boolean;
+  started: boolean;
+  consumes: boolean;
 }
 
 export interface RowParameter {

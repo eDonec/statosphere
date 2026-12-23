@@ -41,6 +41,7 @@ export interface ComponentFact {
   name: string;
   leaf: boolean;
   shared: boolean;
+  built: boolean;
 }
 
 export type SharedFact = { kind: "context"; live: boolean; file: string; name: string } | { kind: "store"; reflects: boolean };
@@ -110,6 +111,8 @@ function livenessOf(fn: ComponentFunction, components: ReadonlyMap<string, unkno
   return found;
 }
 
+const isBuilt = (fact: Own | Fact | undefined): boolean => fact?.kind === "context" && !fact.live;
+
 const makesLive = (fact: Own | Fact | undefined): boolean => fact?.kind === "store" || (fact?.kind === "context" && fact.live);
 
 export function moduleFacts(tree: SourceFile): ModuleFacts {
@@ -136,7 +139,7 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
     const live = livePropsOf(tree, fn).map((prop) => prop.name);
     const used = usedAsShared(fn, candidates);
     const shared = [...used].some((name) => makesLive(sharedAs(name)));
-    facts.set(name, { kind: "component", liveness: live.length > 0 || shared ? "live" : livenessOf(fn, local), live, shared, name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf) });
+    facts.set(name, { kind: "component", liveness: live.length > 0 || shared ? "live" : livenessOf(fn, local), live, shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf) });
   }
   const uses = [...facts.values()].flatMap((fact) => (fact.kind === "component" ? fact.uses.map(({ specifier }) => specifier) : []));
   return { ...exportEdges(tree), facts, uses: [...new Set(uses)] };
@@ -151,12 +154,12 @@ export function linkFacts(
     if (fact?.kind === "context") return { ...fact, file: from };
     if (fact?.kind !== "component") return fact;
     const { kind, live, uses, leaf, name: declared } = fact;
-    const reads = ({ specifier, name: imported }: NamedImport): boolean => {
+    const reads = (matches: (fact: Fact | undefined) => boolean) => ({ specifier, name: imported }: NamedImport): boolean => {
       const target = fileOf(specifier, from);
-      return target !== undefined && makesLive(find(target, imported, new Set(seen))?.fact);
+      return target !== undefined && matches(find(target, imported, new Set(seen))?.fact);
     };
-    const shared = fact.shared || uses.some(reads);
-    return { kind, live, leaf, shared, file: from, name: declared, liveness: shared ? "live" : fact.liveness };
+    const shared = fact.shared || uses.some(reads(makesLive));
+    return { kind, live, leaf, shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, liveness: shared ? "live" : fact.liveness };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const key = `${from}\n${name}`;

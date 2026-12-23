@@ -66,6 +66,11 @@ export function usesShared(work: Work, fn: ComponentFunction): boolean {
   return usedAsShared(fn, live).size > 0;
 }
 
+export function readsBuiltContext(work: Work, fn: ComponentFunction): boolean {
+  const built = new Set([...work.shared].filter(([, fact]) => fact.kind === "context" && !fact.live).map(([name]) => name));
+  return usedAsShared(fn, built).size > 0;
+}
+
 export function reflectedBy(work: Work, fn: ComponentFunction): string[] {
   const stores = new Set([...work.shared].filter(([, fact]) => fact.kind === "store" && fact.reflects).map(([name]) => name));
   return [...usedAsShared(fn, stores)].sort();

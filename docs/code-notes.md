@@ -216,12 +216,17 @@ Terms are defined in `SPEC.md` section 3.
 - A derived constant read in a row or a key is never inlined there: a parameter of the callback could shadow a name of its initialiser. The one inlined is read in the source.
 - The marker of the row template is numbered at the `.map()` call, so it comes before the markers of the row.
 - A row needs to know what a component of another module is and does, so `readsFacts` also answers yes for a module that holds `$state` or `$resource` and has a component tag inside a `.map()` callback.
-- `ComponentFact.shared` says that a component reads a store or a live context. It is worked out for live components too, because `SS1311` depends on it.
-- With `input.part` set, `analyse` compiles one component for rows: every prop is a plain local, `Live` or not, nothing is a capture, a `$state` initialiser is copied as code, no handler is delegated, and the one entry of `component.lists` is the component itself.
+- `ComponentFact.shared` says that a component reads a store or a live context, and `built` that it reads a build-time one, which a row refuses.
+- With `input.part` set, `analyse` compiles one component for rows: every prop is a plain local, `Live` or not (but see `isStarted`), nothing is a capture, a `$state` initialiser is copied as code, no handler is delegated, and the one entry of `component.lists` is the component itself.
 - `emitPart` writes a plain fill function, or with state or handlers a function that keeps an instance in a `WeakMap` by the row's element. Both take the same arguments, so the list does not know which it calls. The map needs no clean-up: an entry goes with its element, which is also why a row may hold nothing that outlives it.
 - A row imports the variant of a live component as `$$Name`, because `$Name` is the attach function of the same module.
 - `ComponentModel.inRows` is true when a row could hold the component as an instance. Its server variant then leaves out `data-c`, `data-p` and every marker when `$own` is the empty string, which `$k` gets in a row. A module does not know who uses it, so each such component has the test.
 - `writeInstance` writes functions and derived constants before state, because an initialiser may call them. The check for an event that already fired asks for `isConnected` first: an image in a copy of a template belongs to a document that loads nothing, so it counts as failed. `$root.isConnected` tells a built row, whose controls are read back, from a new one.
+- `isStarted` (`$effect`, `$resource`, `$use`, a store) picks the longer row variant, `writeStarted`. There every prop is a live prop (`propsRead`), so that the masks of effects and fetchers hold it. `$take` compares new props with the old.
+- The owner's `$kept<n>` holds a pair for each started instance: its row, and a function that starts it when given a value and stops it when given none. Rows are stopped before `$reconcile` and started after it.
+- `$busy` of an instance is 1 in a flush and 2 once stopped. A flush in which the row was stopped counts down to 1, which is how it knows to stop what the rest of that pass started.
+- `$tell` runs at the head of a row's flush, before the row's own bindings: the list may remove the row, whose bindings could then read an item that is gone. For the same reason a shared change found by `$pull` ends the loop and is taken up in a microtask.
+- `$hear`, not `$flush`, is what a row gives a store or a context: a row in a closed branch is not in the page and must not be asked.
 - `isChanged` in `state.ts` finds a module-scope value that its own file assigns or changes by a known method. A change through another name is not seen.
 - `parts.ts` in a feature fixture holds the row variant of every component of `input.tsx` that a row uses.
 - `holdsInstances` makes a component flush once at attach, and need a flush even when its list never changes: the rows the build wrote have no instance until then.
