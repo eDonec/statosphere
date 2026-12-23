@@ -152,6 +152,20 @@ describe("class and style", () => {
     assert.equal($a("style", "color: red"), ` style="color: red"`);
   });
 
+  test("a style object leaves out a value that would end its declaration or swallow the next one", () => {
+    const kept = [
+      "red", "10px !important", "calc(1px + (2px * 3))", 'url("a;b.png")', "url(data:image/png;base64,AAAA)", "url( //a/*b;c )", '"a;b"', "'it\\'s;'", "a\\;b",
+      "/* ; */ red", "{ a: b; c: d }", "[x;y]", "", "0", "url(a\\)b;c)", "var(--url)",
+    ];
+    for (const value of kept) assert.equal($a("style", { a: value, b: 1 }), $a("style", `a:${value};b:1`), value);
+    const left = [
+      "1px;color:red", "1px;", '"', "'a", "url(", "url(a", "calc(1px", ")", "a)", "}", "{", "(]", "/*", "/* *", "\\", "a\\\n", '"a\nb;c:d"', 'url(a";x)y;color:red;(")',
+      "url(a b;c)", 'u\\72l(a";x)y;color:red;(")', "\\75rl(a';x)y;color:red;(')", '\\75 rl(a";x)y;color:red;(")',
+    ];
+    for (const value of left) assert.equal($a("style", { a: value, b: 1 }), ' style="b:1"', value);
+    assert.equal($a("style", { "x:y;color": "red", "a b": 1, "--ok": 2 }), ' style="--ok:2"');
+  });
+
   test("style as an object with a custom property", () => {
     assert.equal($a("style", { color: "red", "--progress": 0.5 }), ` style="color:red;--progress:0.5"`);
   });

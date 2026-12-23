@@ -428,7 +428,7 @@ The same rules apply at build time and to bindings in the browser.
 - HTML has no `value` attribute on `<select>` and `<textarea>`. At build time `value` on a `<select>` marks the matching `<option>` as `selected`, and `value` on a `<textarea>` is written as its text. A `<textarea>` with both `value` and children is a build error with no `SS` code.
 - `hidden` is an HTML boolean, so `hidden="until-found"` renders as `hidden`.
 - `class` accepts a string, an array (falsy entries dropped, nested arrays flattened) or an object of `name: boolean`.
-- `style` accepts a string or an object. In the object form, keys are CSS property names as written in CSS, including custom properties: `style={{ "--progress": pct }}`.
+- `style` accepts a string or an object. In the object form, keys are CSS property names as written in CSS, including custom properties: `style={{ "--progress": pct }}`. An entry whose key is no property name, or whose value would end its declaration or run into the next one (a `;` outside quotes and brackets, an unclosed quote, bracket or comment), is left out of the HTML, as `setProperty` ignores it in the browser. A string is written as it is.
 - `key` is consumed by the compiler ([section 11](#11-lists)): it is removed from the output on every tag, components included, and is required only on the rows of [section 11](#11-lists). A `key` that reads state is refused. `ref`, `use` and `load` are reserved ([sections 8.5](#85-refs), [14](#14-behaviours-the-escape-hatch), [10.3](#103-load-strategies)).
 
 ### 7.4 Children and escaping
