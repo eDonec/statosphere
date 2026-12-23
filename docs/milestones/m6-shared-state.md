@@ -49,7 +49,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | P2 | B | A live prop is read by its name in a destructured parameter, renamed or with a default, or as `props.name`. In a component with a live prop, any other use of the props object, and a rest element that would hold a live prop, is refused | Follow the object: a copy of it would not follow the parent |
 | P3 | B | A push holds the live props in the order of their declaration, all of them; one the usage does not pass is `undefined`, and the default of the parameter applies to it as it does in the build | Push only what changed: the child could not tell a missing value from an unchanged one |
 | P4 | B | The child compares with `Object.is` where the result can be observed, that is when it has an effect or blocks with different masks. A child whose bindings all read the same props writes them again, which changes nothing on the page | Compare always, as 8.12 read: it costs `Badge` a third of its ceiling for no visible difference |
-| P5 | B | The initial value of a live prop is captured when a handler, an effect, `$client`, a client function, a list or a binding that also reads other state can read it before a push | |
+| P5 | B | The initial value of a live prop is captured when a handler, an effect, `$client`, a client function, a list, a binding that also reads other state or a side of a branch whose condition does can read it before a push | |
 | P6 | B | A component whose only client code is bindings and branches on its live props is **passive**. An instance none of whose live props gets a live value is written with no `data-c`, no marker and no branch template. Wrapper `<span>`s stay, so the elements are the same in both forms. A component with a client list or a projection is not passive | Count lists too: a list needs its template and row keys, and the case is rare |
 | P7 | B | A live value passed to a tag the compiler cannot follow (a tag in a variable, a spread) is refused with no code | `SS1140`: it would name a prop the compiler has not seen |
 | P8 | B | The ceilings of `Stepper` and `Badge` count the component's own file. The shared channel has a row of its own in 25.1 | Count it in both: `Badge` would have no bytes left for itself |
@@ -108,6 +108,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | V20 | B | A store reached through a `const` alias, a barrel or `export { cart }` is the store; through `import * as` it is refused (26) | Refuse all three: a barrel is ordinary code |
 | V21 | B | The initial value and `migrate` of every store are client code, so `SS1134` covers them with no live reader (13.3) | Report it only where a component reads the store: `reflect` could publish a build-time secret |
 | V22 | B | A row part with a `<tr>` straight in a `<table>` is refused (26) | Count the `<tbody>` the parser adds: the author can write it |
+| V23 | B | A row part whose code reaches a `$store` of its own module is refused (26) | Import the store from the module's own chunk: the row would load that whole module. Moving the store to a file of its own costs the author one line |
 | V17 | B | An error in a component passed as children that are never written is ignored | Fail the page: the component is not part of it (C2) |
 
 ### Rows

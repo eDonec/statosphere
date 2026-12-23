@@ -1,10 +1,10 @@
 import ss1210 from "../diagnostics/ss1210.ts";
 import ss1410 from "../diagnostics/ss1410.ts";
 import {
-  componentFunctions,
   declaredNames,
   findJsxAttribute,
   importedAs,
+  isComponentFunction,
   isHostTag,
   isIdentifier,
   type JsxTagged,
@@ -30,12 +30,16 @@ function holdsState(tree: SourceFile): boolean {
   return found;
 }
 
-// Whether the module names something of another one that may be a store or a context, or passes something to a component that may be live.
 export function readsFacts(tree: SourceFile): boolean {
   const components = jsxOpenings(tree).filter((opening) => !isHostTag(opening));
   if (components.some((opening) => findJsxAttribute(opening, "load") !== undefined)) return true;
   const imported = shareable(tree);
-  if ([...componentFunctions(tree).values()].some((fn) => usedAsShared(fn, imported).size > 0)) return true;
+  let reads = false;
+  walk(tree, (node) => {
+    if (!reads && isComponentFunction(node, { pageModule: true })) reads = usedAsShared(node, imported).size > 0;
+    return reads ? false : undefined;
+  });
+  if (reads) return true;
   return components.length > 0 && (holdsState(tree) || typeImports(tree, "Live").size > 0);
 }
 

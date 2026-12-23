@@ -7,7 +7,6 @@ interface StoreOptions {
   reflect?: Readonly<Record<string, string>>;
 }
 
-// What the `reflect` script needs of one store: where its text is, its version, and each field with its attribute and first value.
 export type Reflected = readonly [area: string | null, key: string, version: number, fields: readonly (readonly [field: string, attribute: string, value: unknown])[]];
 
 const reflected = new WeakMap<object, Reflected>();

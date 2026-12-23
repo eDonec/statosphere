@@ -1,7 +1,6 @@
 import type { Range, StoreModel } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 
-// Copies a range, with each `$store(…)` in it written as a call of the store helpers.
 export function copyWithStores(out: Splice, stores: readonly StoreModel[], range: Range): void {
   let cursor = range.start;
   for (const { call, initial, persist, key, version, migrate, reflect } of stores) {

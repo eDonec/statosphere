@@ -23,7 +23,6 @@ interface Names {
 
 export class Context {
   readonly name: string;
-  // Set for a live context.
   readonly id: string | undefined;
   readonly fallback: readonly unknown[];
 
@@ -38,12 +37,10 @@ interface Provided {
   readonly context: Context;
   readonly value: unknown;
   readonly load: string | undefined;
-  // Inside the root of the component that provides it, and outside its `Provider` element.
   readonly outside: boolean;
   readonly above: Provided | undefined;
 }
 
-// A failure of the render that has a code. It stops the page, unlike a diagnostic the page only records.
 export class RenderProblem extends Error {
   readonly diagnostic: Diagnostic;
   constructor(diagnostic: Diagnostic) {
@@ -52,7 +49,6 @@ export class RenderProblem extends Error {
   }
 }
 
-// The place where HTML is written: the components around it, over the state the whole page shares.
 class Frame implements RenderContext {
   readonly page: PageContext;
   readonly names: Names | undefined;
@@ -149,7 +145,6 @@ export function $x(name: string, id: string | undefined, ...fallback: readonly u
   return new Context(name, id, fallback);
 }
 
-// `ctx` is the context of the component that holds the element, whose strategy its root has.
 export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string): Part {
   const provided = contextOf(context, "What stands before `.Provider`", file, position);
   const { load } = frameOf(ctx);
@@ -157,7 +152,6 @@ export function $p(ctx: RenderContext, context: unknown, value: unknown, { html 
   return (at) => write(html, provide(at, { context: provided, value, load, outside: false }));
 }
 
-// The root of a component that provides live contexts: around its `Provider` elements they have no provider, as in the browser.
 export function $o(contexts: readonly Context[], { html }: Html): Html {
   if (typeof html === "string") return new Html(html);
   return new Html((at) => write(html, contexts.reduce((ctx, context) => provide(ctx, { context, value: undefined, load: undefined, outside: true }), at)));

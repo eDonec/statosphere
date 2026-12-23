@@ -347,7 +347,6 @@ export function jsxTagName(opening: JsxTagged): string {
   return opening.tagName.getText();
 }
 
-// What stands before `.Provider` in the tag of a context's provider.
 export function providedContext(opening: JsxTagged): Node | undefined {
   const { tagName } = opening;
   return isPropertyAccessExpression(tagName) && tagName.name.text === "Provider" ? tagName.expression : undefined;
@@ -560,7 +559,6 @@ export interface NamedImport {
   name: string;
 }
 
-// The names a module imports as values, from anywhere but `statosphere`.
 export function valueImports(tree: SourceFile): NamedImport[] {
   const found: NamedImport[] = [];
   for (const statement of tree.statements) {
@@ -575,7 +573,6 @@ export function valueImports(tree: SourceFile): NamedImport[] {
   return found;
 }
 
-// The local names of a type of the package, imported with or without `type`.
 export function typeImports(tree: SourceFile, wanted: string): ReadonlySet<string> {
   const found = new Set<string>();
   for (const statement of tree.statements) {
@@ -587,7 +584,6 @@ export function typeImports(tree: SourceFile, wanted: string): ReadonlySet<strin
   return found;
 }
 
-// The `const` declarations at module scope, with the value each starts from.
 export function moduleConstants(tree: SourceFile): { name: string; declaration: VariableDeclaration; value: Node }[] {
   return tree.statements.filter(isVariableStatement).flatMap((statement) =>
     statement.declarationList.declarations.flatMap((declaration) =>
@@ -596,7 +592,6 @@ export function moduleConstants(tree: SourceFile): { name: string; declaration: 
   );
 }
 
-// What a module-scope name stands for, through constants that only give another name to it.
 export function aliasedName(tree: SourceFile, name: string): string {
   const seen = new Set<string>();
   const constants = new Map(moduleConstants(tree).filter(({ declaration }) => (declaration.parent.flags & NodeFlags.Const) !== 0).map((constant) => [constant.name, constant.value]));
@@ -755,7 +750,6 @@ export function declaredNames(root: Node): Identifier[] {
   return found;
 }
 
-// The node inside which a declared name has its meaning.
 function scopeOf(id: Identifier): Node {
   let declaration: Node = id.parent;
   while (isBindingElement(declaration) || isObjectBindingPattern(declaration) || isArrayBindingPattern(declaration)) declaration = declaration.parent;
@@ -766,7 +760,6 @@ function scopeOf(id: Identifier): Node {
   return isVariableStatement(parent.parent) ? parent.parent.parent : parent.parent;
 }
 
-// The scopes under a function that give a name of their own to `name`.
 export function scopesOf(fn: Node, name: string): Node[] {
   return declaredNames(fn).filter((id) => id.text === name).map(scopeOf);
 }

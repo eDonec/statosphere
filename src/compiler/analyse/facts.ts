@@ -26,6 +26,7 @@ import {
   type SourceFile,
   SyntaxKind,
   valueImports,
+  walk,
 } from "../ts/nodes.ts";
 import { ownNodes } from "./components.ts";
 import { livePropsOf } from "./live-props.ts";
@@ -35,16 +36,12 @@ export type Liveness = "live" | "static" | "unknown";
 export interface ComponentFact {
   kind: "component";
   liveness: Liveness;
-  // The live props it declares, in order.
   live: readonly string[];
-  // Where it is declared, and its name there.
   file: string;
   name: string;
-  // It renders no other component of its own.
   leaf: boolean;
 }
 
-// `file` and `name` are where it is declared, which its id depends on.
 export type SharedFact = { kind: "context"; live: boolean; file: string; name: string } | { kind: "store"; reflects: boolean };
 
 export type Fact = ComponentFact | SharedFact;
@@ -74,14 +71,12 @@ export function sharedOf(value: Node): { kind: "context"; live: boolean } | { ki
 const isTagOrCallee = (id: Node): boolean =>
   isJsxOpeningElement(id.parent) || id.parent.kind === SyntaxKind.JsxClosingElement || isJsxSelfClosingElement(id.parent) || (isCallExpression(id.parent) && id.parent.expression === id);
 
-// What a module imports that may be a store or a context, with `name.*` for the members of a namespace.
 export function shareable(tree: SourceFile): Set<string> {
   const imports = new Set(valueImports(tree).map(({ local }) => local));
   const aliases = moduleConstants(tree).filter(({ name }) => imports.has(aliasedName(tree, name))).map(({ name }) => name);
   return new Set([...imports, ...aliases, ...namespaceImports(tree).map(({ local }) => `${local}.*`)]);
 }
 
-// The names of `candidates` a component uses other than as a tag or a function, which a store and a context never are.
 export function usedAsShared(fn: ComponentFunction, candidates: ReadonlySet<string>): ReadonlySet<string> {
   if (candidates.size === 0) return candidates;
   const found = new Set<string>();
@@ -95,7 +90,14 @@ export function usedAsShared(fn: ComponentFunction, candidates: ReadonlySet<stri
   return found;
 }
 
-export const isLeaf = (fn: ComponentFunction): boolean => jsxOpenings(fn).every(isHostTag);
+export function isLeaf(fn: ComponentFunction): boolean {
+  let consumes = false;
+  walk(fn, (node) => {
+    if (runeOf(node) === "$use") consumes = true;
+    return consumes ? false : undefined;
+  });
+  return !consumes && jsxOpenings(fn).every(isHostTag);
+}
 
 function livenessOf(fn: ComponentFunction, components: ReadonlyMap<string, unknown>): Liveness {
   let found: Liveness = "static";
@@ -139,7 +141,6 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
   return { ...exportEdges(tree), facts, uses: [...new Set(uses)] };
 }
 
-// `fileOf` answers for the re-exports and the `uses` of every module reached; `file` is the module the import names.
 export function linkFacts(
   file: string,
   factsOf: (file: string) => ModuleFacts,

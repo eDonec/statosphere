@@ -74,7 +74,6 @@ export function $t(child: unknown): Part {
   return escapeText(String(child));
 }
 
-// Writes a marker on the root of what a component returned.
 export function $m(mark: readonly string[], part: Part | Html): Part {
   return map(part instanceof Html ? part.html : part, (html) => {
     const end = /^<[^\s/>]+/.exec(html)?.[0].length;

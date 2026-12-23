@@ -203,7 +203,6 @@ export function selectorText(component: ComponentModel, marker: number): string 
   return component.dev ? `[data-r="${name}"]` : `[data-r=${name}]`;
 }
 
-// A child of the same component is a root itself.
 export const passesDown = (component: ComponentModel): boolean => component.bindings.some(({ target }) => target.kind === "pass");
 
 const isPassed = (component: ComponentModel, marker: number): boolean =>

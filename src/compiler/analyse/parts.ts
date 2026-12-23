@@ -47,7 +47,6 @@ const parents: ReadonlyMap<string, readonly string[]> = new Map([
   ["col", ["colgroup"]],
 ]);
 
-// The element of a static component that a client-list row uses. The browser fills it in place, so its structure has to be fixed.
 export function partElement(tree: SourceFile, file: string, name: string): HostElement {
   const fn = componentFunctions(tree).get(name === "default" ? "" : name);
   const no = (node: Node, what: string): never => refuseAt(tree, file, node, `${what} in the component \`${name}\`, which a client-list row uses,`, "none");
@@ -85,7 +84,6 @@ export function partElement(tree: SourceFile, file: string, name: string): HostE
   return root;
 }
 
-// Where an element stands under the root, as property reads.
 export function pathTo(element: Node, root: Node): string {
   if (element === root) return "";
   const { parent } = element;
@@ -153,7 +151,6 @@ export function numberPart(work: Work, component: ComponentWork): void {
 
 const buildOnly: ReadonlySet<string> = new Set(["key", "ref", "use", "load"]);
 
-// A static component in a row, and the attributes the browser evaluates for it.
 export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact): { part: RowPart; filled: JsxAttribute[] } {
   const { input } = work;
   const tag = jsxTagName(opening);

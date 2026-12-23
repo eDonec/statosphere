@@ -37,6 +37,15 @@ export function Count() {
   "secret.ts": "export const flags = $store({ secret: process.env.SECRET ?? null });\n",
   "migrate.ts": 'const old = process.env.OLD;\nexport const flags = $store({ a: 1 }, { persist: "local", key: "a", migrate: () => ({ a: old }) });\n',
   "with-static.tsx": 'import { readFileSync } from "node:fs";\nconst text = readFileSync("a", "utf8");\nexport const flags = $store({ a: 1 });\nexport const Still = () => <p>{text}</p>;\n',
+  "mutable.ts": "export let cart = $store({ n: 1 });\n",
+  "provider.tsx": `export const Config = $context.live<{ size: string; other: number }>();
+export function Box() {
+  let size = $state("m");
+  let other = $state(0);
+  $effect(() => { console.log(size); });
+  return <form><Config.Provider value={{ size, other }}><b>{other}</b></Config.Provider></form>;
+}
+`,
   "unnamed.tsx": "export default ({ n }: { n: number }) => <b>{n}</b>;\n",
   "row-unnamed.tsx": `import P from "./unnamed.tsx";\n${rows("0").replace(/^.*\n/, "")}`,
   // biome-ignore lint/suspicious/noTemplateCurlyInString: source text of a module
@@ -62,6 +71,30 @@ test("a store read through a namespace import is refused", () => {
 
 test("store fields count towards the 31 state variables", () => {
   assert.deepEqual(emit("count.tsx").diagnostics.map(({ code }) => code), ["SS1103"]);
+});
+
+test("a store that is not a `const` is refused", () => {
+  assert.throws(() => emit("mutable.ts"), /A `\$store` that is not `export const name/);
+});
+
+test("a provider's effect does not run for a value a consumer assigns again", () => {
+  const code = emit("provider.tsx").client?.code ?? "";
+  assert.match(code, /set size\(\$v\) \{ Object\.is\(size, size = \$v\) \|\| \(\$dirty \|= 1\); \}/);
+  assert.match(code, /set other\(\$v\) \{ other = \$v; \$dirty \|= 2; \}/);
+});
+
+test("a row part that reaches a store of its own module is refused, since it would hold a second one", async () => {
+  const root = writeSite("shared-edges-part", {
+    ...devFiles,
+    "src/money.tsx": 'export const prefs = $store({ currency: "EUR" });\nconst fmt = (n: number) => n + prefs.currency;\nexport function Money({ n }: { n: number }) { return <span>{fmt(n)}</span>; }\n',
+    "src/list.tsx": 'import { Money } from "./money.tsx";\nexport function List() {\n  let items = $state([1]);\n  return <ul onClick={() => (items = [2])}>{items.map((n) => <li key={n}><Money n={n} /></li>)}</ul>;\n}\n',
+    "src/pages/index.tsx": 'import { List } from "../list.tsx";\nexport default () => <main><List /></main>;\n',
+  });
+  try {
+    await assert.rejects(build({ root }), /A store of its own module that the component `Money`, which a client-list row uses, reaches/);
+  } finally {
+    removeSite("shared-edges-part");
+  }
 });
 
 test("a component the compiler cannot find is not called live", () => {

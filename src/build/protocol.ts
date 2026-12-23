@@ -41,7 +41,6 @@ export interface Usage {
   components: readonly { id: string; load: string }[];
   stylesheets: readonly string[];
   head: string;
-  // The stores the page mirrors onto `<html>`, each as JSON.
   reflected: readonly string[];
   links: readonly Link[];
   captures: readonly { component: string; fields: readonly string[]; bytes: number }[];

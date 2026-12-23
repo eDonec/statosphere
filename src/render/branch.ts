@@ -71,7 +71,6 @@ function hiddenError(error: unknown, file: string, at: string, side: Side): unkn
   return found;
 }
 
-// Runs `make`, and gives an error it throws, now or once the HTML is written, to `fail`.
 function guarded(make: () => Part, fail: (error: unknown) => never): Part {
   const attempt = <T extends Part>(run: () => T): T => {
     try {
@@ -88,7 +87,6 @@ function guarded(make: () => Part, fail: (error: unknown) => never): Part {
   };
 }
 
-// `bare` writes the active side alone, for a component whose branches no client code reads.
 export function $b(ctx: RenderContext, file: string, at: string, active: number, sides: readonly Side[], standing = false, bare = false): Part {
   if (bare) return $t(sides[active]?.html(true));
   return join(

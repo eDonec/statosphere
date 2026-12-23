@@ -37,7 +37,6 @@ import { accessOf } from "./state.ts";
 
 export interface LiveProp {
   name: string;
-  // Where `Live` stands: the whole type of the property, or somewhere inside it.
   whole: boolean;
   node: Node;
 }
@@ -125,7 +124,6 @@ export function readLiveProps(work: Work): void {
   }
 }
 
-// `props.name` read where `props` is a plain parameter of a component with live props.
 export function resolveProps(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) {
     const parameter = component.fn.parameters[0];
@@ -158,11 +156,9 @@ export function checkLiveProps(work: Work, names: Names): void {
 }
 
 export interface PassSyntax {
-  // For each live prop of the child, in its order, the attribute that gives it a value.
   attributes: readonly (JsxAttribute | undefined)[];
 }
 
-// The values a component gives a child, when one of them follows state. `reads` tells which attributes do.
 export function passOf(work: Work, opening: JsxTagged, reads: (attribute: JsxAttribute) => boolean): PassSyntax | undefined {
   const attributes = opening.attributes.properties.filter(isJsxAttribute);
   const reading = attributes.filter(reads);
@@ -187,7 +183,6 @@ export function valueOfAttribute(attribute: JsxAttribute): Node | undefined {
   return value !== undefined && isJsxExpression(value) ? value.expression : value;
 }
 
-// A live prop is captured when client code can read it before the first push.
 export function keepLiveProps(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const live = component.states.filter(isLive);
@@ -196,6 +191,9 @@ export function keepLiveProps(work: Work, names: Names): void {
     const early = (id: Node): boolean => {
       const region = regionOf(component, id);
       if (region.kind !== "jsx") return isClientCode(region);
+      for (let outer: Node = region.expression.parent; outer !== component.fn; outer = outer.parent) {
+        if (component.syntax.bindings.some(({ expression, branch, reads }) => expression === outer && branch !== undefined && (reads & others) !== 0)) return true;
+      }
       const found = bindingAt(component, region.expression, id);
       return found !== undefined && (found.list !== undefined || found.clientList !== undefined || found.inRow !== undefined || found.control === true || (found.reads & others) !== 0);
     };
@@ -219,7 +217,6 @@ export function keepLiveProps(work: Work, names: Names): void {
   }
 }
 
-// Where the build reads the value: the name in the parameter, or the first `props.name`.
 function nameOf(component: ComponentWork, names: Names, state: StateVariable): Node | undefined {
   let found: Node | undefined;
   if (state.local === undefined) {
@@ -237,7 +234,6 @@ function nameOf(component: ComponentWork, names: Names, state: StateVariable): N
   return found;
 }
 
-// An instance of a passive component runs client code only when its parent passes it a live value.
 export function setPassive(work: Work): void {
   for (const component of liveComponents(work)) {
     const { receives, states, handlers, effects, clients, projections, lists, refs, bindings, resources, channels } = component;
