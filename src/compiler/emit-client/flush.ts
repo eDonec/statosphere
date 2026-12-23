@@ -1,5 +1,5 @@
 import { sideOf } from "../analyse/branches.ts";
-import type { Assignment, Binding, ComponentModel, FlushBlock, Range, Run, Wait } from "../analyse/model.ts";
+import type { Assignment, Binding, ComponentModel, FlushBlock, Range, Run, StateVariable, Wait } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
 import { bindingStatement } from "./bindings.ts";
@@ -85,8 +85,8 @@ function groups(component: ComponentModel, indices: readonly number[]): Binding[
   return found;
 }
 
-export function writeFreeze(out: Splice, component: ComponentModel, depth: string): void {
-  const states = keptStates(component);
+export function writeFreeze(out: Splice, component: ComponentModel, depth: string, received: readonly StateVariable[] = []): void {
+  const states = [...keptStates(component), ...received];
   if (states.length === 0) return;
   out.insert(`${depth}$freeze([${states.map((state) => state.local ?? state.name).join(", ")}]);\n`);
 }
@@ -183,7 +183,7 @@ export function writeBlocks(out: Splice, component: ComponentModel, source: stri
 }
 
 function writePass(out: Splice, component: ComponentModel, source: string, depth: string): void {
-  if (component.dev) writeFreeze(out, component, depth);
+  if (component.dev) writeFreeze(out, component, depth, [...sharedReads(component), ...component.states.filter(({ origin, local }) => origin === "live" && local !== undefined)]);
   if (pulls(component) && !isReentrant(component)) out.insert(`${depth}$pull();\n`);
   if (hasDirty(component)) out.insert(`${depth}const $mask = $dirty;\n${depth}$dirty = 0;\n`);
   for (const derived of component.derived) if (derived.shared.length > 0) out.insert(`${depth}$c_${derived.names[0]} = 0;\n`);

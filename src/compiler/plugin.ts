@@ -8,7 +8,7 @@ import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
 import { type Facts, linkFacts, type ModuleFacts, moduleFacts } from "./analyse/facts.ts";
 import { behaviourOf } from "./analyse/ids.ts";
-import { type Analysis, analyse } from "./analyse/index.ts";
+import { type Analysis, analyse, refuseAt } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { devModule, emitClient } from "./emit-client/index.ts";
@@ -105,6 +105,8 @@ export interface ClientPluginOptions {
   session: Session;
   queries: Queries;
   srcDir: string;
+  // Whether a URL in the page is as the author wrote it: no `base`, and `urls: "directory"`.
+  plainUrls: boolean;
   diagnostics: Diagnostic[];
   assets: Map<string, Uint8Array>;
   sourceMaps?: boolean;
@@ -520,6 +522,8 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(args.path), session, queries: options.queries, pageModule: false, part });
       options.diagnostics.push(...diagnostics);
       if (diagnostics.some(({ severity }) => severity === "error")) return { contents: `export const $${part} = () => {};`, loader: "js" };
+      const url = options.plainUrls ? undefined : model.components.flatMap(({ lists }) => lists).flatMap(({ bindings }) => bindings).find(({ target }) => target.kind === "url");
+      if (url !== undefined) refuseAt(session.tree(args.path), file, url.expression.start, `A URL that a client-list row fills in the component \`${part}\`, on a site with a \`base\` or with \`urls: "file"\`,`, "none");
       const { code, ranges } = emitPart({ sourceText: source, model });
       return { contents: options.sourceMaps === true ? withSourceMap(basename(args.path), source, code, ranges) : code, loader: "ts", resolveDir: dirname(args.path) };
     }

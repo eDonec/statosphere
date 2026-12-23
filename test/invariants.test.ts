@@ -15,8 +15,6 @@ type Tree = ReadonlyMap<string, Buffer>;
 
 const exampleSite = join(repoRoot, "examples", "site");
 
-const laterNames = ["data-x", "data-o"];
-
 function scriptElements(html: string): number {
   return html.match(/<script[\s/>]/gi)?.length ?? 0;
 }
@@ -88,7 +86,7 @@ function markerProblems(html: string): string[] {
       if (has(name) && !has("data-c")) problems.push(`<${element.tag} ${name}> without data-c`);
     }
     for (const name of ["data-i", "data-v"]) {
-      if (has(name) && !has("data-r")) problems.push(`<${element.tag} ${name}> without data-r`);
+      if (has(name) && !has("data-r") && !has("data-o")) problems.push(`<${element.tag} ${name}> without data-r`);
     }
     if (has("data-d")) {
       const root = element.ancestors.at(-1)?.attributes;
@@ -167,13 +165,17 @@ function uncheckedUrls(code: string): string[] {
   return [...code.replace(compared, "").matchAll(/\.setAttribute\((?:"(href|src|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
 }
 
-function reservedAttributes(html: string): string[] {
+// `data-x` and `data-o` stand on a root alone, and a `data-o` names a root the page opened before it.
+function misplacedShared(html: string): string[] {
   const found: string[] = [];
+  const opened = new Set<string>();
   for (const tag of html.matchAll(/<([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
-    for (const attribute of (tag[2] ?? "").matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g)) {
-      const name = (attribute[1] ?? "").toLowerCase();
-      if (laterNames.includes(name)) found.push(`<${tag[1]} ${name}>`);
-    }
+    const attributes = new Map([...(tag[2] ?? "").matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'[^']*'|[^\s"'=<>`]+))?/g)].map((attribute) => [(attribute[1] ?? "").toLowerCase(), attribute[2] ?? ""]));
+    const root = attributes.get("data-c");
+    const owner = attributes.get("data-o");
+    for (const name of ["data-x", "data-o"]) if (attributes.has(name) && root === undefined) found.push(`<${tag[1]} ${name}>`);
+    if (owner !== undefined && !opened.has(owner.replace(/\.?[0-9]+$/, ""))) found.push(`<${tag[1]} data-o> names no root around it`);
+    if (root !== undefined) opened.add(root);
   }
   return found;
 }
@@ -361,7 +363,7 @@ describe("the output of examples/site", () => {
     assert.deepEqual(templates.map(({ tag }) => tag), Array(5).fill("template"));
     for (const [path, html] of pages) {
       assert.deepEqual(markerProblems(html), [], path);
-      assert.deepEqual(reservedAttributes(html), [], path);
+      assert.deepEqual(misplacedShared(html), [], path);
     }
   });
 
@@ -426,15 +428,15 @@ describe("the output of examples/site", () => {
     assert.ok(fixturePages().some(([, html]) => /<template data-t="[^"]*"><\/template>/.test(html)), "a fixture page has a side that is shown in a row");
   });
 
-  test("the reserved attribute scan finds every name of a later milestone on an element, and not in text or values", () => {
-    for (const name of laterNames) {
-      assert.deepEqual(reservedAttributes(`<div class="a" ${name}="1">x</div>`), [`<div ${name}>`]);
-      assert.deepEqual(reservedAttributes(`<p ${name.toUpperCase()}>x</p>`), [`<p ${name}>`]);
-      assert.deepEqual(reservedAttributes(`<p title="${name}=1">${name}="2"</p>`), []);
+  test("the scan of data-x and data-o finds one off a root and a data-o with no owner, and not in text or values", () => {
+    for (const name of ["data-x", "data-o"]) {
+      assert.equal(misplacedShared(`<div class="a" ${name}="p1">x</div>`)[0], `<div ${name}>`);
+      assert.equal(misplacedShared(`<p ${name.toUpperCase()}>x</p>`)[0], `<p ${name}>`);
+      assert.deepEqual(misplacedShared(`<p title="${name}=1">${name}="2"</p>`), []);
     }
-    assert.deepEqual(reservedAttributes('<a data-cc="1" data-count href="/">x</a><b data-c="x" data-r="x0">b</b>'), []);
-    assert.deepEqual([...laterNames, "data-c", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-k", "data-enhanced"].sort(), [...compilerAttributes].sort());
-    assert.deepEqual(reservedAttributes("<input data-x disabled>"), ["<input data-x>"]);
+    assert.deepEqual(misplacedShared('<i data-c="p" data-x="k l"><b data-c="q" data-o="p1">x</b></i>'), []);
+    assert.deepEqual(misplacedShared('<b data-c="q" data-o="p1">x</b>'), ["<b data-o> names no root around it"]);
+    assert.deepEqual(["data-x", "data-o", "data-c", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-k", "data-enhanced"].sort(), [...compilerAttributes].sort());
   });
 });
 

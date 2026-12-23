@@ -88,13 +88,6 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "reserved",
   ],
   [
-    "row-component",
-    box(['let items = $state(["a"]);', "return <ul>{items.map((item) => <li key={item}><Card v={item} /></li>)}</ul>;"], "", card),
-    "<Card v={item}",
-    "A component in a client-list row that is not live",
-    6,
-  ],
-  [
     "file-value",
     box(['let text = $state("");', 'return <div><input type="file" value={text} /></div>;']),
     "value=",
@@ -1015,8 +1008,8 @@ describe("named refusals 7 to 24", () => {
     });
   }
 
-  test("the rows that are left hold 16 cases, with refusals 1 to 6", () => {
-    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 16);
+  test("no row that is left waits for a later milestone of 1.0", () => {
+    assert.deepEqual(laterNamed.filter((row) => typeof row[4] === "number" && row[4] <= 6), []);
   });
 });
 

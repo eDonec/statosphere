@@ -287,11 +287,14 @@ async function load(components: PageInfo["components"]): Promise<void> {
 }
 
 function ownersReach(root: Element): Element {
-  for (const element of [root, ...root.querySelectorAll("[data-r],[data-t]")]) {
-    const marker = element.getAttribute("data-r") ?? element.getAttribute("data-t");
-    if (marker === null) continue;
-    const owner = element.closest(`[data-c="${marker.slice(0, marker.lastIndexOf("."))}"]`);
-    if (owner !== null && owner !== root && owner.contains(root) && isAttached(owner)) return ownersReach(owner);
+  for (const element of [root, ...root.querySelectorAll("[data-r],[data-t],[data-o]")]) {
+    for (const name of ["data-r", "data-t", "data-o"]) {
+      const marker = element.getAttribute(name);
+      if (marker === null) continue;
+      const id = marker.slice(0, marker.lastIndexOf("."));
+      const owner = (name === "data-o" ? element.parentElement : element)?.closest(`[data-c="${id}"]`) ?? null;
+      if (owner !== null && owner !== root && owner.contains(root) && isAttached(owner)) return ownersReach(owner);
+    }
   }
   return root;
 }

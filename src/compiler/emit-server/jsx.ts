@@ -416,7 +416,10 @@ function propertyKey(name: string): string {
 
 function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Child[]): void {
   const row = e.live?.inRow(opening);
-  if (row === undefined) return writeCallOf(e, opening, children);
+  if (row === undefined) {
+    writeCallOf(e, opening, children);
+    return;
+  }
   e.helpers.add("$m");
   e.out.insert("$m([");
   writePieces(e, row.mark);
