@@ -55,10 +55,48 @@ export function Later() {
     </div>
   );
 }
+
+export function Sides() {
+  let items = $state([
+    { id: "a", name: "First", note: "one", done: false },
+    { id: "b", name: "Second", note: "", done: true },
+  ]);
+  let picked = $state("");
+  let all = $state(false);
+  let open = $state(false);
+  const change = (id: string, note: string, done: boolean) => (items = items.map((item) => (item.id === id ? { ...item, note, done } : item)));
+  return (
+    <div id="sides">
+      <button onClick={() => (items = items.map((item) => ({ ...item, name: item.name + "!" })))}>Refill</button>
+      <button onClick={() => (items = [...items, { id: "c", name: "Third", note: "three", done: true }])}>Add</button>
+      <button onClick={() => (items = items.toReversed())}>Reverse</button>
+      <button onClick={() => change("b", "two", true)}>Note</button>
+      <button onClick={() => (picked = "b")}>Pick</button>
+      <button onClick={() => (all = !all)}>All</button>
+      <button onClick={() => (open = !open)}>Open</button>
+      <ul>
+        {items.map((item, i) => (
+          <li key={item.id}>
+            <span>{item.name}</span>
+            {item.note && <p title={item.note}><u>{item.note}</u>{picked === item.id && <b>{i}</b>}</p>}
+            {item.done ? <button onClick={() => change(item.id, item.note, false)}>Undo {item.name}</button> : <button onClick={() => change(item.id, item.note, true)}>Finish {item.name}</button>}
+            {all && <i>all</i>}
+          </li>
+        ))}
+      </ul>
+      {open && <ol>{items.map((item) => <li key={item.id}>{item.done && <s>{item.name}</s>}<button onClick={() => (picked = item.id)}>Take {item.name}</button></li>)}</ol>}
+    </div>
+  );
+}
 `,
   "src/pages/index.tsx": `import { Later, Tasks } from "../components/tasks.tsx";
 export default function Home() {
   return <main><Tasks prefix="> " /><Later /></main>;
+}
+`,
+  "src/pages/sides.tsx": `import { Sides } from "../components/tasks.tsx";
+export default function Other() {
+  return <main><Sides /></main>;
 }
 `,
 };
@@ -154,4 +192,81 @@ test("a source that is null shows no row, then the rows, in a branch too", async
   await press(page, "Forget");
   await expect(inline).toHaveCount(0);
   await expect(branch).toHaveCount(0);
+});
+
+const sides = (page: Page): Locator => page.locator("#sides");
+const shown = (page: Page): Promise<string[]> =>
+  page.locator("#sides ul > li").evaluateAll((all) => all.map((one) => [...one.children].filter(({ localName }) => localName !== "template").map((child) => child.textContent).join("|")));
+const click = (from: Locator): Promise<void> => from.dispatchEvent("click");
+
+test.describe("branches in a row", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto(new URL("/sides/", server.url).href);
+    await expect(sides(page)).toHaveAttribute("data-enhanced", "");
+  });
+
+  test("the sides of a row follow its item and other state", async ({ page }) => {
+    expect(await shown(page)).toEqual(["First|one|Finish First", "Second|Undo Second"]);
+    await press(sides(page), "Finish First");
+    await press(sides(page), "Undo Second");
+    expect(await shown(page)).toEqual(["First|one|Undo First", "Second|Finish Second"]);
+    await press(sides(page), "All");
+    expect(await shown(page)).toEqual(["First|one|Undo First|all", "Second|Finish Second|all"]);
+    await press(sides(page), "Reverse");
+    await press(sides(page), "All");
+    expect(await shown(page)).toEqual(["Second|Finish Second", "First|one|Undo First"]);
+  });
+
+  test("a side in a hidden side is right when the outer one appears", async ({ page }) => {
+    await press(sides(page), "Pick");
+    expect(await shown(page)).toEqual(["First|one|Finish First", "Second|Undo Second"]);
+    await press(sides(page), "Note");
+    expect(await shown(page)).toEqual(["First|one|Finish First", "Second|two1|Undo Second"]);
+    await expect(sides(page).locator("p").last()).toHaveAttribute("title", "two");
+  });
+
+  test("a new row shows the sides of its item, and their handlers get that item", async ({ page }) => {
+    await press(sides(page), "Add");
+    expect((await shown(page))[2]).toBe("Third|three|Undo Third");
+    await press(sides(page), "Undo Third");
+    expect(await shown(page)).toEqual(["First|one|Finish First", "Second|Undo Second", "Third|three|Finish Third"]);
+  });
+
+  test("a pass leaves a side whose condition is the same where it is, with its focus", async ({ page }) => {
+    const button = sides(page).getByRole("button", { name: /^Finish First/ });
+    await button.evaluate((one) => Object.assign(one, { mine: true }));
+    await button.focus();
+    const moved = await page.evaluateHandle<string[]>(`(() => {
+      const seen = [];
+      new MutationObserver((records) => {
+        for (const { addedNodes, removedNodes } of records) for (const node of [...addedNodes, ...removedNodes]) if (node.nodeType === 1) seen.push(node.localName);
+      }).observe(document.querySelector("#sides"), { childList: true, subtree: true });
+      return seen;
+    })()`);
+    await click(sides(page).getByRole("button", { name: "Refill" }));
+    expect(await shown(page)).toEqual(["First!|one|Finish First!", "Second!|Undo Second!"]);
+    expect(await moved.jsonValue()).toEqual([]);
+    await expect(button).toBeFocused();
+    expect(await button.evaluate((one) => "mine" in one)).toBe(true);
+    await click(sides(page).getByRole("button", { name: "All" }));
+    expect(await moved.jsonValue()).toEqual(["i", "i"]);
+    await expect(button).toBeFocused();
+  });
+
+  test("a list in a branch gets its rows when the branch opens, and again after it was closed", async ({ page }) => {
+    const rows = sides(page).locator("ol > li");
+    await expect(rows).toHaveCount(0);
+    await press(sides(page), "Open");
+    await expect(rows).toHaveText(["Take First", "SecondTake Second"]);
+    await press(sides(page), "Finish First");
+    await expect(rows).toHaveText(["FirstTake First", "SecondTake Second"]);
+    await press(sides(page), "Open");
+    await expect(rows).toHaveCount(0);
+    await press(sides(page), "Undo Second");
+    await press(sides(page), "Add");
+    await press(sides(page), "Open");
+    await expect(rows).toHaveText(["FirstTake First", "Take Second", "ThirdTake Third"]);
+    await press(sides(page), "Take Third");
+    expect((await shown(page))[2]).toBe("Third|three2|Undo Third");
+  });
 });
