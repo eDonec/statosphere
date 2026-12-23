@@ -1,7 +1,7 @@
 import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { type Defaults, defaults } from "./defaults.ts";
 import type { ResolvedConfig } from "./define.ts";
+import { redirectProblem } from "../router/redirects.ts";
 
 type Check = (value: unknown) => string | undefined;
 
@@ -62,6 +62,36 @@ const loadOptions: Check = (value) => {
   return Number.isSafeInteger(idleTimeout) && Number(idleTimeout) >= 0 ? undefined : "takes an idleTimeout that is a whole number of milliseconds of at least 0";
 };
 
+const scriptDirectives: ReadonlySet<string> = new Set(["default-src", "script-src", "script-src-elem", "script-src-attr"]);
+
+const aPolicy: Check = (value) => {
+  if (value === false) return undefined;
+  if (!isRecord(value)) return "must be an object of directives, or false for no policy";
+  for (const [name, sources] of Object.entries(value)) {
+    if (!/^[a-z][a-z-]*$/.test(name)) return `has no directive "${name}": a directive is written in lower case, such as "connect-src"`;
+    if (sources === false) continue;
+    if (typeof sources !== "string") return `takes a string or false for "${name}"`;
+    if (!/^[\x20-\x7e]*$/.test(sources) || /[;,]/.test(sources)) return `has a "${name}" with a character no directive can hold: its sources are separated by spaces`;
+    if (scriptDirectives.has(name) && /'unsafe-inline'/i.test(sources)) {
+      return `has 'unsafe-inline' in "${name}", which browsers ignore beside a hash; the build allows each inline script by its hash, and csp: false writes no policy`;
+    }
+  }
+  return undefined;
+};
+
+const budgetKeys = Object.keys(defaults().budgets);
+
+const byteLimits: Check = (value) => {
+  if (!isRecord(value)) return `must be an object with any of ${budgetKeys.join(", ")}`;
+  for (const [key, limit] of Object.entries(value)) {
+    if (!budgetKeys.includes(key)) return `has no key "${key}": its keys are ${budgetKeys.join(", ")}`;
+    if (limit !== undefined && !(Number.isSafeInteger(limit) && Number(limit) >= 0)) return `takes a ${key} that is a whole number of bytes of at least 0`;
+  }
+  return undefined;
+};
+
+const aBoolean: Check = (value) => (typeof value === "boolean" ? undefined : "must be true or false");
+
 const checks: Readonly<Record<string, Check>> = {
   site: anOrigin,
   base: aBase,
@@ -76,15 +106,12 @@ const checks: Readonly<Record<string, Check>> = {
   esbuildPlugins: plugins,
   workers: aWorkerCount,
   load: loadOptions,
-};
-
-const later: Readonly<Record<string, string>> = {
-  scripts: "M7",
-  entry: "M7",
-  csp: "M7",
-  budgets: "M7",
-  redirects: "M7",
-  speculation: "M7",
+  scripts: oneOf("modules", "inline"),
+  entry: oneOf("inline", "file"),
+  csp: aPolicy,
+  budgets: byteLimits,
+  redirects: (value) => (isRecord(value) ? redirectProblem(value) : "must be an object that maps an old path to a new path or URL"),
+  speculation: aBoolean,
 };
 
 function refuse(option: string, reason: string): never {
@@ -110,7 +137,7 @@ export function validateConfig(value: unknown): ResolvedConfig {
   if (!isRecord(value)) throw new Error("The config must be an object, the default export of stato.config.ts.");
   const filled: Defaults = defaults();
   for (const key of Object.keys(value)) {
-    if (!(key in checks) && !(key in later)) refuse(key, "is unknown");
+    if (!(key in checks)) refuse(key, "is unknown");
   }
   if (!("site" in value)) refuse("site", "is required: the absolute origin of the site, such as \"https://example.com\"");
   for (const [option, check] of Object.entries(checks)) {
@@ -119,17 +146,15 @@ export function validateConfig(value: unknown): ResolvedConfig {
       if (reason !== undefined) refuse(option, reason);
     }
   }
-  for (const [option, milestone] of Object.entries(later)) {
-    const given = value[option];
-    if (given !== undefined && !isDeepStrictEqual(given, filled[option as keyof Defaults])) {
-      refuse(option, `accepts only its default value until ${milestone}, which builds it; remove the option`);
-    }
-  }
+  if (value.scripts === "inline" && value.entry === "file") refuse("entry", 'cannot be "file" with scripts: "inline", which writes no script file');
   const resolved: Record<string, unknown> = { site: value.site };
   for (const [option, fallback] of Object.entries(filled)) {
     resolved[option] = value[option] ?? fallback;
   }
   const { visibleMargin, idleTimeout } = (value.load ?? {}) as Partial<Defaults["load"]>;
   resolved.load = { visibleMargin: visibleMargin ?? filled.load.visibleMargin, idleTimeout: idleTimeout ?? filled.load.idleTimeout };
+  if (value.csp !== undefined && value.csp !== false) resolved.csp = { ...filled.csp, ...(value.csp as object) };
+  const limits = Object.entries((value.budgets ?? {}) as Partial<Defaults["budgets"]>).filter(([, limit]) => limit !== undefined);
+  resolved.budgets = { ...filled.budgets, ...Object.fromEntries(limits) };
   return resolved as unknown as ResolvedConfig;
 }

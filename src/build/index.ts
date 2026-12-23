@@ -1,18 +1,27 @@
 import { rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { join, posix, resolve } from "node:path";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { publicPath, toRootPath } from "../compiler/plugin.ts";
 import { openSession, type Session } from "../compiler/ts/session.ts";
-import { loadConfig } from "../config/load.ts";
+import { defaults } from "../config/defaults.ts";
+import { configFileName, loadConfig } from "../config/load.ts";
 import { discoverRoutes } from "../router/discover.ts";
+import { redirectStub, redirectsOf, redirectTarget } from "../router/redirects.ts";
+import { withBase } from "../router/routes.ts";
+import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
 import { buildClient, type ClientBuild } from "./client-graph.ts";
 import { buildCss } from "./css-graph.ts";
 import { pageEntry } from "./entry.ts";
-import { finalisePage } from "./finalise.ts";
+import { pagePolicy, styleAttributeWarning } from "./csp.ts";
+import { type Entry, finalisePage, policyTag } from "./finalise.ts";
+import { type HostFile, hostFiles } from "./host-files.ts";
+import { inlineScript } from "./inline.ts";
 import { checkLinks } from "./links.ts";
+import { createManifest, type Listed, manifestName } from "./manifest.ts";
 import type { Link, SiteInfo, Usage } from "./protocol.ts";
 import { createRenderPool, type RenderPool } from "./render-pool.ts";
-import { type PageReport, pageScript, type Report } from "./report.ts";
+import { capturedFields, findComponent, type PageReport, pageScript, type Report } from "./report.ts";
 import { cacheDir, createServerGraph, rootLayoutOf, type ServerGraph } from "./server-graph.ts";
 import { listFiles, type OutputFile, publicClashes, removeLeftovers, writeOutput } from "./write.ts";
 
@@ -22,6 +31,7 @@ export interface BuildOptions {
   workers?: number;
   renderTimeoutMs?: number;
   sourceMaps?: boolean;
+  emit?: readonly HostFile[];
 }
 
 export interface BuildResult {
@@ -42,7 +52,7 @@ function unique(diagnostics: readonly Diagnostic[]): Diagnostic[] {
   });
 }
 
-const failed = (diagnostics: readonly Diagnostic[]): BuildResult => ({ ok: false, diagnostics, report: { pages: [] } });
+const failed = (diagnostics: readonly Diagnostic[]): BuildResult => ({ ok: false, diagnostics, report: { pages: [], budgets: budgetReport(defaults().budgets, []) } });
 
 function pageChunks(client: ClientBuild | undefined, components: Usage["components"]): { eager: string[]; preloads: string[]; lazy: string[] } {
   const reach = (found: Usage["components"]): { entries: string[]; imported: string[] } => {
@@ -54,6 +64,12 @@ function pageChunks(client: ClientBuild | undefined, components: Usage["componen
   const eager = [...entries, ...preloads];
   const later = reach(components.filter(({ load }) => load !== "eager"));
   return { eager, preloads, lazy: [...later.entries, ...later.imported].filter((url) => !eager.includes(url)) };
+}
+
+function entryName(text: string): string {
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const hash = [...createHash("sha256").update(text).digest().subarray(0, 8)].map((byte) => letters[byte % 32]).join("");
+  return `entry-${hash}.js`;
 }
 
 export async function build(options: BuildOptions): Promise<BuildResult> {
@@ -76,7 +92,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     if (hasError(server.diagnostics)) return failed(server.diagnostics);
     const css = await buildCss(config, root, routes, server.modules);
 
-    const site: SiteInfo = { site: config.site, base: config.base, urls: config.urls, assetsDir: config.assetsDir, routes };
+    const site: SiteInfo = { site: config.site, base: config.base, urls: config.urls, assetsDir: config.assetsDir, routes, redirects: Object.keys(config.redirects) };
     pool = createRenderPool({
       entryUrl: server.entryUrl,
       site,
@@ -89,64 +105,101 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const rendered = await pool.render();
     const files = await pool.renderFiles();
 
+    const inline = config.scripts === "inline";
     const used = new Set(rendered.flatMap((page) => page.usage.components.map((component) => component.id)));
     const live = server.components.filter((component) => used.has(component.id));
     const client =
       live.length === 0
         ? undefined
-        : await buildClient({ config, root, session, components: live, models: server.models, sourceMaps: options.sourceMaps ?? false });
+        : await buildClient({ config, root, session, components: live, models: server.models, sourceMaps: options.sourceMaps === true && !inline });
     if (client !== undefined && hasError(client.diagnostics)) return failed(client.diagnostics);
     const prefix = publicPath(config.base);
     const serverAssets = new Set(server.assets.map((file) => file.path));
     const clientFiles = (client?.files ?? []).filter((file) => !serverAssets.has(file.path));
     const chunkFiles = new Map(clientFiles.map((file) => [prefix + file.path, file]));
+    const chunkContents = new Map(clientFiles.map((file) => [prefix + file.path, file.contents]));
+    const chunkUrls = new Set(client?.imports.keys());
+    const entryFiles = new Map<string, OutputFile>();
+    const inlined = new Map<string, string>();
+    const entryOf = async (text: string): Promise<Entry> => {
+      if (inline) {
+        const script = inlined.get(text) ?? (await inlineScript(text, chunkContents, config.target));
+        inlined.set(text, script);
+        return { classic: script };
+      }
+      if (config.entry === "inline") return text;
+      const path = `${config.assetsDir}/${entryName(text)}`;
+      entryFiles.set(path, { path, contents: text });
+      return { src: prefix + path };
+    };
 
     const rootLayout = rootLayoutOf(config, root, routes);
     const expectedLayout = `${toRootPath(root, join(root, config.srcDir, "pages"))}/_layout.tsx`;
     const linked = new Set<string>();
-    const pages: { url: string; file: string; html: string; links: readonly Link[]; script: Pick<PageReport, "scriptBytes" | "scriptGzipBytes" | "chunks"> }[] = [];
+    const pages: { url: string; file: string; source: string; html: string; policy: string | undefined; links: readonly Link[]; usage: Usage; script: Pick<PageReport, "scriptBytes" | "scriptGzipBytes" | "chunks"> }[] = [];
     const finaliseDiagnostics: Diagnostic[] = [];
     const renderDiagnostics = rendered.flatMap((page) => page.usage.diagnostics);
     for (const page of rendered) {
       if (page.html === "" && hasError(page.usage.diagnostics)) continue;
-      const stylesheets = css.stylesheets(page.route, page.usage.stylesheets);
-      for (const url of stylesheets) linked.add(url);
+      const linkedHere = css.stylesheets(page.route, page.usage.stylesheets);
+      for (const url of linkedHere) linked.add(url);
+      const relative = inline && page.route.kind === "page";
+      const stylesheets = relative ? linkedHere.map((url) => posix.relative(posix.dirname(page.file), url.slice(prefix.length))) : linkedHere;
       const layout = page.route.layouts[0] === rootLayout ? rootLayout : undefined;
-      const entry = client === undefined ? undefined : pageEntry(page.usage.components, client.chunks, config.load);
+      const text = client === undefined ? undefined : pageEntry(page.usage.components, client.chunks, config.load, inline);
+      const entry = text === undefined ? undefined : await entryOf(text);
       const { eager, preloads, lazy } = pageChunks(client, page.usage.components);
       const result = finalisePage(page.html, page.usage, {
         stylesheets,
         layout,
         file: page.route.file,
         expectedLayout,
-        preloads,
+        preloads: inline ? [] : config.entry === "file" ? eager : preloads,
         entry,
+        csp: config.csp,
+        ...(config.speculation ? { speculation: prefix } : {}),
       });
       const filesOf = (urls: readonly string[]) => urls.flatMap((url) => chunkFiles.get(url) ?? []);
-      const script = pageScript(entry, filesOf(eager), filesOf(lazy));
-      if (result.ok) pages.push({ url: page.url, file: page.file, html: result.html, links: page.usage.links, script });
+      const script = typeof entry === "object" && "classic" in entry ? pageScript(entry.classic, []) : pageScript(text, filesOf(eager), filesOf(lazy));
+      if (result.ok) {
+        pages.push({ url: page.url, file: page.file, source: page.route.file, html: result.html, policy: result.policy, links: page.usage.links, usage: page.usage, script });
+        const warning = styleAttributeWarning(config.csp, { url: page.url, html: result.html, file: page.route.file });
+        if (warning !== undefined) finaliseDiagnostics.push(warning);
+      }
       else finaliseDiagnostics.push(result.diagnostic);
     }
     const early = unique([...renderDiagnostics, ...finaliseDiagnostics]);
     if (hasError(early)) return failed(early);
 
     const writtenCss = css.files.filter((file) => !file.path.endsWith(".css") || linked.has(prefix + file.path));
+    const writtenClient = [...clientFiles.filter((file) => !(inline && chunkUrls.has(prefix + file.path))), ...entryFiles.values()];
+    const emit = [...new Set(options.emit)];
+    const redirects = redirectsOf(config.redirects, config.urls).map((redirect) => ({ ...redirect, target: redirectTarget(redirect.to, { ...site, base: config.base }) }));
+    const stubs = emit.includes("redirects") ? [] : redirects;
+    const stubPolicy = pagePolicy(config.csp, { scripts: [], styles: [] }, []);
     const output: OutputFile[] = [
       ...pages.map((page) => ({ path: page.file, contents: page.html })),
       ...files.map((file) => ({ path: file.file, contents: file.body })),
       ...writtenCss,
       ...server.assets,
-      ...clientFiles,
+      ...writtenClient,
     ];
     const publicDir = resolve(root, config.publicDir);
     const publicFiles = listFiles(publicDir);
     const builtBy = new Map<string, string>([
       ...server.assets.map((file): [string, string] => [file.path, "the build of an imported asset"]),
-      ...clientFiles.map((file): [string, string] => [file.path, "the client build"]),
+      ...writtenClient.map((file): [string, string] => [file.path, "the client build"]),
+      [manifestName, "the build"],
+      ...emit.map((name): [string, string] => [hostFiles[name].path, `\`--emit ${name}\``]),
       ...writtenCss.map((file): [string, string] => [file.path, "the CSS build"]),
       ...files.map((file): [string, string] => [file.file, `\`${file.route.file}\``]),
       ...rendered.map((page): [string, string] => [page.file, `\`${page.route.file}\``]),
     ]);
+    for (const { from, file } of redirects) {
+      const by = builtBy.get(file);
+      if (by !== undefined) throw new Error(`Config option "redirects" has the old path ${JSON.stringify(from)}, but ${by} writes ${file}. Remove one of the two.`);
+    }
+    for (const { from, file } of stubs) builtBy.set(file, `the redirect from \`${from}\``);
     const clashes = publicClashes(toRootPath(root, publicDir), publicFiles, builtBy);
     if (clashes.length > 0) return failed([...early, ...clashes]);
     const written = new Set([...output.map((file) => file.path), ...publicFiles]);
@@ -154,7 +207,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       config.links === "off"
         ? []
         : checkLinks(
-            pages,
+            [...pages, ...redirects.filter(({ to }) => to.startsWith("/")).map(({ from, to }) => ({ url: from, links: [{ href: to, attribute: "href", file: toRootPath(root, resolve(root, options.configPath ?? configFileName)), start: 0 }] }))],
             {
               routes,
               urls: config.urls,
@@ -165,9 +218,34 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
             },
             config.links === "warn" ? "warning" : "error",
           );
-    const diagnostics = [...early, ...linkDiagnostics];
+    const measured: Measured[] = [
+      ...live.map(({ id, name, file }): Measured => {
+        const root = server.models.get(file)?.model.components.find((component) => component.id === id)?.fn;
+        const chunk = chunkContents.get(client?.chunks.get(id) ?? "");
+        return { budget: "component", at: name, file, bytes: chunk === undefined ? 0 : gzipBytes(chunk), ...(root === undefined ? {} : root) };
+      }),
+      ...pages.flatMap(({ url: at, source: file, html, script, usage }): Measured[] => [
+        { budget: "pageJs", at, file, bytes: script.scriptGzipBytes },
+        { budget: "pageHtml", at, file, bytes: gzipBytes(html) },
+        { budget: "captures", at, file, bytes: usage.captureGzipBytes },
+      ]),
+    ];
+    const diagnostics = [...early, ...linkDiagnostics, ...checkBudgets(config.budgets, measured)];
     if (hasError(diagnostics)) return failed(diagnostics);
 
+    const listed: Listed[] = [
+      ...publicFiles.map((path): Listed => ({ path, from: "public" })),
+      ...pages.map((page): Listed => ({ path: page.file, from: "page", csp: page.policy })),
+      ...files.map(({ file }): Listed => ({ path: file, from: "page" })),
+      ...stubs.map(({ file }): Listed => ({ path: file, from: "page", csp: stubPolicy?.header })),
+      ...[...writtenCss, ...server.assets, ...writtenClient].map(({ path }): Listed => ({ path, from: "asset" })),
+    ];
+    const manifest = createManifest(listed, redirects.map(({ from, target }) => ({ from: withBase(config.base, from), to: target })));
+    output.push(
+      ...stubs.map(({ file, target }) => ({ path: file, contents: redirectStub(target, config.site, stubPolicy === undefined ? "" : policyTag(stubPolicy.meta)) })),
+      { path: manifestName, contents: `${JSON.stringify(manifest, null, 2)}\n` },
+      ...emit.map((name) => ({ path: hostFiles[name].path, contents: hostFiles[name].write(manifest, config) })),
+    );
     const byPath = new Map(output.map((file) => [file.path, file]));
     await writeOutput(outDir, publicDir, [...byPath.values()]);
     return {
@@ -179,8 +257,15 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
           file: page.file,
           htmlBytes: Buffer.byteLength(page.html),
           ...page.script,
-          captures: [],
+          htmlGzipBytes: gzipBytes(page.html),
+          captures: page.usage.captures.flatMap(({ component: id, bytes }) => {
+            const found = findComponent(server.models, id);
+            const fields = found === undefined ? [] : capturedFields(found);
+            return found === undefined || fields.length === 0 ? [] : [{ component: found.component.name, file: found.analysis.model.file, fields, bytes }];
+          }),
+          captureGzipBytes: page.usage.captureGzipBytes,
         })),
+        budgets: budgetReport(config.budgets, measured),
       },
     };
   } finally {

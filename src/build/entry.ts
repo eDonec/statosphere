@@ -37,6 +37,7 @@ export function pageEntry(
   components: readonly { id: string; load: string }[],
   chunks: ReadonlyMap<string, string>,
   load: LoadConfig,
+  whole = false,
 ): string | undefined {
   if (components.length === 0) return undefined;
   const chunkOf = (id: string): string => {
@@ -48,18 +49,19 @@ export function pageEntry(
     [...new Set(components.filter((component) => wanted(component.load)).map(({ id }) => id))].sort(byCodeUnit);
   const eager = idsOf((strategy) => strategy === "eager");
   const lazy = idsOf((strategy) => strategy !== "eager");
-  const imports = eager.map((id, index) => `import ${importName(index)} from${chunkOf(id)};`).join("");
-  const map = `M={${eager.map((id, index) => `${id}:${importName(index)}`).join(",")}}`;
+  const named = whole ? idsOf(() => true) : eager;
+  const imports = named.map((id, index) => `import ${importName(index)} from${chunkOf(id)};`).join("");
+  const map = `M={${named.map((id, index) => `${id}:${importName(index)}`).join(",")}}`;
   if (lazy.length === 0) {
     return `${imports}const ${map};for(const r of document.querySelectorAll("[data-c]"))try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}`;
   }
-  const urls = lazy.filter((id) => !eager.includes(id)).map((id) => `${id}:${chunkOf(id)}`);
+  const urls = lazy.filter((id) => !named.includes(id)).map((id) => `${id}:${chunkOf(id)}`);
   const imported = "(await import(L[r.dataset.c])).default";
   const fetched = urls.length === 0 ? "M[r.dataset.c]" : urls.length === lazy.length ? imported : `M[r.dataset.c]||${imported}`;
   return [
     imports,
     "const ",
-    eager.length === 0 ? "" : `${map},`,
+    named.length === 0 ? "" : `${map},`,
     urls.length === 0 ? "" : `L={${urls.join(",")}},`,
     'A=(f,r)=>{try{f(r);r.dataset.enhanced=""}catch(e){reportError(e)}},',
     `F=async r=>A(${fetched},r),Q=(s,f)=>document.querySelectorAll(s).forEach(f);`,

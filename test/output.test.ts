@@ -733,6 +733,7 @@ describe("finished pages and the report", () => {
         [
           '^<!doctype html><html lang="en"><head>',
           '<meta charset="utf-8"><meta name="viewport" content="width=device-width">',
+          '<meta http-equiv="Content-Security-Policy" content="[^"]+">',
           '<meta name="generator" content="stato"><title>Home</title>',
           '<link rel="stylesheet" href="/_stato/site-[A-Z0-9]{8}\\.css">',
           '<link rel="icon" href="/favicon.svg"></head><body>',
@@ -743,18 +744,33 @@ describe("finished pages and the report", () => {
 
   test("the report gives each page's HTML bytes and 0 script bytes, in route order", () => {
     const sizeOf = (file: string): number => statSync(join(siteRoot, "dist", file)).size;
+    const gzipOf = (file: string): number => gzipSync(readFileSync(join(siteRoot, "dist", file)), { level: 9 }).byteLength;
+    const page = (url: string, file: string) => ({
+      url,
+      file,
+      htmlBytes: sizeOf(file),
+      htmlGzipBytes: gzipOf(file),
+      scriptBytes: 0,
+      scriptGzipBytes: 0,
+      chunks: [],
+      captures: [],
+      captureGzipBytes: 0,
+    });
     assert.deepEqual(result.report, {
-      pages: [
-        { url: "/404.html", file: "404.html", htmlBytes: sizeOf("404.html"), scriptBytes: 0, scriptGzipBytes: 0, chunks: [], captures: [] },
-        { url: "/about/", file: "about/index.html", htmlBytes: sizeOf("about/index.html"), scriptBytes: 0, scriptGzipBytes: 0, chunks: [], captures: [] },
-        { url: "/", file: "index.html", htmlBytes: sizeOf("index.html"), scriptBytes: 0, scriptGzipBytes: 0, chunks: [], captures: [] },
-      ],
+      pages: [page("/404.html", "404.html"), page("/about/", "about/index.html"), page("/", "index.html")],
+      budgets: {
+        component: { limit: 2048, largest: 0, at: null },
+        pageJs: { limit: 15360, largest: 0, at: null },
+        pageHtml: { limit: 153600, largest: gzipOf("index.html"), at: "/" },
+        captures: { limit: 20480, largest: 0, at: null },
+      },
     });
   });
 
-  test("the text report has one line per page with the output file, the HTML bytes and the script bytes", () => {
+  test("the text report has one line per static page, then the budgets", () => {
     const lines = textReport(result.report).split("\n");
-    assert.equal(lines.length, 3);
+    assert.equal(lines.length, 4);
+    assert.match(lines[3] ?? "", /^budgets, largest with gzip: component 0 of 2048 B, pageJs 0 of 15360 B, pageHtml \d+ of 153600 B \(\/\), captures 0 of 20480 B$/);
     for (const [index, page] of result.report.pages.entries()) {
       const escaped = page.file.replaceAll(".", "\\.");
       assert.match(lines[index] ?? "", new RegExp(`^${escaped}\\s+${page.htmlBytes} B HTML\\s+0 B script$`));
@@ -767,11 +783,14 @@ describe("finished pages and the report", () => {
         url: page.url,
         file: page.file,
         htmlBytes: page.htmlBytes,
+        htmlGzipBytes: page.htmlGzipBytes,
         scriptBytes: 0,
         scriptGzipBytes: 0,
         chunks: [],
         captures: [],
+        captureGzipBytes: 0,
       })),
+      budgets: result.report.budgets,
     });
   });
 });
@@ -843,6 +862,7 @@ describe("the page entry, preloads and script bytes", () => {
       new RegExp(
         [
           '<head><meta charset="utf-8">',
+          '<meta http-equiv="Content-Security-Policy" content="[^"]+">',
           '<link rel="stylesheet" href="/_stato/site-[A-Z0-9]{8}\\.css">',
           '<link rel="modulepreload" href="/_stato/chunk-[A-Z0-9]{8}\\.js">',
           '<script type="module">import a from"/_stato/(ones|twos)-[A-Z0-9]{8}\\.js";import b from"/_stato/(ones|twos)-[A-Z0-9]{8}\\.js";',

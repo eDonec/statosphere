@@ -2,8 +2,9 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
-import { extname, isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { gzipSync } from "node:zlib";
+import { type Manifest, manifestName, mimeType, redirectAt } from "../build/manifest.ts";
 
 export type HostLevel = 0 | 1 | 2;
 
@@ -18,44 +19,6 @@ export interface StaticServer {
   url: string;
   port: number;
   close(): Promise<void>;
-}
-
-interface MimeType {
-  type: string;
-  text: boolean;
-}
-
-const mimeTypes: Readonly<Record<string, MimeType>> = {
-  ".html": { type: "text/html; charset=utf-8", text: true },
-  ".css": { type: "text/css; charset=utf-8", text: true },
-  ".js": { type: "text/javascript; charset=utf-8", text: true },
-  ".mjs": { type: "text/javascript; charset=utf-8", text: true },
-  ".json": { type: "application/json", text: true },
-  ".map": { type: "application/json", text: true },
-  ".webmanifest": { type: "application/manifest+json", text: true },
-  ".xml": { type: "application/xml", text: true },
-  ".svg": { type: "image/svg+xml", text: true },
-  ".txt": { type: "text/plain; charset=utf-8", text: true },
-  ".png": { type: "image/png", text: false },
-  ".jpg": { type: "image/jpeg", text: false },
-  ".jpeg": { type: "image/jpeg", text: false },
-  ".gif": { type: "image/gif", text: false },
-  ".webp": { type: "image/webp", text: false },
-  ".avif": { type: "image/avif", text: false },
-  ".ico": { type: "image/x-icon", text: false },
-  ".woff": { type: "font/woff", text: false },
-  ".woff2": { type: "font/woff2", text: false },
-  ".pdf": { type: "application/pdf", text: false },
-  ".wasm": { type: "application/wasm", text: false },
-  ".mp4": { type: "video/mp4", text: false },
-  ".webm": { type: "video/webm", text: false },
-};
-
-const fallbackType: MimeType = { type: "application/octet-stream", text: false };
-
-export function mimeType(file: string): MimeType {
-  const extension = extname(file).toLowerCase();
-  return Object.hasOwn(mimeTypes, extension) ? (mimeTypes[extension] ?? fallbackType) : fallbackType;
 }
 
 export function segments(url: string): { parts: string[]; folder: boolean } | undefined {
@@ -154,20 +117,32 @@ export function plain(req: IncomingMessage, res: ServerResponse, status: number,
   send(req, res, status, Buffer.from(text), { "Content-Type": "text/plain; charset=utf-8", ...extra });
 }
 
+async function manifestOf(root: string, level: HostLevel): Promise<Manifest | undefined> {
+  const file = level < 2 ? undefined : await regularFile(root, join(root, manifestName));
+  return file === undefined ? undefined : (JSON.parse(await readFile(file, "utf8")) as Manifest);
+}
+
+function manifestHeaders(manifest: Manifest | undefined, root: string, file: string): Record<string, string> {
+  const listed = manifest?.files[relative(root, file).replaceAll("\\", "/")];
+  if (listed === undefined) return {};
+  return { "Content-Type": listed.type, "Cache-Control": listed.cache, ...(listed.csp === undefined ? {} : { "Content-Security-Policy": listed.csp }) };
+}
+
 async function serveFile(
   req: IncomingMessage,
   res: ServerResponse,
   level: HostLevel,
   status: number,
   file: string,
+  extra: Readonly<Record<string, string>>,
 ): Promise<void> {
   const type = mimeType(file);
   const content = await readFile(file);
   if (level < 2 || !type.text) {
-    send(req, res, status, content, { "Content-Type": type.type });
+    send(req, res, status, content, { "Content-Type": type.type, ...extra });
     return;
   }
-  const headers = { "Content-Type": type.type, Vary: "Accept-Encoding" };
+  const headers = { "Content-Type": type.type, Vary: "Accept-Encoding", ...extra };
   if (!acceptsGzip(req.headers["accept-encoding"])) {
     send(req, res, status, content, headers);
     return;
@@ -190,14 +165,32 @@ async function respond(
     plain(req, res, 405, "Method not allowed", { Allow: "GET, HEAD" });
     return;
   }
-  const file = await lookup(root, options.level, req.url ?? "");
+  const url = req.url ?? "";
+  const asked = segments(url);
+  if (asked?.parts.join("/").toLowerCase() === manifestName) {
+    plain(req, res, 404, "Not found");
+    return;
+  }
+  const manifest = await manifestOf(root, options.level);
+  const query = url.slice(url.split(/[?#]/, 1)[0]?.length);
+  const moved = (to: string): void => plain(req, res, 301, `Moved to ${to}`, { Location: to });
+  const redirect = manifest === undefined ? undefined : redirectAt(manifest, url.split(/[?#]/, 1)[0] ?? "");
+  if (redirect !== undefined) {
+    moved(redirect.includes("?") || redirect.includes("#") ? redirect : redirect + query);
+    return;
+  }
+  const file = await lookup(root, options.level, url);
+  if (file === undefined && options.level === 2 && asked?.folder === false && asked.parts.length > 0 && (await lookup(root, 2, `/${asked.parts.map(encodeURIComponent).join("/")}/`)) !== undefined) {
+    moved(`/${asked.parts.map(encodeURIComponent).join("/")}/${query}`);
+    return;
+  }
   if (file !== undefined) {
-    await serveFile(req, res, options.level, 200, file);
+    await serveFile(req, res, options.level, 200, file, manifestHeaders(manifest, root, file));
     return;
   }
   const notFound = options.level === 2 ? await regularFile(root, join(root, "404.html")) : undefined;
   if (notFound !== undefined) {
-    await serveFile(req, res, options.level, 404, notFound);
+    await serveFile(req, res, options.level, 404, notFound, manifestHeaders(manifest, root, notFound));
     return;
   }
   plain(req, res, 404, "Not found");

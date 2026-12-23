@@ -3,15 +3,18 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
+import { devPolicy } from "../build/csp.ts";
+import { mimeType } from "../build/manifest.ts";
 import { publicPath } from "../compiler/plugin.ts";
 import type { SessionOptions } from "../compiler/ts/session.ts";
 import { defaults } from "../config/defaults.ts";
 import { configFileName } from "../config/load.ts";
-import { matchRoute, pageUrl, type Route, withBase } from "../router/routes.ts";
+import { redirectTarget } from "../router/redirects.ts";
+import { matchRoute, pageUrl, type Route, samePath, withBase } from "../router/routes.ts";
 import { createEventStream, type ShownError } from "./events.ts";
 import { entryModule, messagePage, type PageInfo } from "./page.ts";
 import { type CheckReport, createDevSite, devPrefix, type DevSite, type GoodBuild } from "./site.ts";
-import { hostAllowed, isLoopbackName, mimeType, openHttp, plain, regularFile, segments, send, type StaticServer } from "./static.ts";
+import { hostAllowed, isLoopbackName, openHttp, plain, regularFile, segments, send, type StaticServer } from "./static.ts";
 import { watchProject } from "./watch.ts";
 
 export interface DevServerOptions {
@@ -45,6 +48,7 @@ async function bundleClient(): Promise<Buffer> {
 type Target =
   | { kind: "page"; route: Route; params: Readonly<Record<string, string>>; url: string }
   | { kind: "file"; route: Route }
+  | { kind: "redirect"; url: string }
   | undefined;
 
 export function findTarget({ config, routes }: Pick<GoodBuild, "config" | "routes">, path: string): Target {
@@ -53,6 +57,8 @@ export function findTarget({ config, routes }: Pick<GoodBuild, "config" | "route
   const inner = path.slice(root.length) || "/";
   const file = routes.find((route) => route.kind === "file" && route.pattern === inner);
   if (file !== undefined) return { kind: "file", route: file };
+  const redirect = Object.entries(config.redirects).find(([from]) => samePath(from, inner) || samePath(from, inner.replace(/\/index\.html$/, "/")) || samePath(from, inner.replace(/\.html$/, "")));
+  if (redirect !== undefined) return { kind: "redirect", url: redirectTarget(redirect[1], { base: config.base, urls: config.urls, routes, redirects: Object.keys(config.redirects) }) };
   for (const form of new Set([inner, inner.replace(/\/index\.html$/, "/"), inner.replace(/\.html$/, "")])) {
     const found = matchRoute(routes, form);
     if (found !== undefined) return { kind: "page", ...found, url: withBase(config.base, pageUrl(found.route, found.params, config.urls)) };
@@ -153,7 +159,8 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     await current.settled();
     build = current.build();
     const nojs = url.searchParams.has("nojs");
-    const headers = nojs ? { ...html, "Content-Security-Policy": sandbox } : html;
+    const policy = nojs ? sandbox : devPolicy(build?.config.csp ?? false);
+    const headers = policy === undefined ? html : { ...html, "Content-Security-Policy": policy };
     const reserve = (): number => {
       served += 1;
       return served;
@@ -167,6 +174,11 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     };
     if (build === undefined) return message(500, "The site does not build", current.errors());
     const target = findTarget(build, path);
+    if (target?.kind === "redirect") {
+      res.writeHead(302, { ...noStore, Location: target.url });
+      res.end();
+      return;
+    }
     if (target?.kind === "file") {
       const result = await current.file(target.route);
       if (!result.ok) return message(500, `${target.route.pattern} does not render`, result.errors);

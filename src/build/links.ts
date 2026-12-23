@@ -1,6 +1,6 @@
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2010 from "../compiler/diagnostics/ss2010.ts";
-import { byCodeUnit, matchRoute, outputFile, type Route } from "../router/routes.ts";
+import { byCodeUnit, matchRoute, outputFile, type Route, samePath } from "../router/routes.ts";
 import type { Link } from "./protocol.ts";
 
 export interface LinkedPage {
@@ -36,7 +36,7 @@ export function linkResolves(href: string, targets: LinkTargets): boolean {
   const root = targets.base.replace(/\/$/, "");
   const assets = `${root}/${targets.assetsDir}/`;
   if (path.startsWith(assets)) return targets.written.has(decodePath(path.slice(root.length + 1)));
-  if (targets.redirects.includes(path)) return true;
+  if (targets.redirects.some((from) => samePath(from, path))) return true;
   if (targets.written.has(decodePath(path.slice(1)))) return true;
   const page = matchRoute(targets.routes, path);
   return page !== undefined && targets.written.has(outputFile(page.route, page.params, targets.urls));

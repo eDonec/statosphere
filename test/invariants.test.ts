@@ -233,7 +233,7 @@ describe("the output of examples/site", () => {
     for (const name of names) removeSite(name);
   });
 
-  test("the build writes the ten pages, 404.html, sitemap.xml, the files of public/ and one stylesheet", () => {
+  test("the build writes the ten pages, 404.html, sitemap.xml, the files of public/, the manifest and one stylesheet", () => {
     const paths = [...first.keys()];
     assert.deepEqual(
       paths.filter((path) => !path.startsWith("_stato/")),
@@ -254,6 +254,7 @@ describe("the output of examples/site", () => {
         "robots.txt",
         "shop/index.html",
         "sitemap.xml",
+        "stato-manifest.json",
       ],
     );
     assert.equal(paths.filter((path) => /^_stato\/site-[A-Z0-9]{8}\.css$/.test(path)).length, 1);

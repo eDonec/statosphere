@@ -1,7 +1,9 @@
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2004, { type MissingPart } from "../compiler/diagnostics/ss2004.ts";
 import { headToken } from "../compiler/emit-server/head.ts";
+import type { CspDirectives } from "../config/define.ts";
 import { escapeAttribute } from "../render/html.ts";
+import { pagePolicy } from "./csp.ts";
 import type { Usage } from "./protocol.ts";
 import { reflectScript } from "./reflect.ts";
 
@@ -11,10 +13,14 @@ export interface FinaliseOptions {
   file: string;
   expectedLayout: string;
   preloads: readonly string[];
-  entry: string | { src: string } | undefined;
+  entry: Entry | undefined;
+  csp?: CspDirectives | false;
+  speculation?: string;
 }
 
-export type FinaliseResult = { ok: true; html: string } | { ok: false; diagnostic: Diagnostic };
+export type Entry = string | { src: string } | { classic: string };
+
+export type FinaliseResult = { ok: true; html: string; policy?: string } | { ok: false; diagnostic: Diagnostic };
 
 export const doctype = "<!doctype html>";
 
@@ -25,10 +31,19 @@ function missingPart(html: string, at: number): Exclude<MissingPart, "layout"> |
   return undefined;
 }
 
-function entryScript(entry: string | { src: string }): string {
+const inlineOf = (entry: Entry | undefined): string => (typeof entry === "string" ? entry : entry !== undefined && "classic" in entry ? entry.classic : "");
+
+function entryScript(entry: Entry): string {
   if (typeof entry === "string") return `<script type="module">${entry}</script>`;
+  if ("classic" in entry) return `<script>${entry.classic}</script>`;
   return `<script type="module" src="${escapeAttribute(entry.src)}"></script>`;
 }
+
+export const policyTag = (policy: string): string => `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(policy)}">`;
+
+// `base` is a path prefix, and a pattern reads the characters below as its own.
+const speculationRules = (base: string): string =>
+  JSON.stringify({ prefetch: [{ where: { href_matches: `${base.replace(/[\\*+?:(){}]/g, "\\$&")}*` }, eagerness: "moderate" }] }).replaceAll("<", "\\u003c");
 
 export function finalisePage(html: string, usage: Usage, options: FinaliseOptions): FinaliseResult {
   const at = html.indexOf(headToken);
@@ -48,10 +63,15 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
       },
     };
   }
+  const reflect = reflectScript(usage.reflected);
+  const rules = options.speculation === undefined ? "" : speculationRules(options.speculation);
+  const policy = pagePolicy(options.csp ?? false, usage.inline, [reflect, inlineOf(options.entry), rules].filter((text) => text !== ""));
   const links = [
     ...options.stylesheets.map((href) => `<link rel="stylesheet" href="${escapeAttribute(href)}">`),
     ...options.preloads.map((href) => `<link rel="modulepreload" href="${escapeAttribute(href)}">`),
     ...(options.entry === undefined ? [] : [entryScript(options.entry)]),
+    ...(rules === "" ? [] : [`<script type="speculationrules">${rules}</script>`]),
   ];
-  return { ok: true, html: doctype + html.slice(0, at) + usage.head + reflectScript(usage.reflected) + links.join("") + html.slice(at + headToken.length) };
+  const head = [policy === undefined ? "" : policyTag(policy.meta), usage.head, reflect === "" ? "" : `<script>${reflect}</script>`, ...links];
+  return { ok: true, html: doctype + html.slice(0, at) + head.join("") + html.slice(at + headToken.length), ...(policy === undefined ? {} : { policy: policy.header }) };
 }

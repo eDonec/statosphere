@@ -839,7 +839,7 @@ describe("the build", () => {
     });
     const result = await build({ root, workers: 2 });
     assert.deepEqual(result.diagnostics, []);
-    assert.match(readFileSync(join(root, "dist", "index.html"), "utf8"), /^<!doctype html><html><head><link rel="stylesheet"/);
+    assert.match(readFileSync(join(root, "dist", "index.html"), "utf8"), /^<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="[^"]+"><link rel="stylesheet"/);
   });
 
   test("a link to a missing page gives SS2010 naming the page and the attribute", async () => {

@@ -154,29 +154,58 @@ test("workers is auto or a whole number of at least 1", () => {
   for (const workers of [0, -1, 1.5, "4", null, Number.NaN]) refusal({ site, workers }, "workers");
 });
 
-test("an option of a later milestone accepts only its default", () => {
+test("csp merges over the defaults, removes a directive with false, and refuses what no browser would honour", () => {
   const site = "https://example.com";
-  const defaults = validateConfig({ site });
-  assert.deepEqual(
-    validateConfig({
-      site,
-      scripts: "modules",
-      entry: "inline",
-      csp: defaults.csp,
-      budgets: defaults.budgets,
-      redirects: {},
-      speculation: false,
-    }),
-    defaults,
-  );
-  refusal({ site, scripts: "inline" }, "scripts");
-  refusal({ site, entry: "file" }, "entry");
-  refusal({ site, csp: false }, "csp");
-  refusal({ site, csp: { ...defaults.csp, "connect-src": "'self' https://api.example.com" } }, "csp");
-  refusal({ site, budgets: { ...defaults.budgets, component: 1 } }, "budgets");
-  refusal({ site, redirects: { "/old/": "/new/" } }, "redirects");
-  refusal({ site, speculation: true }, "speculation");
-  assert.throws(() => validateConfig({ site, scripts: "inline" }), /M7/);
+  const defaults = validateConfig({ site }).csp;
+  assert.deepEqual(validateConfig({ site, csp: { "connect-src": "'self' https://api.example.com", "form-action": false } }).csp, {
+    ...(defaults as object),
+    "connect-src": "'self' https://api.example.com",
+    "form-action": false,
+  });
+  assert.equal(validateConfig({ site, csp: false }).csp, false);
+  for (const csp of [true, "default-src 'self'", { "img-src": 1 }, { "Img-Src": "x" }, { "img-src": "a; script-src *" }, { "img-src": "a,b" }, { "img-src": "a\nb" }]) refusal({ site, csp }, "csp");
+  for (const name of ["script-src", "script-src-elem", "default-src"]) refusal({ site, csp: { [name]: "'self' 'unsafe-inline'" } }, "csp");
+});
+
+test("budgets merge over the defaults and take whole numbers of bytes", () => {
+  const site = "https://example.com";
+  assert.deepEqual(validateConfig({ site, budgets: { pageJs: 9 } }).budgets, { component: 2048, pageJs: 9, pageHtml: 153600, captures: 20480 });
+  for (const budgets of [{ pageCss: 1 }, { pageJs: -1 }, { pageJs: 1.5 }, { pageJs: "9" }, 9]) refusal({ site, budgets }, "budgets");
+});
+
+test("redirects take paths to paths or URLs, each path once and in no circle", () => {
+  const site = "https://example.com";
+  const redirects = { "/old/": "/new/?a=1#b", "/shop.html": "https://shop.example.com/" };
+  assert.deepEqual(validateConfig({ site, redirects }).redirects, redirects);
+  for (const wrong of [
+    { old: "/new/" },
+    { "//old": "/new/" },
+    { "/old?x=1": "/new/" },
+    { "/a/../b": "/new/" },
+    { "/a/%2e%2e/b": "/new/" },
+    { "/%E0%A4%A": "/new/" },
+    { "/old/": "new" },
+    { "/old/": "//evil.example" },
+    { "/old/": "javascript:alert(1)" },
+    { "/old/": 1 },
+    { "/old/": "/a/", "/old": "/b/" },
+    { "/old/": "/old" },
+    { "/a/": "/b/", "/b/": "/a/" },
+    [],
+  ]) {
+    refusal({ site, redirects: wrong }, "redirects");
+  }
+});
+
+test("scripts, entry and speculation take their own values, and an inline script has no entry file", () => {
+  const site = "https://example.com";
+  assert.equal(validateConfig({ site, scripts: "inline" }).scripts, "inline");
+  assert.equal(validateConfig({ site, entry: "file" }).entry, "file");
+  assert.equal(validateConfig({ site, speculation: true }).speculation, true);
+  refusal({ site, scripts: "none" }, "scripts");
+  refusal({ site, entry: "none" }, "entry");
+  refusal({ site, speculation: "yes" }, "speculation");
+  refusal({ site, scripts: "inline", entry: "file" }, "entry");
 });
 
 test("load takes a margin and a timeout, and a key left out keeps its default", () => {
@@ -247,6 +276,8 @@ test("flags are parsed", () => {
 
 test("an unknown or malformed flag is refused", () => {
   assert.throws(() => parseCommandLine(["build", "--emit"]), /--emit/);
+  assert.throws(() => parseCommandLine(["build", "--emit", "headers,cname"]), /cname/);
+  assert.deepEqual(parseCommandLine(["build", "--emit", "headers,redirects"]).flags.emit, ["headers", "redirects"]);
   assert.throws(() => parseCommandLine(["build", "--nope"]), /--nope/);
   assert.throws(() => parseCommandLine(["build", "--report", "text"]), /--report/);
   assert.throws(() => parseCommandLine(["preview", "--level", "3"]), /--level/);

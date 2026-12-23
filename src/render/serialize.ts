@@ -125,7 +125,7 @@ export function $l(value: unknown, file: string, position: string): string | und
 export function rootAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number): string {
   stateOf(ctx).root(id, load);
   if (json !== undefined) {
-    stateOf(ctx).captured(id, Buffer.byteLength(json));
+    stateOf(ctx).captured(id, json);
     measure(ctx, file, at, json);
   }
   const data = json === undefined ? "" : ` data-p="${escapeAttribute(json)}"`;
@@ -150,7 +150,7 @@ export function $c(
   measure(ctx, file, at, json);
   data.write = (html) => {
     const text = `${[json.slice(0, -1), ...data.positions.map((places) => JSON.stringify(places))].join(",")}]`;
-    stateOf(ctx).captured(id, Buffer.byteLength(text));
+    stateOf(ctx).captured(id, text);
     return `${html}<script type="application/json" data-d>${text.replaceAll("<", "\\u003c")}</script>`;
   };
   return rootAttributes(ctx, id, undefined, load, file, at);
@@ -166,5 +166,6 @@ export function $v(
   const json = serialiseAll(ctx, values, file, offsets);
   if (json === undefined) return "";
   const text = form === "j" ? json : String(values[0]);
+  stateOf(ctx).captures.push(text);
   return ` data-v="${escapeAttribute(text).replaceAll("\r", "&#13;")}"`;
 }

@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { type HostFile, hostFiles } from "../build/host-files.ts";
 
 export interface Flags {
   config?: string;
@@ -7,6 +8,7 @@ export interface Flags {
   report?: "json";
   level?: 0 | 1 | 2;
   sourcemap?: boolean;
+  emit?: readonly HostFile[];
 }
 
 export interface CommandLine {
@@ -30,6 +32,13 @@ function level(value: string): 0 | 1 | 2 {
   throw new Error(`--level must be 0, 1 or 2, got "${value}".`);
 }
 
+function emitted(value: string): HostFile[] {
+  const names = value.split(",").map((name) => name.trim());
+  const unknown = names.find((name) => !Object.hasOwn(hostFiles, name));
+  if (unknown !== undefined) throw new Error(`--emit takes headers, redirects or both separated by a comma, got "${unknown}".`);
+  return names as HostFile[];
+}
+
 export function parseCommandLine(argv: readonly string[]): CommandLine {
   let parsed: ReturnType<typeof parse>;
   try {
@@ -37,7 +46,7 @@ export function parseCommandLine(argv: readonly string[]): CommandLine {
   } catch (error) {
     if (hasCode(error, "ERR_PARSE_ARGS_UNKNOWN_OPTION")) {
       const flag = error instanceof Error ? /'([^']+)'/.exec(error.message)?.[1] : undefined;
-      throw new Error(`Unknown flag "${flag ?? "?"}". Flags: --config, --port, --host, --report json, --level, --sourcemap.`);
+      throw new Error(`Unknown flag "${flag ?? "?"}". Flags: --config, --port, --host, --report json, --level, --sourcemap, --emit.`);
     }
     if (hasCode(error, "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") && error instanceof Error) {
       const flag = /--[a-z]+/.exec(error.message)?.[0] ?? "A flag";
@@ -56,6 +65,7 @@ export function parseCommandLine(argv: readonly string[]): CommandLine {
   }
   if (values.level !== undefined) flags.level = level(values.level);
   if (values.sourcemap !== undefined) flags.sourcemap = values.sourcemap;
+  if (values.emit !== undefined) flags.emit = emitted(values.emit);
   const [command, ...rest] = positionals;
   return { command, positionals: rest, flags };
 }
@@ -72,6 +82,7 @@ function parse(argv: readonly string[]) {
       report: { type: "string" },
       level: { type: "string" },
       sourcemap: { type: "boolean" },
+      emit: { type: "string" },
     },
   });
 }
