@@ -650,6 +650,9 @@ Terms are defined in `SPEC.md` section 3.
 - The recording tests in `test/browser/hot-reload.spec.ts` give each thing a component sets up its own number and count which numbers still answer, so none depends on how often a timer runs.
   An edit to a component replaces every instance, so the test of an instance that stays changes a prop of the other one in the page.
 - WebKit gives Playwright one `pageerror` for uncaught errors that have the same text and the same stack, though the page gets an `error` event for each, so a test that counts errors gives each its own text.
+- The product list of `examples/site` asks for its data only on Refresh (`when: "manual"`): a request at attach would replace the built rows at a moment no test controls, and the parity test compares the document right after attach.
+  Its image and link addresses in `public/api/products.json` are files of `public/` and anchors on the shop page, because a JSON file cannot name a hashed asset and the site test follows every link.
+- Playwright's WebKit on Windows never fires `load` on a page with a `<video>` whose file it fetches, with no code of ours on it, so every test that opens the media page of `examples/site` times out there in `page.goto`.
 - WebKit runs in Playwright's own image where the machine cannot start it. From the repository root, with the tag of the installed `@playwright/test`:
   `docker run --rm --init --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" mcr.microsoft.com/playwright:v1.65.1-noble npx playwright test --project=webkit`
   The repository is mounted at its own path, because the test sites link to it by absolute path, and `--user` keeps what the run writes in the repository yours. It uses the `node_modules` and `dist` of the machine, so it needs Linux x64 and `npm run build` first.

@@ -224,20 +224,29 @@ describe("the output of examples/site", () => {
     for (const name of names) removeSite(name);
   });
 
-  test("the build writes the seven pages, 404.html, sitemap.xml, robots.txt and one stylesheet", () => {
+  test("the build writes the eight pages, 404.html, sitemap.xml, the files of public/ and one stylesheet", () => {
     const paths = [...first.keys()];
     assert.deepEqual(
       paths.filter((path) => !path.startsWith("_stato/")),
       [
         "404.html",
         "about/index.html",
+        "api/products.json",
         "blog/first-post/index.html",
         "blog/second-post/index.html",
         "blog/third-post/index.html",
         "index.html",
         "media/index.html",
         "people/index.html",
+        "products/basket.png",
+        "products/clock.png",
+        "products/kettle.png",
+        "products/lamp.png",
+        "products/mug.png",
+        "products/shelf.png",
+        "products/stool.png",
         "robots.txt",
+        "shop/index.html",
         "sitemap.xml",
       ],
     );

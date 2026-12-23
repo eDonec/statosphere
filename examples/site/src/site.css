@@ -130,3 +130,37 @@ h1 {
 .people:not([data-enhanced]) tr[hidden] {
   display: table-row !important;
 }
+
+.products ul {
+  padding: 0;
+  list-style: none;
+}
+
+.products li {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #d9dee3;
+}
+
+.products li a {
+  flex: 1;
+}
+
+.products[aria-busy="true"] ul {
+  opacity: 0.6;
+}
+
+.products button[aria-pressed="true"] {
+  color: #fdfdfb;
+  background: #1f2933;
+}
+
+.products [role="alert"] {
+  color: #9b1c1c;
+}
+
+.products:not([data-enhanced]) button {
+  visibility: hidden;
+}
