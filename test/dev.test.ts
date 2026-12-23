@@ -590,14 +590,19 @@ describe("the dev server after a failure or an unusual edit", () => {
   });
 
   test("a report cannot write control characters to the terminal", async () => {
-    const { body } = await text(project, "/");
-    const component = /data-c="(Picker_\w+)"/.exec(body)?.[1];
-    assert.ok(component);
+    await project.after(() => {
+      project.write("src/components/rows.tsx", 'export function Rows() {\n  let rows = $state(["a"]);\n  return <ul onClick={() => (rows = [])}>{rows.map((row) => <li key={row}>{row}</li>)}</ul>;\n}\n');
+      project.write("src/pages/rows.tsx", 'import { Rows } from "../components/rows.tsx";\nexport default function Page() {\n  return <main><Rows /></main>;\n}\n');
+    });
+    const picker = /data-c="(Picker_\w+)"/.exec((await text(project, "/")).body)?.[1];
+    const rows = /data-c="(Rows_\w+)"/.exec((await text(project, "/rows/")).body)?.[1];
+    assert.ok(picker !== undefined && rows !== undefined);
     const seen = project.log.length;
-    for (const code of ["SS4001", "SS4003"]) {
+    for (const [code, component] of [["SS4001", picker], ["SS4003", picker], ["SS4005", rows]]) {
       await fetch(new URL("_stato/report", project.url), { method: "POST", body: JSON.stringify({ code, component, index: 0, values: ["\u001b[2J\u009b2J\nBuilt in 3 ms", "\u001b"] }) });
     }
     const logged = project.log.slice(seen).join("");
+    assert.match(logged, /SS4005/);
     assert.ok([...logged].every((char) => char === "\n" || (char >= " " && !(char >= "\u007f" && char <= "\u009f"))), JSON.stringify(logged));
     assert.doesNotMatch(logged, /^Built in 3 ms/m);
   });
