@@ -1581,7 +1581,15 @@ The same sources, config and dependency versions must produce byte-identical out
 
 ### 16.7 Source maps
 
-Dev serves source maps for client chunks. Handler, effect and `$client` bodies keep their original positions, so breakpoints set in the `.tsx` file work. Generated glue maps to the component's declaration. Builds emit no source maps unless `--sourcemap` is passed; it writes a `.map` file beside each chunk.
+Dev serves source maps for client chunks. Handler, effect and `$client` bodies keep their original positions, so breakpoints set in the `.tsx` file work. Generated glue maps to the component's declaration. Builds emit no source maps unless `--sourcemap` is passed; it writes a `.map` file beside each chunk. A map holds the full source of the module.
+
+**Code that runs at build time** (M7). When the author's code throws while a build or the dev server runs it, in a component, a page's `paths` or at the top level of a module, the stack trace names the file, line and column the author wrote, in the terminal and in the dev overlay. Rules:
+
+- It is always on, in `stato build` and in dev, and has no flag. `--sourcemap` is about client chunks only.
+- A frame in code the compiler copied maps to its original position. A frame in code it generated maps to the nearest code it does have a position for: the element or the component's declaration.
+- It covers every module the compiler compiles for the build, source packages included. Frames in other packages and in Node stay as they are.
+- The maps stay in the build's cache. Nothing of them reaches `outDir`, and the output is the same bytes with and without them ([16.6](#166-determinism)).
+- An edit that only moves code within a module still gives the right lines, and does not make dev reload modules that did not change. Reading the maps counts towards the edit target of [25.3](#253-speed-targets).
 
 ## 17. Build output
 
@@ -2093,7 +2101,7 @@ Estimates are for one person and are rough. Each milestone ends with its exit te
 | M4  | Projections, data islands, capture narrowing by type, control bindings                                                                                                                                    | 3     | The table example filters, sorts and paginates under its ceiling                                                                                           |
 | M5  | Client lists, `reconcile`, branches in rows, `safeUrl`, `$resource`                                                                                                                                       | 5     | A product list refetches, reorders with focus kept, and survives hostile API data                                                                          |
 | M6  | Live props, build-time context, live context, stores with `persist`, `version`, `migrate` and `reflect`                                                                                                   | 5     | `Stepper` and `Badge` meet their ceilings; a configurator and a persisted cart work across pages, with no flash on the theme and a store migration applied |
-| M7  | CSP, manifest, redirect stubs, `scripts: "inline"`, budgets, with budgets and captures added to the report, source packages                                                                               | 4     | The example site, using one source package, runs at host levels 0, 1 and 2                                                                                 |
+| M7  | CSP, manifest, redirect stubs, `scripts: "inline"`, budgets, with budgets and captures added to the report, source packages, source maps for build-time code ([16.7](#167-source-maps))                                                                               | 4     | The example site, using one source package, runs at host levels 0, 1 and 2                                                                                 |
 | M8  | Test helpers, docs, error-message review, performance pass                                                                                                                                                | 3     | A new user builds the tutorial site from the docs alone and uploads it by hand                                                                             |
 
 Each diagnostic code is built in the milestone that builds its feature.
@@ -2398,5 +2406,6 @@ The answers below were chosen by Milestone 6 with the owner away. Each is a prop
 - **Back/forward cache and stores.** A persisted store reads its key again on `pageshow` ([13.3](#133-stores)).
 - **Where the `reflect` script stands.** On pages that use the store, before the stylesheets ([6.3](#63-layouts), [13.3](#133-stores)).
 - **Controls on shared values.** Written, never read back ([13.3](#133-stores)).
+- **Source maps for build-time code.** Stack traces of code that runs in a build or in dev name the author's file and line, always on and never written to `outDir`; built in M7 ([16.7](#167-source-maps)).
 - **Static components in a row.** Compiled to a fill function of their own ([11.2](#112-client-lists)).
 - **The size of `Stepper` and `Badge`.** Their entry file alone ([25.1](#251-framework-ceilings)).
