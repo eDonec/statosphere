@@ -1,7 +1,6 @@
 import ss1300 from "../diagnostics/ss1300.ts";
 import ss1301 from "../diagnostics/ss1301.ts";
 import ss1310, { type RowProblem } from "../diagnostics/ss1310.ts";
-import ss1311 from "../diagnostics/ss1311.ts";
 import ss1312 from "../diagnostics/ss1312.ts";
 import { decodeReferences, voidElements } from "../html-tables.ts";
 import {
@@ -256,15 +255,14 @@ function firstIn(root: Node, matches: (node: Node) => boolean): Node | undefined
   return found;
 }
 
-function checkRowTag(work: Work, names: Names, opening: JsxTagged, fact: ComponentFact | undefined): "reported" | undefined {
+function checkRowTag(work: Work, names: Names, opening: JsxTagged, fact: ComponentFact | undefined): undefined {
   if (isHostElement(work.tags, opening)) {
     const read = [opening.tagName, ...identifiersIn(opening.tagName)].some((node) => names.get(node)?.class === "row");
     if (read) refuse(work, opening.tagName, "A tag read from the item of a client-list row", "none");
     return undefined;
   }
-  if (fact === undefined) refuse(work, opening.tagName, `\`<${jsxTagName(opening)}>\` in a client-list row, a tag whose component the compiler cannot find,`, "none");
-  reportAt(work, ss1311, opening.tagName, jsxTagName(opening));
-  return "reported";
+  const why = fact === undefined ? "a tag whose component the compiler cannot find" : "whose only client code may be on a tag held in a variable";
+  return refuse(work, opening.tagName, `\`<${jsxTagName(opening)}>\` in a client-list row, ${why},`, "none");
 }
 
 function checkRowValue(work: Work, value: Node): "reported" | undefined {
@@ -314,8 +312,14 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       walk(side, visit);
     }
   };
-  const part = (element: Node, { part: model, filled }: ReturnType<typeof readPart>): void => {
-    if (filled.length > 0) form.model.parts.push(model);
+  const part = (element: Node, tag: Node, found: ReturnType<typeof readPart>): void => {
+    if (found === "reported") {
+      reported = true;
+      return;
+    }
+    const { part: model, filled } = found;
+    if (filled.length > 0 || model.instance) form.model.parts.push(model);
+    if (filled.length === 0 && model.instance) bindings.push({ expression: tag as JsxExpression, element, reads: 0, parts: [], inRow: form, part: model, bare: true });
     for (const { initializer } of filled) {
       const expression = initializer as JsxExpression;
       if (checkRowValue(work, expression.expression as Node) === "reported") reported = true;
@@ -339,14 +343,13 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
     if (!isJsxElement(node) && !isJsxSelfClosingElement(node)) return undefined;
     const opening = openingOf(node);
     const fact = isHostElement(work.tags, opening) ? undefined : factOf(work, opening);
-    if (fact?.liveness === "static") {
-      if (sides.has(node)) refuse(work, opening, "A component as the side of a branch in a client-list row", "none");
-      part(node, readPart(work, opening, fact));
+    if (fact?.liveness === "static" || fact?.liveness === "live") {
+      const found = readPart(work, opening, fact);
+      if (found !== "reported" && sides.has(node)) refuse(work, opening, "A component as the side of a branch in a client-list row", "none");
+      part(node, opening.tagName, found);
       return false;
     }
-    if (checkRowTag(work, names, opening, fact) === undefined) return undefined;
-    reported = true;
-    return false;
+    return checkRowTag(work, names, opening, fact);
   };
   walk(form.row, visit);
   return reported ? "reported" : bindings;

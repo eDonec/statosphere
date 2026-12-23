@@ -148,6 +148,7 @@ export function ${name}({ label }: { label: string }) {
   }
   if (i % variantEvery === rowPartVariant) {
     return `${importLine}import { cart } from "../shared/cart";
+import { Keep } from "../shared/keep";
 import { Money } from "../shared/money";
 
 export function ${name}({ label }: { label: string }) {
@@ -160,6 +161,7 @@ export function ${name}({ label }: { label: string }) {
           <li key={line.id}>
             <b>{line.name}</b>
             <Money cents={line.price * line.quantity} note={label} />
+            <Keep name={line.name} />
           </li>
         ))}
       </ul>${nested}
@@ -323,6 +325,15 @@ export function addLine(item: Omit<Line, "quantity">): void {
   cart.lines = cart.lines.some(({ id }) => id === item.id)
     ? cart.lines.map((line) => (line.id === item.id ? { ...line, quantity: line.quantity + 1 } : line))
     : [...cart.lines, { ...item, quantity: 1 }];
+}
+`,
+  "keep.tsx": `export function Keep({ name }: { name: string }) {
+  let kept = $state(false);
+  return (
+    <button type="button" aria-pressed={kept} onClick={() => (kept = !kept)}>
+      {kept ? \`Kept \${name}\` : \`Keep \${name}\`}
+    </button>
+  );
 }
 `,
   "money.tsx": `const format = (cents: number): string => (cents / 100).toFixed(2);

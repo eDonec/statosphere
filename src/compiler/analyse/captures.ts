@@ -458,7 +458,8 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
   const isCapturedModule = (name: NameInfo, path: readonly string[]): boolean =>
     name.class === "bundled" && plain.some((entry) => entry.start === name.declaration?.start && entry.path.every((part, at) => path[at] === part));
   const partial = built.flatMap((source) => namesOfSource(component, names, source));
-  const read = clientIdentifiers(component).filter((id) => !built.some((source) => contains(source, id)));
+  const started = work.input.part === undefined ? [] : [...syntax.initials.values()].flatMap((initial) => identifiersIn(initial));
+  const read = [...clientIdentifiers(component), ...started].filter((id) => !built.some((source) => contains(source, id)));
   for (const kind of ["derived", undefined]) {
     for (const id of read) if (names.get(id)?.own?.kind === kind) checkPartialRead(work, names, partial, id);
   }
@@ -519,6 +520,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       reportAt(work, ss1132, argument, state.name, variable);
       continue;
     }
+    if (work.input.part !== undefined) continue;
     found.push({
       first: argument.getStart(),
       capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, built: false },

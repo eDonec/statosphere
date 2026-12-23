@@ -163,7 +163,7 @@ function writeCaptures(out: Splice, component: ComponentModel, source: string): 
   out.insert(`${indent}const [${locals.join(", ")}] = JSON.parse(${text});\n`);
 }
 
-function writeState(out: Splice, component: ComponentModel): void {
+export function writeState(out: Splice, component: ComponentModel): void {
   for (const state of keptStates(component)) {
     out.insert(`${indent}let ${state.local ?? state.name}`, state.declaration.start);
     if (memberOf(component, state)?.member === "loading") out.insert(" = false");
@@ -177,7 +177,7 @@ function writeState(out: Splice, component: ComponentModel): void {
   }
 }
 
-function writeDerived(out: Splice, component: ComponentModel, source: string): void {
+export function writeDerived(out: Splice, component: ComponentModel, source: string): void {
   for (const derived of component.derived) {
     if (derived.reads.length === 0 || derived.inlined) continue;
     if (derived.shared.length > 0) out.insert(`${indent}let $c_${derived.names[0]};\n`);
@@ -190,7 +190,7 @@ function writeDerived(out: Splice, component: ComponentModel, source: string): v
   }
 }
 
-function writeClientFunctions(out: Splice, component: ComponentModel, source: string): void {
+export function writeClientFunctions(out: Splice, component: ComponentModel, source: string): void {
   for (const fn of component.clientFunctions) {
     out.insert(fn.keyword === undefined ? indent : `${indent}${fn.keyword} `);
     copyCode(out, component, source, fn.declaration);

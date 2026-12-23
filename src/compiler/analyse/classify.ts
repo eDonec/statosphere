@@ -515,10 +515,9 @@ export function classify(work: Work, names: Names): void {
     settleMasks(component, names);
     if (work.input.part !== undefined) {
       partForm(work, component, names);
-      continue;
     }
     const expressions = new Set<JsxExpression>();
-    for (const { region } of reads) if (region.kind === "jsx") expressions.add(region.expression);
+    for (const { region } of work.input.part === undefined ? reads : []) if (region.kind === "jsx") expressions.add(region.expression);
     const rows: ClientListForm[] = [];
     const passes = new Set<JsxTagged>();
     for (const expression of expressions) {

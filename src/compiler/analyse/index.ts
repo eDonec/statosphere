@@ -146,6 +146,7 @@ export interface BindingSyntax {
   inRow?: ClientListForm;
   key?: true;
   part?: PartWork;
+  bare?: true;
   control?: boolean;
   pass?: PassSyntax;
 }
@@ -208,6 +209,7 @@ export interface ComponentWork {
   flush: FlushPlan;
   receives: Received[];
   passive: boolean;
+  inRows: boolean;
   reflects: readonly string[];
   channels: ChannelWork[];
   syntax: ComponentSyntax;

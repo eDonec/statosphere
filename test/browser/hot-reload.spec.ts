@@ -611,9 +611,12 @@ export function Shown() {
   return <em class="shown">{pick.at}</em>;
 }
 `,
+  "src/components/like.tsx": 'export function Like({ name }: { name: string }) {\n  let n = $state(0);\n  return <button class="like" onClick={() => (n += 1)}>{name + " " + n}</button>;\n}\n',
+  "src/components/likes.tsx": 'import { Like } from "./like.tsx";\nexport function Likes() {\n  let names = $state(["a"]);\n  return <div><button class="more" onClick={() => (names = [...names, "b"])}>More</button>{names.map((name) => <p key={name}><Like name={name} /></p>)}</div>;\n}\n',
   "src/pages/index.tsx": `import { Buy } from "../components/buy.tsx";
 import { Counter } from "../components/counter.tsx";
 import { Choose, Picker, Shown } from "../components/pick.tsx";
+import { Likes } from "../components/likes.tsx";
 import { Stepper } from "../components/stepper.tsx";
 import { Total } from "../components/total.tsx";
 export default function Home() {
@@ -626,6 +629,7 @@ export default function Home() {
       <Total />
       <Stepper />
       <Picker><Choose /><Shown /></Picker>
+      <Likes />
     </main>
   );
 }
@@ -663,5 +667,20 @@ test("components that share a value still do after an edit to one of them, and t
     await page.locator(".buy").click();
     return Number(await total.textContent()) - before;
   }).toBe(5);
+  expect(problems).toEqual([]);
+});
+
+test("an edit to a component that a list's rows hold reaches each row once (shared)", async ({ page }) => {
+  const likes = page.locator(".like");
+  await page.locator(".more").click();
+  await likes.nth(1).click();
+  await expect(likes).toHaveText(["a 0", "b 1"]);
+  project.edit("src/components/like.tsx", "n += 1", "n += 10");
+  await expect(likes).toHaveText(["a 0"]);
+  await page.locator(".more").click();
+  await likes.nth(0).click();
+  await likes.nth(1).click();
+  await likes.nth(1).click();
+  await expect(likes).toHaveText(["a 10", "b 20"]);
   expect(problems).toEqual([]);
 });

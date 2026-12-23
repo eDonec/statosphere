@@ -1,7 +1,12 @@
 import { relative, resolve, sep } from "node:path";
+import ss1311 from "../diagnostics/ss1311.ts";
 import {
+  type ComponentFunction,
   componentFunctions,
+  isArrowFunction,
   isBlock,
+  isFunctionDeclaration,
+  isFunctionExpression,
   isHostTag,
   isJsxAttribute,
   isJsxElement,
@@ -13,6 +18,7 @@ import {
   isLiteralInitialiser,
   isObjectBindingPattern,
   isReturnStatement,
+  isVariableStatement,
   type JsxAttribute,
   jsxAttributeName,
   type JsxTagged,
@@ -28,7 +34,7 @@ import {
 } from "../ts/nodes.ts";
 import { decodeReferences } from "../html-tables.ts";
 import type { ComponentFact } from "./facts.ts";
-import { type ComponentWork, type HostElement, rangeOf, refuse, refuseAt, type Work } from "./index.ts";
+import { type ComponentWork, type HostElement, rangeOf, refuse, refuseAt, reportAt, type Work } from "./index.ts";
 import { type ClientListForm, rowBindings } from "./lists.ts";
 import type { Names } from "./captures.ts";
 import type { RowPart } from "./model.ts";
@@ -47,28 +53,67 @@ const parents: ReadonlyMap<string, readonly string[]> = new Map([
   ["col", ["colgroup"]],
 ]);
 
+interface Problem {
+  node: Node;
+  what: string;
+}
+
+const rowRunes: ReadonlySet<string | undefined> = new Set(["$state", "$derived"]);
+
+function isRowStatement(statement: Node): boolean {
+  if (isFunctionDeclaration(statement)) return true;
+  if (!isVariableStatement(statement)) return false;
+  return statement.declarationList.declarations.every(({ initializer }) => {
+    if (initializer === undefined) return false;
+    const value = unwrap(initializer);
+    return rowRunes.has(runeOf(value)) || isArrowFunction(value) || isFunctionExpression(value);
+  });
+}
+
+// Whether a row has to keep something for the component between two passes of its list.
+export function keepsInstance(fn: ComponentFunction): boolean {
+  let keeps = false;
+  walk(fn, (node) => {
+    keeps ||= runeOf(node) === "$state" || (isJsxAttribute(node) && /^on/i.test(jsxAttributeName(node)));
+    return keeps ? false : undefined;
+  });
+  return keeps;
+}
+
 export function partElement(tree: SourceFile, file: string, name: string): HostElement {
   const fn = componentFunctions(tree).get(name === "default" ? "" : name);
-  const no = (node: Node, what: string): never => refuseAt(tree, file, node, `${what} in the component \`${name}\`, which a client-list row uses,`, "none");
-  if (fn === undefined) return no(tree, "A declaration the compiler cannot follow");
-  if (fn.modifiers?.some(({ kind }) => kind === SyntaxKind.AsyncKeyword) === true) no(fn, "`async`");
+  const found = fn === undefined ? { node: tree, what: "A declaration the compiler cannot follow" } : rowRoot(fn);
+  if (!("what" in found)) return found;
+  return refuseAt(tree, file, found.node, `${found.what} in the component \`${name}\`, which a client-list row uses,`, "none");
+}
+
+export function rowRoot(fn: ComponentFunction): HostElement | Problem {
+  let problem: Problem | undefined;
+  const no = (node: Node, what: string): Problem => {
+    problem ??= { node, what };
+    return problem;
+  };
+  if (fn.modifiers?.some(({ kind }) => kind === SyntaxKind.AsyncKeyword) === true) return no(fn, "`async`");
   const { body } = fn;
-  const [first, second] = body !== undefined && isBlock(body) ? body.statements : [];
-  if (first !== undefined && !isReturnStatement(first)) no(first, "A statement before the `return`");
-  if (second !== undefined) no(second, "A second statement");
-  const returned = body !== undefined && isBlock(body) ? (first !== undefined && isReturnStatement(first) ? first.expression : undefined) : body;
+  const statements = body !== undefined && isBlock(body) ? [...body.statements] : [];
+  const last = statements.pop();
+  const other = statements.find((statement) => !isRowStatement(statement));
+  if (other !== undefined) return no(other, "A statement other than a `$state`, a `$derived` or a function before the `return`");
+  const returned = body !== undefined && isBlock(body) ? (last !== undefined && isReturnStatement(last) ? last.expression : undefined) : body;
   const root = returned === undefined ? undefined : unwrapAll(returned);
   if (root === undefined || !(isJsxElement(root) || isJsxSelfClosingElement(root)) || !isHostTag(openingOf(root))) return no(root ?? fn, "A result other than one host element");
   const [parameter] = fn.parameters;
   if (parameter !== undefined && isObjectBindingPattern(parameter.name)) {
     const computed = parameter.name.elements.find(({ initializer }) => isFilled(initializer));
-    if (computed !== undefined) no(computed, "A default that is not a literal");
+    if (computed !== undefined) return no(computed, "A default that is not a literal");
   }
   walk(fn, (node) => {
-    if (runeOf(node) !== undefined) no(node, `A call of \`${runeOf(node)}\``);
+    const rune = runeOf(node);
+    if (rune !== undefined && !rowRunes.has(rune)) no(node, `A call of \`${rune}\``);
     return undefined;
   });
   walk(root, (node) => {
+    if (isJsxAttribute(node) && ["ref", "use"].includes(jsxAttributeName(node))) no(node, `A \`${jsxAttributeName(node)}\` attribute`);
     if (isJsxFragment(node)) no(node, "A fragment");
     if ((isJsxElement(node) || isJsxSelfClosingElement(node)) && !isHostTag(openingOf(node))) no(node, "A component or a tag held in a variable");
     if ((isJsxElement(node) || isJsxSelfClosingElement(node)) && isJsxElement(node.parent) && node !== root) {
@@ -77,11 +122,11 @@ export function partElement(tree: SourceFile, file: string, name: string): HostE
       if (wanted?.includes(jsxTagName(node.parent.openingElement)) === false) no(node, `A \`<${jsxTagName(openingOf(node))}>\` that is not in ${list}`);
     }
     if (!isJsxExpression(node) || !isFilled(node.expression)) return undefined;
-    if (holdsJsx(node.expression)) no(node, "JSX in an expression");
+    if (holdsJsx(node.expression)) no(node, "JSX in an expression, where a `hidden` attribute can show and hide an element,");
     if (isJsxElement(node.parent) && significant(node.parent.children).length > 1) no(node, "A text beside other children, rather than one template literal,");
     return false;
   });
-  return root;
+  return problem ?? root;
 }
 
 export function pathTo(element: Node, root: Node): string {
@@ -130,7 +175,7 @@ export function numberPart(work: Work, component: ComponentWork): void {
   const [list] = component.lists;
   const root = syntax.rootElement as HostElement;
   if (list === undefined) return;
-  const found = new Set([...syntax.bindingFor.values()].map(({ element }) => element).filter((element) => element !== root));
+  const found = new Set([...syntax.bindingFor.values(), ...syntax.handlerFor.values()].map(({ element }) => element).filter((element) => element !== root));
   [...found].sort((a, b) => a.getStart() - b.getStart()).forEach((element, marker) => {
     syntax.marked.set(element, marker);
     list.elements.push({
@@ -147,15 +192,42 @@ export function numberPart(work: Work, component: ComponentWork): void {
     });
   });
   for (const [binding, { element }] of syntax.bindingFor) binding.element = syntax.marked.get(element) ?? -1;
+  for (const [handler, { element }] of syntax.handlerFor) {
+    handler.element = syntax.marked.get(element) ?? -1;
+    handler.delegated = false;
+  }
+  component.elements = list.elements;
 }
 
 const buildOnly: ReadonlySet<string> = new Set(["key", "ref", "use", "load"]);
 
-export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact): { part: RowPart; filled: JsxAttribute[] } {
+const unstopped: ReadonlySet<string | undefined> = new Set(["$effect", "$client", "$resource", "$use"]);
+
+// What a live component starts that a row could not stop when the list removes it.
+function startedBy(fn: ComponentFunction, fact: ComponentFact): string | undefined {
+  let rune: string | undefined;
+  walk(fn, (node) => {
+    if (unstopped.has(runeOf(node))) rune ??= runeOf(node);
+    return rune === undefined ? undefined : false;
+  });
+  return rune === undefined ? (fact.shared ? "reads a store or a live context" : undefined) : `calls \`${rune}\``;
+}
+
+export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact): { part: RowPart; filled: JsxAttribute[] } | "reported" {
   const { input } = work;
   const tag = jsxTagName(opening);
   const no = (node: Node, what: string): never => refuse(work, node, `${what} \`<${tag}>\` in a client-list row`, "none");
   if (isJsxElement(opening.parent) && opening.parent.openingElement === opening && significant(opening.parent.children).length > 0) no(opening.parent, "Children of");
+  const path = resolve(input.root, fact.file);
+  const file = relative(input.root, path).split(sep).join("/");
+  const tree = path === resolve(input.root, input.file) ? input.tree : input.session.tree(path);
+  const fn = componentFunctions(tree).get(fact.name === "default" ? "" : fact.name);
+  const live = fact.liveness === "live";
+  const started = live && fn !== undefined ? startedBy(fn, fact) : undefined;
+  if (started !== undefined) {
+    reportAt(work, ss1311, opening.tagName, tag, started);
+    return "reported";
+  }
   const filled: JsxAttribute[] = [];
   const literals: { name: string; text: string }[] = [];
   for (const attribute of opening.attributes.properties) {
@@ -170,10 +242,8 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact): {
       filled.push(attribute);
     } else literals.push({ name, text: literalText(attribute) });
   }
-  const path = resolve(input.root, fact.file);
-  const file = relative(input.root, path).split(sep).join("/");
-  partElement(path === resolve(input.root, input.file) ? input.tree : input.session.tree(path), file, fact.name);
-  return { part: { marker: -1, tag, file, name: fact.name, literals }, filled };
+  partElement(tree, file, fact.name);
+  return { part: { marker: -1, tag, file, name: fact.name, literals, local: `${live ? "$$" : "$"}${tag}`, instance: fn !== undefined && keepsInstance(fn) }, filled };
 }
 
 export function literalText({ initializer }: JsxAttribute): string {

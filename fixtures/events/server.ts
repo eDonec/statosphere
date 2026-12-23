@@ -27,26 +27,26 @@ export function Thumbs({ names }: { names: string[] }, $ctx: RenderContext, $loa
   );
 }
 
-export function Clip($props: unknown, $ctx: RenderContext, $load?: string) {
+export function Clip($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let length = 0;
   const playable = () => report("playable");
 
   return (
-    $h("<div class=\"clip\"", $c($ctx, "htuo", $file, [], [], $load), "><video data-r=\"htuo0\"></video><output data-r=\"htuo1\">", $t(length), "</output></div>")
+    $h("<div class=\"clip\"", $own === "" ? "" : $c($ctx, "htuo", $file, [], [], $load), "><video", $own === "" ? "" : " data-r=\"htuo0\"", "></video><output", $own === "" ? "" : " data-r=\"htuo1\"", ">", $t(length), "</output></div>")
   );
 }
 
-export function Zoom($props: unknown, $ctx: RenderContext, $load?: string) {
+export function Zoom($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let scale = 1;
 
   return (
-    $h("<div class=\"zoom\"", $c($ctx, "cdcj", $file, [], [], $load), "><p data-r=\"cdcj0\">", $t(scale), "</p><button data-r=\"cdcj1\">One</button><button data-r=\"cdcj2\">Two</button></div>")
+    $h("<div class=\"zoom\"", $own === "" ? "" : $c($ctx, "cdcj", $file, [], [], $load), "><p", $own === "" ? "" : " data-r=\"cdcj0\"", ">", $t(scale), "</p><button", $own === "" ? "" : " data-r=\"cdcj1\"", ">One</button><button", $own === "" ? "" : " data-r=\"cdcj2\"", ">Two</button></div>")
   );
 }
 
-export function Pads($props: unknown, $ctx: RenderContext, $load?: string) {
+export function Pads($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let last = "none";
 
@@ -56,7 +56,7 @@ export function Pads($props: unknown, $ctx: RenderContext, $load?: string) {
   }
 
   return (
-    $h("<div class=\"pads\"", $c($ctx, "uyes", $file, [], [], $load), "><button data-r=\"uyes0\">Held</button><button data-r=\"uyes1\">Free</button><button data-r=\"uyes2\">Hold</button><button data-r=\"uyes3\">Move</button><button data-r=\"uyes4\">Scroll</button><output data-r=\"uyes5\">", $t(last), "</output></div>")
+    $h("<div class=\"pads\"", $own === "" ? "" : $c($ctx, "uyes", $file, [], [], $load), "><button", $own === "" ? "" : " data-r=\"uyes0\"", ">Held</button><button", $own === "" ? "" : " data-r=\"uyes1\"", ">Free</button><button", $own === "" ? "" : " data-r=\"uyes2\"", ">Hold</button><button", $own === "" ? "" : " data-r=\"uyes3\"", ">Move</button><button", $own === "" ? "" : " data-r=\"uyes4\"", ">Scroll</button><output", $own === "" ? "" : " data-r=\"uyes5\"", ">", $t(last), "</output></div>")
   );
 }
 

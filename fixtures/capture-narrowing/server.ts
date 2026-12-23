@@ -9,10 +9,10 @@ interface City {
 
 const isOld = (city: City): boolean => city.name.length > 3;
 
-export function Greeting({ labels }: { labels: Record<string, string> }, $ctx: RenderContext, $load?: string) {
+export function Greeting({ labels }: { labels: Record<string, string> }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let lang = "en";
-  return $h("<button type=\"button\"", $c($ctx, "ccxg", $file, [$pick(labels, {"en":true,"fr":true})], [373], $load), ">", $t(labels[lang]), "</button>");
+  return $h("<button type=\"button\"", $own === "" ? "" : $c($ctx, "ccxg", $file, [$pick(labels, {"en":true,"fr":true})], [373], $load), ">", $t(labels[lang]), "</button>");
 }
 
 export function Cities({ cities }: { cities: City[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {

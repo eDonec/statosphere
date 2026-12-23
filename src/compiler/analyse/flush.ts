@@ -72,6 +72,6 @@ export function planFlush(work: Work): void {
       const { elements, bindings, conditionals } = list;
       list.fill = blocksOf({ elements, bindings, conditionals, projections: [], lists: [], syntax: component.syntax }, undefined, false);
     }
-    component.flush = { blocks: blocksOf(component, undefined, masked), reentrant };
+    component.flush = work.input.part === undefined ? { blocks: blocksOf(component, undefined, masked), reentrant } : { blocks: [], reentrant: false };
   }
 }

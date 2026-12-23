@@ -964,6 +964,17 @@ fill function from the component's module instead, under the name
 renders the component as it does anywhere else and only adds the row's marker to
 its root; the row's template gets the component's literal markup.
 
+### Alternative W: State of a component in a row
+
+A component with state could run its ordinary attach function on the copied row.
+That function writes only what follows state or a live prop, and it reads its
+first values from what the build wrote in the root, so a new row would need its
+captures written by the browser and its other props would never be filled. The
+row variant of Alternative V fills everything already. With state it also keeps
+one function by element, which takes the next props, and nothing in the list or
+in `reconcile` changes. The price is a second copy of a component that is used in
+a row and outside one.
+
 ## Risks and mitigations
 
 | Risk | What is done about it |
@@ -1877,7 +1888,7 @@ the place where they are written.
 | `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
 | `src/compiler/analyse/live-props.ts`   | M6 | `Live` declarations in a child and state passed by a parent (`SS1140`, `SS1141`)                        |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
-| `src/compiler/analyse/parts.ts`        | M6 | A static component as part of a client-list row: its fill function's model and what a row refuses in it |
+| `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
 | `src/compiler/analyse/shared.ts`       | M6 | The fields of stores and live contexts a component reads and assigns, as state variables, and its channels |
 
@@ -1891,7 +1902,7 @@ the place where they are written.
 | `src/compiler/emit-server/markers.ts`     | M1 | Writes `data-c`, `data-r`, `data-i`, `data-v` and the capture attributes into the output; from M3 `data-l` and the attributes for `use` and behaviours; from M4 control bindings and data islands; from M6 `data-o`, `data-x` and build-time context providers           |
 | `src/compiler/emit-server/branches.ts`    | M3 | Active branch in place, inactive branch in a template with its bindings left out                   |
 | `src/compiler/emit-server/lists.ts`       | M4 | Projection rows in order with their data island; client-list rows with keys and the row template   |
-| `src/compiler/emit-server/parts.ts`       | M6 | The skeleton of a static component inside a row's template                                         |
+| `src/compiler/emit-server/parts.ts`       | M6 | The skeleton of a component inside a row's template                                                |
 | `src/compiler/emit-client/index.ts`       | M1 | Writes a module's client variant: kept module-scope code plus one attach function per live component |
 | `src/compiler/emit-client/attach.ts`      | M1 | The attach function: reading captures, element lookups, the ownership check, the attach order (SPEC.md 10.2)      |
 | `src/compiler/emit-client/flush.ts`       | M1 | The flush function and the call to it at the end of a handler; from M3 the other runs of SPEC.md 8.11 |
@@ -1903,7 +1914,7 @@ the place where they are written.
 | `src/compiler/emit-client/lists.ts`       | M4 | Projection recomputation; in M5 the fill function and the call to `reconcile`                      |
 | `src/compiler/emit-client/resource.ts`    | M5 | The inline code of a resource: request, abort, stale-result check                                  |
 | `src/compiler/emit-client/shared.ts`      | M6 | What a component does with live props, live contexts and stores: receive, provide, consume, compare, tell the other readers. One file, because the three share the flush |
-| `src/compiler/emit-client/parts.ts`       | M6 | The fill function of a static component used in a client-list row                                  |
+| `src/compiler/emit-client/parts.ts`       | M6 | The row variant of a component: a fill function, or with state one that keeps an instance by element|
 | `src/compiler/emit-client/stores.ts`      | M6 | A module's `$store` calls, written as calls of the store helpers                                   |
 
 #### 7. `src/compiler/diagnostics/`: one file per code
@@ -2099,6 +2110,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/live-props.test.ts` | M6 | Live props by name: how they are declared and read, every refusal with its place, leaves and passive components |
 | `test/stores.test.ts` | M6 | Stores by name: options and their refusals, the emitted calls, and the `reflect` script against stored text of every kind |
 | `test/shared-edges.test.ts` | M6 | The refusals and emitted code the reviews of M6 asked for |
+| `test/browser/row-components.spec.ts` | M6 | Components with state in the rows of a client list: state by key, new and removed rows, new props, a list that never changes, and one in a branch |
 | `test/browser/shared-edges.spec.ts` | M6 | A small site built for real: one page for each fault the reviews of M6 found |
 | `test/browser/configure.spec.ts` | M6 | The configurator of the example site on both hosts: live props, a live context, and no script |
 | `test/browser/shared-state.spec.ts` | M6 | The cart and the theme on both hosts: across pages and tabs, after Back, from an older version, and before the first paint |

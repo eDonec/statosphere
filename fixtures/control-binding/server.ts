@@ -1,11 +1,11 @@
 import { $a, $b, $c, $h, $k, $select, $t, $textarea, $v, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
-export function Search($props: unknown, $ctx: RenderContext, $load?: string) {
+export function Search($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let query = "";
 
   return (
-    $h("<form", $c($ctx, "sxxz", $file, [], [], $load), "><input type=\"search\"", $a("value", query), " data-r=\"sxxz0\"><output data-r=\"sxxz1\">", $t(query), "</output></form>")
+    $h("<form", $own === "" ? "" : $c($ctx, "sxxz", $file, [], [], $load), "><input type=\"search\"", $a("value", query), $own === "" ? "" : " data-r=\"sxxz0\"", "><output", $own === "" ? "" : " data-r=\"sxxz1\"", ">", $t(query), "</output></form>")
   );
 }
 

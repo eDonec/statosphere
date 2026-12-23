@@ -423,11 +423,11 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
   writePieces(e, row.mark);
   e.out.insert("], ");
   if (e.side === "off") writeSkeleton(e, row.part, e.treeOf(row.part.file));
-  else writeCallOf(e, opening, children);
+  else writeCallOf(e, opening, children, row.part.instance);
   e.out.insert(")");
 }
 
-function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child[]): void {
+function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child[], inRow = false): void {
   e.helpers.add("$k");
   e.out.insert("$k(");
   e.out.copy(opening.tagName.getStart(), opening.tagName.end);
@@ -458,6 +458,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     e.out.insert(", ");
     writeLoad(e, load);
   }
+  if (inRow) e.out.insert(', undefined, ""');
   const own = e.live?.own(opening) ?? [];
   if (own.length > 0) e.out.insert(load === undefined ? ", undefined, " : ", ");
   own.forEach((piece, index) => {

@@ -105,7 +105,7 @@ function writeKey(out: Splice, component: ComponentModel, source: string, list: 
   out.insert(simple ? ";\n" : ");\n");
 }
 
-export function writeFill(out: Splice, component: ComponentModel, source: string, list: ClientList, name = `${indent}const $fill${list.marker}`, outer = indent): void {
+export function writeFill(out: Splice, component: ComponentModel, source: string, list: ClientList, name = `${indent}const $fill${list.marker}`, outer = indent, before?: () => void): void {
   const outside = new Set(list.bindings.filter(({ element }) => element !== list.root && sideOf(list, element) === undefined).map(({ element }) => element));
   const shared = outside.size >= 3 && list.elements.every(({ path }) => path === undefined);
   out.insert(`${name} = ($row`);
@@ -115,8 +115,13 @@ export function writeFill(out: Splice, component: ComponentModel, source: string
   }
   out.insert(") => {\n");
   if (shared) out.insert(`${outer}${indent}const $q = ($n) => $row.querySelector(${anyMarker(component)});\n`);
+  before?.();
   writeRowBlocks({ out, component, source, list, shared, declared: new Set() }, list.fill, "$row", outer + indent);
   out.insert(`${outer}};\n`);
+}
+
+export function writeInstanceFill(out: Splice, component: ComponentModel, source: string, list: ClientList, depth: string): void {
+  writeRowBlocks({ out, component, source, list, shared: false, declared: new Set(), looked: true }, list.fill, "$root", depth);
 }
 
 interface Fill {
@@ -126,6 +131,7 @@ interface Fill {
   list: ClientList;
   shared: boolean;
   declared: Set<number>;
+  looked?: boolean;
 }
 
 function writeRowBlocks(fill: Fill, blocks: readonly FlushBlock[], base: string, depth: string): void {
@@ -141,16 +147,17 @@ function writePart({ out, component, source, list }: Fill, binding: Binding, ele
   const props = list.bindings.filter((other) => other.element === binding.element);
   if (props[0] !== binding) return;
   const part = list.parts.find(({ marker }) => marker === binding.element) as RowPart;
-  out.insert(`${depth}$${part.tag}(${element}, { ${part.literals.map(({ name, text }) => `${keyOf(name)}: ${text}, `).join("")}`);
+  out.insert(`${depth}${part.local}(${element}, { ${part.literals.map(({ name, text }) => `${keyOf(name)}: ${text}, `).join("")}`);
   props.forEach(({ target, expression }, at) => {
-    out.insert(`${at === 0 ? "" : ", "}${keyOf(target.kind === "part" ? target.prop : "")}: `);
+    if (target.kind !== "part" || target.prop === undefined) return;
+    out.insert(`${at === 0 ? "" : ", "}${keyOf(target.prop)}: `);
     copyCode(out, component, source, expression);
   });
   out.insert(" });\n");
 }
 
 function writeRowBinding(fill: Fill, index: number, base: string, depth: string): void {
-  const { out, component, source, list, shared, declared } = fill;
+  const { out, component, source, list, shared, declared, looked } = fill;
   const binding = list.bindings[index] as Binding;
   const { element: marker, target } = binding;
   const isBase = marker === list.root || base === lookupName(marker);
@@ -162,9 +169,9 @@ function writeRowBinding(fill: Fill, index: number, base: string, depth: string)
   }
   const html = list.elements.find((element) => element.marker === marker)?.html ?? true;
   const helper = target.kind === "url" && sharesUrl(component);
-  const once = (target.kind === "url" ? helper : usesElementOnce(binding, html)) && list.bindings.filter(({ element }) => element === marker).length === 1;
+  const once = looked !== true && (target.kind === "url" ? helper : usesElementOnce(binding, html)) && list.bindings.filter(({ element }) => element === marker).length === 1;
   const el = isBase ? base : once ? found : lookupName(marker);
-  if (!isBase && !once && !declared.has(marker)) {
+  if (!isBase && !once && looked !== true && !declared.has(marker)) {
     declared.add(marker);
     out.insert(`${depth}const ${el} = ${found};\n`);
   }
