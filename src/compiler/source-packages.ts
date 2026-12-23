@@ -1,0 +1,87 @@
+import { readFileSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
+import { build } from "esbuild";
+
+export interface SourcePackage {
+  name: string;
+  dir: string;
+}
+
+type Nearest = SourcePackage | "other" | undefined;
+
+const nearest = new Map<string, Nearest>();
+
+export const forgetPackages = (): void => nearest.clear();
+
+function readPackage(dir: string): Nearest {
+  let text: string;
+  try {
+    text = readFileSync(join(dir, "package.json"), "utf8");
+  } catch {
+    return undefined;
+  }
+  try {
+    const { name, statosphere } = JSON.parse(text) as { name?: unknown; statosphere?: unknown };
+    return statosphere === true && typeof name === "string" && name !== "" ? { name, dir } : "other";
+  } catch {
+    return "other";
+  }
+}
+
+function nearestTo(dir: string): Nearest {
+  if (nearest.has(dir)) return nearest.get(dir);
+  const up = dirname(dir);
+  const found = readPackage(dir) ?? (up === dir ? undefined : nearestTo(up));
+  nearest.set(dir, found);
+  return found;
+}
+
+export function sourcePackageOf(file: string): SourcePackage | undefined {
+  const found = nearestTo(dirname(file));
+  return found === "other" ? undefined : found;
+}
+
+export function modulePath(srcDir: string, path: string): string {
+  const found = sourcePackageOf(path);
+  const own = found === undefined || srcDir === found.dir || srcDir.startsWith(found.dir + sep);
+  const inside = relative(own ? srcDir : found.dir, path).split(sep).join("/");
+  return own ? inside : `${found.name}/${inside}`;
+}
+
+function names(specifier: string, importer: string): boolean {
+  if (/^[./\\]|^[a-z][a-z\d+.-]*:/i.test(specifier)) return false;
+  if (specifier.startsWith("#")) return sourcePackageOf(importer) !== undefined;
+  const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
+  if (sourcePackageOf(importer)?.name === name) return true;
+  for (let dir = dirname(importer), up = ""; dir !== up; up = dir, dir = dirname(dir)) {
+    const found = readPackage(join(dir, "node_modules", name));
+    if (found !== undefined) return found !== "other";
+  }
+  return false;
+}
+
+// The server graph keeps packages external, so the file of this one is asked of a build that does not.
+export async function resolveSourcePackage(specifier: string, importer: string, root: string): Promise<string | undefined> {
+  if (!names(specifier, importer)) return undefined;
+  let file: string | undefined;
+  await build({
+    stdin: { contents: "" },
+    absWorkingDir: root,
+    write: false,
+    logLevel: "silent",
+    platform: "node",
+    plugins: [
+      {
+        name: "statosphere-packages",
+        setup(resolver) {
+          resolver.onStart(async () => {
+            const found = await resolver.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
+            if (found.errors.length === 0 && !found.external) file = found.path;
+            return { errors: found.errors };
+          });
+        },
+      },
+    ],
+  });
+  return file;
+}

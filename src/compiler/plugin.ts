@@ -16,6 +16,7 @@ import { devModule, emitClient } from "./emit-client/index.ts";
 import { emitPart, partPrefix } from "./emit-client/parts.ts";
 import { emitServer } from "./emit-server/index.ts";
 import type { SiteResolve } from "./site-resolve.ts";
+import { forgetPackages, modulePath, resolveSourcePackage, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import { allImports, holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
 import type { Queries } from "./ts/queries.ts";
@@ -169,8 +170,10 @@ export function createSiblingCache(watched: (file: string) => boolean): SiblingC
   };
 }
 
+const isForeign = (path: string): boolean => path.split(/[\\/]/).includes("node_modules") && sourcePackageOf(path) === undefined;
+
 export function isSiteModule(path: string): boolean {
-  return siteModuleFilter.test(path) && !/\.d\.[cm]?ts$/.test(path) && !path.split(/[\\/]/).includes("node_modules");
+  return siteModuleFilter.test(path) && !/\.d\.[cm]?ts$/.test(path) && !isForeign(path);
 }
 
 export function isBehaviour(path: string): boolean {
@@ -182,7 +185,7 @@ export function behaviourStub(id: string, file: string): string {
 }
 
 export function isTyped(path: string): boolean {
-  return isSiteModule(path) || (/\.([cm]?jsx?|json)$/.test(path) && !path.split(/[\\/]/).includes("node_modules"));
+  return isSiteModule(path) || (/\.([cm]?jsx?|json)$/.test(path) && !isForeign(path));
 }
 
 export interface Compiled {
@@ -207,7 +210,7 @@ function syntaxMessage(file: string, source: string, start: number, text: string
 }
 
 function idsFor(ids: ReadonlyMap<string, string>, srcDir: string, path: string): string {
-  const prefix = `${toRootPath(srcDir, path)}#`;
+  const prefix = `${modulePath(srcDir, path)}#`;
   return JSON.stringify([...ids].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
@@ -264,6 +267,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const files = new Map<string, string>();
   const passes = new Map<string, { text: string; found: ModulePasses; files: readonly (readonly [string, string])[] }>();
   const resolved = new Map<string, Promise<string | undefined>>();
+  const packages = new Map<string, Promise<string | undefined>>();
   let followed: Promise<ReadonlyMap<string, Followed>> | undefined;
 
   const factsOf = (path: string): ModuleFacts => {
@@ -384,6 +388,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   };
 
   build.onStart(() => {
+    forgetPackages();
     direct.clear();
     if (options.siblings === undefined) siblings.clear();
     files.clear();
@@ -409,6 +414,16 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     return { path: cssPath(args.path, args.importer), sideEffects: false };
   });
   build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));
+
+  build.onResolve({ filter: /^[^./\\]/ }, async ({ path: specifier, importer, namespace, kind }) => {
+    if ((namespace || "file") !== "file" || importer === "" || kind === "entry-point") return undefined;
+    const key = `${dirname(importer)}\n${specifier}`;
+    const found = packages.get(key) ?? resolveSourcePackage(specifier, importer, root);
+    packages.set(key, found);
+    const path = await found.catch(() => undefined);
+    if (path === undefined) packages.delete(key);
+    return path === undefined ? undefined : { path };
+  });
 
   build.onLoad({ filter: assetFilter, namespace: "file" }, (args) =>
     loadAsset(args.path, options, (path, contents) => record.assets.set(path, contents)),

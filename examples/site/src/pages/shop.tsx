@@ -1,4 +1,5 @@
 import { Head } from "statosphere";
+import { Notice } from "statosphere-example-ui-kit/notice.tsx";
 import { Heading } from "../components/heading";
 import { type Product, ProductList } from "../components/product-list";
 
@@ -19,6 +20,7 @@ export default function Shop() {
       </Head>
       <Heading level={1}>Shop</Heading>
       <p>The build renders this list from the products it knew. Refresh asks the API for the products of today.</p>
+      <Notice label="Delivery">Orders placed before noon leave the same day.</Notice>
       <ProductList initial={products} />
     </main>
   );

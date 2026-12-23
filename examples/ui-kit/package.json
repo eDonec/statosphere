@@ -1,0 +1,16 @@
+{
+  "name": "statosphere-example-ui-kit",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "statosphere": true,
+  "exports": {
+    "./*.tsx": "./src/*.tsx"
+  },
+  "devDependencies": {
+    "statosphere": "file:../.."
+  },
+  "peerDependencies": {
+    "statosphere": "*"
+  }
+}

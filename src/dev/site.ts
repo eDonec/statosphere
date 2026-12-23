@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { BuildFailure, Message } from "esbuild";
 import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
 import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
@@ -20,6 +20,7 @@ import ss4005 from "../compiler/diagnostics/ss4005.ts";
 import ss4006 from "../compiler/diagnostics/ss4006.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
 import { type Compiled, createSiblingCache, isSiteModule, isTyped, publicPath, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
+import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session, type SessionOptions } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { configFileName, readConfig } from "../config/load.ts";
@@ -66,6 +67,7 @@ export interface DevSite {
   settled(): Promise<void>;
   asset(path: string): Uint8Array | undefined;
   outDir(): string;
+  packages(): readonly string[];
   update(changes: FileChanges): Promise<readonly DevChange[]>;
   render(route: Route, params: Readonly<Record<string, string>>, options?: { entry?: string; explain?: boolean }): Promise<RenderedPage | undefined>;
   file(route: Route): Promise<{ ok: true; body: string | Uint8Array } | { ok: false; errors: readonly ShownError[] }>;
@@ -134,7 +136,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       const [title = ""] = message.text.split("\n");
       return { title: title === "" ? "The build failed" : title, text: message.text };
     }
-    if (location.file.split("/").includes("node_modules")) {
+    if (message.pluginName !== syntaxErrorSource && location.file.split("/").includes("node_modules")) {
       return { title: `The plugin ${message.pluginName} failed`, text: message.text };
     }
     const at = `${location.file}:${location.line}:${location.column + 1}`;
@@ -244,10 +246,16 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     stylesheets: build.css.urls,
   });
 
+  const packages = (): string[] => {
+    const dirs = [...known].map((file) => sourcePackageOf(resolve(root, file))?.dir);
+    return [...new Set(dirs.filter((dir) => dir !== undefined && !root.startsWith(dir)))].sort() as string[];
+  };
+
   const isConfig = (path: string): boolean =>
     opened?.configInputs.has(path) === true ||
     path === resolve(root, options.configPath ?? configFileName) ||
-    /(^|\/)tsconfig[^/]*\.json$/.test(toRootPath(root, path));
+    /(^|\/)tsconfig[^/]*\.json$/.test(toRootPath(root, path)) ||
+    (basename(path) === "package.json" && packages().includes(dirname(path)));
 
   const prepare = async ({ added, changed, removed }: FileChanges): Promise<{ current: Opened; outside: boolean; rebuild: boolean }> => {
     const all = [...added, ...changed, ...removed];
@@ -355,6 +363,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     },
     asset: (path) => good?.files.get(path) ?? older.get(path),
     outDir: () => resolve(root, opened?.config.outDir ?? good?.config.outDir ?? "dist"),
+    packages,
     update: (changes) => serial(() => update(changes)),
 
     render: (route, params, wants = {}) =>

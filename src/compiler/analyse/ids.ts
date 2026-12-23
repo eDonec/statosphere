@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
-import { basename, relative, resolve, sep } from "node:path";
+import { basename, resolve } from "node:path";
+import { modulePath } from "../source-packages.ts";
 import type { AnalyseInput, Work } from "./index.ts";
 
 export function idKey(
   input: Pick<AnalyseInput, "file" | "root" | "srcDir">,
   component: { name: string; exportName: string | undefined },
 ): string {
-  const path = relative(input.srcDir, resolve(input.root, input.file)).split(sep).join("/");
+  const path = modulePath(input.srcDir, resolve(input.root, input.file));
   return `${path}#${component.exportName ?? component.name}`;
 }
 

@@ -7,8 +7,7 @@
     "frameworkVersion": "0.0.0",
     "frameworkHomeURL": "https://github.com",
     "customURL": "/dist",
-    "language": "TypeScript",
-    "issues": [1139]
+    "language": "TypeScript"
   },
   "scripts": {
     "dev": "stato dev",

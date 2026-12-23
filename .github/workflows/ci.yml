@@ -24,7 +24,7 @@ jobs:
       - run: npx playwright install --with-deps
       - run: npm run build
       - if: hashFiles('examples/site/package.json') != ''
-        run: npm install
+        run: npm install && npm install --prefix ../ui-kit
         working-directory: examples/site
       - run: npm run verify
 
