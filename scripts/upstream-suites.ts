@@ -118,7 +118,7 @@ function repairTodomvc(root: string): void {
 async function todomvc(): Promise<void> {
   const root = checkout("todomvc");
   installOnce(root, () => {
-    run("npm", ["ci"], { cwd: root });
+    run("npm", ["ci", "--ignore-scripts"], { cwd: root });
     run(process.execPath, [join("node_modules", "cypress", "bin", "cypress"), "install"], { cwd: root });
   });
   repairTodomvc(root);
@@ -142,7 +142,7 @@ async function benchmark(): Promise<void> {
   const driver = join(root, "webdriver-ts");
   const host = join(root, "server");
   installOnce(root, () => {
-    run("npm", ["ci"], { cwd: host });
+    run("npm", ["ci", "--ignore-scripts"], { cwd: host });
     run("npm", ["ci", "--ignore-scripts"], { cwd: driver });
     run("npm", ["run", "compile"], { cwd: driver });
   });
