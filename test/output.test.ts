@@ -139,7 +139,7 @@ before(async () => {
     const page = entry.routes["/badge/"]?.module.default;
     assert.ok(page);
     const html = await page({ params: {}, props: undefined, url: new URL("https://example.com/badge/") }, ctx);
-    badgeUsed = render.finish(ctx, html.html).usage.stylesheets;
+    badgeUsed = render.finish(ctx, await render.write(html.html, ctx)).usage.stylesheets;
   } finally {
     await graph.close();
     session.close();

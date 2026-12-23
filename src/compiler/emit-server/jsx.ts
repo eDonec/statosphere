@@ -396,10 +396,10 @@ function propertyKey(name: string): string {
 }
 
 function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Child[]): void {
-  e.helpers.add("$t");
-  e.out.insert("$t(");
+  e.helpers.add("$k");
+  e.out.insert("$k(");
   e.out.copy(opening.tagName.getStart(), opening.tagName.end);
-  e.out.insert("({");
+  e.out.insert(", {");
   let count = 0;
   const separate = (): void => e.out.insert(count++ === 0 ? " " : ", ");
   const load = findJsxAttribute(opening, "load");
@@ -421,12 +421,12 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
     childrenPieces(e, children, pieces, undefined);
     writeCall(e, "$h", pieces);
   }
-  e.out.insert(count === 0 ? "}, $ctx" : " }, $ctx");
+  e.out.insert(count === 0 ? "}" : " }");
   if (load !== undefined) {
     e.out.insert(", ");
     writeLoad(e, load);
   }
-  e.out.insert("))");
+  e.out.insert(")");
 }
 
 function flatten(children: readonly Child[]): Child[] {

@@ -1,7 +1,7 @@
 import ss1120 from "../compiler/diagnostics/ss1120.ts";
 import ss1320 from "../compiler/diagnostics/ss1320.ts";
 import { type RenderContext, reportOnce } from "./context.ts";
-import { Html, join, type Part } from "./html.ts";
+import { $t, type Html, join, map, type Part, type Text, write } from "./html.ts";
 import { type Scan, scan } from "./scan.ts";
 
 export interface Side {
@@ -39,7 +39,7 @@ function report(ctx: RenderContext, file: string, side: Side, code: typeof ss112
   reportOnce(ctx, { code, severity: "error", file, start: side.start, end: side.end, message, fix });
 }
 
-function write(ctx: RenderContext, file: string, at: string, side: Side, on: boolean, standing: boolean, html: string): string {
+function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on: boolean, standing: boolean, html: string): string {
   const found = scan(html);
   const shape = shapeOf(found);
   const part = foreignPart(found, side);
@@ -71,21 +71,33 @@ function hiddenError(error: unknown, file: string, at: string, side: Side): unkn
   return found;
 }
 
-export function $b(ctx: RenderContext, file: string, at: string, active: number, sides: readonly Side[], standing = false): Part {
+// Runs `make`, and gives an error it throws, now or once the HTML is written, to `fail`.
+function guarded(make: () => Part, fail: (error: unknown) => never): Part {
+  const attempt = <T extends Part>(run: () => T): T => {
+    try {
+      return run();
+    } catch (error) {
+      return fail(error);
+    }
+  };
+  const part = attempt(make);
+  if (typeof part === "string") return part;
+  return (ctx): Text => {
+    const text = attempt(() => write(part, ctx));
+    return typeof text === "string" ? text : text.catch(fail);
+  };
+}
+
+// `bare` writes the active side alone, for a component whose branches no client code reads.
+export function $b(ctx: RenderContext, file: string, at: string, active: number, sides: readonly Side[], standing = false, bare = false): Part {
+  if (bare) return $t(sides[active]?.html(true));
   return join(
     sides.map((side, index) => {
       const on = index === active;
       const fail = (error: unknown): never => {
         throw on ? error : hiddenError(error, file, at, side);
       };
-      let html: Html | Promise<Html>;
-      try {
-        html = side.html(on);
-      } catch (error) {
-        return fail(error);
-      }
-      const done = ({ html }: Html): string => write(ctx, file, at, side, on, standing, html);
-      return html instanceof Html ? done(html) : html.then(done, fail);
+      return map(guarded(() => $t(side.html(on)), fail), (html) => writeSide(ctx, file, at, side, on, standing, html));
     }),
   );
 }

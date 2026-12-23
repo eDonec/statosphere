@@ -110,7 +110,7 @@ describe("load and use", () => {
     test(`load on a live component, ${name}, is passed as the third argument and not as a prop`, () => {
       const { diagnostics, server } = emitter.emit(`${name}.tsx`);
       assert.deepEqual(diagnostics, []);
-      assert.match(server.code, /\w+\(\{\}, \$ctx, \$l\("idle", \$file, "\d+:\d+"\)\)/);
+      assert.match(server.code, /\$k\(\w+, \{\}, \$l\("idle", \$file, "\d+:\d+"\)\)/);
     });
   }
 

@@ -1,4 +1,4 @@
-import { $a, $c, $d, $h, $island, $t, $v, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $h, $island, $k, $t, $v, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 const prefix = "#";
 const unused = "only the build reads this";
@@ -27,6 +27,6 @@ export function Captures({ p, user, whole, items, extra, start }: {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h($t(Captures({ p: { name: "Ada" }, user: { name: "ada" }, whole: { a: 1 }, items: [{ label: "x", count: 1 }, { label: "y & z", count: 2 }], extra: null, start: "ready" }, $ctx)))
+    $h($k(Captures, { p: { name: "Ada" }, user: { name: "ada" }, whole: { a: 1 }, items: [{ label: "x", count: 1 }, { label: "y & z", count: 2 }], extra: null, start: "ready" }))
   );
 }

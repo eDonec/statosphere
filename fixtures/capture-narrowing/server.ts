@@ -1,4 +1,4 @@
-import { $a, $c, $d, $h, $island, $list, $pick, $row, $t, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $h, $island, $k, $list, $pick, $row, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 interface City {
   name: string;
@@ -35,6 +35,6 @@ export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   const cities: City[] = [{ name: "Fez", founded: new Date(0), mayor: { name: "A", age: 40 }, tags: ["old"] }];
   return (
-    $h("<main>", $t(Greeting({ labels: { en: "Hello", fr: "Bonjour", de: "Hallo" } }, $ctx)), $t(Cities({ cities: cities.filter((city) => !isOld(city)) }, $ctx)), $t(Names({ names: [{ first: "Ada", last: "Byron" }] }, $ctx)), "</main>")
+    $h("<main>", $k(Greeting, { labels: { en: "Hello", fr: "Bonjour", de: "Hallo" } }), $k(Cities, { cities: cities.filter((city) => !isOld(city)) }), $k(Names, { names: [{ first: "Ada", last: "Byron" }] }), "</main>")
   );
 }

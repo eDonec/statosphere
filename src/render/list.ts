@@ -1,5 +1,5 @@
 import type { RenderContext } from "./context.ts";
-import { escapeAttribute, type Html, type Part } from "./html.ts";
+import { escapeAttribute, type Html, join, later, map, type Part } from "./html.ts";
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
 import { scan } from "./scan.ts";
 import type { Island } from "./serialize.ts";
@@ -9,13 +9,19 @@ export interface Row {
   html: Html;
 }
 
-export function $row(key: unknown, html: Html | Promise<Html>): Row | Promise<Row> {
-  return html instanceof Promise ? html.then((done) => ({ key, html: done })) : { key, html };
+export function $row(key: unknown, html: Html): Row {
+  return { key, html };
 }
 
-function withAttribute(html: string, attribute: string): string {
-  const end = scan(html).top[0]?.end ?? 0;
-  return `${html.slice(0, end)} ${attribute}${html.slice(end)}`;
+function withAttribute({ html }: Html, attribute: string): Part {
+  return map(html, (text) => {
+    const end = scan(text).top[0]?.end ?? 0;
+    return `${text.slice(0, end)} ${attribute}${text.slice(end)}`;
+  });
+}
+
+function whenReady(rows: readonly (Row | Promise<Row>)[], write: (rows: readonly Row[]) => Part): Part {
+  return rows.some((row) => row instanceof Promise) ? later(Promise.all(rows), write) : write(rows as readonly Row[]);
 }
 
 // The rows on show come first, in their order, then the rest in the order of the source. `shown` is null in a branch that is not shown.
@@ -39,12 +45,13 @@ export function $list<T>(
   const positions: number[] = [];
   for (const [position, index] of order.entries()) positions[index] = position;
   data.positions[slot] = positions;
-  const write = (rows: readonly Row[]): string => {
-    checkKeys(place, order.map((index) => items[index]), rows.map(({ key }) => key));
-    return rows.map(({ html }, index) => (index < first.length ? html.html : withAttribute(html.html, "hidden"))).join("");
-  };
-  const rows = order.map((index, position) => row(items[index] as T, position));
-  return rows.some((found) => found instanceof Promise) ? Promise.all(rows).then(write) : write(rows as Row[]);
+  return whenReady(
+    order.map((index, position) => row(items[index] as T, position)),
+    (rows) => {
+      checkKeys(place, order.map((index) => items[index]), rows.map(({ key }) => key));
+      return join(rows.map(({ html }, index) => (index < first.length ? html.html : withAttribute(html, "hidden"))));
+    },
+  );
 }
 
 export function $rows<T>(
@@ -55,14 +62,14 @@ export function $rows<T>(
   marker: string,
   items: readonly T[] | null | undefined,
   row: (item: T, index: number) => Row | Promise<Row>,
-  skeleton: Html | Promise<Html>,
+  skeleton: Html,
 ): Part {
-  const write = (rows: readonly Row[], { html: empty }: Html): string => {
-    checkKeys({ ctx, file, start, end }, undefined, rows.map(({ key }) => key));
-    const written = rows.map(({ key, html }) => withAttribute(html.html, `data-k="${escapeAttribute(String(key))}"`)).join("");
-    return `${written}<template data-t="${marker}">${empty}</template>`;
-  };
-  const rows = (items ?? []).map((item, index) => row(item, index));
-  const isWaiting = skeleton instanceof Promise || rows.some((found) => found instanceof Promise);
-  return isWaiting ? Promise.all([Promise.all(rows), skeleton]).then(([done, empty]) => write(done, empty)) : write(rows as Row[], skeleton);
+  return whenReady(
+    (items ?? []).map((item, index) => row(item, index)),
+    (rows) => {
+      checkKeys({ ctx, file, start, end }, undefined, rows.map(({ key }) => key));
+      const written = rows.map(({ key, html }) => withAttribute(html, `data-k="${escapeAttribute(String(key))}"`));
+      return join([...written, `<template data-t="${marker}">`, skeleton.html, "</template>"]);
+    },
+  );
 }

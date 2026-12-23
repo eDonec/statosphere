@@ -13,7 +13,37 @@ export interface HeadEntry {
   html: string;
 }
 
-export class PageContext implements RenderContext {
+interface Names {
+  readonly name: string;
+  readonly above: Names | undefined;
+}
+
+// The place where HTML is written: the components around it, over the state the whole page shares.
+class Frame implements RenderContext {
+  readonly page: PageContext;
+  readonly names: Names | undefined;
+  readonly load: string | undefined;
+
+  constructor(page: PageContext, names?: Names, load?: string) {
+    this.page = page;
+    this.names = names;
+    this.load = load;
+  }
+
+  get site(): SiteInfo {
+    return this.page.site;
+  }
+
+  id(): string {
+    return this.page.id();
+  }
+
+  used(file: string): void {
+    this.page.used(file);
+  }
+}
+
+class PageContext {
   readonly site: SiteInfo;
   ids = 0;
   readonly heads: (readonly HeadEntry[])[] = [];
@@ -53,9 +83,18 @@ export function token(kind: "i" | "h", n: number): string {
 
 const tokens = /([ih])([1-9][0-9]*)/g;
 
-export function stateOf(ctx: RenderContext): PageContext {
-  if (!(ctx instanceof PageContext)) throw new Error("A render context must come from createContext.");
+function frameOf(ctx: RenderContext): Frame {
+  if (!(ctx instanceof Frame)) throw new Error("A render context must come from createContext.");
   return ctx;
+}
+
+export function stateOf(ctx: RenderContext): PageContext {
+  return frameOf(ctx).page;
+}
+
+export function enter(ctx: RenderContext, name: string, load: string | undefined): RenderContext {
+  const { page, names } = frameOf(ctx);
+  return new Frame(page, { name, above: names }, load);
 }
 
 export function reportOnce(ctx: RenderContext, found: Diagnostic): void {
@@ -64,7 +103,7 @@ export function reportOnce(ctx: RenderContext, found: Diagnostic): void {
 }
 
 export function createContext(site: SiteInfo): RenderContext {
-  return new PageContext(site);
+  return new Frame(new PageContext(site));
 }
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

@@ -283,7 +283,7 @@ function expectFile(path: string, actual: string): void {
   assert.equal(actual, readFileSync(path, "utf8"), path);
 }
 
-type Component = (props: unknown, ctx: Render.RenderContext) => Render.Html | Promise<Render.Html>;
+type Component = (props: unknown, ctx: Render.RenderContext) => unknown;
 
 async function importDefault(path: string): Promise<Component> {
   return ((await import(pathToFileURL(path).href)) as { default: Component }).default;
@@ -365,12 +365,12 @@ describe("feature fixtures", () => {
       const render = (await import(pathToFileURL(join(repoRoot, "dist", "render", "index.js")).href)) as typeof Render;
       const ctx = render.createContext(site);
       const url = new URL("https://example.com/");
-      let result = await (await importDefault(join(root, "server.ts")))({ params: {}, props: undefined, url }, ctx);
+      let result = render.$k(await importDefault(join(root, "server.ts")), { params: {}, props: undefined, url });
       if (layout !== undefined) {
         const Layout = await importDefault(join(root, "layout.server.ts"));
-        result = await Layout({ children: result, params: {}, url }, ctx);
+        result = render.$k(Layout, { children: new render.Html(result), params: {}, url });
       }
-      const done = render.finish(ctx, result.html);
+      const done = render.finish(ctx, await render.write(result, ctx));
       let html = done.html;
       if (layout !== undefined) {
         const finished = finalisePage(done.html, done.usage, {
@@ -713,7 +713,7 @@ describe("emit-server", () => {
     const { code } = emitter.emit("unit/references.tsx").server;
     const c = (point: number): string => String.fromCodePoint(point);
     const value = `${c(0xa9)} 2026 ${c(0x2665)} ${c(0xa9)} ${c(0xa9)} &bogus; &`;
-    assert.ok(code.includes(`Note({ text: ${JSON.stringify(value)} }, $ctx)`), code);
+    assert.ok(code.includes(`$k(Note, { text: ${JSON.stringify(value)} })`), code);
     assert.ok(code.includes('$h("<p title=\\"&copy; &bogus;\\">", $t(text), " &copy;</p>")'), code);
   });
 
@@ -782,7 +782,7 @@ describe("emit-server", () => {
 
   test("removes `key` from a host element and from the props of a component", () => {
     const { code } = emitter.emit("unit/key.tsx", { pageModule: false }).server;
-    assert.ok(code.includes('$h("<ul><li>A</li>", $t(Item({ name: "B" }, $ctx)), "</ul>")'), code);
+    assert.ok(code.includes('$h("<ul><li>A</li>", $k(Item, { name: "B" }), "</ul>")'), code);
   });
 
   test("refuses a <textarea> with both a value and children", () => {

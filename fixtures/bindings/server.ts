@@ -1,4 +1,4 @@
-import { $a, $c, $h, $t, $url, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $k, $t, $url, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export function Bindings($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
@@ -11,5 +11,5 @@ export function Bindings($props: unknown, $ctx: RenderContext, $load?: string) {
 
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
-  return $h($t(Bindings({}, $ctx)));
+  return $h($k(Bindings, {}));
 }

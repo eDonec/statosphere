@@ -1,4 +1,4 @@
-import { $c, $h, $t, type RenderContext } from "statosphere/render";
+import { $c, $h, $k, $t, type RenderContext } from "statosphere/render";
 
 const $file = "input.tsx";
 
@@ -43,6 +43,6 @@ export function Focus($props: unknown, $ctx: RenderContext, $load?: string) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Clock({ limit: 5 }, $ctx)), $t(Focus({}, $ctx)), "</main>")
+    $h("<main>", $k(Clock, { limit: 5 }), $k(Focus, {}), "</main>")
   );
 }

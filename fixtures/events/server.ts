@@ -1,4 +1,4 @@
-import { $a, $c, $h, $t, $u, $v, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $k, $t, $u, $v, type RenderContext } from "statosphere/render";
 import { report } from "./report.ts";
 const $file = "input.tsx";
 
@@ -63,6 +63,6 @@ export function Pads($props: unknown, $ctx: RenderContext, $load?: string) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Picture({ src: "/photo.png" }, $ctx)), $t(Thumbs({ names: ["a", "b"] }, $ctx)), $t(Clip({}, $ctx)), $t(Zoom({}, $ctx)), $t(Pads({}, $ctx)), "</main>")
+    $h("<main>", $k(Picture, { src: "/photo.png" }), $k(Thumbs, { names: ["a", "b"] }), $k(Clip, {}), $k(Zoom, {}), $k(Pads, {}), "</main>")
   );
 }

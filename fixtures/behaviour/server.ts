@@ -1,4 +1,4 @@
-import { $c, $h, $l, $t, $use, type RenderContext } from "statosphere/render";
+import { $c, $h, $k, $l, $t, $use, type RenderContext } from "statosphere/render";
 import carousel from "./carousel.client.ts";
 const $file = "input.tsx";
 
@@ -20,6 +20,6 @@ function Slides({ interval }: { interval: number }, $ctx: RenderContext) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main><div", $use($ctx, carousel, $file, 590, "26:12"), ">Plain</div>", $t(Slides({ interval: 4000 }, $ctx)), $t(Beep({}, $ctx, $l("idle", $file, "28:13"))), "</main>")
+    $h("<main><div", $use($ctx, carousel, $file, 590, "26:12"), ">Plain</div>", $k(Slides, { interval: 4000 }), $k(Beep, {}, $l("idle", $file, "28:13")), "</main>")
   );
 }

@@ -1,4 +1,4 @@
-import { $a, $c, $e, $h, $n, $t, type RenderContext } from "statosphere/render";
+import { $a, $c, $e, $h, $k, $n, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 function Heading({ isH1, id, children }: { isH1: boolean; id: string; children?: unknown }, $ctx: RenderContext) {
   $ctx.used($file);
@@ -36,6 +36,6 @@ export function Panel({ as: Box = "section" }: { as?: "section" | "div" }, $ctx:
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Heading({ isH1: true, id: "top", children: $h("Top") }, $ctx)), $t(Heading({ isH1: false, id: "next", children: $h("Next") }, $ctx)), $t(List({ items: ["a", "b"] }, $ctx)), $t(List({ as: "ol", items: ["c"] }, $ctx)), $t(Rule({ tags: { line: "hr" } }, $ctx)), $t(Late({ as: "p", text: Promise.resolve("later") }, $ctx)), $t(Panel({}, $ctx)), "</main>")
+    $h("<main>", $k(Heading, { isH1: true, id: "top", children: $h("Top") }), $k(Heading, { isH1: false, id: "next", children: $h("Next") }), $k(List, { items: ["a", "b"] }), $k(List, { as: "ol", items: ["c"] }), $k(Rule, { tags: { line: "hr" } }), $k(Late, { as: "p", text: Promise.resolve("later") }), $k(Panel, {}), "</main>")
   );
 }

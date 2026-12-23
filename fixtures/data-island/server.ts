@@ -1,4 +1,4 @@
-import { $a, $c, $d, $h, $island, $list, $row, $select, $t, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $h, $island, $k, $list, $row, $select, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export function Note({ text }: { text: string }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
   $ctx.used($file);
@@ -25,6 +25,6 @@ export function Picker({ names }: { names: string[] }, $ctx: RenderContext, $loa
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Note({ text: "A <short> text" }, $ctx)), $t(Note({ text: `<b>${"long ".repeat(500)}</b>` }, $ctx)), $t(Meter({ value: 2 }, $ctx)), $t(Picker({ names: ["a", "b", "c"] }, $ctx)), "</main>")
+    $h("<main>", $k(Note, { text: "A <short> text" }), $k(Note, { text: `<b>${"long ".repeat(500)}</b>` }), $k(Meter, { value: 2 }), $k(Picker, { names: ["a", "b", "c"] }), "</main>")
   );
 }

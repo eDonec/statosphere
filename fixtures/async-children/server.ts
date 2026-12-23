@@ -1,4 +1,4 @@
-import { $a, $h, $t, type RenderContext } from "statosphere/render";
+import { $a, $h, $k, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -22,6 +22,6 @@ export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   const first = $ctx.id();
   return (
-    $h("<main", $a("aria-labelledby", first), "><h1", $a("id", first), ">Async children</h1><ul>", $t(Item({ delay: 30, label: "First" }, $ctx)), $t(Item({ delay: 10, label: "Second" }, $ctx)), $t(Item({ delay: 20, label: "Third" }, $ctx)), "</ul>", $t(Late({ text: "Written in place" }, $ctx)), $t(wait(1).then(() => "after the paragraph")), "</main>")
+    $h("<main", $a("aria-labelledby", first), "><h1", $a("id", first), ">Async children</h1><ul>", $k(Item, { delay: 30, label: "First" }), $k(Item, { delay: 10, label: "Second" }), $k(Item, { delay: 20, label: "Third" }), "</ul>", $k(Late, { text: "Written in place" }), $t(wait(1).then(() => "after the paragraph")), "</main>")
   );
 }

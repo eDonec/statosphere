@@ -1,4 +1,4 @@
-import { $c, $h, $t, type RenderContext } from "statosphere/render";
+import { $c, $h, $k, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export function Ending($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
@@ -11,5 +11,5 @@ export function Ending($props: unknown, $ctx: RenderContext, $load?: string) {
 
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
-  return $h($t(Ending({}, $ctx)));
+  return $h($k(Ending, {}));
 }

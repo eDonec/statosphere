@@ -1,4 +1,4 @@
-import { $a, $c, $h, $t, $u, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $k, $u, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 type Props = { src: string; poster: string; label: string };
 
@@ -19,5 +19,5 @@ export function AmbientVideo({ src, poster, label }: Props, $ctx: RenderContext,
 
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
-  return $h($t(AmbientVideo({ src: "/clip.webm", poster: "/clip.jpg", label: "Pause" }, $ctx)));
+  return $h($k(AmbientVideo, { src: "/clip.webm", poster: "/clip.jpg", label: "Pause" }));
 }

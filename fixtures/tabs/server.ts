@@ -1,4 +1,4 @@
-import { $a, $c, $h, $t, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $k, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 interface Tab { label: string; body: string }
 
@@ -18,10 +18,10 @@ export function Tabs({ items }: { items: Tab[] }, $ctx: RenderContext, $load?: s
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h($t(Tabs({ items: [
+    $h($k(Tabs, { items: [
         { label: "Build", body: "Pages are rendered to HTML at build time." },
         { label: "Ship", body: "Each interactive component ships one small script." },
         { label: "Host", body: "Any server that returns files will do." },
-      ] }, $ctx)))
+      ] }))
   );
 }

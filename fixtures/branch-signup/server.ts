@@ -1,4 +1,4 @@
-import { $b, $c, $h, $t, type RenderContext } from "statosphere/render";
+import { $b, $c, $h, $k, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export function Signup($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
@@ -17,5 +17,5 @@ export function Signup($props: unknown, $ctx: RenderContext, $load?: string) {
 
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
-  return $h("<main>", $t(Signup({}, $ctx)), "</main>");
+  return $h("<main>", $k(Signup, {}), "</main>");
 }

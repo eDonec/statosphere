@@ -1,7 +1,7 @@
 import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { type RenderContext, reportOnce, stateOf } from "./context.ts";
-import { escapeAttribute, join, type Part } from "./html.ts";
+import { escapeAttribute, join, map, type Part } from "./html.ts";
 
 type Refused = { bad: string; found: string };
 export type Serialised = { json: string } | Refused;
@@ -85,8 +85,7 @@ export function $island(mode: Island["mode"]): Island {
 }
 
 export function $d(data: Island, ...children: readonly Part[]): Part {
-  const html = join(children);
-  return typeof html === "string" ? data.write(html) : html.then(data.write);
+  return map(join(children), (html) => data.write(html));
 }
 
 export type Fields = { readonly [name: string]: true | Fields };
