@@ -1,5 +1,6 @@
 import type { ComponentModel, MarkedElement, ModuleModel, Projection, Range, TagUse } from "../analyse/model.ts";
 import { markerOf } from "../analyse/ids.ts";
+import { initialOf } from "../analyse/resource.ts";
 import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import { isUrlAttribute, rawTextElements } from "../html-tables.ts";
@@ -243,6 +244,15 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression)) {
       const argument = node.arguments[0];
       return () => (argument === undefined ? out.insert("undefined") : emitNode(argument));
+    }
+    if (rune === "$resource" && isCallExpression(node)) {
+      const initial = initialOf(node);
+      return () => {
+        out.insert("{ value: ");
+        if (initial === undefined) out.insert("undefined");
+        else emitNode(initial);
+        out.insert(", loading: false, error: undefined, refresh() {} }");
+      };
     }
     if (rune === "$ref") return () => out.insert("undefined");
     if (isExpressionStatement(node) && lifecycleRunes.has(runeOf(node.expression))) return () => {};

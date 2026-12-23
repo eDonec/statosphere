@@ -31,6 +31,7 @@ import { callsMask, maskOf } from "./classify.ts";
 import { spliceable } from "./events.ts";
 import { liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Effect, Lifecycle } from "./model.ts";
+import { loadingMask, type ResourceWork } from "./resource.ts";
 import { isAsync, isGenerator, ownLevel, ownRun } from "./runs.ts";
 
 export interface LifecycleSyntax {
@@ -148,6 +149,25 @@ function effectOf(names: Names, entry: LifecycleSyntax): Omit<Effect, "mask"> {
   };
 }
 
+function refreshEffect(resource: ResourceWork, index: number): Effect {
+  const { statement, fn, fetcher, bit } = resource;
+  const own = (1 << bit) | loadingMask(resource) | (1 << (bit + 2));
+  return {
+    resource: index,
+    statement: rangeOf(statement),
+    fn: fetcher,
+    body: fetcher,
+    form: "expression",
+    calls: true,
+    assigns: loadingMask(resource),
+    flushes: true,
+    guarded: false,
+    trailing: undefined,
+    cleanup: "none",
+    mask: fn.reads & ~own,
+  };
+}
+
 export function findLifecycle(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     for (const entry of component.syntax.lifecycle) {
@@ -158,5 +178,9 @@ export function findLifecycle(work: Work, names: Names): void {
       const { reads, calls } = maskOf(component, names, entry.fn);
       component.effects.push({ ...effectOf(names, entry), mask: reads | callsMask(calls, "reads") });
     }
+    component.resources.forEach((resource, index) => {
+      if (resource.when === "attach") component.effects.push(refreshEffect(resource, index));
+    });
+    component.effects.sort((a, b) => a.statement.start - b.statement.start);
   }
 }

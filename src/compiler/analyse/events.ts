@@ -32,6 +32,7 @@ import { assignmentOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Handler, Range } from "./model.ts";
+import { loadingMask, refreshOf } from "./resource.ts";
 import { namedRun, ownRun } from "./runs.ts";
 import { isHostElement, oneAnswer } from "./tags.ts";
 
@@ -153,7 +154,7 @@ export function findHandlers(work: Work, names: Names): void {
     const { syntax } = component;
     for (const { attribute, value } of componentAttributes(work, component)) {
       const own = isIdentifier(value) ? names.get(value)?.own : undefined;
-      if (own?.kind === "function" && own.fn.client) passedHandler(work, attribute);
+      if ((own?.kind === "function" && own.fn.client) || refreshOf(names, value) !== undefined) passedHandler(work, attribute);
     }
     for (const found of syntax.handlers) {
       const attribute = jsxAttributeName(found.attribute);
@@ -184,6 +185,23 @@ export function findHandlers(work: Work, names: Names): void {
           };
           syntax.direct.add(handler);
         }
+      }
+      const resource = value === undefined ? undefined : refreshOf(names, value);
+      if (resource !== undefined) {
+        handler = {
+          element: -1,
+          list: undefined,
+          event: event.event,
+          capture: event.capture,
+          delegated: false,
+          source: { kind: "refresh", resource: resource.name },
+          currentTargets: [],
+          assignsMask: loadingMask(resource),
+          guarded: false,
+          passive: passiveEvents.has(event.event),
+          fired: undefined,
+        };
+        syntax.direct.add(handler);
       }
       if (handler === undefined) {
         reportAt(work, ss1200, found.value ?? found.attribute, attribute);

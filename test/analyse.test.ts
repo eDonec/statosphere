@@ -12,7 +12,6 @@ import { repoRoot, writeSite } from "./helpers/site.ts";
 
 const refusals: readonly (readonly [string, string, string])[] = [
   ["use-rune", "  $use(() => {});", "2:3: A call of `$use` is not compiled yet; it arrives in Milestone 6."],
-  ["resource", "  const r = $resource(() => 1);", "2:13: A call of `$resource` is not compiled yet; it arrives in Milestone 5."],
   ["context", "  const c = $context();", "2:13: A call of `$context` is not compiled yet; it arrives in Milestone 6."],
   ["store", "  const s = $store(0);", "2:13: A call of `$store` is not compiled yet; it arrives in Milestone 6."],
 ];
@@ -1019,8 +1018,8 @@ describe("named refusals 7 to 24", () => {
     });
   }
 
-  test("the rows that are left hold 19 cases, with refusals 1 to 6", () => {
-    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 19);
+  test("the rows that are left hold 18 cases, with refusals 1 to 6", () => {
+    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 18);
   });
 });
 

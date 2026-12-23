@@ -50,6 +50,7 @@ import ss4002 from "./ss4002.ts";
 import ss4003 from "./ss4003.ts";
 import ss4004 from "./ss4004.ts";
 import ss4005 from "./ss4005.ts";
+import ss4006 from "./ss4006.ts";
 
 export type DiagnosticCode = `SS${number}`;
 
@@ -123,6 +124,7 @@ const all: readonly DiagnosticDefinition[] = [
   ss4003,
   ss4004,
   ss4005,
+  ss4006,
 ];
 
 export const definitions: ReadonlyMap<DiagnosticCode, DiagnosticDefinition> = new Map(

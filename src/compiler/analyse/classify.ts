@@ -59,6 +59,7 @@ import {
 } from "./index.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
+import { loadingMask } from "./resource.ts";
 import { isHostElement } from "./tags.ts";
 
 export type Region =
@@ -186,6 +187,11 @@ export function candidates(work: Work): readonly Node[] {
   return identifiersIn(work.input.tree);
 }
 
+// The fetcher of a resource is client code with a body of its own, as a client function is.
+export function functionsOf(component: ComponentWork): BodyFunction[] {
+  return [...component.syntax.bodyFunctions, ...component.resources.map(({ fn }) => fn)];
+}
+
 export function regionOf(component: ComponentWork, node: Node): Region {
   const { syntax, fn } = component;
   let nested = false;
@@ -194,7 +200,7 @@ export function regionOf(component: ComponentWork, node: Node): Region {
     if (handler !== undefined && isFunctionLike(current)) return { kind: "handler", handler, node: current, nested };
     const entry = syntax.lifecycle.find((l) => l.fn === current);
     if (entry !== undefined) return { kind: "lifecycle", entry, nested };
-    const own = syntax.bodyFunctions.find((f) => f.fn === current);
+    const own = functionsOf(component).find((f) => f.fn === current);
     if (own !== undefined) return { kind: "function", fn: own, nested };
     if (isJsxExpression(current)) {
       const named = syntax.handlers.find((h) => h.attribute.initializer === current);
@@ -204,8 +210,8 @@ export function regionOf(component: ComponentWork, node: Node): Region {
     for (const [derived, call] of syntax.derivedCalls) {
       if (call.arguments[0] === current) return { kind: "derived", derived, nested };
     }
-    for (const [state, call] of syntax.stateCalls) {
-      if (call.arguments[0] === current) return { kind: "state", state };
+    for (const [state, initial] of syntax.initials) {
+      if (initial === current) return { kind: "state", state };
     }
     if (fn.body !== undefined && isBlock(fn.body) && current.parent === fn.body) return { kind: "body", statement: current as Statement, nested };
     if (isFunctionLike(current)) nested = true;
@@ -266,6 +272,7 @@ export function assignsIn(names: Names, root: Node): number {
   for (const id of identifiersIn(root)) {
     const own = names.get(id)?.own;
     if (own?.kind === "state" && assignmentOf(id) !== undefined) assigns |= 1 << own.state.bit;
+    if (own?.kind === "refresh" && isCallee(id.parent)) assigns |= loadingMask(own.resource);
   }
   return assigns;
 }
@@ -300,15 +307,16 @@ export function readMask(component: ComponentWork, names: Names, node: Node): nu
 
 function settleMasks(component: ComponentWork, names: Names): void {
   const { syntax } = component;
-  for (const fn of syntax.bodyFunctions) fn.assigns = assignsIn(names, fn.fn);
+  const functions = functionsOf(component);
+  for (const fn of functions) fn.assigns = assignsIn(names, fn.fn);
   for (let changed = true; changed; ) {
     changed = false;
-    for (const fn of syntax.bodyFunctions) {
+    for (const fn of functions) {
       const found = maskOf(component, names, fn.fn);
       fn.reads |= found.reads;
       fn.calls = found.calls;
     }
-    closeFunctions(syntax.bodyFunctions);
+    closeFunctions(functions);
     for (const derived of component.derived) {
       const argument = syntax.derivedCalls.get(derived)?.arguments[0];
       if (argument === undefined) continue;
@@ -410,6 +418,7 @@ function markClientCode(component: ComponentWork, names: Names): Node[] {
     else queue.push(value);
   }
   for (const entry of syntax.lifecycle) queue.push(entry.fn);
+  for (const { fn } of component.resources) queue.push(fn.fn);
   for (const binding of syntax.bindings) queue.push(...(binding.parts ?? [binding.expression]));
   const sources = syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [list.source]));
   const seen = new Set<Node>();

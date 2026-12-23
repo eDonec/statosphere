@@ -3,6 +3,7 @@ import type { Splice } from "../splice.ts";
 import { copyCode, indent, type Rewrite, trimBlock } from "./attach.ts";
 import { hasControls } from "./controls.ts";
 import { needsFlush, writeRun } from "./flush.ts";
+import { memberLocal } from "./resource.ts";
 
 export function hasEffectsInFlush(component: ComponentModel): boolean {
   return needsFlush(component) && component.effects.some((effect) => effect.mask !== 0);
@@ -63,6 +64,11 @@ function cleanupCall({ name, entry }: Result): string {
 }
 
 function writeEntry(out: Splice, component: ComponentModel, source: string, entry: ClientBody | Effect, result: Result | undefined, depth: string): void {
+  const resource = "resource" in entry && entry.resource !== undefined ? component.resources[entry.resource] : undefined;
+  if (resource !== undefined) {
+    out.insert(`${depth}${memberLocal(resource, "refresh")}();\n`);
+    return;
+  }
   const target = result === undefined ? "" : `${result.name} = `;
   const trailing = "trailing" in entry ? entry.trailing : undefined;
   if (entry.form === "expression") {
@@ -124,7 +130,7 @@ export function writeEffects(out: Splice, component: ComponentModel, source: str
 
 export function writeDispose(out: Splice, component: ComponentModel): void {
   const cleanups = results(component);
-  if (cleanups.length === 0) {
+  if (cleanups.length === 0 && component.resources.length === 0) {
     out.insert(`${indent}return () => $stop.abort();\n`);
     return;
   }
@@ -132,5 +138,6 @@ export function writeDispose(out: Splice, component: ComponentModel): void {
   out.insert(`${indent}return () => {\n${depth}$stop.abort();\n`);
   if (isReentrant(component)) out.insert(`${depth}$busy = 1;\n`);
   for (const result of cleanups) out.insert(`${depth}${cleanupCall(result)}\n`);
+  for (const { name } of component.resources) out.insert(`${depth}$rc_${name} = $rc_${name}?.abort();\n`);
   out.insert(`${indent}};\n`);
 }

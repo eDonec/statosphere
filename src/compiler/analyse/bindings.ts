@@ -38,6 +38,7 @@ import { type BindingSyntax, type ComponentWork, type HostElement, liveComponent
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
+import { stateOf } from "./resource.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
 
 const reserved: ReadonlySet<string> = new Set(compilerAttributes);
@@ -154,6 +155,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         if (control === undefined) continue;
         if (control) {
           if (found.inRow !== undefined) checkRowControl(work, names, parent, value);
+          if (stateOf(names, unwrap(value))?.local !== undefined) refuse(work, parent, `\`${lower}\` bound to a member of a resource alone`, "none");
           if (lower === "value" && inputType(opening) === "file") refuse(work, parent, "`value` bound to state on a file input, which a page may not set,", "none");
           add(component, nodes, { ...found, control }, { kind: "property", name: lower }, value, found.reads);
           continue;

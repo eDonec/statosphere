@@ -510,9 +510,8 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
   }
 
   const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built)];
-  for (const [state, call] of syntax.stateCalls) {
-    const argument = call.arguments[0];
-    if (argument === undefined || isLiteralInitialiser(argument)) continue;
+  for (const [state, argument] of syntax.initials) {
+    if (isLiteralInitialiser(argument)) continue;
     const variable = envIn(component, names, argument, new Set());
     if (variable !== undefined) {
       reportAt(work, ss1132, argument, state.name, variable);
@@ -640,7 +639,8 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
 function clientOnlyImports(work: Work): void {
   const handlers = liveComponents(work).flatMap((component) => component.syntax.handlers.map((h) => h.attribute));
   const bodies = liveComponents(work).flatMap((component) => component.syntax.lifecycle.map((entry) => entry.statement));
-  const removed: readonly Node[] = [...handlers, ...bodies];
+  const fetchers = liveComponents(work).flatMap((component) => component.resources.map(({ fn }) => fn.fn));
+  const removed: readonly Node[] = [...handlers, ...bodies, ...fetchers];
   const inClientCode = (node: Node): boolean => removed.some((outer) => contains(outer, node));
   const uses = new Map<string, { inside: number; outside: number }>();
   walk(work.input.tree, (node) => {

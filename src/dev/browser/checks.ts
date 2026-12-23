@@ -56,6 +56,20 @@ export function $keys(component: string, list: number, keys: readonly unknown[])
   }
 }
 
+// The fetcher is called with what this returns, so the microtask runs once it has returned and before anything it waits for.
+export function $signal(component: string, resource: number, signal: AbortSignal): { readonly signal: AbortSignal } {
+  let read = false;
+  queueMicrotask(() => {
+    if (!read) report("SS4006", component, resource, []);
+  });
+  return {
+    get signal() {
+      read = true;
+      return signal;
+    },
+  };
+}
+
 const maxPasses = 100;
 
 // True when the flush of a component has run its hundredth pass and must end.

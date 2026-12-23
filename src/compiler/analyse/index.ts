@@ -66,6 +66,7 @@ import type {
   TagUse,
 } from "./model.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
+import { resolveMembers, type ResourceWork } from "./resource.ts";
 import { findRuns } from "./runs.ts";
 import { checkState, readState } from "./state.ts";
 import { checkLiveTags, findTags, isHostElement } from "./tags.ts";
@@ -117,7 +118,8 @@ export type Own =
   | { kind: "state"; state: StateVariable }
   | { kind: "derived"; derived: DerivedConstant; initialiser: Node }
   | { kind: "ref"; ref: RefWork }
-  | { kind: "function"; fn: BodyFunction };
+  | { kind: "function"; fn: BodyFunction }
+  | { kind: "resource" | "refresh"; resource: ResourceWork };
 
 export interface HandlerSyntax {
   attribute: JsxAttribute;
@@ -143,7 +145,7 @@ export interface ComponentSyntax {
   returns: ReturnStatement[];
   returned: Node | undefined;
   rootElement: HostElement | undefined;
-  stateCalls: Map<StateVariable, CallExpression>;
+  initials: Map<StateVariable, Node>;
   derivedCalls: Map<DerivedConstant, CallExpression>;
   own: Map<number, Own>;
   bodyFunctions: BodyFunction[];
@@ -186,6 +188,7 @@ export interface ComponentWork {
   runs: Run[];
   waits: Wait[];
   refs: RefWork[];
+  resources: ResourceWork[];
   effects: Effect[];
   clients: ClientBody[];
   controls: Controls;
@@ -248,7 +251,6 @@ export function liveComponents(work: Work): ComponentWork[] {
 
 const runeMilestones: Partial<Record<Rune, number>> = {
   $use: 6,
-  $resource: 5,
   $context: 6,
   $store: 6,
 };
@@ -304,7 +306,8 @@ function refuseLiveShapes(work: Work): void {
 function strip(component: ComponentWork): ComponentModel {
   const { fn, syntax: _syntax, ...rest } = component;
   const refs = component.refs.map(({ name, all, elements, reads }) => ({ name, all, elements, reads }));
-  return { ...rest, refs, fn: rangeOf(fn) };
+  const resources = component.resources.map(({ name, bit, site, fetcher, reads }) => ({ name, bit, site, fetcher, reads }));
+  return { ...rest, refs, resources, fn: rangeOf(fn) };
 }
 
 function typesOf(work: Work, nodes: readonly Node[]): ReadonlyMap<Node, Type> {
@@ -381,7 +384,7 @@ export function analyse(input: AnalyseInput): Analysis {
   }
 
   const nodes = candidates(work);
-  const names: Names = resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName));
+  const names: Names = resolveMembers(work, resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName)));
   classify(work, names);
   if (hasErrors(work)) return finish();
   checkState(work, names);

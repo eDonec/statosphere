@@ -2,7 +2,7 @@ import { forgetReports } from "./checks.ts";
 import { install, Recorder } from "./record.ts";
 import { type ShownError, showErrors, showLabels } from "./overlay.ts";
 
-export { $find, $freeze, $keys, $loop, $same, $shown } from "./checks.ts";
+export { $find, $freeze, $keys, $loop, $same, $shown, $signal } from "./checks.ts";
 export { $instance } from "./record.ts";
 
 type Attach = (root: Element) => unknown;
