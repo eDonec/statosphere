@@ -49,6 +49,7 @@ import { assignmentOf, holdsJsx, hostOf, readMask } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
 import { type BindingSyntax, type ComponentWork, contains, type HostElement, liveComponents, type PartWork, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { innerLoop, isHtml, placeOf } from "./markers.ts";
+import type { ComponentFact } from "./facts.ts";
 import { factOf } from "./load.ts";
 import type { Binding, ClientList, Conditional, DerivedConstant, MarkedElement, RowParameter } from "./model.ts";
 import { readPart } from "./parts.ts";
@@ -255,12 +256,13 @@ function firstIn(root: Node, matches: (node: Node) => boolean): Node | undefined
   return found;
 }
 
-function checkRowTag(work: Work, names: Names, opening: JsxTagged): "reported" | undefined {
+function checkRowTag(work: Work, names: Names, opening: JsxTagged, fact: ComponentFact | undefined): "reported" | undefined {
   if (isHostElement(work.tags, opening)) {
     const read = [opening.tagName, ...identifiersIn(opening.tagName)].some((node) => names.get(node)?.class === "row");
     if (read) refuse(work, opening.tagName, "A tag read from the item of a client-list row", "none");
     return undefined;
   }
+  if (fact === undefined) refuse(work, opening.tagName, `\`<${jsxTagName(opening)}>\` in a client-list row, a tag whose component the compiler cannot find,`, "none");
   reportAt(work, ss1311, opening.tagName, jsxTagName(opening));
   return "reported";
 }
@@ -342,7 +344,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       part(node, readPart(work, opening, fact));
       return false;
     }
-    if (checkRowTag(work, names, opening) === undefined) return undefined;
+    if (checkRowTag(work, names, opening, fact) === undefined) return undefined;
     reported = true;
     return false;
   };

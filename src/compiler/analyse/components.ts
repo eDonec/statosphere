@@ -8,9 +8,12 @@ import {
   isComponentFunction,
   isFunctionDeclaration,
   isFunctionLikeDeclaration,
+  isJsxAttribute,
   isJsxElement,
+  isJsxExpression,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
+  isLiteralInitialiser,
   isLiveSyntax,
   isReturnStatement,
   type JsxTagged,
@@ -19,7 +22,9 @@ import {
   unwrap,
   walk,
 } from "../ts/nodes.ts";
+import { foreignElements } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
+import { holdsJsx } from "./classify.ts";
 import { type ComponentSyntax, type ComponentWork, type HostElement, rangeOf, reportAt, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
 import { livePropsOf } from "./live-props.ts";
@@ -102,7 +107,7 @@ function checkRoot(work: Work, component: ComponentWork): void {
     const root = syntax.rootElement;
     const [tag] = hostNames(work.tags, isJsxElement(root) ? root.openingElement : root) ?? [];
     component.root = rangeOf(root);
-    component.rootHtml = tag !== "svg" && tag !== "math";
+    component.rootHtml = !foreignElements.has(tag ?? "");
     return;
   }
   const at = syntax.returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn);
@@ -148,7 +153,6 @@ export function findComponents(work: Work): void {
       passive: false,
       reflects: reflectedBy(work, node),
       channels: [],
-      provides: [],
       syntax: emptySyntax(),
     };
     work.components.push(component);
@@ -157,7 +161,19 @@ export function findComponents(work: Work): void {
   });
 }
 
-export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>): void {
+// What a component renders or hands to another one without writing its JSX there.
+export function renderedNodes(work: Work, component: ComponentWork): Node[] {
+  const found: Node[] = [];
+  ownNodes(component.fn, (node) => {
+    if (!isJsxExpression(node) || node.expression === undefined || isLiteralInitialiser(unwrap(node.expression)) || holdsJsx(node.expression)) return undefined;
+    const { parent } = node;
+    if (!isJsxAttribute(parent) || !isHostElement(work.tags, parent.parent.parent as JsxTagged)) found.push(node.expression);
+    return undefined;
+  });
+  return found;
+}
+
+export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>, rendered: ReadonlyMap<ComponentWork, readonly Type[]>): void {
   for (const component of work.components) {
     if (!component.live) continue;
     const others: JsxTagged[] = [];
@@ -166,7 +182,7 @@ export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>): 
       return undefined;
     });
     const type = props.get(component);
-    const given = type !== undefined && work.input.queries.holdsHtml(type);
+    const given = (type !== undefined && work.input.queries.holdsHtml(type)) || rendered.get(component)?.some((found) => work.input.queries.rendersHtml(found)) === true;
     component.hosts = given || others.length > 0;
     component.nested = given || others.some((opening) => factOf(work, opening)?.leaf !== true);
   }

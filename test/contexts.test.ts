@@ -5,15 +5,15 @@ import { build } from "../src/build/index.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
 import { idOf } from "../src/compiler/analyse/ids.ts";
 import { format } from "../src/compiler/diagnostics/index.ts";
-import { $b, $get, $h, $k, $o, $p, $t, $x, $xl, createContext, finish, type Html, type Part, type RenderContext, write } from "../src/render/index.ts";
+import { $b, $get, $h, $k, $o, $p, $t, $x, createContext, finish, type Html, type Part, type RenderContext, write } from "../src/render/index.ts";
 import { type Emitter, openEmitter } from "./helpers/emit.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
 const site: SiteInfo = { site: "https://example.com", base: "/", urls: "directory", assetsDir: "_stato", routes: [] };
 
 describe("a context in the render", () => {
-  const Theme = $x("Theme");
-  const Config = $xl("Config", "qwerty");
+  const Theme = $x("Theme", undefined);
+  const Config = $x("Config", "qwerty");
   const get = (ctx: RenderContext, context: unknown): unknown => $get(ctx, context, "src/a.tsx", 10, 20, "2:3");
   const Read = ({ of }: { of: unknown }, ctx: RenderContext) => $h("<i>", $t(get(ctx, of)), "</i>");
   const read = (of: unknown) => $k(Read, { of });
@@ -31,8 +31,8 @@ describe("a context in the render", () => {
 
   test("the nearest provider wins, and its value ends where it does", async () => {
     assert.equal(await render($h(provided("a", read(Theme), provided("b", read(Theme)), read(Theme)))), "<i>a</i><i>b</i><i>a</i>");
-    const Default = $x("Default", undefined);
-    const Zero = $x("Zero", 0);
+    const Default = $x("Default", undefined, undefined);
+    const Zero = $x("Zero", undefined, 0);
     assert.equal(await render($h(read(Default), read(Zero))), "<i></i><i>0</i>");
   });
 
@@ -156,12 +156,12 @@ describe("a context in the compiler", () => {
     const id = idOf("live.tsx#Settings", 6);
     const { server, model, diagnostics } = emit("live.tsx");
     assert.deepEqual(diagnostics, []);
-    assert.ok(server.code.includes(`const Config = $xl("Config", "${id}");`), server.code);
+    assert.ok(server.code.includes(`const Config = $x("Config", "${id}");`), server.code);
     assert.ok(server.code.includes('$h("<form", $c($ctx, "'), server.code);
     assert.match(server.code, new RegExp(`\\$o\\(\\[Config\\], \\$h\\("<form", \\$c\\([^\\n]*\\$load\\), " data-x=\\\\"${id}\\\\">`));
     assert.match(server.code, /\$p\(\$ctx, Config, \{ size \}, \$h\("<b>x<\/b>"\), \$file, "11:8"\)/);
-    assert.deepEqual(model?.components.map(({ provides }) => provides.map(({ id, name }) => [id, name])), [[[id, "Config"]]]);
-    assert.ok(emit("live.tsx", { dev: true }).server.code.includes(`$xl("Config", "Settings_${id}")`));
+    assert.deepEqual(model?.components.map(({ channels }) => channels.filter(({ kind }) => kind === "provider").map(({ id, name }) => [id, name])), [[[id, "Config"]]]);
+    assert.ok(emit("live.tsx", { dev: true }).server.code.includes(`$x("Config", "Settings_${id}")`));
   });
 
   test("a tag named X.Provider is a provider when X is imported", () => {

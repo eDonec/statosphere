@@ -39,9 +39,17 @@ const openingOf = (element: HostElement): JsxTagged => (isJsxElement(element) ? 
 
 export const isFilled = (node: Node | undefined): node is Node => node !== undefined && !isLiteralInitialiser(unwrap(node));
 
+// The parents the HTML parser adds when they are missing, which would move the elements the browser fills.
+const parents: ReadonlyMap<string, readonly string[]> = new Map([
+  ["tr", ["tbody", "thead", "tfoot"]],
+  ["td", ["tr"]],
+  ["th", ["tr"]],
+  ["col", ["colgroup"]],
+]);
+
 // The element of a static component that a client-list row uses. The browser fills it in place, so its structure has to be fixed.
 export function partElement(tree: SourceFile, file: string, name: string): HostElement {
-  const fn = componentFunctions(tree).get(name === "default" ? "" : name) ?? componentFunctions(tree).get(name);
+  const fn = componentFunctions(tree).get(name === "default" ? "" : name);
   const no = (node: Node, what: string): never => refuseAt(tree, file, node, `${what} in the component \`${name}\`, which a client-list row uses,`, "none");
   if (fn === undefined) return no(tree, "A declaration the compiler cannot follow");
   if (fn.modifiers?.some(({ kind }) => kind === SyntaxKind.AsyncKeyword) === true) no(fn, "`async`");
@@ -64,6 +72,11 @@ export function partElement(tree: SourceFile, file: string, name: string): HostE
   walk(root, (node) => {
     if (isJsxFragment(node)) no(node, "A fragment");
     if ((isJsxElement(node) || isJsxSelfClosingElement(node)) && !isHostTag(openingOf(node))) no(node, "A component or a tag held in a variable");
+    if ((isJsxElement(node) || isJsxSelfClosingElement(node)) && isJsxElement(node.parent) && node !== root) {
+      const wanted = parents.get(jsxTagName(openingOf(node)));
+      const list = wanted?.map((tag, index) => `${index === 0 ? "" : index === wanted.length - 1 ? " or " : ", "}a \`<${tag}>\``).join("");
+      if (wanted?.includes(jsxTagName(node.parent.openingElement)) === false) no(node, `A \`<${jsxTagName(openingOf(node))}>\` that is not in ${list}`);
+    }
     if (!isJsxExpression(node) || !isFilled(node.expression)) return undefined;
     if (holdsJsx(node.expression)) no(node, "JSX in an expression");
     if (isJsxElement(node.parent) && significant(node.parent.children).length > 1) no(node, "A text beside other children, rather than one template literal,");
@@ -166,7 +179,7 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact): {
   return { part: { marker: -1, tag, file, name: fact.name, literals }, filled };
 }
 
-function literalText({ initializer }: JsxAttribute): string {
+export function literalText({ initializer }: JsxAttribute): string {
   if (initializer === undefined) return "true";
   if (isJsxExpression(initializer)) return initializer.expression?.getText() ?? "undefined";
   return JSON.stringify(decodeReferences((initializer as { text: string } & Node).text));

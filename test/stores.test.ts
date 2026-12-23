@@ -121,5 +121,10 @@ describe("a store in the build", () => {
     assert.deepEqual(run(theme, {}, true), first);
   });
 
+  test("a stored object is not written, and does not stop the attributes after it", () => {
+    const reflected = ['["localStorage","t",1,[["a","data-a","x"],["b","data-b","y"]]]'];
+    assert.deepEqual(run(reflected, { t: '[1,{"a":{"toString":1},"b":"z"}]' }), { "data-b": "z" });
+  });
+
   test("a page that mirrors nothing gets no script", () => assert.equal(reflectScript([]), ""));
 });

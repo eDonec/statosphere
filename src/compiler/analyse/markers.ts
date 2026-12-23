@@ -1,3 +1,4 @@
+import { foreignElements } from "../html-tables.ts";
 import { isJsxElement, isJsxExpression, isJsxSelfClosingElement, isMapCallback, type Node } from "../ts/nodes.ts";
 import { hostElementOf, isFunctionLike } from "./components.ts";
 import { type ComponentWork, contains, type HostElement, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
@@ -14,7 +15,7 @@ export function isHtml(work: Work, element: Node, root: HostElement): boolean {
     const host = hostElementOf(work, current);
     if (host !== undefined) {
       const [tag] = hostNames(work.tags, isJsxSelfClosingElement(host) ? host : host.openingElement) ?? [];
-      if (tag === "svg" || tag === "math") return false;
+      if (foreignElements.has(tag ?? "")) return false;
     }
     if (current === root) return true;
   }

@@ -27,9 +27,9 @@ import type { Queries, Type } from "../ts/queries.ts";
 import type { Session } from "../ts/session.ts";
 import { type BranchForm, setConditionals } from "./branches.ts";
 import { checkReserved, findBindings, setShapes } from "./bindings.ts";
-import { buildCaptures, type CapturedFields, checkCaptureTypes, type Names, resolveNames, setIslands } from "./captures.ts";
+import { buildCaptures, type CapturedFields, checkCaptureTypes, type Names, reachStores, resolveNames, setIslands } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
-import { findComponents, setNested } from "./components.ts";
+import { findComponents, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
 import type { Facts, SharedFact } from "./facts.ts";
 import { delegateLoops, findHandlers, handlerProps } from "./events.ts";
@@ -61,7 +61,6 @@ import type {
   MarkedElement,
   ModuleModel,
   Projection,
-  ProvidedContext,
   Range,
   Received,
   Ref,
@@ -75,7 +74,7 @@ import type {
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
 import { resolveMembers, type ResourceWork } from "./resource.ts";
 import { findRuns } from "./runs.ts";
-import { checkState, readState } from "./state.ts";
+import { checkState, checkStateCount, readState } from "./state.ts";
 import { checkLiveTags, findTags, isHostElement } from "./tags.ts";
 
 export interface AnalyseInput {
@@ -175,7 +174,7 @@ export interface ComponentSyntax {
   marked: Map<Node, number>;
   direct: Set<Handler>;
   // The declarations that `$use` starts, with the name of the live context.
-  consumers: Map<Node, string>;
+  consumers: Map<number, string>;
 }
 
 export interface ComponentWork {
@@ -213,7 +212,6 @@ export interface ComponentWork {
   passive: boolean;
   reflects: readonly string[];
   channels: ChannelWork[];
-  provides: ProvidedContext[];
   syntax: ComponentSyntax;
 }
 
@@ -356,7 +354,8 @@ function typesStep(
   bindingNodes: readonly Node[],
   props: ReadonlyMap<ComponentWork, Node>,
 ): void {
-  const nodes = [...captureNodes, ...bindingNodes, ...props.values()];
+  const rendered = new Map(liveComponents(work).map((component) => [component, renderedNodes(work, component)]));
+  const nodes = [...captureNodes, ...bindingNodes, ...props.values(), ...[...rendered.values()].flat()];
   retryOnce(work, () => {
     const types = typesOf(work, nodes);
     work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
@@ -364,7 +363,8 @@ function typesStep(
     checkControls(work, types);
     if (hasErrors(work)) return;
     setShapes(work, types);
-    setNested(work, new Map([...props].map(([component, node]) => [component, types.get(node) as Type])));
+    const typeOf = (node: Node): Type => types.get(node) as Type;
+    setNested(work, new Map([...props].map(([component, node]) => [component, typeOf(node)])), new Map([...rendered].map(([component, found]) => [component, found.map(typeOf)])));
   });
 }
 
@@ -405,6 +405,10 @@ export function analyse(input: AnalyseInput): Analysis {
   if (hasErrors(work)) return finish();
   if (liveComponents(work).length === 0) {
     placeStaticRefs(work);
+    if (work.module.stores.length > 0) {
+      const nodes = candidates(work);
+      reachStores(work, resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName)));
+    }
     return finish();
   }
 
@@ -412,6 +416,7 @@ export function analyse(input: AnalyseInput): Analysis {
   const resolved = new Map(resolveMembers(work, resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName))));
   resolveProps(work, resolved);
   resolveShared(work, resolved);
+  checkStateCount(work);
   const names: Names = resolved;
   if (hasErrors(work)) return finish();
   checkLiveProps(work, names);

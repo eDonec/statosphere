@@ -2,12 +2,11 @@ import type { Channel, ComponentModel, FlushBlock, StateVariable } from "../anal
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
 import { indent, type Rewrite } from "./attach.ts";
-import { effectMask } from "./effects.ts";
+import { hasControls } from "./controls.ts";
+import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
 
 const isShared = ({ origin }: StateVariable): boolean => origin === "store" || origin === "context";
-
-export const maskOfStates = (states: readonly StateVariable[]): number => states.reduce((mask, { bit }) => mask | (1 << bit), 0);
 
 // What the flush of a component writes or runs for: the bits its bindings, branches, lists and effects read.
 export function readsInFlush(component: ComponentModel): number {
@@ -21,11 +20,11 @@ export function sharedReads(component: ComponentModel): StateVariable[] {
 }
 
 export const liveReads = (component: ComponentModel): boolean =>
-  (readsInFlush(component) & maskOfStates(component.states.filter(({ origin }) => origin === "live"))) !== 0;
+  component.states.some(({ origin, bit }) => origin === "live" && (readsInFlush(component) & (1 << bit)) !== 0);
 
 // The channels this component can change: in its own code, or when a browser restores a control.
 const sentMask = (component: ComponentModel): number =>
-  component.assignments.reduce((all, assignment) => all | assignment.sends, 0) | component.controls.reads.reduce((all, { mask }) => all | sendsOf(component, mask), 0);
+  [...component.assignments, ...component.controls.reads].reduce((all, { mask }) => all | sendsOf(component, mask), 0);
 
 export const sends = (component: ComponentModel): boolean => sentMask(component) !== 0;
 
@@ -37,7 +36,7 @@ function heard(component: ComponentModel): Channel[] {
 
 // A component that only assigns one channel tells its readers after every run, with nothing to remember.
 export const onlySends = (component: ComponentModel): boolean =>
-  sends(component) && component.channels.length === 1 && component.channels[0]?.kind !== "provider" && component.flush.blocks.length === 0 && effectMask(component) === 0 && !component.dev && component.assignments.every((assignment) => assignment.sends !== 0);
+  sends(component) && component.channels.length === 1 && component.channels[0]?.kind !== "provider" && component.flush.blocks.length === 0 && effectMask(component) === 0 && !component.dev && component.assignments.every((assignment) => sendsOf(component, assignment.mask) !== 0);
 
 export const keepsSends = (component: ComponentModel): boolean => sends(component) && !onlySends(component);
 
@@ -65,7 +64,7 @@ export function writeProviders(out: Splice, component: ComponentModel): void {
   if (provided.length === 0) return;
   const two = indent.repeat(2);
   const dirty = hasDirty(component);
-  for (const { at } of provided) out.insert(`${indent}const $y${at} = new Set();\n`);
+  for (const { at } of provided) out.insert(`${indent}const $y${at} = new Set(${needsFlush(component) ? "[$flush]" : ""});\n`);
   out.insert(`${indent}$provide($root, {\n`);
   for (const { id, fields, at } of provided) {
     out.insert(`${two}${id}: $store({\n`);
@@ -80,11 +79,14 @@ export function writeProviders(out: Splice, component: ComponentModel): void {
   out.insert(`${indent}});\n`);
 }
 
+export function writeSeen(out: Splice, component: ComponentModel, depth: string): void {
+  for (const { bit, name } of sharedReads(component)) out.insert(`${depth}Object.is($z${bit}, $z${bit} = ${name}) || ($dirty |= ${1 << bit});\n`);
+}
+
 export function writePull(out: Splice, component: ComponentModel): void {
-  const reads = sharedReads(component);
-  if (reads.length === 0 || !hasDirty(component)) return;
+  if (!pulls(component) || !isReentrant(component)) return;
   out.insert(`${indent}const $pull = () => {\n`);
-  for (const { bit, name } of reads) out.insert(`${indent}${indent}Object.is($z${bit}, $z${bit} = ${name}) || ($dirty |= ${1 << bit});\n`);
+  writeSeen(out, component, indent.repeat(2));
   out.insert(`${indent}${indent}return $dirty;\n${indent}};\n`);
 }
 
@@ -95,7 +97,6 @@ export function writeSends(out: Splice, component: ComponentModel, depth: string
     out.insert(`${depth}$y0.forEach(($f) => $f());\n`);
     return;
   }
-  if (!sends(component)) return;
   const told = heard(component);
   component.channels.forEach((channel, at) => {
     const bit = 1 << at;
@@ -109,7 +110,7 @@ export function writeSends(out: Splice, component: ComponentModel, depth: string
 export function writeJoin(out: Splice, component: ComponentModel): void {
   const told = heard(component);
   component.channels.forEach((channel, at) => {
-    if (told.includes(channel)) out.insert(`${indent}$y${at}.add($flush);\n`);
+    if (channel.kind !== "provider" && told.includes(channel)) out.insert(`${indent}$y${at}.add($flush);\n`);
   });
   if (sharedReads(component).length > 0) out.insert(`${indent}$flush();\n`);
 }
@@ -135,7 +136,7 @@ const isPlain = (block: FlushBlock): boolean => block.mask === undefined;
 
 // A push writes the bindings in place when they all read the same props and nothing else can start a flush.
 export function receivesInPlace(component: ComponentModel): boolean {
-  return component.passive && !component.dev && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
+  return component.passive && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
 }
 
 export function writeLiveState(out: Splice, component: ComponentModel): void {

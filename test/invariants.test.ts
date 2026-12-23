@@ -9,6 +9,7 @@ import { build } from "../src/build/index.ts";
 import { listFiles } from "../src/build/write.ts";
 import { rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
 import { compilerAttributes, voidElements } from "../src/compiler/html-tables.ts";
+import { runes } from "../src/compiler/ts/nodes.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
 type Tree = ReadonlyMap<string, Buffer>;
@@ -160,6 +161,10 @@ function innerHtmlUses(contents: Buffer): number {
   return contents.toString("latin1").split("innerHTML").length - 1;
 }
 
+function runeCalls(code: string): string[] {
+  return [...code.matchAll(/(?<![\w$.])(\$\w+)(?:\.\w+)?\(/g)].map(([, name]) => name as string).filter((name) => (runes as readonly string[]).includes(name));
+}
+
 function uncheckedUrls(code: string): string[] {
   const compared = /if \(\((\$u\d*) = \$safeUrl\(\1 === true \? "" : `\$\{\1\}`, (?:[01]|\$media)\)\) !== (\$\w+)\.getAttribute\(("[^"]+"|\$name)\)\) \2\.setAttribute\(\3, \1\);/g;
   return [...code.replace(compared, "").matchAll(/\.setAttribute\((?:"(href|src|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
@@ -305,6 +310,17 @@ describe("the output of examples/site", () => {
     assert.equal(innerHtmlUses(Buffer.from("root.innerHTML = html; el.innerHTML += x;")), 2);
     assert.equal(innerHtmlUses(Buffer.from([0, 255, ...Buffer.from("innerHTML"), 1])), 1);
     assert.equal(innerHtmlUses(Buffer.from("root.textContent = text; innerText")), 0);
+  });
+
+  test("no script of the output calls a rune", () => {
+    const scripts = [...first].filter(([path]) => path.endsWith(".js"));
+    assert.ok(scripts.length > 0);
+    for (const [path, bytes] of scripts) assert.deepEqual(runeCalls(bytes.toString("utf8")), [], path);
+  });
+
+  test("the rune scan finds a call, and not a member or a longer name", () => {
+    assert.deepEqual(runeCalls("export const a=$store({n:1});let c=$context.live();x=y+$state(1)"), ["$store", "$context", "$state"]);
+    assert.deepEqual(runeCalls("a.$store(1);$stores(2);x$store(3);$store;"), []);
   });
 
   test("every URL attribute a fixture's client code sets goes through safeUrl", () => {

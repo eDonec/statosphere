@@ -1,8 +1,8 @@
-import { $a, $c, $get, $h, $k, $o, $p, $t, $url, $v, $xl, type RenderContext } from "statosphere/render";
+import { $a, $c, $get, $h, $k, $o, $p, $t, $url, $v, $x, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
-export const Config = $xl("Config", "dpxlti");
+export const Config = $x("Config", "dpxlti");
 
 export function Configurator({ children }: { children: Children }, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);

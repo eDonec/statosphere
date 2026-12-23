@@ -34,16 +34,9 @@ export interface StoreModel {
 // A context this module declares. `call` is the call of `$context` or `$context.live`.
 export interface ContextModel {
   name: string;
-  live: boolean;
+  // Empty unless it is live.
   id: string;
   call: Range;
-}
-
-// A live context a component provides, and where its `Provider` element is.
-export interface ProvidedContext {
-  id: string;
-  name: string;
-  range: Range;
 }
 
 export interface ComponentModel {
@@ -79,7 +72,6 @@ export interface ComponentModel {
   clients: readonly ClientBody[];
   controls: Controls;
   flush: FlushPlan;
-  provides: readonly ProvidedContext[];
   // The live props in the order they are declared, which is the order a parent pushes them in.
   receives: readonly Received[];
   // An instance runs client code only when its parent passes it a live value.
@@ -179,8 +171,6 @@ export interface Wait {
 export interface Assignment {
   range: Range;
   mask: number;
-  // The channels that must hear of it, by position.
-  sends: number;
   form: "set" | "prefix" | "postfix" | "pattern" | "loop";
   name: string;
   target: Range;

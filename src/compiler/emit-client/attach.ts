@@ -206,8 +206,11 @@ export function selectorText(component: ComponentModel, marker: number): string 
 // A child of the same component is a root itself.
 export const passesDown = (component: ComponentModel): boolean => component.bindings.some(({ target }) => target.kind === "pass");
 
+const isPassed = (component: ComponentModel, marker: number): boolean =>
+  component.bindings.some(({ element, target }) => element === marker && target.kind === "pass");
+
 const isPlainLookup = (component: ComponentModel, { marker, scope, each }: MarkedElement): boolean =>
-  scope === undefined && each === "one" && !component.nested && sideOf(component, marker) !== marker;
+  scope === undefined && each === "one" && !component.nested && !isPassed(component, marker) && sideOf(component, marker) !== marker;
 
 export function sharesLookup(component: ComponentModel, used: ReadonlySet<number>): boolean {
   return component.elements.filter((element) => used.has(element.marker) && isPlainLookup(component, element)).length >= 3;
@@ -228,8 +231,7 @@ export function templateSelector(component: ComponentModel, marker: number): str
 
 export function markerSelector(component: ComponentModel, marker: number): string {
   const text = selectorText(component, marker);
-  const pass = component.bindings.some(({ element, target }) => element === marker && target.kind === "pass");
-  return JSON.stringify(pass ? text.replace("data-r", "data-o") : text);
+  return JSON.stringify(isPassed(component, marker) ? text.replace("data-r", "data-o") : text);
 }
 
 function refLocal(component: ComponentModel, ref: Ref): string {

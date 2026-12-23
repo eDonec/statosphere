@@ -27,7 +27,7 @@ function writeMember(out: Splice, component: ComponentModel, resource: Resource,
   const name = memberLocal(resource, member);
   const at = { start: resource.site.start, end: resource.site.start };
   const mask = 1 << (resource.bit + states.indexOf(member));
-  const assignment: Assignment = { range: at, mask, sends: 0, form: "set", name, target: at, operator: "", value: undefined, used: false, late: false, toggles: false, interrupted: false };
+  const assignment: Assignment = { range: at, mask, form: "set", name, target: at, operator: "", value: undefined, used: false, late: false, toggles: false, interrupted: false };
   const write = (): void => out.insert(`${name} = ${value}`, at.start);
   out.insert(depth);
   if (hasDirty(component)) writeAssignment(out, component, assignment, write);

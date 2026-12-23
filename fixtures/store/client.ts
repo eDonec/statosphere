@@ -41,13 +41,9 @@ export function $Drawer($root) {
     cart.items.some(($x, $n) => `${$k2($x, $n)}` === $key && ($it = [$x, $n]));
     return $it;
   };
-  const $pull = () => {
+  const $flush = () => {
     Object.is($z1, $z1 = cart.open) || ($dirty |= 2);
     Object.is($z2, $z2 = cart.items) || ($dirty |= 4);
-    return $dirty;
-  };
-  const $flush = () => {
-    $pull();
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 2) {

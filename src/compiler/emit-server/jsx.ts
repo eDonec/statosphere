@@ -338,6 +338,7 @@ function rawTextPieces(e: ServerEmit, tag: string, children: readonly Child[], p
     e.helpers.add("$r");
     e.out.insert(`$r($ctx, ${literal(tag)}, $file, ${first.node.getStart()}, ${last.node.end}`);
     for (const child of children) {
+      if (e.side === "off" && isJsxExpression(child.node) && e.live?.isBinding(child.node.expression as Expression) === true) continue;
       e.out.insert(", ");
       if (child.text !== undefined) e.out.insert(literal(decodeReferences(child.text)));
       else if (isJsxExpression(child.node)) e.emitNode(child.node.expression as Expression);

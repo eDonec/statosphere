@@ -145,12 +145,8 @@ function contextOf(value: unknown, what: string, file: string, position: string)
   throw new Error(`${file}:${position}: ${what} is ${given}, not a context. A context is made by \`$context\` or \`$context.live\`.`);
 }
 
-export function $x(name: string, ...fallback: readonly unknown[]): Context {
-  return new Context(name, undefined, fallback);
-}
-
-export function $xl(name: string, id: string): Context {
-  return new Context(name, id, []);
+export function $x(name: string, id: string | undefined, ...fallback: readonly unknown[]): Context {
+  return new Context(name, id, fallback);
 }
 
 // `ctx` is the context of the component that holds the element, whose strategy its root has.

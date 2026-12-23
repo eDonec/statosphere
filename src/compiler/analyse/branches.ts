@@ -136,6 +136,7 @@ function constantOf(component: ComponentWork, names: Names, node: Node): Known {
   const found = unwrapAll(node);
   if (isLiteralInitialiser(found)) return literalValue(found);
   const state = stateOf(names, found);
+  if (state?.origin !== undefined) return undefined;
   if (state !== undefined) {
     const initial = component.syntax.initials.get(state);
     if (initial === undefined) return { value: memberOf(component, state)?.member === "loading" ? false : undefined };
