@@ -1,4 +1,4 @@
-import { $a, $c, $h, $t, $v, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $k, $t, $v, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -21,7 +21,7 @@ export function Badge($props: unknown, $ctx: RenderContext, $load?: string) {
   let n = 0;
 
   return (
-    $h("<p class=\"badge\"", $c($ctx, "wgdd", $file, [], [], $load), ">", $t(Label({ text: "clicks" }, $ctx)), "<button data-r=\"wgdd0\">", $t(n), "</button></p>")
+    $h("<p class=\"badge\"", $c($ctx, "wgdd", $file, [], [], $load), ">", $k(Label, { text: "clicks" }), "<button data-r=\"wgdd0\">", $t(n), "</button></p>")
   );
 }
 
@@ -30,7 +30,7 @@ export function Tally($props: unknown, $ctx: RenderContext, $load?: string) {
   let count = 0;
 
   return (
-    $h("<div class=\"tally\"", $c($ctx, "jwke", $file, [], [], $load), ">", $t(Panel({ title: "Tally", children: $h("<button data-r=\"jwke0\">Add</button><button data-r=\"jwke1\">Reset</button><output data-r=\"jwke2\">", $t(count), "</output>") }, $ctx)), "</div>")
+    $h("<div class=\"tally\"", $c($ctx, "jwke", $file, [], [], $load), ">", $k(Panel, { title: "Tally", children: $h("<button data-r=\"jwke0\">Add</button><button data-r=\"jwke1\">Reset</button><output data-r=\"jwke2\">", $t(count), "</output>") }), "</div>")
   );
 }
 
@@ -57,6 +57,6 @@ export function Tree({ label, children }: { label: string; children?: Children }
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Panel({ title: "Outer", children: $h($t(Panel({ title: "Inner", children: $h("Inner text") }, $ctx))) }, $ctx)), $t(Badge({}, $ctx)), $t(Tally({}, $ctx)), $t(Menu({ items: ["a", "b"], children: $h($t(Menu({ items: ["c"] }, $ctx))) }, $ctx)), $t(Tree({ label: "outer", children: $h($t(Tree({ label: "inner" }, $ctx))) }, $ctx)), "</main>")
+    $h("<main>", $k(Panel, { title: "Outer", children: $h($k(Panel, { title: "Inner", children: $h("Inner text") })) }), $k(Badge, {}), $k(Tally, {}), $k(Menu, { items: ["a", "b"], children: $h($k(Menu, { items: ["c"] })) }), $k(Tree, { label: "outer", children: $h($k(Tree, { label: "inner" })) }), "</main>")
   );
 }

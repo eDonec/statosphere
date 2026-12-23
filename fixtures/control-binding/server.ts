@@ -1,4 +1,4 @@
-import { $a, $b, $c, $h, $select, $t, $textarea, $v, type RenderContext } from "statosphere/render";
+import { $a, $b, $c, $h, $k, $select, $t, $textarea, $v, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export function Search($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
@@ -32,6 +32,6 @@ export function Order({ plans, extras }: { plans: string[]; extras: string[] }, 
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Search({}, $ctx)), $t(Order({ plans: ["free", "pro"], extras: ["a", "b"] }, $ctx)), "<textarea>", $textarea("a < b"), "</textarea></main>")
+    $h("<main>", $k(Search, {}), $k(Order, { plans: ["free", "pro"], extras: ["a", "b"] }), "<textarea>", $textarea("a < b"), "</textarea></main>")
   );
 }

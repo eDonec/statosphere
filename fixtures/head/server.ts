@@ -1,4 +1,4 @@
-import { $a, $h, $head, $t, $u, type RenderContext } from "statosphere/render";
+import { $a, $h, $head, $k, $t, $u, type RenderContext } from "statosphere/render";
 import { Head as DocumentHead } from "statosphere";
 const $file = "input.tsx";
 
@@ -12,6 +12,6 @@ function Summary({ text }: { text: string }, $ctx: RenderContext) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<article>", $head($ctx, [["title", $h("<title>Post</title>")], ["meta:og:title", $h("<meta property=\"og:title\" content=\"Post\">")]]), "<h1>Post</h1>", $t(Summary({ text: "A post about heads." }, $ctx)), "</article>")
+    $h("<article>", $head($ctx, [["title", $h("<title>Post</title>")], ["meta:og:title", $h("<meta property=\"og:title\" content=\"Post\">")]]), "<h1>Post</h1>", $k(Summary, { text: "A post about heads." }), "</article>")
   );
 }

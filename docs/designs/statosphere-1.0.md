@@ -1406,8 +1406,10 @@ What emit-server writes:
     with children outside a component is refused, like a URL attribute,
     because `$r` needs the render context.
 *   **A component** `<C a={1}>…</C>` becomes
-    `$t(C({ a: 1, children: $h(…) }, $ctx))`. A component may return any child
-    value, so its result goes through `$t` like any other child.
+    `$k(C, { a: 1, children: $h(…) })`, which calls `C` when the HTML around
+    it is written, with a context made at that place (Alternative T). A
+    component may return any child value, so `$k` passes its result through
+    `$t` like any other child.
 *   **The hidden parameter** is named `$ctx`, has the type `RenderContext` and
     is the second parameter of every component function. A component written
     with no parameter gains `$props: unknown, $ctx: RenderContext`. JSX in a
@@ -1494,7 +1496,7 @@ function Field({ label }: { label: string }, $ctx: RenderContext) {
 
 export default function Page({ url }: PageProps, $ctx: RenderContext) {
   return (
-    $h("<main class=\"page\">", $head($ctx, [["title", $h("<title>Contact</title>")]]), "<a", $u("href", "/about/", $ctx, $file, 377, "a"), ">About</a>", $t(Field({ label: "Name & surname" }, $ctx)), "</main>")
+    $h("<main class=\"page\">", $head($ctx, [["title", $h("<title>Contact</title>")]]), "<a", $u("href", "/about/", $ctx, $file, 377, "a"), ">About</a>", $k(Field, { label: "Name & surname" }), "</main>")
   );
 }
 ```

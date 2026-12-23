@@ -12,6 +12,7 @@ import {
   $h,
   $head,
   $island,
+  $k,
   $l,
   $list,
   $n,
@@ -31,6 +32,7 @@ import {
   type Part,
   type RenderContext,
   serialise,
+  write,
 } from "../src/render/index.ts";
 import type { Row } from "../src/render/list.ts";
 import { raw } from "../src/render/raw.ts";
@@ -54,13 +56,11 @@ function later<T>(value: T, ms: number, order?: string[]): Promise<T> {
   );
 }
 
-async function html(value: Html | Promise<Html>): Promise<string> {
-  return (await value).html;
+async function part(value: Part, ctx: RenderContext = createContext(site)): Promise<string> {
+  return write(value, ctx);
 }
 
-async function part(value: Part): Promise<string> {
-  return await value;
-}
+const html = (value: Html, ctx?: RenderContext): Promise<string> => part(value.html, ctx);
 
 describe("escaping", () => {
   test("text escapes &, < and >", async () => {
@@ -85,14 +85,12 @@ describe("children", () => {
   test("two promise children that resolve in reverse order are written in source order", async () => {
     const order: string[] = [];
     const out = $h("<ul>", $t(later("first", 30, order)), $t(later("second", 5, order)), "</ul>");
-    assert.ok(out instanceof Promise);
     assert.equal(await html(out), "<ul>firstsecond</ul>");
     assert.deepEqual(order, ["second", "first"]);
   });
 
-  test("$h with no promise part returns Html at once", () => {
+  test("$h with no promise part holds its text at once", () => {
     const out = $h("<p>", $t("x"), "</p>");
-    assert.ok(out instanceof Html);
     assert.equal(out.html, "<p>x</p>");
   });
 
@@ -345,7 +343,7 @@ describe("$ctx.id()", () => {
       const id = $ctx.id();
       return $h("<p", $a("id", id), "></p>");
     }
-    const page = await html($h("<main>", $t(Late(ctx)), $t(Early(ctx)), "</main>"));
+    const page = await html($h("<main>", $t(Late(ctx)), $t(Early(ctx)), "</main>"), ctx);
     assert.ok(unwritten.length > 0);
     const done = finish(ctx, page);
     assert.equal(done.html, `<main><label for="s1"></label><input id="s1"><p id="s2"></p></main>`);
@@ -361,20 +359,20 @@ describe("$ctx.id()", () => {
 describe("$head", () => {
   test("a later title, meta by name or property and canonical link replace earlier ones; the rest is appended", async () => {
     const ctx = createContext(site);
-    const first = await $head(ctx, [
+    const first = await part($head(ctx, [
       ["title", $h("<title>Site</title>")],
       ["meta:description", $h(`<meta name="description" content="site">`)],
       ["meta:og:title", $h(`<meta property="og:title" content="Site">`)],
       [null, $h(`<link rel="icon" href="/icon.svg">`)],
       ["link:canonical", $h(`<link rel="canonical" href="https://example.com/">`)],
-    ]);
-    const second = await $head(ctx, [
-      ["title", later($h("<title>Post</title>") as Html, 10)],
+    ]));
+    const second = await part($head(ctx, [
+      ["title", $h("<title>", $t(later("Post", 10)), "</title>")],
       ["meta:description", $h(`<meta name="description" content="post">`)],
       ["meta:og:title", $h(`<meta property="og:title" content="Post">`)],
       [null, $h(`<meta name="robots" content="noindex">`)],
       ["link:canonical", $h(`<link rel="canonical" href="https://example.com/post/">`)],
-    ]);
+    ]));
     const done = finish(ctx, `<html><head>${first}</head><body>${second}</body></html>`);
     assert.equal(done.html, "<html><head></head><body></body></html>");
     assert.equal(
@@ -392,8 +390,8 @@ describe("$head", () => {
 
   test("later follows the order of the head tokens in the page, not the order of the calls", async () => {
     const ctx = createContext(site);
-    const called1 = await $head(ctx, [["title", $h("<title>One</title>")]]);
-    const called2 = await $head(ctx, [["title", $h("<title>Two</title>")], [null, $h("<style>a{}</style>")]]);
+    const called1 = await part($head(ctx, [["title", $h("<title>One</title>")]]));
+    const called2 = await part($head(ctx, [["title", $h("<title>Two</title>")], [null, $h("<style>a{}</style>")]]));
     const done = finish(ctx, `${called2}<p>${called1}</p>`);
     assert.equal(done.html, "<p></p>");
     assert.equal(done.usage.head, "<title>One</title><style>a{}</style>");
@@ -402,7 +400,7 @@ describe("$head", () => {
   test("id tokens inside head content get the page's numbers", async () => {
     const ctx = createContext(site);
     const id = ctx.id();
-    const token = await $head(ctx, [[null, $h("<meta", $a("content", id), ">")]]);
+    const token = await part($head(ctx, [[null, $h("<meta", $a("content", id), ">")]]));
     const done = finish(ctx, `${token}<p${$a("id", id)}></p>`);
     assert.equal(done.html, `<p id="s1"></p>`);
     assert.equal(done.usage.head, `<meta content="s1">`);
@@ -447,13 +445,13 @@ describe("the design's worked example", () => {
         "<a",
         $u("href", "/about/", $ctx, $file, 377, "a"),
         ">About</a>",
-        $t(Field({ label: "Name & surname" }, $ctx)),
+        $k(Field, { label: "Name & surname" }),
         "</main>",
       );
     }
 
     const ctx = createContext({ ...site, base: "" });
-    const page = await html(Page({ url: new URL("https://example.com/contact/") }, ctx));
+    const page = await html(Page({ url: new URL("https://example.com/contact/") }, ctx), ctx);
     const done = finish(ctx, page);
     assert.equal(
       done.html,
@@ -476,7 +474,7 @@ describe("$r, the children of <style> and <script>", () => {
 
   test("awaits promises", async () => {
     const ctx = createContext(site);
-    assert.equal(await $r(ctx, "script", "a.tsx", 0, 1, Promise.resolve("let a = 1 < 2;")), "let a = 1 < 2;");
+    assert.equal(await part($r(ctx, "script", "a.tsx", 0, 1, Promise.resolve("let a = 1 < 2;"))), "let a = 1 < 2;");
     assert.deepEqual(codes(ctx), []);
   });
 
@@ -489,7 +487,7 @@ describe("$r, the children of <style> and <script>", () => {
       ["script", "<!-- x"],
     ] as const) {
       const ctx = createContext(site);
-      await $r(ctx, tag, "src/pages/index.tsx", 10, 20, Promise.resolve(text));
+      await part($r(ctx, tag, "src/pages/index.tsx", 10, 20, Promise.resolve(text)));
       const [diagnostic] = finish(ctx, "").usage.diagnostics;
       assert.equal(diagnostic?.code, "SS2006", text);
       assert.deepEqual([diagnostic?.file, diagnostic?.start, diagnostic?.end], ["src/pages/index.tsx", 10, 20]);
@@ -737,7 +735,7 @@ describe("$b", () => {
     assert.equal(outer(1, -1), `<template data-t="abcd1"><p>${closed}</p></template><b>x</b><template data-t="abcd3"></template>`);
     assert.equal(outer(-1, -1), `<template data-t="abcd1"><p>${closed}</p></template><template data-t="abcd3"><b>x</b></template>`);
     const ctx = createContext(site);
-    assert.equal(await $b(ctx, "box.tsx", "3:7", 0, [side("", { html: () => later(new Html("<p></p>"), 1) })], true), '<p></p><template data-t="abcd1"></template>');
+    assert.equal(await part($b(ctx, "box.tsx", "3:7", 0, [side("", { html: () => later(new Html("<p></p>"), 1) })], true)), '<p></p><template data-t="abcd1"></template>');
     assert.deepEqual(finish(ctx, "").usage.diagnostics, []);
   });
 
@@ -745,7 +743,7 @@ describe("$b", () => {
     const mark = [' data-r="abcd1"', ' data-i="0"'];
     assert.equal(run(0, side('<p class="a">x</p>', { mark })).html, '<p class="a" data-r="abcd1" data-i="0">x</p>');
     const ctx = createContext(site);
-    const html = await $b(ctx, "box.tsx", "3:7", -1, [side("", { mark, html: () => later(new Html("<img>"), 1) })]);
+    const html = await part($b(ctx, "box.tsx", "3:7", -1, [side("", { mark, html: () => later(new Html("<img>"), 1) })]));
     assert.equal(html, '<template data-t="abcd1"><img data-r="abcd1" data-i="0"></template>');
   });
 
@@ -769,7 +767,8 @@ describe("$b", () => {
     };
     assert.throws(() => run(-1, side("", { html: fail })), check);
     const ctx = createContext(site);
-    await assert.rejects(async () => $b(ctx, "box.tsx", "3:7", -1, [side("", { html: async () => fail() })]), check);
+    await assert.rejects(part($b(ctx, "box.tsx", "3:7", -1, [side("", { html: async () => fail() })])), check);
+    await assert.rejects(part($b(ctx, "box.tsx", "3:7", -1, [side("", { html: () => $h($k(fail, {})) })])), check);
     const inner = side("", { html: fail });
     assert.throws(() => run(-1, side("", { name: "Outer", html: () => $h($b(ctx, "box.tsx", "3:7", -1, [inner])) })), check);
     assert.throws(() => run(0, side("", { html: fail })), (error) => error === thrown);
@@ -807,6 +806,76 @@ describe("$b", () => {
   });
 });
 
+describe("rendering from the top down", () => {
+  const order: string[] = [];
+  const Leaf = ({ name }: { name: string }) => {
+    order.push(name);
+    return $h(`<i>${name}</i>`);
+  };
+  const Box = ({ children }: { children: Html }) => {
+    order.push("Box");
+    return $h("<div>", $t(children), "</div>");
+  };
+
+  test("a component is called when the HTML around it is written, after the one that receives it", async () => {
+    order.length = 0;
+    const page = $h($k(Box, { children: $h($k(Leaf, { name: "a" }), $k(Leaf, { name: "b" })) }));
+    assert.deepEqual(order, []);
+    assert.equal(await html(page), "<div><i>a</i><i>b</i></div>");
+    assert.deepEqual(order, ["Box", "a", "b"]);
+  });
+
+  test("children written twice are rendered twice, each with ids of its own, and children never written are not rendered", async () => {
+    const Field = (_: object, ctx: RenderContext) => $h("<b", $a("id", ctx.id()), "></b>");
+    const Twice = ({ children }: { children: Html }) => $h($t(children), $t(children));
+    const Never = (_: { children: Html }) => $h("<hr>");
+    const ctx = createContext(site);
+    order.length = 0;
+    const text = await html($h($k(Twice, { children: $h($k(Field, {})) }), $k(Never, { children: $h($k(Leaf, { name: "x" })) })), ctx);
+    assert.equal(finish(ctx, text).html, '<b id="s1"></b><b id="s2"></b><hr>');
+    assert.deepEqual(order, []);
+  });
+
+  test("the props of a component are evaluated where they are written", async () => {
+    let count = 0;
+    const rows = ["a", "b"].map(() => {
+      count += 1;
+      return $h($k(Leaf, { name: String(count) }));
+    });
+    assert.equal(await html($h($k(Box, { children: $h($t(rows)) }))), "<div><i>1</i><i>2</i></div>");
+  });
+
+  test("a promise child that is never written does not stop the render, and one that is written fails it", async () => {
+    const failed = async (): Promise<string> => {
+      throw new Error("late");
+    };
+    const Never = (_: { children: Html }) => $h("<hr>");
+    assert.equal(await html($h($k(Never, { children: $h($t(failed())) }))), "<hr>");
+    await new Promise((done) => setTimeout(done, 5));
+    await assert.rejects(html($h($k(Box, { children: $h($t(failed())) }))), /^Error: late$/);
+  });
+
+  test("$k gives a component its props, a context, the load strategy and the parent's marker, and refuses what is no component", async () => {
+    const seen: unknown[] = [];
+    const Seen = (...given: unknown[]) => {
+      seen.push(given[0], given[2], given[3]);
+      return null;
+    };
+    assert.equal(await part($k(Seen, { a: 1 }, "visible", "abcd1")), "");
+    assert.deepEqual(seen, [{ a: 1 }, "visible", "abcd1"]);
+    assert.throws(() => $k(undefined, {}), /^Error: A component in this markup is undefined, not a function\.$/);
+  });
+
+  test("a bare branch writes the active side alone and calls no other", async () => {
+    const side = (name: string) => ({ marker: "", last: 0, name, start: 0, end: 0, html: () => $h($k(Leaf, { name })) });
+    const bare = (active: number) => part($b(createContext(site), "box.tsx", "3:7", active, [side("a"), side("b")], false, true));
+    order.length = 0;
+    assert.equal(await bare(1), "<i>b</i>");
+    assert.equal(await bare(-1), "");
+    assert.deepEqual(order, ["b"]);
+  });
+});
+
 describe("the value of a <select> and of a <textarea>", () => {
   test("marks the first option whose value or text is equal, and changes nothing when none is", () => {
     const options = '<option value="a">A</option><option value="b">B</option><option value="b">C</option>';
@@ -820,7 +889,7 @@ describe("the value of a <select> and of a <textarea>", () => {
   test("leaves an option inside a <template> alone, and waits for async children", async () => {
     const hidden = '<template data-t="abcd1"><option value="a">A</option></template>';
     assert.equal($select("a", hidden, '<option value="a">B</option>'), `${hidden}<option value="a" selected>B</option>`);
-    assert.equal(await $select("a", Promise.resolve("<option>a</option>")), "<option selected>a</option>");
+    assert.equal(await part($select("a", Promise.resolve("<option>a</option>"))), "<option selected>a</option>");
   });
 
   test("escapes the text of a <textarea> once and keeps its first newline", () => {
@@ -834,10 +903,10 @@ describe("the value of a <select> and of a <textarea>", () => {
 describe("$rows", () => {
   const skeleton = new Html("<li data-r=\"x1\"></li>");
   const li = (item: { id: unknown; name?: string }): ReturnType<typeof $row> => $row(item.id, new Html(`<li a=">" data-r="x1"><b>${item.name ?? ""}</b></li>`));
-  const rendered = async (items: readonly { id: unknown }[] | null | undefined, row = li) => {
+  const rendered = async (items: readonly { id: unknown }[] | null | undefined, row: (item: { id: unknown }) => Row | Promise<Row> = li) => {
     const ctx = createContext(site);
-    const part = await $rows(ctx, "src/a.tsx", 1, 2, "x0", items, row, skeleton);
-    return { html: part as string, codes: finish(ctx, "").usage.diagnostics.map(({ code, start, end }) => `${code} ${start} ${end}`) };
+    const html = await part($rows(ctx, "src/a.tsx", 1, 2, "x0", items, row, skeleton));
+    return { html, codes: finish(ctx, "").usage.diagnostics.map(({ code, start, end }) => `${code} ${start} ${end}`) };
   };
   const template = '<template data-t="x0"><li data-r="x1"></li></template>';
 
@@ -854,9 +923,9 @@ describe("$rows", () => {
   test("waits for rows that are promises, and keeps their order", async () => {
     const later = async (item: { id: unknown }): Promise<Row> => {
       if (item.id === 1) await new Promise((done) => setTimeout(done, 5));
-      return li(item) as Row;
+      return li(item);
     };
-    assert.match((await rendered([{ id: 1 }, { id: 2 }], later as typeof li)).html, /data-k="1".*data-k="2".*<template/);
+    assert.match((await rendered([{ id: 1 }, { id: 2 }], later)).html, /data-k="1".*data-k="2".*<template/);
   });
 
   test("reports SS2040 for a repeated key and a key of another type, and allows one item twice and any number of rows", async () => {
@@ -870,7 +939,7 @@ describe("$rows", () => {
 });
 
 describe("$list, $pick and the data island", () => {
-  const text = (part: unknown): string => (part as Html).html ?? part;
+  const text = (part: unknown): string => part as string;
   const li = (item: { id: unknown }): ReturnType<typeof $row> => $row(item.id, new Html(`<li a=">">${String(item.id)}</li>`));
   const render = (ids: readonly unknown[], shown: (rows: { id: unknown }[]) => { id: unknown }[] | null) => {
     const ctx = createContext(site);

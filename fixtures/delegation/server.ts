@@ -1,4 +1,4 @@
-import { $a, $c, $d, $h, $island, $t, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $h, $island, $k, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export function Events({ label }: { label: string }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
   $ctx.used($file);
@@ -26,6 +26,6 @@ export function Toggle($props: unknown, $ctx: RenderContext, $load?: string) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Events({ label: "n" }, $ctx)), $t(Toggle({}, $ctx)), "</main>")
+    $h("<main>", $k(Events, { label: "n" }), $k(Toggle, {}), "</main>")
   );
 }

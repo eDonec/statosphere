@@ -1,4 +1,4 @@
-import { $a, $b, $c, $d, $h, $island, $list, $pick, $row, $t, $v, type RenderContext } from "statosphere/render";
+import { $a, $b, $c, $d, $h, $island, $k, $list, $pick, $row, $t, $v, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 interface Person {
   id: number;
@@ -75,6 +75,6 @@ const people: Person[] = [
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(People({ people: people }, $ctx)), $t(Rows({ people: people }, $ctx)), $t(Colours({}, $ctx)), $t(Edits({ people: people }, $ctx)), $t(Levels({ data: null }, $ctx)), "</main>")
+    $h("<main>", $k(People, { people: people }), $k(Rows, { people: people }), $k(Colours, {}), $k(Edits, { people: people }), $k(Levels, { data: null }), "</main>")
   );
 }

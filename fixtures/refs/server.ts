@@ -1,4 +1,4 @@
-import { $c, $h, $t, type RenderContext } from "statosphere/render";
+import { $c, $h, $k, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export function Fields({ rows, hint }: { rows: string[]; hint: boolean }, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
@@ -26,6 +26,6 @@ export function Plain($props: unknown, $ctx: RenderContext) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Fields({ rows: ["a", "b"], hint: false }, $ctx)), $t(Plain({}, $ctx)), "</main>")
+    $h("<main>", $k(Fields, { rows: ["a", "b"], hint: false }), $k(Plain, {}), "</main>")
   );
 }

@@ -1,4 +1,4 @@
-import { $c, $h, $t, type RenderContext } from "statosphere/render";
+import { $c, $h, $k, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export function Switch($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
@@ -44,6 +44,6 @@ export function Mark($props: unknown, $ctx: RenderContext, $load?: string) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Switch({}, $ctx)), $t(Rows({ items: ["a", "b"] }, $ctx)), $t(Pair({}, $ctx)), $t(Mark({}, $ctx)), "</main>")
+    $h("<main>", $k(Switch, {}), $k(Rows, { items: ["a", "b"] }), $k(Pair, {}), $k(Mark, {}), "</main>")
   );
 }

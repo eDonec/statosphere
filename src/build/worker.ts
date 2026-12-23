@@ -2,15 +2,15 @@ import { getHeapStatistics } from "node:v8";
 import { type MessagePort, parentPort } from "node:worker_threads";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2002 from "../compiler/diagnostics/ss2002.ts";
-import { createContext, finish, type RenderContext } from "../render/context.ts";
-import { $t } from "../render/html.ts";
+import { createContext, finish } from "../render/context.ts";
+import { $k, Html, write } from "../render/html.ts";
 import { pageUrl, paramProblem, type Route, withBase } from "../router/routes.ts";
 import { createPathsStore, type PathsEntry } from "./paths-store.ts";
 import type { BuiltPage, Request, Response, SiteInfo, WorkerError } from "./protocol.ts";
 
 type Module = Readonly<Record<string, unknown>>;
 type RenderEntry = Readonly<Record<string, { module: Module; layouts: readonly Module[] }>>;
-type Component = (...args: readonly [props: unknown, ctx?: RenderContext]) => unknown;
+type Component = (props: unknown) => unknown;
 
 class SiteError extends Error {
   readonly diagnostic: Diagnostic | undefined;
@@ -105,12 +105,12 @@ function serve(port: MessagePort): void {
     const { params, props } = entry;
     const url = new URL(withBase(site.base, pageUrl(route, params, site.urls)), site.site);
     const ctx = createContext(site);
-    let result = await componentOf(modules.module, route.file)({ params, props, url }, ctx);
+    let html = $k(componentOf(modules.module, route.file), { params, props, url });
     for (let i = modules.layouts.length - 1; i >= 0; i -= 1) {
       const layout = componentOf(modules.layouts[i] as Module, route.layouts[i] ?? route.file);
-      result = await layout({ children: result, params, url }, ctx);
+      html = $k(layout, { children: new Html(html), params, url });
     }
-    return finish(ctx, await $t(result));
+    return finish(ctx, await write(html, ctx));
   };
 
   const renderFile = async (pattern: string, pages: readonly BuiltPage[]) => {

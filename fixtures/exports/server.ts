@@ -1,4 +1,4 @@
-import { $c, $h, $t, type RenderContext } from "statosphere/render";
+import { $c, $h, $k, $t, type RenderContext } from "statosphere/render";
 import { cwd } from "node:process";
 import { loadPosts } from "./posts.ts";
 const $file = "input.tsx";
@@ -37,6 +37,6 @@ export function Step($props: unknown, $ctx: RenderContext, $load?: string) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Step({}, $ctx)), "</main>")
+    $h("<main>", $k(Step, {}), "</main>")
   );
 }

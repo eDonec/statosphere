@@ -1,5 +1,5 @@
 import { decodeReferences } from "../compiler/html-tables.ts";
-import { escapeText, join, type Part } from "./html.ts";
+import { escapeText, join, map, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
 
 const isNothing = (value: unknown): boolean => value === undefined || value === null || value === false;
@@ -19,8 +19,7 @@ function choose(value: unknown, html: string): string {
 
 export function $select(value: unknown, ...children: readonly Part[]): Part {
   const html = join(children);
-  if (isNothing(value)) return html;
-  return typeof html === "string" ? choose(value, html) : html.then((done) => choose(value, done));
+  return isNothing(value) ? html : map(html, (text) => choose(value, text));
 }
 
 // The parser drops one newline after the opening tag.

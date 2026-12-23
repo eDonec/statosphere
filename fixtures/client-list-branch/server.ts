@@ -1,4 +1,4 @@
-import { $a, $b, $c, $d, $h, $island, $row, $rows, $t, type RenderContext } from "statosphere/render";
+import { $a, $b, $c, $d, $h, $island, $k, $row, $rows, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 interface Task {
   id: string;
@@ -36,6 +36,6 @@ export function Views({ tasks }: { tasks: Task[] }, $ctx: RenderContext, $load?:
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Tasks({ tasks: TASKS, label: "note" }, $ctx)), $t(Views({ tasks: TASKS }, $ctx)), "</main>")
+    $h("<main>", $k(Tasks, { tasks: TASKS, label: "note" }), $k(Views, { tasks: TASKS }), "</main>")
   );
 }

@@ -1,4 +1,4 @@
-import { $a, $c, $h, $t, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $k, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export function Derived({ max }: { max: number }, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
@@ -18,5 +18,5 @@ export function Derived({ max }: { max: number }, $ctx: RenderContext, $load?: s
 
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
-  return $h($t(Derived({ max: 10 }, $ctx)));
+  return $h($k(Derived, { max: 10 }));
 }

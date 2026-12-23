@@ -1,4 +1,4 @@
-import { $a, $c, $h, $t, $v, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $k, $t, $v, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -12,7 +12,7 @@ export function Clicks({ who }: { who: string }, $ctx: RenderContext, $load?: st
   let count = 0;
 
   return (
-    $h("<div class=\"clicks\"", $c($ctx, "oqol", $file, [], [], $load), "><output data-r=\"oqol0\">", $t(count), "</output><p>Clicked <span data-r=\"oqol1\">", $t(count), "</span> times by ", $t(who), ".</p>", $t(Card({ children: $h("<span data-r=\"oqol2\">", $t(count), "</span>") }, $ctx)), "<button data-r=\"oqol3\">+</button></div>")
+    $h("<div class=\"clicks\"", $c($ctx, "oqol", $file, [], [], $load), "><output data-r=\"oqol0\">", $t(count), "</output><p>Clicked <span data-r=\"oqol1\">", $t(count), "</span> times by ", $t(who), ".</p>", $k(Card, { children: $h("<span data-r=\"oqol2\">", $t(count), "</span>") }), "<button data-r=\"oqol3\">+</button></div>")
   );
 }
 
@@ -30,6 +30,6 @@ export function Picks({ items }: { items: { id: string }[] }, $ctx: RenderContex
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(Clicks({ who: "you" }, $ctx)), $t(Picks({ items: [{ id: "a" }, { id: "bc" }] }, $ctx)), "</main>")
+    $h("<main>", $k(Clicks, { who: "you" }), $k(Picks, { items: [{ id: "a" }, { id: "bc" }] }), "</main>")
   );
 }

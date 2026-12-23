@@ -1,4 +1,4 @@
-import { $a, $b, $c, $d, $h, $island, $row, $rows, $t, $url, type RenderContext } from "statosphere/render";
+import { $a, $b, $c, $d, $h, $island, $k, $row, $rows, $t, $url, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 interface Product {
   id: string;
@@ -48,6 +48,6 @@ export function Later($props: unknown, $ctx: RenderContext, $load?: string) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $t(ProductList({ products: PRODUCTS, currency: "euro" }, $ctx)), $t(InStock({ products: PRODUCTS }, $ctx)), $t(Later({}, $ctx)), "</main>")
+    $h("<main>", $k(ProductList, { products: PRODUCTS, currency: "euro" }), $k(InStock, { products: PRODUCTS }), $k(Later, {}), "</main>")
   );
 }

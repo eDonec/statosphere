@@ -1,14 +1,15 @@
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
-import { type RenderContext, stateOf } from "./context.ts";
+import { enter, type RenderContext, stateOf } from "./context.ts";
 
 export class Html {
-  readonly html: string;
-  constructor(html: string) {
+  readonly html: Part;
+  constructor(html: Part) {
     this.html = html;
   }
 }
 
-export type Part = string | Promise<string>;
+export type Text = string | Promise<string>;
+export type Part = Text | ((ctx: RenderContext) => Text);
 
 export function escapeText(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -18,20 +19,57 @@ export function escapeAttribute(text: string): string {
   return escapeText(text).replaceAll('"', "&quot;");
 }
 
-export function join(parts: readonly Part[]): string | Promise<string> {
-  if (!parts.some((part) => typeof part !== "string")) return parts.join("");
-  return Promise.all(parts).then((done) => done.join(""));
+const isString = (part: Part): part is string => typeof part === "string";
+
+export function write(part: Part, ctx: RenderContext): Text {
+  return typeof part === "function" ? part(ctx) : part;
 }
 
-export function $h(...parts: readonly Part[]): Html | Promise<Html> {
-  const joined = join(parts);
-  return typeof joined === "string" ? new Html(joined) : joined.then((done) => new Html(done));
+// A promise that nothing awaits, because its place is never written or another part failed first, must not stop the worker.
+function handled<T>(value: T): T {
+  if (value instanceof Promise) value.catch(() => undefined);
+  return value;
+}
+
+export function collect(parts: readonly Part[], finish: (texts: readonly string[]) => string): Part {
+  if (parts.every(isString)) return finish(parts);
+  return (ctx) => {
+    const texts = parts.map((part) => handled(write(part, ctx)));
+    return texts.every(isString) ? finish(texts) : Promise.all(texts).then(finish);
+  };
+}
+
+export function join(parts: readonly Part[]): Part {
+  return collect(parts, (texts) => texts.join(""));
+}
+
+export function map(part: Part, finish: (text: string) => string): Part {
+  return collect([part], ([text]) => finish(text as string));
+}
+
+export function later<T>(promise: Promise<T>, then: (value: T) => Part): Part {
+  handled(promise);
+  return (ctx) => promise.then((value) => write(then(value), ctx));
+}
+
+export function $h(...parts: readonly Part[]): Html {
+  return new Html(join(parts));
+}
+
+type Component = (props: object, ctx: RenderContext, load?: string, own?: string) => unknown;
+
+export function $k(tag: unknown, props: object, load?: string, own?: string): Part {
+  if (typeof tag !== "function") throw new Error(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
+  return (at) => {
+    const ctx = enter(at, tag.name, load);
+    return write($t((tag as Component)(props, ctx, load, own)), ctx);
+  };
 }
 
 export function $t(child: unknown): Part {
   if (child === true || child === false || child === null || child === undefined) return "";
   if (child instanceof Html) return child.html;
-  if (child instanceof Promise) return child.then($t);
+  if (child instanceof Promise) return later(child, $t);
   if (Array.isArray(child)) return join(child.map($t));
   return escapeText(String(child));
 }
@@ -51,7 +89,7 @@ export function $e(name: string, ...parts: readonly Part[]): Part {
 function rawPart(child: unknown): Part {
   if (child === true || child === false || child === null || child === undefined) return "";
   if (child instanceof Html) return child.html;
-  if (child instanceof Promise) return child.then(rawPart);
+  if (child instanceof Promise) return later(child, rawPart);
   if (Array.isArray(child)) return join(child.map(rawPart));
   return String(child);
 }
@@ -76,8 +114,5 @@ function checkRaw(ctx: RenderContext, tag: string, file: string, start: number, 
 }
 
 export function $r(ctx: RenderContext, tag: string, file: string, start: number, end: number, ...children: readonly unknown[]): Part {
-  const text = join(children.map(rawPart));
-  return typeof text === "string"
-    ? checkRaw(ctx, tag, file, start, end, text)
-    : text.then((done) => checkRaw(ctx, tag, file, start, end, done));
+  return map(join(children.map(rawPart)), (text) => checkRaw(ctx, tag, file, start, end, text));
 }
