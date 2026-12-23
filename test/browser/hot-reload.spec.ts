@@ -613,10 +613,13 @@ export function Shown() {
 `,
   "src/components/like.tsx": 'export function Like({ name }: { name: string }) {\n  let n = $state(0);\n  return <button class="like" onClick={() => (n += 1)}>{name + " " + n}</button>;\n}\n',
   "src/components/likes.tsx": 'import { Like } from "./like.tsx";\nexport function Likes() {\n  let names = $state(["a"]);\n  return <div><button class="more" onClick={() => (names = [...names, "b"])}>More</button>{names.map((name) => <p key={name}><Like name={name} /></p>)}</div>;\n}\n',
+  "src/components/chip.tsx": 'export function Chip({ name }: { name: string }) {\n  let n = $state(0);\n  return <li class="chip" onClick={() => (n += 1)}>{name + " " + n}</li>;\n}\n',
+  "src/components/chips.tsx": 'import { Chip } from "./chip.tsx";\nconst all = ["p", "q"];\nexport function Chips() {\n  let names = $state(["a"]);\n  let least = $state("");\n  return <div><button class="chips" onClick={() => { names = [...names, "b"]; least = "q"; }}>More</button><ul class="made">{names.map((name) => <Chip key={name} name={name} />)}</ul><ul class="kept">{all.filter((name) => name >= least).map((name) => <Chip key={name} name={name} />)}</ul></div>;\n}\n',
   "src/components/beat.tsx": 'import { cart } from "./cart.ts";\nimport { Pick } from "./pick.tsx";\nexport function Beat({ name }: { name: string }) {\n  const pick = $use(Pick);\n  $effect(() => {\n    const timer = setInterval(() => document.dispatchEvent(new CustomEvent("beat", { detail: name + 1 })), 20);\n    return () => clearInterval(timer);\n  });\n  return <s class="beat">{name + cart.n + pick.at}</s>;\n}\n',
   "src/components/beats.tsx": 'import { Beat } from "./beat.tsx";\nexport function Beats() {\n  let names = $state(["x"]);\n  return <div><button class="beats" onClick={() => (names = [...names, "y"])}>More</button>{names.map((name) => <p key={name}><Beat name={name} /></p>)}</div>;\n}\n',
   "src/pages/index.tsx": `import { Beats } from "../components/beats.tsx";
 import { Buy } from "../components/buy.tsx";
+import { Chips } from "../components/chips.tsx";
 import { Counter } from "../components/counter.tsx";
 import { Choose, Picker, Shown } from "../components/pick.tsx";
 import { Likes } from "../components/likes.tsx";
@@ -633,6 +636,7 @@ export default function Home() {
       <Stepper />
       <Picker><Choose /><Shown /><Beats /></Picker>
       <Likes />
+      <Chips />
     </main>
   );
 }
@@ -686,6 +690,29 @@ test("an edit to a component that a list's rows hold reaches each row once (shar
   await likes.nth(1).click();
   await expect(likes).toHaveText(["a 10", "b 20"]);
   expect(problems).toEqual([]);
+});
+
+test("an edit to a component that is the row of a list and of a projection reaches both once, and one that breaks the row is reported (shared)", async ({ page }) => {
+  const made = page.locator(".made .chip");
+  const kept = page.locator(".kept .chip");
+  await expect(made).toHaveText(["a 0"]);
+  project.edit("src/components/chip.tsx", "n += 1", "n += 10");
+  const countOf = async (): Promise<number> => Number((await kept.nth(1).textContent())?.slice(2));
+  await expect.poll(async () => {
+    const before = await countOf();
+    await kept.nth(1).click();
+    return (await countOf()) - before;
+  }).toBe(10);
+  await page.locator(".chips").click();
+  await made.nth(0).click();
+  await made.nth(1).click();
+  await made.nth(1).click();
+  await expect(made).toHaveText(["a 10", "b 20"]);
+  await expect(page.locator(".kept .chip:visible")).toHaveText([/^q /]);
+  project.edit("src/components/chip.tsx", "<li", "<><li");
+  project.edit("src/components/chip.tsx", "</li>", "</li></>");
+  await expect(page.locator("stato-overlay")).toContainText("SS1300");
+  problems = [];
 });
 
 test("an edit stops what the rows of a list had started, and starts it again once (shared)", async ({ page }) => {
