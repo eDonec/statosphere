@@ -1,6 +1,6 @@
 import ss1120 from "../compiler/diagnostics/ss1120.ts";
 import ss1320 from "../compiler/diagnostics/ss1320.ts";
-import { type RenderContext, reportOnce } from "./context.ts";
+import { type RenderContext, RenderProblem, reportOnce } from "./context.ts";
 import { $t, type Html, join, map, type Part, type Text, write } from "./html.ts";
 import { type Scan, scan } from "./scan.ts";
 
@@ -60,7 +60,7 @@ function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on:
 class HiddenSideError extends Error {}
 
 function hiddenError(error: unknown, file: string, at: string, side: Side): unknown {
-  if (error instanceof HiddenSideError) return error;
+  if (error instanceof HiddenSideError || error instanceof RenderProblem) return error;
   const reason = error instanceof Error ? error.message : String(error);
   const found = new HiddenSideError(
     `${file}:${at}: \`<${side.name}>\` in this branch could not be rendered: ${reason.replace(/\.$/, "")}. A side is rendered by the build whether or not it is shown, so everything it reads must have a value while it is hidden too, as in \`user?.name\`.`,

@@ -658,7 +658,7 @@ function clientOnlyImports(work: Work): void {
   for (const statement of work.input.tree.statements) {
     if (!isImportDeclaration(statement) || statement.importClause === undefined) continue;
     const bound = identifiersBound(statement);
-    if (bound.length === 0) continue;
+    if (bound.length === 0 || bound.some((name) => work.components.some(({ reflects }) => reflects.includes(name)))) continue;
     const used = bound.map((name) => uses.get(name) ?? { inside: 0, outside: 0 });
     if (used.every((count) => count.outside === 0) && used.some((count) => count.inside > 0)) {
       work.module.clientOnlyImports.push(rangeOf(statement));

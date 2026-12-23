@@ -316,6 +316,9 @@ Terms are defined in `SPEC.md` section 3.
 - A tag held in a variable is written `$e($n(Heading, ["h1", "h2"], $file, "4:6"), …)`: `$n` checks the value and `$e` writes the name in both tags around the parts, so the tag is evaluated once.
   Not a local variable or an arrow function around the element: the first would be shared by concurrent `async` renders, the second would break an `await` in the children. A void element needs no `$e`.
   The position is a line and a column, not an offset, because a render error has no source text to count lines in.
+- A tag `<X.Provider>` is a provider whatever `X` is, and becomes `$p`; `X` is known only at render when another module declares it, so `$p` and `$get` check it there and name the place.
+- `$context` becomes `$x(name, fallback)`, `$context.live` `$xl(name, id)` and `$use(X)` `$get($ctx, X, …)`; the render helper `$use` is the one of behaviours. The live id is `componentId` with six letters, so it follows the export name, and in dev it starts with the declared name.
+- `ComponentModel.provides` holds the live contexts a component's own nodes provide; `liveContextId` in `analyse/context.ts` is the one place that says whether a name is a live context. The emitters read `provides` for `$o` and for `data-x`, which stands after what `$c` writes.
 - `<Head>` is any tag whose name is a local binding of `Head` imported, not type-only, from `statosphere`; fragments among its children are flattened, and each remaining child is one entry.
   A `<meta>` key comes from `name`, else `property`; an expression value gives `"meta:" + (value)`; a `<link>` is canonical only for a constant `rel` that is `canonical` in any case.
 - The head token goes after the last direct child of the first `<head>` element that is a `<meta>` with `charset` or a constant `name` of `viewport` (any case), else straight after `<head>`; `headToken` in `emit-server/head.ts` is the one copy of its text, which `src/build/finalise.ts` imports.
@@ -396,6 +399,11 @@ Terms are defined in `SPEC.md` section 3.
 - A promise in the markup gets an empty `catch` when it is met, because its place may never be written and a rejection nobody handles stops the worker. The error is not lost where the place is written: the promise is awaited there.
 - A part can be written more than once, when children are. What a helper records (a slot of `$head`, the positions of `$list`) must therefore not change between two writes.
 - `$head` takes its slot when it is called and fills it when it is written, so every head entry is resolved before `finish`, which is synchronous.
+- `RenderContext` is a frame over the page's shared state: the names of the components around the place, the load strategy of the innermost one, and the providers above, each a linked list, so async components side by side never see each other's. `stateOf` gives the shared state.
+- `$p` takes the load strategy from the context of the component that holds the element, not from the place where it is written, which may be inside another component; `SS2030` reads it.
+- `$o` wraps the root of a component that provides live contexts and marks each as `outside`: `$get` inside the root finds that mark before an outer provider, and `$p` puts the value in front of it. The component's own `$get` runs before its root is written, so it reads the outer provider.
+- `SS2050` is thrown as a `RenderProblem`, because the component cannot go on without a value; the worker turns it into the diagnostics of a page with no HTML, which the build does not finalise. It passes through a hidden side of a branch unchanged. `SS2030` is only recorded, once per call of `$use`.
+- A fallback counts by its presence in the call, so `$context(undefined)` has one.
 - `finish` resolves a token only when its number is one its context issued, written without a leading zero; any other private-use text is left as it is.
 - In `mergeHead` (`head.ts`) a later entry with the same key takes the place of the earlier one, at the earlier one's position.
 - `$u` joins `base` with its trailing `/` removed, so `""` and `"/"` both mean the root.

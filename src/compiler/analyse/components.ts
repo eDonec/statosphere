@@ -21,7 +21,7 @@ import {
 import type { Type } from "../ts/queries.ts";
 import { type ComponentSyntax, type ComponentWork, type HostElement, rangeOf, reportAt, type Work } from "./index.ts";
 import { livePropsOf } from "./live-props.ts";
-import { usesShared } from "./shared.ts";
+import { reflectedBy, usesShared } from "./shared.ts";
 import { hostNames, isHostElement } from "./tags.ts";
 
 export function isFunctionLike(node: Node): boolean {
@@ -143,7 +143,9 @@ export function findComponents(work: Work): void {
       flush: { blocks: [], reentrant: false },
       receives: [],
       passive: false,
+      reflects: reflectedBy(work, node),
       channels: [],
+      provides: [],
       syntax: emptySyntax(),
     };
     work.components.push(component);

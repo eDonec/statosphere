@@ -17,6 +17,7 @@ export interface ModuleModel {
   clientExports: readonly (readonly Range[])[];
   clientOnlyImports: readonly Range[];
   stores: readonly StoreModel[];
+  contexts: readonly ContextModel[];
 }
 
 export interface StoreModel {
@@ -28,6 +29,21 @@ export interface StoreModel {
   version: string;
   migrate: Range | undefined;
   reflect: readonly { field: string; attribute: string }[];
+}
+
+// A context this module declares. `call` is the call of `$context` or `$context.live`.
+export interface ContextModel {
+  name: string;
+  live: boolean;
+  id: string;
+  call: Range;
+}
+
+// A live context a component provides, and where its `Provider` element is.
+export interface ProvidedContext {
+  id: string;
+  name: string;
+  range: Range;
 }
 
 export interface ComponentModel {
@@ -60,10 +76,13 @@ export interface ComponentModel {
   clients: readonly ClientBody[];
   controls: Controls;
   flush: FlushPlan;
+  provides: readonly ProvidedContext[];
   // The live props in the order they are declared, which is the order a parent pushes them in.
   receives: readonly Received[];
   // An instance runs client code only when its parent passes it a live value.
   passive: boolean;
+  // The stores with `reflect` that its code names.
+  reflects: readonly string[];
   channels: readonly Channel[];
 }
 

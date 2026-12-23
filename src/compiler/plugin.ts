@@ -269,8 +269,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
         const file = await resolveSite(specifier, importer);
         if (file === undefined) continue;
         files.set(`${importer}\n${specifier}`, file);
-        const { names, stars } = factsOf(file);
-        await follow(file, [...names.map((name) => name.specifier), ...stars]);
+        const { names, stars, uses } = factsOf(file);
+        await follow(file, [...names.map((name) => name.specifier), ...stars, ...uses]);
       }
     };
     await follow(path, specifiers);
@@ -506,7 +506,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const analysis = options.models().get(toRootPath(root, args.path));
     if (analysis === undefined) return undefined;
     const { model, source } = analysis;
-    if (!model.components.some((component) => component.live)) return undefined;
+    if (model.stores.length === 0 && !model.components.some((component) => component.live)) return undefined;
     const { code, ranges } = emitClient({ sourceText: source, model });
     const contents = options.sourceMaps === true ? withSourceMap(basename(args.path), source, code, ranges) : code;
     return { contents, loader: "ts", resolveDir: dirname(args.path) };

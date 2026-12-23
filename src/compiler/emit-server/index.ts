@@ -7,6 +7,7 @@ import { type Diagnostic, location } from "../diagnostics/index.ts";
 import { isUrlAttribute, rawTextElements } from "../html-tables.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
+  type CallExpression,
   type ComponentFunction,
   findJsxAttribute,
   isBlock,
@@ -20,6 +21,7 @@ import {
   isJsxElementLike,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
+  isLiveContextCall,
   jsxAttributeName,
   type JsxTagged,
   jsxTagName,
@@ -33,7 +35,7 @@ import {
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
 import { findHeadTarget } from "./head.ts";
-import { emitJsx, type LiveParts, literal, type Piece, type ServerEmit, type SideState } from "./jsx.ts";
+import { emitJsx, type LiveParts, literal, type Piece, positionOf, type ServerEmit, type SideState } from "./jsx.ts";
 import { markerParts, rootPart } from "./markers.ts";
 
 export interface EmitServerInput {
@@ -50,6 +52,8 @@ export interface EmitServerResult {
   ranges: readonly CopiedRange[];
   diagnostics: readonly Diagnostic[];
 }
+
+const data = (island: string | undefined): string => (island === undefined || island === "never" ? "" : `, $data = $island(${literal(island)})`);
 
 const lifecycleRunes: ReadonlySet<string | undefined> = new Set(["$effect", "$client"]);
 
@@ -120,15 +124,16 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
   );
   const bound = live.flatMap((component) => [...component.bindings, ...component.lists.flatMap(({ bindings }) => bindings)]).map(({ expression }) => expression);
   const inRows = live.flatMap(({ lists }) => lists).flatMap(({ conditionals }) => conditionals);
-  const ownerOf = (node: Node): ComponentModel => {
+  const ownerAt = (node: Node): ComponentModel | undefined => {
     const at = node.getStart();
-    return live.find(({ root }) => root.start <= at && at < root.end) as ComponentModel;
+    return live.find(({ root }) => root.start <= at && at < root.end);
   };
+  const ownerOf = (node: Node): ComponentModel => ownerAt(node) as ComponentModel;
   return {
     after(opening: JsxTagged): readonly Piece[] {
       const at = opening.getStart();
       const root = roots.get(at);
-      if (root !== undefined) return [() => rootPart(out, helpers, root, source)];
+      if (root !== undefined) return rootPart(out, helpers, root, source);
       const found = marked.get(at);
       return found === undefined ? [] : markerParts(out, helpers, found[0], found[1], source);
     },
@@ -136,7 +141,16 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const at = opening.getStart();
       return live.some((component) => component.root.start <= at && at < component.root.end);
     },
+    own(opening: JsxTagged): readonly Piece[] {
+      const found = marked.get(opening.getStart());
+      return found === undefined || roots.has(opening.getStart()) ? [] : markerParts(out, helpers, found[0], found[1], source, "data-o");
+    },
+    passive: (node: Node) => ownerAt(node)?.passive === true,
     island: (opening: JsxTagged) => (roots.get(opening.getStart())?.island ?? "never") !== "never",
+    provided(node: Node): readonly string[] {
+      const root = roots.get(node.getStart());
+      return root === undefined || !isAt(node, root.root) ? [] : [...new Set(root.provides.map(({ name }) => name))];
+    },
     projection(expression: Node): [Projection, number] | undefined {
       const inner = unwrapAll(expression);
       for (const { projections } of live) {
@@ -188,11 +202,16 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   });
   const headNames = headImportNames(tree);
   refuseContextOutsideComponents(tree, source, file, new Set(components), tags, headNames);
-  const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component.island]));
+  const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
+  const usedText = (fn: Node): string => {
+    const reflects = liveStarts.get(fn.getStart())?.reflects ?? [];
+    return `$ctx.used($file)${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
+  };
   for (const fn of components) {
-    const island = liveStarts.get(fn.getStart());
-    const data = island === undefined || island === "never" ? "" : `, $data = $island(${literal(island)})`;
-    const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${data}`;
+    const component = liveStarts.get(fn.getStart());
+    const island = component?.island;
+    const own = component !== undefined && component.receives.length > 0 ? ", $own?: string" : "";
+    const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(island)}`;
     const params = fn.parameters;
     const first = params[0];
     if (first?.dotDotDotToken !== undefined) {
@@ -220,7 +239,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const open = body.getStart() + 1;
     const statement = body.statements[0];
     const indent = statement === undefined ? undefined : indentBefore(source, statement.getStart());
-    insert(open, indent === undefined ? " $ctx.used($file);" : `\n${indent}$ctx.used($file);`);
+    insert(open, indent === undefined ? ` ${usedText(fn)};` : `\n${indent}${usedText(fn)};`);
   }
 
   const lastImport = imports.at(-1);
@@ -243,8 +262,22 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     emitNode: (node) => emitNode(node),
   };
   if (live !== undefined) e.helpers.add("$c");
+  if (input.model?.components.some(({ reflects }) => reflects.length > 0)) e.helpers.add("$reflects");
   if (input.model?.components.some(({ island }) => island !== "never")) e.helpers.add("$island");
   const clientOnly = new Set((input.model?.clientOnlyImports ?? []).map((range) => range.start));
+
+  const writeContext = (call: CallExpression): void => {
+    const context = input.model?.contexts.find((found) => isAt(call, found.call));
+    const helper = isLiveContextCall(call) ? "$xl" : "$x";
+    e.helpers.add(helper);
+    out.insert(`${helper}(${literal(context?.name ?? "")}`);
+    if (helper === "$xl") out.insert(`, ${literal(context?.id ?? "")}`);
+    for (const argument of call.arguments) {
+      out.insert(", ");
+      emitNode(argument);
+    }
+    out.insert(")");
+  };
 
   const plain = (node: Node): (() => void) | undefined => {
     if (isJsxElementLike(node)) return () => emitJsx(e, node);
@@ -261,6 +294,23 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
         if (initial === undefined) out.insert("undefined");
         else emitNode(initial);
         out.insert(", loading: false, error: undefined, refresh() {} }");
+      };
+    }
+    if (rune === "$context" && isCallExpression(node)) return () => writeContext(node);
+    if (rune === "$use" && isCallExpression(node)) {
+      return () => {
+        e.helpers.add("$get");
+        out.insert("$get($ctx, ");
+        for (const argument of node.arguments) emitNode(argument);
+        out.insert(`, $file, ${node.getStart()}, ${node.end}, ${positionOf(node)})`);
+      };
+    }
+    if (rune === "$store" && isCallExpression(node)) {
+      const { expression } = node;
+      return () => {
+        e.helpers.add("$store");
+        out.insert("$store");
+        emitRange(expression.end, node.end, node);
       };
     }
     if (rune === "$ref") return () => out.insert("undefined");
@@ -292,7 +342,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (binding !== undefined) return binding;
     if (!usedBodies.has(node)) return plain(node);
     return () => {
-      out.insert("($ctx.used($file), ");
+      out.insert(`(${usedText(node.parent)}, `);
       emitPlain(node);
       out.insert(")");
     };
