@@ -436,6 +436,7 @@ The same rules apply at build time and to bindings in the browser.
 - Strings and numbers are escaped (`&`, `<`, `>` in text; also `"` in attributes).
 - The children of `<style>` and `<script>` are the exception: they are written as they are, because the browser does not decode character references inside these two elements, so an escaped `>` or `&` would reach the CSS or the script as `&gt;` or `&amp;`. What could end the element early is refused instead (`SS2006`): `</style` inside `<style>`, and `</script` or `<!--` inside `<script>`, in any case. For JSON in a script, write `JSON.stringify(data).replaceAll("<", "\\u003c")`.
 - A character reference such as `&amp;` or `&copy;` in constant JSX text or a constant attribute on a host element is written as it stands. In a string that becomes a JavaScript value (a component prop, a URL attribute, a `<meta>` key) it is decoded as TypeScript decodes JSX strings: numeric references and the XHTML table of 253 names; any other name is left as written.
+- The HTML parser ignores a newline right after `<pre>`, `<textarea>` and `<listing>`. When the first child of one is an expression or a component whose text starts with a newline, the build writes one more, so the text arrives whole.
 - `true`, `false`, `null` and `undefined` render nothing.
 - Arrays render each item in order. Promises are awaited; siblings render concurrently and are written in source order.
 - `raw(html)` from `statosphere` inserts a string without escaping. It is build-time only; client code cannot call it (`SS1031`).
@@ -2011,6 +2012,9 @@ lint-rules/        the repository's own lint rules
 fixtures/
 examples/
   site/            the reference site used by browser tests
+  todomvc/         the app the TodoMVC suite tests
+  js-framework-benchmark/  the table js-framework-benchmark drives
+  edge-cases/      small components for the edge cases of lists, controls, events and escaping
 docs/
 ```
 

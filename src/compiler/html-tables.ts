@@ -59,6 +59,9 @@ export function isUrlAttribute(lowerName: string, tag: string): boolean {
 // SPEC.md section 7.4: the elements whose children are written as they are.
 export const rawTextElements: ReadonlySet<string> = new Set(["style", "script"]);
 
+// HTML Living Standard, 13.1.2.5: the parser ignores a newline right after the start tag of these.
+export const newlineEaters: ReadonlySet<string> = new Set(["pre", "textarea", "listing"]);
+
 // The tags of SVG and MathML that are not tags of HTML too, from the tag name maps of lib.dom.d.ts.
 export const foreignElements: ReadonlySet<string> = new Set([
   "animate", "animateMotion", "animateTransform", "circle", "clipPath", "defs", "desc", "ellipse", "feBlend", "feColorMatrix",

@@ -16,6 +16,7 @@ import {
   $l,
   $list,
   $n,
+  $nl,
   $pick,
   $r,
   $row,
@@ -909,8 +910,18 @@ describe("the value of a <select> and of a <textarea>", () => {
   test("escapes the text of a <textarea> once and keeps its first newline", () => {
     assert.equal($textarea("</textarea><b>&"), "&lt;/textarea&gt;&lt;b&gt;&amp;");
     assert.equal($textarea("\nx"), "\n\nx");
+    assert.equal($textarea("\r\nx"), "\n\r\nx");
     assert.equal($textarea(null), "");
     assert.equal($textarea(0), "0");
+  });
+
+  test("$nl keeps the first newline of what is written after a tag that drops one, whichever part brings it", async () => {
+    const kept = (...parts: readonly Part[]): Promise<string> => part($nl(...parts));
+    assert.equal(await kept($t("\nx")), "\n\nx");
+    assert.equal(await kept($t("\n\nx")), "\n\n\nx");
+    assert.equal(await kept($t(null), Promise.resolve("\ny")), "\n\ny");
+    assert.equal(await kept($t("x"), "\ny"), "x\ny");
+    assert.equal(await kept($t("")), "");
   });
 });
 
