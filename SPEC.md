@@ -2303,7 +2303,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **What the watcher ignores.** `node_modules`, `outDir` and names that start with a dot, except `.env` files ([18.1](#181-architecture)).
 - **A component inside another's root.** Swapping it restores the enclosing root too, when that one rendered elements inside it ([18.3](#183-hot-reload)).
 - **Author scripts in dev.** A new or changed one reloads the page, and so does a part of the page the client can no longer match ([18.3](#183-hot-reload)).
-- **`?nojs` and `?explain`.** `?nojs` forbids every script; `?explain` measures bytes as a build does ([18.5](#185-debugging)).
+- **`?nojs` and `?explain`.** `?nojs` forbids every script; `?explain` measures bytes as a build does ([18.5](#185-dev-conveniences)).
 - **Dev checks.** Warnings, in the console and in a panel that does not cover the page ([18.4](#184-dev-checks)).
 - **Utility CSS frameworks.** Through `esbuildPlugins` only, in a build and in dev; the CSS build runs again on every module edit, and `css` is sent when its output changed ([15.1](#151-css), [18.3](#183-hot-reload)).
 - **Files a plugin scans.** On a site with `esbuildPlugins`, an edit to a watched file no build reads rebuilds the CSS before the page reloads ([15.1](#151-css), [18.3](#183-hot-reload)).
