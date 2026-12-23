@@ -69,7 +69,6 @@ function isListRow(all: readonly Element[], row: Element): boolean {
 }
 
 // The client reads a side that is shown as the node right before its template, so no text may stand between them.
-// The side has a marker only when a handler is delegated to it.
 function standsAfterItsSide(html: string, all: readonly Element[], template: Element): boolean {
   const parent = template.ancestors.at(-1);
   const marker = template.attributes.get("data-t");

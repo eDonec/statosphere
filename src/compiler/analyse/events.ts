@@ -121,6 +121,16 @@ export function handlerProps(work: Work): void {
   }
 }
 
+const handlerOf = ({ event, capture }: { event: string; capture: boolean }): Omit<Handler, "source" | "assignsMask" | "guarded" | "passive"> => ({
+  element: -1,
+  list: undefined,
+  event,
+  capture,
+  delegated: false,
+  currentTargets: [],
+  fired: undefined,
+});
+
 function inlineHandler(
   names: Names,
   fn: ArrowFunction | FunctionExpression,
@@ -133,17 +143,12 @@ function inlineHandler(
   const run = ownRun(names, fn);
   const takesEvent = first !== undefined || identifiersIn(fn.body).some((id) => id.text === "arguments");
   const handler: Handler = {
-    element: -1,
-    list: undefined,
-    event: event.event,
-    capture: event.capture,
-    delegated: false,
+    ...handlerOf(event),
     source: { kind: "inline", fn: rangeOf(fn), body: rangeOf(fn.body), parameter, spliced: spliceable(fn), functionExpression: isFunctionExpression(fn), takesEvent },
     currentTargets: use.currentTargets,
     assignsMask: run.flushes ? run.assigns : 0,
     guarded: run.guarded,
     passive: passiveEvents.has(event.event) && !mayPreventDefault(fn),
-    fired: undefined,
   };
   if (use.escapes) direct.add(handler);
   return handler;
@@ -171,17 +176,11 @@ export function findHandlers(work: Work, names: Names): void {
         if (own?.kind === "function") {
           const run = namedRun(own.fn);
           handler = {
-            element: -1,
-            list: undefined,
-            event: event.event,
-            capture: event.capture,
-            delegated: false,
+            ...handlerOf(event),
             source: { kind: "named", name: value.text, readsThis: readsThis(own.fn.fn) },
-            currentTargets: [],
             assignsMask: run.flushes ? run.assigns : 0,
             guarded: run.guarded,
             passive: passiveEvents.has(event.event) && !mayPreventDefault(own.fn.fn),
-            fired: undefined,
           };
           syntax.direct.add(handler);
         }
@@ -189,17 +188,11 @@ export function findHandlers(work: Work, names: Names): void {
       const resource = value === undefined ? undefined : refreshOf(names, value);
       if (resource !== undefined) {
         handler = {
-          element: -1,
-          list: undefined,
-          event: event.event,
-          capture: event.capture,
-          delegated: false,
+          ...handlerOf(event),
           source: { kind: "refresh", resource: resource.name },
-          currentTargets: [],
           assignsMask: loadingMask(resource),
           guarded: false,
           passive: passiveEvents.has(event.event),
-          fired: undefined,
         };
         syntax.direct.add(handler);
       }

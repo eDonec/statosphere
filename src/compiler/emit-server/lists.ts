@@ -1,5 +1,6 @@
+import { resultOf } from "../analyse/lists.ts";
 import type { ClientList, Projection } from "../analyse/model.ts";
-import { type CallExpression, isJsxElementLike, type Node, type PropertyAccessExpression, unwrapAll, walk } from "../ts/nodes.ts";
+import { type ArrowFunction, type CallExpression, type FunctionExpression, type Node, type PropertyAccessExpression, unwrapAll } from "../ts/nodes.ts";
 import { emitJsx, literal, type JsxNode, type ServerEmit, type SideState } from "./jsx.ts";
 
 function writeShown(e: ServerEmit, site: CallExpression): void {
@@ -36,18 +37,9 @@ export function writeRows(e: ServerEmit, expression: Node, list: ClientList): vo
   e.out.insert(`$rows($ctx, $file, ${site.getStart()}, ${site.end}, ${literal(e.live?.markerOf(list.marker, site) ?? "")}, `);
   writeShown(e, site);
   e.out.insert(", ");
-  const callback = unwrapAll(site.arguments[0] as Node);
+  const callback = unwrapAll(site.arguments[0] as Node) as ArrowFunction | FunctionExpression;
   inSide(e, "on", () => e.emitNode(callback));
   e.out.insert(", ");
-  inSide(e, "off", () => emitJsx(e, rowOf(callback, list)));
+  inSide(e, "off", () => emitJsx(e, unwrapAll(resultOf(callback) as Node) as JsxNode));
   e.out.insert(")");
-}
-
-function rowOf(callback: Node, { row }: ClientList): JsxNode {
-  let found: Node | undefined;
-  walk(callback, (node) => {
-    if (found === undefined && isJsxElementLike(node) && node.getStart() === row.start && node.end === row.end) found = node;
-    return found === undefined ? undefined : false;
-  });
-  return found as JsxNode;
 }

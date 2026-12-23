@@ -2,6 +2,7 @@ import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { sideOf } from "../analyse/branches.ts";
 import { markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range, Ref } from "../analyse/model.ts";
+import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
 import type { Splice } from "../splice.ts";
 import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
@@ -112,7 +113,7 @@ export function elementOf(component: ComponentModel, marker: number): MarkedElem
 }
 
 const within = (ranges: readonly Range[]) => (read: Range): boolean =>
-  ranges.some((range) => range.start <= read.start && read.end <= range.end);
+  ranges.some((range) => isWithin(range, read));
 
 export function readsLoop(component: ComponentModel, marker: number, ranges: readonly Range[]): boolean {
   const element = elementOf(component, marker);

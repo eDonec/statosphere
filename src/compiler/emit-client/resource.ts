@@ -15,7 +15,6 @@ export function memberLocal({ name }: Resource, member: Member): string {
 
 const isRead = ({ reads }: Resource, member: Member): boolean => reads.some((read) => read.member === member);
 
-// Every state variable but the `loading` and `error` that nothing reads.
 export function keptStates(component: ComponentModel): StateVariable[] {
   return component.states.filter((state) => {
     const found = memberOf(component, state);

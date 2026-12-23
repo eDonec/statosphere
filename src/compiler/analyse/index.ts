@@ -217,6 +217,8 @@ export function rangeOf(node: Node): Range {
   return { start: node.getStart(), end: node.end };
 }
 
+export const isWithin = (outer: Range, inner: Range): boolean => outer.start <= inner.start && inner.end <= outer.end;
+
 export function contains(outer: Node, inner: Node): boolean {
   return outer.getStart() <= inner.getStart() && inner.end <= outer.end;
 }

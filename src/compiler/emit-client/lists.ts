@@ -1,4 +1,5 @@
 import { sideOf } from "../analyse/branches.ts";
+import { isWithin } from "../analyse/index.ts";
 import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, FlushBlock, Handler, ListBlock, Projection, ProjectionBlock, Range } from "../analyse/model.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector } from "./attach.ts";
@@ -38,8 +39,6 @@ export function writeProjection(out: Splice, component: ComponentModel, source: 
   if (guarded) out.insert(`${outer}}\n`);
 }
 
-const isWithin = (outer: Range, inner: Range): boolean => outer.start <= inner.start && inner.end <= outer.end;
-
 function readParameters(list: ClientList, handler: Handler): readonly boolean[] {
   const { source } = handler;
   return list.parameters.map(({ reads }) => source.kind === "inline" && reads.some((read) => isWithin(source.fn, read)));
@@ -67,7 +66,6 @@ function findsItem(component: ComponentModel, list: ClientList): boolean {
   return component.handlers.some((handler) => listOfHandler(component, handler) === list);
 }
 
-// Whether the source is a function because the flush and a handler both read it and it is more than a name.
 function sharesSource(component: ComponentModel, source: string, list: ClientList): boolean {
   if (!needsFlush(component) || !findsItem(component, list)) return false;
   const copy = createSplice(source);
@@ -128,7 +126,6 @@ interface Fill {
   source: string;
   list: ClientList;
   shared: boolean;
-  // The elements that have a local already.
   declared: Set<number>;
 }
 
@@ -162,7 +159,6 @@ function writeRowBinding({ out, component, source, list, shared, declared }: Fil
   out.insert(helper ? `, ${mediaFlag(target)});\n` : `;\n${rowUrlLines(el, name, `$u${index}`, mediaFlag(target)).map((line) => `${depth}${line}\n`).join("")}`);
 }
 
-// The row tells where a side is: in its template, or right before it.
 function writeSides(fill: Fill, block: ConditionalBlock, base: string, depth: string): void {
   const { out, component, source, list } = fill;
   const conditional = list.conditionals[block.conditional] as Conditional;

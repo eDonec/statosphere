@@ -541,15 +541,17 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
   for (const element of elements) keep(chainCaptures((iteration.get(element) as Map<number, Read[]>).values(), "iteration"), element);
 }
 
-export function holdsAwait(statement: Node): boolean {
-  let found = false;
-  walk(statement, (node) => {
-    if (found || (node !== statement && isFunctionLike(node))) return false;
-    if (isAwaitExpression(node)) found = true;
+export function awaitIn(root: Node): Node | undefined {
+  let found: Node | undefined;
+  walk(root, (node) => {
+    if (found !== undefined || (node !== root && isFunctionLike(node))) return false;
+    if (isAwaitExpression(node)) found = node;
     return undefined;
   });
   return found;
 }
+
+export const holdsAwait = (root: Node): boolean => awaitIn(root) !== undefined;
 
 interface Step {
   statement: Statement;
