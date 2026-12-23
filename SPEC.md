@@ -556,7 +556,7 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | `class`, an array literal or object literal | any | any | The same statement with `v` replaced by `[<entries>].filter(Boolean).join(" ")`. An array entry is a string literal, `<expression> && <string literal>` or `<expression> ? <string literal> : <string literal>`. An object entry `name: <expression>` becomes `<expression> && "name"` |
 | `style` | any | `string` | `el.style.cssText = v` |
 | `style`, an object literal | any | per entry | One statement per entry that reads state: `el.style.setProperty(key, value)` for a `string` or `number` value, otherwise `value == null \|\| value === false ? el.style.removeProperty(key) : el.style.setProperty(key, value)` |
-| A URL attribute ([section 21](#21-security)) | any | `string`, `number` | `el.setAttribute(name, safeUrl(v, media))`, where `media` says whether it is a media `src` |
+| A URL attribute ([section 21](#21-security)) | any | `string`, `number` | `el.setAttribute(name, safeUrl(v, media))`, where `media` says whether it is a media `src`; a number is passed as its string form |
 | A URL attribute | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, safeUrl(v === true ? "" : v, media))` |
 | `data-*` or any other name | any | `boolean` | `el.toggleAttribute(name, v)` |
 | `data-*` or any other name | any | `string`, `number` | `el.setAttribute(name, v)` |
@@ -1133,7 +1133,9 @@ Build output:
 const tpl = root.querySelector("[data-t=p0]");
 const fill = (li, p) => {
   const q = (n) => li.querySelector("[data-r=p" + n + "]");
-  q(1).setAttribute("src", safeUrl(p.image, 1));
+  let u = p.image, img = q(1);
+  if ((u ?? false) === false) img.removeAttribute("src");
+  else if ((u = safeUrl(u === true ? "" : `${u}`, 1)) !== img.getAttribute("src")) img.setAttribute("src", u);
   q(2).textContent = p.name;
   q(3).setAttribute("value", p.price);
   q(3).textContent = formatPrice(p.price);
@@ -1141,7 +1143,7 @@ const fill = (li, p) => {
 const list = () => reconcile(tpl, products, (p) => p.id, fill);
 ```
 
-The HTML and the JavaScript drawn here were corrected from the emitted output when Milestone 5 built them.
+The HTML and the JavaScript drawn here were corrected from the emitted output when Milestone 5 built them, with shorter names: the emitted names start with `$`, and `fixtures/client-list` holds the text as emitted.
 
 Rules:
 
@@ -1157,7 +1159,7 @@ Rules:
 - The fill uses the statements of [8.4](#84-bindings) and [8.6](#86-text-bindings). Two differ in a row: a URL attribute always takes the general form with its value as a string, because the data comes from outside the program, and it is written only when it differs from the attribute the element has, so a pass does not reload a `<video>` or an `<iframe>`.
 - A control's `value` or `checked` in a row is written by the fill only; the write at attach and at `pageshow` ([8.9](#89-form-controls)) does not reach into rows.
 - A client list makes the flush re-entrant ([8.11](#811-flush-timing)): removing a row that holds the focus fires `blur` and `focusout` in the middle of the pass.
-- **Everything in the row must compile for the browser** (`SS1310`). Every `{…}` child and every attribute whose value is not a literal is evaluated in the browser by the fill function, whether or not it reads state; literal text and literal attributes are the skeleton. A value of the instance that the row reads is a capture ([8.8](#88-captures)). Functions such as `formatPrice` are bundled through the import graph. `SS1310` is a child expression whose type is or may hold JSX, `any`, `unknown` or an error type, an expression that holds JSX and is neither a branch nor a `.map()`, and `await` in a row. A row may use static components; the compiler inlines them, provided they read no build-time context and are not `async`.
+- **Everything in the row must compile for the browser** (`SS1310`). Every `{…}` child and every attribute whose value is not a literal is evaluated in the browser by the fill function, whether or not it reads state; literal text and literal attributes are the skeleton. A value of the instance that the row reads is a capture ([8.8](#88-captures)). Functions such as `formatPrice` are bundled through the import graph. `SS1310` is a child expression whose type is or may hold JSX, `any`, `unknown` or an error type, an expression that holds JSX and is neither a branch nor a `.map()`, and `await` in a row. A row may use static components; the compiler inlines them, provided they read no build-time context and are not `async`. Milestone 6 builds the inlining, and until then a component in a row is refused ([section 26](#26-milestones)).
 - **A live component inside a client-list row is `SS1311`.** This is the line the framework does not cross. Per-row interaction is state on the owning component, keyed by row: `let expanded = $state<string | null>(null)`.
 - Handlers in a row are delegated on the root, as every handler in a loop is ([9.2](#92-what-the-compiler-does-for-you)). The row is the closest element with `data-k`, and its item is the first item of the source's current value whose key, as a string, equals `data-k`; the index is that item's place. When no item has the row's key the handler does not run. A handler that 9.2 attaches directly is refused in a row ([section 26](#26-milestones)); that includes handlers of one event that nest, a row handler under a handler of the same event outside the row, and a resource's `refresh` as the handler.
 - URL attributes filled in the browser pass through `safeUrl` ([section 21](#21-security)).
@@ -1585,7 +1587,7 @@ dist/
   _stato/
     counter-4F1A2B3C.js
     tabs-91BC77DE.js
-    reconcile-AA10F3E2.js       shared helper, only if some page uses a client list
+    chunk-AA10F3E2.js           a helper that two components share, such as `reconcile`; a helper one component uses is inside that component's file
     site-77DE0B1A.css
     tabs-0C3D9E4F.css
     logo-5E6F7A8B.svg
@@ -2000,7 +2002,7 @@ These are tests in the framework's repository. Sizes are minified, before compre
 | `Counter` chunk ([section 4](#4-at-a-glance))                 | 300 bytes      |
 | `Tabs` chunk ([11.3](#113-tabs-loops-markers-and-delegation)) | 450 bytes      |
 
-Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 449 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. Of the rows below, Milestone 3 measured `AmbientVideo` and `Signup`, and Milestone 4 the table; the others are still design targets:
+Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 bytes on a page with no live component, 181 bytes for the entry with one eager component, 260 bytes for `Counter` and 356 bytes for `Tabs`, or 449 with the ownership check on ([16.4](#164-client-variant)). The ceilings stand as written. Of the rows below, Milestone 3 measured `AmbientVideo` and `Signup`, Milestone 4 the table, and Milestone 5 `reconcile`, `safeUrl` and `$resource`; the others are still design targets:
 
 | Artefact                                                      | Ceiling        |
 | ------------------------------------------------------------- | -------------- |
@@ -2008,7 +2010,7 @@ Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 by
 | `Signup` chunk ([8.7](#87-conditional-rendering))             | 450 bytes      |
 | `Stepper` and `Badge` chunks ([8.12](#812-live-props))        | 300, 150 bytes |
 | Sortable, filterable table chunk                              | 1200 bytes     |
-| `reconcile` helper                                            | 450 bytes      |
+| `reconcile` helper                                            | 450 bytes, proposed |
 | `safeUrl` helper                                              | 150 bytes      |
 | Live props helper                                             | 150 bytes      |
 | Live context helper                                           | 150 bytes      |
@@ -2022,6 +2024,8 @@ Milestone 1 measured the rows of the first table; each later row is measured, an
 Measured in Milestone 3 on the reference site (2026-12-22, esbuild 0.28.2): 394 bytes for `AmbientVideo`, 401 bytes for `Signup`, and 833 bytes for the entry of the media page, which has three components under all five strategies; an entry with five different components, one per strategy, is 899 bytes. `AmbientVideo` was first given 350 bytes. The rules of [8.2](#82-state), [8.10](#810-effect) and [8.11](#811-flush-timing) cost it the re-entry guard, the further pass and the `Object.is` check, about 60 bytes, so its ceiling was corrected to 400 (owner: the rules win over the first figure).
 
 Measured in Milestone 4 on the reference site (2026-12-22, esbuild 0.28.2): 1192 bytes for the table, which filters, sorts by three columns in both directions and paginates. The other chunks keep their sizes.
+
+Measured in Milestone 5 (2026-12-23, esbuild 0.28.2): 440 bytes for `reconcile` and 149 bytes for `safeUrl`, each its module bundled alone and minified; 242 bytes for a `$resource`, as the difference between a component with one resource and its twin with three state variables. On the reference site the product list of the shop page is 2436 bytes in one file, both helpers inside, since no other component uses them. The other chunks keep their sizes. **The ceiling of `reconcile` is a proposal the owner has not confirmed.** The design target was 400 bytes. With the rule that a row holding the focus is never moved, and with equal keys each given a row, the helper does not fit in 400; 450 is proposed in its place and is the figure the test holds until the owner decides. `safeUrl` was first written at 302 bytes and was rewritten to meet its 150.
 
 ### 25.2 Site budgets
 
