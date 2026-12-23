@@ -6,6 +6,7 @@ import { bindingStatement } from "./bindings.ts";
 import { copiesAround, sharedLoop, sideTest, writeConditionalBlock } from "./branches.ts";
 import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
+import { keptStates } from "./resource.ts";
 import { writeClientList, writeProjection } from "./lists.ts";
 
 const valueSlot = "\u0000";
@@ -54,7 +55,7 @@ export function writeStatement(out: Splice, component: ComponentModel, source: s
     if (at > 0) writeValue(out, component, source, binding);
     out.insert(part);
   });
-  out.insert(";\n");
+  out.insert(parts.at(-1)?.endsWith("}") ? "\n" : ";\n");
 }
 
 function groups(component: ComponentModel, indices: readonly number[]): Binding[][] {
@@ -70,8 +71,9 @@ function groups(component: ComponentModel, indices: readonly number[]): Binding[
 }
 
 export function writeFreeze(out: Splice, component: ComponentModel, depth: string): void {
-  if (component.states.length === 0) return;
-  out.insert(`${depth}$freeze([${component.states.map((state) => state.local ?? state.name).join(", ")}]);\n`);
+  const states = keptStates(component);
+  if (states.length === 0) return;
+  out.insert(`${depth}$freeze([${states.map((state) => state.local ?? state.name).join(", ")}]);\n`);
 }
 
 function writeShown(out: Splice, component: ComponentModel, binding: Binding, el: string, depth: string): void {

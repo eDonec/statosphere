@@ -113,34 +113,20 @@ const written: readonly (readonly [string, string, readonly string[], readonly s
   ["a `<script>` with literal content, and an attribute that loads nothing", box(row('<script type={p.tag}>{"let a = 1;"}</script>')), ['.setAttribute("type", p.tag)'], ["let a"]],
   ["a key that is an object is wrapped", box("<ul>{items.map((p) => <li key={p.id + label}>x</li>)}</ul>"), ["const $k1 = (p) => (p.id + label);"], []],
   ["a component that holds another looks its own template up", box(`<Plain />${row("{p.name}")}`), ['const $t1 = [...$root.querySelectorAll("[data-t='], []],
-  ["one side moves when its condition changed, and its bindings run while it holds", box(row("{p.done && <b title={q}>{p.name}</b>}")), [
-    `const $t2 = $row.querySelector("[data-t=ocjm2]");
-    const $e2 = $t2.content.firstChild || $t2.previousSibling;
-    const $on2 = !!(p.done);
-    if ($on2 === !!$t2.content.firstChild) $on2 ? $t2.before($e2) : $t2.content.append($e2);
-    if ($on2) {
-      $e2.setAttribute("title", q);
-      $e2.textContent = p.name;
-    }
-  };`,
-  ], ["$r("]],
+  ["a side with several bindings of its own is written through its local", box(row("{p.done && <b title={q}>{p.name}</b>}")), ['if ($on2) {\n      $e2.setAttribute("title", q);\n      $e2.textContent = p.name;\n    }'], ["$r("]],
   ["a side with nothing to write only moves", box(row("{p.done && <b>x</b>}")), ["$t2.content.append($e2);\n  };"], ["if ($on2) {"]],
-  ["of two sides the one that leaves moves first", box(row("{p.done ? <b>x</b> : <i>{p.name}</i>}")), [
-    `const $n2 = (p.done) ? 0 : 1;
-    if ($n2 !== 0 && !$t2.content.firstChild) $t2.content.append($e2);
-    if ($n2 !== 1 && !$t3.content.firstChild) $t3.content.append($e3);
-    if ($n2 === 0 && $t2.content.firstChild) $t2.before($e2);
-    if ($n2 === 1) {
-      if ($t3.content.firstChild) $t3.before($e3);
-      $e3.textContent = p.name;
-    }
-  };`,
-  ], []],
+  ["the second of two sides is written through its local once it is in", box(row("{p.done ? <b>x</b> : <i>{p.name}</i>}")), ["if ($c3) $t3.before($e3);\n      $e3.textContent = p.name;"], []],
   ["a side in a side is looked up in its element", box(row("{p.done && <b>{q && <i>{p.name}</i>}</b>}")), ['if ($on2) {\n      const $t3 = $e2.querySelector("[data-t=ocjm3]");'], []],
   ["what stands inside a side is looked up in its element", box(row("{p.done && <b><i>{p.name}</i></b>}")), ['$e2.querySelector("[data-r=ocjm3]").textContent = p.name;'], []],
   ["the value of a `<select>` is written after a branch inside it", box(row("<select value={p.tag}>{p.done && <option>b</option>}</select>")), ["$t3.content.append($e3);\n    $row.querySelector"], []],
   ["an element written in two places is looked up once", box(row("<select title={p.name} value={p.tag}><option>{p.name}</option></select>")), ['.setAttribute("title", p.name);\n    $row.querySelector("[data-r=ocjm3]").textContent = p.name;\n    $e2.value = p.tag;'], []],
   ["a handler in a side gets the item of its row", box(row("{p.done && <b onClick={() => (q = p.id)}>x</b>}")), ["$at1($hit)"], []],
+  ["a source that a handler and the flush read is written once", box(row("x", " onKeydown={() => (q = p.id)}", "items.filter((x) => x.name !== q)")), ["const $s1 = () => items.filter((x) => x.name !== q);", "$s1().some(($x, $n) => ", "$reconcile($t1, $s1(), $k1, $fill1)"], []],
+  ["a source that is a name is written where it is read", box(row("x", " onKeydown={() => (q = p.id)}", "items?")), ["((items) ?? []).some(", "$reconcile($t1, (items) ?? [], "], ["$s1"]],
+  ["a source with a method and a fallback is written once with both", box(row("x", " onKeydown={() => (q = p.id)}", "items?.slice(1)")), ["const $s1 = () => (items?.slice(1)) ?? [];"], []],
+  ["a derived source that is a function is called in both places", box(row("x", " onKeydown={() => (q = p.id + left.length)}", "left"), "const left = $derived(items.slice(1));"), ["$d_left().some(", "$reconcile($t1, $d_left(), "], ["$s1"]],
+  ["two URL attributes of a row share one function", box(row("<a href={p.name}><img src={p.image} /></a>")), ['$url($row.querySelector("[data-r=ocjm2]"), "href", p.name, 0);', '"src", p.image, 1);'], ["let $u"]],
+  ["an `aria-*` attribute outside the table is looked up once", box(row("<b aria-foo={p.done}>x</b>")), ["const $e2 = $row.querySelector", '$e2.removeAttribute("aria-foo")'], []],
   ["a list with no assignment to its state", "export function Box() {\n  let items = $state([{ id: 1 }]);\n  return <ul>{items.map((p) => <li key={p.id} onClick={() => console.log(p.id)}>x</li>)}</ul>;\n}\n", ["const $at0"], ["$reconcile", "$fill0", "$flush", "$t0"]],
 ];
 

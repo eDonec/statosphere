@@ -104,8 +104,7 @@ function isHandlerValue(node: Node): boolean {
 function memberOwn(work: Work, component: ComponentWork, resource: ResourceWork, access: PropertyAccessExpression): Own | undefined {
   const member = access.name.text;
   if (member !== "refresh") {
-    const at = ["value", "loading", "error"].indexOf(member);
-    const state = at === -1 ? undefined : component.states[resource.bit + at];
+    const state = component.states.find((found) => found.name === `${resource.name}.${member}`);
     return state && { kind: "state", state };
   }
   if (!isCallee(access) && !isHandlerValue(access)) refuse(work, access, "The `refresh` of a resource named as a value outside an `on*` attribute", "none");
@@ -142,6 +141,15 @@ export function stateOf(names: Names, node: Node): StateVariable | undefined {
 export function refreshOf(names: Names, node: Node): ResourceWork | undefined {
   const own = isPropertyAccessExpression(node) ? names.get(node.expression)?.own : undefined;
   return own?.kind === "refresh" ? own.resource : undefined;
+}
+
+const members = ["value", "loading", "error"] as const;
+
+// The member of a resource that a state variable is.
+export function memberOf({ resources }: { resources: readonly Resource[] }, { bit }: StateVariable): { resource: Resource; member: (typeof members)[number] } | undefined {
+  const resource = resources.find((found) => found.bit <= bit && bit < found.bit + members.length);
+  const member = members[bit - (resource?.bit ?? bit + 1)];
+  return resource && member && { resource, member };
 }
 
 export const loadingMask = ({ bit }: Resource): number => 1 << (bit + 1);

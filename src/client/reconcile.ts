@@ -29,8 +29,8 @@ export const reconcile = <T>(
     row.remove();
   });
   rows.reduceRight<Element>((next, row) => {
-    for (let found = next[before]; found !== row; found = next[before]) {
-      if (row.contains(document.activeElement)) row.before(found as Element);
+    while (next[before] !== row) {
+      if (row.contains(document.activeElement)) row.before(next[before] as Element);
       else next.before(row);
     }
     return row;

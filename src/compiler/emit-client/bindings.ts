@@ -10,12 +10,15 @@ function absentOrSet(test: string, remove: string, set: string): string {
   return `(${test}) == null || (${test}) === false ? ${remove} : ${set}`;
 }
 
-export function rowUrlStatements(target: BindingTarget & { kind: "url" }, element: string, at: number): readonly string[] {
-  const name = JSON.stringify(target.name);
-  const [value, url] = [`$u${at}`, `$v${at}`];
+export const mediaFlag = ({ media }: BindingTarget & { kind: "url" }): string => (media ? "1" : "0");
+
+const checkedUrl = (value: string, media: string): string => `${urlCheck}(${value} === true ? "" : \`\${${value}}\`, ${media})`;
+
+// Writes the URL in the local `value`, which it changes, only where the attribute has another one.
+export function rowUrlLines(element: string, name: string, value: string, media: string): readonly [string, string] {
   return [
-    `const ${url} = ${value} == null || ${value} === false ? null : ${urlCheck}(${value} === true ? "" : String(${value}), ${target.media ? 1 : 0})`,
-    `if (${url} !== ${element}.getAttribute(${name})) ${url} === null ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${url})`,
+    `if ((${value} ?? false) === false) ${element}.removeAttribute(${name});`,
+    `else if ((${value} = ${checkedUrl(value, media)}) !== ${element}.getAttribute(${name})) ${element}.setAttribute(${name}, ${value});`,
   ];
 }
 
@@ -52,10 +55,10 @@ export function bindingStatement(
     }
     case "url": {
       const name = JSON.stringify(target.name);
-      const set = (url: string): string => `${element}.setAttribute(${name}, ${urlCheck}(${url}, ${target.media ? 1 : 0}))`;
-      if (shape === "string") return set(value);
-      if (shape === "number") return set(`String(${value})`);
-      return absentOrSet(value, `${element}.removeAttribute(${name})`, set(`(${value}) === true ? "" : String(${value})`));
+      const media = mediaFlag(target);
+      if (shape === "string") return `${element}.setAttribute(${name}, ${urlCheck}(${value}, ${media}))`;
+      if (shape === "number") return `${element}.setAttribute(${name}, ${urlCheck}(String(${value}), ${media}))`;
+      return `{ const $u = ${value}; ($u ?? false) === false ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${checkedUrl("$u", media)}); }`;
     }
     case "attribute": {
       const name = JSON.stringify(target.name);

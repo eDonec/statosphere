@@ -1,4 +1,5 @@
-import type { ComponentModel, MarkedElement, ModuleModel, Projection, Range, TagUse } from "../analyse/model.ts";
+import { sideOf } from "../analyse/branches.ts";
+import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range, TagUse } from "../analyse/model.ts";
 import { markerOf } from "../analyse/ids.ts";
 import { initialOf } from "../analyse/resource.ts";
 import { hostNames } from "../analyse/tags.ts";
@@ -101,13 +102,22 @@ function indentBefore(source: string, offset: number): string | undefined {
 
 const isAt = (node: Node, range: Range): boolean => node.getStart() === range.start && node.end === range.end;
 
+// In a row, the root is reached through the row and a side through its template, unless a handler is delegated to them.
+function isFoundByMarker({ handlers }: ComponentModel, list: ClientList, marker: number): boolean {
+  return handlers.some(({ element }) => element === marker) || (marker !== list.root && sideOf(list, marker) !== marker);
+}
+
 function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<string>, source: string): LiveParts | undefined {
   const live = model?.components.filter((component) => component.live) ?? [];
   if (live.length === 0) return undefined;
   const roots = new Map<number, ComponentModel>(live.map((component) => [component.root.start, component]));
   const elementsOf = (component: ComponentModel): MarkedElement[] => [...component.elements, ...component.lists.flatMap(({ elements }) => elements)];
   const marked = new Map<number, [ComponentModel, MarkedElement]>(
-    live.flatMap((component) => elementsOf(component).map((element): [number, [ComponentModel, MarkedElement]] => [element.opening.start, [component, element]])),
+    live.flatMap((component) =>
+      [...component.elements, ...component.lists.flatMap((list) => list.elements.filter(({ marker }) => isFoundByMarker(component, list, marker)))].map(
+        (element): [number, [ComponentModel, MarkedElement]] => [element.opening.start, [component, element]],
+      ),
+    ),
   );
   const bound = live.flatMap((component) => [...component.bindings, ...component.lists.flatMap(({ bindings }) => bindings)]).map(({ expression }) => expression);
   const inRows = live.flatMap(({ lists }) => lists).flatMap(({ conditionals }) => conditionals);

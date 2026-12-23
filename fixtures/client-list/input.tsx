@@ -52,7 +52,7 @@ export function Later() {
   return (
     <div>
       <button type="button" onClick={() => (found = [{ id: "a", name: "A", image: "/a.jpg", price: 1, sold: false }])}>Find</button>
-      {found?.map((p) => <a key={p.id} href={p.image}>{p.name}</a>)}
+      {found?.map((p) => <a key={p.id} href={p.image}><img src={p.image} alt="" />{p.name}</a>)}
     </div>
   );
 }

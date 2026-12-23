@@ -7,6 +7,7 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "../src/build/index.ts";
 import { listFiles } from "../src/build/write.ts";
+import { rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
 import { compilerAttributes, voidElements } from "../src/compiler/html-tables.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
@@ -68,11 +69,15 @@ function isListRow(all: readonly Element[], row: Element): boolean {
 }
 
 // The client reads a side that is shown as the node right before its template, so no text may stand between them.
+// The side has a marker only when a handler is delegated to it.
 function standsAfterItsSide(html: string, all: readonly Element[], template: Element): boolean {
   const parent = template.ancestors.at(-1);
   const marker = template.attributes.get("data-t");
-  const before = all.slice(0, all.indexOf(template)).findLast((other) => other.ancestors.at(-1) === parent);
-  return before?.attributes.get("data-r") === marker && !new RegExp(`[^>]<template data-t="${marker}"></template>`).test(html);
+  const earlier = all.slice(0, all.indexOf(template)).filter((other) => parent !== undefined && other.ancestors.includes(parent));
+  const before = earlier.findLast((other) => other.ancestors.at(-1) === parent);
+  const marked = earlier.filter((other) => other.attributes.get("data-r") === marker);
+  const isSide = before !== undefined && (marked.includes(before) || (marked.length === 0 && !before.attributes.has("data-r")));
+  return isSide && !new RegExp(`[^>]<template data-t="${marker}"></template>`).test(html);
 }
 
 function markerProblems(html: string): string[] {
@@ -159,10 +164,8 @@ function innerHtmlUses(contents: Buffer): number {
 }
 
 function uncheckedUrls(code: string): string[] {
-  const checked = new Set([...code.matchAll(/const (\$v\d+) = [^;\n]* \? null : \$safeUrl\(/g)].map((match) => match[1]));
-  return [...code.matchAll(/\.setAttribute\("(href|src|action|formaction|poster|xlink:href)",(?!\s*\$safeUrl\()\s*(\$v\d+(?=\)))?/gi)]
-    .filter((match) => !checked.has(match[2] ?? ""))
-    .map((match) => match[1] as string);
+  const compared = /if \(\((\$u\d*) = \$safeUrl\(\1 === true \? "" : `\$\{\1\}`, (?:[01]|\$media)\)\) !== (\$\w+)\.getAttribute\(("[^"]+"|\$name)\)\) \2\.setAttribute\(\3, \1\);/g;
+  return [...code.replace(compared, "").matchAll(/\.setAttribute\((?:"(href|src|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
 }
 
 function reservedAttributes(html: string): string[] {
@@ -312,9 +315,22 @@ describe("the output of examples/site", () => {
 
   test("the URL scan finds an attribute set without safeUrl, and passes a checked one and other names", () => {
     assert.deepEqual(uncheckedUrls('$e0.setAttribute("href", to);\n$e1.setAttribute("SRC",(a, $safeUrl(b, 1)));'), ["href", "SRC"]);
-    assert.deepEqual(uncheckedUrls('const $v0 = $u0 == null ? null : $safeUrl(String($u0), 0);\n$row.setAttribute("href", $v0);'), []);
-    assert.deepEqual(uncheckedUrls('const $v0 = $u0 == null ? null : String($u0);\n$row.setAttribute("href", $v0); $row.setAttribute("src", $v1);'), ["href", "src"]);
     assert.deepEqual(uncheckedUrls('$e0.setAttribute("href", $safeUrl(to, 0)); $e1.setAttribute("srcset", a); $e2.setAttribute("title", b);'), []);
+  });
+
+  test("the URL scan reads the form that compares and the function a row's attributes share", () => {
+    const [removed, set] = rowUrlLines("$row", '"href"', "$u0", "0");
+    const inPlace = `let $u0 = p.url;\n${removed}\n${set}`;
+    const shared = `const $url = ($el, $name, $u, $media) => {\n${rowUrlLines("$el", "$name", "$u", "$media").join("\n")}\n};\n$url($row, "href", p.url, 0);`;
+    for (const code of [inPlace, shared]) {
+      assert.ok(code.includes("$safeUrl("));
+      assert.deepEqual(uncheckedUrls(code), []);
+    }
+    const unchecked = (code: string): string => code.replace(/\$safeUrl\((.*?`), [^)]+\)/, "($1)");
+    assert.deepEqual(uncheckedUrls(unchecked(inPlace)), ["href"]);
+    assert.deepEqual(uncheckedUrls(unchecked(shared)), ["$name"]);
+    assert.deepEqual(uncheckedUrls(`${shared}\n$e2.setAttribute("src", p.image);`), ["src"]);
+    assert.deepEqual(uncheckedUrls(inPlace.replace("setAttribute(\"href\", $u0)", 'setAttribute("src", $u1)')), ["src"]);
   });
 
   test("two builds in two folders are byte-identical", () => {
@@ -404,7 +420,8 @@ describe("the output of examples/site", () => {
     const problem = '<template data-t="abcd1"> is empty and not right after its side';
     assert.deepEqual(markerProblems(row(`<b data-r="abcd1">x</b>${empty}`)), []);
     assert.deepEqual(markerProblems(row(`<img data-r="abcd1">${empty}`)), []);
-    for (const before of ["", '<b data-r="abcd1">x</b> ', '<b data-r="abcd2">x</b>', '<b data-r="abcd1">x</b><i>y</i>', '<p><b data-r="abcd1">x</b></p>']) {
+    assert.deepEqual(markerProblems(row(`<b>x</b>${empty}`)), []);
+    for (const before of ["", "x", "<b>x</b> ", '<b data-r="abcd1">x</b> ', '<b data-r="abcd2">x</b>', '<b data-r="abcd1">x</b><i>y</i>', '<p><b data-r="abcd1">x</b></p>']) {
       assert.deepEqual(markerProblems(row(before + empty)), [problem]);
     }
     assert.ok(fixturePages().some(([, html]) => /<template data-t="[^"]*"><\/template>/.test(html)), "a fixture page has a side that is shown in a row");

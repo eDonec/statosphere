@@ -1,4 +1,5 @@
-import type { Assignment, ComponentModel, Resource } from "../analyse/model.ts";
+import type { Assignment, ComponentModel, Resource, StateVariable } from "../analyse/model.ts";
+import { memberOf } from "../analyse/resource.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent } from "./attach.ts";
 import { hasDirty, needsFlush, writeAssignment } from "./flush.ts";
@@ -10,6 +11,16 @@ const states: readonly Member[] = ["value", "loading", "error"];
 
 export function memberLocal({ name }: Resource, member: Member): string {
   return members[member] + name;
+}
+
+const isRead = ({ reads }: Resource, member: Member): boolean => reads.some((read) => read.member === member);
+
+// Every state variable but the `loading` and `error` that nothing reads.
+export function keptStates(component: ComponentModel): StateVariable[] {
+  return component.states.filter((state) => {
+    const found = memberOf(component, state);
+    return found === undefined || found.member === "value" || isRead(found.resource, found.member);
+  });
 }
 
 function writeMember(out: Splice, component: ComponentModel, resource: Resource, member: Member, value: string, depth: string): void {
@@ -28,23 +39,25 @@ export function writeResources(out: Splice, component: ComponentModel, source: s
   const [one, two, three] = [1, 2, 3].map((times) => indent.repeat(times)) as [string, string, string];
   component.resources.forEach((resource, index) => {
     const controller = `$rc_${resource.name}`;
-    const set = (member: Member, value: string, depth: string): void => writeMember(out, component, resource, member, value, depth);
-    const leave = `${three}if ($c !== ${controller}) return;\n`;
+    const set = (member: Member, value: string, depth: string): void => {
+      if (isRead(resource, member)) writeMember(out, component, resource, member, value, depth);
+    };
+    const fails = isRead(resource, "error");
     out.insert(`${one}let ${controller};\n${one}const ${memberLocal(resource, "refresh")} = async () => {\n`);
     out.insert(`${two}${controller}?.abort();\n${two}const $c = (${controller} = new AbortController());\n`);
     set("loading", "true", two);
+    if (fails) out.insert(`${two}let $error;\n`);
     out.insert(`${two}try {\n${three}const $x = await (`);
     copyCode(out, component, source, resource.fetcher);
     out.insert(component.dev ? `)($signal(${JSON.stringify(component.id)}, ${index}, $c.signal));\n` : ")({ signal: $c.signal });\n");
-    out.insert(leave);
-    set("value", "$x", three);
-    set("error", "undefined", three);
-    out.insert(`${two}} catch ($x) {\n${three}await 0;\n${leave}`);
-    set("error", "$x", three);
-    out.insert(`${two}}\n`);
-    out.insert(`${two}${controller} = undefined;\n`);
-    set("loading", "false", two);
-    if (needsFlush(component)) out.insert(`${two}$flush();\n`);
-    out.insert(`${one}};\n`);
+    out.insert(`${three}if ($c === ${controller}) `);
+    writeMember(out, component, resource, "value", "$x", "");
+    out.insert(fails ? `${two}} catch ($x) {\n${three}await 0;\n${three}$error = $x;\n${two}}\n` : `${two}} catch {\n${three}await 0;\n${two}}\n`);
+    out.insert(`${two}if ($c === ${controller}) {\n`);
+    set("error", "$error", three);
+    out.insert(`${three}${controller} = undefined;\n`);
+    set("loading", "false", three);
+    if (needsFlush(component)) out.insert(`${three}$flush();\n`);
+    out.insert(`${two}}\n${one}};\n`);
   });
 }

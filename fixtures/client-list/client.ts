@@ -16,9 +16,9 @@ export function $ProductList($root) {
     $row.className = [(picked === p.id) && "on"].filter(Boolean).join(" ");
     $row.setAttribute("title", currency);
     const $e2 = $q(2);
-    const $u2 = p.image;
-    const $v2 = $u2 == null || $u2 === false ? null : $safeUrl($u2 === true ? "" : String($u2), 1);
-    if ($v2 !== $e2.getAttribute("src")) $v2 === null ? $e2.removeAttribute("src") : $e2.setAttribute("src", $v2);
+    let $u2 = p.image;
+    if (($u2 ?? false) === false) $e2.removeAttribute("src");
+    else if (($u2 = $safeUrl($u2 === true ? "" : `${$u2}`, 1)) !== $e2.getAttribute("src")) $e2.setAttribute("src", $u2);
     $q(3).textContent = p.name;
     const $e4 = $q(4);
     $e4.setAttribute("value", p.price);
@@ -28,9 +28,9 @@ export function $ProductList($root) {
   };
   const $at0 = ($el) => {
     const $key = $el.closest("[data-k]").dataset.k;
-    const $items = shown;
-    const $i = $items.findIndex(($x, $n) => String($k0($x, $n)) === $key);
-    return $i < 0 ? undefined : [$items[$i], $i];
+    let $it;
+    shown.some(($x, $n) => `${$k0($x, $n)}` === $key && ($it = [$x, $n]));
+    return $it;
   };
   const $flush = () => {
     const $mask = $dirty;
@@ -110,12 +110,15 @@ export function $Later($root) {
   let found = null;
   const $e0 = $root.querySelector("[data-r=gjed0]");
   const $t1 = $root.querySelector("[data-t=gjed1]");
+  const $url = ($el, $name, $u, $media) => {
+    if (($u ?? false) === false) $el.removeAttribute($name);
+    else if (($u = $safeUrl($u === true ? "" : `${$u}`, $media)) !== $el.getAttribute($name)) $el.setAttribute($name, $u);
+  };
   const $k1 = (p) => p.id;
   const $fill1 = ($row, p) => {
-    const $u0 = p.image;
-    const $v0 = $u0 == null || $u0 === false ? null : $safeUrl($u0 === true ? "" : String($u0), 0);
-    if ($v0 !== $row.getAttribute("href")) $v0 === null ? $row.removeAttribute("href") : $row.setAttribute("href", $v0);
-    $row.textContent = p.name;
+    $url($row, "href", p.image, 0);
+    $url($row.querySelector("[data-r=gjed3]"), "src", p.image, 1);
+    $row.querySelector("[data-r=gjed4]").textContent = p.name;
   };
   const $flush = () => {
     $reconcile($t1, (found) ?? [], $k1, $fill1);
