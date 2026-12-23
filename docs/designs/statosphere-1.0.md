@@ -380,11 +380,11 @@ One plugin serves three esbuild builds. It is created per build with a mode.
 | Build  | Entries                                                                    | Plugin returns for a `.tsx` file | Output                          |
 | ------ | -------------------------------------------------------------------------- | -------------------------------- | ------------------------------- |
 | Server | The render entry, plus every page, layout and component module on its own  | The server variant               | One hashed ESM file per module, in the cache folder |
-| Client | One per live component, behaviour and store that some page rendered        | The client variant               | Hashed chunks, held in memory   |
+| Client | One per live component and behaviour that some page rendered               | The client variant               | Hashed chunks, held in memory   |
 | CSS    | One per component stylesheet and one per layout chain, or one for the site | Nothing; CSS only                | Hashed stylesheets              |
 
 The server build runs first. While it runs, analyse registers every live
-component, behaviour and store it meets. The client build's entries are the
+component and behaviour it meets. The client build's entries are the
 registered components that some page rendered, taken from the usage records,
 so it runs after render and before finalise: a component no page renders could
 otherwise move a helper into a shared chunk that a rendered page then loads.
@@ -1658,10 +1658,14 @@ export interface LayoutProps { children: Children; params: Record<string, string
 `workers` and `renderTimeoutMs` are options of `build()` for the tests, and have
 no CLI flag. The config option `workers` is the most workers a build opens.
 
-**How a page is rendered.** The worker calls the page's default export with
-its props and a new context. It then calls each layout from the innermost to
-the root layout, passing the previous result as `children`, with the same
-context. It passes the root layout's result to `finish`.
+**How a page is rendered.** From Milestone 6, from the top down (Alternative
+T). The worker calls the root layout with a new context, and passes the next
+layout or the page as `children`, a part of the HTML that is worked out when
+the layout's HTML is written. It passes the finished text to `finish`. A part is
+`string | Promise<string> | ((ctx: RenderContext) => string | Promise<string>)`,
+and a component call is `$k(C, { … }[, load][, own])`. A helper that needs
+finished text, such as `$b` or `$row`, waits for its parts with the context of
+the place where they are written.
 
 **Rules the M0 build follows.**
 
@@ -1989,7 +1993,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/links.ts`        | M0 | Checks recorded internal links against pages, the other files the build writes, public files and redirects |
 | `src/build/write.ts`        | M0 | Writes pages, stylesheets and assets to a fresh folder, copies `public/`, swaps it in for `outDir` on success. Reports `SS2005` |
 | `src/build/report.ts`       | M0 | The per-page size report, as text and as JSON                                                              |
-| `src/build/client-graph.ts` | M1 | The client esbuild build, run after render: entries from the registry of live components, behaviours and stores, limited to those a page rendered. When a module holds more than one live component, each entry's name is followed by `_` and the component name in lower case. Output names are `_stato/[name]-[hash]` for entries, chunks and assets, where `[name]` is the source file's base name in lower case with every character outside `a-z0-9` replaced by `_`, and `[hash]` is esbuild's content hash              |
+| `src/build/client-graph.ts` | M1 | The client esbuild build, run after render: entries from the registry of live components and behaviours, limited to those a page rendered. When a module holds more than one live component, each entry's name is followed by `_` and the component name in lower case. Output names are `_stato/[name]-[hash]` for entries, chunks and assets, where `[name]` is the source file's base name in lower case with every character outside `a-z0-9` replaced by `_`, and `[hash]` is esbuild's content hash              |
 | `src/build/entry.ts`        | M1 | Generates a page's entry script from its usage record; lazy strategies arrive in M3; `entry: "file"` arrives in M7                        |
 | `src/build/csp.ts`          | M7 | Builds the policy, hashes inline scripts and styles, merges config                                         |
 | `src/build/manifest.ts`     | M7 | Writes `stato-manifest.json`                                                                               |

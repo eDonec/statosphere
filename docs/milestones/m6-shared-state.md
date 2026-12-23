@@ -2,7 +2,7 @@
 
 - **Written against:** `master` at `f325f96`
 - **Approved by the owner:** 2026-12-23, in advance and unread: "plan out the next milestone M6 and build it in one go, I will not be around to answer any of your questions so pick the best defaults and move on, just keep a note of it in the PR". Every row of "Decisions" is therefore a proposal until the owner merges the pull request.
-- **Readiness review:** see "Review".
+- **Readiness review:** 2026-12-23, 20 findings, all resolved in "After the readiness review" and in `SPEC.md`.
 
 A milestone file never introduces a decision. The questions M6 met are the rows of "Decisions"; each is recorded in `SPEC.md` (section 28.2 and the section it changes) or in the 1.0 design, in the first commits of the branch.
 
@@ -81,7 +81,24 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | T7 | B | `reflect` writes the attribute by the table of 7.3. Its script is written on every page that renders a component using the store, after the hoisted `<Head>` content and before the stylesheets. A stored value of another version shows the initial value until the store has migrated it | Every page of the site: a page with no live component has no script (17.3) |
 | T8 | S | A store is no entry of the client graph. A component imports the module that declares it, and esbuild puts it in a shared chunk when several do | |
 | T9 | B | `value` or `checked` bound to a field of a store or a live context alone, or to a live prop alone, is written like any other expression and never read back from the control: the value has another owner. A provider's own state is still read back | |
-| T10 | S | Each store and each live context is a channel, `[values, readers]`. The object the author's code holds has an accessor per field over `values`, so a read stays as written and is always current. A component assigns to `values` and tells the readers after its own flush; an assignment through the accessor tells them at once. A reader is a component's flush, which first compares the fields it reads with the ones it saw | A copy per component: a function of another module, called in the same run, would see the old value |
+| T10 | S | Each store and each live context is a channel, `[values, readers]`. The object the author's code holds is a proxy over `values`, so a read stays as written and is always current. A component assigns to `values` and tells the readers after its own flush; an assignment through the accessor tells them at once. A reader is a component's flush, which first compares the fields it reads with the ones it saw | A copy per component: a function of another module, called in the same run, would see the old value |
+
+### After the readiness review
+
+| # | Kind | Decision | Other option, and why it was not chosen |
+| - | ---- | -------- | --------------------------------------- |
+| V1 | S | A row part is compiled on demand, from the component's module with `?part`, in both builds. Its root carries the marker of the row that uses it, and its other elements a marker of its own id, found from that root | Markers in every static component: a static page would carry them |
+| V2 | B | A static component in a row holds no branch, no other component and no statement before its `return` | Allow them: each needs a further form of the fill, and the author can write the element in the row |
+| V3 | S | `needsFlush` is also true for a component that reads or assigns a shared value; stores and contexts declare no local state | |
+| V4 | B | An exported `$store` is kept in the client variant although its initialiser is a call, so a store may stand in any module | Refuse one beside a live component |
+| V5 | S | A provider keeps its state as locals. The channel's `values` are an object with a getter and a setter per field over them, and the setter marks the provider's bit | Move the state into the channel: the provider's own reads would be longer |
+| V6 | S | A reader compares at the start of every pass and after it, so a change made while it runs gives a further pass. It tells the other readers after its last pass, also when an effect threw | |
+| V7 | B | A binding on a shared value is left out of `SS4001` | |
+| V8 | B | The default of a live prop is a literal | Any expression: it would be client code with captures of its own |
+| V9 | B | `reflect` always writes the attribute, with the initial value when nothing usable is stored | |
+| V10 | B | The `reflect` script comes only with a component that names the store | Follow imports: every page of a site that shares a module would carry it |
+| V11 | B | Bad or missing storage gives the initial value, and the stored text stays until the next assignment | Keep the current value: another tab that cleared the cart would not be followed |
+| V12 | B | `load` on an instance written with no script is dropped | |
 
 ### Rows
 
@@ -98,21 +115,21 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 
 ### The model
 
-A live prop, a context field and a store field are state variables, with a bit each, so masks, derived constants, effects, lists and `SS1103` need no new case. `StateVariable` gains `origin`: `live`, `context`, `store` or absent. `ComponentModel` gains `channels` (the stores and contexts it uses or provides), `live` props, `passive`, and `passes` (one per child that gets a live value).
+A live prop, a context field and a store field are state variables, with a bit each, so masks, derived constants and `SS1103` need no new case; the flush does (V3, V6). `StateVariable` gains `origin`: `live`, `context`, `store` or absent. `ComponentModel` gains `channels` (the stores and contexts it uses or provides), `live` props, `passive`, and `passes` (one per child that gets a live value).
 
 ### Generated code
 
 ```js
 // a consumer
 const config = $consume($root, "qwerty");
-const [$x0, $s0] = config.$;           // cart.$ for a store
-let $y0 = config.size;                 // seen, only with masks
+const [$x0, $y0] = config.$;           // cart.$ for a store
+let $z0 = config.size;                 // seen, only with masks
 const $flush = () => {
-  if (!Object.is($y0, $y0 = config.size)) $dirty |= 1;
+  if (!Object.is($z0, $z0 = config.size)) $dirty |= 1;
   …
-  if ($out & 1) { $out &= ~1; $s0.forEach(($f) => $f !== $flush && $f()); }
+  if ($out & 1) { $out &= ~1; $y0.forEach(($f) => $f !== $flush && $f()); }
 };
-$s0.add($flush);
+$y0.add($flush);
 ```
 
 ### Client helpers
