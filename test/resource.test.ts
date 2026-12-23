@@ -29,6 +29,8 @@ const use = "A use of a resource other than `.value`, `.loading`, `.error` and `
 const member = "An assignment to a member of a resource";
 const named = "The `refresh` of a resource named as a value outside an `on*` attribute";
 
+const offChain = "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`";
+
 const refused: readonly (readonly [string, string, string, string])[] = [
   ["`let`", box(`let r = $resource(${load});`), "$resource(", form],
   ["a pattern", box(`const { value } = $resource(${load});`), "$resource(", form],
@@ -62,6 +64,9 @@ const refused: readonly (readonly [string, string, string, string])[] = [
   ["`refresh` as another attribute of a component", box(basic, "<Card text={r.refresh} />"), "r.refresh}", named],
   ["`value` bound to a member alone", box('const r = $resource(async () => "a", { initial: "" });', "<input value={r.value} />"), "value={r.value}", "`value` bound to a member of a resource alone"],
   ["`checked` bound to a member alone", box(basic, '<input type="checkbox" checked={r.loading} />'), "checked={r.loading}", "`checked` bound to a member of a resource alone"],
+  ["a list that starts at `error`", box(basic, "<ul>{(r.error as string[]).filter((x) => x !== q).map((x) => <li key={x}>{x}</li>)}</ul>"), "(r.error", offChain],
+  ["a list that starts at `loading`", box(basic, "<ul>{(r.loading as unknown as string[]).map((x) => <li key={x}>{x}</li>)}</ul>"), "(r.loading", offChain],
+  ["a list whose `$derived` source starts at `error`", box(`${basic}\nconst all = $derived(r.error as string[]);`, "<ul>{all.map((x) => <li key={x}>{x}</li>)}</ul>"), "all.map", offChain],
   ["`refresh` as a handler in a client-list row", box(basic, "<ul>{r.value.map((x) => <li key={x} onClick={r.refresh}>{x}</li>)}</ul>"), "onClick={r.refresh}", "An `onClick` handler in a client-list row that is attached to its element and not delegated on the root"],
 ];
 
