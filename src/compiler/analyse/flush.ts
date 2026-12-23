@@ -15,12 +15,14 @@ function movesRunHandlers(component: ComponentWork): boolean {
 }
 
 // A control is written after the other bindings of its element and of what it holds: they can limit or remove its value.
-export function placeInFlush(component: ComponentWork, binding: Binding): number {
+export function placeInFlush(component: Pick<ComponentWork, "syntax">, binding: Binding): number {
   const found = component.syntax.bindingFor.get(binding);
   return found?.control === true ? found.element.end : binding.expression.start;
 }
 
-function blocksOf(component: ComponentWork, scope: number | undefined, masked: boolean): FlushBlock[] {
+type Planned = Pick<ComponentWork, "bindings" | "conditionals" | "elements" | "projections" | "lists" | "syntax">;
+
+function blocksOf(component: Planned, scope: number | undefined, masked: boolean): FlushBlock[] {
   const items = [
     ...component.bindings.map((binding, index) => ({ at: placeInFlush(component, binding), side: sideOf(component, binding.element), binding, index })),
     ...component.conditionals.map((conditional, index) => ({ at: conditional.site.start, side: conditional.scope, conditional, index })),
@@ -53,7 +55,7 @@ function masksIn(blocks: readonly FlushBlock[]): (number | undefined)[] {
   return blocks.flatMap((block) => ("sides" in block ? [block.mask, ...block.sides.flatMap(masksIn)] : [block.mask]));
 }
 
-function conditionalBlock(component: ComponentWork, index: number, masked: boolean): ConditionalBlock {
+function conditionalBlock(component: Planned, index: number, masked: boolean): ConditionalBlock {
   const conditional = component.conditionals[index] as ComponentWork["conditionals"][number];
   const sidesWith = (inner: boolean): FlushBlock[][] => conditional.sides.map(({ marker }) => blocksOf(component, marker, inner));
   const sides = sidesWith(masked);
@@ -66,6 +68,10 @@ export function planFlush(work: Work): void {
     const masks = new Set([...component.bindings, ...component.conditionals, ...component.projections, ...component.lists].map(({ mask }) => mask));
     const reentrant = movesRunHandlers(component);
     const masked = masks.size > 1 || reentrant || component.effects.some((effect) => effect.mask !== 0);
+    for (const list of component.lists) {
+      const { elements, bindings, conditionals } = list;
+      list.fill = blocksOf({ elements, bindings, conditionals, projections: [], lists: [], syntax: component.syntax }, undefined, false);
+    }
     component.flush = { blocks: blocksOf(component, undefined, masked), reentrant };
   }
 }

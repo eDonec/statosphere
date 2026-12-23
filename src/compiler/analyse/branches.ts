@@ -24,7 +24,7 @@ import {
 import type { Names } from "./captures.ts";
 import { holdsJsx } from "./classify.ts";
 import { type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
-import { isHtml, placeOf } from "./markers.ts";
+import { isHtml, placeOf, rowPlaceOf } from "./markers.ts";
 import type { ComponentModel, Conditional, ConditionalTest, Range } from "./model.ts";
 import { hostNames, isHostElement } from "./tags.ts";
 
@@ -202,7 +202,7 @@ export function initialSide(component: Pick<ComponentModel, "conditionals">, con
 export function setConditionals(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
-    for (const { branch, reads } of syntax.bindings) {
+    for (const { branch, reads, inRow } of syntax.bindings) {
       if (branch === undefined) continue;
       const model = ({ condition, yes, no }: Test): ConditionalTest => ({
         condition: rangeOf(condition),
@@ -214,8 +214,9 @@ export function setConditionals(work: Work, names: Names): void {
         const value = constantOf(component, names, found.condition);
         return value && known(value.value ? found.yes : found.no);
       };
-      const { scope, each } = placeOf(work, component, branch.sides[0] as SideElement);
-      component.conditionals.push({
+      const element = branch.sides[0] as SideElement;
+      const { scope, each } = inRow === undefined ? placeOf(work, component, element) : rowPlaceOf(work, component, inRow.row, element);
+      (inRow?.model.conditionals ?? component.conditionals).push({
         site: rangeOf(branch.site),
         test: model(branch.test),
         sides: branch.sides.map((element) => {

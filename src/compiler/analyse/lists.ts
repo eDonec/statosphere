@@ -44,14 +44,14 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
-import { branchForm, type SideElement } from "./branches.ts";
+import { type BranchForm, branchForm, type SideElement } from "./branches.ts";
 import { accessedFrom, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
 import { assignmentOf, holdsJsx, hostOf, readMask } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
 import { type BindingSyntax, type ComponentWork, contains, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { innerLoop, isHtml, placeOf } from "./markers.ts";
 import { livenessOf } from "./load.ts";
-import type { Binding, ClientList, DerivedConstant, MarkedElement, RowParameter } from "./model.ts";
+import type { Binding, ClientList, Conditional, DerivedConstant, MarkedElement, RowParameter } from "./model.ts";
 import { reportMutating } from "./state.ts";
 import { hostNames, isHostElement } from "./tags.ts";
 
@@ -68,6 +68,7 @@ export interface ListForm {
 export interface ClientListWork extends ClientList {
   elements: MarkedElement[];
   bindings: Binding[];
+  conditionals: Conditional[];
 }
 
 export interface ClientListForm {
@@ -270,7 +271,7 @@ function checkRowTag(work: Work, names: Names, opening: JsxTagged): "reported" |
   return "reported";
 }
 
-function checkRowValue(work: Work, value: Node, child: boolean): "reported" | undefined {
+function checkRowValue(work: Work, value: Node): "reported" | undefined {
   const inner = firstIn(value, (node) => {
     const callback = isCallExpression(node) ? mapCallbackOf(node) : undefined;
     return callback !== undefined && holdsJsx(callback);
@@ -279,7 +280,6 @@ function checkRowValue(work: Work, value: Node, child: boolean): "reported" | un
     reportAt(work, ss1312, inner);
     return "reported";
   }
-  if (child && branchForm(value) !== undefined) refuse(work, value, "A branch in a client-list row", 5);
   const waits = awaitIn(value);
   if (waits !== undefined) return reportRow(work, waits, { kind: "await" });
   return holdsJsx(value) ? reportRow(work, value, { kind: "jsx" }) : undefined;
@@ -288,10 +288,10 @@ function checkRowValue(work: Work, value: Node, child: boolean): "reported" | un
 const buildOnly: ReadonlySet<string> = new Set(["ref", "use", "load"]);
 
 function rowBindings(work: Work, component: ComponentWork, names: Names, form: ClientListForm): BindingSyntax[] | "reported" {
-  const found: BindingSyntax[] = [];
+  const bindings: BindingSyntax[] = [];
   let reported = false;
   const keep = (expression: JsxExpression, element: Node): void => {
-    found.push({ expression, element, reads: readMask(component, names, expression.expression as Node), inRow: form });
+    bindings.push({ expression, element, reads: readMask(component, names, expression.expression as Node), inRow: form });
   };
   const attribute = (node: JsxAttribute): void => {
     const name = jsxAttributeName(node);
@@ -301,17 +301,30 @@ function rowBindings(work: Work, component: ComponentWork, names: Names, form: C
     if (value === undefined || isStringLiteral(value)) return;
     const inner = isJsxExpression(value) ? value.expression : value;
     if (inner === undefined || isLiteralInitialiser(unwrap(inner))) return;
-    if (checkRowValue(work, inner, false) === "reported") reported = true;
+    if (checkRowValue(work, inner) === "reported") reported = true;
     else keep(value as JsxExpression, hostOf(value as JsxExpression));
   };
-  walk(form.row, (node) => {
+  const branch = (expression: JsxExpression, found: BranchForm): void => {
+    const waits = found.conditions.map(awaitIn).find((wait) => wait !== undefined);
+    if (waits !== undefined) {
+      reportRow(work, waits, { kind: "await" });
+      reported = true;
+      return;
+    }
+    const reads = found.conditions.reduce((mask, condition) => mask | readMask(component, names, condition), 0);
+    bindings.push({ expression, element: found.sides[0] as SideElement, reads, parts: found.conditions, branch: found, inRow: form });
+    for (const side of found.sides) walk(side, visit);
+  };
+  const visit = (node: Node): boolean | undefined => {
     if (isJsxAttribute(node)) {
       attribute(node);
       return false;
     }
     if (isJsxExpression(node)) {
       if (node.expression === undefined || isLiteralInitialiser(unwrap(node.expression))) return false;
-      if (checkRowValue(work, node.expression, true) === "reported") reported = true;
+      const found = branchForm(node.expression);
+      if (found !== undefined) branch(node, found);
+      else if (checkRowValue(work, node.expression) === "reported") reported = true;
       else keep(node, hostOf(node));
       return false;
     }
@@ -319,8 +332,9 @@ function rowBindings(work: Work, component: ComponentWork, names: Names, form: C
     if (checkRowTag(work, names, openingOf(node)) === undefined) return undefined;
     reported = true;
     return false;
-  });
-  return reported ? "reported" : found;
+  };
+  walk(form.row, visit);
+  return reported ? "reported" : bindings;
 }
 
 function checkCallback(work: Work, callback: ArrowFunction | FunctionExpression): void {
@@ -369,6 +383,7 @@ export function clientListForm(
     elements: [],
     bindings: [],
     conditionals: [],
+    fill: [],
   };
   const form = { site, row, model };
   const parts = [source, ...callback.parameters];

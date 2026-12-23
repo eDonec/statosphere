@@ -91,11 +91,11 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "reserved",
   ],
   [
-    "row-branch",
-    box(['let items = $state(["a"]);', "return <ul>{items.map((item) => <li key={item}>{item === \"a\" && <b>x</b>}</li>)}</ul>;"]),
-    'item === "a"',
-    "A branch in a client-list row",
-    5,
+    "row-component",
+    box(['let items = $state(["a"]);', "return <ul>{items.map((item) => <li key={item}><Card v={item} /></li>)}</ul>;"], "", card),
+    "<Card v={item}",
+    "A component in a client-list row that is not live",
+    6,
   ],
   [
     "live-prop",

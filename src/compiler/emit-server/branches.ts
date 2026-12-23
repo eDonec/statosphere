@@ -50,7 +50,7 @@ export function writeBranch(e: ServerEmit, expression: Node, conditional: Condit
     writeSide(e, side, marker, component);
     e.side = outer;
   });
-  e.out.insert("])");
+  e.out.insert(e.live?.isInRow(conditional) === true ? "], true)" : "])");
 }
 
 // The body of a `.map()` callback is a value of its own, not a part of the markup around it.

@@ -64,6 +64,7 @@ export interface LiveParts {
   isRow(element: Node, side: SideState): boolean;
   wrapper(expression: Node): readonly Piece[] | undefined;
   branch(expression: Node): Conditional | undefined;
+  isInRow(conditional: Conditional): boolean;
   isBinding(expression: Node): boolean;
   // The marker of a side that is a component, and the highest marker inside a side.
   mark(marker: number, side: Node): readonly Piece[];

@@ -62,6 +62,12 @@ export function placeOf(work: Work, component: ComponentWork, element: Node): Pl
   return { count, scope: inner?.scope, each: inner?.each ?? count };
 }
 
+// A row is made alone, so what it holds is counted from the row.
+export function rowPlaceOf(work: Work, component: ComponentWork, row: Node, element: Node): Place {
+  const scope = element === row ? undefined : placeOf(work, component, element).scope;
+  return { count: "one", scope: scope !== undefined && contains(row, scope) ? scope : undefined, each: "one" };
+}
+
 export function numberMarkers(work: Work): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
@@ -88,7 +94,8 @@ export function numberMarkers(work: Work): void {
       }
       const row = lists.find((form) => contains(form.row, element));
       if (row !== undefined) {
-        const place = { count: "one", index: undefined, indexReads: [], scope: undefined, each: "one" } as const;
+        const { scope, ...counts } = rowPlaceOf(work, component, row.row, element);
+        const place = { ...counts, index: undefined, indexReads: [], scope: scope === undefined ? undefined : syntax.marked.get(scope) };
         row.model.elements.push({ marker, opening: rangeOf(openingOf(element)), wrapper: isJsxExpression(element), html: isHtml(work, element, root), ...place });
         if (element === row.row) row.model.root = marker;
         return;

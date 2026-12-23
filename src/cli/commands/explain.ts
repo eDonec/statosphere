@@ -24,7 +24,7 @@ function usesOf(component: ComponentModel, marker: number): string[] {
     ["handler", component.handlers.some(({ element }) => element === marker)],
     ["ref", component.refs.some(({ elements }) => elements.includes(marker))],
     ["row", component.projections.some(({ element }) => element === marker) || component.lists.some(({ root }) => root === marker)],
-    ["branch", component.conditionals.some(({ sides }) => sides.some((side) => side.marker === marker))],
+    ["branch", [...component.conditionals, ...component.lists.flatMap(({ conditionals }) => conditionals)].some(({ sides }) => sides.some((side) => side.marker === marker))],
   ];
   return uses.flatMap(([use, used]) => (used ? [use] : []));
 }

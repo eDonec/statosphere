@@ -1,7 +1,9 @@
-import type { Binding, ClientList, ComponentModel, Handler, ListBlock, Projection, ProjectionBlock, Range } from "../analyse/model.ts";
-import type { Splice } from "../splice.ts";
-import { anyMarker, copyCode, indent, lookupName, markerSelector } from "./attach.ts";
+import { sideOf } from "../analyse/branches.ts";
+import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, FlushBlock, Handler, ListBlock, Projection, ProjectionBlock, Range } from "../analyse/model.ts";
+import { type Splice, writeIndex } from "../splice.ts";
+import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector } from "./attach.ts";
 import { rowUrlStatements } from "./bindings.ts";
+import { writeShows } from "./branches.ts";
 import { needsFlush, writeStatement, writeValue } from "./flush.ts";
 
 export function islandText(component: ComponentModel): string {
@@ -83,34 +85,85 @@ function writeKey(out: Splice, component: ComponentModel, source: string, list: 
   out.insert(simple ? ";\n" : ");\n");
 }
 
-function groupsOf(bindings: readonly Binding[]): Binding[][] {
-  const found = new Map<number, Binding[]>();
-  for (const binding of bindings) found.set(binding.element, [...(found.get(binding.element) ?? []), binding]);
-  return [...found.values()];
-}
-
 function writeFill(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
-  const [one, two] = [indent, indent.repeat(2)];
-  const groups = groupsOf(list.bindings);
-  const shared = groups.filter(([first]) => first?.element !== list.root).length >= 3;
-  out.insert(`${one}const $fill${list.marker} = `);
+  const outside = new Set(list.bindings.filter(({ element }) => element !== list.root && sideOf(list, element) === undefined).map(({ element }) => element));
+  const shared = outside.size >= 3;
+  out.insert(`${indent}const $fill${list.marker} = `);
   writeParameters(out, list, ["$row"]);
   out.insert("{\n");
-  if (shared) out.insert(`${two}const $q = ($n) => $row.querySelector(${anyMarker(component)});\n`);
-  for (const group of groups) {
-    const marker = group[0]?.element as number;
-    const found = shared ? `$q(${marker})` : `$row.querySelector(${markerSelector(component, marker)})`;
-    const [only] = group;
-    const html = list.elements.find((element) => element.marker === marker)?.html ?? true;
-    const once = group.length === 1 && only !== undefined && only.target.kind !== "url" && usesElementOnce(only);
-    const el = marker === list.root ? "$row" : once ? found : lookupName(marker);
-    if (el === lookupName(marker)) out.insert(`${two}const ${el} = ${found};\n`);
-    for (const binding of group) {
-      if (binding.target.kind === "url") writeUrl(out, component, source, binding, el, list.bindings.indexOf(binding), two);
-      else writeStatement(out, component, source, binding, el, two, html);
-    }
+  if (shared) out.insert(`${indent.repeat(2)}const $q = ($n) => $row.querySelector(${anyMarker(component)});\n`);
+  writeRowBlocks({ out, component, source, list, shared, named: new Set() }, list.fill, "$row", indent.repeat(2));
+  out.insert(`${indent}};\n`);
+}
+
+interface Fill {
+  out: Splice;
+  component: ComponentModel;
+  source: string;
+  list: ClientList;
+  shared: boolean;
+  // The elements that have a local already.
+  named: Set<number>;
+}
+
+function writeRowBlocks(fill: Fill, blocks: readonly FlushBlock[], base: string, depth: string): void {
+  for (const block of blocks) {
+    if ("bindings" in block) for (const index of block.bindings) writeRowBinding(fill, index, base, depth);
+    else if ("sides" in block) writeSides(fill, block, base, depth);
   }
-  out.insert(`${one}};\n`);
+}
+
+function writeRowBinding({ out, component, source, list, shared, named }: Fill, index: number, base: string, depth: string): void {
+  const binding = list.bindings[index] as Binding;
+  const { element: marker, target } = binding;
+  const isBase = marker === list.root || base === lookupName(marker);
+  const found = shared && base === "$row" ? `$q(${marker})` : `${base}.querySelector(${markerSelector(component, marker)})`;
+  const once = target.kind !== "url" && usesElementOnce(binding) && list.bindings.filter(({ element }) => element === marker).length === 1;
+  const el = isBase ? base : once ? found : lookupName(marker);
+  if (!isBase && !once && !named.has(marker)) {
+    named.add(marker);
+    out.insert(`${depth}const ${el} = ${found};\n`);
+  }
+  if (target.kind === "url") writeUrl(out, component, source, binding, el, index, depth);
+  else writeStatement(out, component, source, binding, el, depth, list.elements.find((element) => element.marker === marker)?.html ?? true);
+}
+
+// The row tells where a side is: in its template, or right before it.
+function writeSides(fill: Fill, block: ConditionalBlock, base: string, depth: string): void {
+  const { out, component, source, list } = fill;
+  const conditional = list.conditionals[block.conditional] as Conditional;
+  const copy = (range: Range): void => copyCode(out, component, source, range);
+  const markers = conditional.sides.map(({ marker }) => marker);
+  const [first] = markers;
+  for (const marker of markers) {
+    out.insert(`${depth}const $t${marker} = ${base}.querySelector(${templateSelector(component, marker)});\n`);
+    out.insert(`${depth}const $e${marker} = $t${marker}.content.firstChild || $t${marker}.previousSibling;\n`);
+  }
+  if (markers.length === 1) {
+    out.insert(`${depth}const $on${first} = `);
+    writeShows(out, copy, conditional.test);
+    out.insert(`;\n${depth}if ($on${first} === !!$t${first}.content.firstChild) $on${first} ? $t${first}.before($e${first}) : $t${first}.content.append($e${first});\n`);
+  } else {
+    out.insert(`${depth}const $n${first} = `);
+    writeIndex(out, conditional.test, copy);
+    out.insert(";\n");
+    markers.forEach((marker, index) => {
+      out.insert(`${depth}if ($n${first} !== ${index} && !$t${marker}.content.firstChild) $t${marker}.content.append($e${marker});\n`);
+    });
+  }
+  markers.forEach((marker, index) => {
+    const blocks = block.sides[index] ?? [];
+    const enters = markers.length > 1 ? `$t${marker}.content.firstChild` : undefined;
+    const test = enters === undefined ? `$on${marker}` : `$n${first} === ${index}`;
+    if (blocks.length === 0) {
+      if (enters !== undefined) out.insert(`${depth}if (${test} && ${enters}) $t${marker}.before($e${marker});\n`);
+      return;
+    }
+    out.insert(`${depth}if (${test}) {\n`);
+    if (enters !== undefined) out.insert(`${depth}${indent}if (${enters}) $t${marker}.before($e${marker});\n`);
+    writeRowBlocks(fill, blocks, `$e${marker}`, depth + indent);
+    out.insert(`${depth}}\n`);
+  });
 }
 
 function usesElementOnce({ target, shape }: Binding): boolean {
