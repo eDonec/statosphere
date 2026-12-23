@@ -7,7 +7,7 @@ export function Board({ start }: { start: string[] }) {
       <input class="order" aria-label="Order" onInput={(e) => (names = e.currentTarget.value.split(""))} />
       <ol>
         {names.map((name) => (
-          <li key={name}><Note name={name} /></li>
+          <Note key={name} name={name} />
         ))}
       </ol>
     </section>

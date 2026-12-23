@@ -20,9 +20,7 @@ export function TodoList() {
   return (
     <ul class="todo-list">
       {shown.map((todo) => (
-        <li key={todo.id} class={{ completed: todo.completed }}>
-          <TodoItem todo={todo} />
-        </li>
+        <TodoItem key={todo.id} todo={todo} />
       ))}
     </ul>
   );

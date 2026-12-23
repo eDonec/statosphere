@@ -242,6 +242,7 @@ test.describe("rows with state of their own", () => {
     await buttons(page).nth(1).click();
     await page.getByLabel("Note on b").fill("mine");
     await page.getByLabel("Note on b").focus();
+    await expect(page.locator(".board li.pressed")).toHaveText("b 1");
     for (const order of ["dcba", "bacd", "xbya", "acdb", "b", "eabf"]) {
       await reorder(page, order);
       expect(await buttons(page).allTextContents(), order).toEqual(order.split("").map((name) => `${name} ${name === "b" ? 1 : 0}`));
@@ -259,5 +260,36 @@ test.describe("rows with state of their own", () => {
     await expect(buttons(page)).toHaveText(["a 0", "b 0", "c 0", "d 0"]);
     await buttons(page).nth(0).click();
     await expect(buttons(page).nth(0)).toHaveText("a 1");
+  });
+});
+
+test.describe("projected rows that are components", () => {
+  test.beforeEach(({ page }) => open(page, "/lists/"));
+
+  const shown = (page: Page): Promise<string[]> => page.locator(".directory tr:visible td:first-child").allTextContents();
+
+  test("a filter and a sort hide and move them, and each keeps its state", async ({ page }) => {
+    await page.getByRole("button", { name: "Call Mia 0" }).click();
+    await expect(page.locator(".directory tr.called")).toHaveCount(1);
+    await press(page.locator(".directory"), "Turn");
+    expect(await shown(page)).toEqual(["Ben", "Mia", "Adam", "Zoe"]);
+    await page.getByLabel("Find").fill("Mia");
+    expect(await shown(page)).toEqual(["Mia"]);
+    await expect(page.locator(".directory tr:visible")).toHaveClass("called marked");
+    await page.getByRole("button", { name: "Call Mia 1" }).click();
+    await page.getByLabel("Find").fill("");
+    expect(await shown(page)).toEqual(["Ben", "Mia", "Adam", "Zoe"]);
+    await expect(page.getByRole("button", { name: "Call Mia 2" })).toBeVisible();
+  });
+
+  test("a component that lists itself sorts its own rows and no others", async ({ page }) => {
+    const names = (): Promise<string[]> => page.locator(".tree button").allTextContents();
+    expect(await names()).toEqual(["root", "a", "a1", "a2", "b", "b1", "b2"]);
+    await press(page.locator(".tree"), "a");
+    expect(await names()).toEqual(["root", "a", "a2", "a1", "b", "b1", "b2"]);
+    await press(page.locator(".tree"), "root");
+    expect(await names()).toEqual(["root", "b", "b1", "b2", "a", "a2", "a1"]);
+    await press(page.locator(".tree"), "b");
+    expect(await names()).toEqual(["root", "b", "b2", "b1", "a", "a2", "a1"]);
   });
 });
