@@ -2,6 +2,7 @@ import { safeUrl } from "../client/safe-url.ts";
 import { booleanAttributes, isMediaUrl } from "../compiler/html-tables.ts";
 import { matchRoute, pageUrl, type Route } from "../router/routes.ts";
 import { type RenderContext, stateOf } from "./context.ts";
+import { isPropertyName, isWholeValue } from "./css.ts";
 import { escapeAttribute } from "./html.ts";
 
 function write(name: string, value: string): string {
@@ -29,7 +30,9 @@ function styleText(value: unknown): string {
   if (typeof value !== "object" || value === null) return String(value);
   return Object.entries(value)
     .filter(([, css]) => css !== null && css !== undefined && css !== false)
-    .map(([property, css]) => `${property}:${String(css)}`)
+    .map(([property, css]) => [property, String(css)] as const)
+    .filter(([property, css]) => isPropertyName(property) && isWholeValue(css))
+    .map(([property, css]) => `${property}:${css}`)
     .join(";");
 }
 

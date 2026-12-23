@@ -103,6 +103,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | V14 | B | The ownership check of 16.4 is also skipped when every component inside is known to render host elements only | Keep it for every component inside: `Stepper` was 338 bytes against its 300 |
 | V15 | B | An optional live prop with no default that client code reads before a push is `SS1131`, as any capture of `undefined` is | |
 | V16 | B | `$context(undefined)` counts as having a fallback, and `const { x } = $use(Live)` is refused | |
+| V18 | B | An entry of a `style` object that is not one whole declaration is left out of the HTML (7.3). The bug was found in M5 and the owner asked for the fix | Refuse it with an error: the value may come from data at render, and the browser ignores it too |
 | V17 | B | An error in a component passed as children that are never written is ignored | Fail the page: the component is not part of it (C2) |
 
 ### Rows

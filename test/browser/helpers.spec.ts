@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { build } from "esbuild";
+import { $a } from "../../src/render/attributes.ts";
 import { repoRoot } from "../helpers/site.ts";
 
 const pageScript = `
@@ -340,4 +341,12 @@ test("reflect writes the attribute as an attribute binding would", async ({ page
      return seen;`,
   );
   expect(result).toEqual(["light", "dark", "", null, "0", null]);
+});
+
+test("a style object the build writes adds no declaration of its value, and loses none after it", async ({ page }) => {
+  const values = ['url(a";x)y;color:red;(")', '1px;color:red', 'url("a;b")', '"a;b"', "/*", "(", "url(data:image/png;base64,AAAA)", 'u\\72l(a";x)y;color:red;(")', "\\", "{a:b;color:red}", "/* ; */ 1px"];
+  for (const value of values) {
+    await page.setContent(`<i${$a("style", { "--a": value, width: value, top: "1px" })}></i>`);
+    expect(await page.locator("i").evaluate((element) => [element.style.color, element.style.top]), value).toEqual(["", "1px"]);
+  }
 });
