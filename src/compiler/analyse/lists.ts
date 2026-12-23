@@ -49,7 +49,7 @@ import { assignmentOf, holdsJsx, hostOf, readMask } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
 import { type BindingSyntax, type ComponentWork, contains, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { innerLoop, isHtml, placeOf } from "./markers.ts";
-import { livenessOf } from "./load.ts";
+import { factOf } from "./load.ts";
 import type { Binding, ClientList, Conditional, DerivedConstant, MarkedElement, RowParameter } from "./model.ts";
 import { memberOf } from "./resource.ts";
 import { reportMutating } from "./state.ts";
@@ -259,7 +259,7 @@ function checkRowTag(work: Work, names: Names, opening: JsxTagged): "reported" |
     if (read) refuse(work, opening.tagName, "A tag read from the item of a client-list row", "none");
     return undefined;
   }
-  if (livenessOf(work, opening) !== "live") refuse(work, opening, "A component in a client-list row that is not live", 6);
+  if (factOf(work, opening)?.liveness !== "live") refuse(work, opening, "A component in a client-list row that is not live", 6);
   reportAt(work, ss1311, opening.tagName, jsxTagName(opening));
   return "reported";
 }

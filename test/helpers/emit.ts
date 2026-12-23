@@ -22,7 +22,7 @@ export const emitterTsconfig = JSON.stringify({
     types: ["node"],
     typeRoots: [join(repoRoot, "node_modules", "@types")],
   },
-  include: ["**/*.tsx", join(repoRoot, "src", "types", "*.d.ts")],
+  include: ["**/*.tsx", "**/*.ts", join(repoRoot, "src", "types", "*.d.ts")],
 });
 
 export interface Emitted {
@@ -70,7 +70,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
         pageModule,
         rootLayout: options?.rootLayout ?? false,
       });
-      const client = model?.components.some((c) => c.live)
+      const client = model !== undefined && (model.stores.length > 0 || model.components.some((c) => c.live))
         ? emitClient({ sourceText: tree.text, model })
         : undefined;
       return { server, client, model, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };

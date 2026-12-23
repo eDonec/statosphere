@@ -11,6 +11,7 @@ import { islandText, orderNames, writeListFunctions } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
+import { liveRewrites, receivesInPlace, sharedLocals, sharedRewrites, writeChannels, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
 import { keptStates, memberLocal, writeResources } from "./resource.ts";
 
 export const indent = "  ";
@@ -61,6 +62,7 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
       if (text !== local) rewrites.push(replace(read, next === "." ? `${local}?` : next === "[" ? `${local}?.` : local));
     }
   }
+  rewrites.push(...sharedRewrites(component), ...liveRewrites(component));
   for (const derived of component.derived) rewrites.push(...derivedRewrites(derived, source));
   for (const resource of component.resources) {
     for (const call of resource.calls) {
@@ -201,6 +203,9 @@ export function selectorText(component: ComponentModel, marker: number): string 
   return component.dev ? `[data-r="${name}"]` : `[data-r=${name}]`;
 }
 
+// A child of the same component is a root itself.
+export const passesDown = (component: ComponentModel): boolean => component.bindings.some(({ target }) => target.kind === "pass");
+
 const isPlainLookup = (component: ComponentModel, { marker, scope, each }: MarkedElement): boolean =>
   scope === undefined && each === "one" && !component.nested && sideOf(component, marker) !== marker;
 
@@ -222,7 +227,9 @@ export function templateSelector(component: ComponentModel, marker: number): str
 }
 
 export function markerSelector(component: ComponentModel, marker: number): string {
-  return JSON.stringify(selectorText(component, marker));
+  const text = selectorText(component, marker);
+  const pass = component.bindings.some(({ element, target }) => element === marker && target.kind === "pass");
+  return JSON.stringify(pass ? text.replace("data-r", "data-o") : text);
 }
 
 function refLocal(component: ComponentModel, ref: Ref): string {
@@ -284,7 +291,7 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
   const { used, listed } = lookups(component, flush, refs);
   const named = refs.filter((ref) => refLocal(component, ref).startsWith("$r_"));
   const owned = component.nested && (used.size > 0 || named.length > 0 || component.handlers.some((handler) => handler.delegated));
-  if (owned) out.insert(`${indent}const $own = ($el) => $el.closest("[data-c=${component.id}]") === $root;\n`);
+  if (owned) out.insert(`${indent}const $own = ($el) => $el.${passesDown(component) ? "parentElement." : ""}closest("[data-c=${component.id}]") === $root;\n`);
   if (sharesLookup(component, used)) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);
   for (const marker of [...listed].sort((a, b) => a - b)) out.insert(`${indent}const $l${marker} = [];\n`);
   writeLookupsIn({ out, component, source, used, listed }, undefined, indent);
@@ -297,10 +304,12 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   if (component.dev) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);
   writeState(out, component);
+  writeLiveState(out, component);
+  writeChannels(out, component);
   if (component.dev) writeFreeze(out, component, indent);
   const flush = needsFlush(component);
   if (hasDirty(component)) out.insert(`${indent}let $dirty = 0;\n`);
-  const locals = [...lifecycleLocals(component), ...(usesOld(component) ? ["$old"] : [])];
+  const locals = [...lifecycleLocals(component), ...(usesOld(component) ? ["$old"] : []), ...sharedLocals(component)];
   if (locals.length > 0) out.insert(`${indent}let ${locals.join(", ")};\n`);
   writeDerived(out, component, source);
   writeClientFunctions(out, component, source);
@@ -308,8 +317,12 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeResources(out, component, source);
   writeLookups(out, component, source, flush);
   writeListFunctions(out, component, source);
-  if (flush) writeFlush(out, component, source);
+  writePull(out, component);
+  if (flush && !receivesInPlace(component)) writeFlush(out, component, source);
+  writeProviders(out, component);
   if (component.dev) writeChecks(out, component, source);
+  writeReceive(out, component, source);
+  writeJoin(out, component);
   writeSync(out, component);
   writeListeners(out, component, source, flush);
   writeClients(out, component, source);

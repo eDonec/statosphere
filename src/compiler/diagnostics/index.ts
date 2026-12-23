@@ -22,11 +22,14 @@ import ss1131 from "./ss1131.ts";
 import ss1132 from "./ss1132.ts";
 import ss1133 from "./ss1133.ts";
 import ss1134 from "./ss1134.ts";
+import ss1140 from "./ss1140.ts";
+import ss1141 from "./ss1141.ts";
 import ss1142 from "./ss1142.ts";
 import ss1150 from "./ss1150.ts";
 import ss1200 from "./ss1200.ts";
 import ss1201 from "./ss1201.ts";
 import ss1210 from "./ss1210.ts";
+import ss1400 from "./ss1400.ts";
 import ss1410 from "./ss1410.ts";
 import ss1300 from "./ss1300.ts";
 import ss1301 from "./ss1301.ts";
@@ -34,6 +37,7 @@ import ss1310 from "./ss1310.ts";
 import ss1311 from "./ss1311.ts";
 import ss1312 from "./ss1312.ts";
 import ss1320 from "./ss1320.ts";
+import ss1420 from "./ss1420.ts";
 import ss2001 from "./ss2001.ts";
 import ss2002 from "./ss2002.ts";
 import ss2003 from "./ss2003.ts";
@@ -96,11 +100,14 @@ const all: readonly DiagnosticDefinition[] = [
   ss1132,
   ss1133,
   ss1134,
+  ss1140,
+  ss1141,
   ss1142,
   ss1150,
   ss1200,
   ss1201,
   ss1210,
+  ss1400,
   ss1410,
   ss1300,
   ss1301,
@@ -108,6 +115,7 @@ const all: readonly DiagnosticDefinition[] = [
   ss1311,
   ss1312,
   ss1320,
+  ss1420,
   ss2001,
   ss2002,
   ss2003,

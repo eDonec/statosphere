@@ -1,6 +1,6 @@
 import ss1012 from "../diagnostics/ss1012.ts";
 import ss1030 from "../diagnostics/ss1030.ts";
-import { ariaProperties, booleanAttributes, compilerAttributes, isMediaUrl, isUrlAttribute, reflectedProperties } from "../html-tables.ts";
+import { ariaProperties, booleanAttributes, compilerAttributes, decodeReferences, isMediaUrl, isUrlAttribute, reflectedProperties } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import {
   type Expression,
@@ -12,6 +12,7 @@ import {
   isIdentifier,
   isJsxAttribute,
   isJsxElement,
+  isJsxExpression,
   isLiteralInitialiser,
   isObjectLiteralExpression,
   isPropertyAssignment,
@@ -100,6 +101,23 @@ function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, targ
   nodes.push(value);
 }
 
+// The attributes written as text go with the first one that is an expression.
+function addPass(component: ComponentWork, nodes: Node[], found: BindingSyntax, attribute: JsxAttribute, value: Node): void {
+  const attributes = found.pass?.attributes ?? [];
+  const given = attributes.flatMap((entry, slot) => (entry === undefined ? [] : [{ entry, slot }]));
+  const isExpression = (entry: JsxAttribute): boolean => entry.initializer !== undefined && isJsxExpression(entry.initializer);
+  const isFirst = given.find(({ entry }) => isExpression(entry))?.entry === attribute;
+  for (const { entry, slot } of given) {
+    const { initializer } = entry;
+    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: undefined }, value, found.reads);
+    else if (isFirst && !isExpression(entry)) {
+      const text = initializer !== undefined && isStringLiteral(initializer) ? JSON.stringify(decodeReferences(initializer.text)) : "true";
+      component.bindings.push({ element: -1, target: { kind: "pass", slot, text }, expression: rangeOf(entry), shape: "general", mask: found.reads });
+      component.syntax.bindingFor.set(component.bindings.at(-1) as Binding, { ...found, value: entry });
+    }
+  }
+}
+
 function styleEntries(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, value: ObjectLiteralExpression): void {
   for (const entry of value.properties) {
     const key = keyOf(entry);
@@ -155,6 +173,10 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
       checkScript(work, expression);
       const value = expression.expression as Expression;
       const parent = expression.parent;
+      if (found.pass !== undefined) {
+        addPass(component, nodes, found, parent as JsxAttribute, value);
+        continue;
+      }
       if (isJsxAttribute(parent)) {
         const opening = parent.parent.parent as JsxTagged;
         const name = jsxAttributeName(parent);
@@ -165,7 +187,8 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         if (control === undefined) continue;
         if (control) {
           if (found.inRow !== undefined) checkRowControl(work, names, parent, value);
-          if (stateOf(names, unwrap(value))?.local !== undefined) refuse(work, parent, `\`${lower}\` bound to a member of a resource alone`, "none");
+          const bound = stateOf(names, unwrap(value));
+          if (bound?.local !== undefined && bound.origin === undefined) refuse(work, parent, `\`${lower}\` bound to a member of a resource alone`, "none");
           if (lower === "value" && inputType(opening) === "file") refuse(work, parent, "`value` bound to state on a file input, which a page may not set,", "none");
           add(component, nodes, { ...found, control }, { kind: "property", name: lower }, value, found.reads);
           continue;

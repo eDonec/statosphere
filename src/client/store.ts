@@ -41,3 +41,17 @@ export const persist = (initial: Fields, area: () => Storage, key: string, versi
   ["storage", "pageshow"].map((event) => addEventListener(event, load));
   return shared;
 };
+
+export const reflect = (shared: Shared, attributes: Readonly<Record<string, string>>): Shared => {
+  const write = (): void => {
+    for (const field in attributes) {
+      const name = attributes[field] as string;
+      const value = shared[field] ?? false;
+      if (value === false) document.documentElement.removeAttribute(name);
+      else document.documentElement.setAttribute(name, value === true ? "" : String(value));
+    }
+  };
+  write();
+  shared.$[1].add(write);
+  return shared;
+};

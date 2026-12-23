@@ -44,7 +44,7 @@ function readOf(component: ComponentWork, names: Names, binding: Binding): Contr
   if (!single || sideOf(component, element) !== undefined || target.kind !== "property") return undefined;
   const value = unwrap(component.syntax.bindingFor.get(binding)?.value as Node);
   const own = isIdentifier(value) ? names.get(value)?.own : undefined;
-  if (own?.kind !== "state") return undefined;
+  if (own?.kind !== "state" || own.state.origin !== undefined) return undefined;
   return { state: own.state.name, mask: 1 << own.state.bit, element, property: target.name, number: shape === "number" };
 }
 

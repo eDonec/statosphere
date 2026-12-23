@@ -4,6 +4,7 @@ import { copyCode, indent, type Rewrite, trimBlock } from "./attach.ts";
 import { hasControls } from "./controls.ts";
 import { needsFlush, writeRun } from "./flush.ts";
 import { memberLocal } from "./resource.ts";
+import { leaves, sharedReads } from "./shared.ts";
 
 export function hasEffectsInFlush(component: ComponentModel): boolean {
   return needsFlush(component) && component.effects.some((effect) => effect.mask !== 0);
@@ -17,7 +18,7 @@ export function isReentrant(component: ComponentModel): boolean {
 // Whether a flush may happen before step 7 of the attach order.
 export function isGated(component: ComponentModel): boolean {
   if (!hasEffectsInFlush(component)) return false;
-  return hasControls(component) || component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
+  return hasControls(component) || component.receives.length > 0 || sharedReads(component).length > 0 || component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
 }
 
 export function effectMask(component: ComponentModel): number {
@@ -130,13 +131,14 @@ export function writeEffects(out: Splice, component: ComponentModel, source: str
 
 export function writeDispose(out: Splice, component: ComponentModel): void {
   const cleanups = results(component);
-  if (cleanups.length === 0 && component.resources.length === 0) {
+  if (cleanups.length === 0 && component.resources.length === 0 && leaves(component).length === 0) {
     out.insert(`${indent}return () => $stop.abort();\n`);
     return;
   }
   const depth = indent.repeat(2);
   out.insert(`${indent}return () => {\n${depth}$stop.abort();\n`);
   if (isReentrant(component)) out.insert(`${depth}$busy = 1;\n`);
+  for (const leave of leaves(component)) out.insert(`${depth}${leave}\n`);
   for (const result of cleanups) out.insert(`${depth}${cleanupCall(result)}\n`);
   for (const { name } of component.resources) out.insert(`${depth}$rc_${name} = $rc_${name}?.abort();\n`);
   out.insert(`${indent}};\n`);
