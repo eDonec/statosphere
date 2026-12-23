@@ -47,6 +47,33 @@ export default function Page() {
   }
 });
 
+test("SS4005 names a key that is missing, `null` or `undefined`", async ({ page }, info) => {
+  const site = `checks-missing-key-${info.project.name}`;
+  const list = (name: string, key: string): string => `export function ${name}() {
+  let people = $state<{ id: number | null | undefined }[]>([]);
+  $client(() => {
+    people = [{ id: 1 }, { id: ${key} }];
+  });
+  return <ul>{people.map((p) => <li key={p.id}>x</li>)}</ul>;
+}
+`;
+  let project: DevProject | undefined;
+  try {
+    const source = `${list("Nulls", "null")}${list("Missing", "undefined")}export default function Page() {\n  return <main><Nulls /><Missing /></main>;\n}\n`;
+    project = await openDev(writeSite(site, { ...devFiles, "src/pages/index.tsx": source }));
+    const warnings: string[] = [];
+    page.on("console", (message) => {
+      if (/^SS\d/.test(message.text())) warnings.push(message.text());
+    });
+    await page.goto(project.url);
+    await expect.poll(() => warnings.length, project.log.join("\n")).toBe(2);
+    for (const key of ["null", "undefined"]) expect(warnings.some((text) => text.startsWith("SS4005") && text.includes(`A row of this list has the key \`${key}\`.`))).toBe(true);
+  } finally {
+    await project?.close();
+    removeSite(site);
+  }
+});
+
 for (const name of folders) {
   const code = name.toUpperCase();
   for (const side of ["trigger", "near-miss"]) {
