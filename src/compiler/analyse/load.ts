@@ -54,7 +54,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   }
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
-  return { kind: "component", liveness: component.live ? "live" : "static", live: livePropsOf(tree, component.fn).map(({ name }) => name) };
+  return { kind: "component", liveness: component.live ? "live" : "static", live: livePropsOf(tree, component.fn).map(({ name }) => name), file: work.input.file, name: component.name };
 }
 
 export function checkLoad(work: Work): void {

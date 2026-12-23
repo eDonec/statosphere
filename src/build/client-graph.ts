@@ -11,6 +11,7 @@ import {
   statoPlugin,
   toRootPath,
 } from "../compiler/plugin.ts";
+import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { byCodeUnit } from "../router/routes.ts";
@@ -93,6 +94,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   let models: ReadonlyMap<string, Analysis> = new Map();
   let current: { key: string; context: ClientContext } | undefined;
   const dev = options.devUrl !== undefined;
+  const queries = createQueries(options.session);
 
   const open = (components: readonly LiveComponent[]): Promise<ClientContext> =>
     context({
@@ -126,6 +128,8 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           sourceMaps: options.sourceMaps ?? false,
           ...(options.devUrl === undefined ? {} : { devUrl: options.devUrl }),
           session: options.session,
+          queries,
+          srcDir: resolve(root, config.srcDir),
           diagnostics,
           assets,
         }),
@@ -169,7 +173,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     }
     return {
       codes,
-      inputs: new Set(Object.keys(result.metafile.inputs)),
+      inputs: new Set(Object.keys(result.metafile.inputs).map((input) => input.replace(/\?part=.*$/, ""))),
       chunks,
       imports,
       files,

@@ -71,9 +71,9 @@ const emitter = openEmitter("load-analyse", files);
 after(() => emitter.close());
 
 const root = join(repoRoot, ".tmp", "load-analyse");
-const facts = (file: string): Record<string, Liveness> =>
+const facts = (file: string): Record<string, Liveness | undefined> =>
   Object.fromEntries(
-    [...linkFacts(join(root, file), (path) => moduleFacts(emitter.session.tree(path)), (specifier, from) => join(from, "..", specifier))].sort(),
+    [...linkFacts(join(root, file), (path) => moduleFacts(emitter.session.tree(path)), (specifier, from) => join(from, "..", specifier))].map(([name, fact]) => [name, fact.kind === "component" ? fact.liveness : undefined] as const).sort(),
   );
 
 describe("the facts of a module", () => {

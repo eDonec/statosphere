@@ -29,8 +29,9 @@ export function bindingStatement(
   value: string,
 ): string {
   switch (target.kind) {
+    case "part":
     case "pass":
-      throw new Error("A pass is written by the flush.");
+      throw new Error("A pass and a part are written by the flush and by the fill of a row.");
     case "text":
       if (shape === "string" || shape === "number") return `${element}.textContent = ${value}`;
       return unsupported(target, shape);

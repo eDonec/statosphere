@@ -177,6 +177,10 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         addPass(component, nodes, found, parent as JsxAttribute, value);
         continue;
       }
+      if (found.part !== undefined) {
+        add(component, nodes, found, { kind: "part", prop: jsxAttributeName(parent as JsxAttribute) }, value, found.reads);
+        continue;
+      }
       if (isJsxAttribute(parent)) {
         const opening = parent.parent.parent as JsxTagged;
         const name = jsxAttributeName(parent);

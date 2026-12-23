@@ -3,6 +3,7 @@ import { type CopiedRange, createSplice } from "../splice.ts";
 import { writeAttach } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
 import { needsFlush } from "./flush.ts";
+import { partImports } from "./parts.ts";
 import { copyWithStores, storeHelpers } from "./stores.ts";
 
 export const devModule = "stato:dev";
@@ -29,6 +30,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   if (bindings.some(({ target }) => target.kind === "url")) {
     out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
   }
+  out.insert(partImports(model.components.filter((component) => component.live && needsFlush(component))));
   const live = model.components.filter((component) => component.live);
   const channels = live.flatMap((component) => component.channels);
   const props = [...(bindings.some(({ target }) => target.kind === "pass") ? ["push as $push"] : []), ...(live.some(({ receives }) => receives.some(({ state }) => state !== undefined)) ? ["receive as $receive"] : [])];

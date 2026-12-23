@@ -2,6 +2,7 @@ import { isJsxElement, isJsxExpression, isJsxSelfClosingElement, isMapCallback, 
 import { hostElementOf, isFunctionLike } from "./components.ts";
 import { type ComponentWork, contains, type HostElement, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
 import type { MarkedElement } from "./model.ts";
+import { numberPart } from "./parts.ts";
 import { hostNames } from "./tags.ts";
 
 function openingOf(element: Node): Node {
@@ -70,12 +71,16 @@ export function rowPlaceOf(work: Work, component: ComponentWork, row: Node, elem
 export function numberMarkers(work: Work): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
+    if (work.input.part !== undefined) {
+      numberPart(work, component);
+      continue;
+    }
     const root = syntax.rootElement as HostElement;
     const elements = new Set<Node>();
     for (const side of branchSites(component).keys()) elements.add(side);
     for (const { list } of syntax.bindings) if (list !== undefined) elements.add(list.row);
     const lists = syntax.bindings.flatMap(({ clientList }) => clientList ?? []);
-    for (const { site } of lists) elements.add(site);
+    for (const { site } of lists) if (site !== undefined) elements.add(site);
     for (const found of syntax.bindingFor.values()) if (found.element !== root) elements.add(found.element);
     for (const found of syntax.handlerFor.values()) if (found.element !== root) elements.add(found.element);
     for (const ref of component.refs) {
@@ -108,6 +113,7 @@ export function numberMarkers(work: Work): void {
       (row?.model ?? component).elements.push(marked);
       if (row !== undefined && element === row.row) row.model.root = marker;
     });
+    for (const { part, element } of syntax.bindings) if (part !== undefined) part.marker = syntax.marked.get(element) ?? -1;
     for (const [binding, found] of syntax.bindingFor) binding.element = syntax.marked.get(found.element) ?? -1;
     for (const [handler, found] of syntax.handlerFor) {
       handler.element = syntax.marked.get(found.element) ?? -1;

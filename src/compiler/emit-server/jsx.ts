@@ -1,4 +1,4 @@
-import type { ClientList, Conditional, Projection, TagUse } from "../analyse/model.ts";
+import type { ClientList, Conditional, Projection, RowPart, TagUse } from "../analyse/model.ts";
 import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
@@ -34,9 +34,11 @@ import {
   type Node,
   providedContext,
   significant,
+  type SourceFile,
 } from "../ts/nodes.ts";
 import { writeBranch } from "./branches.ts";
 import { writeList, writeRows } from "./lists.ts";
+import { writeSkeleton } from "./parts.ts";
 import { type HeadKey, type HeadTarget, headKey, headToken } from "./head.ts";
 
 export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
@@ -50,6 +52,7 @@ export interface ServerEmit {
   readonly tags: readonly TagUse[];
   readonly headTarget: HeadTarget | undefined;
   readonly live: LiveParts | undefined;
+  treeOf(file: string): SourceFile;
   side: SideState;
   emitNode(node: Node): void;
 }
@@ -62,6 +65,8 @@ export interface LiveParts {
   island(opening: JsxTagged): boolean;
   // What a child's root carries for the parent that passes it live props.
   own(opening: JsxTagged): readonly Piece[];
+  // The marker of a static component in a client-list row, for its root.
+  inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   passive(node: Node): boolean;
   // The names of the live contexts that the component whose root this is provides.
   provided(root: Node): readonly string[];
@@ -410,6 +415,18 @@ function propertyKey(name: string): string {
 }
 
 function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Child[]): void {
+  const row = e.live?.inRow(opening);
+  if (row === undefined) return writeCallOf(e, opening, children);
+  e.helpers.add("$m");
+  e.out.insert("$m([");
+  writePieces(e, row.mark);
+  e.out.insert("], ");
+  if (e.side === "off") writeSkeleton(e, row.part, e.treeOf(row.part.file));
+  else writeCallOf(e, opening, children);
+  e.out.insert(")");
+}
+
+function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child[]): void {
   e.helpers.add("$k");
   e.out.insert("$k(");
   e.out.copy(opening.tagName.getStart(), opening.tagName.end);

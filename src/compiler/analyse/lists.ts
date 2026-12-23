@@ -47,10 +47,11 @@ import { type BranchForm, branchForm, type SideElement } from "./branches.ts";
 import { accessedFrom, awaitIn, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
 import { assignmentOf, holdsJsx, hostOf, readMask } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
-import { type BindingSyntax, type ComponentWork, contains, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import { type BindingSyntax, type ComponentWork, contains, type HostElement, liveComponents, type PartWork, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { innerLoop, isHtml, placeOf } from "./markers.ts";
 import { factOf } from "./load.ts";
 import type { Binding, ClientList, Conditional, DerivedConstant, MarkedElement, RowParameter } from "./model.ts";
+import { readPart } from "./parts.ts";
 import { memberOf } from "./resource.ts";
 import { reportMutating } from "./state.ts";
 import { hostNames, isHostElement } from "./tags.ts";
@@ -69,10 +70,11 @@ export interface ClientListWork extends ClientList {
   elements: MarkedElement[];
   bindings: Binding[];
   conditionals: Conditional[];
+  parts: PartWork[];
 }
 
 export interface ClientListForm {
-  site: CallExpression;
+  site: CallExpression | undefined;
   row: SideElement;
   model: ClientListWork;
 }
@@ -259,7 +261,6 @@ function checkRowTag(work: Work, names: Names, opening: JsxTagged): "reported" |
     if (read) refuse(work, opening.tagName, "A tag read from the item of a client-list row", "none");
     return undefined;
   }
-  if (factOf(work, opening)?.liveness !== "live") refuse(work, opening, "A component in a client-list row that is not live", 6);
   reportAt(work, ss1311, opening.tagName, jsxTagName(opening));
   return "reported";
 }
@@ -280,7 +281,7 @@ function checkRowValue(work: Work, value: Node): "reported" | undefined {
 
 const buildOnly: ReadonlySet<string> = new Set(["ref", "use", "load"]);
 
-function rowBindings(work: Work, component: ComponentWork, names: Names, form: ClientListForm): BindingSyntax[] | "reported" {
+export function rowBindings(work: Work, component: ComponentWork, names: Names, form: ClientListForm): BindingSyntax[] | "reported" {
   const bindings: BindingSyntax[] = [];
   let reported = false;
   const keep = (expression: JsxExpression, element: Node): void => {
@@ -306,8 +307,20 @@ function rowBindings(work: Work, component: ComponentWork, names: Names, form: C
     }
     const reads = found.conditions.reduce((mask, condition) => mask | readMask(component, names, condition), 0);
     bindings.push({ expression, element: found.sides[0] as SideElement, reads, parts: found.conditions, branch: found, inRow: form });
-    for (const side of found.sides) walk(side, visit);
+    for (const side of found.sides) {
+      sides.add(side);
+      walk(side, visit);
+    }
   };
+  const part = (element: Node, { part: model, filled }: ReturnType<typeof readPart>): void => {
+    if (filled.length > 0) form.model.parts.push(model);
+    for (const { initializer } of filled) {
+      const expression = initializer as JsxExpression;
+      if (checkRowValue(work, expression.expression as Node) === "reported") reported = true;
+      else bindings.push({ expression, element, reads: readMask(component, names, expression.expression as Node), inRow: form, part: model });
+    }
+  };
+  const sides = new Set<Node>();
   const visit = (node: Node): boolean | undefined => {
     if (isJsxAttribute(node)) {
       attribute(node);
@@ -322,7 +335,14 @@ function rowBindings(work: Work, component: ComponentWork, names: Names, form: C
       return false;
     }
     if (!isJsxElement(node) && !isJsxSelfClosingElement(node)) return undefined;
-    if (checkRowTag(work, names, openingOf(node)) === undefined) return undefined;
+    const opening = openingOf(node);
+    const fact = isHostElement(work.tags, opening) ? undefined : factOf(work, opening);
+    if (fact?.liveness === "static") {
+      if (sides.has(node)) refuse(work, opening, "A component as the side of a branch in a client-list row", "none");
+      part(node, readPart(work, opening, fact));
+      return false;
+    }
+    if (checkRowTag(work, names, opening) === undefined) return undefined;
     reported = true;
     return false;
   };
@@ -379,6 +399,7 @@ export function clientListForm(
     bindings: [],
     conditionals: [],
     fill: [],
+    parts: [],
   };
   const form = { site, row, model };
   const parts = [source, ...callback.parameters];

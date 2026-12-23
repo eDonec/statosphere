@@ -1,6 +1,6 @@
 import { sideOf } from "../analyse/branches.ts";
 import { isWithin } from "../analyse/index.ts";
-import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, FlushBlock, Handler, ListBlock, Projection, ProjectionBlock, Range } from "../analyse/model.ts";
+import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, FlushBlock, Handler, ListBlock, Projection, ProjectionBlock, Range, RowPart } from "../analyse/model.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector } from "./attach.ts";
 import { bindingStatement, mediaFlag, rowUrlLines } from "./bindings.ts";
@@ -105,19 +105,18 @@ function writeKey(out: Splice, component: ComponentModel, source: string, list: 
   out.insert(simple ? ";\n" : ");\n");
 }
 
-function writeFill(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
+export function writeFill(out: Splice, component: ComponentModel, source: string, list: ClientList, name = `${indent}const $fill${list.marker}`, outer = indent): void {
   const outside = new Set(list.bindings.filter(({ element }) => element !== list.root && sideOf(list, element) === undefined).map(({ element }) => element));
-  const shared = outside.size >= 3;
-  out.insert(`${indent}const $fill${list.marker} = `);
-  out.insert("($row");
+  const shared = outside.size >= 3 && list.elements.every(({ path }) => path === undefined);
+  out.insert(`${name} = ($row`);
   for (const { pattern } of list.parameters) {
     out.insert(", ");
     out.copy(pattern.start, pattern.end);
   }
   out.insert(") => {\n");
-  if (shared) out.insert(`${indent.repeat(2)}const $q = ($n) => $row.querySelector(${anyMarker(component)});\n`);
-  writeRowBlocks({ out, component, source, list, shared, declared: new Set() }, list.fill, "$row", indent.repeat(2));
-  out.insert(`${indent}};\n`);
+  if (shared) out.insert(`${outer}${indent}const $q = ($n) => $row.querySelector(${anyMarker(component)});\n`);
+  writeRowBlocks({ out, component, source, list, shared, declared: new Set() }, list.fill, "$row", outer + indent);
+  out.insert(`${outer}};\n`);
 }
 
 interface Fill {
@@ -136,11 +135,31 @@ function writeRowBlocks(fill: Fill, blocks: readonly FlushBlock[], base: string,
   }
 }
 
-function writeRowBinding({ out, component, source, list, shared, declared }: Fill, index: number, base: string, depth: string): void {
+const keyOf = (name: string): string => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
+
+function writePart({ out, component, source, list }: Fill, binding: Binding, element: string, depth: string): void {
+  const props = list.bindings.filter((other) => other.element === binding.element);
+  if (props[0] !== binding) return;
+  const part = list.parts.find(({ marker }) => marker === binding.element) as RowPart;
+  out.insert(`${depth}$${part.tag}(${element}, { ${part.literals.map(({ name, text }) => `${keyOf(name)}: ${text}, `).join("")}`);
+  props.forEach(({ target, expression }, at) => {
+    out.insert(`${at === 0 ? "" : ", "}${keyOf(target.kind === "part" ? target.prop : "")}: `);
+    copyCode(out, component, source, expression);
+  });
+  out.insert(" });\n");
+}
+
+function writeRowBinding(fill: Fill, index: number, base: string, depth: string): void {
+  const { out, component, source, list, shared, declared } = fill;
   const binding = list.bindings[index] as Binding;
   const { element: marker, target } = binding;
   const isBase = marker === list.root || base === lookupName(marker);
-  const found = shared && base === "$row" ? `$q(${marker})` : `${base}.querySelector(${markerSelector(component, marker)})`;
+  const path = list.elements.find((element) => element.marker === marker)?.path;
+  const found = path !== undefined ? `$row${path}` : shared && base === "$row" ? `$q(${marker})` : `${base}.querySelector(${markerSelector(component, marker)})`;
+  if (target.kind === "part") {
+    writePart(fill, binding, found, depth);
+    return;
+  }
   const html = list.elements.find((element) => element.marker === marker)?.html ?? true;
   const helper = target.kind === "url" && sharesUrl(component);
   const once = (target.kind === "url" ? helper : usesElementOnce(binding, html)) && list.bindings.filter(({ element }) => element === marker).length === 1;
@@ -216,12 +235,15 @@ function sharesUrl({ lists }: ComponentModel): boolean {
   return lists.some(({ bindings }) => bindings.filter(hasUrl).length > 1);
 }
 
+export function writeUrlFunction(out: Splice, component: ComponentModel, outer: string): void {
+  if (!sharesUrl(component)) return;
+  const lines = rowUrlLines("$el", "$name", "$u", "$media").map((line) => `${outer}${indent}${line}\n`);
+  out.insert(`${outer}const $url = ($el, $name, $u, $media) => {\n${lines.join("")}${outer}};\n`);
+}
+
 export function writeListFunctions(out: Splice, component: ComponentModel, source: string): void {
   const flush = needsFlush(component);
-  if (flush && sharesUrl(component)) {
-    const lines = rowUrlLines("$el", "$name", "$u", "$media").map((line) => `${indent.repeat(2)}${line}\n`);
-    out.insert(`${indent}const $url = ($el, $name, $u, $media) => {\n${lines.join("")}${indent}};\n`);
-  }
+  if (flush) writeUrlFunction(out, component, indent);
   for (const list of component.lists) {
     const finds = findsItem(component, list);
     if (sharesSource(component, source, list)) {
