@@ -40,6 +40,7 @@ export interface ComponentFact {
   file: string;
   name: string;
   leaf: boolean;
+  shared: boolean;
 }
 
 export type SharedFact = { kind: "context"; live: boolean; file: string; name: string } | { kind: "store"; reflects: boolean };
@@ -134,10 +135,10 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
   for (const [name, fn] of exportedComponents(tree)) {
     const live = livePropsOf(tree, fn).map((prop) => prop.name);
     const used = usedAsShared(fn, candidates);
-    const surely = live.length > 0 || [...used].some((name) => makesLive(sharedAs(name)));
-    facts.set(name, { kind: "component", liveness: surely ? "live" : livenessOf(fn, local), live, name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf) });
+    const shared = [...used].some((name) => makesLive(sharedAs(name)));
+    facts.set(name, { kind: "component", liveness: live.length > 0 || shared ? "live" : livenessOf(fn, local), live, shared, name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf) });
   }
-  const uses = [...facts.values()].flatMap((fact) => (fact.kind === "component" && fact.liveness !== "live" ? fact.uses.map(({ specifier }) => specifier) : []));
+  const uses = [...facts.values()].flatMap((fact) => (fact.kind === "component" ? fact.uses.map(({ specifier }) => specifier) : []));
   return { ...exportEdges(tree), facts, uses: [...new Set(uses)] };
 }
 
@@ -154,7 +155,8 @@ export function linkFacts(
       const target = fileOf(specifier, from);
       return target !== undefined && makesLive(find(target, imported, new Set(seen))?.fact);
     };
-    return { kind, live, leaf, file: from, name: declared, liveness: fact.liveness !== "live" && uses.some(reads) ? "live" : fact.liveness };
+    const shared = fact.shared || uses.some(reads);
+    return { kind, live, leaf, shared, file: from, name: declared, liveness: shared ? "live" : fact.liveness };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const key = `${from}\n${name}`;

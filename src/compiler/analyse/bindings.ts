@@ -168,6 +168,10 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         continue;
       }
       if (found.key === true) continue;
+      if (found.bare === true) {
+        add(component, nodes, found, { kind: "part", prop: undefined }, expression, 0);
+        continue;
+      }
       checkScript(work, expression);
       const value = expression.expression as Expression;
       const parent = expression.parent;
@@ -188,7 +192,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const control = oneAnswer(work, opening, (name) => isControl(name, lower), `\`${lower}\` bound to state`);
         if (control === undefined) continue;
         if (control) {
-          if (found.inRow !== undefined) checkRowControl(work, names, parent, value);
+          if (found.inRow !== undefined && work.input.part === undefined) checkRowControl(work, names, parent, value);
           const bound = stateOf(names, unwrap(value));
           if (bound?.local !== undefined && bound.origin === undefined) refuse(work, parent, `\`${lower}\` bound to a member of a resource alone`, "none");
           if (lower === "value" && inputType(opening) === "file") refuse(work, parent, "`value` bound to state on a file input, which a page may not set,", "none");

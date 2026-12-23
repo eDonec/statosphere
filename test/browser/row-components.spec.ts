@@ -1,0 +1,202 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { build } from "../../src/build/index.ts";
+import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
+import { devFiles } from "../helpers/dev-site.ts";
+import { removeSite, writeSite } from "../helpers/site.ts";
+
+const files: Readonly<Record<string, string>> = {
+  ...devFiles,
+  "src/start.ts": "export const from = (text: string): string => text.toUpperCase();\n",
+  "src/components/parts.tsx": `import type { Live } from "statosphere";
+import { from } from "../start.ts";
+
+export function Money({ cents, note = "" }: { cents: Live<number>; note?: string }) {
+  const text = $derived(\`EUR \${cents}\`);
+  return <span class="money" title={note}>{\`\${text}/\${text.length}\`}</span>;
+}
+
+export function Note(props: { name: string; cents: number }) {
+  let open = $state(false);
+  let first = $state(from(props.name));
+  let text = $state("");
+  const add = async () => {
+    first += "!";
+    await Promise.resolve();
+    first += "?";
+  };
+  return (
+    <div class="note">
+      <button type="button" class="toggle" aria-expanded={open} onClick={() => (open = !open)}>{props.name}</button>
+      <button type="button" class="add" onClick={add}>Add</button>
+      <input value={text} onInput={(e) => (text = e.currentTarget.value)} />
+      <p hidden={!open}>{\`\${first} \${props.cents} \${text}\`}</p>
+    </div>
+  );
+}
+
+export default function Like() {
+  let liked = $state(false);
+  return <button type="button" class="like" onClick={() => (liked = !liked)}>{liked ? "Liked" : "Like"}</button>;
+}
+`,
+  "src/components/lists.tsx": `import { Money, Note } from "./parts.tsx";
+import Heart from "./parts.tsx";
+
+const start = [{ id: "a", name: "mug", cents: 5 }, { id: "b", name: "cup", cents: 7 }];
+
+export function Lines() {
+  let lines = $state(start);
+  let hits = $state(0);
+  const total = $derived(lines.reduce((sum, { cents }) => sum + cents, 0));
+  return (
+    <div class="lines">
+      <button type="button" class="turn" onClick={() => (lines = lines.toReversed())}>Turn</button>
+      <button type="button" class="new" onClick={() => (lines = [...lines, { id: "c", name: "jug", cents: 1 }])}>New</button>
+      <button type="button" class="drop" onClick={() => (lines = lines.filter(({ id }) => id !== "a"))}>Drop</button>
+      <button type="button" class="back" onClick={() => (lines = [{ id: "a", name: "mug", cents: 5 }, ...lines])}>Back</button>
+      <button type="button" class="raise" onClick={() => (lines = lines.map((line) => ({ ...line, cents: line.cents + 1 })))}>Raise</button>
+      <ul>
+        {lines.map((line) => (
+          <li key={line.id} onClick={() => (hits += 1)}>
+            <Money cents={line.cents} note={line.name} />
+            <Note name={line.name} cents={line.cents} />
+            <Heart />
+            <Heart />
+          </li>
+        ))}
+      </ul>
+      <output><Money cents={total} /></output>
+      <i>{hits}</i>
+    </div>
+  );
+}
+
+export function Fixed({ names }: { names: string[] }) {
+  let all = $state(names);
+  return <ol>{all.map((name) => <li key={name}><Heart /></li>)}</ol>;
+}
+
+export function Folded() {
+  let open = $state(false);
+  let names = $state(["x"]);
+  return (
+    <section>
+      <button type="button" class="open" onClick={() => (open = !open)}>Open</button>
+      <button type="button" class="more" onClick={() => (names = [...names, "y"])}>More</button>
+      {open && <ul>{names.map((name) => <li key={name}><Heart /></li>)}</ul>}
+    </section>
+  );
+}
+`,
+  "src/pages/index.tsx": 'import { Lines } from "../components/lists.tsx";\nexport default function Page() {\n  return <main><Lines /></main>;\n}\n',
+  "src/pages/fixed.tsx": 'import { Fixed } from "../components/lists.tsx";\nimport Like from "../components/parts.tsx";\nexport default function Page() {\n  return <main><Fixed names={["p", "q"]} /><Like /></main>;\n}\n',
+  "src/pages/folded.tsx": 'import { Folded } from "../components/lists.tsx";\nexport default function Page() {\n  return <main><Folded /></main>;\n}\n',
+};
+
+const site = `row-components-${process.pid}`;
+let server: StaticServer;
+const errors: string[] = [];
+
+test.beforeAll(async () => {
+  const root = writeSite(site, files);
+  const result = await build({ root });
+  if (!result.ok) throw new Error(result.diagnostics.map(({ message }) => message).join("\n"));
+  server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+});
+test.afterAll(async () => {
+  await server?.close();
+  removeSite(site);
+});
+test.beforeEach(({ page }) => {
+  errors.length = 0;
+  page.on("pageerror", ({ message }) => errors.push(message));
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+const open = (page: Page, path: string): Promise<unknown> => page.goto(new URL(path, server.url).href);
+const row = (page: Page, name: string): Locator => page.locator(".lines li", { has: page.getByRole("button", { name, exact: true }) });
+
+test("each row keeps its own state when the list is put in another order", async ({ page }) => {
+  await open(page, "/");
+  await row(page, "mug").locator(".toggle").click();
+  await row(page, "mug").locator(".like").first().click();
+  await expect(row(page, "mug").locator("p")).toBeVisible();
+  await expect(row(page, "cup").locator("p")).toBeHidden();
+  await page.locator(".turn").click();
+  await expect(page.locator(".toggle")).toHaveText(["cup", "mug"]);
+  await expect(row(page, "mug").locator("p")).toBeVisible();
+  await expect(row(page, "mug").locator(".like")).toHaveText(["Liked", "Like"]);
+  await expect(row(page, "cup").locator(".like")).toHaveText(["Like", "Like"]);
+});
+
+test("a new row starts from its own item and works at once", async ({ page }) => {
+  await open(page, "/");
+  await page.locator(".new").click();
+  const jug = row(page, "jug");
+  await expect(jug.locator(".toggle")).toHaveAttribute("aria-expanded", "false");
+  await expect(jug.locator(".money")).toHaveText("EUR 1/5");
+  await jug.locator(".toggle").click();
+  await jug.locator(".add").click();
+  await expect(jug.locator("p")).toHaveText("JUG!? 1");
+  await expect(row(page, "cup").locator("p")).toBeHidden();
+});
+
+test("new props reach a row and leave its state alone", async ({ page }) => {
+  await open(page, "/");
+  await row(page, "cup").locator(".toggle").click();
+  await row(page, "cup").locator(".add").click();
+  await row(page, "cup").getByRole("textbox").fill("typed");
+  await page.locator(".raise").click();
+  await expect(row(page, "cup").locator("p")).toHaveText("CUP!? 8 typed");
+  await expect(row(page, "cup").getByRole("textbox")).toHaveValue("typed");
+  await expect(row(page, "cup").locator(".money")).toHaveText("EUR 8/5");
+  await expect(page.locator("output .money")).toHaveText("EUR 14/6");
+});
+
+test("a row that is removed and comes back starts again", async ({ page }) => {
+  await open(page, "/");
+  await row(page, "mug").locator(".like").first().click();
+  await page.locator(".drop").click();
+  await expect(page.locator(".toggle")).toHaveText(["cup"]);
+  await page.locator(".back").click();
+  await expect(row(page, "mug").locator(".like")).toHaveText(["Like", "Like"]);
+  await row(page, "mug").locator(".like").first().click();
+  await expect(row(page, "mug").locator(".like")).toHaveText(["Liked", "Like"]);
+});
+
+test("a click in a row's component reaches the handler of the row once", async ({ page }) => {
+  await open(page, "/");
+  await page.locator(".raise").click();
+  await row(page, "mug").locator(".like").first().click();
+  await expect(page.locator("i")).toHaveText("1");
+});
+
+test("the rows of a list that never changes work, beside the same component outside a list", async ({ page }) => {
+  await open(page, "/fixed/");
+  await page.locator("ol .like").nth(1).click();
+  await expect(page.locator("ol .like")).toHaveText(["Like", "Liked"]);
+  await page.locator("main > .like").click();
+  await expect(page.locator(".like")).toHaveText(["Like", "Liked", "Liked"]);
+});
+
+test("the rows of a list in a branch keep their state while it is hidden", async ({ page }) => {
+  await open(page, "/folded/");
+  await page.locator(".more").click();
+  await page.locator(".open").click();
+  await page.locator(".like").nth(1).click();
+  await expect(page.locator(".like")).toHaveText(["Like", "Liked"]);
+  await page.locator(".open").click();
+  await expect(page.locator(".like")).toHaveCount(0);
+  await page.locator(".open").click();
+  await expect(page.locator(".like")).toHaveText(["Like", "Liked"]);
+});
+
+test.describe("without script", () => {
+  test.use({ javaScriptEnabled: false });
+  test("the built rows hold the first state of their components, and no root of their own", async ({ page }) => {
+    await open(page, "/");
+    await expect(page.locator(".toggle").first()).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator(".lines li p").first()).toHaveText("MUG 5");
+    await expect(page.locator(".lines li [data-c]")).toHaveCount(0);
+  });
+});

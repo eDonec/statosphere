@@ -4,7 +4,7 @@ import { copyCode, indent, type Rewrite, trimBlock } from "./attach.ts";
 import { hasControls } from "./controls.ts";
 import { needsFlush, writeRun } from "./flush.ts";
 import { memberLocal } from "./resource.ts";
-import { leaves, sharedReads } from "./shared.ts";
+import { holdsInstances, leaves, sharedReads } from "./shared.ts";
 
 export function hasEffectsInFlush(component: ComponentModel): boolean {
   return needsFlush(component) && component.effects.some((effect) => effect.mask !== 0);
@@ -18,7 +18,7 @@ export function isReentrant(component: ComponentModel): boolean {
 // Whether a flush may happen before step 7 of the attach order.
 export function isGated(component: ComponentModel): boolean {
   if (!hasEffectsInFlush(component)) return false;
-  return hasControls(component) || component.receives.length > 0 || sharedReads(component).length > 0 || component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
+  return hasControls(component) || component.receives.length > 0 || sharedReads(component).length > 0 || holdsInstances(component) || component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
 }
 
 export function effectMask(component: ComponentModel): number {

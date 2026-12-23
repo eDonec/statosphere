@@ -1,6 +1,10 @@
-function Like() {
-  let liked = $state(false);
-  return <button onClick={() => (liked = !liked)}>{liked ? "Liked" : "Like"}</button>;
+function Clock() {
+  let seconds = $state(0);
+  $effect(() => {
+    const timer = setInterval(() => seconds++, 1000);
+    return () => clearInterval(timer);
+  });
+  return <b>{seconds}</b>;
 }
 
 export function People() {
@@ -8,7 +12,7 @@ export function People() {
   return (
     <div>
       <button onClick={() => (people = [])}>Clear</button>
-      <ul>{people.map((p) => <li key={p.id}><b>{p.name}</b><Like /></li>)}</ul>
+      <ul>{people.map((p) => <li key={p.id}><b>{p.name}</b><Clock /></li>)}</ul>
     </div>
   );
 }

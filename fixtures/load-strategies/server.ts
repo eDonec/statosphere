@@ -1,9 +1,9 @@
 import { $a, $c, $h, $k, $l, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
-export function Toggle({ label }: { label: string }, $ctx: RenderContext, $load?: string) {
+export function Toggle({ label }: { label: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let on = false;
-  return $h("<button", $a("aria-pressed", on), $c($ctx, "kfyh", $file, [], [], $load), ">", $t(label), "</button>");
+  return $h("<button", $a("aria-pressed", on), $own === "" ? "" : $c($ctx, "kfyh", $file, [], [], $load), ">", $t(label), "</button>");
 }
 
 export default function Page($props: unknown, $ctx: RenderContext) {

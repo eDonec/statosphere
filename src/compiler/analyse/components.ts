@@ -151,6 +151,7 @@ export function findComponents(work: Work): void {
       flush: { blocks: [], reentrant: false },
       receives: [],
       passive: false,
+      inRows: false,
       reflects: reflectedBy(work, node),
       channels: [],
       syntax: emptySyntax(),

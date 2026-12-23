@@ -56,12 +56,18 @@ export function markerParts(
       out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}])`);
     });
   }
-  return component.passive ? parts.map((part) => whenOwned(out, part)) : parts;
+  const unmarked = unmarkedTest(component);
+  return unmarked === undefined ? parts : parts.map((part) => unless(out, unmarked, part));
 }
 
-function whenOwned(out: Splice, part: Piece): Piece {
+function unmarkedTest(component: ComponentModel): string | undefined {
+  if (component.passive) return "$own === undefined";
+  return component.inRows ? '$own === ""' : undefined;
+}
+
+function unless(out: Splice, test: string, part: Piece): Piece {
   return () => {
-    out.insert('$own === undefined ? "" : ');
+    out.insert(`${test} ? "" : `);
     if (typeof part === "string") out.insert(literal(part));
     else part();
   };
@@ -69,9 +75,10 @@ function whenOwned(out: Splice, part: Piece): Piece {
 
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
+  const unmarked = unmarkedTest(component);
   const root = (): void => writeRoot(out, helpers, component, source);
   return [
-    component.passive ? whenOwned(out, root) : root,
+    unmarked === undefined ? root : unless(out, unmarked, root),
     ids.length === 0 ? "" : ` data-x="${ids.join(" ")}"`,
     ...(component.receives.length === 0 ? [] : [() => out.insert('$own ?? ""')]),
   ];

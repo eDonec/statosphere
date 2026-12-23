@@ -217,7 +217,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   for (const fn of components) {
     const component = liveStarts.get(fn.getStart());
     const island = component?.island;
-    const own = component !== undefined && component.receives.length > 0 ? ", $own?: string" : "";
+    const own = component !== undefined && (component.receives.length > 0 || component.inRows) ? ", $own?: string" : "";
     const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(island)}`;
     const params = fn.parameters;
     const first = params[0];

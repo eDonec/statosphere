@@ -1,10 +1,10 @@
 import { $c, $h, $k, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
-export function Switch($props: unknown, $ctx: RenderContext, $load?: string) {
+export function Switch($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let flips = 0;
   return (
-    $h("<div class=\"switch\"", $c($ctx, "yapu", $file, [], [], $load), "><button data-r=\"yapu0\">Flip</button><output data-r=\"yapu1\">", $t(flips), "</output></div>")
+    $h("<div class=\"switch\"", $own === "" ? "" : $c($ctx, "yapu", $file, [], [], $load), "><button", $own === "" ? "" : " data-r=\"yapu0\"", ">Flip</button><output", $own === "" ? "" : " data-r=\"yapu1\"", ">", $t(flips), "</output></div>")
   );
 }
 
@@ -18,15 +18,15 @@ export function Rows({ items }: { items: string[] }, $ctx: RenderContext, $load?
   );
 }
 
-export function Pair($props: unknown, $ctx: RenderContext, $load?: string) {
+export function Pair($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let n = 0;
   return (
-    $h("<div class=\"pair\"", $c($ctx, "oogn", $file, [], [], $load), "><button data-r=\"oogn0\"><b>Plus</b></button><button data-r=\"oogn1\">Minus</button><output data-r=\"oogn2\">", $t(n), "</output></div>")
+    $h("<div class=\"pair\"", $own === "" ? "" : $c($ctx, "oogn", $file, [], [], $load), "><button", $own === "" ? "" : " data-r=\"oogn0\"", "><b>Plus</b></button><button", $own === "" ? "" : " data-r=\"oogn1\"", ">Minus</button><output", $own === "" ? "" : " data-r=\"oogn2\"", ">", $t(n), "</output></div>")
   );
 }
 
-export function Mark($props: unknown, $ctx: RenderContext, $load?: string) {
+export function Mark($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let marks = 0;
 
@@ -37,7 +37,7 @@ export function Mark($props: unknown, $ctx: RenderContext, $load?: string) {
   }
 
   return (
-    $h("<div class=\"mark\"", $c($ctx, "hgng", $file, [], [], $load), "><button data-r=\"hgng0\">Mark</button><output data-r=\"hgng1\">", $t(marks), "</output></div>")
+    $h("<div class=\"mark\"", $own === "" ? "" : $c($ctx, "hgng", $file, [], [], $load), "><button", $own === "" ? "" : " data-r=\"hgng0\"", ">Mark</button><output", $own === "" ? "" : " data-r=\"hgng1\"", ">", $t(marks), "</output></div>")
   );
 }
 

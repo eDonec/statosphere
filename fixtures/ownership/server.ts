@@ -7,12 +7,12 @@ function Label({ text }: { text: string }, $ctx: RenderContext) {
   return $h("<i>", $t(text), "</i>");
 }
 
-export function Panel({ title, children }: { title: string; children?: Children }, $ctx: RenderContext, $load?: string) {
+export function Panel({ title, children }: { title: string; children?: Children }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let open = true;
 
   return (
-    $h("<section class=\"panel\"", $c($ctx, "rtlw", $file, [], [], $load), "><button", $a("aria-expanded", open), " data-r=\"rtlw0\">", $t(title), "</button><div", $a("hidden", !open), " data-r=\"rtlw1\">", $t(children), "</div></section>")
+    $h("<section class=\"panel\"", $own === "" ? "" : $c($ctx, "rtlw", $file, [], [], $load), "><button", $a("aria-expanded", open), $own === "" ? "" : " data-r=\"rtlw0\"", ">", $t(title), "</button><div", $a("hidden", !open), $own === "" ? "" : " data-r=\"rtlw1\"", ">", $t(children), "</div></section>")
   );
 }
 

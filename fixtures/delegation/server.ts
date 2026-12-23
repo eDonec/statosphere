@@ -16,11 +16,11 @@ export function Events({ label }: { label: string }, $ctx: RenderContext, $load?
   );
 }
 
-export function Toggle($props: unknown, $ctx: RenderContext, $load?: string) {
+export function Toggle($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let on = false;
 
-  return $h("<button", $a("aria-pressed", on), $c($ctx, "kfyh", $file, [], [], $load), ">toggle</button>");
+  return $h("<button", $a("aria-pressed", on), $own === "" ? "" : $c($ctx, "kfyh", $file, [], [], $load), ">toggle</button>");
 }
 
 export default function Page($props: unknown, $ctx: RenderContext) {

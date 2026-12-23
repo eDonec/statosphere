@@ -1,10 +1,14 @@
-import type { Channel, ComponentModel, FlushBlock, StateVariable } from "../analyse/model.ts";
+import type { Channel, ClientList, ComponentModel, FlushBlock, StateVariable } from "../analyse/model.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
 import { indent, type Rewrite } from "./attach.ts";
 import { hasControls } from "./controls.ts";
 import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
+
+export const hasInstances = ({ parts }: ClientList): boolean => parts.some(({ instance }) => instance);
+
+export const holdsInstances = ({ lists }: ComponentModel): boolean => lists.some(hasInstances);
 
 const isShared = ({ origin }: StateVariable): boolean => origin === "store" || origin === "context";
 
@@ -108,7 +112,9 @@ export function writeJoin(out: Splice, component: ComponentModel): void {
   component.channels.forEach((channel, at) => {
     if (channel.kind !== "provider" && told.includes(channel)) out.insert(`${indent}$y${at}.add($flush);\n`);
   });
-  if (sharedReads(component).length > 0) out.insert(`${indent}$flush();\n`);
+  const rows = component.lists.filter(hasInstances);
+  if (rows.length > 0 && hasDirty(component)) out.insert(`${indent}$dirty |= ${rows.reduce((all, { mask }) => all | mask, 0)};\n`);
+  if (sharedReads(component).length > 0 || rows.length > 0) out.insert(`${indent}$flush();\n`);
 }
 
 export function leaves(component: ComponentModel): string[] {

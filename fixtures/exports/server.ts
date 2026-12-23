@@ -27,11 +27,11 @@ export { label as tag, ROOT };
 
 export { loadPosts as load } from "./posts.ts";
 
-export function Step($props: unknown, $ctx: RenderContext, $load?: string) {
+export function Step($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let n = 0;
 
-  return $h("<button", $c($ctx, "uizt", $file, [], [], $load), ">", $t(n), "</button>");
+  return $h("<button", $own === "" ? "" : $c($ctx, "uizt", $file, [], [], $load), ">", $t(n), "</button>");
 }
 
 export default function Page($props: unknown, $ctx: RenderContext) {

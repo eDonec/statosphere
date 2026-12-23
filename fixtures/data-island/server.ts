@@ -1,17 +1,17 @@
 import { $a, $c, $d, $h, $island, $k, $list, $row, $select, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
-export function Note({ text }: { text: string }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Note({ text }: { text: string }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
   $ctx.used($file);
   let copied = false;
   return (
-    $h("<p", $c($ctx, "pxod", $file, [text], [172], $load, $data), ">", $d($data, "<button type=\"button\"", $a("disabled", copied), " data-r=\"pxod0\">Copy</button>"), "</p>")
+    $h("<p", $own === "" ? "" : $c($ctx, "pxod", $file, [text], [172], $load, $data), ">", $d($data, "<button type=\"button\"", $a("disabled", copied), $own === "" ? "" : " data-r=\"pxod0\"", ">Copy</button>"), "</p>")
   );
 }
 
-export function Meter({ value }: { value: number }, $ctx: RenderContext, $load?: string) {
+export function Meter({ value }: { value: number }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   let shown = false;
-  return $h("<button type=\"button\"", $a("aria-pressed", shown), $c($ctx, "dxjp", $file, [value], [357], $load), ">Show</button>");
+  return $h("<button type=\"button\"", $a("aria-pressed", shown), $own === "" ? "" : $c($ctx, "dxjp", $file, [value], [357], $load), ">Show</button>");
 }
 
 export function Picker({ names }: { names: string[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {

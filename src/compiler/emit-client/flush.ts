@@ -8,21 +8,21 @@ import { copiesAround, sharedLoop, sideTest, writeConditionalBlock } from "./bra
 import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 import { keptStates } from "./resource.ts";
-import { keepsSends, liveReads, pulls, sends, sharedReads, writeSeen, writeSends } from "./shared.ts";
+import { holdsInstances, keepsSends, liveReads, pulls, sends, sharedReads, writeSeen, writeSends } from "./shared.ts";
 import { writeClientList, writeProjection } from "./lists.ts";
 
 const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
   const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.projections.length > 0 || component.lists.length > 0 || component.effects.some((effect) => effect.mask !== 0);
-  return sends(component) || (updates && (component.assignments.length > 0 || component.resources.length > 0 || hasControls(component) || liveReads(component) || sharedReads(component).length > 0 || component.channels.some(({ kind }) => kind === "provider")));
+  return sends(component) || (updates && (component.assignments.length > 0 || component.resources.length > 0 || hasControls(component) || liveReads(component) || sharedReads(component).length > 0 || holdsInstances(component) || component.channels.some(({ kind }) => kind === "provider")));
 }
 
 export function hasDirty(component: ComponentModel): boolean {
   return needsFlush(component) && component.flush.blocks.some((block) => block.mask !== undefined) || hasEffectsInFlush(component);
 }
 
-function passesValue(component: ComponentModel): boolean {
+export function passesValue(component: ComponentModel): boolean {
   return component.runs.some((run) => run.value || run.awaits.length > 0) || component.clientFunctions.some(({ wrapper }) => wrapper?.value === true && !wrapper.guarded);
 }
 

@@ -33,6 +33,7 @@ import { ownNodes } from "./components.ts";
 import { type ComponentWork, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
 import type { StateVariable } from "./model.ts";
+import { keepsInstance, rowRoot } from "./parts.ts";
 import { accessOf } from "./state.ts";
 
 export interface LiveProp {
@@ -79,6 +80,7 @@ export function livePropsOf(tree: SourceFile, fn: ComponentFunction): LiveProp[]
 const isLive = ({ origin }: StateVariable): boolean => origin === "live";
 
 export function readLiveProps(work: Work): void {
+  if (work.input.part !== undefined) return;
   for (const component of work.components) {
     const props = propsIn(work.input.tree, component.fn);
     for (const { whole, node } of props) if (!whole) refuse(work, node, "`Live` inside a larger type of a prop, where it must be the whole type of the prop,", "none");
@@ -236,6 +238,7 @@ function nameOf(component: ComponentWork, names: Names, state: StateVariable): N
 
 export function setPassive(work: Work): void {
   for (const component of liveComponents(work)) {
+    component.inRows = keepsInstance(component.fn) && !("what" in rowRoot(component.fn)) && component.channels.length === 0;
     const { receives, states, handlers, effects, clients, projections, lists, refs, bindings, resources, channels } = component;
     component.passive = receives.length > 0 && states.every(isLive) && [handlers, effects, clients, projections, lists, resources, channels].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && bindings.every(({ target }) => target.kind !== "pass");
   }
