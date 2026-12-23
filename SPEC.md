@@ -558,7 +558,7 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | `class` | SVG or MathML | `string` | `el.setAttribute("class", v)` |
 | `class`, an array literal or object literal | any | any | The same statement with `v` replaced by `[<entries>].filter(Boolean).join(" ")`. An array entry is a string literal, `<expression> && <string literal>` or `<expression> ? <string literal> : <string literal>`. An object entry `name: <expression>` becomes `<expression> && "name"`, and the short form `{ name }` is `{ name: name }` |
 | `style` | any | `string` | `el.style.cssText = v` |
-| `style`, an object literal | any | per entry | One statement per entry that reads state: `el.style.setProperty(key, value)` for a `string` or `number` value, otherwise `value == null \|\| value === false ? el.style.removeProperty(key) : el.style.setProperty(key, value)` |
+| `style`, an object literal | any | per entry | One statement per entry that reads state, in the short form `{ width }` too: `el.style.setProperty(key, value)` for a `string` or `number` value, otherwise `value == null \|\| value === false ? el.style.removeProperty(key) : el.style.setProperty(key, value)` |
 | A URL attribute ([section 21](#21-security)) | any | `string`, `number` | `el.setAttribute(name, safeUrl(v, media))`, where `media` says whether it is a media `src`; a number is passed as its string form |
 | A URL attribute | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, safeUrl(v === true ? "" : v, media))` |
 | `data-*` or any other name | any | `boolean` | `el.toggleAttribute(name, v)` |
@@ -2399,7 +2399,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Static components in a row.** Inlined from Milestone 6; refused by position in Milestone 5 ([26](#26-milestones)).
 - **State and work in a row.** Allowed after Milestone 6, by the owner's decisions of 2026-12-23: a component in a row keeps its own state by key, and may use effects, resources, live contexts and stores. The component that owns the list starts and stops them, so `reconcile` keeps its size and a list whose rows use none of these pays nothing ([11.2](#112-client-lists)).
 - **A component as the row.** Allowed after Milestone 6, by the owner's decision of 2026-12-23, in client lists and in projections, when it returns one host element ([11.1](#111-projections), [11.2](#112-client-lists)).
-- **`class={{ name }}`.** The short form of an object entry is compiled like the long one, by the owner's decision of 2026-12-23 ([8.4](#84-bindings)).
+- **`class={{ name }}` and `style={{ width }}`.** The short form of an object entry is compiled like the long one, by the owner's decisions of 2026-12-23 ([8.4](#84-bindings)).
 - **A branch in a row.** Its template stays in the row, and holds the element while the side is not shown ([8.7](#87-conditional-rendering)).
 - **URLs set in the browser.** Through `safeUrl` with `setAttribute`, and written the same way at build, with no `base` and no rewrite ([21](#21-security)).
 - **A colon in the first path segment.** `safeUrl` reads it as a scheme, which keeps the helper under its ceiling ([21](#21-security)).

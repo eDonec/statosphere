@@ -3,6 +3,7 @@ import {
   type ComponentFunction,
   type Identifier,
   identifiersIn,
+  entryOf,
   isArrayLiteralExpression,
   isArrowFunction,
   isAssignmentOperator,
@@ -345,19 +346,16 @@ function styleParts(component: ComponentWork, names: Names, expression: JsxExpre
   const value = expression.expression === undefined ? undefined : unwrap(expression.expression);
   if (!isJsxAttribute(parent) || jsxAttributeName(parent).toLowerCase() !== "style" || value === undefined) return undefined;
   if (!isObjectLiteralExpression(value)) return undefined;
-  const entries = value.properties.filter(isPropertyAssignment);
-  if (entries.length !== value.properties.length) return undefined;
-  return entries
-    .map((entry) => entry.initializer)
-    .filter((initialiser) => readMask(component, names, initialiser) !== 0);
+  const values = value.properties.map((entry) => entryOf(entry)?.value).filter((entry) => entry !== undefined);
+  return values.length === value.properties.length ? values.filter((entry) => readMask(component, names, entry) !== 0) : undefined;
 }
 
-function isClassEntry(work: Work, entry: Node): boolean {
+function isBindingEntry(work: Work, entry: Node): boolean {
   let value = entry.parent;
   while (isWrapper(value.parent)) value = value.parent;
   const expression = value.parent;
   if (!isJsxExpression(expression) || !isJsxAttribute(expression.parent)) return false;
-  return jsxAttributeName(expression.parent).toLowerCase() === "class" && jsxPlace(work, expression) === "host-attribute";
+  return /^(class|style)$/i.test(jsxAttributeName(expression.parent)) && jsxPlace(work, expression) === "host-attribute";
 }
 
 export function hostOf(expression: JsxExpression): Node {
@@ -446,7 +444,7 @@ function markClientCode(work: Work, component: ComponentWork, names: Names, inRo
         markFunction(own.fn);
       } else if (own.kind === "derived" && !isPureWrite(id)) {
         const { derived } = own;
-        const read = { range: rangeOf(id), name: derived.names.indexOf(id.text), shorthand: isShorthandPropertyAssignment(id.parent) && !isClassEntry(work, id.parent) };
+        const read = { range: rangeOf(id), name: derived.names.indexOf(id.text), shorthand: isShorthandPropertyAssignment(id.parent) && !isBindingEntry(work, id.parent) };
         derived.reads = [...derived.reads, read];
         const argument = syntax.derivedCalls.get(derived)?.arguments[0];
         if (argument !== undefined) queue.push(argument);

@@ -64,6 +64,7 @@ import {
   isParameterDeclaration,
   isPrefixUnaryExpression,
   isPropertyAssignment,
+  isShorthandPropertyAssignment,
   isSatisfiesExpression,
   isStringLiteral,
   isTypeAssertion,
@@ -224,6 +225,11 @@ export function unwrapAll(node: Node): Node {
   let inner = node;
   while (isWrapper(inner)) inner = (inner as unknown as { expression: Node }).expression;
   return inner;
+}
+
+export function entryOf(entry: Node): { name: Node; value: Node } | undefined {
+  if (isPropertyAssignment(entry)) return { name: entry.name, value: entry.initializer };
+  return isShorthandPropertyAssignment(entry) ? { name: entry.name, value: entry.name } : undefined;
 }
 
 export function unwrap(node: Node): Node {

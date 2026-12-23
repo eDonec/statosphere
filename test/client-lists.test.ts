@@ -123,6 +123,7 @@ const written: readonly (readonly [string, string, readonly string[], readonly s
   ["a class entry in its short form is written as the long one", box(row("x", " class={{ on, label, q }}"), "const on = $derived(q === \"a\");"), ['$row.className = [($d_on()) && "on", (label) && "label", (q) && "q"].filter(Boolean).join(" ")'], ["on: "]],
   ["literals stay in the skeleton", box(row('a{" "}<b title={"x"} tabindex={0} style={{ color: "red" }}>b</b>')), ["const $fill1 = ($row, p, i) => {\n  };"], ["$row."]],
   ["a style writes the entries that are not literal", box(row("x", ' style={{ color: "red", width: p.name }}')), ['$row.style.setProperty("width", p.name)'], ["color"]],
+  ["a style entry in its short form is written as the long one", box(row("x", " title={color} style={{ color, width }}"), 'const color = $derived(q === "a" ? "red" : "blue");\nconst width = label;'), ['$row.style.setProperty("color", $d_color())', '$row.style.setProperty("width", width)'], ["color: ", "width: "]],
   ["a value of the instance is a capture", box(row("{label}")), ["$row.textContent = label"], []],
   ["a handler that reads nothing of the row has no lookup of the item", box(row("x", ' onKeydown={() => (q = "a")}')), ['"[data-r='], ["$at1", "$key"]],
   ["a handler that reads the index alone", box(row("x", " onKeydown={() => (q = String(i))}")), ["let [, i] = $it;"], []],

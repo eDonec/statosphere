@@ -1,7 +1,7 @@
 import { isFilled, partElement } from "../analyse/parts.ts";
 import type { RowPart } from "../analyse/model.ts";
 import { createSplice } from "../splice.ts";
-import { isJsxAttribute, isJsxExpression, isLiteralInitialiser, isObjectLiteralExpression, isPropertyAssignment, jsxAttributeName, type Node, type SourceFile, unwrap } from "../ts/nodes.ts";
+import { entryOf, isJsxAttribute, isJsxExpression, isLiteralInitialiser, isObjectLiteralExpression, jsxAttributeName, type Node, type SourceFile, unwrap } from "../ts/nodes.ts";
 import { emitJsx, type LiveParts, literal, type ServerEmit } from "./jsx.ts";
 
 function isStyle(node: Node): boolean {
@@ -40,11 +40,12 @@ export function writeSkeleton(e: ServerEmit, part: RowPart, tree: SourceFile): v
     }
     out.insert("{");
     for (const entry of inner.properties) {
-      if (!isPropertyAssignment(entry)) continue;
-      out.copy(entry.name.getStart(), entry.name.end);
+      const found = entryOf(entry);
+      if (found === undefined) continue;
+      const { name, value } = found;
+      out.copy(name.getStart(), name.end);
       out.insert(": ");
-      const { initializer }: { initializer: Node } = entry;
-      if (isLiteralInitialiser(unwrap(initializer))) out.copy(initializer.getStart(), initializer.end);
+      if (isLiteralInitialiser(unwrap(value))) out.copy(value.getStart(), value.end);
       else out.insert("null");
       out.insert(", ");
     }

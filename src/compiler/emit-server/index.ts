@@ -21,6 +21,7 @@ import {
   isJsxElementLike,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
+  isShorthandPropertyAssignment,
   jsxAttributeName,
   type JsxTagged,
   jsxTagName,
@@ -344,9 +345,10 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
 
   const bindingInBranch = (node: Node): (() => void) | undefined => {
     if (e.side === "on" || live?.isBinding(node) !== true) return undefined;
-    if (e.side === "off") return () => out.insert("null");
+    const label = isShorthandPropertyAssignment(node) ? `${node.name.getText()}: ` : "";
+    if (e.side === "off") return () => out.insert(`${label}null`);
     return () => {
-      out.insert("$on ? ");
+      out.insert(`${label}$on ? `);
       emitPlain(node);
       out.insert(" : null");
     };

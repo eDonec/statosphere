@@ -2188,7 +2188,7 @@ A diagnostics folder has one of three shapes:
 | M4        | `projection`, `data-island`, `capture-narrowing`, `control-binding`                                         |
 | M5        | `client-list`, `client-list-branch`, `resource`                                                             |
 | M6        | `live-props`, `live-props-static-use`, `build-context`, `live-context`, `store`, `store-persist`            |
-| after M6  | `client-list-parts`, `client-list-state`, `client-list-started`, `kept-this`, `first-newline`, `row-root`       |
+| after M6  | `client-list-parts`, `client-list-state`, `client-list-started`, `kept-this`, `first-newline`, `row-root`, `style-shorthand` |
 | M7        | none: neither inline scripts nor source packages change what the emitters write, which is what a fixture holds |
 | M8        | none                                                                                                        |
 | All       | `diagnostics/ss<code>/`, one folder per code, created with that code's file                                 |

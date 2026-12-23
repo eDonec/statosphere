@@ -720,6 +720,7 @@ test("a folder replaced within one collection is still watched", async () => {
 test("dev sends the site's policy with inline code allowed, answers an old path", async () => {
   const root = writeSite("dev-hosting", {
     ...devFiles,
+    "src/pages/index.tsx": "export default function Index() {\n  return <h1>Home</h1>;\n}\n",
     "stato.config.ts": 'export default { site: "https://example.com", base: "/docs/", csp: { "img-src": "\'self\' https://img.example.com" }, redirects: { "/old/": "/", "/away": "https://other.example/", "/jp": "/日本/" } };\n',
   });
   const project = await openDev(root, {}, "/docs/");
@@ -728,9 +729,12 @@ test("dev sends the site's policy with inline code allowed, answers an old path"
     const policy = (await ask("/docs/")).headers.get("content-security-policy") ?? "";
     assert.match(policy, /img-src 'self' https:\/\/img\.example\.com/);
     assert.match(policy, /script-src 'self' 'unsafe-inline';/);
-    assert.doesNotMatch(await (await ask("/docs/")).text(), /speculationrules|http-equiv/);
+    const home = await (await ask("/docs/")).text();
+    assert.match(home, /<h1>Home<\/h1>/);
+    assert.doesNotMatch(home, /speculationrules|http-equiv/);
     await project.after(() => project.edit("stato.config.ts", '"/old/": "/"', '"/": "/away"'));
-    assert.match(await (await ask("/docs/")).text(), /the path of .*src\/pages\/index\.tsx/);
+    assert.match(project.log.at(-1) ?? "", /"redirects" has the old path "\/", which is the path of .*src\/pages\/index\.tsx/);
+    assert.equal((await ask("/docs/")).status, 200);
     await project.after(() => project.edit("stato.config.ts", '"/": "/away"', '"/old/": "/"'));
     assert.match((await ask("/docs/?nojs")).headers.get("content-security-policy") ?? "", /^sandbox/);
     for (const [path, to] of [["/docs/old/", "/docs/"], ["/docs/old", "/docs/"], ["/docs/old/index.html", "/docs/"], ["/docs/away", "https://other.example/"], ["/docs/jp", "/docs/%E6%97%A5%E6%9C%AC/"]] as const) {
