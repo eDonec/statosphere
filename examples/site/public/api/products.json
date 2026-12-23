@@ -1,8 +1,8 @@
 [
-  {"id": "kettle", "name": "Steel kettle", "price": 39, "image": "/products/kettle.png", "url": "/shop/#kettle", "stock": 5},
-  {"id": "mug", "name": "Stoneware mug", "price": 12.5, "image": "/products/mug.png", "url": "/shop/#mug", "stock": 0},
-  {"id": "basket", "name": "Willow basket", "price": 24, "image": "/products/basket.png", "url": "/shop/#basket", "stock": 9},
-  {"id": "lamp", "name": "Brass desk lamp", "price": 62, "image": "/products/lamp.png", "url": "/shop/#lamp", "stock": 4},
-  {"id": "shelf", "name": "Wall shelf", "price": 45, "image": "/products/shelf.png", "url": "/shop/#shelf", "stock": 2},
-  {"id": "stool", "name": "Oak stool", "price": 95, "image": "/products/stool.png", "url": "/shop/#stool", "stock": 1}
+  {"id": "kettle", "name": "Steel kettle", "price": 39, "image": "/products/fresh.png", "url": "/shop/#kettle", "stock": 5},
+  {"id": "mug", "name": "Stoneware mug", "price": 12.5, "image": "/products/fresh.png", "url": "/shop/#mug", "stock": 0},
+  {"id": "basket", "name": "Willow basket", "price": 24, "image": "/products/fresh.png", "url": "/shop/#basket", "stock": 9},
+  {"id": "lamp", "name": "Brass desk lamp", "price": 62, "image": "/products/fresh.png", "url": "/shop/#lamp", "stock": 4},
+  {"id": "shelf", "name": "Wall shelf", "price": 45, "image": "/products/fresh.png", "url": "/shop/#shelf", "stock": 2},
+  {"id": "stool", "name": "Oak stool", "price": 95, "image": "/products/fresh.png", "url": "/shop/#stool", "stock": 1}
 ]

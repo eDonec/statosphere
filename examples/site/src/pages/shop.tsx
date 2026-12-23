@@ -3,12 +3,12 @@ import { Heading } from "../components/heading";
 import { type Product, ProductList } from "../components/product-list";
 
 const products: Product[] = [
-  { id: "lamp", name: "Desk lamp", price: 58, image: "/products/lamp.png", url: "/shop/#lamp", stock: 7 },
-  { id: "stool", name: "Oak stool", price: 89, image: "/products/stool.png", url: "/shop/#stool", stock: 3 },
-  { id: "mug", name: "Stoneware mug", price: 12.5, image: "/products/mug.png", url: "/shop/#mug", stock: 20 },
-  { id: "shelf", name: "Wall shelf", price: 45, image: "/products/shelf.png", url: "/shop/#shelf", stock: 2 },
-  { id: "clock", name: "Wall clock", price: 34, image: "/products/clock.png", url: "/shop/#clock", stock: 0 },
-  { id: "kettle", name: "Steel kettle", price: 42, image: "/products/kettle.png", url: "/shop/#kettle", stock: 5 },
+  { id: "lamp", name: "Desk lamp", price: 58, image: "/products/built.png", url: "/shop/#lamp", stock: 7 },
+  { id: "stool", name: "Oak stool", price: 89, image: "/products/built.png", url: "/shop/#stool", stock: 3 },
+  { id: "mug", name: "Stoneware mug", price: 12.5, image: "/products/built.png", url: "/shop/#mug", stock: 20 },
+  { id: "shelf", name: "Wall shelf", price: 45, image: "/products/built.png", url: "/shop/#shelf", stock: 2 },
+  { id: "clock", name: "Wall clock", price: 34, image: "/products/built.png", url: "/shop/#clock", stock: 0 },
+  { id: "kettle", name: "Steel kettle", price: 42, image: "/products/built.png", url: "/shop/#kettle", stock: 5 },
 ];
 
 export default function Shop() {
