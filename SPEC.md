@@ -1297,7 +1297,9 @@ const products = $resource(
 - It compiles to three state variables and one `AbortController`, inline in the component that uses it. It counts as three towards the limit of 31.
 - A non-2xx response is not an error unless the fetcher throws.
 - `name.refresh` as the whole value of an `on*` attribute is a handler ([9.1](#91-handlers)) with a direct listener. The event is not passed to it.
-- In dev, a fetcher that returns without having read `signal` from its argument is reported (`SS4006`); a fetcher that first reads it after an `await` has returned by then. Disposing an instance on hot reload aborts the request in flight, which then changes nothing.
+- A fetcher may assign state, as an effect may; one that assigns state it also reads refetches at every pass, which is the loop of [8.10](#810-effect).
+- `refresh()` aborts only a request that is still in flight: a request that has settled is over and its `signal` is left alone. A fetcher that throws synchronously counts as a rejection, which arrives after the code that called `refresh()` has ended.
+- In dev, a fetcher that returns or throws without having read `signal` from its argument is reported (`SS4006`); a fetcher that first reads it after an `await` has returned by then. Disposing an instance on hot reload aborts the request in flight, which then changes nothing.
 
 ### 12.5 Branches on fetched data
 

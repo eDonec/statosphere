@@ -122,6 +122,10 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | B4 | B | A row handler that assigns to a parameter of the callback or to a member of the item is not reported: 8.2 leaves a change made through another name unchecked | |
 | B5 | B | A component in a row whose liveness the compiler cannot tell gets the refusal that names Milestone 6 | `SS1311`: it would claim the component is live |
 | B6 | B | The fill function is named `$fill<marker>`, since `$f<n>` already names a side of a branch | |
+| B7 | B | In a row the condition of a branch is evaluated once per fill and kept in a local | The sketch, which reads it twice |
+| B8 | B | A fetcher may assign state, as an effect may (8.10). One that assigns state it also reads refetches at every pass, and in dev the hundredth pass reports `SS4002`, as for an effect | Refuse it: 8.10 allows the same in an effect |
+| B9 | B | `SS4006` is reported once per component and resource, as every dev check is, and also for a fetcher that throws before it has read `signal` | Once per instance, as Q8 was first worded: the shared report keeps one per component for every code |
+| B10 | B | The controller of a request is dropped when the request settles, so a later `refresh()` does not abort a request that is over. A fetcher that throws synchronously is treated as a rejection that arrives after the code that called `refresh()` has ended | |
 
 ### Sizes
 
