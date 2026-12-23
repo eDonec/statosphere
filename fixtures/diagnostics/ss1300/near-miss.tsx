@@ -7,7 +7,7 @@ export function People({ people }: { people: { id: number; name: string }[] }) {
   return (
     <div>
       <input value={query} onInput={(e) => (query = e.currentTarget.value)} />
-      <ul>{people.filter((p) => p.name.includes(query)).map((p) => <li key={p.id}><ul><Name name={p.name} /></ul></li>)}</ul>
+      <ul>{people.filter((p) => p.name.includes(query)).map((p) => <Name key={p.id} name={p.name} />)}</ul>
     </div>
   );
 }

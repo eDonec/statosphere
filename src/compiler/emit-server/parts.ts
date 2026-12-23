@@ -15,6 +15,7 @@ const nothing: LiveParts = {
   island: () => false,
   own: () => undefined,
   inRow: () => undefined,
+  rowMark: () => undefined,
   passive: () => false,
   provided: () => [],
   projection: () => undefined,

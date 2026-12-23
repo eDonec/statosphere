@@ -66,6 +66,8 @@ export interface LiveParts {
   island(opening: JsxTagged): boolean;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
+  // The marker of a projected row that is a component.
+  rowMark(opening: JsxTagged): readonly Piece[] | undefined;
   passive(node: Node): boolean;
   provided(root: Node): readonly string[];
   projection(expression: Node): [Projection, number] | undefined;
@@ -423,17 +425,18 @@ function propertyKey(name: string): string {
 
 function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Child[]): void {
   const row = e.live?.inRow(opening);
-  if (row === undefined) {
-    writeCallOf(e, opening, children);
-    return;
+  const mark = row?.mark ?? e.live?.rowMark(opening) ?? [];
+  const skeleton = row !== undefined && e.side === "off";
+  const isMarked = mark.length > 0 || skeleton;
+  if (isMarked) {
+    e.helpers.add("$m");
+    e.out.insert("$m([");
+    writePieces(e, mark);
+    e.out.insert("], ");
   }
-  e.helpers.add("$m");
-  e.out.insert("$m([");
-  writePieces(e, row.mark);
-  e.out.insert("], ");
-  if (e.side === "off") writeSkeleton(e, row.part, e.treeOf(row.part.file));
-  else writeCallOf(e, opening, children, row.part.instance);
-  e.out.insert(")");
+  if (skeleton) writeSkeleton(e, row.part, e.treeOf(row.part.file));
+  else writeCallOf(e, opening, children, row?.part.instance);
+  if (isMarked) e.out.insert(")");
 }
 
 function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child[], inRow = false): void {

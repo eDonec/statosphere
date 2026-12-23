@@ -165,7 +165,7 @@ function writeRowBinding(fill: Fill, index: number, base: string, depth: string)
   const path = list.elements.find((element) => element.marker === marker)?.path;
   const found = path !== undefined ? `$row${path}` : shared && base === "$row" ? `$q(${marker})` : `${base}.querySelector(${markerSelector(component, marker)})`;
   if (target.kind === "part") {
-    writePart(fill, binding, found, depth);
+    writePart(fill, binding, isBase ? base : found, depth);
     return;
   }
   const html = list.elements.find((element) => element.marker === marker)?.html ?? true;

@@ -1,5 +1,5 @@
 function Name({ name }: { name: string }) {
-  return <li>{name}</li>;
+  return <><li>{name}</li></>;
 }
 
 export function People({ people }: { people: { id: number; name: string }[] }) {
