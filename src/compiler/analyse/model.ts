@@ -221,6 +221,8 @@ export interface ClientList {
   elements: readonly MarkedElement[];
   bindings: readonly Binding[];
   conditionals: readonly Conditional[];
+  // What writes one row, in order. No block has a mask.
+  fill: readonly FlushBlock[];
 }
 
 export interface RowParameter {

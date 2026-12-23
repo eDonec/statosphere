@@ -33,8 +33,11 @@ const attached = (name: string): string => `An \`${name}\` handler in a client-l
 const offChain = "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`";
 
 const refused: readonly (readonly [string, string, string, string, string])[] = [
-  ["a branch", box(row("{p.done && <b>x</b>}")), "p.done", "A branch in a client-list row", later(5)],
-  ["a branch over the row itself reads as SS1300 does, so a branch beside text", box(row("a{p.done ? <b>x</b> : null}")), "p.done", "A branch in a client-list row", later(5)],
+  ["a branch in `<svg>` in a row", box(row("<svg>{p.done && <circle />}</svg>")), "{p.done", "A branch inside `<svg>` or `<math>`", none],
+  ["a branch in a text element in a row", box(row("<textarea>{p.done && <b>x</b>}</textarea>")), "{p.done", "A branch as a child of `<textarea>`", none],
+  ["a static component as a side", box(row("{p.done && <Plain />}")), "<Plain", "A component in a client-list row that is not live", later(6)],
+  ["a `ref` in a side", box(row("{p.done && <input ref={field} />}"), "const field = $ref<HTMLInputElement>();"), "ref={field}", "A `ref` attribute in a client-list row", none],
+  ["a direct handler in a side", box(row('{p.done && <input onFocus={() => (q = "a")} />}')), "onFocus", attached("onFocus"), none],
   ["a static component", box(row("<Plain />")), "<Plain", "A component in a client-list row that is not live", later(6)],
   ["a third parameter", box("<ul>{items.map((p, i, all) => <li key={p.id}>{all.length}</li>)}</ul>"), "all)", "The callback of a client list with a third parameter", none],
   ["a default value", box("<ul>{items.map((p, i = 1) => <li key={p.id}>{i}</li>)}</ul>"), "i = 1", "A default value or a rest parameter in the callback of a client list", none],
@@ -72,6 +75,11 @@ const reported: readonly (readonly [string, string, string, string])[] = [
   ["a live component", box(row("<Live />")), "SS1311", "Live />"],
   ["a list of the item", box(row("{p.tags.map((t) => <b>{t}</b>)}")), "SS1312", "p.tags"],
   ["a list over a build-time array", box(row("{start.map((t) => <b>{t.name}</b>)}")), "SS1312", "start.map"],
+  ["a live component as a side", box(row("{p.done && <Live />}")), "SS1311", "Live />"],
+  ["a live component inside a side", box(row("{p.done ? null : <b><Live /></b>}")), "SS1311", "Live />"],
+  ["a side that is text", box(row('{p.done ? <b>x</b> : "none"}')), "SS1310", "p.done"],
+  ["a side of a type nothing is known of", box(row("{p.done && <b>{p.loose}</b>}")), "SS1310", "p.loose"],
+  ["`await` in a condition", box("<ul>{items.map(async (p) => <li key={p.id}>{(await Promise.resolve(p.done)) && <b>x</b>}</li>)}</ul>"), "SS1310", "await Promise"],
   ["a list inside a branch", box(row("{p.done && <b>{p.tags.map((t) => <i>{t}</i>)}</b>}")), "SS1312", "p.tags"],
   ["a state array sorted in place", box(row("x", "", "items.sort()")), "SS1102", "items.sort"],
 ];
@@ -88,6 +96,34 @@ const written: readonly (readonly [string, string, readonly string[], readonly s
   ["a derived constant read in a row stays a function", box("<ul>{items.map((q2) => <li key={q2.id}>{more}</li>)}</ul>", "const more = $derived(q + label);"), ["$row.textContent = $d_more()"], []],
   ["a key that is an object is wrapped", box("<ul>{items.map((p) => <li key={p.id + label}>x</li>)}</ul>"), ["const $k1 = (p) => (p.id + label);"], []],
   ["a component that holds another looks its own template up", box(`<Plain />${row("{p.name}")}`), ['const $t1 = [...$root.querySelectorAll("[data-t='], []],
+  ["one side moves when its condition changed, and its bindings run while it holds", box(row("{p.done && <b title={q}>{p.name}</b>}")), [
+    `const $t2 = $row.querySelector("[data-t=ocjm2]");
+    const $e2 = $t2.content.firstChild || $t2.previousSibling;
+    const $on2 = !!(p.done);
+    if ($on2 === !!$t2.content.firstChild) $on2 ? $t2.before($e2) : $t2.content.append($e2);
+    if ($on2) {
+      $e2.setAttribute("title", q);
+      $e2.textContent = p.name;
+    }
+  };`,
+  ], ["$r("]],
+  ["a side with nothing to write only moves", box(row("{p.done && <b>x</b>}")), ["$t2.content.append($e2);\n  };"], ["if ($on2) {"]],
+  ["of two sides the one that leaves moves first", box(row("{p.done ? <b>x</b> : <i>{p.name}</i>}")), [
+    `const $n2 = (p.done) ? 0 : 1;
+    if ($n2 !== 0 && !$t2.content.firstChild) $t2.content.append($e2);
+    if ($n2 !== 1 && !$t3.content.firstChild) $t3.content.append($e3);
+    if ($n2 === 0 && $t2.content.firstChild) $t2.before($e2);
+    if ($n2 === 1) {
+      if ($t3.content.firstChild) $t3.before($e3);
+      $e3.textContent = p.name;
+    }
+  };`,
+  ], []],
+  ["a side in a side is looked up in its element", box(row("{p.done && <b>{q && <i>{p.name}</i>}</b>}")), ['if ($on2) {\n      const $t3 = $e2.querySelector("[data-t=ocjm3]");'], []],
+  ["what stands inside a side is looked up in its element", box(row("{p.done && <b><i>{p.name}</i></b>}")), ['$e2.querySelector("[data-r=ocjm3]").textContent = p.name;'], []],
+  ["the value of a `<select>` is written after a branch inside it", box(row("<select value={p.tag}>{p.done && <option>b</option>}</select>")), ["$t3.content.append($e3);\n    $row.querySelector"], []],
+  ["an element written in two places is looked up once", box(row("<select title={p.name} value={p.tag}><option>{p.name}</option></select>")), ['.setAttribute("title", p.name);\n    $row.querySelector("[data-r=ocjm3]").textContent = p.name;\n    $e2.value = p.tag;'], []],
+  ["a handler in a side gets the item of its row", box(row("{p.done && <b onClick={() => (q = p.id)}>x</b>}")), ["$at1($hit)"], []],
   ["a list with no assignment to its state", "export function Box() {\n  let items = $state([{ id: 1 }]);\n  return <ul>{items.map((p) => <li key={p.id} onClick={() => console.log(p.id)}>x</li>)}</ul>;\n}\n", ["const $at0"], ["$reconcile", "$fill0", "$flush", "$t0"]],
 ];
 
@@ -141,6 +177,26 @@ describe("the model of a client list", () => {
   });
 });
 
+describe("the model of a branch in a row", () => {
+  test("is a conditional of the list and not of the component", () => {
+    const source = box(`{q && <p>x</p>}{q && <ol>${row("{p.done && <b title={p.id}>{q === p.id ? <i>1</i> : <s>{p.name}</s>}</b>}")}</ol>}`);
+    const own = openEmitter("client-lists-branch", { "box.tsx": source });
+    const component = own.emit("box.tsx", { pageModule: false }).model?.components.find(({ name }) => name === "Box");
+    own.close();
+    removeSite("client-lists-branch");
+    const [list] = component?.lists ?? [];
+    assert.ok(component !== undefined && list !== undefined);
+    assert.deepEqual([list.marker, list.scope, list.mask], [3, 2, 3]);
+    assert.deepEqual(component.conditionals.map(({ sides }) => sides.map(({ marker }) => marker)), [[1], [2]]);
+    assert.deepEqual(list.conditionals.map(({ sides, mask, scope, each }) => [sides.map(({ marker }) => marker), mask, scope, each]), [
+      [[4], 0, undefined, "one"],
+      [[5, 6], 2, 4, "one"],
+    ]);
+    assert.deepEqual(list.elements.map(({ marker, scope }) => [marker, scope]), [[4, undefined], [5, 4], [6, 4]]);
+    assert.deepEqual(component.elements.map(({ marker }) => marker), [0, 1, 2]);
+  });
+});
+
 describe("what a client list refuses by position", () => {
   refused.forEach(([name, source, marker, what, ending], index) => {
     test(name, () => {
@@ -173,7 +229,7 @@ describe("what the client code of a list holds", () => {
     test(name, () => {
       const { client, diagnostics } = emitter.emit(`${refused.length + reported.length + index}.tsx`, { pageModule: false });
       assert.deepEqual(diagnostics, []);
-      const code = client?.code.slice(client.code.indexOf("export function $Box")) ?? "";
+      const code = client?.code.slice(client.code.indexOf("export function $Box")).replace(/(data-[rt]=)[a-z]+/g, "$1ocjm") ?? "";
       for (const text of present) assert.ok(code.includes(text), `${text}\nin\n${code}`);
       for (const text of absent) assert.ok(!code.includes(text), `no ${text}\nin\n${code}`);
     });

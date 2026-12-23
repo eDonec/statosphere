@@ -1,7 +1,7 @@
 import { conditionalOf, conditionsOf, initialSide, sideIndex, sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
 import { type Splice, writeIndex } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, lookupOf, readsLoop, selectorText, shareLoop, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, lookupOf, readsLoop, selectorText, shareLoop, templateSelector, writeLoopLocals } from "./attach.ts";
 import { writeBlocks, writeCheck } from "./flush.ts";
 
 export interface Lookups {
@@ -152,8 +152,7 @@ export function writeLookupsIn(look: Lookups, scope: number | undefined, depth: 
   const order = (item: MarkedElement | Conditional | ClientList): number => ("marker" in item ? item.marker : firstMarker(item));
   for (const item of items.sort((a, b) => order(a) - order(b))) {
     if ("source" in item) {
-      const selector = JSON.stringify(selectorText(component, item.marker).replace("data-r", "data-t"));
-      out.insert(`${depth}const $t${item.marker} = ${search(component, scope, selector, false)};\n`);
+      out.insert(`${depth}const $t${item.marker} = ${search(component, scope, templateSelector(component, item.marker), false)};\n`);
     } else if ("marker" in item) {
       const name = lookupName(item.marker);
       const many = item.each === "many";
@@ -175,7 +174,7 @@ function isMasked(block: ConditionalBlock): boolean {
 
 type CopyRange = (range: Range) => void;
 
-function writeShows(out: Splice, copy: CopyRange, found: number | ConditionalTest): void {
+export function writeShows(out: Splice, copy: CopyRange, found: number | ConditionalTest): void {
   if (typeof found === "number") {
     out.insert(String(found === 0));
     return;

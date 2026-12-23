@@ -109,6 +109,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     live.flatMap((component) => elementsOf(component).map((element): [number, [ComponentModel, MarkedElement]] => [element.opening.start, [component, element]])),
   );
   const bound = live.flatMap((component) => [...component.bindings, ...component.lists.flatMap(({ bindings }) => bindings)]).map(({ expression }) => expression);
+  const inRows = live.flatMap(({ lists }) => lists).flatMap(({ conditionals }) => conditionals);
   const ownerOf = (node: Node): ComponentModel => {
     const at = node.getStart();
     return live.find(({ root }) => root.start <= at && at < root.end) as ComponentModel;
@@ -141,7 +142,8 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const found = marked.get(expression.getStart());
       return found?.[1].wrapper === true ? markerParts(out, helpers, found[0], found[1], source) : undefined;
     },
-    branch: (expression: Node) => live.flatMap((component) => component.conditionals).find(({ site }) => isAt(expression, site)),
+    branch: (expression: Node) => [...live.flatMap((component) => component.conditionals), ...inRows].find(({ site }) => isAt(expression, site)),
+    isInRow: (conditional) => inRows.includes(conditional),
     isBinding: (expression: Node) => bound.some((range) => isAt(expression, range)),
     mark: (marker: number, side: Node) => {
       const component = ownerOf(side);

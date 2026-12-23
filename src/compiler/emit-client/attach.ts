@@ -203,6 +203,10 @@ export function lookupOf(component: ComponentModel, element: MarkedElement, used
   return search(component, element.scope, markerSelector(component, element.marker), element.each === "many");
 }
 
+export function templateSelector(component: ComponentModel, marker: number): string {
+  return JSON.stringify(selectorText(component, marker).replace("data-r", "data-t"));
+}
+
 export function markerSelector(component: ComponentModel, marker: number): string {
   return JSON.stringify(selectorText(component, marker));
 }
