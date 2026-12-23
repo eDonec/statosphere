@@ -32,6 +32,7 @@ import {
   jsxAttributeName,
   jsxTagName,
   type Node,
+  providedContext,
   significant,
 } from "../ts/nodes.ts";
 import { writeBranch } from "./branches.ts";
@@ -59,6 +60,11 @@ export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
   skipsHandlers(opening: JsxTagged): boolean;
   island(opening: JsxTagged): boolean;
+  // What a child's root carries for the parent that passes it live props.
+  own(opening: JsxTagged): readonly Piece[];
+  passive(node: Node): boolean;
+  // The names of the live contexts that the component whose root this is provides.
+  provided(root: Node): readonly string[];
   projection(expression: Node): [Projection, number] | undefined;
   clientList(expression: Node): ClientList | undefined;
   isRow(element: Node, side: SideState): boolean;
@@ -121,7 +127,13 @@ export function emitJsx(e: ServerEmit, node: JsxNode): void {
     writeValue(e, key);
     e.out.insert(", ");
   }
+  const provided = e.live?.provided(node) ?? [];
+  if (provided.length > 0) {
+    e.helpers.add("$o");
+    e.out.insert(`$o([${provided.join(", ")}], `);
+  }
   writeCall(e, "$h", pieces);
+  if (provided.length > 0) e.out.insert(")");
   if (key !== undefined) e.out.insert(")");
 }
 
@@ -141,6 +153,8 @@ function nodePieces(e: ServerEmit, node: JsxNode, pieces: Piece[]): void {
     hostPieces(e, node, opening, names, children, pieces);
   } else if (e.headNames.has(jsxTagName(opening))) {
     pieces.push(() => writeHead(e, flatten(children)));
+  } else if (providedContext(opening) !== undefined) {
+    pieces.push(() => writeProvider(e, opening, children));
   } else {
     pieces.push(() => writeComponent(e, opening, children));
   }
@@ -426,7 +440,30 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
     e.out.insert(", ");
     writeLoad(e, load);
   }
+  const own = e.live?.own(opening) ?? [];
+  if (own.length > 0) e.out.insert(load === undefined ? ", undefined, " : ", ");
+  own.forEach((piece, index) => {
+    if (index > 0) e.out.insert(" + ");
+    if (typeof piece === "string") e.out.insert(literal(piece));
+    else piece();
+  });
   e.out.insert(")");
+}
+
+function writeProvider(e: ServerEmit, opening: JsxTagged, children: readonly Child[]): void {
+  const context = providedContext(opening) as Node;
+  const value = findJsxAttribute(opening, "value");
+  e.helpers.add("$p");
+  e.out.insert("$p($ctx, ");
+  e.out.copy(context.getStart(), context.end);
+  e.out.insert(", ");
+  if (value === undefined) e.out.insert("undefined");
+  else writeValue(e, value);
+  e.out.insert(", ");
+  const pieces: Piece[] = [];
+  childrenPieces(e, children, pieces, undefined);
+  writeCall(e, "$h", pieces);
+  e.out.insert(`, $file, ${positionOf(opening.tagName)})`);
 }
 
 function flatten(children: readonly Child[]): Child[] {

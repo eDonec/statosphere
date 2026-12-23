@@ -294,10 +294,13 @@ export function exportNameOf(fn: ComponentFunction): string | undefined {
   if (isDefaultExport(fn)) return "default";
   const declaration = isFunctionDeclaration(fn) ? fn : isVariableDeclaration(fn.parent) ? fn.parent : undefined;
   const name = functionNameOf(fn);
-  if (declaration === undefined || name === undefined) return undefined;
+  return declaration === undefined || name === undefined ? undefined : exportNameOfDeclaration(declaration, name);
+}
+
+export function exportNameOfDeclaration(declaration: FunctionDeclaration | VariableDeclaration, name: string): string | undefined {
   if ((getCombinedModifierFlags(declaration) & ModifierFlags.Export) !== 0) return name;
   const statement = isVariableDeclaration(declaration) ? declaration.parent.parent : declaration;
-  const tree = fn.getSourceFile();
+  const tree = declaration.getSourceFile();
   if (statement.parent !== tree) return undefined;
   for (const exported of tree.statements) {
     if (isExportAssignment(exported) && !exported.isExportEquals) {
@@ -339,6 +342,16 @@ export type JsxTagged = JsxOpeningElement | JsxSelfClosingElement;
 
 export function jsxTagName(opening: JsxTagged): string {
   return opening.tagName.getText();
+}
+
+// What stands before `.Provider` in the tag of a context's provider.
+export function providedContext(opening: JsxTagged): Node | undefined {
+  const { tagName } = opening;
+  return isPropertyAccessExpression(tagName) && tagName.name.text === "Provider" ? tagName.expression : undefined;
+}
+
+export function isLiveContextCall(call: CallExpression): boolean {
+  return isPropertyAccessExpression(call.expression) && call.expression.name.text === "live";
 }
 
 export function isHostTag(opening: JsxTagged): boolean {

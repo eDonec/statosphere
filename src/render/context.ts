@@ -1,6 +1,9 @@
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import ss2030 from "../compiler/diagnostics/ss2030.ts";
+import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import { mergeHead } from "./head.ts";
+import { Html, type Part, write } from "./html.ts";
 
 export interface RenderContext {
   id(): string;
@@ -18,16 +21,49 @@ interface Names {
   readonly above: Names | undefined;
 }
 
+export class Context {
+  readonly name: string;
+  // Set for a live context.
+  readonly id: string | undefined;
+  readonly fallback: readonly unknown[];
+
+  constructor(name: string, id: string | undefined, fallback: readonly unknown[]) {
+    this.name = name;
+    this.id = id;
+    this.fallback = fallback;
+  }
+}
+
+interface Provided {
+  readonly context: Context;
+  readonly value: unknown;
+  readonly load: string | undefined;
+  // Inside the root of the component that provides it, and outside its `Provider` element.
+  readonly outside: boolean;
+  readonly above: Provided | undefined;
+}
+
+// A failure of the render that has a code. It stops the page, unlike a diagnostic the page only records.
+export class RenderProblem extends Error {
+  readonly diagnostic: Diagnostic;
+  constructor(diagnostic: Diagnostic) {
+    super(diagnostic.message);
+    this.diagnostic = diagnostic;
+  }
+}
+
 // The place where HTML is written: the components around it, over the state the whole page shares.
 class Frame implements RenderContext {
   readonly page: PageContext;
   readonly names: Names | undefined;
   readonly load: string | undefined;
+  readonly provided: Provided | undefined;
 
-  constructor(page: PageContext, names?: Names, load?: string) {
+  constructor(page: PageContext, names?: Names, load?: string, provided?: Provided) {
     this.page = page;
     this.names = names;
     this.load = load;
+    this.provided = provided;
   }
 
   get site(): SiteInfo {
@@ -50,6 +86,7 @@ class PageContext {
   readonly stylesheets = new Set<string>();
   readonly links: Link[] = [];
   readonly diagnostics: Diagnostic[] = [];
+  readonly reflected = new Set<string>();
   readonly components = new Map<string, { loads: Set<string>; bytes: number }>();
 
   constructor(site: SiteInfo) {
@@ -93,8 +130,61 @@ export function stateOf(ctx: RenderContext): PageContext {
 }
 
 export function enter(ctx: RenderContext, name: string, load: string | undefined): RenderContext {
-  const { page, names } = frameOf(ctx);
-  return new Frame(page, { name, above: names }, load);
+  const { page, names, provided } = frameOf(ctx);
+  return new Frame(page, { name, above: names }, load, provided);
+}
+
+function provide(ctx: RenderContext, given: Omit<Provided, "above">): RenderContext {
+  const { page, names, load, provided } = frameOf(ctx);
+  return new Frame(page, names, load, { ...given, above: provided });
+}
+
+function contextOf(value: unknown, what: string, file: string, position: string): Context {
+  if (value instanceof Context) return value;
+  const given = value === null ? "null" : typeof value;
+  throw new Error(`${file}:${position}: ${what} is ${given}, not a context. A context is made by \`$context\` or \`$context.live\`.`);
+}
+
+export function $x(name: string, ...fallback: readonly unknown[]): Context {
+  return new Context(name, undefined, fallback);
+}
+
+export function $xl(name: string, id: string): Context {
+  return new Context(name, id, []);
+}
+
+// `ctx` is the context of the component that holds the element, whose strategy its root has.
+export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string): Part {
+  const provided = contextOf(context, "What stands before `.Provider`", file, position);
+  const { load } = frameOf(ctx);
+  if (typeof html === "string") return html;
+  return (at) => write(html, provide(at, { context: provided, value, load, outside: false }));
+}
+
+// The root of a component that provides live contexts: around its `Provider` elements they have no provider, as in the browser.
+export function $o(contexts: readonly Context[], { html }: Html): Html {
+  if (typeof html === "string") return new Html(html);
+  return new Html((at) => write(html, contexts.reduce((ctx, context) => provide(ctx, { context, value: undefined, load: undefined, outside: true }), at)));
+}
+
+export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string): unknown {
+  const wanted = contextOf(context, "The argument of `$use`", file, position);
+  const frame = frameOf(ctx);
+  let found = frame.provided;
+  while (found !== undefined && found.context !== wanted) found = found.above;
+  const at = { file, start, end };
+  if (found !== undefined && !found.outside) {
+    if (wanted.id !== undefined && found.load !== undefined) {
+      const args = [frame.names?.name ?? "A component", wanted.name, found.load.startsWith("media:") ? `load={{ media: "${found.load.slice(6)}" }}` : `load="${found.load}"`] as const;
+      reportOnce(ctx, { ...at, code: ss2030.code, severity: ss2030.severity, message: ss2030.message(...args), fix: ss2030.fix(...args) });
+    }
+    return found.value;
+  }
+  if (wanted.fallback.length > 0) return wanted.fallback[0];
+  const stack: string[] = [];
+  for (let names = frame.names; names !== undefined; names = names.above) stack.unshift(names.name);
+  const args = [wanted.name, stack, found !== undefined] as const;
+  throw new RenderProblem({ ...at, code: ss2050.code, severity: ss2050.severity, message: ss2050.message(...args), fix: ss2050.fix(...args) });
 }
 
 export function reportOnce(ctx: RenderContext, found: Diagnostic): void {
@@ -136,6 +226,7 @@ export function finish(ctx: RenderContext, html: string): { html: string; usage:
       components: components.flatMap(([id, { loads }]) => [...loads].sort(compare).map((load) => ({ id, load }))),
       stylesheets: [...page.stylesheets].sort(compare),
       head: resolve(head),
+      reflected: [...page.reflected].sort(compare),
       links: [...page.links].sort(compareLinks),
       captures: components.map(([component, { bytes }]) => ({ component, fields: [], bytes })),
       diagnostics: [...page.diagnostics],

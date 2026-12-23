@@ -108,6 +108,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const finaliseDiagnostics: Diagnostic[] = [];
     const renderDiagnostics = rendered.flatMap((page) => page.usage.diagnostics);
     for (const page of rendered) {
+      if (page.html === "" && hasError(page.usage.diagnostics)) continue;
       const stylesheets = css.stylesheets(page.route, page.usage.stylesheets);
       for (const url of stylesheets) linked.add(url);
       const layout = page.route.layouts[0] === rootLayout ? rootLayout : undefined;

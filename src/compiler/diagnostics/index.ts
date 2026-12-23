@@ -46,7 +46,9 @@ import ss2005 from "./ss2005.ts";
 import ss2006 from "./ss2006.ts";
 import ss2010 from "./ss2010.ts";
 import ss2020 from "./ss2020.ts";
+import ss2030 from "./ss2030.ts";
 import ss2040 from "./ss2040.ts";
+import ss2050 from "./ss2050.ts";
 import ss3020 from "./ss3020.ts";
 import ss3030 from "./ss3030.ts";
 import ss4001 from "./ss4001.ts";
@@ -124,7 +126,9 @@ const all: readonly DiagnosticDefinition[] = [
   ss2006,
   ss2010,
   ss2020,
+  ss2030,
   ss2040,
+  ss2050,
   ss3020,
   ss3030,
   ss4001,

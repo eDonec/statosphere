@@ -18,8 +18,6 @@ import {
   jsxAttributeName,
   type Node,
   type ReturnStatement,
-  type Rune,
-  runeOf,
   type SourceFile,
   type Statement,
   type VariableDeclaration,
@@ -32,6 +30,7 @@ import { checkReserved, findBindings, setShapes } from "./bindings.ts";
 import { buildCaptures, type CapturedFields, checkCaptureTypes, type Names, resolveNames, setIslands } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, setNested } from "./components.ts";
+import { readContexts } from "./context.ts";
 import type { Facts, SharedFact } from "./facts.ts";
 import { delegateLoops, findHandlers, handlerProps } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
@@ -53,6 +52,7 @@ import type {
   ComponentModel,
   Controls,
   Conditional,
+  ContextModel,
   DerivedConstant,
   Effect,
   FlushPlan,
@@ -61,6 +61,7 @@ import type {
   MarkedElement,
   ModuleModel,
   Projection,
+  ProvidedContext,
   Range,
   Received,
   Ref,
@@ -203,7 +204,9 @@ export interface ComponentWork {
   flush: FlushPlan;
   receives: Received[];
   passive: boolean;
+  reflects: readonly string[];
   channels: ChannelWork[];
+  provides: ProvidedContext[];
   syntax: ComponentSyntax;
 }
 
@@ -213,6 +216,7 @@ export interface ModuleWork {
   clientExports: Range[][];
   clientOnlyImports: Range[];
   stores: StoreModel[];
+  contexts: ContextModel[];
 }
 
 export interface Work {
@@ -264,19 +268,9 @@ export function liveComponents(work: Work): ComponentWork[] {
   return work.components.filter((component) => component.live);
 }
 
-const runeMilestones: Partial<Record<Rune, number>> = {
-  $use: 6,
-  $context: 6,
-};
-
-function refuseNamed(work: Work): void {
+function refuseSpreads(work: Work): void {
   walk(work.input.tree, (node) => {
-    const rune = runeOf(node);
-    const milestone = rune === undefined ? undefined : runeMilestones[rune];
-    if (milestone !== undefined) refuse(work, node, `A call of \`${rune}\``, milestone);
-    if (isJsxSpreadAttribute(node)) {
-      if (isHostElement(work.tags, node.parent.parent as JsxTagged)) refuse(work, node, "A spread attribute on a host element", "none");
-    }
+    if (isJsxSpreadAttribute(node) && isHostElement(work.tags, node.parent.parent as JsxTagged)) refuse(work, node, "A spread attribute on a host element", "none");
     return undefined;
   });
 }
@@ -372,7 +366,7 @@ export function analyse(input: AnalyseInput): Analysis {
     shared: new Map(),
     refAttributes: [],
     diagnostics: [],
-    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [] },
+    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [] },
   };
   const finish = (): Analysis => ({
     source: input.tree.text,
@@ -381,10 +375,11 @@ export function analyse(input: AnalyseInput): Analysis {
   });
   findTags(work);
   if (hasErrors(work)) return finish();
-  refuseNamed(work);
+  refuseSpreads(work);
   work.shared = sharedNames(work);
   readStores(work);
   findComponents(work);
+  readContexts(work);
   checkLiveTags(work);
   refuseOutsideHandlers(work);
   refuseLiveShapes(work);

@@ -1,6 +1,7 @@
 import ss1400 from "../diagnostics/ss1400.ts";
 import {
   type ComponentFunction,
+  exportNameOfDeclaration,
   type Identifier,
   isCallExpression,
   isIdentifier,
@@ -16,6 +17,7 @@ import {
   findJsxAttribute,
   moduleConstants,
   type Node,
+  providedContext,
   runeOf,
   unwrap,
   valueImports,
@@ -47,9 +49,9 @@ export function sharedNames(work: Work): ReadonlyMap<string, SharedFact> {
     const fact = facts?.get(specifier)?.get(name);
     if (fact !== undefined && fact.kind !== "component") found.set(local, fact);
   }
-  for (const { name, value } of moduleConstants(tree)) {
+  for (const { name, declaration, value } of moduleConstants(tree)) {
     const own = sharedOf(value);
-    if (own !== undefined) found.set(name, own.kind === "context" ? { ...own, file, name } : own);
+    if (own !== undefined) found.set(name, own.kind === "context" ? { ...own, file, name: exportNameOfDeclaration(declaration, name) ?? name } : own);
   }
   return found;
 }
@@ -59,11 +61,15 @@ export function usesShared(work: Work, fn: ComponentFunction): boolean {
   return usedAsShared(fn, live).size > 0;
 }
 
+export function reflectedBy(work: Work, fn: ComponentFunction): string[] {
+  const stores = new Set([...work.shared].filter(([, fact]) => fact.kind === "store" && fact.reflects).map(([name]) => name));
+  return [...usedAsShared(fn, stores)].sort();
+}
+
 // The context of a `<Name.Provider>` tag.
-export function providedBy(work: Work, opening: JsxTagged): string | undefined {
-  const tag: Node = opening.tagName;
-  if (!isPropertyAccessExpression(tag) || tag.name.text !== "Provider" || !isIdentifier(tag.expression)) return undefined;
-  return work.shared.get(tag.expression.text)?.kind === "context" ? tag.expression.text : undefined;
+function providedBy(work: Work, opening: JsxTagged): string | undefined {
+  const name = providedContext(opening);
+  return name !== undefined && isIdentifier(name) && work.shared.get(name.text)?.kind === "context" ? name.text : undefined;
 }
 
 function fieldState(component: ComponentWork, channel: ChannelWork, field: string, at: Node): StateVariable {

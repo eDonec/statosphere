@@ -3,6 +3,7 @@ import ss2004, { type MissingPart } from "../compiler/diagnostics/ss2004.ts";
 import { headToken } from "../compiler/emit-server/head.ts";
 import { escapeAttribute } from "../render/html.ts";
 import type { Usage } from "./protocol.ts";
+import { reflectScript } from "./reflect.ts";
 
 export interface FinaliseOptions {
   stylesheets: readonly string[];
@@ -52,5 +53,5 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
     ...options.preloads.map((href) => `<link rel="modulepreload" href="${escapeAttribute(href)}">`),
     ...(options.entry === undefined ? [] : [entryScript(options.entry)]),
   ];
-  return { ok: true, html: doctype + html.slice(0, at) + usage.head + links.join("") + html.slice(at + headToken.length) };
+  return { ok: true, html: doctype + html.slice(0, at) + usage.head + reflectScript(usage.reflected) + links.join("") + html.slice(at + headToken.length) };
 }

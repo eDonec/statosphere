@@ -2,7 +2,7 @@ import { getHeapStatistics } from "node:v8";
 import { type MessagePort, parentPort } from "node:worker_threads";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2002 from "../compiler/diagnostics/ss2002.ts";
-import { createContext, finish } from "../render/context.ts";
+import { createContext, finish, RenderProblem, stateOf } from "../render/context.ts";
 import { $k, Html, write } from "../render/html.ts";
 import { pageUrl, paramProblem, type Route, withBase } from "../router/routes.ts";
 import { createPathsStore, type PathsEntry } from "./paths-store.ts";
@@ -110,7 +110,13 @@ function serve(port: MessagePort): void {
       const layout = componentOf(modules.layouts[i] as Module, route.layouts[i] ?? route.file);
       html = $k(layout, { children: new Html(html), params, url });
     }
-    return finish(ctx, await write(html, ctx));
+    try {
+      return finish(ctx, await write(html, ctx));
+    } catch (error) {
+      if (!(error instanceof RenderProblem)) throw error;
+      stateOf(ctx).diagnostics.push(error.diagnostic);
+      return finish(ctx, "");
+    }
   };
 
   const renderFile = async (pattern: string, pages: readonly BuiltPage[]) => {

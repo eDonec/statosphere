@@ -11,8 +11,6 @@ import { emitterTsconfig } from "./helpers/emit.ts";
 import { repoRoot, writeSite } from "./helpers/site.ts";
 
 const refusals: readonly (readonly [string, string, string])[] = [
-  ["use-rune", "  $use(() => {});", "2:3: A call of `$use` is not compiled yet; it arrives in Milestone 6."],
-  ["context", "  const c = $context();", "2:13: A call of `$context` is not compiled yet; it arrives in Milestone 6."],
   ["store", "  const s = $store(0);", "2:13: A call of `$store` is not compiled yet; it arrives in Milestone 6."],
 ];
 
@@ -902,7 +900,7 @@ function workOf(file: string, pageModule = false): Work {
     components: [],
     refAttributes: [],
     diagnostics: [],
-    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [] },
+    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], contexts: [] },
   };
 }
 
@@ -1025,8 +1023,8 @@ describe("named refusals 7 to 24", () => {
     });
   }
 
-  test("the rows that are left hold 18 cases, with refusals 1 to 6", () => {
-    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 18);
+  test("the rows that are left hold 16 cases, with refusals 1 to 6", () => {
+    assert.equal(refusals.length + attributeRefusals.length + laterNamed.length, 16);
   });
 });
 

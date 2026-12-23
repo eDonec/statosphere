@@ -34,8 +34,9 @@ export function markerParts(
   component: ComponentModel,
   element: MarkedElement,
   source: string,
+  name: "data-r" | "data-o" = "data-r",
 ): readonly Piece[] {
-  const parts: Piece[] = [` data-r="${markerOf(component, element.marker)}"`];
+  const parts: Piece[] = [` ${name}="${markerOf(component, element.marker)}"`];
   const index = element.index;
   if (index !== undefined) {
     parts.push(() => {
@@ -55,10 +56,29 @@ export function markerParts(
       out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}])`);
     });
   }
-  return parts;
+  return component.passive ? parts.map((part) => whenOwned(out, part)) : parts;
 }
 
-export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): void {
+// An instance that no parent pushes to is written with nothing for client code.
+function whenOwned(out: Splice, part: Piece): Piece {
+  return () => {
+    out.insert('$own === undefined ? "" : ');
+    if (typeof part === "string") out.insert(literal(part));
+    else part();
+  };
+}
+
+export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
+  const ids = [...new Set(component.provides.map(({ id }) => id))];
+  const root = (): void => writeRoot(out, helpers, component, source);
+  return [
+    component.passive ? whenOwned(out, root) : root,
+    ids.length === 0 ? "" : ` data-x="${ids.join(" ")}"`,
+    ...(component.receives.length === 0 ? [] : [() => out.insert('$own ?? ""')]),
+  ];
+}
+
+function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): void {
   const captures = component.captures.filter((capture) => capture.scope === "instance").sort((a, b) => a.slot - b.slot);
   out.insert(`$c($ctx, ${literal(component.id)}, $file, [`);
   captures.forEach((capture, index) => {
