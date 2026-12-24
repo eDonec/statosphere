@@ -976,7 +976,8 @@ first values from what the build wrote in the root, so a new row would need its
 captures written by the browser and its other props would never be filled. The
 row variant of Alternative V fills everything already. With state it also keeps
 one function by element, which takes the next props, and nothing in the list or
-in `reconcile` changes. The price is a second copy of a component that is used in
+in `reconcile` changes. (Since Milestone 8B the row of the list keeps that
+function, and only the dev server looks it up by element.) The price is a second copy of a component that is used in
 a row and outside one.
 
 ### Alternative X: Stopping a row
@@ -1006,6 +1007,29 @@ changes. The notes of a module are kept until its text changes. A dev rebuild
 compiles a module again when the live props of a component it holds or imports
 change, though no file it imports did. Where the syntax and the checker
 disagree, analyse refuses the use.
+
+### Alternative Z: What a pass over a list may leave out
+
+Milestone 5 wrote every binding of every row at each pass and moved each row
+that did not stand before its successor. Against the `vanillajs` entry of
+js-framework-benchmark a selection took 19 times as long and a swap 7 times.
+
+A row could be skipped when its item is the same object. That is the cheapest
+test, but an item changed in place would then stay as it was on the page, and
+in a build nothing would say so. Comparing each value with the page would read
+the page once for each value of each row. Each row therefore remembers
+the values it was given. All of them are still evaluated when the source of the
+list changed.
+
+A selection leaves the source alone. The flush already has a mask of the state
+that changed, so it passes that on and each row evaluates what follows it. A
+special case for a comparison with the key would be faster again, but it would
+be a pattern the compiler knows and the author does not.
+
+For the moves, comparing both ends of the list finds a swap and a single move in
+fewer bytes, but gives many moves for other orders and has no place for the rule
+that the focused row stays. The longest run in order gives the fewest moves for
+every order, and holds that rule by leaving out the rows that would cross it.
 
 ## Risks and mitigations
 
@@ -1948,7 +1972,7 @@ the place where they are written.
 | `src/compiler/emit-client/lists.ts`       | M4 | Projection recomputation; in M5 the fill function and the call to `reconcile`                      |
 | `src/compiler/emit-client/resource.ts`    | M5 | The inline code of a resource: request, abort, stale-result check                                  |
 | `src/compiler/emit-client/shared.ts`      | M6 | What a component does with live props, live contexts and stores: receive, provide, consume, compare, tell the other readers. One file, because the three share the flush |
-| `src/compiler/emit-client/parts.ts`       | M6 | The row variant of a component: a fill function, with state one that keeps an instance by element, or with effects, resources, contexts or stores one that its list also starts and stops |
+| `src/compiler/emit-client/parts.ts`       | M6 | The row variant of a component: a fill function, with state one that makes an instance, or with effects, resources, contexts or stores one that its list also starts and stops |
 | `src/compiler/emit-client/stores.ts`      | M6 | A module's `$store` calls, written as calls of the store helpers                                   |
 
 #### 7. `src/compiler/diagnostics/`: one file per code
@@ -2079,7 +2103,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | File                       | M  | Purpose                                                                                          |
 | -------------------------- | -- | ------------------------------------------------------------------------------------------------ |
 | `src/client/tsconfig.json` | M0 | Compiles this folder for the browser to `dist/client/`, with the DOM library and no Node types. The root config references it as a TypeScript project reference                     |
-| `src/client/reconcile.ts`  | M5 | Keyed list update: reuse, clone, remove, move only what is out of place                          |
+| `src/client/reconcile.ts`  | M5 | Keyed list update: reuse, clone, remove, the fewest moves; since M8B it keeps its rows between passes and holds `text`, which writes the text of a row |
 | `src/client/safe-url.ts`   | M0 | The URL allow-list. Uses no DOM and no Node API, so `src/render/attributes.ts` imports it at build time and the browser helpers import it from M5 |
 | `src/client/props.ts`      | M6 | `push` and `receive` for live props, with one `WeakMap`                                          |
 | `src/client/context.ts`    | M6 | Provider registry and consumer lookup for live contexts, with one `WeakMap`                      |
@@ -2129,7 +2153,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/output.test.ts`              | M0 | Head tag order, CSS order and per-page subset, the report; from M2 source maps |
 | `test/bench.test.ts`               | M2 | Runs the edit loop and a full build on the generated site and compares with SPEC.md 25.3; run by `npm run bench`, skipped by `npm test` |
 | `scripts/gen-bench-site.ts`        | M0 | Writes a StatoSphere site to `.tmp/bench-site`: 200 components, 20 static pages and one dynamic route of 480 pages, the sizes the worker spike used. Static components in M0; M1 makes some of them live |
-| `scripts/upstream-suites.ts` | after M6 | Checks out TodoMVC and js-framework-benchmark at fixed commits under `.tmp/upstream/` and runs their own tests on the two examples of those names |
+| `scripts/upstream-suites.ts` | after M6 | Checks out TodoMVC and js-framework-benchmark at fixed commits under `.tmp/upstream/` and runs their own tests on the two examples of those names; since M8B, `npm run upstream -- time` times the second against its `vanillajs` entry |
 | `test/browser/hosts.ts`            | M0 | Builds `examples/site`, then starts and stops `python3 -m http.server`, `busybox httpd -f -p <port>` and `stato preview --level 2` on the build output, each on a free port. When a host program is missing, as on Windows, its tests are skipped with a message that names the program. When the `CI` environment variable is set, a missing program is an error and not a skip                    |
 | `test/browser/todomvc.spec.ts`, `test/browser/js-framework-benchmark.spec.ts` | after M6 | Drive the two examples in three browsers, offline, with what the upstream suites ask |
 | `test/browser/edge-cases.spec.ts`, `test/browser/reconcile-orders.spec.ts` | after M6 | Edge cases of escaping, controls, events and rows, chosen from the test lists of React, Solid and Svelte, and every order of a small list with each focus |
