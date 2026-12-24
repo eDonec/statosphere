@@ -1014,12 +1014,14 @@ Milestone 5 wrote every binding of every row at each pass and moved each row
 that did not stand before its successor. Against the `vanillajs` entry of
 js-framework-benchmark a selection took 19 times as long and a swap 7 times.
 
-A row could be skipped when its item is the same object. That is the cheapest
-test, but an item changed in place would then stay as it was on the page, and
-in a build nothing would say so. Comparing each value with the page would read
-the page once for each value of each row. Each row therefore remembers
-the values it was given. All of them are still evaluated when the source of the
-list changed.
+Comparing each value with the page would read the page once for each value of
+each row. Each row therefore remembers the values it was given.
+
+A row is skipped when its item is the same value as before. The first round of
+Milestone 8B refused that, because an item changed in place then stays as it was
+on the page and a build says nothing. The second round took it: state is replaced
+and never mutated (SPEC 8.2), the dev server freezes it, and evaluating every row
+kept a swap and a removal well above `vanillajs`.
 
 A selection leaves the source alone. The flush already has a mask of the state
 that changed, so it passes that on and each row evaluates what follows it. A
