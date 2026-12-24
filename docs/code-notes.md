@@ -796,9 +796,9 @@ Terms are defined in `SPEC.md` section 3.
   Measured in task 3 of M1: `Counter` 260 bytes, entry 181 bytes; in task 5: `Tabs` 356 bytes, and 423 bytes with `Tab.body` typed as JSX, which turns the ownership filter on; after the final review of M1, 449 bytes with the filter on (428 before the delegated lookup took the first own match on the event's path), and `Tabs` with the filter off still 356.
   Exceptions: none.
   Source: SPEC 25.1.
-- The `reconcile` helper is at most 1200 bytes and `text`, in the same module, at most 120 (chosen by M8B, for the owner to confirm: SPEC 28.2), and the `safeUrl` helper at most 150, each bundled alone and minified for the default `target`.
+- The `reconcile` helper is at most 1400 bytes (set by the owner: SPEC 28.2) and `text`, in the same module, at most 120 (chosen by M8B, for the owner to confirm), and the `safeUrl` helper at most 150, each bundled alone and minified for the default `target`.
   Why: a helper is paid for by every page that uses it (SPEC 25.1); a miss is a finding for the owner, never an edited number.
-  Enforced by `test/sizes.test.ts`; the measured size is in the failure message, and an empty bundle fails too. Measured in M8B: `reconcile` 1170 bytes in its first round and 1394 in its second, which is over and waits for the owner, `text` 114; in M5: `safeUrl` 149.
+  Enforced by `test/sizes.test.ts`; the measured size is in the failure message, and an empty bundle fails too. Measured in M8B: `reconcile` 1170 bytes in its first round and 1394 in its second, `text` 114; in M5: `safeUrl` 149.
   Exceptions: none.
   Source: SPEC 25.1.
 - The inline code of a resource is at most 350 bytes: a component with one resource less its twin with three state variables and the same bindings, both minified as a build writes them.
