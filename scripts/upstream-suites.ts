@@ -185,31 +185,49 @@ function ratioInterval(ours: readonly number[], theirs: readonly number[]): [low
 const timedOperations = ["01_", "02_", "03_", "04_", "05_", "06_", "07_", "08_", "09_"];
 const samplesInARound = 3;
 
+const entries = ["stato", "vanillajs"] as const;
+type Entry = (typeof entries)[number];
+
+interface ResultFile {
+  benchmark: string;
+  values: { total: { values: number[] }; script: { values: number[] } };
+}
+
 // The two entries take turns, so that what slows the machine for a while slows both.
 const timings = (rounds: number, operations: readonly string[]): Promise<void> =>
   withBenchmark((driver, upstream) => {
     const results = join(driver, "results");
-    const taken = new Map<string, { stato: number[]; vanillajs: number[]; script: number[] }>();
-    for (let round = 0; round < rounds; round += 1) {
-      const order = ["stato", "vanillajs"] as const;
-      for (const entry of round % 2 === 0 ? order : order.toReversed()) {
-        rmSync(results, { recursive: true, force: true });
-        upstream("benchmarkRunner.js", `keyed/${entry}`, "--count", String(samplesInARound), "--benchmark", ...operations);
-        for (const file of readdirSync(results)) {
-          const { benchmark: name, values } = JSON.parse(readFileSync(join(results, file), "utf8")) as { benchmark: string; values: { total: { values: number[] }; script: { values: number[] } } };
-          const found = taken.get(name) ?? { stato: [], vanillajs: [], script: [] };
-          taken.set(name, found);
-          found[entry].push(...values.total.values);
-          if (entry === "stato") found.script.push(...values.script.values);
+    const taken = new Map<string, Record<Entry, { total: number[]; script: number[] }>>();
+    let failed = 0;
+    for (let round = 0; round < rounds; ) {
+      const files: [Entry, ResultFile][] = [];
+      try {
+        for (const entry of round % 2 === 0 ? entries : entries.toReversed()) {
+          rmSync(results, { recursive: true, force: true });
+          upstream("benchmarkRunner.js", `keyed/${entry}`, "--count", String(samplesInARound), "--benchmark", ...operations);
+          for (const file of readdirSync(results)) files.push([entry, JSON.parse(readFileSync(join(results, file), "utf8")) as ResultFile]);
         }
+      } catch (error) {
+        // The runner fails when Chrome leaves an event out of a trace. The round is dropped for both entries, which favours neither.
+        failed += 1;
+        if (failed > rounds) throw error;
+        continue;
+      }
+      round += 1;
+      for (const [entry, { benchmark: name, values }] of files) {
+        const found = taken.get(name) ?? { stato: { total: [], script: [] }, vanillajs: { total: [], script: [] } };
+        taken.set(name, found);
+        found[entry].total.push(...values.total.values);
+        found[entry].script.push(...values.script.values);
       }
     }
-    const lines = [...taken].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, { stato, vanillajs, script }]) => {
-      const [low, high] = ratioInterval(stato, vanillajs);
-      const figures = [median(vanillajs).toFixed(1), median(stato).toFixed(1), (median(stato) / median(vanillajs)).toFixed(2), `${low.toFixed(2)} to ${high.toFixed(2)}`, median(script).toFixed(1), String(stato.length)];
+    const lines = [...taken].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, { stato, vanillajs }]) => {
+      const [low, high] = ratioInterval(stato.total, vanillajs.total);
+      const [ours, theirs] = [median(stato.total), median(vanillajs.total)];
+      const figures = [theirs.toFixed(1), ours.toFixed(1), (ours / theirs).toFixed(2), `${low.toFixed(2)} to ${high.toFixed(2)}${high - low > 0.05 ? ", too wide to judge 5%" : ""}`, `${median(vanillajs.script).toFixed(1)}, ${median(stato.script).toFixed(1)}`, String(stato.total.length)];
       return `| \`${name}\` | ${figures.join(" | ")} |\n`;
     });
-    process.stdout.write(`\n| Operation | vanillajs, ms | stato, ms | Ratio | 95% interval | stato, script alone | Samples |\n| --- | --- | --- | --- | --- | --- | --- |\n${lines.join("")}`);
+    process.stdout.write(`\n| Operation | vanillajs, ms | stato, ms | Ratio | 95% interval | Script alone, vanillajs and stato | Samples |\n| --- | --- | --- | --- | --- | --- | --- |\n${lines.join("")}\nRounds dropped because the runner failed: ${failed}\n`);
   });
 
 const suites: Readonly<Record<Suite, () => Promise<void>>> = { todomvc, "js-framework-benchmark": benchmark };
@@ -217,6 +235,7 @@ const isSuite = (name: string): name is Suite => Object.hasOwn(suites, name);
 
 const [mode, rounds, ...operations] = process.argv.slice(2);
 if (mode === "time") {
+  if (!(Number(rounds ?? 5) >= 1)) throw new Error(`\`time\` takes the number of rounds first, then the operations, such as \`time 5 01_ 04_\`; found \`${rounds}\`.`);
   await timings(Number(rounds ?? 5), operations.length > 0 ? operations : timedOperations);
   process.exit();
 }
