@@ -161,7 +161,7 @@ A harness that clicks both pages in one browser, without upstream's tracing, gav
 
 What is left is script: 0.6 ms on `04`, 1.4 on `03` and 1.2 on `05` and `09`, on a processor slowed four times. A selection still visits every row, where `vanillajs` knows the two it changes. A shorter path for a row that did not change cost 92 bytes and gained nothing.
 
-`reconcile` is 1394 bytes, over its ceiling of 1200, which waits for the owner. `TodoList` of the TodoMVC example grew from 1805 to 2042 bytes with gzip, of a budget of 2048.
+`reconcile` is 1394 bytes. The owner raised its ceiling from 1200 to 1400 and accepted that unchanged rows are skipped, both on 2026-12-24. `TodoList` of the TodoMVC example grew from 1805 to 2042 bytes with gzip, of a budget of 2048.
 
 ## Walked
 
