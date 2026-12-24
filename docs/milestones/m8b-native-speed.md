@@ -48,7 +48,7 @@ What costs the 24 to 27% of `01_run1k` and `02_replace1k`, where every row is ne
 
 | Question | Answer |
 | -------- | ------ |
-| `SPEC.md` 28.1, 10: which writes and moves a list may leave out, what that may weigh, and whether an item changed in place is still seen | Chosen while the owner was away, and moved to `SPEC.md` 28.2: a write whose value the row already has, every move but the fewest, and what does not follow the state that changed. An item changed in place is still seen when the source is assigned. 1200 bytes for `reconcile`, 120 for `text` |
+| `SPEC.md` 28.1, 10: which writes and moves a list may leave out, what that may weigh, and whether an item changed in place is still seen | Chosen while the owner was away, and moved to `SPEC.md` 28.2: a write whose value the row already has, every move but the fewest, and what does not follow the state that changed. An item changed in place is still seen when the source is assigned (changed in the second round, below). 1200 bytes for `reconcile`, 120 for `text` |
 | Does the target cover the memory, size and start-up figures of the benchmark too? | No: `SPEC.md` 25.4 names the timed operations, and nothing here widens it |
 
 ## Target files
@@ -97,6 +97,8 @@ Rounds 6 to 8 compared builds side by side in one browser, which is why their fi
 Tried and taken out, since nothing was gained that could be measured: `importNode`, a clone kept in the page's document, a fragment for the new rows, each row inserted as it is made, the last value of the store in the place of the store, a shorter path through the search for the longest run, and the check for a page translator.
 
 ### What is left
+
+This is the state after the first round. The second, below, changed the first two points.
 
 - **Two listeners for each row**, about 2 to 3% of `01`, `02` and `07`. `TableRow` is a component, and a component in a row registers its own handlers, where `vanillajs` has one listener on the table. One listener for all rows would have to find the instance of the row an event is in and keep the order of handlers (`SPEC.md` 9.2, 11.2). That is a change of a rule, so it waits for the owner.
 - **The pass itself.** When the source changed, every row is evaluated, which is what lets an item changed in place be seen. `vanillajs` knows which two rows it swaps. The difference is 0.6 ms of script on a processor slowed four times, and up to 4 ms when the browser collects what the pass allocated: the map of keys, their strings and the props of each row.
@@ -161,7 +163,9 @@ A harness that clicks both pages in one browser, without upstream's tracing, gav
 
 What is left is script: 0.6 ms on `04`, 1.4 on `03` and 1.2 on `05` and `09`, on a processor slowed four times. A selection still visits every row, where `vanillajs` knows the two it changes. A shorter path for a row that did not change cost 92 bytes and gained nothing.
 
-`reconcile` is 1394 bytes. The owner raised its ceiling from 1200 to 1400 and accepted that unchanged rows are skipped, both on 2026-12-24. `TodoList` of the TodoMVC example grew from 1805 to 2042 bytes with gzip, of a budget of 2048.
+`reconcile` is 1399 bytes, after a review found that keys other than strings and numbers had stopped matching. The owner raised its ceiling from 1200 to 1400 and accepted that unchanged rows are skipped, both on 2026-12-24. `TodoList` of the TodoMVC example grew from 1805 to 2047 bytes with gzip, of a budget of 2048.
+
+Left for later: a row component whose handlers are all direct still exports and calls an empty `$on_<Name>`, and each row component carries its own copy of the shared listener.
 
 ## Walked
 
