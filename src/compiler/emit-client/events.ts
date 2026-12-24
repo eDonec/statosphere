@@ -1,7 +1,7 @@
-import type { ComponentModel, Handler, Range } from "../analyse/model.ts";
+import type { ClientList, ComponentModel, Handler, Range } from "../analyse/model.ts";
 import { passiveEvents } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
-import { anyMarker, copyCode, elementOf, indent, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
+import { anyMarker, copyCode, elementOf, indent, lookupName, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
 import { listName } from "./branches.ts";
 import { writeRun } from "./flush.ts";
 import { listOfHandler, writeItem } from "./lists.ts";
@@ -10,14 +10,23 @@ function bodyRanges(handler: Handler): readonly Range[] {
   return handler.source.kind === "inline" ? [handler.source.fn] : [];
 }
 
-function hitRewrites(handler: Handler): Rewrite[] {
+function hitRewrites(handler: Handler, el: string): Rewrite[] {
   if (!handler.delegated) return [];
-  return handler.currentTargets.map((range) => ({ ...range, write: (out: Splice) => out.insert("$hit", range.start) }));
+  return handler.currentTargets.map((range) => ({ ...range, write: (out: Splice) => out.insert(el, range.start) }));
+}
+
+// Whether the body names its event anywhere but in the `currentTarget` reads that are written as the element.
+function usesEvent(source: string, { currentTargets }: Handler, body: Range, name: string): boolean {
+  if (!/^[\w$]+$/.test(name)) return true;
+  const word = new RegExp(`(?<![\\w$])${name.replaceAll("$", "\\$")}(?![\\w$])`, "g");
+  const count = (text: string): number => text.match(word)?.length ?? 0;
+  const rewritten = currentTargets.reduce((all, { start, end }) => all + count(source.slice(start, end)), 0);
+  return count(source.slice(body.start, body.end)) > rewritten;
 }
 
 function writeCall(out: Splice, component: ComponentModel, source: string, handler: Handler, depth: string, el: string): void {
   const from = handler.source;
-  const extra = hitRewrites(handler);
+  const extra = hitRewrites(handler, el);
   if (from.kind === "named") {
     out.insert(from.readsThis ? `${depth}${from.name}.call(${el}, $ev);\n` : `${depth}${from.name}($ev);\n`);
   } else if (from.kind === "refresh") {
@@ -27,7 +36,7 @@ function writeCall(out: Splice, component: ComponentModel, source: string, handl
     copyCode(out, component, source, from.fn, extra);
     out.insert(from.functionExpression ? `).call(${el}, $ev);\n` : ")($ev);\n");
   } else {
-    if (handler.delegated && from.parameter !== undefined) out.insert(`${depth}const ${from.parameter} = $ev;\n`);
+    if (handler.delegated && from.parameter !== undefined && usesEvent(source, handler, from.body, from.parameter)) out.insert(`${depth}const ${from.parameter} = $ev;\n`);
     if (source[from.body.start] === "{") {
       const inner = trimBlock(source, from.body);
       if (inner.start < inner.end) {
@@ -193,13 +202,62 @@ function writeFire(out: Splice): void {
   out.insert(`${indent.repeat(2)}$handler.call($el, Object.defineProperties(new Event($type), { target: ${element}, currentTarget: ${element} }));\n`);
 }
 
+const rowEvents = ({ handlers }: ComponentModel): string[] => [...new Set(handlers.filter(({ delegated }) => delegated).map(({ event }) => event))];
+
+// One listener for all the rows of a list: a row holds its handlers by event under a symbol of the module, and the parent of the list holds 0, since such a parent may stand in another.
+export function writeRowListeners(out: Splice, component: ComponentModel): void {
+  if (component.handlers.length === 0) return;
+  const events = rowEvents(component);
+  const two = indent.repeat(2);
+  if (events.length > 0) {
+    out.insert(`const $on = Symbol();\nconst $hear = ($ev) => {\n${indent}let $row;\n${indent}for (const $el of $ev.composedPath()) {\n`);
+    out.insert(`${two}if ($el[$on] === 0) return $el === $ev.currentTarget && $row?.[$ev.type]($ev);\n${two}$row ??= $el[$on];\n${indent}}\n};\n`);
+  }
+  out.insert(`export const $on_${component.name} = ($list) => {\n`);
+  if (events.length > 0) out.insert(`${indent}$list[$on] = 0;\n`);
+  for (const event of events) {
+    const passive = component.handlers.every((handler) => !handler.delegated || handler.event !== event || handler.passive);
+    out.insert(`${indent}$list.addEventListener(${JSON.stringify(event)}, $hear${listenerOptions({ ...component, dev: false }, event, false, passive)});\n`);
+  }
+  out.insert("};\n");
+}
+
+export function writeRowHandlers(out: Splice, component: ComponentModel, source: string, list: ClientList, flush: boolean): void {
+  const [two, three] = [indent.repeat(2), indent.repeat(3)];
+  const found = new Set(list.bindings.map(({ element }) => element));
+  const events = rowEvents(component);
+  if (events.length === 0) return;
+  out.insert(`${indent}$root[$on] = {\n`);
+  for (const event of events) {
+    out.insert(`${two}${/^[a-z]+$/.test(event) ? event : JSON.stringify(event)}: ($ev) => {\n`);
+    let nested = false;
+    component.handlers
+      .filter((handler) => handler.delegated && handler.event === event)
+      .forEach((handler, index) => {
+        const { element: marker, currentTargets, source: from } = handler;
+        const path = list.elements.find((element) => element.marker === marker)?.path ?? "";
+        const el = path !== "" && found.has(marker) ? lookupName(marker) : `$root${path}`;
+        nested ||= path !== "";
+        const inside = path === "" ? three : three + indent;
+        const named = path === "" || found.has(marker);
+        const hit = !named && (currentTargets.length > 0 || (from.kind === "inline" && from.functionExpression));
+        if (path !== "") out.insert(`${index === 0 ? three : " else "}if (${el}.contains($ev.target)) {\n`);
+        if (hit) out.insert(`${inside}const $hit = ${el};\n`);
+        writeBody(out, component, source, handler, inside, flush, named ? el : "$hit");
+        if (path !== "") out.insert(`${three}}`);
+      });
+    out.insert(`${nested ? "\n" : ""}${two}},\n`);
+  }
+  out.insert(`${indent}};\n`);
+}
+
 export function writeListeners(out: Splice, component: ComponentModel, source: string, flush: boolean): void {
   if (component.handlers.some((handler) => handler.fired !== undefined && takesEvent(handler))) writeFire(out);
   const written = new Set<string>();
   for (const handler of component.handlers) {
     if (!handler.delegated) {
       writeDirect(out, component, source, handler, flush);
-    } else if (!written.has(handler.event)) {
+    } else if (!component.row && !written.has(handler.event)) {
       written.add(handler.event);
       writeDelegated(out, component, source, handler.event, flush);
     }

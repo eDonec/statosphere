@@ -5,9 +5,9 @@ interface Kept<T> {
   row: Row;
   id: unknown;
   fill: Fill<T>;
+  item: T | Element;
   at: number;
-  item?: T;
-  pass?: object;
+  pass: unknown;
 }
 
 export const text = (el: Element, value: string): void => {
@@ -16,64 +16,76 @@ export const text = (el: Element, value: string): void => {
   else el.textContent = value;
 };
 
+// A key that is the text of a number is that number, so that keys compare as strings and few strings are made.
+const plain = (id: unknown): unknown => (typeof id === "string" && `${+id}` === id ? +id : id);
+
 export const reconcile = <T>(
   template: HTMLTemplateElement,
   items: () => readonly T[],
   key: (item: T, index: number) => unknown,
   make: (row: Row, id: unknown) => Fill<T>,
-): ((now?: number) => void) => {
-  const hold = (row: Row, id: unknown): Kept<T> => ({ row, id, fill: make(row, id), at: -1 });
+  still?: number,
+): ((rest?: number, given?: number) => void) => {
+  const hold = (row: Row, id: unknown): Kept<T> => ({ row, id, fill: make(row, id), item: template, at: -1, pass: 0 });
   let kept: Kept<T>[] | undefined;
   let whole = false;
-  return (now = -1) => {
+  return (rest = -1, given = 1) => {
     if (!kept) {
       kept = [];
       // biome-ignore lint/suspicious/noAssignInExpressions: the shortest form, in a helper that every page with a client list ships
       for (let row: Row = template; (row = row.previousElementSibling as Row)?.dataset.k != null; ) kept.unshift(hold(row, row.dataset.k));
     }
-    const some = whole && now >= 0;
-    whole = false;
-    if (some) {
-      kept.forEach(({ fill, item }, index) => {
-        fill(item as T, index, now);
-      });
-      whole = true;
-      return;
-    }
     const old = kept;
+    if (!whole) rest = given = -1;
+    whole = false;
+    const next = given ? items() : old.map(({ item }) => item as T);
+    const size = next.length;
+    const rows: Kept<T>[] = [];
     const pass = {};
-    let from = 0;
+    const parent = template.parentNode as HTMLElement;
+    let last = (old[0]?.row || template).previousSibling;
     let left = old.length;
+    let from = 0;
     let moved = false;
-    let places: Map<string, number> | undefined;
-    const rows = items().map((item, index) => {
-      const id = key(item, index);
-      let at: number | undefined = from;
-      if (left && (!old[at] || (old[at] as Kept<T>).id !== id)) {
-        if (!places) {
-          places = new Map();
-          let place = 0;
-          for (const { id } of old) places.set(`${id}`, place++);
+    let places: Map<unknown, number> | undefined;
+    for (let index = 0; index < size; index += 1) {
+      const item = next[index] as T;
+      let at = from;
+      let one: Kept<T> | undefined = old[at];
+      let now = rest;
+      if (now < 0 || one?.item !== item || one.pass === pass) {
+        const id = key(item, index);
+        if (!one || one.id !== id) {
+          if (left && !places) {
+            places = new Map();
+            for (let place = old.length; place--; ) places.set(plain((old[place] as Kept<T>).id), place);
+          }
+          at = left ? (places?.get(plain(id)) as number) : -1;
+          one = old[at];
         }
-        at = places.get(`${id}`);
-      }
-      let one = old[at as number];
-      if (one && one.pass !== pass) {
-        left -= 1;
-        moved ||= (at as number) < from;
-        one.at = at as number;
+        if (!one || one.pass === pass) {
+          one = hold((template.content.firstChild as Row).cloneNode(true) as Row, id);
+          at = -1;
+        }
+        if (one.item !== item) now = -1;
         one.id = id;
-        from = (at as number) + 1;
-      } else one = hold((template.content.firstChild as Row).cloneNode(true) as Row, id);
+        one.item = item;
+      }
+      if (at >= 0) {
+        left -= 1;
+        moved ||= at < from;
+        from = at + 1;
+      }
+      one.at = at;
       one.pass = pass;
-      one.item = item;
-      one.fill(item, index, -1);
-      return one;
-    });
+      if (now) one.fill(item, index, now);
+      rows[index] = one;
+    }
     kept = rows;
-    const parent = template.parentNode as ParentNode;
-    if (left && !from && parent.childNodes.length === old.length + 1) parent.replaceChildren(template);
-    else for (const { row, pass: last } of old) if (last !== pass) row.remove();
+    if (left === old.length && parent.childNodes.length === left + 1) {
+      if (left) parent.replaceChildren(template);
+      if (size && !still) (parent.parentNode as { moveBefore?: Node["insertBefore"] } | null)?.moveBefore?.(parent, parent.nextSibling);
+    } else if (left) for (const one of old) if (one.pass !== pass) one.row.remove();
     if (moved) {
       const active = document.activeElement;
       const focus = parent.contains(active) ? rows.findIndex(({ row }) => row.contains(active)) : -1;
@@ -82,27 +94,24 @@ export const reconcile = <T>(
       const before: number[] = [];
       rows.forEach(({ at }, index) => {
         if (at < 0 || at < middle !== index < focus) return;
-        let low = 0;
-        for (let high = ends.length; low < high; ) {
+        const below = (end: number): boolean => (rows[ends[end] as number]?.at as number) < at;
+        let high = ends.length;
+        let low = below(high - 1) ? high : 0;
+        while (low < high) {
           const half = (low + high) >> 1;
-          if ((rows[ends[half] as number] as Kept<T>).at < at) low = half + 1;
+          if (below(half)) low = half + 1;
           else high = half;
         }
         before[index] = ends[low - 1] as number;
         ends[low] = index;
       });
-      let stays = ends.at(-1);
-      for (let index = rows.length; index--; ) {
-        if (index === stays) stays = before[index];
-        else (rows[index] as Kept<T>).at = -1;
-      }
+      for (let stays = ends.at(-1); stays != null; stays = before[stays]) (rows[stays] as Kept<T>).at = -2;
     }
-    let next = 0;
-    rows.forEach(({ row, at }, index) => {
-      if (at >= 0) return;
-      while (next < index || (rows[next]?.at as number) < 0) next += 1;
-      (rows[next]?.row || template).before(row);
-    });
+    if (moved || size > old.length - left)
+      for (const { row, at } of rows) {
+        if (at > -2 && (moved || at < 0)) parent.insertBefore(row, last ? last.nextSibling : parent.firstChild);
+        last = row;
+      }
     whole = true;
   };
 };

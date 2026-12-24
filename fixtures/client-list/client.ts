@@ -49,7 +49,7 @@ export function $ProductList($root) {
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
-    if ($mask & 3) $list0($mask & 1 ? -1 : $mask);
+    if ($mask & 3) $list0($mask & 1 ? -1 : $mask, $mask & 1);
     if ($mask & 4) {
       $e8.textContent = place;
     }
@@ -109,7 +109,7 @@ export function $InStock($root) {
       }
     }
     if ($on2) {
-      if ($m2 & 1) $list3();
+      if ($m2 & 1) $list3(0);
     }
   };
   $root.addEventListener("click", ($ev) => {
@@ -145,7 +145,7 @@ export function $Later($root) {
   };
   const $list1 = $reconcile($t1, () => (found) ?? [], $k1, $fill1);
   const $flush = () => {
-    $list1();
+    $list1(0);
   };
   $e0.addEventListener("click", () => {
     (found = [{ id: "a", name: "A", image: "/a.jpg", price: 1, sold: false }]);

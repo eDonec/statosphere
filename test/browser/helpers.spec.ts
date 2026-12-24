@@ -111,19 +111,40 @@ test.describe("reconcile", () => {
     expect(result).toEqual({ thrown: "TypeError", during: ["a", "b"], keys: ["b", "a"], same: true });
   });
 
-  test("a pass told what changed asks for no item and passes it on to every row", async ({ page }) => {
+  test("a pass told that the source stayed asks for no item and passes on what changed", async ({ page }) => {
     const result = await inPage(
       page,
       listOf("a", "b"),
       `let asked = 0;
        const told = [];
-       const pass = reconcile(template, () => { asked += 1; return items("b", "a"); }, byId, () => (item, index, now) => told.push([item.id, index, now]));
-       pass(4);
-       pass(4);
-       pass(-1);
+       const given = items("b", "a");
+       const pass = reconcile(template, () => { asked += 1; return given; }, byId, () => (item, index, now) => told.push([item.id, index, now]));
+       pass(4, 0);
+       pass(4, 0);
+       pass();
        return { asked, told };`,
     );
     expect(result).toEqual({ asked: 2, told: [["b", 0, -1], ["a", 1, -1], ["b", 0, 4], ["a", 1, 4], ["b", 0, -1], ["a", 1, -1]] });
+  });
+
+  test("a row whose item is the same is asked for no key, and is told only what else changed", async ({ page }) => {
+    const result = await inPage(
+      page,
+      listOf("a", "b", "c"),
+      `const [a, b, c] = items("a", "b", "c");
+       let given = [a, b, c];
+       let told = [];
+       const pass = reconcile(template, () => given, (item) => { told.push("key " + item.id); return item.id; }, () => (item, index, now) => told.push([item.name, index, now]));
+       pass(0, 1);
+       const steps = [[[a, b, c], 0], [[a, { ...b, name: "new" }, c], 0], [[a, c], 0], [[a, c], 2]].map(([next, rest]) => {
+         told = [];
+         given = next;
+         pass(rest, 1);
+         return told;
+       });
+       return steps;`,
+    );
+    expect(result).toEqual([[], ["key b", ["new", 1, -1]], ["key c"], [["Item a", 0, 2], ["Item c", 1, 2]]]);
   });
 
   test("after a pass that threw, the next one is a whole one, whatever it is told", async ({ page }) => {
@@ -139,7 +160,7 @@ test.describe("reconcile", () => {
            row.textContent = item.id + now;
          };
        });
-       const attempt = (now) => { try { pass(now); } catch { return "threw"; } return rows().map((row) => row.textContent); };
+       const attempt = (now) => { try { pass(now, now < 0 ? 1 : 0); } catch { return "threw"; } return rows().map((row) => row.textContent); };
        const first = attempt(-1);
        broken = false;
        const mended = attempt(4);
@@ -267,6 +288,31 @@ test.describe("reconcile", () => {
        return { seen, names: rows().map((row) => row.textContent) };`,
     );
     expect(result).toEqual({ seen: Array(5).fill(["a", "a"]), names: ["Item a", "Item a"] });
+  });
+
+  test("a key that two rows share does not lose the rows after them", async ({ page }) => {
+    const result = await inPage(
+      page,
+      listOf(),
+      `run("a", "a", "b", "c");
+       const [, , b, c] = rows();
+       run("c", "b", "a");
+       return { keys: keys(), kept: rows()[0] === c && rows()[1] === b };`,
+    );
+    expect(result).toEqual({ keys: ["c", "b", "a"], kept: true });
+  });
+
+  test("a key that is the text of a number is that number, and one that only reads as it is not", async ({ page }) => {
+    const result = await inPage(
+      page,
+      listOf("1", "2", "3"),
+      `const [one, two, three] = rows();
+       run(3, 2, 1);
+       const built = rows()[0] === three && rows()[1] === two && rows()[2] === one;
+       run("01", "1.0", "2", " 3");
+       return { built, keys: keys(), kept: rows().map((row) => [one, two, three].indexOf(row)) };`,
+    );
+    expect(result).toEqual({ built: true, keys: ["01", "1.0", "2", " 3"], kept: [-1, -1, 1, -1] });
   });
 
   test("keys are compared as strings, whatever they hold", async ({ page }) => {

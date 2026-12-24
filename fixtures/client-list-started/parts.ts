@@ -188,7 +188,7 @@ export const $Line = ($root, $props, $kept, $row) => {
   };
   $take($props);
   const $e0 = $root.firstElementChild;
-  const $e1 = $root.firstElementChild.nextElementSibling;
+  const $e1 = $e0.nextElementSibling;
   let $v0 = $root;
   const $stop = () => {
     $busy = 2;

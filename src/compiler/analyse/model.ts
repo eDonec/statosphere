@@ -262,6 +262,10 @@ export interface Projection {
 }
 
 export interface ClientList {
+  // Whether its parent must not be moved: a custom element, or one the compiler does not see.
+  still: boolean;
+  // Its rows read state that its source reads too, so a row with the same item may still change.
+  again: boolean;
   // The state its source reads; `mask` adds what its rows read.
   given: number;
   marker: number;
@@ -292,6 +296,9 @@ export interface RowPart {
   instance: boolean;
   started: boolean;
   consumes: boolean;
+  // It writes what a visitor changes, so every pass that evaluates the list calls it.
+  controls: boolean;
+  hears: boolean;
 }
 
 export interface RowParameter {

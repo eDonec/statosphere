@@ -1,7 +1,7 @@
 import { reconcile as $reconcile } from "stato:helper/reconcile";
 import { $Money as $$Money } from "stato:part/input.tsx#Money";
-import { $Note as $$Note } from "stato:part/input.tsx#Note";
-import { $Like as $$Like } from "stato:part/input.tsx#Like";
+import { $Note as $$Note, $on_Note } from "stato:part/input.tsx#Note";
+import { $Like as $$Like, $on_Like } from "stato:part/input.tsx#Like";
 import { push as $push, receive as $receive } from "stato:helper/props";
 const money = (cents: number): string => (cents / 100).toFixed(2);
 
@@ -89,6 +89,8 @@ export function $Lines($root) {
     };
   };
   const $list1 = $reconcile($t1, () => lines, $k1, $fill1);
+  $on_Note($t1.parentNode);
+  $on_Like($t1.parentNode);
   const $flush = () => {
     $list1();
     $push($e5, [(lines.reduce((sum, { cents }) => sum + cents, 0))]);

@@ -77,7 +77,7 @@ export function $Tasks($root) {
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
-    if ($mask & 3) $list0($mask & 1 ? -1 : $mask);
+    if ($mask & 3) $list0($mask & 1 ? -1 : $mask, $mask & 1);
   };
   $root.addEventListener("click", ($ev) => {
     let $hit;
@@ -158,7 +158,7 @@ export function $Views($root) {
       }
     }
     if ($on3) {
-      if ($m3 & 1) $list4();
+      if ($m3 & 1) $list4(0);
     }
     let $m6 = $mask;
     if ($mask & 4) {
@@ -171,10 +171,10 @@ export function $Views($root) {
       }
     }
     if ($i6 === 0) {
-      if ($m6 & 1) $list7();
+      if ($m6 & 1) $list7(0);
     }
     if ($i6 === 1) {
-      if ($m6 & 1) $list10();
+      if ($m6 & 1) $list10(0);
     }
   };
   $root.addEventListener("click", ($ev) => {

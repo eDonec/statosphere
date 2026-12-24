@@ -44,7 +44,6 @@ export function $Events($root) {
     let $hit;
     if (($hit = $ev.target.closest("[data-r=vowp5]"))) {
       try {
-        const e = $ev;
         ($dirty |= 1, n -= 1); ($dirty |= 2, last = $hit.title);
       } finally {
         $flush();

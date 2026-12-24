@@ -13,6 +13,18 @@ export const $Money = ($row, $props) => {
 };
 
 import { text as $text } from "stato:helper/reconcile";
+const $on = Symbol();
+const $hear = ($ev) => {
+  let $row;
+  for (const $el of $ev.composedPath()) {
+    if ($el[$on] === 0) return $el === $ev.currentTarget && $row?.[$ev.type]($ev);
+    $row ??= $el[$on];
+  }
+};
+export const $on_Note = ($list) => {
+  $list[$on] = 0;
+  $list.addEventListener("click", $hear);
+};
 export const $Note = ($root, $props) => {
   let { name, start = 0 } = $props;
   const $d_label = () => (`${name}: ${count}`);
@@ -22,8 +34,8 @@ export const $Note = ($root, $props) => {
   let open = false;
   let count = start;
   const $e0 = $root.firstElementChild;
-  const $e1 = $root.firstElementChild.nextElementSibling;
-  const $e2 = $root.firstElementChild.nextElementSibling.nextElementSibling;
+  const $e1 = $e0.nextElementSibling;
+  const $e2 = $e1.nextElementSibling;
   let $v0 = $root, $v1 = $root, $v2 = $root, $v3 = $root;
   const $flush = () => {
     if ($v0 !== ($v0 = open)) $e0.ariaExpanded = $v0;
@@ -32,10 +44,14 @@ export const $Note = ($root, $props) => {
     if ($v3 !== ($v3 = `${$d_label()} for ${name}`)) $text($e2, $v3);
   };
   $flush();
-  $e0.addEventListener("click", () => {
-    (open = !open);
-    $flush();
-  });
+  $root[$on] = {
+    click: ($ev) => {
+      if ($e0.contains($ev.target)) {
+        (open = !open);
+        $flush();
+      }
+    },
+  };
   $e1.addEventListener("click", ($ev) => {
     add($ev);
     $flush();
@@ -48,6 +64,18 @@ export const $Note = ($root, $props) => {
 };
 
 import { text as $text } from "stato:helper/reconcile";
+const $on = Symbol();
+const $hear = ($ev) => {
+  let $row;
+  for (const $el of $ev.composedPath()) {
+    if ($el[$on] === 0) return $el === $ev.currentTarget && $row?.[$ev.type]($ev);
+    $row ??= $el[$on];
+  }
+};
+export const $on_Like = ($list) => {
+  $list[$on] = 0;
+  $list.addEventListener("click", $hear);
+};
 export const $Like = ($root) => {
   const $next = () => {};
   let liked = false;
@@ -56,9 +84,11 @@ export const $Like = ($root) => {
     if ($v0 !== ($v0 = liked ? "Liked" : "Like")) $text($root, $v0);
   };
   $flush();
-  $root.addEventListener("click", () => {
-    (liked = !liked);
-    $flush();
-  });
+  $root[$on] = {
+    click: ($ev) => {
+      (liked = !liked);
+      $flush();
+    },
+  };
   return $next;
 };
