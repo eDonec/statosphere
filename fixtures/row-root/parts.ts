@@ -1,26 +1,33 @@
-const $rows = new WeakMap();
+import { text as $text } from "stato:helper/reconcile";
 export const $Item = ($root, $props) => {
-  const $next = $rows.get($root);
-  if ($next) return $next($props);
   let { todo } = $props;
   let editing = false;
-  const $e0 = $root.children[0];
+  const $e0 = $root.firstElementChild;
+  let $v0 = $root.className, $v1 = $root;
   const $flush = () => {
-    $root.className = [(true) && "item", (editing) && "editing"].filter(Boolean).join(" ");
-    $e0.textContent = todo.title;
+    if ($v0 !== ($v0 = [(true) && "item", (editing) && "editing"].filter(Boolean).join(" "))) $root.className = $v0;
+    if ($v1 !== ($v1 = todo.title)) $text($e0, $v1);
   };
   $flush();
   $e0.addEventListener("click", () => {
     (editing = !editing);
     $flush();
   });
-  $rows.set($root, ($props) => {
+  const $next = ($props) => {
     ({ todo } = $props);
     $flush();
-  });
+  };
+  return $next;
 };
 
-export const $Name = ($row, { todo, strong }) => {
-  $row.className = [(strong) && "strong"].filter(Boolean).join(" ");
-  $row.children[0].textContent = todo.title;
+import { text as $text } from "stato:helper/reconcile";
+export const $Name = ($row, $props) => {
+  const $e0 = $row.firstElementChild;
+  let $v0 = $row.className, $v1 = $row;
+  const $next = ({ todo, strong }) => {
+    if ($v0 !== ($v0 = [(strong) && "strong"].filter(Boolean).join(" "))) $row.className = $v0;
+    if ($v1 !== ($v1 = todo.title)) $text($e0, $v1);
+  };
+  $next($props);
+  return $next;
 };

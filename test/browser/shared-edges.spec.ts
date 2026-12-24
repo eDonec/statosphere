@@ -22,6 +22,8 @@ export const alias = shared;
   "src/late.ts": `export const late = $store({ n: 5 });
 export const add = () => { late.n += 1; };
 `,
+  "src/shelf.ts": `export const shelf = $store({ books: [{ id: 1 }, { id: 2 }, { id: 3 }], left: 0 });
+`,
   "src/slot.ts": `import type { Html } from "statosphere";
 export const Slot = $context<Html | null>(null);
 `,
@@ -29,6 +31,7 @@ export const Slot = $context<Html | null>(null);
 import { shared, kept } from "../store.ts";
 import { shared as barrel, alias } from "../barrel.ts";
 import { add, late } from "../late.ts";
+import { shelf } from "../shelf.ts";
 import { Slot } from "../slot.ts";
 
 function Badge({ n }: { n: number }) { return <span>{n}</span>; }
@@ -106,6 +109,11 @@ export function Dots() {
 }
 function Ring({ x }: { x: number }) { return <circle r={x} class={{ q: x > 1 }} />; }
 
+export function Shelf() {
+  return <ul>{shelf.books.map((book) => <li key={book.id}><button onClick={() => (shelf.books = shelf.books.filter(({ id }) => id !== book.id))}>{book.id + ", " + shelf.left + " left"}</button></li>)}</ul>;
+}
+export function Desk({ children }: { children: Children }) { return <div onFocusOut={() => shelf.left++}>{children}</div>; }
+
 export function Late() { return <button onClick={() => { add(); document.title = String(late.n); }}>x</button>; }
 `,
   "src/pages/anonymous.tsx": 'import { shared } from "../store.ts";\nimport { Bump } from "../components/all.tsx";\nexport default () => <main><p>{shared.n}</p><Bump /></main>;\n',
@@ -121,6 +129,7 @@ export function Late() { return <button onClick={() => { add(); document.title =
   "src/pages/kept.tsx": page("<Kept />"),
   "src/pages/dots.tsx": page("<Dots />"),
   "src/pages/late.tsx": page("<Late />"),
+  "src/pages/shelf.tsx": page("<Desk><Shelf /></Desk>"),
 };
 
 const site = `shared-edges-${process.env.TEST_WORKER_INDEX ?? "0"}`;
@@ -244,6 +253,18 @@ test("a component whose root belongs in <svg> has its class written", async ({ p
   await on.getByRole("button").click();
   await expect(on.locator("circle")).toHaveAttribute("class", "q");
   await expect(on.locator("circle")).toHaveAttribute("r", "2");
+});
+
+test("a row removed with the focus in it, which makes another component change the list's store, takes no other row along", async ({ page: on }) => {
+  await on.goto(`${server.url}/shelf/`);
+  const rows = on.locator("li");
+  await rows.first().getByRole("button").focus();
+  await on.keyboard.press("Enter");
+  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveText([/^2, (\d) left$/, /^3, (\d) left$/]);
+  await rows.first().getByRole("button").focus();
+  await on.keyboard.press("Enter");
+  await expect(rows).toHaveText([/^3, \d left$/]);
 });
 
 test("a store that only client code reaches is compiled", async ({ page: on }) => {

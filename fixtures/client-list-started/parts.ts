@@ -1,7 +1,5 @@
-const $rows = new WeakMap();
+import { text as $text } from "stato:helper/reconcile";
 export const $Clock = ($root, $props, $kept, $row) => {
-  const $next = $rows.get($root);
-  if ($next) return $next($props);
   let $dirty = 0;
   let $busy, $live, $u0;
   let every, label;
@@ -11,6 +9,7 @@ export const $Clock = ($root, $props, $kept, $row) => {
   };
   $take($props);
   let ticks = 0;
+  let $v0 = $root, $v1 = $root;
   const $stop = () => {
     $busy = 2;
     $live = 0;
@@ -23,8 +22,8 @@ export const $Clock = ($root, $props, $kept, $row) => {
       do {
         const $mask = $dirty;
         $dirty = 0;
-        $root.setAttribute("title", label);
-        $root.textContent = ticks;
+        if ($v0 !== ($v0 = label)) $root.setAttribute("title", $v0);
+        if ($v1 !== ($v1 = ticks)) $text($root, $v1);
         if ($live && $mask & 9) {
           $u0?.($u0 = undefined);
           const timer = setInterval(() => $flush(((ticks = Date.now(), $dirty |= 4))), every);
@@ -36,7 +35,7 @@ export const $Clock = ($root, $props, $kept, $row) => {
     }
   };
   $flush();
-  $rows.set($root, $take);
+  const $next = $take;
   $kept.push([$row, ($on) => {
     if (!$on) return $stop();
     if ($root.isConnected) {
@@ -45,12 +44,11 @@ export const $Clock = ($root, $props, $kept, $row) => {
     }
     return 1;
   }]);
+  return $next;
 };
 
-const $rows = new WeakMap();
+import { text as $text } from "stato:helper/reconcile";
 export const $Stock = ($root, $props, $kept, $row) => {
-  const $next = $rows.get($root);
-  if ($next) return $next($props);
   let $dirty = 0;
   let $busy, $live;
   let $l_id;
@@ -78,6 +76,7 @@ export const $Stock = ($root, $props, $kept, $row) => {
       $flush();
     }
   };
+  let $v0 = $root, $v1 = $root;
   const $stop = () => {
     $busy = 2;
     $live = 0;
@@ -90,8 +89,8 @@ export const $Stock = ($root, $props, $kept, $row) => {
       do {
         const $mask = $dirty;
         $dirty = 0;
-        $root.ariaBusy = $rl_stock;
-        $root.textContent = $rv_stock;
+        if ($v0 !== ($v0 = $rl_stock)) $root.ariaBusy = $v0;
+        if ($v1 !== ($v1 = $rv_stock)) $text($root, $v1);
         if ($live && $mask & 17) {
           $rf_stock();
         }
@@ -101,7 +100,7 @@ export const $Stock = ($root, $props, $kept, $row) => {
     }
   };
   $flush();
-  $rows.set($root, $take);
+  const $next = $take;
   $kept.push([$row, ($on) => {
     if (!$on) return $stop();
     if ($root.isConnected) {
@@ -110,13 +109,12 @@ export const $Stock = ($root, $props, $kept, $row) => {
     }
     return 1;
   }]);
+  return $next;
 };
 
+import { text as $text } from "stato:helper/reconcile";
 import { consume as $consume } from "stato:helper/context";
-const $rows = new WeakMap();
 export const $Sized = ($root, $props, $kept, $row, $at) => {
-  const $next = $rows.get($root);
-  if ($next) return $next($props);
   const config = $consume($at, "xbryux");
   const [$x0, $y0] = config.$;
   let $busy, $out = 0;
@@ -125,6 +123,7 @@ export const $Sized = ($root, $props, $kept, $row, $at) => {
     name = $n0;
   };
   $take($props);
+  let $v0 = $root;
   const $stop = () => {
     $busy = 2;
     $y0.delete($hear);
@@ -138,7 +137,7 @@ export const $Sized = ($root, $props, $kept, $row, $at) => {
   const $flush = () => {
     $tell();
     if ($busy) return;
-    $root.textContent = `${name} ${config.size}`;
+    if ($v0 !== ($v0 = `${name} ${config.size}`)) $text($root, $v0);
   };
   $flush();
   const $hear = () => queueMicrotask(() => $root.isConnected && $flush());
@@ -147,23 +146,21 @@ export const $Sized = ($root, $props, $kept, $row, $at) => {
     (($out |= 1, $x0.size = name));
     $flush();
   });
-  $rows.set($root, ($props) => {
+  const $next = ($props) => {
     $take($props);
     $flush();
-  });
+  };
   $kept.push([$row, ($on) => $on || $stop()]);
+  return $next;
 };
 
-const $rows = new WeakMap();
 export const $Hello = ($root, $props, $kept, $row) => {
-  const $next = $rows.get($root);
-  if ($next) return $next($props);
   let $busy, $live, $u0;
   const $stop = () => {
     $busy = 2;
     $u0?.($u0 = undefined);
   };
-  $rows.set($root, () => {});
+  const $next = () => {};
   $kept.push([$row, ($on) => {
     if (!$on) return $stop();
     if ($root.isConnected) {
@@ -177,13 +174,12 @@ export const $Hello = ($root, $props, $kept, $row) => {
     }
     return 1;
   }]);
+  return $next;
 };
 
+import { text as $text } from "stato:helper/reconcile";
 import { cart } from "./shop.ts";
-const $rows = new WeakMap();
 export const $Line = ($root, $props, $kept, $row) => {
-  const $next = $rows.get($root);
-  if ($next) return $next($props);
   const [$x0, $y0] = cart.$;
   let $busy, $out = 0;
   let id;
@@ -191,8 +187,9 @@ export const $Line = ($root, $props, $kept, $row) => {
     id = $n0;
   };
   $take($props);
-  const $e0 = $root.children[0];
-  const $e1 = $root.children[1];
+  const $e0 = $root.firstElementChild;
+  const $e1 = $root.firstElementChild.nextElementSibling;
+  let $v0 = $root;
   const $stop = () => {
     $busy = 2;
     $y0.delete($hear);
@@ -206,7 +203,7 @@ export const $Line = ($root, $props, $kept, $row) => {
   const $flush = () => {
     $tell();
     if ($busy) return;
-    $e0.textContent = (cart.lines.find((entry) => entry.id === id)!).name;
+    if ($v0 !== ($v0 = (cart.lines.find((entry) => entry.id === id)!).name)) $text($e0, $v0);
   };
   $flush();
   const $hear = () => queueMicrotask(() => $root.isConnected && $flush());
@@ -215,9 +212,10 @@ export const $Line = ($root, $props, $kept, $row) => {
     (($x0.lines = cart.lines.filter((entry) => entry.id !== id), $out |= 1));
     $flush();
   });
-  $rows.set($root, ($props) => {
+  const $next = ($props) => {
     $take($props);
     $flush();
-  });
+  };
   $kept.push([$row, ($on) => $on || $stop()]);
+  return $next;
 };

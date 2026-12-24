@@ -1,4 +1,4 @@
-import { reconcile as $reconcile } from "stato:helper/reconcile";
+import { reconcile as $reconcile, text as $text } from "stato:helper/reconcile";
 const read = (response: Response): Promise<Product[]> => response.json() as Promise<Product[]>;
 
 export function $Products($root) {
@@ -36,9 +36,13 @@ export function $Products($root) {
   let $on3 = false;
   const $t4 = $root.querySelector("[data-t=cpbc4]");
   const $k4 = (p) => p.id;
-  const $fill4 = ($row, p) => {
-    $row.textContent = p.name;
+  const $fill4 = ($row) => {
+    let $v0 = $row;
+    return (p) => {
+      if ($v0 !== ($v0 = p.name)) $text($row, $v0);
+    };
   };
+  const $list4 = $reconcile($t4, () => $rv_products, $k4, $fill4);
   const $flush = () => {
     if ($busy) return;
     $busy = 1;
@@ -55,7 +59,7 @@ export function $Products($root) {
         if ($mask & 8) {
           if (!!($re_products) !== $on3) ($on3 = !$on3) ? $t3.replaceWith($e3) : $e3.replaceWith($t3);
         }
-        if ($mask & 2) $reconcile($t4, $rv_products, $k4, $fill4);
+        if ($mask & 2) $list4();
         if ($mask & 16) {
           $rf_products();
         }
@@ -114,9 +118,13 @@ export function $Search($root) {
   let $on2 = false;
   const $t3 = $e2.querySelector("[data-t=sxxz3]");
   const $k3 = (p) => p.id;
-  const $fill3 = ($row, p) => {
-    $row.textContent = p.name;
+  const $fill3 = ($row) => {
+    let $v0 = $row;
+    return (p) => {
+      if ($v0 !== ($v0 = p.name)) $text($row, $v0);
+    };
   };
+  const $list3 = $reconcile($t3, () => $rv_found, $k3, $fill3);
   const $flush = () => {
     if ($busy) return;
     $busy = 1;
@@ -141,7 +149,7 @@ export function $Search($root) {
           if ($m2 & 2) {
             $e2.hidden = !open;
           }
-          if ($m2 & 4) $reconcile($t3, $rv_found, $k3, $fill3);
+          if ($m2 & 4) $list3();
         }
         if ($live && $mask & 33) {
           $rf_found();

@@ -1,11 +1,11 @@
 import type { ClientList, ComponentModel, ModuleModel, RowPart } from "../analyse/model.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
-import { copyCode, indent, lookupName, writeClientFunctions, writeDerived, writeState } from "./attach.ts";
+import { copyCode, indent, writeClientFunctions, writeDerived, writeState } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
 import { controlRead } from "./controls.ts";
 import { writeListeners } from "./events.ts";
 import { hasDirty, needsFlush, passesValue, usesOld, writeWrappers } from "./flush.ts";
-import { writeFill, writeInstanceFill, writeUrlFunction } from "./lists.ts";
+import { fillsText, writePartFill, writeRowState, writeRowValues, writeUrlFunction } from "./lists.ts";
 import { lifecycleLocals, writeEffects, writeFirstEffects, writeStops } from "./effects.ts";
 import { writeResources } from "./resource.ts";
 import { keepsSends, pulls, sharedLocals, writeChannels, writeHears, writeMoved, writeSends } from "./shared.ts";
@@ -21,15 +21,23 @@ export function partImports(components: readonly ComponentModel[]): string {
     .join("");
 }
 
+function writeKnown(out: Splice, component: ComponentModel): void {
+  const two = indent.repeat(2);
+  if (component.dev) out.insert(`${indent}const $known = $rows.get($root);\n${indent}if ($known) {\n${two}$known($props);\n${two}return $known;\n${indent}}\n`);
+}
+
+const keep = (component: ComponentModel): string => (component.dev ? `${indent}$rows.set($root, $next);\n` : "");
+const rowsMap = (component: ComponentModel): string => (component.dev ? "const $rows = new WeakMap();\n" : "");
+
 function writeInstance(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
   const two = indent.repeat(2);
   const [props] = list.parameters;
   if (props === undefined) {
-    out.insert(`const $rows = new WeakSet();\nexport const $${component.name} = ($root) => {\n`);
-    out.insert(`${indent}if ($rows.has($root)) return;\n${indent}$rows.add($root);\n`);
+    out.insert(`${rowsMap(component)}export const $${component.name} = ($root) => {\n${indent}const $next = () => {};\n`);
+    if (component.dev) out.insert(`${indent}if ($rows.has($root)) return $next;\n${keep(component)}`);
   } else {
-    out.insert(`const $rows = new WeakMap();\nexport const $${component.name} = ($root, $props) => {\n`);
-    out.insert(`${indent}const $next = $rows.get($root);\n${indent}if ($next) return $next($props);\n`);
+    out.insert(`${rowsMap(component)}export const $${component.name} = ($root, $props) => {\n`);
+    writeKnown(out, component);
     out.insert(`${indent}let `);
     out.copy(props.pattern.start, props.pattern.end);
     out.insert(" = $props;\n");
@@ -38,23 +46,23 @@ function writeInstance(out: Splice, component: ComponentModel, source: string, l
   writeClientFunctions(out, component, source);
   writeState(out, component, (range) => copyCode(out, component, source, range));
   if (needsFlush(component)) writeWrappers(out, component);
-  for (const { marker, path } of list.elements) out.insert(`${indent}const ${lookupName(marker)} = $root${path};\n`);
+  writeRowState(out, component, list, "$root", indent);
   const value = passesValue(component);
   const writes = needsFlush(component) || list.bindings.length > 0;
   if (writes) {
     out.insert(`${indent}const $flush = (${value ? "$v" : ""}) => {\n`);
-    writeInstanceFill(out, component, source, list, two);
+    writeRowValues(out, component, source, list, "$root", two);
     out.insert(`${value ? `${two}return $v;\n` : ""}${indent}};\n`);
     writeReads(out, component);
     out.insert(`${indent}$flush();\n`);
   }
   writeListeners(out, component, source, needsFlush(component));
   if (props !== undefined) {
-    out.insert(`${indent}$rows.set($root, ($props) => {\n${two}(`);
+    out.insert(`${indent}const $next = ($props) => {\n${two}(`);
     out.copy(props.pattern.start, props.pattern.end);
-    out.insert(` = $props);\n${writes ? `${two}$flush();\n` : ""}${indent}});\n`);
+    out.insert(` = $props);\n${writes ? `${two}$flush();\n` : ""}${indent}};\n${keep(component)}`);
   }
-  out.insert("};\n");
+  out.insert(`${indent}return $next;\n};\n`);
 }
 
 function writeTake(out: Splice, component: ComponentModel): void {
@@ -90,7 +98,7 @@ function writeStartedFlush(out: Splice, component: ComponentModel, source: strin
   const depth = loops ? four : two;
   if (loops) out.insert(`${two}$busy = 1;\n${pulls(component) ? `${two}$pull();\n` : ""}${two}try {\n${three}do {\n${four}const $mask = $dirty;\n${four}$dirty = 0;\n`);
   for (const derived of component.derived) if (derived.shared.length > 0) out.insert(`${depth}$c_${derived.names[0]} = 0;\n`);
-  writeInstanceFill(out, component, source, list, depth);
+  writeRowValues(out, component, source, list, "$root", depth);
   if (loops) {
     writeEffects(out, component, source, four);
     out.insert(`${three}} while ($busy < 2 && ${pulls(component) ? "!$pull() && " : ""}$dirty);\n${two}} finally {\n${three}if (--$busy) $stop();\n${tells ? `${three}$tell();\n` : ""}${two}}\n${pulls(component) ? `${two}if ($dirty) $hear();\n` : ""}`);
@@ -103,8 +111,8 @@ function writeStarted(out: Splice, component: ComponentModel, source: string, li
   const takes = component.receives.length > 0;
   const loops = hasDirty(component);
   const consumes = component.channels.some(({ kind }) => kind === "context");
-  out.insert(`const $rows = new WeakMap();\nexport const $${component.name} = ($root, $props, $kept, $row${consumes ? ", $at" : ""}) => {\n`);
-  out.insert(`${indent}const $next = $rows.get($root);\n${indent}if ($next) return $next($props);\n`);
+  out.insert(`${rowsMap(component)}export const $${component.name} = ($root, $props, $kept, $row${consumes ? ", $at" : ""}) => {\n`);
+  writeKnown(out, component);
   writeChannels(out, component);
   if (loops) out.insert(`${indent}let $dirty = 0;\n`);
   const once = !loops && component.effects.length > 0;
@@ -116,7 +124,7 @@ function writeStarted(out: Splice, component: ComponentModel, source: string, li
   writeState(out, component, (range) => copyCode(out, component, source, range));
   if (needsFlush(component)) writeWrappers(out, component);
   writeResources(out, component, source);
-  for (const { marker, path } of list.elements) out.insert(`${indent}const ${lookupName(marker)} = $root${path};\n`);
+  writeRowState(out, component, list, "$root", indent);
   writeMoved(out, component);
   out.insert(`${indent}const $stop = () => {\n${two}$busy = 2;\n${loops ? `${two}$live = 0;\n` : ""}`);
   writeStops(out, component, two);
@@ -131,10 +139,11 @@ function writeStarted(out: Splice, component: ComponentModel, source: string, li
   writeListeners(out, component, source, needsFlush(component));
   const effects = component.effects.length > 0;
   if (takes || (writes && !effects)) {
-    out.insert(`${indent}$rows.set($root, ${effects ? "$take" : `(${takes ? "$props" : ""}) => {\n${takes ? `${two}$take($props);\n` : ""}${two}$flush();\n${indent}}`});\n`);
-  } else out.insert(`${indent}$rows.set($root, () => {});\n`);
+    out.insert(`${indent}const $next = ${effects ? "$take" : `(${takes ? "$props" : ""}) => {\n${takes ? `${two}$take($props);\n` : ""}${two}$flush();\n${indent}}`};\n`);
+  } else out.insert(`${indent}const $next = () => {};\n`);
+  out.insert(keep(component));
   if (!effects) {
-    out.insert(`${indent}$kept.push([$row, ($on) => $on || $stop()]);\n};\n`);
+    out.insert(`${indent}$kept.push([$row, ($on) => $on || $stop()]);\n${indent}return $next;\n};\n`);
     return;
   }
   out.insert(`${indent}$kept.push([$row, ($on) => {\n${two}if (!$on) return $stop();\n${two}if ($root.isConnected) {\n`);
@@ -144,7 +153,7 @@ function writeStarted(out: Splice, component: ComponentModel, source: string, li
     writeFirstEffects(out, component, source, three + indent);
     out.insert(`${three}}\n`);
   }
-  out.insert(`${two}}\n${two}return 1;\n${indent}}]);\n};\n`);
+  out.insert(`${two}}\n${two}return 1;\n${indent}}]);\n${indent}return $next;\n};\n`);
 }
 
 function writeReads(out: Splice, component: ComponentModel): void {
@@ -157,6 +166,7 @@ export function emitPart({ sourceText: source, model }: { sourceText: string; mo
   const out = createSplice(source);
   const [list] = component.lists;
   if (list?.bindings.some(({ target }) => target.kind === "url") === true) out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
+  out.insert(helperImport("reconcile", { text: list !== undefined && fillsText(list) }));
   out.insert(helperImport("context", { consume: component.channels.some(({ kind }) => kind === "context") }));
   out.insert(storeHelpers(model.stores, false));
   for (const range of [...model.clientImports, ...model.clientScope]) {
@@ -167,12 +177,7 @@ export function emitPart({ sourceText: source, model }: { sourceText: string; mo
   writeUrlFunction(out, component, "");
   if (component.effects.length + component.resources.length + component.channels.length > 0) writeStarted(out, component, source, list);
   else if (component.states.length > 0 || component.handlers.length > 0) writeInstance(out, component, source, list);
-  else {
-    writeFill(out, component, source, list, `export const $${component.name}`, "", () => {
-      writeDerived(out, component, source);
-      writeClientFunctions(out, component, source);
-    });
-  }
+  else writePartFill(out, component, source, list);
   const { text, ranges } = out.finish();
   return { code: text, ranges };
 }

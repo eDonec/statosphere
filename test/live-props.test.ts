@@ -228,10 +228,10 @@ describe("a static component in a client-list row, in a build", () => {
       assert.deepEqual([ok, diagnostics], [true, []]);
       const { readFileSync, readdirSync } = await import("node:fs");
       const html = readFileSync(`${root}/dist/index.html`, "utf8");
-      assert.match(html, /<template data-t="\w+"><li><i data-r="\w+" class="tag"><b><\/b><\/i><\/li><\/template>/);
+      assert.match(html, /<template data-t="\w+"><li><i data-r="\w+" class="tag"><b> <\/b><\/i><\/li><\/template>/);
       assert.match(html, /<link rel="stylesheet"/);
       const chunk = readdirSync(`${root}/dist/_stato`).filter((file) => file.endsWith(".js")).map((file) => readFileSync(`${root}/dist/_stato/${file}`, "utf8")).join("");
-      assert.match(html + chunk, /\.children\[0\]\.textContent=/);
+      assert.match(html + chunk, /\.firstElementChild\b/);
     } finally {
       removeSite("live-props-part");
     }

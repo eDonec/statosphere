@@ -18,7 +18,33 @@ async function check(page: Page, passes: string): Promise<{ checked: number; wro
     const list = document.querySelector("ul");
     const template = list.querySelector("template");
     const rows = () => [...list.querySelectorAll("[data-k]")];
-    const run = (order) => helper.reconcile(template, order, (key) => key, (row, key) => { row.firstChild.textContent = key; });
+    let run;
+    let wanted;
+    const start = (order) => {
+      rows().forEach((row) => row.remove());
+      const pass = helper.reconcile(template, () => wanted, (key) => key, (row, id) => {
+        row.dataset.k = id;
+        return (key) => { row.firstChild.textContent = key; };
+      });
+      run = (order) => {
+        wanted = order;
+        pass();
+      };
+      run(order);
+    };
+    start([]);
+    const observer = new MutationObserver(() => {});
+    observer.observe(list, { childList: true });
+    const least = (from, to, focus) => {
+      const kept = to.filter((key) => from.includes(key)).map((key) => from.indexOf(key));
+      const middle = from.indexOf(focus);
+      const best = [];
+      kept.forEach((at, index) => {
+        if (kept.includes(middle) && at !== middle && at < middle !== index < kept.indexOf(middle)) return;
+        best[index] = 1 + Math.max(0, ...best.filter((_, other) => kept[other] < at));
+      });
+      return kept.length - Math.max(0, ...best.filter(Boolean));
+    };
     let blurs = 0;
     document.addEventListener("blur", () => { blurs += 1; }, true);
     let checked = 0;
@@ -29,11 +55,14 @@ async function check(page: Page, passes: string): Promise<{ checked: number; wro
       const button = focus === undefined ? undefined : before.get(focus).firstChild;
       button?.focus();
       blurs = 0;
+      observer.takeRecords();
       run(to);
+      const moved = observer.takeRecords().flatMap(({ addedNodes }) => [...addedNodes]).filter((row) => before.has(row.dataset.k)).length;
       const after = rows();
       const fail = (what) => wrong.push(from.join("") + " -> " + to.join("") + (focus ? " with focus on " + focus : "") + ": " + what);
       if (after.map((row) => row.textContent).join() !== to.join()) fail("order " + after.map((row) => row.textContent).join(""));
       if (after.some((row) => before.has(row.dataset.k) && before.get(row.dataset.k) !== row)) fail("a row was replaced");
+      if (moved !== least(from, to, focus)) fail("moved " + moved + " rows and not " + least(from, to, focus));
       if (list.firstElementChild.textContent !== "Before" || list.lastElementChild.textContent !== "After" || template.nextElementSibling !== list.lastElementChild) fail("a sibling moved");
       if (button && to.includes(focus) && (document.activeElement !== button || blurs > 0)) fail("the focus was lost");
       document.activeElement?.blur?.();
@@ -43,12 +72,12 @@ async function check(page: Page, passes: string): Promise<{ checked: number; wro
   })()`);
 }
 
-test("every order of every choice of six keys is reached from four rows, wherever the focus is", async ({ page }) => {
+test("every order of every choice of six keys is reached from four rows with the fewest moves, wherever the focus is", async ({ page }) => {
   const { checked, wrong } = await check(
     page,
-    `const start = ["a", "b", "c", "d"];
+    `const first = ["a", "b", "c", "d"];
      const orders = (left) => [[], ...left.flatMap((key) => orders(left.filter((other) => other !== key)).map((rest) => [key, ...rest]))];
-     for (const to of orders(["a", "b", "c", "d", "x", "y"])) for (const focus of [undefined, ...start]) { run(start); pass(start, to, focus); }`,
+     for (const to of orders(["a", "b", "c", "d", "x", "y"])) for (const focus of [undefined, ...first]) { start(first); pass(first, to, focus); }`,
   );
   expect(wrong).toEqual([]);
   expect(checked).toBe(1957 * 5);

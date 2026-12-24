@@ -45,6 +45,7 @@ import { type HeadKey, type HeadTarget, headKey, headToken } from "./head.ts";
 export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
 
 export interface ServerEmit {
+  skeleton?: boolean;
   readonly file: string;
   readonly out: Splice;
   readonly helpers: Set<string>;
@@ -211,7 +212,7 @@ function childPieces(e: ServerEmit, child: Child, pieces: Piece[]): void {
         e.emitNode(expression);
         e.out.insert(")");
       });
-    }
+    } else if (e.skeleton) pieces.push(" ");
     if (wrapper !== undefined) pieces.push("</span>");
   } else {
     nodePieces(e, node as JsxNode, pieces);

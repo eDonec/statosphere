@@ -110,8 +110,8 @@ const written: readonly (readonly [string, string, readonly string[], readonly s
   ["a component that shows no member has no flush, no flag and no error", box(empty), ["if ($c === $rc_r) $rv_r = $x;\n    } catch {\n      await 0;\n    }", "  $rf_r();\n}"], ["$flush", "$dirty", "$rl_r", "$re_r", "$error"]],
   ["an error nothing reads is not kept, and the bits stay where they are", box(`${empty}\nlet z = $state(0);`, "<p aria-busy={r.loading}>{z}</p><button onClick={() => (z += 1)}>x</button>"), ["($dirty |= 4, $rl_r = false);", "($dirty |= 16, z += 1)"], ["$re_r", "$error"]],
   ["a flag nothing reads is not kept", box(empty, "<p>{String(r.error)}</p>"), ["$re_r = $error"], ["$rl_r"]],
-  ["a list starts at `value`", box(basic, "<ul>{r.value.filter((x) => x !== q).map((x) => <li key={x}>{x}</li>)}</ul>"), ['$reconcile($t0, $rv_r.filter((x) => x !== q), $k0, $fill0);'], []],
-  ["a list in a branch on `value`", box(empty, "{r.value && <ul>{r.value.map((x) => <li key={x}>{x}</li>)}</ul>}"), ["!!($rv_r)", "$reconcile($t1, $rv_r, $k1, $fill1);", "let $on0 = false;"], []],
+  ["a list starts at `value`", box(basic, "<ul>{r.value.filter((x) => x !== q).map((x) => <li key={x}>{x}</li>)}</ul>"), ['$reconcile($t0, () => $rv_r.filter((x) => x !== q), $k0, $fill0);'], []],
+  ["a list in a branch on `value`", box(empty, "{r.value && <ul>{r.value.map((x) => <li key={x}>{x}</li>)}</ul>}"), ["!!($rv_r)", "$reconcile($t1, () => $rv_r, $k1, $fill1);", "let $on0 = false;"], []],
   ["a derived constant and a function read a member", box(`${basic}\nconst first = $derived(r.value[0] ?? "");\nconst count = () => r.value.length;`, "<p>{first}</p><p title={first}>{count()}</p>"), ['const $d_first = () => ($rv_r[0] ?? "");', "const count = () => $rv_r.length;"], []],
   ["state a fetcher assigns before it waits is flushed by the code that calls it", box("let n = $state(0);\nconst r = $resource(() => { n += 1; return fetch(q); }, { when: \"manual\" });", "<p aria-busy={r.loading}>{n}</p><button onClick={r.refresh}>x</button>"), ["await (() => { ($dirty |= 2, n += 1); return fetch(q); })({ signal: $c.signal })"], ["n += 1; $flush"]],
 ];

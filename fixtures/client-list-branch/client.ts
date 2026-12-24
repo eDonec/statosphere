@@ -1,49 +1,73 @@
-import { reconcile as $reconcile } from "stato:helper/reconcile";
+import { reconcile as $reconcile, text as $text } from "stato:helper/reconcile";
 export function $Tasks($root) {
   const [$p0, label] = JSON.parse($root.dataset.p ?? $root.querySelector("[data-d]").textContent);
   let all = $p0;
   let picked = "a";
+  let $dirty = 0;
   const $t0 = $root.querySelector("[data-t=lpjy0]");
   const $k0 = (t) => t.id;
-  const $fill0 = ($row, t, i) => {
-    $row.querySelector("[data-r=lpjy1]").textContent = t.name;
+  const $fill0 = ($row, $key) => {
+    $row.setAttribute("data-k", $key);
+    const $e1 = $row.querySelector("[data-r=lpjy1]");
     const $t2 = $row.querySelector("[data-t=lpjy2]");
-    const $c2 = $t2.content.firstChild;
-    const $e2 = $c2 || $t2.previousSibling;
-    const $on2 = !!(t.note);
-    if ($on2 === !!$c2) $on2 ? $t2.before($e2) : $t2.content.append($e2);
-    if ($on2) {
-      $e2.setAttribute("title", t.note);
-      const $t3 = $e2.querySelector("[data-t=lpjy3]");
-      const $c3 = $t3.content.firstChild;
-      const $e3 = $c3 || $t3.previousSibling;
-      const $on3 = !!(picked === t.id);
-      if ($on3 === !!$c3) $on3 ? $t3.before($e3) : $t3.content.append($e3);
-      if ($on3) {
-        $e3.textContent = i + 1;
-      }
-      $e2.querySelector("[data-r=lpjy4]").textContent = label;
-    }
+    const $e2 = $t2.content.firstChild || $t2.previousSibling;
+    const $t3 = $e2.querySelector("[data-t=lpjy3]");
+    const $e3 = $t3.content.firstChild || $t3.previousSibling;
+    const $e4 = $e2.querySelector("[data-r=lpjy4]");
     const $t5 = $row.querySelector("[data-t=lpjy5]");
-    const $c5 = $t5.content.firstChild;
-    const $e5 = $c5 || $t5.previousSibling;
+    const $e5 = $t5.content.firstChild || $t5.previousSibling;
     const $t6 = $row.querySelector("[data-t=lpjy6]");
-    const $c6 = $t6.content.firstChild;
-    const $e6 = $c6 || $t6.previousSibling;
-    const $n5 = (t.done) ? 0 : 1;
-    if ($n5 !== 0 && !$c5) $t5.content.append($e5);
-    if ($n5 !== 1 && !$c6) $t6.content.append($e6);
-    if ($n5 === 0 && $c5) $t5.before($e5);
-    if ($n5 === 1) {
-      if ($c6) $t6.before($e6);
-      $e6.querySelector("[data-r=lpjy7]").textContent = t.name;
-    }
+    const $e6 = $t6.content.firstChild || $t6.previousSibling;
+    const $e7 = $e6.querySelector("[data-r=lpjy7]");
     const $t8 = $row.querySelector("[data-t=lpjy8]");
-    const $c8 = $t8.content.firstChild;
-    const $e8 = $c8 || $t8.previousSibling;
-    const $on8 = !!(picked === "");
-    if ($on8 === !!$c8) $on8 ? $t8.before($e8) : $t8.content.append($e8);
+    const $e8 = $t8.content.firstChild || $t8.previousSibling;
+    let $on2 = !$t2.content.firstChild;
+    let $on3 = !$t3.content.firstChild;
+    const $s5 = [[$e5, $t5], [$e6, $t6]];
+    let $i5 = $s5.findIndex(([, $t]) => !$t.content.firstChild);
+    let $on8 = !$t8.content.firstChild;
+    let $v0 = $row, $v1 = $row, $v2 = $row, $v3 = $row, $v4 = $row;
+    return (t, i, $now) => {
+      if ($now < 0) {
+        if ($v0 !== ($v0 = t.name)) $text($e1, $v0);
+      }
+      if ($now < 0) {
+        if (!!(t.note) !== $on2) ($on2 = !$on2) ? $t2.before($e2) : $t2.content.append($e2);
+      }
+      if ($on2) {
+        if ($now < 0) {
+          if ($v1 !== ($v1 = t.note)) $e2.setAttribute("title", $v1);
+        }
+        if ($now & 2) {
+          if (!!(picked === t.id) !== $on3) ($now = -1, $on3 = !$on3) ? $t3.before($e3) : $t3.content.append($e3);
+        }
+        if ($on3) {
+          if ($now < 0) {
+            if ($v2 !== ($v2 = i + 1)) $text($e3, $v2);
+          }
+        }
+        if ($now < 0) {
+          if ($v3 !== ($v3 = label)) $text($e4, $v3);
+        }
+      }
+      if ($now < 0) {
+        const $n5 = (t.done) ? 0 : 1;
+        if ($n5 !== $i5) {
+          $s5[$i5]?.[1].content.append($s5[$i5][0]);
+          $s5[$i5 = $n5]?.[1].before($s5[$i5][0]);
+        }
+      }
+      if ($i5 === 1) {
+        if ($now < 0) {
+          if ($v4 !== ($v4 = t.name)) $text($e7, $v4);
+        }
+      }
+      if ($now & 2) {
+        if (!!(picked === "") !== $on8) ($now = -1, $on8 = !$on8) ? $t8.before($e8) : $t8.content.append($e8);
+      }
+    };
   };
+  const $list0 = $reconcile($t0, () => all, $k0, $fill0);
   const $at0 = ($el) => {
     const $key = $el.closest("[data-k]").dataset.k;
     let $it;
@@ -51,7 +75,9 @@ export function $Tasks($root) {
     return $it;
   };
   const $flush = () => {
-    $reconcile($t0, all, $k0, $fill0);
+    const $mask = $dirty;
+    $dirty = 0;
+    if ($mask & 3) $list0($mask & 1 ? -1 : $mask);
   };
   $root.addEventListener("click", ($ev) => {
     let $hit;
@@ -59,14 +85,14 @@ export function $Tasks($root) {
       const $it = $at0($hit);
       if ($it) {
         let [t] = $it;
-        (picked = t.id);
+        (($dirty |= 2, picked = t.id));
         $flush();
       }
     } else if (($hit = $ev.target.closest("[data-r=lpjy9]"))) {
       const $it = $at0($hit);
       if ($it) {
         let [t] = $it;
-        (all = all.map((other) => (other.id === t.id ? { ...other, done: !other.done } : other)));
+        ((all = all.map((other) => (other.id === t.id ? { ...other, done: !other.done } : other)), $dirty |= 1));
         $flush();
       }
     }
@@ -92,24 +118,35 @@ export function $Views($root) {
   const $t7 = $e6.querySelector("[data-t=amau7]");
   const $t10 = $e9.querySelector("[data-t=amau10]");
   const $k4 = (t) => t.id;
-  const $fill4 = ($row, t) => {
-    $row.textContent = t.name;
+  const $fill4 = ($row) => {
+    let $v0 = $row;
+    return (t) => {
+      if ($v0 !== ($v0 = t.name)) $text($row, $v0);
+    };
   };
+  const $list4 = $reconcile($t4, () => all, $k4, $fill4);
   const $k7 = (t) => t.id;
-  const $fill7 = ($row, t) => {
-    $row.textContent = t.name;
+  const $fill7 = ($row) => {
+    let $v0 = $row;
+    return (t) => {
+      if ($v0 !== ($v0 = t.name)) $text($row, $v0);
+    };
   };
+  const $list7 = $reconcile($t7, () => all, $k7, $fill7);
   const $k10 = (t) => t.id;
-  const $fill10 = ($row, t) => {
+  const $fill10 = ($row) => {
     const $t11 = $row.querySelector("[data-t=amau11]");
-    const $c11 = $t11.content.firstChild;
-    const $e11 = $c11 || $t11.previousSibling;
-    const $on11 = !!(t.done);
-    if ($on11 === !!$c11) $on11 ? $t11.before($e11) : $t11.content.append($e11);
-    if ($on11) {
-      $e11.textContent = t.name;
-    }
+    const $e11 = $t11.content.firstChild || $t11.previousSibling;
+    let $on11 = !$t11.content.firstChild;
+    let $v0 = $row;
+    return (t) => {
+      if (!!(t.done) !== $on11) ($on11 = !$on11) ? $t11.before($e11) : $t11.content.append($e11);
+      if ($on11) {
+        if ($v0 !== ($v0 = t.name)) $text($e11, $v0);
+      }
+    };
   };
+  const $list10 = $reconcile($t10, () => all, $k10, $fill10);
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
@@ -121,7 +158,7 @@ export function $Views($root) {
       }
     }
     if ($on3) {
-      if ($m3 & 1) $reconcile($t4, all, $k4, $fill4);
+      if ($m3 & 1) $list4();
     }
     let $m6 = $mask;
     if ($mask & 4) {
@@ -134,10 +171,10 @@ export function $Views($root) {
       }
     }
     if ($i6 === 0) {
-      if ($m6 & 1) $reconcile($t7, all, $k7, $fill7);
+      if ($m6 & 1) $list7();
     }
     if ($i6 === 1) {
-      if ($m6 & 1) $reconcile($t10, all, $k10, $fill10);
+      if ($m6 & 1) $list10();
     }
   };
   $root.addEventListener("click", ($ev) => {

@@ -119,13 +119,27 @@ export function $Rows($root) {
   };
   const $k1 = (id) => id;
   let $kept1 = [];
-  const $fill1 = ($row, id) => {
+  const $fill1 = ($row, $key) => {
+    $row.setAttribute("data-k", $key);
     const $q = ($n) => $row.querySelector("[data-r=rkjr" + $n + "]");
-    $$Clock($q(2), { label: id }, $kept1, $row);
-    $$Stock($q(3), { id: id }, $kept1, $row);
-    $$Sized($q(4), { name: id }, $kept1, $row, $root);
-    $$Hello($q(5), {  }, $kept1, $row);
+    const $e2 = $q(2);
+    const $e3 = $q(3);
+    const $e4 = $q(4);
+    const $e5 = $q(5);
+    let $f2, $f3, $f4, $f5;
+    return (id) => {
+      const $a2 = { label: id };
+      $f2 ? $f2($a2) : ($f2 = $$Clock($e2, $a2, $kept1, $row));
+      const $a3 = { id: id };
+      $f3 ? $f3($a3) : ($f3 = $$Stock($e3, $a3, $kept1, $row));
+      const $a4 = { name: id };
+      $f4 ? $f4($a4) : ($f4 = $$Sized($e4, $a4, $kept1, $row, $root));
+      const $a5 = {  };
+      $f5 ? $f5($a5) : ($f5 = $$Hello($e5, $a5, $kept1, $row));
+    };
   };
+  let $items1;
+  const $list1 = $reconcile($t1, () => $items1, $k1, $fill1);
   const $flush = () => {
     if ($busy) return;
     $busy = 1;
@@ -134,11 +148,11 @@ export function $Rows($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 1) {
-          const $items = ids;
-          const $ids = new Set($items.map(($x, $n) => `${$k1($x, $n)}`));
+          $items1 = ids;
+          const $ids = new Set($items1.map(($x, $n) => `${$k1($x, $n)}`));
           $kept1 = $kept1.filter(($r) => $ids.has($r[0].dataset.k) || $safe($r));
           if (!($dirty & 1)) {
-            $reconcile($t1, $items, $k1, $fill1);
+            $list1();
             $kept1 = $kept1.filter(($r) => $r[0].parentNode || $safe($r));
             $kept1.every(($r) => $safe($r, 1) && !($dirty & 1));
           }
@@ -172,9 +186,17 @@ export function $Lines($root) {
   };
   const $k0 = (line) => line.id;
   let $kept0 = [];
-  const $fill0 = ($row, line) => {
-    $$Line($row.querySelector("[data-r=trre1]"), { id: line.id }, $kept0, $row);
+  const $fill0 = ($row, $key) => {
+    $row.setAttribute("data-k", $key);
+    const $e1 = $row.querySelector("[data-r=trre1]");
+    let $f1;
+    return (line) => {
+      const $a1 = { id: line.id };
+      $f1 ? $f1($a1) : ($f1 = $$Line($e1, $a1, $kept0, $row));
+    };
   };
+  let $items0;
+  const $list0 = $reconcile($t0, () => $items0, $k0, $fill0);
   const $pull = () => {
     Object.is($z0, $z0 = cart.lines) || ($dirty |= 1);
     return $dirty;
@@ -188,11 +210,11 @@ export function $Lines($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 1) {
-          const $items = cart.lines;
-          const $ids = new Set($items.map(($x, $n) => `${$k0($x, $n)}`));
+          $items0 = cart.lines;
+          const $ids = new Set($items0.map(($x, $n) => `${$k0($x, $n)}`));
           $kept0 = $kept0.filter(($r) => $ids.has($r[0].dataset.k) || $safe($r));
           if (!($pull() & 1)) {
-            $reconcile($t0, $items, $k0, $fill0);
+            $list0();
             $kept0 = $kept0.filter(($r) => $r[0].parentNode || $safe($r));
             $kept0.every(($r) => $safe($r, 1) && !($pull() & 1));
           }

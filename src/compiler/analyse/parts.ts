@@ -178,7 +178,7 @@ export function pathTo(element: Node, root: Node): string {
   const { parent } = element;
   if (!isJsxElement(parent)) throw new Error("An element of a row part does not stand in another one.");
   const index = parent.children.filter(isJsxElementLike).indexOf(element as HostElement);
-  return `${pathTo(parent, root)}.children[${index}]`;
+  return `${pathTo(parent, root)}.firstElementChild${".nextElementSibling".repeat(index)}`;
 }
 
 export function partForm(work: Work, component: ComponentWork, names: Names): void {
@@ -190,6 +190,7 @@ export function partForm(work: Work, component: ComponentWork, names: Names): vo
     site: undefined,
     row,
     model: {
+      given: 0,
       marker: -1,
       site: rangeOf(row),
       source: rangeOf(row),

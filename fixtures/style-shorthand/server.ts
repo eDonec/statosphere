@@ -23,7 +23,7 @@ export function Swatches($props: unknown, $ctx: RenderContext, $load?: string) {
   return (
     $h("<ul", $c($ctx, "xgvm", $file, [], [], $load), ">", $rows($ctx, $file, 620, 779, "xgvm0", colors, (color) => (
         $row(color, $h("<li><i", $a("style", { color }), " data-r=\"xgvm1\">", $t(color), "</i>", $m([" data-r=\"xgvm2\""], $k(Swatch, { color: color, width: 2 })), "</li>"))
-      ), $h("<li><i", $a("style", { color: null }), " data-r=\"xgvm1\"></i>", $m([" data-r=\"xgvm2\""], (($file: string) => ($ctx.used($file), $h("<b", $a("style", {color: null, width: null, }), "></b>")))("input.tsx")), "</li>")), "</ul>")
+      ), $h("<li><i", $a("style", { color: null }), " data-r=\"xgvm1\"> </i>", $m([" data-r=\"xgvm2\""], (($file: string) => ($ctx.used($file), $h("<b", $a("style", {color: null, width: null, }), "> </b>")))("input.tsx")), "</li>")), "</ul>")
   );
 }
 

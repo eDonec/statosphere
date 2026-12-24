@@ -1,15 +1,19 @@
+import { text as $text } from "stato:helper/reconcile";
 const money = (cents: number): string => (cents / 100).toFixed(2);
-export const $Money = ($row, { cents, note = "" }) => {
-  $row.setAttribute("title", note);
-  const $e0 = $row.children[0];
-  $e0.setAttribute("value", String(cents));
-  $e0.textContent = money(cents);
+export const $Money = ($row, $props) => {
+  const $e0 = $row.firstElementChild;
+  let $v0 = $row, $v1 = $row, $v2 = $row;
+  const $next = ({ cents, note = "" }) => {
+    if ($v0 !== ($v0 = note)) $row.setAttribute("title", $v0);
+    if ($v1 !== ($v1 = String(cents))) $e0.setAttribute("value", $v1);
+    if ($v2 !== ($v2 = money(cents))) $text($e0, $v2);
+  };
+  $next($props);
+  return $next;
 };
 
-const $rows = new WeakMap();
+import { text as $text } from "stato:helper/reconcile";
 export const $Note = ($root, $props) => {
-  const $next = $rows.get($root);
-  if ($next) return $next($props);
   let { name, start = 0 } = $props;
   const $d_label = () => (`${name}: ${count}`);
   const add = () => {
@@ -17,14 +21,15 @@ export const $Note = ($root, $props) => {
   };
   let open = false;
   let count = start;
-  const $e0 = $root.children[0];
-  const $e1 = $root.children[1];
-  const $e2 = $root.children[2];
+  const $e0 = $root.firstElementChild;
+  const $e1 = $root.firstElementChild.nextElementSibling;
+  const $e2 = $root.firstElementChild.nextElementSibling.nextElementSibling;
+  let $v0 = $root, $v1 = $root, $v2 = $root, $v3 = $root;
   const $flush = () => {
-    $e0.ariaExpanded = open;
-    $e0.textContent = $d_label();
-    $e2.hidden = !open;
-    $e2.textContent = `${$d_label()} for ${name}`;
+    if ($v0 !== ($v0 = open)) $e0.ariaExpanded = $v0;
+    if ($v1 !== ($v1 = $d_label())) $text($e0, $v1);
+    if ($v2 !== ($v2 = !open)) $e2.hidden = $v2;
+    if ($v3 !== ($v3 = `${$d_label()} for ${name}`)) $text($e2, $v3);
   };
   $flush();
   $e0.addEventListener("click", () => {
@@ -35,23 +40,25 @@ export const $Note = ($root, $props) => {
     add($ev);
     $flush();
   });
-  $rows.set($root, ($props) => {
+  const $next = ($props) => {
     ({ name, start = 0 } = $props);
     $flush();
-  });
+  };
+  return $next;
 };
 
-const $rows = new WeakSet();
+import { text as $text } from "stato:helper/reconcile";
 export const $Like = ($root) => {
-  if ($rows.has($root)) return;
-  $rows.add($root);
+  const $next = () => {};
   let liked = false;
+  let $v0 = $root;
   const $flush = () => {
-    $root.textContent = liked ? "Liked" : "Like";
+    if ($v0 !== ($v0 = liked ? "Liked" : "Like")) $text($root, $v0);
   };
   $flush();
   $root.addEventListener("click", () => {
     (liked = !liked);
     $flush();
   });
+  return $next;
 };

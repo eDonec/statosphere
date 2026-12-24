@@ -22,18 +22,32 @@ export function $Todos($root) {
   const $t1 = $root.querySelector("[data-t=hqon1]");
   const $t3 = $root.querySelector("[data-t=hqon3]");
   const $k1 = (todo) => todo.id;
-  const $fill1 = ($row, todo) => {
-    $$Item($row, { todo: todo });
+  const $fill1 = ($row) => {
+    let $f2;
+    return (todo) => {
+      const $a2 = { todo: todo };
+      $f2 ? $f2($a2) : ($f2 = $$Item($row, $a2));
+    };
   };
+  const $list1 = $reconcile($t1, () => todos, $k1, $fill1);
   const $k3 = (todo) => todo.id;
-  const $fill3 = ($row, todo) => {
-    $Name($row, { todo: todo, strong: strong });
+  const $fill3 = ($row) => {
+    let $v1 = $row, $f4;
+    return (todo, $n, $now) => {
+      if ($now & 2) {
+        if ($now < 0 | $v1 !== ($v1 = strong)) {
+          const $a4 = { todo: todo, strong: $v1 };
+          $f4 ? $f4($a4) : ($f4 = $Name($row, $a4));
+        }
+      }
+    };
   };
+  const $list3 = $reconcile($t3, () => todos, $k3, $fill3);
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
-    if ($mask & 1) $reconcile($t1, todos, $k1, $fill1);
-    if ($mask & 3) $reconcile($t3, todos, $k3, $fill3);
+    if ($mask & 1) $list1();
+    if ($mask & 3) $list3($mask & 1 ? -1 : $mask);
   };
   $dirty |= 1;
   $flush();
