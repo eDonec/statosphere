@@ -130,6 +130,39 @@ Ten rounds in turns, 2026-12-24, with little else running. The runs of upstream'
 
 No interval is as narrow as task 1 asks, so no operation can be said to be under 5%; `05` is surely above it. The milestone stays open at task 4: the owner decides between the rules named under "What is left" and the target.
 
+### Second round, 2026-12-24
+
+The owner asked for every operation within 2% of `vanillajs`, with the rules open to change and as few bytes as possible. **Not met by upstream's runner:** `03`, `04`, `05` and `09` are over 1.02.
+
+| Change | What it is for |
+| ------ | -------------- |
+| A row whose item is the same value evaluates only the other state it reads | `03`, `05`, `06`: no key, props or bindings for a row that did not change |
+| The delegated handlers of a row component are heard once, on the parent of the list | `01`, `02`, `07`: no listener for each row |
+| An emptied parent is put back in its own place before the first rows go in | `07`: about 3%, the browser lays the rows out as one piece |
+| Keys go in the map as numbers where they read as one | `02`: 2000 strings fewer |
+
+Upstream's runner in turns, ten rounds for all nine and then twenty for the four that were over:
+
+| Operation | Before | Ten rounds | 95% interval | Twenty rounds | 95% interval |
+| --------- | ------ | ---------- | ------------ | ------------- | ------------ |
+| `01_run1k` | 1.07 | 1.02 | 1.00 to 1.03 | | |
+| `02_replace1k` | 1.07 | 1.00 | 0.97 to 1.04 | | |
+| `03_update10th1k_x16` | 1.10 | 1.19 | 0.90 to 1.33 | 1.03 | 0.95 to 1.14 |
+| `04_select1k` | 1.10 | 1.03 | 1.00 to 1.10 | 1.07 | 1.03 to 1.11 |
+| `05_swap1k` | 1.25 | 1.04 | 1.00 to 1.09 | 1.04 | 1.00 to 1.12 |
+| `06_remove-one-1k` | 1.14 | 1.00 | 0.86 to 1.21 | | |
+| `07_create10k` | 1.09 | 1.00 | 0.97 to 1.02 | | |
+| `08_create1k-after1k_x2` | 1.08 | 1.01 | 0.98 to 1.05 | | |
+| `09_clear1k_x8` | 1.10 | 1.03 | 0.95 to 1.08 | 1.05 | 1.00 to 1.11 |
+
+One round of the twenty was dropped because the runner failed. Only `01` has an interval narrow enough to judge 5%.
+
+A harness that clicks both pages in one browser, without upstream's tracing, gave `03` 1.01, `04` 1.00 and `05` 0.98 with 40 samples, and `09` 1.01 with 60. The difference from upstream's runner is not explained. Upstream's figures are the ones that count.
+
+What is left is script: 0.6 ms on `04`, 1.4 on `03` and 1.2 on `05` and `09`, on a processor slowed four times. A selection still visits every row, where `vanillajs` knows the two it changes. A shorter path for a row that did not change cost 92 bytes and gained nothing.
+
+`reconcile` is 1394 bytes, over its ceiling of 1200, which waits for the owner. `TodoList` of the TodoMVC example grew from 1805 to 2042 bytes with gzip, of a budget of 2048.
+
 ## Walked
 
 | Date | Commit | Walked by | Notes |
