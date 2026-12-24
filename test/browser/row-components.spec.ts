@@ -140,12 +140,51 @@ export function Editor() {
   "src/pages/early.tsx": 'import { Editor, Search } from "../components/early.tsx";\nexport default function Page() {\n  return <main><Search /><Editor /></main>;\n}\n',
 };
 
+const heard: Readonly<Record<string, string>> = {
+  "src/log.ts": 'export const log = (what: string): void => {\n  document.body.dataset.log = [document.body.dataset.log, what, " "].join("");\n};\n',
+  "src/components/heard.tsx": `import { log } from "../log.ts";
+
+function Tag({ name }: { name: string }) {
+  return (
+    <button type="button" class="tag" onClick={(e) => log(\`tag:\${name}:\${e.currentTarget.className}\`)}>
+      <b>{name}</b>
+    </button>
+  );
+}
+
+export function Nest() {
+  let outer = $state<string[]>([]);
+  let inner = $state<string[]>([]);
+  return (
+    <div class="nest" onClick={() => log("nest")}>
+      <button type="button" class="fill" onClick={() => { outer = ["one", "two"]; inner = ["three", "four"]; }}>Fill</button>
+      {outer.map((name) => <Tag key={name} name={name} />)}
+      <p>{inner.map((name) => <Tag key={name} name={name} />)}</p>
+    </div>
+  );
+}
+
+export function Scroll() {
+  let names = $state<string[]>([]);
+  return (
+    <section>
+      <button type="button" class="many" onClick={() => (names = Array.from({ length: 50 }, (_, at) => \`\${names.length}-\${at}\`))}>Many</button>
+      <ul class="box" tabindex="0" style="height: 50px; overflow: auto" onKeydown={(e) => { if (e.key === "r") names = names.map((name) => \`\${name}+\`); }}>{names.map((name) => <li key={name}>{name}</li>)}</ul>
+      <my-box>{names.map((name) => <i key={name}>{name}</i>)}</my-box>
+    </section>
+  );
+}
+`,
+  "src/elements.d.ts": 'import "statosphere";\ndeclare module "statosphere/jsx-runtime" {\n  namespace JSX {\n    interface IntrinsicElements {\n      "my-box": { children?: unknown };\n    }\n  }\n}\n',
+  "src/pages/heard.tsx": 'import { Nest, Scroll } from "../components/heard.tsx";\nexport default function Page() {\n  return <main><Nest /><Scroll /></main>;\n}\n',
+};
+
 const site = `row-components-${process.pid}`;
 let server: StaticServer;
 const errors: string[] = [];
 
 test.beforeAll(async () => {
-  const root = writeSite(site, { ...files, ...early });
+  const root = writeSite(site, { ...files, ...early, ...heard });
   const result = await build({ root });
   if (!result.ok) throw new Error(result.diagnostics.map(({ message }) => message).join("\n"));
   server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
@@ -280,4 +319,32 @@ test.describe("without script", () => {
     await expect(page.locator(".lines li p").first()).toHaveText("MUG 5");
     await expect(page.locator(".lines li [data-c]")).toHaveCount(0);
   });
+});
+
+test("a handler of a row runs once and before those around the list, also where one list stands inside the parent of another", async ({ page }) => {
+  await open(page, "/heard/");
+  await page.locator(".fill").click();
+  await page.evaluate("document.body.dataset.log = ''");
+  await page.locator(".tag", { hasText: "one" }).click();
+  await page.locator(".tag b", { hasText: "four" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-log", "tag:one:tag nest tag:four:tag nest ");
+});
+
+test("a list filled from nothing leaves the focus and the scrolling of its parent alone, and never moves a custom element", async ({ page }) => {
+  await page.addInitScript(`customElements.define("my-box", class extends HTMLElement {
+    connectedCallback() { this.dataset.in = Number(this.dataset.in ?? 0) + 1; }
+  });`);
+  await open(page, "/heard/");
+  const box = page.locator(".box");
+  await page.locator(".many").click();
+  await expect(box.locator("li")).toHaveCount(50);
+  await box.focus();
+  await box.evaluate((ul) => { ul.scrollTop = 200; });
+  await box.evaluate((ul) => { ul.addEventListener("blur", () => { ul.dataset.blurred = ""; }); });
+  await box.press("r");
+  await expect(box.locator("li").first()).toHaveText("0-0+");
+  await expect(box).toBeFocused();
+  await expect(box).not.toHaveAttribute("data-blurred");
+  expect(await box.evaluate((ul) => ul.scrollTop)).toBe(200);
+  await expect(page.locator("my-box")).toHaveAttribute("data-in", "1");
 });

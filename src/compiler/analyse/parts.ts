@@ -90,13 +90,10 @@ const calls = (fn: ComponentFunction, runes: ReadonlySet<string | undefined>): b
 export const isStarted = (work: Work, fn: ComponentFunction): boolean => calls(fn, starting) || usesShared(work, fn);
 
 export function keepsInstance(fn: ComponentFunction): boolean {
-  let keeps = calls(fn, starting);
-  walk(fn, (node) => {
-    keeps ||= runeOf(node) === "$state" || (isJsxAttribute(node) && /^on/i.test(jsxAttributeName(node)));
-    return keeps ? false : undefined;
-  });
-  return keeps;
+  return calls(fn, starting) || calls(fn, new Set(["$state"])) || holdsAttribute(fn, /^on/i);
 }
+
+const holdsAttribute = (fn: ComponentFunction, name: RegExp): boolean => holds(fn, (node) => isJsxAttribute(node) && name.test(jsxAttributeName(node)));
 
 export function partElement(tree: SourceFile, file: string, name: string): HostElement {
   const fn = componentFunctions(tree).get(name === "default" ? "" : name);
@@ -190,6 +187,8 @@ export function partForm(work: Work, component: ComponentWork, names: Names): vo
     site: undefined,
     row,
     model: {
+      still: true,
+      again: false,
       given: 0,
       marker: -1,
       site: rangeOf(row),
@@ -237,9 +236,10 @@ export function numberPart(work: Work, component: ComponentWork): void {
     });
   });
   for (const [binding, { element }] of syntax.bindingFor) binding.element = syntax.marked.get(element) ?? -1;
+  const starts = component.effects.length + component.resources.length + component.channels.length > 0;
   for (const [handler, { element }] of syntax.handlerFor) {
     handler.element = syntax.marked.get(element) ?? -1;
-    handler.delegated = false;
+    handler.delegated = !starts && handler.fired === undefined && !syntax.direct.has(handler);
     if (handler.fired !== undefined) handler.fired = ["isConnected", ...handler.fired];
   }
   component.elements = list.elements;
@@ -261,6 +261,8 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, is
   if (fact.built) no(opening.tagName, "A build-time context read by");
   const consumes = fn !== undefined && calls(fn, new Set(["$use"]));
   const started = fact.shared || (live && fn !== undefined && calls(fn, starting));
+  const controls = fn !== undefined && holdsAttribute(fn, /^(?:value|checked|open)$/i);
+  const hears = live && !started && fn !== undefined && holdsAttribute(fn, /^on/i);
   const filled: JsxAttribute[] = [];
   const literals: { name: string; text: string }[] = [];
   for (const attribute of opening.attributes.properties) {
@@ -277,7 +279,7 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, is
     } else literals.push({ name, text: literalText(attribute) });
   }
   partElement(tree, file, fact.name);
-  return { part: { marker: -1, tag, file, name: fact.name, literals, local: `${live ? "$$" : "$"}${tag}`, instance: started || (fn !== undefined && keepsInstance(fn)), started, consumes }, filled };
+  return { part: { marker: -1, tag, file, name: fact.name, literals, local: `${live ? "$$" : "$"}${tag}`, instance: started || (fn !== undefined && keepsInstance(fn)), started, consumes, controls, hears }, filled };
 }
 
 export function literalText({ initializer }: JsxAttribute): string {

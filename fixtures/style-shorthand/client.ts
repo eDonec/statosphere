@@ -39,7 +39,7 @@ export function $Swatches($root) {
   };
   const $list0 = $reconcile($t0, () => colors, $k0, $fill0);
   const $flush = () => {
-    $list0();
+    $list0(0);
   };
   $root.addEventListener("click", () => {
     (colors = colors.toReversed());

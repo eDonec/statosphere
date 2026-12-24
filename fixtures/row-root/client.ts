@@ -1,5 +1,5 @@
 import { reconcile as $reconcile } from "stato:helper/reconcile";
-import { $Item as $$Item } from "stato:part/input.tsx#Item";
+import { $Item as $$Item, $on_Item } from "stato:part/input.tsx#Item";
 import { $Name } from "stato:part/input.tsx#Name";
 export function $Item($root) {
   let editing = false;
@@ -30,6 +30,7 @@ export function $Todos($root) {
     };
   };
   const $list1 = $reconcile($t1, () => todos, $k1, $fill1);
+  $on_Item($t1.parentNode);
   const $k3 = (todo) => todo.id;
   const $fill3 = ($row) => {
     let $v1 = $row, $f4;
@@ -46,8 +47,8 @@ export function $Todos($root) {
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
-    if ($mask & 1) $list1();
-    if ($mask & 3) $list3($mask & 1 ? -1 : $mask);
+    if ($mask & 1) $list1(0);
+    if ($mask & 3) $list3($mask & 2, $mask & 1);
   };
   $dirty |= 1;
   $flush();

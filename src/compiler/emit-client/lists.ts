@@ -128,7 +128,14 @@ export function writeRowState(out: Splice, component: ComponentModel, list: Clie
       } else out.insert(`${depth}const ${lookupName(marker)} = ${shared && from(marker) === base ? `$q(${marker})` : `${from(marker)}.querySelector(${markerSelector(component, marker)})`};\n`);
     }
   } else {
-    for (const { marker, path } of list.elements) out.insert(`${depth}const ${lookupName(marker)} = ${base}${path};\n`);
+    const written: { marker: number; path: string }[] = [];
+    const direct = new Set(component.handlers.filter(({ delegated }) => !delegated).map(({ element }) => element));
+    for (const { marker, path = "" } of list.elements) {
+      if (!wanted.has(marker) && !direct.has(marker)) continue;
+      const near = written.findLast((other) => path.startsWith(`${other.path}.`));
+      out.insert(`${depth}const ${lookupName(marker)} = ${near === undefined ? base : lookupName(near.marker)}${path.slice(near?.path.length ?? 0)};\n`);
+      written.push({ marker, path });
+    }
   }
   for (const { sides: [first, ...others] } of list.conditionals) {
     const marker = (first as { marker: number }).marker;
@@ -339,6 +346,8 @@ function writeSwitch(fill: Fill, conditional: Conditional, depth: string): void 
   }
 }
 
+export const hearName = ({ local }: RowPart): string => `$on_${local.replace(/^\$+/, "")}`;
+
 export const fillsText = ({ bindings }: ClientList): boolean => bindings.some(({ target }) => target.kind === "text");
 
 function writeAt(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
@@ -390,10 +399,21 @@ export function writeListFunctions(out: Splice, component: ComponentModel, sourc
         out.insert("() => ");
         copySource(out, component, source, list);
       }
-      out.insert(`, $k${marker}, $fill${marker});\n`);
+      out.insert(`, $k${marker}, $fill${marker}${list.still ? ", 1" : ""});\n`);
+      for (const local of new Set(list.parts.filter(({ hears }) => hears).map(hearName))) out.insert(`${indent}${local}($t${marker}.parentNode);\n`);
     }
     if (finds) writeAt(out, component, source, list);
   }
+}
+
+// What a row whose item is the same still has to look at, and whether the source changed. Nothing is said of a list that looks at every row in every pass.
+function passArguments(component: ComponentModel, list: ClientList, mask: string): string {
+  const { bindings, given, mask: all, parameters, parts } = list;
+  const every = list.again || hasStarted(list) || (parameters[1]?.reads.length ?? 0) > 0 || parts.some(({ controls }) => controls) || bindings.some((binding) => binding.target.kind !== "part" && !keepsValue(binding));
+  const gated = isGated(component, list);
+  if (every) return gated ? `${mask} & ${given} ? -1 : ${mask}, ${mask} & ${given}` : "";
+  if (gated) return `${mask} & ${all & ~given}, ${mask} & ${given}`;
+  return follows(list, all) ? "" : "0";
 }
 
 export function writeClientList(out: Splice, component: ComponentModel, source: string, block: ListBlock, mask: string, outer: string): void {
@@ -401,7 +421,7 @@ export function writeClientList(out: Splice, component: ComponentModel, source: 
   const { marker } = list;
   const test = block.mask === undefined ? "" : `if (${mask} & ${block.mask}) `;
   const started = hasStarted(list);
-  const run = `$list${marker}(${isGated(component, list) ? `${mask} & ${list.given} ? -1 : ${mask}` : ""});\n`;
+  const run = `$list${marker}(${passArguments(component, list, mask)});\n`;
   if (!holdsItems(component, list)) {
     out.insert(`${outer}${test}${run}`);
     return;

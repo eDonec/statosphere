@@ -35,7 +35,7 @@ export function $Lines($root) {
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
-    if ($mask & 3) $list1($mask & 1 ? -1 : $mask);
+    if ($mask & 3) $list1($mask & 2, $mask & 1);
   };
   $e0.addEventListener("click", () => {
     try {

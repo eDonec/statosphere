@@ -3,9 +3,9 @@ import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import { copyCode, indent, writeClientFunctions, writeDerived, writeState } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
 import { controlRead } from "./controls.ts";
-import { writeListeners } from "./events.ts";
+import { writeListeners, writeRowHandlers, writeRowListeners } from "./events.ts";
 import { hasDirty, needsFlush, passesValue, usesOld, writeWrappers } from "./flush.ts";
-import { fillsText, writePartFill, writeRowState, writeRowValues, writeUrlFunction } from "./lists.ts";
+import { fillsText, hearName, writePartFill, writeRowState, writeRowValues, writeUrlFunction } from "./lists.ts";
 import { lifecycleLocals, writeEffects, writeFirstEffects, writeStops } from "./effects.ts";
 import { writeResources } from "./resource.ts";
 import { keepsSends, pulls, sharedLocals, writeChannels, writeHears, writeMoved, writeSends } from "./shared.ts";
@@ -17,7 +17,8 @@ export function partImports(components: readonly ComponentModel[]): string {
   const parts = new Map<string, RowPart>();
   for (const part of components.flatMap(({ lists }) => lists).flatMap((list) => list.parts)) parts.set(part.tag, part);
   return [...parts.values()]
-    .map(({ local, name, file }) => `import { $${name}${local === `$${name}` ? "" : ` as ${local}`} } from ${JSON.stringify(`${partPrefix}${file}#${name}`)};\n`)
+    .map((part) => ({ ...part, heard: part.hears ? `, $on_${part.name}${hearName(part) === `$on_${part.name}` ? "" : ` as ${hearName(part)}`}` : "" }))
+    .map(({ local, name, file, heard }) => `import { $${name}${local === `$${name}` ? "" : ` as ${local}`}${heard} } from ${JSON.stringify(`${partPrefix}${file}#${name}`)};\n`)
     .join("");
 }
 
@@ -30,6 +31,7 @@ const keep = (component: ComponentModel): string => (component.dev ? `${indent}$
 const rowsMap = (component: ComponentModel): string => (component.dev ? "const $rows = new WeakMap();\n" : "");
 
 function writeInstance(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
+  writeRowListeners(out, component);
   const two = indent.repeat(2);
   const [props] = list.parameters;
   if (props === undefined) {
@@ -48,7 +50,8 @@ function writeInstance(out: Splice, component: ComponentModel, source: string, l
   if (needsFlush(component)) writeWrappers(out, component);
   writeRowState(out, component, list, "$root", indent);
   const value = passesValue(component);
-  const writes = needsFlush(component) || list.bindings.length > 0;
+  const flushes = needsFlush(component);
+  const writes = flushes || (props === undefined && list.bindings.length > 0);
   if (writes) {
     out.insert(`${indent}const $flush = (${value ? "$v" : ""}) => {\n`);
     writeRowValues(out, component, source, list, "$root", two);
@@ -56,11 +59,15 @@ function writeInstance(out: Splice, component: ComponentModel, source: string, l
     writeReads(out, component);
     out.insert(`${indent}$flush();\n`);
   }
+  writeRowHandlers(out, component, source, list, needsFlush(component));
   writeListeners(out, component, source, needsFlush(component));
   if (props !== undefined) {
     out.insert(`${indent}const $next = ($props) => {\n${two}(`);
     out.copy(props.pattern.start, props.pattern.end);
-    out.insert(` = $props);\n${writes ? `${two}$flush();\n` : ""}${indent}};\n${keep(component)}`);
+    out.insert(" = $props);\n");
+    if (writes) out.insert(`${two}$flush();\n`);
+    else writeRowValues(out, component, source, list, "$root", two);
+    out.insert(`${indent}};\n${writes || list.bindings.length === 0 ? "" : `${indent}$next($props);\n`}${keep(component)}`);
   }
   out.insert(`${indent}return $next;\n};\n`);
 }

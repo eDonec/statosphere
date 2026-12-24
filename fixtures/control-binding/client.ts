@@ -107,11 +107,9 @@ export function $Order($root) {
     const $in = ($n) => $ev.target.closest("[data-r=cfcm" + $n + "]");
     let $hit;
     if (($hit = $in(0))) {
-      const e = $ev;
       ((Object.is(size, size = $hit.value) || ($dirty |= 1)));
       $flush();
     } else if (($hit = $in(2))) {
-      const e = $ev;
       (($dirty |= 4, gift = $hit.checked));
       $flush();
     } else if (($hit = $in(4))) {
@@ -123,11 +121,9 @@ export function $Order($root) {
   $root.addEventListener("input", ($ev) => {
     let $hit;
     if (($hit = $ev.target.closest("[data-r=cfcm1]"))) {
-      const e = $ev;
       ((Object.is(count, count = +$hit.value) || ($dirty |= 2)));
       $flush();
     } else if (($hit = $ev.target.closest("[data-r=cfcm3]"))) {
-      const e = $ev;
       (($dirty |= 8, note = $hit.value));
       $flush();
     }

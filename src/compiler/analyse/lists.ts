@@ -361,6 +361,12 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
   return reported ? "reported" : bindings;
 }
 
+function hasPlainParent({ parent }: JsxExpression): boolean {
+  if (!isJsxElement(parent)) return false;
+  const { openingElement } = parent;
+  return /^[a-z][a-z\d]*$/.test(jsxTagName(openingElement)) && openingElement.attributes.properties.every((attribute) => isJsxAttribute(attribute) && jsxAttributeName(attribute) !== "is");
+}
+
 function checkCallback(work: Work, callback: ArrowFunction | FunctionExpression): void {
   const third = callback.parameters[2];
   if (third !== undefined) refuse(work, third, "The callback of a client list with a third parameter", "none");
@@ -395,6 +401,8 @@ export function clientListForm(
   const waits = awaitIn(key);
   if (waits !== undefined) return reportRow(work, waits, { kind: "await" });
   const model: ClientListWork = {
+    still: !hasPlainParent(expression),
+    again: false,
     given: 0,
     marker: -1,
     site: rangeOf(site),
@@ -415,11 +423,14 @@ export function clientListForm(
   };
   const form = { site, row, model };
   const parts = [source, ...callback.parameters];
-  const reads = parts.reduce((mask, part) => mask | readMask(component, names, part), 0);
+  const readsOf = (nodes: readonly Node[]): number => nodes.reduce((mask, node) => mask | readMask(component, names, node), 0);
+  const reads = readsOf(parts);
   const inRow = rowBindings(work, component, names, form);
   if (inRow === "reported") return inRow;
+  const rowReads = inRow.reduce((mask, found) => mask | found.reads, readsOf(callback.parameters));
   model.given = reads;
-  model.mask = inRow.reduce((mask, found) => mask | found.reads, reads);
+  model.mask = reads | rowReads;
+  model.again = (reads & rowReads) !== 0;
   const keyed: BindingSyntax[] = isJsxExpression(attribute.initializer as Node)
     ? [{ expression: attribute.initializer as JsxExpression, element: row, reads: 0, inRow: form, key: true }]
     : [];

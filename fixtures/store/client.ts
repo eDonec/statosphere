@@ -66,7 +66,7 @@ export function $Drawer($root) {
         if ($mask & 1) {
           $e1.value = filter;
         }
-        if ($mask & 4) $list2();
+        if ($mask & 4) $list2(0);
       } while ($pull());
     } finally {
       $busy = 0;

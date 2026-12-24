@@ -59,7 +59,7 @@ export function $Products($root) {
         if ($mask & 8) {
           if (!!($re_products) !== $on3) ($on3 = !$on3) ? $t3.replaceWith($e3) : $e3.replaceWith($t3);
         }
-        if ($mask & 2) $list4();
+        if ($mask & 2) $list4(0);
         if ($mask & 16) {
           $rf_products();
         }
@@ -149,7 +149,7 @@ export function $Search($root) {
           if ($m2 & 2) {
             $e2.hidden = !open;
           }
-          if ($m2 & 4) $list3();
+          if ($m2 & 4) $list3(0);
         }
         if ($live && $mask & 33) {
           $rf_found();

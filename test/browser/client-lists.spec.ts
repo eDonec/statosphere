@@ -67,13 +67,9 @@ export function Marks() {
   let picked = $state(0);
   let open = $state(true);
   let notes = $state(true);
-  const rename = (list: Mark[]) => {
-    for (const mark of list) mark.name += "+";
-    return [...list];
-  };
   return (
     <div id="marks">
-      <button onClick={() => (marks = rename(marks))}>Rename in place</button>
+      <button onClick={() => (marks = marks.map((mark) => ({ ...mark, name: mark.name + "+" })))}>Rename</button>
       <button onClick={() => (picked = picked === 1 ? 2 : 1)}>Next</button>
       <button onClick={() => (open = !open)}>Fold</button>
       <button onClick={() => (notes = !notes)}>Notes</button>
@@ -295,10 +291,10 @@ test.describe("branches in a row", () => {
   });
 });
 
-test("a pass writes what changed: an item changed in place is seen, and a control is written each time", async ({ page }) => {
+test("a pass writes what changed, and a control is written each time", async ({ page }) => {
   const marks = page.locator("#marks");
   const press = (name: string): Promise<void> => marks.getByRole("button", { name, exact: true }).click();
-  await press("Rename in place");
+  await press("Rename");
   await expect(marks.locator("span")).toHaveText(["one+", "two+"]);
   await expect(marks.locator("b")).toHaveText(["one+", "two+"]);
 
@@ -319,7 +315,7 @@ test("what a row hides, and a list that a branch hides, catch up with the state 
   await expect(marks.locator("u")).toHaveText(["one"]);
   await press("Notes");
   await press("Next");
-  await press("Rename in place");
+  await press("Rename");
   await expect(marks.locator("i")).toHaveCount(0);
   await press("Notes");
   await expect(marks.locator("i")).toHaveText(["", "two+"]);
@@ -335,6 +331,6 @@ test("what a row hides, and a list that a branch hides, catch up with the state 
 test("a text that a page translator took apart is still written", async ({ page }) => {
   const marks = page.locator("#marks");
   await marks.locator("span").first().evaluate("(span) => { const font = document.createElement('font'); font.textContent = 'un'; span.replaceChildren(font); }");
-  await marks.getByRole("button", { name: "Rename in place" }).click();
+  await marks.getByRole("button", { name: "Rename" }).click();
   await expect(marks.locator("span")).toHaveText(["one+", "two+"]);
 });

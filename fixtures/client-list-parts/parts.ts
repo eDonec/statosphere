@@ -2,7 +2,7 @@ import { text as $text } from "stato:helper/reconcile";
 const money = (cents: number): string => (cents / 100).toFixed(2);
 export const $Price = ($row, $props) => {
   const $e0 = $row.firstElementChild;
-  const $e1 = $row.firstElementChild.nextElementSibling;
+  const $e1 = $e0.nextElementSibling;
   let $v0 = $row, $v1 = $row, $v2 = $row, $v3 = $row;
   const $next = ({ cents, currency = "EUR", strong }) => {
     if ($v0 !== ($v0 = strong)) ($v0) == null || ($v0) === false ? $row.removeAttribute("data-strong") : $row.setAttribute("data-strong", ($v0) === true ? "" : $v0);
