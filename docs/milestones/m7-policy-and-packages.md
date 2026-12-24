@@ -121,15 +121,16 @@ The design's `inline-scripts` and `source-package` folders are not made: a fixtu
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| The example site uses `examples/ui-kit` and passes on both reference hosts (level 1) | pass | |
-| Built with `urls: "file"`, it passes on `stato preview --level 0` | pass | |
-| It passes on `stato preview --level 2`, with the header policy, `301`s and caching of the manifest | pass | |
-| The byte ceilings of 25.1 | unchanged, met | |
-| An inline page works from `file://` | pass | |
-| `npm run verify` | green | |
-| `npm run bench` | the targets of 25.3 | |
+| The example site uses `examples/ui-kit` and passes on both reference hosts (level 1) | pass | pass |
+| Built with `urls: "file"`, it passes on `stato preview --level 0` | pass | pass |
+| It passes on `stato preview --level 2`, with the header policy, `301`s and caching of the manifest | pass | pass |
+| The byte ceilings of 25.1 | unchanged, met | met; Milestone 8B, in the same pull request, changed that of `reconcile` |
+| An inline page works from `file://` | pass | pass |
+| `npm run verify` | green | Build, types, lint and unit tests green, Chromium and Firefox green. WebKit on the Windows laptop times out on the media page, on `master` too, and passes every spec without it; CI runs it whole |
+| `npm run bench` | the targets of 25.3 | Cold start and full build met. Edits 340 ms, 376 with plugins, against 300; the commit before this milestone gives 348 and 391 on the same machine |
 
 ## Walked
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
+| 2026-12-24 | `feat/m7`, before its merge | the agent that built it | CI and the edit target are for the owner to judge on the pull request |
