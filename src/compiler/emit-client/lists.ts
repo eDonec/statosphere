@@ -129,9 +129,9 @@ export function writeRowState(out: Splice, component: ComponentModel, list: Clie
     }
   } else {
     const written: { marker: number; path: string }[] = [];
-    const direct = new Set(component.handlers.filter(({ delegated }) => !delegated).map(({ element }) => element));
+    const heard = new Set(component.handlers.map(({ element }) => element));
     for (const { marker, path = "" } of list.elements) {
-      if (!wanted.has(marker) && !direct.has(marker)) continue;
+      if (!wanted.has(marker) && !heard.has(marker)) continue;
       const near = written.findLast((other) => path.startsWith(`${other.path}.`));
       out.insert(`${depth}const ${lookupName(marker)} = ${near === undefined ? base : lookupName(near.marker)}${path.slice(near?.path.length ?? 0)};\n`);
       written.push({ marker, path });

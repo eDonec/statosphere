@@ -315,6 +315,19 @@ test.describe("reconcile", () => {
     expect(result).toEqual({ built: true, keys: ["01", "1.0", "2", " 3"], kept: [-1, -1, 1, -1] });
   });
 
+  test("a built row is found by a key that is neither a string nor a number", async ({ page }) => {
+    const result = await inPage(
+      page,
+      listOf("true", "a,1", "2"),
+      `const [yes, pair, big] = rows();
+       run(2n, ["a", 1], true);
+       const built = rows()[0] === big && rows()[1] === pair && rows()[2] === yes;
+       run(["a", 1], true, 2n);
+       return { built, again: rows()[0] === pair && rows()[1] === yes && rows()[2] === big };`,
+    );
+    expect(result).toEqual({ built: true, again: true });
+  });
+
   test("keys are compared as strings, whatever they hold", async ({ page }) => {
     const result = await inPage(
       page,
