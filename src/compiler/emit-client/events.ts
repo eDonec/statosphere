@@ -224,7 +224,6 @@ export function writeRowListeners(out: Splice, component: ComponentModel): void 
 
 export function writeRowHandlers(out: Splice, component: ComponentModel, source: string, list: ClientList, flush: boolean): void {
   const [two, three] = [indent.repeat(2), indent.repeat(3)];
-  const found = new Set(list.bindings.map(({ element }) => element));
   const events = rowEvents(component);
   if (events.length === 0) return;
   out.insert(`${indent}$root[$on] = {\n`);
@@ -234,16 +233,12 @@ export function writeRowHandlers(out: Splice, component: ComponentModel, source:
     component.handlers
       .filter((handler) => handler.delegated && handler.event === event)
       .forEach((handler, index) => {
-        const { element: marker, currentTargets, source: from } = handler;
-        const path = list.elements.find((element) => element.marker === marker)?.path ?? "";
-        const el = path !== "" && found.has(marker) ? lookupName(marker) : `$root${path}`;
+        const path = list.elements.find(({ marker }) => marker === handler.element)?.path ?? "";
+        const el = path === "" ? "$root" : lookupName(handler.element);
         nested ||= path !== "";
         const inside = path === "" ? three : three + indent;
-        const named = path === "" || found.has(marker);
-        const hit = !named && (currentTargets.length > 0 || (from.kind === "inline" && from.functionExpression));
         if (path !== "") out.insert(`${index === 0 ? three : " else "}if (${el}.contains($ev.target)) {\n`);
-        if (hit) out.insert(`${inside}const $hit = ${el};\n`);
-        writeBody(out, component, source, handler, inside, flush, named ? el : "$hit");
+        writeBody(out, component, source, handler, inside, flush, el);
         if (path !== "") out.insert(`${three}}`);
       });
     out.insert(`${nested ? "\n" : ""}${two}},\n`);

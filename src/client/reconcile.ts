@@ -17,7 +17,8 @@ export const text = (el: Element, value: string): void => {
 };
 
 // A key that is the text of a number is that number, so that keys compare as strings and few strings are made.
-const plain = (id: unknown): unknown => (typeof id === "string" && `${+id}` === id ? +id : id);
+// biome-ignore lint/suspicious/noAssignInExpressions: the shortest form, as below
+const plain = (id: unknown): unknown => (typeof id === "number" ? id : `${+(id = `${id}`)}` === id ? +id : id);
 
 export const reconcile = <T>(
   template: HTMLTemplateElement,
@@ -56,11 +57,11 @@ export const reconcile = <T>(
       if (now < 0 || one?.item !== item || one.pass === pass) {
         const id = key(item, index);
         if (!one || one.id !== id) {
-          if (left && !places) {
+          if (!places && left) {
             places = new Map();
             for (let place = old.length; place--; ) places.set(plain((old[place] as Kept<T>).id), place);
           }
-          at = left ? (places?.get(plain(id)) as number) : -1;
+          at = places?.get(plain(id)) as number;
           one = old[at];
         }
         if (!one || one.pass === pass) {

@@ -164,6 +164,16 @@ export function Nest() {
   );
 }
 
+function Count({ name }: { name: string }) {
+  let n = $state(0);
+  return <li>Item <button type="button" onClick={() => (n += 1)}>add</button><button type="button" onClick={() => (n -= 1)}>less</button><b>{\`\${name} \${n}\`}</b></li>;
+}
+
+export function Counts() {
+  let names = $state(["one"]);
+  return <div class="counts"><button type="button" onClick={() => (names = [...names, "two"])}>New</button><ul>{names.map((name) => <Count key={name} name={name} />)}</ul></div>;
+}
+
 export function Scroll() {
   let names = $state<string[]>([]);
   return (
@@ -176,7 +186,7 @@ export function Scroll() {
 }
 `,
   "src/elements.d.ts": 'import "statosphere";\ndeclare module "statosphere/jsx-runtime" {\n  namespace JSX {\n    interface IntrinsicElements {\n      "my-box": { children?: unknown };\n    }\n  }\n}\n',
-  "src/pages/heard.tsx": 'import { Nest, Scroll } from "../components/heard.tsx";\nexport default function Page() {\n  return <main><Nest /><Scroll /></main>;\n}\n',
+  "src/pages/heard.tsx": 'import { Counts, Nest, Scroll } from "../components/heard.tsx";\nexport default function Page() {\n  return <main><Nest /><Scroll /><Counts /></main>;\n}\n',
 };
 
 const site = `row-components-${process.pid}`;
@@ -347,4 +357,18 @@ test("a list filled from nothing leaves the focus and the scrolling of its paren
   await expect(box).not.toHaveAttribute("data-blurred");
   expect(await box.evaluate((ul) => ul.scrollTop)).toBe(200);
   await expect(page.locator("my-box")).toHaveAttribute("data-in", "1");
+});
+
+test("a handler of a row keeps its element when something else puts one beside it", async ({ page }) => {
+  await open(page, "/heard/");
+  const counts = page.locator(".counts");
+  await counts.getByRole("button", { name: "New" }).click();
+  await page.evaluate(`for (const row of document.querySelectorAll(".counts li")) row.firstChild.replaceWith(document.createElement("font"))`);
+  for (const name of ["one", "two"]) {
+    const line = counts.locator("li", { hasText: name });
+    await line.getByRole("button", { name: "add" }).click();
+    await line.getByRole("button", { name: "add" }).click();
+    await line.getByRole("button", { name: "less" }).click();
+    await expect(line.locator("b")).toHaveText(`${name} 1`);
+  }
 });
