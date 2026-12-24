@@ -32,7 +32,7 @@ export function Lines({ first }: { first: Line[] }, $ctx: RenderContext, $load?:
   return (
     $h("<div", $c($ctx, "trre", $file, [lines], [670], $load, $data), ">", $d($data, "<button type=\"button\" data-r=\"trre0\">Turn</button><ul>", $rows($ctx, $file, 876, 1104, "trre1", lines, (line) => (
           $row(line.id, $h("<li><span data-r=\"trre2\">", $t(line.name), "</span>", $m([" data-r=\"trre3\""], $k(Price, { strong: true, cents: line.cents, currency: currency })), $m([" data-r=\"trre4\""], $k(Mark, { href: line.href })), $k(Rule, {}), "</li>"))
-        ), $h("<li><span data-r=\"trre2\"></span>", $m([" data-r=\"trre3\""], (($file: string) => ($ctx.used($file), $h("<span class=\"price\"><small></small><b", $a("style", {color: "red", width: null, }), "></b></span>")))("input.tsx")), $m([" data-r=\"trre4\""], (($file: string) => ($ctx.used($file), $h("<a class=\"mark\">See</a>")))("input.tsx")), $k(Rule, {}), "</li>")), "</ul>"), "</div>")
+        ), $h("<li><span data-r=\"trre2\"> </span>", $m([" data-r=\"trre3\""], (($file: string) => ($ctx.used($file), $h("<span class=\"price\"><small> </small><b", $a("style", {color: "red", width: null, }), "> </b></span>")))("input.tsx")), $m([" data-r=\"trre4\""], (($file: string) => ($ctx.used($file), $h("<a class=\"mark\">See</a>")))("input.tsx")), $k(Rule, {}), "</li>")), "</ul>"), "</div>")
   );
 }
 

@@ -43,7 +43,7 @@ export function Rows($props: unknown, $ctx: RenderContext, $load?: string) {
   return (
     $h("<div", $c($ctx, "rkjr", $file, [], [], $load), "><button type=\"button\" data-r=\"rkjr0\">Clear</button><ul>", $rows($ctx, $file, 1425, 1610, "rkjr1", ids, (id) => (
           $row(id, $h("<li>", $m([" data-r=\"rkjr2\""], $k(Clock, { label: id }, undefined, "")), $m([" data-r=\"rkjr3\""], $k(Stock, { id: id }, undefined, "")), $m([" data-r=\"rkjr4\""], $k(Sized, { name: id }, undefined, "")), $m([" data-r=\"rkjr5\""], $k(Hello, {}, undefined, "")), "</li>"))
-        ), $h("<li>", $m([" data-r=\"rkjr2\""], (($file: string) => ($ctx.used($file), $h("<b></b>")))("input.tsx")), $m([" data-r=\"rkjr3\""], (($file: string) => ($ctx.used($file), $h("<i></i>")))("input.tsx")), $m([" data-r=\"rkjr4\""], (($file: string) => ($ctx.used($file), $h("<button type=\"button\"></button>")))("input.tsx")), $m([" data-r=\"rkjr5\""], (($file: string) => ($ctx.used($file), $h("<em>Hello</em>")))("input.tsx")), "</li>")), "</ul></div>")
+        ), $h("<li>", $m([" data-r=\"rkjr2\""], (($file: string) => ($ctx.used($file), $h("<b> </b>")))("input.tsx")), $m([" data-r=\"rkjr3\""], (($file: string) => ($ctx.used($file), $h("<i> </i>")))("input.tsx")), $m([" data-r=\"rkjr4\""], (($file: string) => ($ctx.used($file), $h("<button type=\"button\"> </button>")))("input.tsx")), $m([" data-r=\"rkjr5\""], (($file: string) => ($ctx.used($file), $h("<em>Hello</em>")))("input.tsx")), "</li>")), "</ul></div>")
   );
 }
 
@@ -52,7 +52,7 @@ export function Lines($props: unknown, $ctx: RenderContext, $load?: string) {
   return (
     $h("<ol", $c($ctx, "trre", $file, [], [], $load), ">", $rows($ctx, $file, 1696, 1804, "trre0", cart.lines, (line) => (
         $row(line.id, $h("<li>", $m([" data-r=\"trre1\""], $k(Line, { id: line.id }, undefined, "")), "</li>"))
-      ), $h("<li>", $m([" data-r=\"trre1\""], (($file: string) => ($ctx.used($file), $h("<p><span></span><button type=\"button\">Remove</button></p>")))("input.tsx")), "</li>")), "</ol>")
+      ), $h("<li>", $m([" data-r=\"trre1\""], (($file: string) => ($ctx.used($file), $h("<p><span> </span><button type=\"button\">Remove</button></p>")))("input.tsx")), "</li>")), "</ol>")
   );
 }
 

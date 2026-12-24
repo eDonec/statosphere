@@ -40,6 +40,8 @@ export function writeRows(e: ServerEmit, expression: Node, list: ClientList): vo
   const callback = unwrapAll(site.arguments[0] as Node) as ArrowFunction | FunctionExpression;
   inSide(e, "on", () => e.emitNode(callback));
   e.out.insert(", ");
+  e.skeleton = true;
   inSide(e, "off", () => emitJsx(e, unwrapAll(resultOf(callback) as Node) as JsxNode));
+  e.skeleton = false;
   e.out.insert(")");
 }

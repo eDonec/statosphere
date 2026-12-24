@@ -178,7 +178,7 @@ describe("the dev form of the client variant", () => {
 
   test("the keys of a list are checked before its rows are made, its template is looked for and its row is not compared", () => {
     const text = code("list.tsx");
-    assert.match(text, /\{\n {6}const \$items = \(names\) \?\? \[\];\n {6}\$keys\("List_[a-z]{4}", 0, \$items\.map\(\$k0\)\);\n {6}\$reconcile\(\$t0, \$items, \$k0, \$fill0\);/);
+    assert.match(text, /\{\n {6}\$items0 = \(names\) \?\? \[\];\n {6}\$keys\("List_[a-z]{4}", 0, \$items0\.map\(\$k0\)\);\n {6}\$list0\(\);/);
     assert.match(text, /\$find\("List_[a-z]{4}", \[\[0, \$t0\]\]\);/);
     assert.match(text, /querySelector\("\[data-t=\\"List_[a-z]{4}\.0\\"\]"\)/);
     assert.doesNotMatch(text, /\$same\(/);

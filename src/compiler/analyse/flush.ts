@@ -10,7 +10,8 @@ function movesRunHandlers(component: ComponentWork): boolean {
   return (
     component.handlers.some((handler) => removalEvents.has(handler.event)) ||
     component.runs.length > 0 ||
-    component.lists.some(({ parts }) => parts.some(({ instance, started }) => started || (instance && (component.channels.length > 0 || component.receives.length > 0)))) ||
+    (component.lists.length > 0 && (component.channels.length > 0 || component.receives.length > 0)) ||
+    component.lists.some(({ parts }) => parts.some(({ started }) => started)) ||
     component.clientFunctions.some((fn) => fn.wrapper !== undefined && fn.values.length > 0)
   );
 }
@@ -68,7 +69,8 @@ export function planFlush(work: Work): void {
   for (const component of liveComponents(work)) {
     const masks = new Set([...component.bindings, ...component.conditionals, ...component.projections, ...component.lists].map(({ mask }) => mask));
     const reentrant = movesRunHandlers(component);
-    const masked = masks.size > 1 || reentrant || (component.receives.length > 0 && !component.passive) || component.effects.some((effect) => effect.mask !== 0);
+    const selects = component.lists.some(({ given, mask }) => (mask & ~given) !== 0);
+    const masked = masks.size > 1 || reentrant || selects || (component.receives.length > 0 && !component.passive) || component.effects.some((effect) => effect.mask !== 0);
     for (const list of component.lists) {
       const { elements, bindings, conditionals } = list;
       list.fill = blocksOf({ elements, bindings, conditionals, projections: [], lists: [], syntax: component.syntax }, undefined, false);

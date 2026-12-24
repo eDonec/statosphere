@@ -395,6 +395,7 @@ export function clientListForm(
   const waits = awaitIn(key);
   if (waits !== undefined) return reportRow(work, waits, { kind: "await" });
   const model: ClientListWork = {
+    given: 0,
     marker: -1,
     site: rangeOf(site),
     source: rangeOf(source),
@@ -417,6 +418,7 @@ export function clientListForm(
   const reads = parts.reduce((mask, part) => mask | readMask(component, names, part), 0);
   const inRow = rowBindings(work, component, names, form);
   if (inRow === "reported") return inRow;
+  model.given = reads;
   model.mask = inRow.reduce((mask, found) => mask | found.reads, reads);
   const keyed: BindingSyntax[] = isJsxExpression(attribute.initializer as Node)
     ? [{ expression: attribute.initializer as JsxExpression, element: row, reads: 0, inRow: form, key: true }]

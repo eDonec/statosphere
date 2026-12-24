@@ -31,7 +31,7 @@ export function Drawer($props: unknown, $ctx: RenderContext, $load?: string) {
   return (
     $h("<aside", $a("hidden", !cart.open), $c($ctx, "daay", $file, [], [], $load), "><button type=\"button\" data-r=\"daay0\">Close</button><input", $a("value", filter), " data-r=\"daay1\"><ul>", $rows($ctx, $file, 798, 1066, "daay2", cart.items, (item) => (
           $row(item.id, $h("<li><b data-r=\"daay3\">", $t(item.name), "</b><button type=\"button\" data-r=\"daay4\">Remove</button></li>"))
-        ), $h("<li><b data-r=\"daay3\"></b><button type=\"button\" data-r=\"daay4\">Remove</button></li>")), "</ul></aside>")
+        ), $h("<li><b data-r=\"daay3\"> </b><button type=\"button\" data-r=\"daay4\">Remove</button></li>")), "</ul></aside>")
   );
 }
 

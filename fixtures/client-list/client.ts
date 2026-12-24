@@ -1,4 +1,4 @@
-import { reconcile as $reconcile } from "stato:helper/reconcile";
+import { reconcile as $reconcile, text as $text } from "stato:helper/reconcile";
 import { safeUrl as $safeUrl } from "stato:helper/safe-url";
 const formatPrice = (price: number): string => `${price.toFixed(2)} EUR`;
 
@@ -11,21 +11,35 @@ export function $ProductList($root) {
   const $t0 = $root.querySelector("[data-t=lcwx0]");
   const $e8 = $root.querySelector("[data-r=lcwx8]");
   const $k0 = (p) => p.id;
-  const $fill0 = ($row, p, i) => {
+  const $fill0 = ($row, $key) => {
+    $row.setAttribute("data-k", $key);
     const $q = ($n) => $row.querySelector("[data-r=lcwx" + $n + "]");
-    $row.className = [(picked === p.id) && "on"].filter(Boolean).join(" ");
-    $row.setAttribute("title", currency);
     const $e2 = $q(2);
-    let $u2 = p.image;
-    if (($u2 ?? false) === false) $e2.removeAttribute("src");
-    else if (($u2 = $safeUrl($u2 === true ? "" : `${$u2}`, 1)) !== $e2.getAttribute("src")) $e2.setAttribute("src", $u2);
-    $q(3).textContent = p.name;
+    const $e3 = $q(3);
     const $e4 = $q(4);
-    $e4.setAttribute("value", p.price);
-    $e4.textContent = formatPrice(p.price);
-    $q(5).textContent = currency;
-    $q(6).textContent = i + 1;
+    const $e5 = $q(5);
+    const $e6 = $q(6);
+    let $v0 = $row.className, $v1 = $row, $v2 = $row, $v3 = $row, $v4 = $row, $v5 = $row, $v6 = $row, $v7 = $row;
+    return (p, i, $now) => {
+      if ($now & 2) {
+        if ($v0 !== ($v0 = [(picked === p.id) && "on"].filter(Boolean).join(" "))) $row.className = $v0;
+      }
+      if ($now < 0) {
+        if ($v1 !== ($v1 = currency)) $row.setAttribute("title", $v1);
+        if ($v2 !== ($v2 = p.image)) {
+          let $u = $v2;
+          if (($u ?? false) === false) $e2.removeAttribute("src");
+          else if (($u = $safeUrl($u === true ? "" : `${$u}`, 1)) !== $e2.getAttribute("src")) $e2.setAttribute("src", $u);
+        }
+        if ($v3 !== ($v3 = p.name)) $text($e3, $v3);
+        if ($v4 !== ($v4 = p.price)) $e4.setAttribute("value", $v4);
+        if ($v5 !== ($v5 = formatPrice(p.price))) $text($e4, $v5);
+        if ($v6 !== ($v6 = currency)) $text($e5, $v6);
+        if ($v7 !== ($v7 = i + 1)) $text($e6, $v7);
+      }
+    };
   };
+  const $list0 = $reconcile($t0, () => shown, $k0, $fill0);
   const $at0 = ($el) => {
     const $key = $el.closest("[data-k]").dataset.k;
     let $it;
@@ -35,7 +49,7 @@ export function $ProductList($root) {
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
-    if ($mask & 3) $reconcile($t0, shown, $k0, $fill0);
+    if ($mask & 3) $list0($mask & 1 ? -1 : $mask);
     if ($mask & 4) {
       $e8.textContent = place;
     }
@@ -77,9 +91,13 @@ export function $InStock($root) {
   let $on2 = true;
   const $t3 = $e2.querySelector("[data-t=zrou3]");
   const $k3 = ({ id, name }) => id;
-  const $fill3 = ($row, { id, name }) => {
-    $row.textContent = name;
+  const $fill3 = ($row) => {
+    let $v0 = $row;
+    return ({ id, name }) => {
+      if ($v0 !== ($v0 = name)) $text($row, $v0);
+    };
   };
+  const $list3 = $reconcile($t3, () => (all.filter((p) => !p.sold)), $k3, $fill3);
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
@@ -91,7 +109,7 @@ export function $InStock($root) {
       }
     }
     if ($on2) {
-      if ($m2 & 1) $reconcile($t3, (all.filter((p) => !p.sold)), $k3, $fill3);
+      if ($m2 & 1) $list3();
     }
   };
   $root.addEventListener("click", ($ev) => {
@@ -115,13 +133,19 @@ export function $Later($root) {
     else if (($u = $safeUrl($u === true ? "" : `${$u}`, $media)) !== $el.getAttribute($name)) $el.setAttribute($name, $u);
   };
   const $k1 = (p) => p.id;
-  const $fill1 = ($row, p) => {
-    $url($row, "href", p.image, 0);
-    $url($row.querySelector("[data-r=gjed3]"), "src", p.image, 1);
-    $row.querySelector("[data-r=gjed4]").textContent = p.name;
+  const $fill1 = ($row) => {
+    const $e3 = $row.querySelector("[data-r=gjed3]");
+    const $e4 = $row.querySelector("[data-r=gjed4]");
+    let $v0 = $row, $v1 = $row, $v2 = $row;
+    return (p) => {
+      if ($v0 !== ($v0 = p.image)) $url($row, "href", $v0, 0);
+      if ($v1 !== ($v1 = p.image)) $url($e3, "src", $v1, 1);
+      if ($v2 !== ($v2 = p.name)) $text($e4, $v2);
+    };
   };
+  const $list1 = $reconcile($t1, () => (found) ?? [], $k1, $fill1);
   const $flush = () => {
-    $reconcile($t1, (found) ?? [], $k1, $fill1);
+    $list1();
   };
   $e0.addEventListener("click", () => {
     (found = [{ id: "a", name: "A", image: "/a.jpg", price: 1, sold: false }]);

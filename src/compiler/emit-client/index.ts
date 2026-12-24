@@ -5,6 +5,7 @@ import { urlCheck } from "./bindings.ts";
 import { needsFlush } from "./flush.ts";
 import { partImports } from "./parts.ts";
 import { copyWithStores, helperImport, storeHelpers } from "./stores.ts";
+import { fillsText } from "./lists.ts";
 
 export const devModule = "stato:dev";
 
@@ -25,7 +26,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
     out.insert(`import { $find, $freeze, $instance, $keys, $loop, $same, $shown, $signal } from "${devModule}";\n`);
   }
   const lists = model.components.filter((component) => component.live && needsFlush(component)).flatMap((component) => component.lists);
-  if (lists.length > 0) out.insert('import { reconcile as $reconcile } from "stato:helper/reconcile";\n');
+  out.insert(helperImport("reconcile", { reconcile: lists.length > 0, text: lists.some(fillsText) }));
   const bindings = [...model.components.filter((component) => component.live).flatMap((component) => component.bindings), ...lists.flatMap((list) => list.bindings)];
   if (bindings.some(({ target }) => target.kind === "url")) {
     out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);

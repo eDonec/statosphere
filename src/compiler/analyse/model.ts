@@ -262,6 +262,8 @@ export interface Projection {
 }
 
 export interface ClientList {
+  // The state its source reads; `mask` adds what its rows read.
+  given: number;
   marker: number;
   site: Range;
   source: Range;

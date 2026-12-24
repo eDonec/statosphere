@@ -9,12 +9,24 @@ const pageScript = `
   const template = list.querySelector("template");
   const calls = [];
   const byId = (item) => item.id;
-  const fill = (row, item, index) => {
+  const fill = (row) => (item, index) => {
     calls.push([row.dataset.k, item.id, index]);
     row.querySelector("button").textContent = item.name;
   };
   const items = (...ids) => ids.map((id) => ({ id, name: "Item " + id }));
-  const run = (...ids) => reconcile(template, items(...ids), byId, fill);
+  const listOf = (at, key, make) => {
+    let given;
+    const pass = reconcile(at, () => given, key, (row, id) => {
+      row.dataset.k = id;
+      return make(row);
+    });
+    return (next) => {
+      given = next;
+      pass();
+    };
+  };
+  const update = listOf(template, byId, fill);
+  const run = (...ids) => update(items(...ids));
   const rows = () => [...list.querySelectorAll(":scope > [data-k]")];
   const keys = () => rows().map((row) => row.dataset.k);
   const children = (parent) => [...parent.children].map((child) => child.dataset.k ?? child.tagName.toLowerCase());
@@ -70,6 +82,111 @@ test.describe("reconcile", () => {
     });
   });
 
+  test("makes the fill of a row once, and takes no part of the page before the first pass", async ({ page }) => {
+    const result = await inPage(
+      page,
+      listOf("a"),
+      `const made = [];
+       const late = listOf(template, byId, (row) => { made.push(row.dataset.k); return () => {}; });
+       const before = made.length;
+       late(items("a", "b"));
+       late(items("b", "a", "c"));
+       return { before, made };`,
+    );
+    expect(result).toEqual({ before: 0, made: ["a", "b", "c"] });
+  });
+
+  test("a pass that throws in the middle leaves the rows as they were, and the next one is right", async ({ page }) => {
+    const result = await inPage(
+      page,
+      listOf("a", "b"),
+      `const [a, b] = rows();
+       run("a", "b");
+       let thrown = "";
+       try { update([{ id: "b", name: "B" }, null]); } catch (error) { thrown = error.name; }
+       const during = keys();
+       run("b", "a");
+       return { thrown, during, keys: keys(), same: rows()[0] === b && rows()[1] === a };`,
+    );
+    expect(result).toEqual({ thrown: "TypeError", during: ["a", "b"], keys: ["b", "a"], same: true });
+  });
+
+  test("a pass told what changed asks for no item and passes it on to every row", async ({ page }) => {
+    const result = await inPage(
+      page,
+      listOf("a", "b"),
+      `let asked = 0;
+       const told = [];
+       const pass = reconcile(template, () => { asked += 1; return items("b", "a"); }, byId, () => (item, index, now) => told.push([item.id, index, now]));
+       pass(4);
+       pass(4);
+       pass(-1);
+       return { asked, told };`,
+    );
+    expect(result).toEqual({ asked: 2, told: [["b", 0, -1], ["a", 1, -1], ["b", 0, 4], ["a", 1, 4], ["b", 0, -1], ["a", 1, -1]] });
+  });
+
+  test("after a pass that threw, the next one is a whole one, whatever it is told", async ({ page }) => {
+    const result = await inPage(
+      page,
+      listOf("a", "b"),
+      `let given = items("a", "b");
+       let broken = true;
+       const pass = reconcile(template, () => given, byId, (row, id) => {
+         row.dataset.k = id;
+         return (item, index, now) => {
+           if (broken && index === 1) throw new Error("broken");
+           row.textContent = item.id + now;
+         };
+       });
+       const attempt = (now) => { try { pass(now); } catch { return "threw"; } return rows().map((row) => row.textContent); };
+       const first = attempt(-1);
+       broken = false;
+       const mended = attempt(4);
+       given = items("b", "c");
+       broken = true;
+       const second = attempt(-1);
+       broken = false;
+       const replaced = attempt(4);
+       broken = true;
+       const third = attempt(4);
+       broken = false;
+       return { first, mended, second, replaced, third, last: attempt(8), after: attempt(8) };`,
+    );
+    expect(result).toEqual({
+      first: "threw",
+      mended: ["a-1", "b-1"],
+      second: "threw",
+      replaced: ["b-1", "c-1"],
+      third: "threw",
+      last: ["b-1", "c-1"],
+      after: ["b8", "c8"],
+    });
+  });
+
+  test("a row of the build with a number for its key is found by its place, with no map of keys", async ({ page }) => {
+    const result = await inPage(
+      page,
+      listOf("1", "2", "3"),
+      `let maps = 0;
+       const Plain = Map;
+       globalThis.Map = class extends Plain { constructor(...given) { super(...given); maps += 1; } };
+       const seen = [1, 2, 3].map(() => { run(1, 2, 3); return maps; });
+       globalThis.Map = Plain;
+       return { seen, keys: keys() };`,
+    );
+    expect(result).toEqual({ seen: [1, 1, 1], keys: ["1", "2", "3"] });
+  });
+
+  test("a text that is not there is empty, as `textContent` makes it", async ({ page }) => {
+    const result = await inPage(
+      page,
+      `${listOf()}<p> </p><p></p>`,
+      `return [...document.querySelectorAll("p")].map((p) => [undefined, null, 0].map((value) => { helper.text(p, value); return p.textContent; }));`,
+    );
+    expect(result).toEqual([["", "", "0"], ["", "", "0"]]);
+  });
+
   test("calls fill for every item in order with the row, the item and the index", async ({ page }) => {
     const calls = await inPage(page, listOf("a", "b"), `run("c", "b", "a"); return calls;`);
     expect(calls).toEqual([["c", "c", 0], ["b", "b", 1], ["a", "a", 2]]);
@@ -92,8 +209,8 @@ test.describe("reconcile", () => {
        run("c", "b", "a");
        const first = children(list);
        const untouched = others.every((child, index) => list.children[index + 5] === child);
-       reconcile(all[2], items("z"), byId, fill);
-       reconcile(all[1], items("y", "x", "a"), byId, fill);
+       listOf(all[2], byId, fill)(items("z"));
+       listOf(all[1], byId, fill)(items("y", "x", "a"));
        return { first, untouched, after: children(list) };`,
     );
     expect(result).toEqual({
@@ -126,7 +243,7 @@ test.describe("reconcile", () => {
     });
   }
 
-  test("a row that already stands right before its successor is not moved", async ({ page }) => {
+  test("only the rows that have to move do", async ({ page }) => {
     const result = await inPage(
       page,
       listOf("a", "b", "c", "d"),
@@ -138,7 +255,7 @@ test.describe("reconcile", () => {
          removed: movesOf(() => run("b", "new", "c", "a")),
        };`,
     );
-    expect(result).toEqual({ same: [], toEnd: ["-a", "+a"], swap: ["-c", "+c"], added: ["+new"], removed: ["-d"] });
+    expect(result).toEqual({ same: [], toEnd: ["-a", "+a"], swap: ["-d", "+d"], added: ["+new"], removed: ["-d"] });
   });
 
   test("two items with one key each get a row, and the list does not grow", async ({ page }) => {

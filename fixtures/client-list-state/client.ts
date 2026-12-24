@@ -73,14 +73,24 @@ export function $Lines($root) {
   const $t1 = $root.querySelector("[data-t=trre1]");
   const $e5 = $root.querySelector("[data-o=trre5]");
   const $k1 = (line) => line.id;
-  const $fill1 = ($row, line) => {
+  const $fill1 = ($row) => {
     const $q = ($n) => $row.querySelector("[data-r=trre" + $n + "]");
-    $$Money($q(2), { note: "each", cents: line.cents });
-    $$Note($q(3), { name: line.name });
-    $$Like($q(4), {  });
+    const $e2 = $q(2);
+    const $e3 = $q(3);
+    const $e4 = $q(4);
+    let $f2, $f3, $f4;
+    return (line) => {
+      const $a2 = { note: "each", cents: line.cents };
+      $f2 ? $f2($a2) : ($f2 = $$Money($e2, $a2));
+      const $a3 = { name: line.name };
+      $f3 ? $f3($a3) : ($f3 = $$Note($e3, $a3));
+      const $a4 = {  };
+      $f4 ? $f4($a4) : ($f4 = $$Like($e4, $a4));
+    };
   };
+  const $list1 = $reconcile($t1, () => lines, $k1, $fill1);
   const $flush = () => {
-    $reconcile($t1, lines, $k1, $fill1);
+    $list1();
     $push($e5, [(lines.reduce((sum, { cents }) => sum + cents, 0))]);
   };
   $flush();

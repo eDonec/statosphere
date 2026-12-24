@@ -1,4 +1,4 @@
-import { reconcile as $reconcile } from "stato:helper/reconcile";
+import { reconcile as $reconcile, text as $text } from "stato:helper/reconcile";
 import { $Swatch } from "stato:part/input.tsx#Swatch";
 export function $Meter($root) {
   let n = 1;
@@ -26,14 +26,20 @@ export function $Swatches($root) {
   let colors = ["red", "blue"];
   const $t0 = $root.querySelector("[data-t=xgvm0]");
   const $k0 = (color) => color;
-  const $fill0 = ($row, color) => {
+  const $fill0 = ($row) => {
     const $e1 = $row.querySelector("[data-r=xgvm1]");
-    $e1.style.setProperty("color", color);
-    $e1.textContent = color;
-    $Swatch($row.querySelector("[data-r=xgvm2]"), { width: 2, color: color });
+    const $e2 = $row.querySelector("[data-r=xgvm2]");
+    let $v0 = $row, $v1 = $row, $f2;
+    return (color) => {
+      if ($v0 !== ($v0 = color)) $e1.style.setProperty("color", $v0);
+      if ($v1 !== ($v1 = color)) $text($e1, $v1);
+      const $a2 = { width: 2, color: color };
+      $f2 ? $f2($a2) : ($f2 = $Swatch($e2, $a2));
+    };
   };
+  const $list0 = $reconcile($t0, () => colors, $k0, $fill0);
   const $flush = () => {
-    $reconcile($t0, colors, $k0, $fill0);
+    $list0();
   };
   $root.addEventListener("click", () => {
     (colors = colors.toReversed());
