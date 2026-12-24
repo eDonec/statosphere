@@ -1020,7 +1020,8 @@ each row. Each row therefore remembers the values it was given.
 A row is skipped when its item is the same value as before. The first round of
 Milestone 8B refused that, because an item changed in place then stays as it was
 on the page and a build says nothing. The second round took it: state is replaced
-and never mutated (SPEC 8.2), the dev server freezes it, and evaluating every row
+and never mutated (SPEC 8.2), the dev server freezes its plain objects and
+arrays, though not a `Date`, a `Map` or a class instance, and evaluating every row
 kept a swap and a removal well above `vanillajs`.
 
 A selection leaves the source alone. The flush already has a mask of the state
