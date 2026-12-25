@@ -40,7 +40,7 @@ describe("format", () => {
         "",
         "  Fix:  items = [...items, item];",
         "",
-        "  Docs: https://statosphere.dev/diagnostics#ss1102",
+        "  Docs: https://statosphere.dev/diagnostics/ss1102",
         "",
       ].join("\n"),
     );
@@ -66,7 +66,7 @@ describe("format", () => {
         "    | \t^^^^^^",
         "  An inline style is blocked by the policy.",
         "",
-        "  Docs: https://statosphere.dev/diagnostics#ss3010",
+        "  Docs: https://statosphere.dev/diagnostics/ss3010",
         "",
       ].join("\n"),
     );

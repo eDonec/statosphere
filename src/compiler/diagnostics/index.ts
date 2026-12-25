@@ -146,7 +146,7 @@ export const definitions: ReadonlyMap<DiagnosticCode, DiagnosticDefinition> = ne
 );
 
 export function docsLink(code: DiagnosticCode): string {
-  return `https://statosphere.dev/diagnostics#${code.toLowerCase()}`;
+  return `https://statosphere.dev/diagnostics/${code.toLowerCase()}`;
 }
 
 function lineAt(source: string, offset: number): { number: number; start: number; end: number } {
