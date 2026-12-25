@@ -33,9 +33,9 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | # | Kind | Decision | Other option, and why it was not chosen |
 | - | ---- | -------- | --------------------------------------- |
 | E1 | B | M9 is the target for edits | Images, the reverse of live props, or live components in branches (28.1, 6, 4 and 9): each needs the owner to say what the feature is; this one is already specified |
-| E2 | B | An edit is hidden from importers when it lies in the body of a top-level function whose result type is written or is always JSX, and whose head reads no name the body declares | Ask TypeScript for the exported types and compare them: a printed type is not the type, two of one name may differ, and each question is a round trip |
+| E2 | B | An edit is hidden from importers when it lies in the body of a top-level function whose result type is written or is always JSX, whose head reads no name the body declares, and whose parameters hold no function | Ask TypeScript for the exported types and compare them: a printed type is not the type, two of one name may differ, and each question is a round trip |
 | E3 | B | In doubt the importers are compiled again: methods, nested functions, generators, and any module with a `let` or `var` at module scope | Follow the assignments: more code to be wrong in, for modules that are rare |
-| E4 | B | In dev the CSS build starts with the server build, and runs again when what the modules import changed. It waits where a site plugin loads a file in the server build or acts at its start or end | Leave it after the server build: with plugins the target was missed by about 30 ms. Start it early always: a plugin that collects names in the server build and writes their rules in the CSS build would be one edit behind, which a test shows |
+| E4 | B | In dev the CSS build starts with the server build, and runs again when what the modules import, or ask a plugin for, changed. It waits where a site plugin loads a file in the server build or acts at its start or end | Leave it after the server build: with plugins the target was missed by about 30 ms. Start it early always: a plugin that collects names in the server build and writes their rules in the CSS build would be one edit behind, which a test shows |
 | E5 | B | An edit that changes a prop is timed and printed by the bench, and held to no target | Hold it to 300 ms: it takes about 310 to 350 ms at the median where a component has 40 importers. Leave it out: the figure would then hide the case the rule does not help |
 | E6 | S | The render worker resolves the build's own modules with a hook, from their names | Keep Node's resolver: about 30 ms of file system calls after an edit that renames 41 modules |
 | E7 | S | The files a compile reads the tree of are noted by the session it is given | List them by hand in analyse: a later read would be forgotten, and stale output is how it would show |
@@ -55,6 +55,9 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | `src/build/module-resolve.ts` | Create | The resolve hook |
 | `src/build/worker.ts` | Modify | Registers it |
 | `test/surface.test.ts`, `test/module-resolve.test.ts` | Create | Their tests |
+| `src/compiler/analyse/components.ts` | Modify | Exports `returnsOf` |
+| `test/dev.test.ts` | Modify | The new field of a cached module |
+| `examples/site/src/components/clip.mp4`, `clip.webm` | Create, delete | The owner asked for the time-outs of the media page to be fixed: WebKit on Windows hangs on WebM |
 | `test/bench.test.ts` | Modify | Times an edit that importers see |
 
 ## Diagnostics and fixtures

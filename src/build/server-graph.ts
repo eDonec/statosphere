@@ -45,6 +45,7 @@ export interface RegisteredComponent extends LiveComponent {
 export interface ServerGraph {
   rebuild(): Promise<ServerBuild>;
   pluginsRan(): boolean;
+  pluginsAskedAnew(): boolean;
   close(): Promise<void>;
 }
 
@@ -256,6 +257,7 @@ export function createServerGraph(
       };
     },
     pluginsRan: () => siteResolve.ran(),
+    pluginsAskedAnew: () => siteResolve.askedAnew(),
     async close() {
       const open = current;
       current = undefined;

@@ -856,6 +856,14 @@ unless an entry says it is open.
     a disk write under 2 ms, on Windows. That is too small to pay for a custom
     loader. Linux was not measured; its file writes are not expected to be
     slower.
+*   **Since M9**: The cache folder stays, and a render worker registers a
+    resolve hook with `module.registerHooks` all the same
+    (`src/build/module-resolve.ts`). It loads nothing and matches no package
+    resolution: it answers only imports between the build's own hash-named
+    modules, with the URL Node would give, and leaves the rest to Node. It
+    saves about 30 ms of file system calls after an edit that renames 41
+    modules, on Windows. If Node changes the function, the hook can be taken
+    out and only that time is lost.
 
 ### Alternative L: A discovery pass so both builds run in parallel
 
@@ -1041,6 +1049,16 @@ For the moves, comparing both ends of the list finds a swap and a single move in
 fewer bytes, but gives many moves for other orders and has no place for the rule
 that the focused row stays. The longest run in order gives the fewest moves for
 every order, and holds that rule by leaving out the rows that would cross it.
+
+### Alternative AA: When importers are compiled again after an edit
+
+*   **Ask TypeScript for the exported types and compare them**: declined. A
+    printed type is not the type, two of one name may differ, and each question
+    is a round trip. The rule of M9 reads the syntax: an edit is hidden when it
+    lies where no importer can see it.
+*   **List by hand which trees a compile reads**: declined for a session that
+    notes them, because a later read would be forgotten, and stale output is
+    how it would show.
 
 ## Risks and mitigations
 
@@ -2073,7 +2091,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/module-store.ts` | M0 | Writes the server build's new output files to `node_modules/.cache/statosphere/`, returns the file URL of the render entry, deletes files that none of the three newest versions use, and removes the folder when the build or the dev server ends |
 | `src/build/css-graph.ts`    | M0 | The CSS build, the site-wide order, and each page's subset                                                 |
 | `src/build/protocol.ts`     | M0 | The message types between the main process and a render worker, including the usage record                 |
-| `src/build/worker.ts`       | M0 | The worker's entry: imports the newest render entry by its file URL, reports `SS2002`, answers `paths`, `render` and `renderFile` |
+| `src/build/worker.ts`       | M0 | The worker's entry: imports the newest render entry by its file URL, reports `SS2002`, answers `paths`, `render` and `renderFile`; since M9 registers the resolve hook of `module-resolve.ts` |
 | `src/build/module-resolve.ts` | M9 | The resolve hook of a render worker: finds the build's own modules from their names, without asking the disk |
 | `src/build/render-pool.ts`  | M0 | Starts and ends workers. A build grows from one worker up to the config's `workers`; dev uses one, through `src/dev/renderer.ts`, which holds the recycle rules. A free worker takes the next waiting route, and all pages of a dynamic route go to the worker that ran its `paths`. Turns a worker crash or a 30-second timeout in a build into a build error naming the route. Reports `SS2003`. (The recycle limits rest on the spike's memory figures; the 30 seconds is a starting value.) |
 | `src/build/paths-store.ts`  | M0 | Runs inside the worker: keeps each route's `paths` result by reference together with the page module that produced it, and reuses it while that module is still the one the render entry exports; reports the time of a `paths` call over 100 ms |

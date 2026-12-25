@@ -47,6 +47,7 @@ const different: Readonly<Record<string, readonly [string, string]>> = {
   "a function of the body that a default value calls": ["const h = () => 1;\nexport function f(p = h()): void {}\n", "const h = () => 1;\nexport function f(p = h()): void { function h() { return \"1\"; } }\n"],
   "a function of the body that the default of a prop calls": [`const h = () => 1;\n${component("  return <p>{p}</p>;", "export function Card({ p = h() })")}`, `const h = () => 1;\n${component("  function h() { return \"1\"; }\n  return <p>{p}</p>;", "export function Card({ p = h() })")}`],
   "a function of the body that a parameter's type names": ["const h = () => 1;\nexport function f(p: typeof h): void {}\n", "const h = () => 1;\nexport function f(p: typeof h): void { function h() { return \"1\"; } }\n"],
+  "an assignment to a parameter that a default value narrows": ["export function f(a: string | number, g = typeof a === \"string\" ? () => a.length : null): void {}\n", "export function f(a: string | number, g = typeof a === \"string\" ? () => a.length : null): void { a = 1; }\n"],
   "a generator": ["export function* f() { yield 1; return <p>one</p>; }\n", "export function* f() { yield \"1\"; return <p>one</p>; }\n"],
   "the constructor of a class": ["export class A { x; constructor() { this.x = 1; } }\n", "export class A { x; constructor() { this.x = \"1\"; } }\n"],
   "a body, in a module that keeps a variable": [`let last: string | number = 0;\nexport const read = last;\n${component("  return <p>one</p>;")}`, `let last: string | number = 0;\nexport const read = last;\n${component("  last = name;\n  return <p>one</p>;")}`],
@@ -265,6 +266,38 @@ for (const [what, registration] of [
       for (const width of ["1", "2", "3"]) {
         writeFileSync(join(root, "src/a.note"), `${width}\n`);
         await site.update({ added: [], changed: [join(root, "src/a.note")], removed: [] });
+        assert.deepEqual(site.errors(), []);
+        assert.match(css(), new RegExp(`width: ?${width}px`));
+      }
+    } finally {
+      await site.close();
+      removeSite(name);
+    }
+  });
+}
+
+for (const [what, asks] of [
+  ["a page", { "src/pages/index.tsx": 'import "../site.css";\nimport width from "width:1";\nexport default function Index() {\n  return <main class="w">{width}</main>;\n}\n' }],
+  ["a script no one compiles", { "src/pages/index.tsx": 'import "../site.css";\nimport width from "../width.js";\nexport default function Index() {\n  return <main class="w">{width}</main>;\n}\n', "src/width.js": 'export { default } from "width:1";\n' }],
+] as const) {
+  test(`CSS made from an import that ${what} asks a plugin for is of the same edit`, async () => {
+    const name = `surface-asked-${what.length}`;
+    const root = writeSite(name, {
+      "tsconfig.json": tsconfig,
+      "src/site.css": "",
+      "src/one.js": "export default 1;\n",
+      "src/width.d.ts": 'declare module "width:*" { const value: number; export default value; }\ndeclare module "*/width.js" { const value: number; export default value; }\n',
+      ...asks,
+    });
+    const resolver = 'build.onResolve({ filter: /^width:/ }, ({ path }) => { width = path.slice(6); return { path: join(build.initialOptions.absWorkingDir, "src", "one.js") }; });';
+    writeFileSync(join(root, "stato.config.ts"), `import { join } from "node:path";\n${carrying(resolver)}`);
+    const site = createDevSite({ root, cacheDir: join(root, "node_modules", ".cache", "asked"), log: () => undefined });
+    const css = (): string => (site.build()?.css.files ?? []).map(({ contents }) => new TextDecoder().decode(contents)).join("");
+    const file = join(root, Object.keys(asks).at(-1) ?? "");
+    try {
+      for (const width of ["1", "2", "1", "3"]) {
+        writeFileSync(file, readFileSync(file, "utf8").replace(/width:\d/, `width:${width}`));
+        await site.update({ added: [], changed: [file], removed: [] });
         assert.deepEqual(site.errors(), []);
         assert.match(css(), new RegExp(`width: ?${width}px`));
       }
