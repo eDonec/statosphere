@@ -575,10 +575,11 @@ components, and only the loader code for the strategies that page used.
  watcher ──► TypeScript session: text changed
      │
      ▼
- server build (incremental)
+ server build (incremental); the CSS build beside it
      │
      ▼
- client build (incremental), CSS build; the render worker imports the new modules
+ client build (incremental), CSS build again if the module imports changed;
+ the render worker imports the new modules
      │  all three succeeded
      ▼
  render worker switches to the new version
@@ -694,6 +695,7 @@ SPEC.md is edited to match in M0.
 | M7 (after 1.0) | Policy tag, manifest, redirect stubs, the level-0 browser run of `urls: "file"`, `scripts: "inline"`, budgets, source packages, source maps for build-time code |
 | M8 (after 1.0) | Test helpers, the register hook, docs                                                          |
 | M8B (after 1.0) | Native speed: the client-list emitter and `reconcile`, against js-framework-benchmark |
+| M9 (after 1.0) | Fast edits: the surface of a module, CSS beside the server build in dev, the resolve hook of the render worker |
 
 1.0 ends with M6. Until M8, the only documentation is `README.md` and the
 diagnostic messages.
@@ -1154,7 +1156,7 @@ This plan is detailed enough to start M0. Before each later milestone starts,
 its files get a short plan of their own with exported signatures and an ordered
 task list, written against the code that exists by then.
 
-1.0 is M0 to M6. Rows marked M7, M8 or M8B are built after 1.0. They are listed so
+1.0 is M0 to M6. Rows marked M7, M8, M8B or M9 are built after 1.0. They are listed so
 that the 1.0 files leave room for them, and they are not part of this plan's
 commitment.
 
@@ -1932,7 +1934,8 @@ the place where they are written.
 | -------------------------------------- | -- | ------------------------------------------------------------------------------------------------------- |
 | `src/compiler/analyse/model.ts`        | M1 | The types of the module model; the facts record joins it with `facts.ts`. The emitters and the fixture tests read these |
 | `src/compiler/analyse/index.ts`        | M1 | Runs the stages below in order for one module and returns its model and diagnostics, and its facts once `facts.ts` exists; throws the refusals by position of SPEC.md 26 |
-| `src/compiler/analyse/cache.ts`        | M2 | Holds compiled modules by file; recomputes one when its text changes or, when it holds a live component or writes `load` on a component, when any module in its transitive imports does; drops everything when `tsconfig.json` or an ambient declaration file changes                 |
+| `src/compiler/analyse/cache.ts`        | M2 | Holds compiled modules by file; recomputes one when its text changes, when a module whose tree analyse or emit-server read for it does or, when it holds a live component or writes `load` on a component, when any module in its transitive imports changes in a way its importers can see (M9); drops everything when `tsconfig.json` or an ambient declaration file changes                 |
+| `src/compiler/analyse/surface.ts`      | M9 | What the importers of a module can see of it, read from its syntax, and whether two versions show the same |
 | `src/compiler/analyse/facts.ts`        | M3 | Builds a module's facts from its syntax tree alone: which exports are components, which are live, stores and contexts |
 | `src/compiler/analyse/components.ts`   | M1 | Finds components, decides live or static, checks the single-root rule                                   |
 | `src/compiler/analyse/classify.ts`     | M1 | Marks each statement and expression of a component body as server or client code                        |
@@ -2071,6 +2074,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/css-graph.ts`    | M0 | The CSS build, the site-wide order, and each page's subset                                                 |
 | `src/build/protocol.ts`     | M0 | The message types between the main process and a render worker, including the usage record                 |
 | `src/build/worker.ts`       | M0 | The worker's entry: imports the newest render entry by its file URL, reports `SS2002`, answers `paths`, `render` and `renderFile` |
+| `src/build/module-resolve.ts` | M9 | The resolve hook of a render worker: finds the build's own modules from their names, without asking the disk |
 | `src/build/render-pool.ts`  | M0 | Starts and ends workers. A build grows from one worker up to the config's `workers`; dev uses one, through `src/dev/renderer.ts`, which holds the recycle rules. A free worker takes the next waiting route, and all pages of a dynamic route go to the worker that ran its `paths`. Turns a worker crash or a 30-second timeout in a build into a build error naming the route. Reports `SS2003`. (The recycle limits rest on the spike's memory figures; the 30 seconds is a starting value.) |
 | `src/build/paths-store.ts`  | M0 | Runs inside the worker: keeps each route's `paths` result by reference together with the page module that produced it, and reuses it while that module is still the one the render entry exports; reports the time of a `paths` call over 100 ms |
 | `src/render/css.ts`         | M6 | Whether an entry of a `style` object is one whole declaration (SPEC.md 7.3) |
@@ -2096,6 +2100,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/dev/static.ts`    | M0 | A file server with host levels 0, 1 and 2 (SPEC.md 19.1), used by `stato preview`, with the defaults `--port` 4173, `--host` `localhost` and `--level` 1. In M0 level 2 adds the custom 404 page and gzip; headers and redirects arrive in M7 with the manifest                                          |
 | `src/dev/server.ts`    | M2 | The HTTP server: renders the requested page, serves chunks and stylesheets from memory, handles `?nojs` and `?explain`; checks the `Host` header of every request, sends no cross-origin headers, confines served paths to the project, warns when `--host` is not `localhost` |
 | `src/dev/site.ts`      | M2 | The warm site: config, routes, session, the three graphs and the renderer, and one rebuild from a batch of changes to a list of events |
+| `src/dev/surfaces.ts`  | M9 | Tells the session of changed files and answers which of them look the same to their importers; trusts nothing the compiler may have read before its notice |
 | `src/dev/renderer.ts`  | M2 | The one long-lived render worker: imports a new render entry while the client and CSS builds run, switches to it when they succeed, renders one page or file on request, is recycled after 50 rebuilds, above 512 MB of heap, after 30 seconds with no answer, or on an outside change |
 | `src/dev/page.ts`      | M2 | The data a page sends to the dev client, its entry module, the error page and what `?explain` shows                                                    |
 | `src/dev/watch.ts`     | M2 | File watching, recursive on Windows and macOS and folder by folder on Linux, where Node's recursive mode misses files replaced by a rename. Changes are collected until 10 ms pass without an event, at most 50 ms, and handled as one batch, with duplicates removed. A change to a project file outside the import graph, the output folder and `node_modules` recycles the worker, rebuilds the CSS when the site has plugins, and sends `reload`                                                                |
@@ -2157,6 +2162,8 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/test-helpers.test.ts` | M8 | `render`, `attach` and the hook of `statosphere/register`, in a site of their own |
 | `test/docs.test.ts` | M8 | The diagnostics page is what its generator writes; the sites of getting started and the tutorial build from their code blocks; the links between the docs |
 | `test/dev.test.ts`                 | M2 | The change classifier; `paths` results reused while the page module is unchanged and rerun when it or one of its imports changes; a class instance in a stored result passes `instanceof` after an edit elsewhere; a content file change recycles the worker |
+| `test/surface.test.ts`             | M9 | What importers see of an edit and what they do not; a warm dev site gives what a new one gives after each kind of edit |
+| `test/module-resolve.test.ts`      | M9 | The resolve hook of the render worker |
 | `test/lint-rule.test.ts`           | M5 | The custom lint rule reports a side effect and module-level state, and accepts the two allowed `WeakMap`s |
 | `test/config.test.ts`              | M0 | Defaults, unknown keys, wrong types; flag parsing                                                      |
 | `test/hosting.test.ts`             | M7 | The policy, redirects, the manifest, `--emit`, `entry: "file"`, inline scripts, speculation and budgets, on built sites |

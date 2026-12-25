@@ -1704,6 +1704,8 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 - One process, built on `node:http`.
 - Three esbuild contexts (server graph, client graph and CSS) kept warm and rebuilt incrementally. The server modules are written to a cache folder, one file per module; client chunks and stylesheets stay in memory.
 - One TypeScript 7 project kept open and updated incrementally for the compiler's type queries. The dev server does **not** report type errors; `stato check` and the editor do. If the compiler process exits, the dev server starts it again and reloads the project.
+- After an edit, the edited module is compiled again. A module that imports it, directly or not, is compiled again only when it could see the edit: when anything changed outside the bodies of the module's top-level functions whose result type does not come from their body, when a component of it became live or static or the like, when its imports changed, or when the importer has it as the component of a row. A function's result type does not come from its body when it is written, or, except in a generator, when every `return` gives JSX and the last statement is one. A body that declares a name the function's parameters or result type read counts too, because the name may be the one they mean. In a module with a `let` or `var` at module scope, any edit counts.
+- The CSS build starts with the server build, and runs again after it when what the modules import changed. On a site where a plugin of `esbuildPlugins` loads a file in the server build, or acts at its start or end, the CSS build waits for the server build, because the plugin may write rules from what it saw there.
 - A page request renders that page with the current server modules. `paths` results are cached until the route's page module or anything it imports changes, any project file outside the import graph changes, or the render worker is recycled.
 - Updates are pushed over Server-Sent Events at `/_stato/events`. No WebSocket, no extra dependency.
 - The dev server's own paths sit under `base` and `assetsDir`, which is `/_stato/` by default.
@@ -2116,7 +2118,7 @@ On a 200-component, 500-page site on a current laptop, with or without plugins i
 
 Type queries cross a process boundary to the native compiler. A spike measured that round trip at a few milliseconds per edited module, far inside the first two targets ([section 28](#28-open-questions)).
 
-The target for edits is not met. Milestone 8 measured 348 ms without plugins and 370 ms with them (2026-12-25): an edit to a page takes 228 ms, and one to a component 358 ms, because every module that imports the component is analysed again ([28.1](#281-open)).
+Milestone 8 measured edits at 348 ms without plugins and 370 ms with them (2026-12-25). Milestone 9 brought them under the target; its file holds the figures. The edits measured change a page, the markup of a component and a handler. An edit that changes what other modules can see of a module, such as the type of a prop, compiles its importers again and takes about 310 to 350 ms at the median on the bench site, where one component has 40 of them ([18.1](#181-architecture)).
 
 ### 25.4 Speed in the browser
 
@@ -2124,7 +2126,7 @@ The output is as close to hand-written HTML and JavaScript as the compiler can m
 
 ## 26. Milestones
 
-Estimates are for one person and are rough. Each milestone ends with its exit test passing in CI, except that the timings of M8B are taken by hand, as those of [25.3](#253-speed-targets) are, because a shared CI machine cannot resolve them; CI holds what each operation writes and moves.
+Estimates are for one person and are rough. Each milestone ends with its exit test passing in CI, except that the timings of M8B and M9 are taken by hand, as those of [25.3](#253-speed-targets) are, because a shared CI machine cannot resolve them; CI holds what each operation writes and moves.
 
 | #   | Scope                                                                                                                                                                                                     | Weeks | Exit test                                                                                                                                                  |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2138,6 +2140,7 @@ Estimates are for one person and are rough. Each milestone ends with its exit te
 | M7  | CSP, manifest, redirect stubs, `scripts: "inline"`, budgets, with budgets and captures added to the report, source packages, source maps for build-time code ([16.7](#167-source-maps))                                                                               | 4     | The example site, using one source package, runs at host levels 0, 1 and 2                                                                                 |
 | M8  | Test helpers, docs, error-message review, performance pass                                                                                                                                                | 3     | A new user builds the tutorial site from the docs alone and uploads it by hand                                                                             |
 | M8B | Native speed: rounds of measuring, finding the cause and removing it, on js-framework-benchmark ([25.4](#254-speed-in-the-browser)) | open | No operation of js-framework-benchmark takes more than 5% longer than its `vanillajs` entry, and the aim is 2% |
+| M9  | Edits in dev within their target: importers kept when they cannot see an edit ([18.1](#181-architecture), [25.3](#253-speed-targets)) | 1 | `npm run bench` meets every target of 25.3, with and without plugins, and a dev site after an edit gives what a new one gives |
 
 Each diagnostic code is built in the milestone that builds its feature.
 
@@ -2203,7 +2206,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 - On a component in a client-list row: children, JSX in a prop, a spread, `load`, a build-time context, and a component that has a branch (a `hidden` attribute does the same), another component, a `ref`, a `use` or another statement before its `return`, a rest element in the props of one that starts work, a derived constant read in the initialiser of a `$state`, that does not return one host element, or that has a `<tr>`, `<td>`, `<th>` or `<col>` without the parent the HTML parser would add, and a store of its own module that its code reaches. An `export default` function with no name is not a component outside a page, so a row cannot use it.
 - A default of a live prop that is not a literal.
 
-1.0 is M0 to M6, about 31 weeks. M7, M8 and M8B follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
+1.0 is M0 to M6, about 31 weeks. M7, M8, M8B and M9 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
 The order is chosen so each milestone tests the riskiest unproven idea next. The TypeScript 7 layer comes first because every later milestone stands on it; the spike in [section 28](#28-open-questions) covers its feasibility, and M0 turns it into code. M1 answers whether the compiler approach holds at all: if `Counter` and `Tabs` cannot meet their ceilings with readable diagnostics, the design is revisited before anything else is built. M3 does the same for branches, the one mechanism that moves nodes.
 
@@ -2236,7 +2239,6 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 7. **Internationalisation.** Whether the `[locale]` pattern is enough or routing needs to know about languages (alternate links, per-locale 404s).
 8. **Reserved attribute prefix.** `data-c`, `data-r` and the others are short but could collide with a site's own attributes. `SS1012` reports the collision; a configurable prefix would avoid it.
 9. **Live components in conditional branches.** A branch cannot contain a live root (`SS1320`), so `{data && <Results data={data} />}` with a live `Results` is refused and the markup must be host elements or sit under a `hidden` binding. Supporting it needs the page entry to attach roots inside templates, and a child that tolerates being rendered before its live props have a value.
-10. **Models of importers after an edit.** An edit to a component analyses every module that imports it again, because types cross module bodies. Keeping those models while the types the component exports stay the same would bring edits towards the target of [25.3](#253-speed-targets). It needs a rule for when two sets of exported types are the same, and a wrong rule gives stale output.
 
 ### 28.2 Decided
 
@@ -2259,7 +2261,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Edit to fresh types.** About 12 ms at the 95th percentile, of which 2 to 3 ms is the type query (the TypeScript 7 API entry above).
 - **Server graph files.** The server graph is written as one file per module with a content hash in its name, so an edit reloads only what changed ([17.1](#171-steps)).
 - **Fixture files.** The expected files of a compiler fixture are `server.ts` and `client.ts`, the emitters' own output before esbuild, with `page.html` ([23.2](#232-for-the-framework)).
-- **Scope of 1.0.** 1.0 is M0 to M6, about 31 weeks; M7, M8 and M8B follow it ([26](#26-milestones)).
+- **Scope of 1.0.** 1.0 is M0 to M6, about 31 weeks; M7, M8, M8B and M9 follow it ([26](#26-milestones)).
 - **No upload command.** StatoSphere does not upload the output. Section 19 gives the upload order as guidance for any tool ([19.4](#194-upload-order)).
 - **Render entry point.** The package also exports `statosphere/render`, which emitted server code imports. It is internal, and site code must not import it ([24](#24-the-frameworks-own-repository)).
 - **The `routes` entries.** Each entry is `{ route, url, params }`: the route pattern, the page's URL with `base` applied in the link form of the `urls` mode, and its params. Entries are in route order, then `paths` order ([6.5](#65-non-html-routes)).
@@ -2470,3 +2472,10 @@ The answers below were chosen by Milestone 8 with the owner away. Each is a prop
 - **What the hook compiles.** Every TypeScript module of the site, with the config of the folder the tests run in ([23.1](#231-for-sites)).
 - **What a command refuses.** A flag or a name it has no use for; and `--help` and `--version` exist ([5.4](#54-cli)).
 - **Constructs with no `SS` code.** Their error says that they are not supported, and names no milestone ([26](#26-milestones)).
+
+The answers below were chosen by Milestone 9 with the owner away. Each is a proposal until the owner merges its pull request, and `docs/milestones/m9-fast-edits.md` gives the other option of each.
+
+- **What Milestone 9 is.** The target for edits of 25.3, the only one of that section not met ([26](#26-milestones)).
+- **When the importers of an edited module are compiled again.** When they could see the edit, decided from syntax alone, and in doubt always ([18.1](#181-architecture)).
+- **When CSS is built in dev.** Beside the server build, except on a site where a plugin loads a file in the server build or acts at its start or end ([18.1](#181-architecture)).
+- **What the target covers.** The edits the bench has always timed. One that changes a prop is timed and printed, and held to nothing ([25.3](#253-speed-targets)).

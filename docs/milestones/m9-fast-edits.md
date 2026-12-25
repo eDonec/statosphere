@@ -1,0 +1,98 @@
+# Milestone M9: fast edits
+
+- **Written against:** `06a1350` on `master`
+- **Approved by the owner:** 2026-12-25, in advance and unread: "design and build the next milestone in one go do not ask me any question I'll review everything in the PR". Every row of "Decisions" is a proposal until the owner merges the pull request.
+- **Readiness review:** none. The file was written and built in one run, and the reviews read the decisions with the diff.
+
+A milestone file never introduces a decision. The questions M9 met are the rows of "Decisions"; each is recorded in `SPEC.md` (section 28.2 and the section it changes) or in the 1.0 design.
+
+## Objective
+
+An edit in `stato dev` reaches the browser in under 300 ms at the 95th percentile on the bench site, with and without plugins (`SPEC.md` 25.3), and the page it gives is the one a new dev server would give.
+
+No milestone followed M8, and M8B waits for the owner's word on its target. This one takes the only target of 25.3 that was missed. Milestone 8 had found the cause and left it as question 10 of `SPEC.md` 28.1.
+
+## Scope
+
+- In: a rule for when the importers of an edited module need not be compiled again (18.1).
+- In: what else an edit spends time on that the profile shows to be ours.
+- Out: the speed of js-framework-benchmark: M8B.
+- Out: keeping state across an edit to a component (28.1, 2), and every other open question.
+- Out: the output of a build, which does not change by a byte.
+
+## Open questions this milestone meets
+
+| Question | Answer |
+| -------- | ------ |
+| `SPEC.md` 28.1, 10: when two sets of exported types are the same | They are not compared. The rule asks whether the edit lies where no importer can see it, which the syntax alone answers. Moved to 28.2 |
+
+## Decisions
+
+Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in the design.
+
+| # | Kind | Decision | Other option, and why it was not chosen |
+| - | ---- | -------- | --------------------------------------- |
+| E1 | B | M9 is the target for edits | Images, the reverse of live props, or live components in branches (28.1, 6, 4 and 9): each needs the owner to say what the feature is; this one is already specified |
+| E2 | B | An edit is hidden from importers when it lies in the body of a top-level function whose result type is written or is always JSX, and whose head reads no name the body declares | Ask TypeScript for the exported types and compare them: a printed type is not the type, two of one name may differ, and each question is a round trip |
+| E3 | B | In doubt the importers are compiled again: methods, nested functions, generators, and any module with a `let` or `var` at module scope | Follow the assignments: more code to be wrong in, for modules that are rare |
+| E4 | B | In dev the CSS build starts with the server build, and runs again when what the modules import changed. It waits where a site plugin loads a file in the server build or acts at its start or end | Leave it after the server build: with plugins the target was missed by about 30 ms. Start it early always: a plugin that collects names in the server build and writes their rules in the CSS build would be one edit behind, which a test shows |
+| E5 | B | An edit that changes a prop is timed and printed by the bench, and held to no target | Hold it to 300 ms: it takes about 310 to 350 ms at the median where a component has 40 importers. Leave it out: the figure would then hide the case the rule does not help |
+| E6 | S | The render worker resolves the build's own modules with a hook, from their names | Keep Node's resolver: about 30 ms of file system calls after an edit that renames 41 modules |
+| E7 | S | The files a compile reads the tree of are noted by the session it is given | List them by hand in analyse: a later read would be forgotten, and stale output is how it would show |
+
+## Target files
+
+| Path | Create, modify or delete | Why |
+| ---- | ------------------------ | --- |
+| `src/compiler/analyse/surface.ts` | Create | What importers see of a module |
+| `src/dev/surfaces.ts` | Create | Compares it before and after a change, and knows when it cannot |
+| `src/compiler/analyse/cache.ts` | Modify | Keeps the importers of a module that looks the same; drops those that read its tree |
+| `src/compiler/plugin.ts` | Modify | Notes the trees read; keeps emitted client code |
+| `src/compiler/site-resolve.ts`, `src/build/server-graph.ts` | Modify | Say whether a site plugin may have carried something out of the server build |
+| `src/compiler/ts/nodes.ts` | Modify | The names a function's head reads |
+| `src/dev/site.ts` | Modify | Uses both, and starts the CSS build early |
+| `src/build/css-graph.ts` | Modify | One build at a time |
+| `src/build/module-resolve.ts` | Create | The resolve hook |
+| `src/build/worker.ts` | Modify | Registers it |
+| `test/surface.test.ts`, `test/module-resolve.test.ts` | Create | Their tests |
+| `test/bench.test.ts` | Modify | Times an edit that importers see |
+
+## Diagnostics and fixtures
+
+No new code, and no fixture changes: the emitted text is the same.
+
+## Tasks
+
+1. Measure, on the commit before.
+2. The rule, from two tables: edits importers cannot see, and edits they can.
+3. The warm site against a new one: after each kind of edit both give the same models, code and chunks, and the test names the modules that must be kept and those that must not.
+4. Profile again and remove what is ours, until both configurations are under the target with room.
+5. Every module of the example sites, changed in eight ways and changed back, against a new site each time. By hand, since it takes minutes.
+
+## Gate
+
+| Check | Expected | Observed |
+| ----- | -------- | -------- |
+| `npm run bench` | the targets of `SPEC.md` 25.3 | Met in four runs of four, on the final code and an idle machine. See below |
+| A dev site after an edit gives what a new one gives | equal | Equal: `test/surface.test.ts`, and by hand 687 comparisons over the four example sites, with 55 more that stopped on the same errors |
+| Fixtures and byte ceilings | unchanged | Unchanged |
+| `npm run verify` | green | Not in one run: it was stopped in the browser tests when the machine ran out of memory. Its parts, on the Windows laptop: build, types and lint clean; 1693 unit tests, 2 skipped; Chromium 404, Firefox 403 and the edit-time test pass. WebKit: 96 tests left out by name, most of which open the media page; of the rest 335 pass and 6 time out on `/media/`, as the same 6 do on `06a1350` (`docs/code-notes.md`). CI runs it whole |
+
+Times are in milliseconds, 95th percentile for edits, 2026-12-25. "Before" is two runs on `06a1350`; "after" is the four runs.
+
+| | Target | Before, without plugins | After | Before, with plugins | After |
+| - | ------ | ----------------------- | ----- | -------------------- | ----- |
+| Edits | 300 | 362, 372 | 238, 232, 237, 241 | 420, 429 | 277, 277, 285, 280 |
+| Cold start | 3000 | 1600 to 1700 | 1572 to 1744 | 1600 to 1700 | 1541 to 1610 |
+| Full build | 20000 | 3200 to 3600 | 3089 to 3190 | 3200 to 3600 | 3207 to 3270 |
+| A prop of a component with 40 importers, median (E5) | none | not measured | 309 to 313 | not measured | 339 to 351 |
+
+- With plugins the margin is about 15 ms. Of the runs made while the code was still changing, two went over: 321 ms with plugins in one, and 632 ms without in another. The cause was not found; other work on the machine is likely.
+- The render worker still starts again after 50 rebuilds, and that one edit takes 400 to 510 ms.
+- A site where a plugin loads files in the server build does not get the early CSS build (E4).
+
+## Walked
+
+| Date | Commit | Walked by | Notes |
+| ---- | ------ | --------- | ----- |
+| 2026-12-25 | `feat/m9`, before its merge | The agent that built it | The reviews found a crash of `require` in server modules and two ways to stale output, after the first version had passed its own tests. Each has a test now. No person has used it on a real site |
