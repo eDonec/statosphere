@@ -43,7 +43,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | E8 | B | A spread on a host element is an object of the build, where a later name wins and `children` count | Merge `class` values: React and object literals do not, and `class` already takes an array |
 | E9 | B | A name an element cannot take by hand (`className`, `onClick`, `ref`, a reserved name) is a build error at the spread, with no code | Drop it, or translate React's names: the first hides a lost handler, the second gives the dialect two spellings. A code of its own: `$n` and `$l` report values of the build without one |
 | E10 | B | An attribute bound to state must stand after the spread, and a spread is refused in client-list rows and on entries of `<Head>` | Decide at render which one wins: the browser would need to know the answer |
-| E11 | S | Markup is written into one output per page, not joined at each element | Keep the joins and only make escaping cheaper: slower than React by a quarter |
+| E11 | S | Markup is written into one output per page, not joined at each element | Keep the joins and only make escaping cheaper: slower than React by about a third |
 
 ## Target files
 
@@ -80,6 +80,8 @@ No new code, and no change to an existing fixture: the emitted text is the same.
 3. The warm site against a new one: after each kind of edit both give the same models, code and chunks, and the test names the modules that must be kept and those that must not.
 4. Profile again and remove what is ours, until both configurations are under the target with room.
 5. Every module of the example sites, changed in eight ways and changed back, against a new site each time. By hand, since it takes minutes.
+6. The spread on a host element, from `test/spread.test.ts` and `fixtures/spread/`.
+7. Escaping that looks first and one output per page, measured against React on the same blocks.
 
 ## Gate
 
@@ -88,7 +90,9 @@ No new code, and no change to an existing fixture: the emitted text is the same.
 | `npm run bench` | the targets of `SPEC.md` 25.3 | Met in three runs of three on the final code with the machine idle, and missed with plugins when it was busy. See below |
 | A dev site after an edit gives what a new one gives | equal | Equal: `test/surface.test.ts`, and by hand 687 comparisons over the four example sites, with 55 more that stopped on the same errors |
 | Fixtures and byte ceilings | unchanged | Unchanged |
-| `npm run verify` | green | Every part passes on the final code, on the Windows laptop, run one by one because a whole run was stopped when the machine ran out of memory: build, types and lint clean; 1696 unit tests, 2 skipped; Chromium 404, Firefox 403, WebKit 403 and the edit-time test. Nothing is left out in WebKit any more: the clip of the media page is an MP4 now |
+| A page of 100 blocks of a real site builder, ported from React, against React 19 | faster | 3.4 to 3.5 ms against 4.1 to 4.2 to the bytes, 3.0 to 3.1 against 3.2 to 3.3 for the call of render alone. It was 5.9 before. By hand: medians of three alternating runs on the Windows laptop, both in production mode; the blocks are not in this repository |
+| `{...props}` on a host element | `test/spread.test.ts` | Passes. The review found children lost beside a written `value`, and a component that read the data of another inside it; each has a test now |
+| `npm run verify` | green | Every part passes on the final code, on the Windows laptop, run one by one because a whole run was stopped when the machine ran out of memory: build, types and lint clean; 1739 unit tests, 2 skipped; Chromium 404, Firefox 403, WebKit 403 and the edit-time test, with three workers: with more, the parity test, which takes 15 of its 30 seconds in WebKit on Windows, can time out, as it does without the changes of 2026-12-25. Nothing is left out in WebKit any more: the clip of the media page is an MP4 now |
 
 Times are in milliseconds, 95th percentile for edits, 2026-12-25. "Before" is two runs on `06a1350`; "after" is three runs on the final code.
 

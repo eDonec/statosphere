@@ -966,6 +966,14 @@ component is rendered when the HTML around it is written (`$k` in
 `src/render/html.ts`). A part of the HTML is a string, a promise of one, a
 list of parts, or a function that writes to the page's one output.
 
+### Alternative T2: Joining the markup at each element
+
+Each element first joined its parts into one string, which the element around it
+joined again, so text deep in a page was copied once per level. With cheaper
+escaping alone a page of 100 blocks was still slower than React by about a third.
+Every part now writes to the one output of its page (`Output` in
+`src/render/html.ts`), and only a helper that must read finished text joins it.
+
 ### Alternative U: One copy of a shared value per component
 
 A reader of a store or a live context could keep its own copy, as a component

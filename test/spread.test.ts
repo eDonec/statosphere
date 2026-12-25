@@ -1,19 +1,20 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import type { SiteInfo } from "../src/build/protocol.ts";
-import { $c, $island, $s, $t, $w, createContext, write } from "../src/render/index.ts";
+import { $c, $h, $island, $s, $t, $w, createContext, write } from "../src/render/index.ts";
 import { stateOf } from "../src/render/context.ts";
 import { openEmitter } from "./helpers/emit.ts";
 
 const site: SiteInfo = { site: "https://example.com", base: "/docs/", urls: "directory", assetsDir: "_stato", routes: [] };
 const spread = (tag: string, given: object, ctx = createContext(site)): string => $s(tag, given as Record<string, unknown>, ctx, "a.tsx", 9, "2:3");
-const whole = (tag: string, given: object): unknown => {
+const whole = (tag: string, given: object, own?: Parameters<typeof $w>[6]): unknown => {
   const ctx = createContext(site);
-  return write($w(tag, given as Record<string, unknown>, ctx, "a.tsx", 9, "2:3", undefined), ctx);
+  return write($w(tag, given as Record<string, unknown>, ctx, "a.tsx", 9, "2:3", own), ctx);
 };
 
 describe("the attributes of a spread", () => {
   for (const [name, tag, given, expected] of [
+    ["may have the name of a member of every object", "div", { Constructor: "x" }, ' Constructor="x"'],
     ["follow the table of 7.3", "div", { hidden: true, inert: false, "aria-busy": false, "data-a": true, "data-b": false, id: null, title: undefined, tabindex: 0 }, ' hidden aria-busy="false" data-a="" tabindex="0"'],
     ["take the forms of class and style", "div", { class: ["a", { b: true, c: false }], style: { color: "red" } }, ' class="a b" style="color:red"'],
     ["are escaped", "div", { title: '"><script>' }, ' title="&quot;&gt;&lt;script&gt;"'],
@@ -42,6 +43,7 @@ describe("the attributes of a spread", () => {
     ["a name that would end the tag", "div", { "x><script": "a" }, "No attribute can have this name."],
     ["a name with a space", "div", { "a onclick": "a" }, "No attribute can have this name."],
     ["one attribute under two names", "a", { HREF: "/a/", href: undefined }, "holds the attribute `HREF`. The element has `href` too, which is the same attribute in HTML."],
+    ["two spellings of one name", "a", { HREF: "/a/", Href: "/b/" }, "holds the attribute `Href`. The element has `href` too"],
     ["an empty name", "div", { "": "a" }, "No attribute can have this name."],
   ] as const) {
     test(`refuse ${name}`, () => {
@@ -58,6 +60,18 @@ describe("the children of a spread", () => {
     assert.equal(whole("textarea", { children: "\na" }), ">\n\na");
   });
 
+  test("follow the value written on a select, and cannot stand beside that of a textarea", () => {
+    const options = $h("<option>a</option><option>b</option>");
+    assert.equal(whole("select", { children: options }, { value: "b" }), "><option>a</option><option selected>b</option>");
+    assert.equal(whole("textarea", {}, { value: "a < b" }), ">a &lt; b");
+    assert.equal(whole("textarea", {}, { value: null }), ">");
+    assert.throws(() => whole("textarea", { children: "x" }, { value: "a" }), /holds `children`\. A `<textarea>` takes its text from `value` or from its children, not from both\./);
+  });
+
+  test("follow the place of the head's own entries", () => {
+    assert.equal(whole("head", { children: $h("<title>a</title>") }, { before: "[token]" }), ">[token]<title>a</title>");
+  });
+
   test("may be a promise", async () => {
     assert.equal(await whole("p", { children: Promise.resolve("late") }), ">late");
   });
@@ -71,7 +85,7 @@ describe("the children of a spread", () => {
     const ctx = createContext(site);
     const data = $island("always");
     const mark = $c(ctx, "abcd", "a.tsx", ["v"], [0], undefined, data);
-    assert.equal(write($w("p", { children: "x" }, ctx, "a.tsx", 9, "2:3", data, mark), ctx), ' data-c="abcd">x<script type="application/json" data-d>["v"]</script>');
+    assert.equal(write($w("p", { children: "x" }, ctx, "a.tsx", 9, "2:3", { data }, mark), ctx), ' data-c="abcd">x<script type="application/json" data-d>["v"]</script>');
   });
 });
 
@@ -92,6 +106,12 @@ const emitter = openEmitter("spread-unit", {
   ...Object.fromEntries(refused.map(([, source], index) => [`refused/${index}.tsx`, source])),
   "react.tsx": 'export function Box(rest: object) {\n  return <p className="a" {...rest} htmlFor="b" />;\n}\n',
   "outside.tsx": "const rest = { id: \"a\" };\nexport const top = <p {...rest} />;\n",
+  "held.tsx": 'export function Select({ value, ...rest }: { value: string; name?: string }) {\n  return <select value={value} {...rest} />;\n}\n',
+  "live-held.tsx": 'export function Select(rest: { name?: string }) {\n  let picked = $state("b");\n  return <select {...rest} value={picked} onChange={(e) => (picked = e.currentTarget.value)} />;\n}\n',
+  "head.tsx": 'import type { Children } from "statosphere";\nexport default function Root(rest: { children?: Children }) {\n  return <html><head {...rest} /><body /></html>;\n}\n',
+  "case.tsx": 'export function Box(rest: { href?: string }) {\n  return <a {...rest} HREF="/ok/">x</a>;\n}\n',
+  "index.tsx": 'export function Box({ start, ...rest }: { start: string; [name: string]: string }) {\n  let n = $state(0);\n  return <div onClick={() => n++}><b>{n}</b><i {...rest} /></div>;\n}\n',
+  "closed.tsx": 'export function Box(rest: { id?: string }) {\n  let n = $state(0);\n  return <div onClick={() => n++}><b>{n}</b><i {...rest}>x</i><img {...rest} /></div>;\n}\n',
   "projection.tsx": live("<ul>{list.filter((i) => i.id !== String(n)).map((i) => <li key={i.id}><b {...i}>x</b></li>)}</ul>"),
   "nested.tsx": 'import type { Children } from "statosphere";\ninterface Given {\n  children?: Children;\n}\nexport function Box(given: Given) {\n  let n = $state(0);\n  return <div onClick={() => n++}><b>{n}</b><i {...given} /></div>;\n}\n',
 });
@@ -118,5 +138,18 @@ describe("a spread in the compiler", () => {
 
   test("its children may hold another instance, so the component checks what it owns", () => {
     assert.equal(emitter.emit("nested.tsx").model?.components[0]?.nested, true);
+    const { hosts, nested } = emitter.emit("index.tsx").model?.components[0] ?? {};
+    assert.deepEqual([hosts, nested], [true, true], "whatever the type of the object says");
+    assert.equal(emitter.emit("closed.tsx").model?.components[0]?.nested, false, "not where the object gives no children");
+  });
+
+  test("a written `value`, and the place of the head's entries, go with the children of the object", () => {
+    assert.match(emitter.emit("held.tsx").server.code, /\$w\("select", \{ \.\.\.rest \}, .*, \{ value: value \}\)/);
+    assert.match(emitter.emit("live-held.tsx").server.code, /\$w\("select", \{ \.\.\.rest, value: undefined, onChange: undefined \}, .*, \{ value: picked \}, \$c\(/);
+    assert.match(emitter.emit("head.tsx", { rootLayout: true }).server.code, /\$w\("head", .*, \{ before: "\\uE000head\\uE001" \}\)/);
+  });
+
+  test("a name written after it in another case still replaces it", () => {
+    assert.match(emitter.emit("case.tsx").server.code, /\.\.\.rest, HREF: undefined, href: undefined \}/);
   });
 });
