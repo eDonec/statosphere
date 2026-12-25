@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { definitions } from "../src/compiler/diagnostics/index.ts";
-import { repoRoot } from "./helpers/site.ts";
+import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
 describe("docs/reference/diagnostics.md", () => {
   const page = readFileSync(join(repoRoot, "docs", "reference", "diagnostics.md"), "utf8");
@@ -21,4 +21,58 @@ describe("docs/reference/diagnostics.md", () => {
   test("has a section, and so the anchor each printed link names, for every code", () => {
     assert.deepEqual([...page.matchAll(/^### (SS\d{4})$/gm)].map(([, code]) => code), [...definitions.keys()].sort());
   });
+});
+
+const pathLine = /^\*\*`([^`]+)`\*\*$/;
+
+function filesOf(page: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const [, title = "", text = ""] of page.matchAll(/^(\*\*`.+`\*\*)\n\n```\w*\n([\s\S]*?)^```$/gm)) files[pathLine.exec(title)?.[1] ?? title] = text;
+  return files;
+}
+
+const blocksOf = (page: string): string[] => [...page.matchAll(/^```text\n([\s\S]*?)^```$/gm)].map(([, text = ""]) => text);
+
+// The gzip sizes and the budgets, which count them, depend on the zlib of the Node that runs.
+const comparable = (report: string): string => report.replace(/^budgets.*$/m, "").replace(/\(\d+ B gzip\)/g, "").trim();
+
+const stato = (root: string, command: string) => spawnSync(process.execPath, [join(repoRoot, "dist", "cli", "main.js"), command], { cwd: root, encoding: "utf8" });
+
+for (const name of ["getting-started", "tutorial"]) {
+  test(`the site of docs/${name}.md builds from its code blocks and gives the report the page shows`, () => {
+    const page = readFileSync(join(repoRoot, "docs", `${name}.md`), "utf8");
+    const site = `docs-${name}`;
+    const root = writeSite(site, filesOf(page));
+    try {
+      const checked = stato(root, "check");
+      assert.equal(checked.status, 0, checked.stderr);
+      assert.equal(checked.stderr + checked.stdout, "");
+      const built = stato(root, "build");
+      assert.equal(built.status, 0, built.stderr);
+      const shown = blocksOf(page).filter((text) => /^budgets, /m.test(text)).at(-1) ?? "";
+      assert.equal(comparable(built.stderr), comparable(shown));
+      const listed = blocksOf(page).find((text) => text.startsWith("dist/"));
+      if (listed === undefined) return;
+      const written = readdirSync(join(root, "dist"), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+      assert.deepEqual(written.map((entry) => `dist${join(entry.parentPath, entry.name).slice(join(root, "dist").length).replaceAll("\\", "/")}`).sort(), listed.trim().split("\n").sort());
+    } finally {
+      removeSite(site);
+    }
+  });
+}
+
+test("every link between the docs names a page and a heading that exist", () => {
+  const folder = join(repoRoot, "docs");
+  const pages = ["getting-started.md", "tutorial.md", "concepts.md", "hosting.md", "testing.md", "tailwind.md", ...["runes", "config", "cli", "diagnostics"].map((name) => `reference/${name}.md`)];
+  const anchors = (file: string): Set<string> =>
+    new Set([...readFileSync(file, "utf8").matchAll(/^#+ (.+)$/gm)].map(([, heading = ""]) => heading.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "").replaceAll(" ", "-")));
+  for (const page of pages) {
+    const text = readFileSync(join(folder, page), "utf8");
+    for (const [, link = ""] of text.matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) {
+      const [path = "", anchor] = link.split("#");
+      const target = path === "" ? join(folder, page) : join(folder, page, "..", path);
+      assert.ok(existsSync(target), `${page} links to ${link}`);
+      if (anchor !== undefined) assert.ok(anchors(target).has(anchor), `${page} links to ${link}`);
+    }
+  }
 });

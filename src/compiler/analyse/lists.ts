@@ -193,7 +193,8 @@ function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client:
   }
   const key = findJsxAttribute(opening, "key");
   if (key !== undefined && (!client || keyOf(key) !== undefined)) return result;
-  reportAt(work, ss1301, opening.tagName, jsxTagName(opening));
+  const item = callback.parameters[0]?.name;
+  reportAt(work, ss1301, opening.tagName, jsxTagName(opening), item !== undefined && isIdentifier(item) ? item.text : "item");
   return undefined;
 }
 

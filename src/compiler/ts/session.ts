@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { isShorthandPropertyAssignment, type Node, type SourceFile, type SyntaxKind } from "typescript/ast";
 import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
@@ -65,9 +66,21 @@ function nodeKey(node: Node): string {
   return `${node.kind}:${node.pos}:${node.end}`;
 }
 
+const starterConfig = `{
+  "compilerOptions": {
+    "jsx": "preserve",
+    "jsxImportSource": "statosphere",
+    "types": ["statosphere"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true
+  }
+}`;
+
 export function openSession(tsconfigPath: string, options?: SessionOptions): Session {
   const config = resolve(tsconfigPath);
   const cwd = dirname(config);
+  if (!existsSync(config)) throw new Error(`There is no \`tsconfig.json\` in ${cwd}. Create it with this text:\n\n${starterConfig}`);
   const createApi = options?.createApi ?? startApi;
   let state: Open | undefined;
   let generation = 0;

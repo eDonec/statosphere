@@ -47,6 +47,37 @@ export default function Page() {
   }
 });
 
+test("controls that name no `value` report nothing", async ({ page }, info) => {
+  const site = `checks-controls-${info.project.name}`;
+  let project: DevProject | undefined;
+  try {
+    project = await openDev(
+      writeSite(site, {
+        ...devFiles,
+        "src/pages/index.tsx": `export function Controls() {
+  let on = $state(false);
+  return <p><input type="checkbox" checked={on} onChange={() => (on = !on)} /><input type="radio" checked={on} /><input type="button" disabled={on} /><input type="hidden" title={String(on)} /></p>;
+}
+export default function Page() {
+  return <Controls />;
+}
+`,
+      }),
+    );
+    const warnings: string[] = [];
+    page.on("console", (message) => {
+      if (/^SS\d/.test(message.text())) warnings.push(message.text());
+    });
+    await page.goto(project.url);
+    await expect(page.locator("[data-c]"), project.log.join("\n")).toHaveAttribute("data-enhanced", "");
+    await page.waitForTimeout(200);
+    expect(warnings).toEqual([]);
+  } finally {
+    await project?.close();
+    removeSite(site);
+  }
+});
+
 test("SS4005 names a key that is missing, `null` or `undefined`", async ({ page }, info) => {
   const site = `checks-missing-key-${info.project.name}`;
   const list = (name: string, key: string): string => `export function ${name}() {

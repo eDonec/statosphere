@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -1060,6 +1060,50 @@ describe("stato build", () => {
     const text = err.join("\n");
     assert.match(text, /^SS2010 {2}src\/pages\/index\.tsx:\d+:\d+$/m);
     assert.match(text, /\^\^\^\^/);
+  });
+
+  const failing = async (name: string, files: Record<string, string>, without: readonly string[] = [], command = "build"): Promise<string> => {
+    const root = siteOf(name, files);
+    for (const path of without) rmSync(join(root, path), { recursive: true });
+    const child = spawnSync(process.execPath, [join(repoRoot, "dist", "cli", "main.js"), command], { cwd: root, encoding: "utf8" });
+    assert.equal(child.status, 1);
+    return child.stderr;
+  };
+
+  test("a missing tsconfig.json is named once, with what to put in it", async () => {
+    const text = await failing("cli-no-tsconfig", {}, ["tsconfig.json"]);
+    assert.match(text, /^There is no `tsconfig\.json` in /);
+    assert.match(text, /"jsxImportSource": "statosphere"/);
+    assert.equal(text.split("tsconfig.json").length, 2);
+    assert.doesNotMatch(text, /^\s+at /m);
+  });
+
+  test("a missing pages folder says which page to create", async () => {
+    const text = await failing("cli-no-pages", {}, ["src/pages"]);
+    assert.match(text, /^There is no folder `src\/pages`\. Create `src\/pages\/index\.tsx`/);
+    assert.doesNotMatch(text, /ENOENT|^\s+at /m);
+  });
+
+  test("a mistake in the config prints no frames of the package", async () => {
+    const text = await failing("cli-no-site", { "stato.config.ts": "export default {};\n" });
+    assert.match(text, /site/);
+    assert.doesNotMatch(text, /^\s+at /m);
+  });
+
+  for (const command of ["build", "check"]) {
+    test(`stato ${command} names the module that imports a missing stylesheet`, async () => {
+      const text = await failing(`cli-no-css-${command}`, { "src/pages/index.tsx": `import "../sites.css";\n${indexPage("")}` }, [], command);
+      assert.match(text, /src\/pages\/index\.tsx:1:7/);
+      assert.match(text, /Could not resolve "\.\.\/sites\.css"/);
+      assert.doesNotMatch(text, /^\s+at /m);
+    });
+  }
+
+  test("pages with no root layout are reported once", async () => {
+    const root = siteOf("cli-no-layout", {});
+    rmSync(join(root, "src/pages/_layout.tsx"));
+    const result = await build({ root, workers: 2 });
+    assert.deepEqual(result.diagnostics.map((d) => d.code), ["SS2004"]);
   });
 });
 

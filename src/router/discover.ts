@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2001 from "../compiler/diagnostics/ss2001.ts";
@@ -91,6 +91,7 @@ export function discoverRoutes(
   root: string,
 ): { routes: readonly Route[]; diagnostics: readonly Diagnostic[] } {
   const prefix = relative(root, pagesDir).split(sep).join("/");
+  if (!existsSync(pagesDir)) throw new Error(`There is no folder \`${prefix}\`. Create \`${prefix}/index.tsx\`, which becomes the home page.`);
   const files: string[] = [];
   walk(pagesDir, prefix, files);
   return collectRoutes(files, prefix);

@@ -323,8 +323,15 @@ function clientIdentifiers(component: ComponentWork): Identifier[] {
   return found;
 }
 
-export function reportCaptureAssigned(work: Work, at: Node, name: string): void {
-  reportAt(work, ss1133, at, name);
+export function reportCaptureAssigned(work: Work, at: Node, name: string, initial?: string): void {
+  reportAt(work, ss1133, at, name, initial);
+}
+
+function initialOf(component: ComponentWork, start: number | undefined): string | undefined {
+  const declared = start === undefined ? undefined : declaredAt(component, start);
+  if (declared === undefined || !isIdentifier(declared.declaration.name)) return undefined;
+  const text = declared.initialiser.getText();
+  return text.includes("\n") ? undefined : text;
 }
 
 interface Found {
@@ -475,7 +482,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     if (name.class === "bundled" && !captured) bundled.push(id);
     if (name.class !== "instance" && name.class !== "iteration" && !captured) continue;
     if (assignmentOf(id) !== undefined) {
-      reportCaptureAssigned(work, id, id.text);
+      reportCaptureAssigned(work, id, id.text, initialOf(component, name.declaration?.start));
       continue;
     }
     const { chain, path, key: computed } = chainOf(work, id);
