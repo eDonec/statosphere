@@ -44,7 +44,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | T6 | B | The hook reads the config of the folder the tests run in, and does without one | Require it: a source package has none, and its tests need none |
 | T7 | S | The compiler of the hook runs in a worker thread, which the hook waits for | In the test's thread: `module.registerHooks` is synchronous and esbuild's plugins are not |
 | T8 | S | `docs/testing.md` is added to the design's list | A section of the tutorial: the reference for two public entry points needs a page |
-| T9 | S | The diagnostics page takes each example from the code's own fixture, run through the compiler | Examples by hand: they would drift from the messages |
+| T9 | S | The diagnostics page takes each example from the code's own fixture, run through the compiler; `SS2060` and the dev checks use sample values | Examples by hand: they would drift from the messages |
 | T10 | S | `test/docs.test.ts` builds the site of `docs/tutorial.md` from its code blocks | Trust the prose: the exit test depends on every line of it |
 | T11 | B | An error with no `SS` code says "is not supported" and names no milestone | Keep "no milestone builds it yet": milestones mean nothing to a site author |
 | T12 | B | Every command refuses a flag or a name it does not use, and `--help` and `--version` exist | Keep `build` and `preview` ignoring them: `stato build --port 3` looked as if it worked |
@@ -58,10 +58,11 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | `src/test/hook.ts` | Create | The `resolve` and `load` hooks, and the wait for the worker |
 | `src/test/compiler.ts` | Create | The worker: compiles a test file's modules, and the client chunks for `attach` |
 | `src/test/registry.ts` | Create | Which function is which live component |
-| `src/render/context.ts`, `src/render/serialize.ts` | Modify | Captures keep the component they belong to |
+| `src/render/context.ts`, `src/render/serialize.ts` | Modify | Captures keep the component they belong to and their place in the page |
+| `src/render/html.ts`, `src/render/index.ts`, `src/compiler/emit-server/index.ts`, `src/compiler/ts/nodes.ts` | Modify | JSX outside a component in a test |
 | `src/build/server-graph.ts` | Modify | The list of live components is shared with the hook, and a refusal comes before the error of what it emitted |
 | `package.json` | Modify | The `./test` and `./register` entries |
-| `src/compiler/analyse/*.ts`, `src/compiler/diagnostics/*.ts`, `src/compiler/plugin.ts`, `src/compiler/ts/session.ts`, `src/router/discover.ts`, `src/cli/*.ts` | Modify | The message review |
+| `src/compiler/analyse/*.ts`, `src/compiler/diagnostics/*.ts`, `src/compiler/plugin.ts`, `src/compiler/ts/session.ts`, `src/router/discover.ts`, `src/build/index.ts`, `src/dev/site.ts`, `src/cli/main.ts`, `src/cli/commands/*.ts` | Modify | The message review |
 | `src/dev/browser/checks.ts` | Modify | A false `SS4001` on a checkbox, found while writing the tutorial |
 | `scripts/gen-diagnostics-doc.ts` | Create | Writes the diagnostics page |
 | `docs/getting-started.md`, `docs/tutorial.md`, `docs/concepts.md`, `docs/hosting.md`, `docs/testing.md`, `docs/reference/*.md` | Create | The docs |
@@ -110,7 +111,7 @@ Milestone 7 measured 340 and 376 ms for edits, so nothing moved. No change of co
 
 Tried, and not kept: no CSS rebuild when no stylesheet changed gave about 10 ms, inside the spread of the runs; loading the server modules with `require` in place of `import` gave nothing.
 
-What would close the gap is to keep the models of the importers when the types a module exports did not change. That needs a rule for when two sets of exported types are the same, and a wrong rule gives stale output. It is a question for the owner, not for this pass.
+What would close the gap is to keep the models of the importers when the types a module exports did not change. That needs a rule for when two sets of exported types are the same, and a wrong rule gives stale output. It is a question for the owner (`SPEC.md` 28.1), not for this pass.
 
 ## Walked
 

@@ -77,6 +77,12 @@ class Frame implements RenderContext {
   }
 }
 
+interface Captured {
+  component: string;
+  json: string;
+  written: string;
+}
+
 class PageContext {
   readonly site: SiteInfo;
   ids = 0;
@@ -86,7 +92,8 @@ class PageContext {
   readonly diagnostics: Diagnostic[] = [];
   readonly reflected = new Set<string>();
   readonly components = new Map<string, { loads: Set<string>; bytes: number }>();
-  readonly captures: { component: string | undefined; json: string }[] = [];
+  readonly captures: string[] = [];
+  readonly instances: Captured[] = [];
   readonly inline: { scripts: string[]; styles: string[] } = { scripts: [], styles: [] };
 
   constructor(site: SiteInfo) {
@@ -108,8 +115,9 @@ class PageContext {
     this.components.set(id, component);
   }
 
-  captured(id: string, json: string): void {
-    this.captures.push({ component: id, json });
+  captured(id: string, json: string, written: string): void {
+    this.captures.push(json);
+    this.instances.push({ component: id, json, written });
     const component = this.components.get(id);
     if (component !== undefined) component.bytes += Buffer.byteLength(json);
   }
@@ -204,7 +212,13 @@ export function sourceHash(text: string): string {
 
 const hashes = (texts: readonly string[]): string[] => [...new Set(texts.map(sourceHash))].sort(compare);
 
-export function finish(ctx: RenderContext, html: string): { html: string; usage: Usage } {
+export interface Finished {
+  html: string;
+  usage: Usage;
+  captured(): { component: string; json: string }[];
+}
+
+export function finish(ctx: RenderContext, html: string): Finished {
   const page = stateOf(ctx);
   const ids = new Map<number, number>();
   const heads = new Set<number>();
@@ -231,9 +245,14 @@ export function finish(ctx: RenderContext, html: string): { html: string; usage:
       reflected: [...page.reflected].sort(compare),
       links: [...page.links].sort(compareLinks),
       captures: components.map(([component, { bytes }]) => ({ component, bytes })),
-      captureGzipBytes: page.captures.length === 0 ? 0 : gzipSync(page.captures.map(({ json }) => json).sort(compare).join("\n"), { level: 9 }).byteLength,
+      captureGzipBytes: page.captures.length === 0 ? 0 : gzipSync(page.captures.sort(compare).join("\n"), { level: 9 }).byteLength,
       inline: { scripts: hashes(page.inline.scripts.map(resolve)), styles: hashes(page.inline.styles.map(resolve)) },
       diagnostics: [...page.diagnostics],
     },
+    captured: () =>
+      page.instances
+        .map(({ component, json, written }) => ({ component, json: resolve(json), at: html.indexOf(written) }))
+        .sort((a, b) => a.at - b.at)
+        .map(({ component, json }) => ({ component, json })),
   };
 }

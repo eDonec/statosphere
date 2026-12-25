@@ -25,7 +25,6 @@ export function testedSite(): TestedSite {
   return site;
 }
 
-// `get` is called later, because a module registers its components before it has made them.
 export function registerComponent(id: string, name: string, get: () => unknown): void {
   names.set(id, name);
   components.push({ id, name, get });

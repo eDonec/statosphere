@@ -214,23 +214,21 @@ function syntaxMessage(file: string, source: string, start: number, text: string
   return { pluginName: syntaxErrorSource, text, location: { file, line, column, lineText: (source.split("\n")[line - 1] ?? "").trimEnd() } };
 }
 
-// esbuild counts lines in the emitted module, which starts with a line the author did not write.
 function placeInSource(root: string, errors: readonly Message[]): void {
-  for (const { location } of errors) {
-    if (location === null || (location.namespace !== "file" && location.namespace !== "")) continue;
+  for (const { location, pluginName } of errors) {
+    if (pluginName === syntaxErrorSource || location === null || (location.namespace !== "file" && location.namespace !== "")) continue;
     const path = resolve(root, location.file);
     if (!isTyped(path) || !existsSync(path)) continue;
     const { line } = location;
     const found = readFileSync(path, "utf8").split(/\r?\n/).flatMap((text, index) => (text === location.lineText ? [index + 1] : []));
     const nearest = found.sort((a, b) => Math.abs(a - line) - Math.abs(b - line))[0];
-    if (nearest === undefined) Object.assign(location, { line: 1, column: 0, lineText: "" });
+    if (nearest === undefined) Object.assign(location, { line: 0, column: 0, lineText: "" });
     else location.line = nearest;
   }
 }
 
-// A line that is only in the emitted module is left out, so the text then names the file alone.
 export function locatedText({ file, line, column, lineText }: NonNullable<Message["location"]>, text: string): string {
-  return lineText === "" ? `${file}\n\n${text}` : `${file}:${line}:${column + 1}\n\n  ${line} | ${lineText}\n\n${text}`;
+  return line === 0 ? `${file}\n\n${text}` : `${file}:${line}:${column + 1}\n\n  ${line} | ${lineText}\n\n${text}`;
 }
 
 function idsFor(ids: ReadonlyMap<string, string>, srcDir: string, path: string): string {

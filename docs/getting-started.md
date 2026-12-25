@@ -13,7 +13,7 @@ You write TypeScript, but you do not have to know it well: most of it is JavaScr
 
 ## Install
 
-StatoSphere is not on npm yet. Once it is, the install will be `npm install statosphere`. Until then, `npm install statosphere` fails with a 404, and you make the package yourself from a copy of its repository. You need access to that repository.
+StatoSphere is not on npm yet. Do not run `npm install statosphere` until it is. For now you make the package yourself from a copy of its repository. You need access to that repository.
 
 In the checkout of the repository, run:
 

@@ -252,7 +252,7 @@ The config file is bundled with esbuild on its own, before the site's builds, so
 | `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output                 |
 | `stato explain <name>` | Prints one component's server module, client module, markers and captures. Answers "what ships?"  |
 
-Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)). A command refuses a flag that does nothing for it. `stato --help` lists the commands with their flags and `stato --version` prints the version.
+Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)). A command refuses a flag or a name that does nothing for it. `stato --help` lists the commands with their flags and `stato --version` prints the version.
 
 `stato dev` defaults to `--port 5173` and `--host localhost`, and checks the `Host` header of every request by the rule below. A `--host` other than `localhost` prints a warning that source is exposed to the network. A port in use is an error.
 
@@ -1982,7 +1982,7 @@ SS1102  src/components/cart.tsx:14:5
 
 ### 23.1 For sites
 
-`statosphere/test` works with `node:test` or any runner:
+`statosphere/test` works with `node:test`, or with another runner that leaves the loading of modules to Node:
 
 ```ts
 import { render, attach } from "statosphere/test";
@@ -1990,11 +1990,11 @@ import { render, attach } from "statosphere/test";
 const { html, live, captures } = await render(<Counter start={5} />);
 ```
 
-- `render` takes one piece of JSX and returns a promise of the HTML, the live components used and the captures written. `html` is what a build writes for that JSX, ids and markers included; what `<Head>` holds is not in it. `live` holds the name of each live component, once, sorted. `captures` holds `{ component, values }` for each live instance that captures something, in the order they rendered, with `values` in slot order; a value that differs in each turn of a loop is on its own element, in `html`.
+- `render` takes one piece of JSX and returns a promise of the HTML, the live components used and the captures written. `html` is what a build writes for that JSX, ids and markers included; what `<Head>` holds is not in it. `live` holds the name of each live component, once, sorted. `captures` holds `{ component, values }` for each live instance that captures something, in document order, with `values` in slot order; a value that differs in each turn of a loop is on its own element, in `html`.
 - JSX in a module that imports `statosphere/test` may stand outside a component, as in the example above. It is evaluated when `render` writes it.
 - What stops a build stops `render`: the promise rejects with the diagnostic as `stato build` prints it. A warning goes to standard error.
 - `attach(element, Component)` runs the compiled client function on a DOM element. The DOM comes from the test's environment: a DOM library the project chooses, whose `document` and other globals the test sets first. It returns a promise that resolves when the function has returned. The element must be the root of an instance of the component. The function is the one a build ships, so `load`, `data-enhanced` and the other components inside the root are the page entry's work and are left to the test. A test in a real browser needs neither function: it opens a page of `stato preview`.
-- `statosphere/register` is a Node module hook that compiles `.tsx` on import, so tests need no bundler: `node --import statosphere/register --test "src/**/*.test.tsx"`. It compiles every TypeScript module of the site a test reaches, and gives imported stylesheets, assets and behaviours the values a build gives them. It works in a runner that loads modules with Node's own loader.
+- `statosphere/register` is a Node module hook that compiles `.tsx` on import, so tests need no bundler: `node --import statosphere/register --test "src/**/*.test.tsx"`. It compiles every TypeScript module of the site a test reaches, and gives imported stylesheets, assets and behaviours the values a build gives them. It compiles each module by itself, so a type a module passes on needs the word `type`, which a build does not ask for. It works in a runner that loads modules with Node's own loader.
 - The hook reads `stato.config.ts` and `tsconfig.json` from the folder the tests run in. Without a config file it uses the defaults of [5.3](#53-statoconfigts), with `http://localhost` as `site`.
 - A test file is compiled as a page is: a component is live because of its own code, or because a component the test file reaches passes it a live prop ([8.12](#812-live-props)). Each module is compiled once in a process, for the first file that reaches it.
 - Server and client code are separate copies in a test, as they are in a site. After `attach`, a store the test imports still has its first value.
@@ -2116,6 +2116,8 @@ On a 200-component, 500-page site on a current laptop, with or without plugins i
 
 Type queries cross a process boundary to the native compiler. A spike measured that round trip at a few milliseconds per edited module, far inside the first two targets ([section 28](#28-open-questions)).
 
+The target for edits is not met. Milestone 8 measured 348 ms without plugins and 370 ms with them (2026-12-25): an edit to a page takes 228 ms, and one to a component 358 ms, because every module that imports the component is analysed again ([28.1](#281-open)).
+
 ### 25.4 Speed in the browser
 
 The output is as close to hand-written HTML and JavaScript as the compiler can make it, and that is measured. For every operation js-framework-benchmark times, the median of `examples/js-framework-benchmark` is at most 5% above the median of that project's own `vanillajs` entry, taken in the same run on the same idle machine. The aim is 2%. The target holds for each operation alone, not for their mean. It is not met: Milestone 8B ([26](#26-milestones)) brought the ratios from between 1.13 and 18.6 to between 1.00 and 1.07, and its file names what is left.
@@ -2234,6 +2236,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 7. **Internationalisation.** Whether the `[locale]` pattern is enough or routing needs to know about languages (alternate links, per-locale 404s).
 8. **Reserved attribute prefix.** `data-c`, `data-r` and the others are short but could collide with a site's own attributes. `SS1012` reports the collision; a configurable prefix would avoid it.
 9. **Live components in conditional branches.** A branch cannot contain a live root (`SS1320`), so `{data && <Results data={data} />}` with a live `Results` is refused and the markup must be host elements or sit under a `hidden` binding. Supporting it needs the page entry to attach roots inside templates, and a child that tolerates being rendered before its live props have a value.
+10. **Models of importers after an edit.** An edit to a component analyses every module that imports it again, because types cross module bodies. Keeping those models while the types the component exports stay the same would bring edits towards the target of [25.3](#253-speed-targets). It needs a rule for when two sets of exported types are the same, and a wrong rule gives stale output.
 
 ### 28.2 Decided
 
@@ -2465,4 +2468,5 @@ The answers below were chosen by Milestone 8 with the owner away. Each is a prop
 - **What `render` returns.** The bytes of a build, names of live components, and captures by instance ([23.1](#231-for-sites)).
 - **What `attach` runs.** The client function of a build, on a DOM the test provides, and nothing of the page entry ([23.1](#231-for-sites)).
 - **What the hook compiles.** Every TypeScript module of the site, with the config of the folder the tests run in ([23.1](#231-for-sites)).
+- **What a command refuses.** A flag or a name it has no use for; and `--help` and `--version` exist ([5.4](#54-cli)).
 - **Constructs with no `SS` code.** Their error says that they are not supported, and names no milestone ([26](#26-milestones)).
