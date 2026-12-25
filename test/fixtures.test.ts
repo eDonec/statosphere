@@ -99,6 +99,15 @@ const emitter = openEmitter("fixtures-parse", {
   ].join("\n"),
   "unit/outside-head.tsx":
     'import { Head } from "statosphere";\n\nexport const head = <Head><title>T</title></Head>;\n',
+  "unit/outside-test.tsx": [
+    'import { render } from "statosphere/test";',
+    "function Note({ n }: { n: number }) {",
+    "  return <p>{n}</p>;",
+    "}",
+    "export const one = () => render(<Note n={1} />);",
+    "export const two = async () => render(<Note n={await Promise.resolve(2)} />);",
+    "",
+  ].join("\n"),
   "unit/outside-plain.tsx": [
     "const plain = <p class=\"x\">{1}</p>;",
     "",
@@ -731,6 +740,12 @@ describe("emit-server", () => {
       );
     });
   }
+
+  test("JSX outside a component of a module that imports the test helpers waits for the render context", () => {
+    const { code } = emitter.emit("unit/outside-test.tsx").server;
+    assert.ok(code.includes("render($j(($ctx: RenderContext) => $h($k(Note, { n: 1 }))));"), code);
+    assert.ok(code.includes("render($j(async ($ctx: RenderContext) => $h($k(Note, { n: await Promise.resolve(2) }))));"), code);
+  });
 
   test("an empty <style> outside a component needs no render context and compiles", () => {
     assert.ok(emitter.emit("unit/outside-empty-style.tsx").server.code.includes('const css = $h("<style></style>");'));

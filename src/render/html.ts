@@ -65,6 +65,13 @@ export function $h(...parts: readonly Part[]): Html {
   return new Html(join(parts));
 }
 
+export function $j(make: (ctx: RenderContext) => Html | Promise<Html>): Html {
+  return new Html((ctx) => {
+    const made = make(ctx);
+    return made instanceof Promise ? made.then(({ html }) => write(html, ctx)) : write(made.html, ctx);
+  });
+}
+
 type Component = (props: object, ctx: RenderContext, load?: string, own?: string) => unknown;
 
 export function $k(tag: unknown, props: object, load?: string, own?: string): Part {

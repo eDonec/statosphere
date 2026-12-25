@@ -10,10 +10,12 @@ import {
   type CallExpression,
   type ComponentFunction,
   findJsxAttribute,
+  isAwaitExpression,
   isBlock,
   isCallExpression,
   isComponentFunction,
   isExpressionStatement,
+  isFunctionLikeDeclaration,
   isIdentifier,
   isImportDeclaration,
   isJsxAttribute,
@@ -30,6 +32,7 @@ import {
   type SourceFile,
   significant,
   headImportNames,
+  importsTestHelpers,
   unwrapAll,
   walk,
 } from "../ts/nodes.ts";
@@ -88,15 +91,32 @@ function refuseContextOutsideComponents(
   components: ReadonlySet<Node>,
   tags: readonly TagUse[],
   headNames: ReadonlySet<string>,
-): void {
+): ReadonlySet<Node> {
+  const inTests = new Set<Node>();
+  const test = importsTestHelpers(tree);
   walk(tree, (node) => {
     if (components.has(node)) return false;
+    if (test && isJsxElementLike(node)) {
+      inTests.add(node);
+      return false;
+    }
     const use = contextUse(node, tags, headNames);
     if (use !== undefined) {
       fail(source, file, node, `${use} needs the render context, so JSX that uses it must be inside a component function.`);
     }
     return undefined;
   });
+  return inTests;
+}
+
+function awaits(root: Node): boolean {
+  let found = false;
+  walk(root, (node) => {
+    if (isFunctionLikeDeclaration(node)) return false;
+    found ||= isAwaitExpression(node);
+    return undefined;
+  });
+  return found;
 }
 
 function indentBefore(source: string, offset: number): string | undefined {
@@ -220,7 +240,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     return undefined;
   });
   const headNames = headImportNames(tree);
-  refuseContextOutsideComponents(tree, source, file, new Set(components), tags, headNames);
+  const inTests = refuseContextOutsideComponents(tree, source, file, new Set(components), tags, headNames);
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
   const usedText = (fn: Node): string => {
     const reflects = liveStarts.get(fn.getStart())?.reflects ?? [];
@@ -298,7 +318,15 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
 
   const plain = (node: Node): (() => void) | undefined => {
-    if (isJsxElementLike(node)) return () => emitJsx(e, node);
+    if (isJsxElementLike(node)) {
+      if (!inTests.has(node)) return () => emitJsx(e, node);
+      return () => {
+        e.helpers.add("$j");
+        out.insert(`$j(${awaits(node) ? "async " : ""}($ctx: RenderContext) => `);
+        emitJsx(e, node);
+        out.insert(")");
+      };
+    }
     const rune = runeOf(node);
     if (rune === "$id") return () => out.insert("$ctx.id()");
     if ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression)) {
@@ -401,7 +429,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const body = out.finish();
 
   const names = [...e.helpers].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  if (components.length > 0) names.push("type RenderContext");
+  if (components.length > 0 || inTests.size > 0) names.push("type RenderContext");
   const header = names.length === 0 ? "" : `import { ${names.join(", ")} } from "statosphere/render";\n`;
   return {
     code: header + body.text,

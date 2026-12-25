@@ -78,6 +78,7 @@ export interface ServerPluginOptions {
   root: string;
   srcDir: string;
   routes: readonly Route[];
+  pages?: readonly string[];
   rootLayout: string | undefined;
   session: Session;
   queries: Queries;
@@ -263,7 +264,7 @@ async function loadAsset(
 
 function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const { root, srcDir, record, session, queries } = options;
-  const pages = new Set(options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
+  const pages = new Set(options.pages ?? options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
   const siblings = options.siblings ?? createSiblingCache(() => true);
   const direct = new Map<string, Promise<(string | undefined)[]>>();

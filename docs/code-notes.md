@@ -346,7 +346,7 @@ Terms are defined in `SPEC.md` section 3.
   `$ctx.used($file);` goes right after a block body's `{`, on its own line with the first statement's indentation when that statement starts a line; an expression body becomes `($ctx.used($file), <body>)`.
 - `emitServer` no longer refuses constructs of later milestones: `analyse` runs before it, in the plugin and in `test/helpers/emit.ts`, and throws those refusals (see "Analyse").
   A spread attribute on a component is compiled as an object spread.
-- `emitServer` also throws a plain `Error` for a use of the render context outside every component function: `$id()`, a component call, `<Head>`, or a URL attribute, since `$u` takes `$ctx`; JSX inside a function nested in a component is inside it.
+- `emitServer` also throws a plain `Error` for a use of the render context outside every component function: `$id()`, a component call, `<Head>`, or a URL attribute, since `$u` takes `$ctx`; in a module that imports `statosphere/test` such JSX is wrapped in `$j(($ctx) => …)` instead, which `render` calls with its context; JSX inside a function nested in a component is inside it.
   Without this the emitted code would compile and then fail at render with a `ReferenceError` for `$ctx`.
 - A component whose first parameter is a rest parameter is refused the same way, because `$ctx` cannot follow a rest parameter.
 - `use` and `load` are left out of an element's attributes; `$use(...)` follows them, like `$c(...)` on a live root, so `data-c`, `data-p` and `data-l` come last.
@@ -866,3 +866,12 @@ Terms are defined in `SPEC.md` section 3.
 - `biome.json` leaves out `.claude/worktrees`, where an agent's git worktree holds its own copy of `biome.json`, which Biome refuses as a second root configuration.
 - `biome.json` turns off Biome's formatter and its assist actions, because the repository uses no formatter and no tool rewrites the source's layout or import order.
 - `tsconfig.check.json` extends `tsconfig.json`, emits nothing, and allows `.ts` import extensions, because tests and scripts import `src/` files by their `.ts` path and Node runs them by stripping types.
+
+## Test helpers (`src/test/`)
+
+- `module.registerHooks` calls its hooks synchronously and an esbuild plugin is asynchronous, so the compiler is a worker thread (`compiler.ts`) and `ask` in `hook.ts` blocks on `Atomics.wait` until it has answered. The answer comes over a `MessagePort`, read with `receiveMessageOnPort`, because a blocked thread runs no event handler.
+- The worker is started with `execArgv: []`. It would otherwise inherit `--import statosphere/register` and register the hook in itself.
+- The first site module Node asks for is the entry of one esbuild bundle, whose output is thrown away: the bundle is run for what the server plugin compiles and for where esbuild resolves each import. Node then gets every module by itself, so `import.meta.url` is right and a module two test files import exists once.
+- What each plugin loads is caught by wrapping its `onLoad` (`recording`), so a file a site's own plugin compiles works in a test too.
+- A module with a live component gets one more line for each, which tells `registry.ts` which function has which id. `attach` finds the client chunk by that function.
+- The client chunks are built once for all components known so far, and are served from memory under `stato-client://`. They share one copy of a store, as on a page.
