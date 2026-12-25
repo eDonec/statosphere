@@ -57,11 +57,6 @@ function partsOf({ analysis, component }: Found, server: string): [title: string
 }
 
 export async function explain(cwd: string, names: readonly string[], flags: Flags, io: Io): Promise<number> {
-  const extra = Object.keys(flags).find((flag) => flag !== "config");
-  if (extra !== undefined) {
-    io.err(`stato explain takes --config and no other flag, got --${extra}.`);
-    return 1;
-  }
   const [name] = names;
   if (name === undefined || names.length > 1) {
     io.err(`stato explain takes one name, a component's or <file>#<name>, got ${names.length}.`);

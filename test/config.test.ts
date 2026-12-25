@@ -311,3 +311,27 @@ test("an unknown flag exits with code 1", async () => {
   assert.equal(await main(["dev", "--sourcemap"], io), 1);
   assert.match(lines.join("\n"), /--sourcemap/);
 });
+
+for (const [argv, refused] of [
+  [["build", "--port", "3"], "--port"],
+  [["preview", "--emit", "headers"], "--emit"],
+  [["explain", "Counter", "--level", "1"], "--level"],
+  [["build", "extra"], "extra"],
+] as const) {
+  test(`${argv.join(" ")} is refused`, async () => {
+    const { lines, io } = capture();
+    assert.equal(await main(argv, io), 1);
+    assert.equal(lines.length, 1);
+    assert.ok(lines[0]?.startsWith(`stato ${argv[0]} takes `) && lines[0].includes(refused), lines[0]);
+  });
+}
+
+test("--help and --version print to standard output and exit with code 0", async () => {
+  const out: string[] = [];
+  const io = { out: (line: string) => out.push(line), err: () => assert.fail("nothing goes to standard error") };
+  assert.equal(await main(["--help"], io), 0);
+  for (const name of ["dev", "build", "preview", "check", "explain"]) assert.match(out.join("\n"), new RegExp(`^  stato ${name}\\b`, "m"));
+  out.length = 0;
+  assert.equal(await main(["--version"], io), 0);
+  assert.match(out.join("\n"), /^\d+\.\d+\.\d+$/);
+});

@@ -13,8 +13,6 @@ import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
 import { projectOf, sourceOf, syntaxErrorsOf } from "./build.ts";
 
-const allowed: ReadonlySet<string> = new Set(["config"]);
-
 function typeErrors(session: Session, root: string): string[] {
   const found = [...session.diagnostics()].sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start);
   return found.map((d) => {
@@ -65,10 +63,5 @@ export async function compileSite(cwd: string, config: string | undefined, io: I
 }
 
 export async function check(cwd: string, flags: Flags, io: Io): Promise<number> {
-  const extra = Object.keys(flags).find((flag) => !allowed.has(flag));
-  if (extra !== undefined) {
-    io.err(`stato check takes --config and no other flag, got --${extra}.`);
-    return 1;
-  }
   return (await compileSite(cwd, flags.config, io, { types: true })) === undefined ? 1 : 0;
 }

@@ -22,11 +22,17 @@ export function syntaxErrorsOf(error: unknown): string[] {
   return messages.flatMap(({ text, location: at }) => (at === null ? [] : [`${at.file}:${at.line}:${at.column + 1}\n\n  ${at.line} | ${at.lineText}\n\n${text}`]));
 }
 
+const packageFolder = join(import.meta.dirname, "..", "..");
+const isToolFrame = (line: string): boolean =>
+  !/:\d+:\d+\)?$/.test(line) || /\bnode:|\bnode_modules[\\/]esbuild[\\/]/.test(line) || line.replaceAll("\\", "/").includes(packageFolder.replaceAll("\\", "/"));
+
 function describeError(error: unknown): string {
   const syntax = syntaxErrorsOf(error);
   if (syntax.length > 0) return syntax.join("\n\n");
   if (!(error instanceof Error)) return String(error);
-  const frames = (error.stack ?? "").split("\n").filter((line) => /^\s+at /.test(line));
+  const stack = error.stack ?? "";
+  const isMessage = /^Error\b/.test(stack);
+  const frames = stack.split("\n").filter((line) => /^\s+at /.test(line) && !(isMessage && isToolFrame(line)));
   return [error.message, ...frames].join("\n");
 }
 
