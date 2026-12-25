@@ -12,7 +12,7 @@ The output of `stato build` is a folder of files. Nothing runs on the server. Al
 
 A site is complete at level 1. Level 2 improves it. `stato preview --level 0`, `1` or `2` lets you try your site on each.
 
-Whatever the level, `.js` files must be sent as `text/javascript`. Browsers do not run a module script with another type.
+Whatever the level, `.js` files must be sent with a JavaScript type: `text/javascript`, or the older `application/javascript`. Browsers do not run a module script with a type such as `text/plain`.
 
 ## `urls`
 
@@ -124,7 +124,7 @@ After the upload, check the type of a script. The names of your files are in `di
 curl -I https://example.com/_stato/counter-4F1A2B3C.js
 ```
 
-`Content-Type` must be `text/javascript`. The tool guesses it from settings of your computer, which are sometimes wrong. If so, upload the scripts again with `--content-type text/javascript`.
+`Content-Type` must be `text/javascript` or `application/javascript`. The tool guesses it from settings of your computer, which are sometimes wrong. If so, upload the scripts again with `--content-type text/javascript`.
 
 ### What a bucket cannot do
 

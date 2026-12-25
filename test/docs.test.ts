@@ -61,6 +61,20 @@ for (const name of ["getting-started", "tutorial"]) {
   });
 }
 
+test("the first example of docs/testing.md passes on the component of docs/getting-started.md", () => {
+  const read = (name: string): string => readFileSync(join(repoRoot, "docs", `${name}.md`), "utf8");
+  const example = /^```tsx\n([\s\S]*?)^```$/m.exec(read("testing"))?.[1] ?? "";
+  const root = writeSite("docs-testing", { ...filesOf(read("getting-started")), "src/components/counter.test.tsx": example });
+  try {
+    const { NODE_TEST_CONTEXT: _context, ...env } = process.env;
+    const run = spawnSync(process.execPath, ["--import", "statosphere/register", "--test", "src/components/counter.test.tsx"], { cwd: root, env, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /pass 1/);
+  } finally {
+    removeSite("docs-testing");
+  }
+});
+
 test("every link between the docs names a page and a heading that exist", () => {
   const folder = join(repoRoot, "docs");
   const pages = ["getting-started.md", "tutorial.md", "concepts.md", "hosting.md", "testing.md", "tailwind.md", ...["runes", "config", "cli", "diagnostics"].map((name) => `reference/${name}.md`)];
