@@ -4,7 +4,7 @@ import type { BuildFailure } from "esbuild";
 import { build as runBuild } from "../../build/index.ts";
 import { jsonReport, textReport } from "../../build/report.ts";
 import { type Diagnostic, format } from "../../compiler/diagnostics/index.ts";
-import { syntaxErrorSource } from "../../compiler/plugin.ts";
+import { locatedText, syntaxErrorSource } from "../../compiler/plugin.ts";
 import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
 
@@ -28,7 +28,7 @@ export function isSyntaxError(error: unknown): boolean {
 export function locatedErrorsOf(error: unknown): string[] {
   const messages = (error as Partial<BuildFailure> | null)?.errors;
   if (!Array.isArray(messages) || !messages.every(({ pluginName, location }) => location !== null && (pluginName === syntaxErrorSource || pluginName === ""))) return [];
-  return messages.flatMap(({ text, location: at }) => (at === null ? [] : [`${at.file}:${at.line}:${at.column + 1}\n\n  ${at.line} | ${at.lineText}\n\n${text}`]));
+  return messages.flatMap(({ text, location: at }) => (at === null ? [] : [locatedText(at, text)]));
 }
 
 const packageFolder = join(import.meta.dirname, "..", "..");

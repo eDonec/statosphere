@@ -875,3 +875,7 @@ Terms are defined in `SPEC.md` section 3.
 - What each plugin loads is caught by wrapping its `onLoad` (`recording`), so a file a site's own plugin compiles works in a test too.
 - A module with a live component gets one more line for each, which tells `registry.ts` which function has which id. `attach` finds the client chunk by that function.
 - The client chunks are built once for all components known so far, and are served from memory under `stato-client://`. They share one copy of a store, as on a page.
+- The first line of a compiled module registers its live components with `statosphere/test`, each with a function that returns it. It cannot wait for the end of the module: a test file may `await` its tests, and they would run first.
+- The main thread sleeps in `Atomics.wait` while the compiler works, so it hears no `error` or `exit` event of the worker. The worker therefore answers for its own death (`dead: true`), and the next request opens a new one.
+- `placeInSource` (`src/compiler/plugin.ts`) moves an esbuild error from the emitted line to the author's by its text, taking the nearest equal line. A line that is only in the emitted module gives the file alone. When every such error is in a module the compiler refused, the server graph reports the refusals and drops the errors.
+

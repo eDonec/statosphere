@@ -46,7 +46,7 @@ test("the counter starts where it is told to", async () => {
 | Field      | Holds |
 | ---------- | ----- |
 | `html`     | The HTML, with the ids and markers of a build. What a component puts in `<Head>` is not in it |
-| `live`     | The names of the live components, each once, sorted. An empty list means that no script ships |
+| `live`     | The names of the live components, each once, sorted. An empty list means that no component ships a script. A [behaviour](reference/runes.md#behaviours) given with `use` is not a component and is not listed |
 | `captures` | For each live instance that sends values to the browser, its component and those values |
 
 `live` and `captures` are worth a test of their own. They fail when a component that was static starts to ship a script, or when a whole record goes into the page where one field was meant to.
@@ -95,5 +95,6 @@ Layout, focus, stylesheets and the way a page starts its scripts need a real bro
 
 ## Limits
 
+- The hook compiles each file by itself. A type that a file passes on needs the word `type`, as in `export { type Shape, area } from "./shape"`, although a build does without it. With `"isolatedModules": true` in `tsconfig.json`, `stato check` finds the places.
 - The hook works where Node loads the modules itself: `node --test` and other runners that leave loading to Node. A runner with a loader of its own, such as Vitest or Jest, does not use it.
 - A component can be live only because a parent passes it state. In a test it is live if a component your test file reaches does so.

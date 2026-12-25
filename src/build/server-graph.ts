@@ -1,6 +1,6 @@
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { build as bundle, type BuildContext, type BuildOptions, context, type Metafile } from "esbuild";
+import { build as bundle, type BuildContext, type BuildFailure, type BuildOptions, context, type Metafile } from "esbuild";
 import { behaviourOf, fiveLetterIds, idKey } from "../compiler/analyse/ids.ts";
 import type { ModelCache } from "../compiler/analyse/cache.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
@@ -220,7 +220,16 @@ export function createServerGraph(
 
   return {
     async rebuild() {
-      const result = await build();
+      let result: Awaited<ReturnType<typeof build>>;
+      try {
+        result = await build();
+      } catch (error) {
+        const refused = new Set(record.diagnostics.filter((d) => d.severity === "error").map((d) => d.file));
+        const errors = (error as Partial<BuildFailure>).errors ?? [];
+        // What a refused module emits is not worth an error of its own.
+        if (errors.length === 0 || !errors.every(({ pluginName, location }) => pluginName === "" && location !== null && refused.has(location.file))) throw error;
+        return { entryUrl: "", written: [], inputs: new Set(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack };
+      }
       const outputs = Object.entries(result.metafile.outputs);
       const entryOutput = outputs.find(([, output]) => output.entryPoint === renderEntryPath)?.[0];
       if (entryOutput === undefined) throw new Error("The server build wrote no render entry.");

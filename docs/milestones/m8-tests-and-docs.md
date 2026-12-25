@@ -59,7 +59,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | `src/test/compiler.ts` | Create | The worker: compiles a test file's modules, and the client chunks for `attach` |
 | `src/test/registry.ts` | Create | Which function is which live component |
 | `src/render/context.ts`, `src/render/serialize.ts` | Modify | Captures keep the component they belong to |
-| `src/build/server-graph.ts` | Modify | The list of live components is shared with the hook |
+| `src/build/server-graph.ts` | Modify | The list of live components is shared with the hook, and a refusal comes before the error of what it emitted |
 | `package.json` | Modify | The `./test` and `./register` entries |
 | `src/compiler/analyse/*.ts`, `src/compiler/diagnostics/*.ts`, `src/compiler/plugin.ts`, `src/compiler/ts/session.ts`, `src/router/discover.ts`, `src/cli/*.ts` | Modify | The message review |
 | `src/dev/browser/checks.ts` | Modify | A false `SS4001` on a checkbox, found while writing the tutorial |
@@ -84,16 +84,36 @@ No new code and no new fixture folder.
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| A `.test.tsx` file runs under `node --test` with the hook, and `render` gives the bytes of a build | pass | |
-| `attach` runs a component on a DOM library | pass | |
-| `docs/reference/diagnostics.md` is what its generator writes | pass | |
-| The site of the tutorial builds from its code blocks | pass | |
-| A new user builds the tutorial site from the docs alone and uploads it by hand | pass | |
-| The byte ceilings of 25.1 | unchanged, met | |
+| A `.test.tsx` file runs under `node --test` with the hook, and `render` gives the bytes of a build | pass | Pass: `test/test-helpers.test.ts`, and the first example of `docs/testing.md` in `test/docs.test.ts` |
+| `attach` runs a component on a DOM library | pass | Pass with happy-dom, by hand, from the packed package. The test in the repository uses a stand-in, since a DOM library would be a new dependency |
+| `docs/reference/diagnostics.md` is what its generator writes | pass | Pass: `test/docs.test.ts` |
+| The site of the tutorial builds from its code blocks | pass | Pass, with the sizes and the file list the page shows |
+| A new user builds the tutorial site from the docs alone and uploads it by hand | pass | Pass by an agent that had only the docs and the packed package. **No person has walked it.** See "Walked" |
+| The byte ceilings of 25.1 | unchanged, met | Unchanged, met |
 | `npm run verify` | green | |
-| `npm run bench`, on an idle machine: cold start, edits and full build of the bench site | the targets of `SPEC.md` 25.3 | |
+| `npm run bench`, on an idle machine: cold start, edits and full build of the bench site | the targets of `SPEC.md` 25.3 | **Edits miss their target.** See "Performance pass" |
+
+### Performance pass
+
+`npm run bench`, 2026-12-25, on the Windows laptop. Runs differ: earlier the same day edits took 550 and 395 ms without and with plugins, and 402 ms in a run between.
+
+| | Target | Without plugins | With plugins |
+| - | ------ | --------------- | ------------ |
+| Cold start to the first page | under 3 s | 1612 ms | 1733 ms |
+| Edits, 95th percentile | 300 ms | **348 ms** | **370 ms** |
+| Full build | under 20 s | 3111 ms | 3294 ms |
+
+Milestone 7 measured 340 and 376 ms for edits, so nothing moved. No change of code came out of this pass. A page edit is inside the target (228 ms). An edit to a component is not (358 ms), and the profile shows why:
+
+- The server build takes about 155 of some 280 ms, against 70 for a page. The component has about 40 importers on the bench site. Each is analysed and written again, because a type can cross a module's body ([the model cache](../code-notes.md)). An edit to a handler does this too, and then writes no file.
+- TypeScript takes 11 to 18 ms to take in the change, and its answers for the 40 importers about 35 ms more.
+
+Tried, and not kept: no CSS rebuild when no stylesheet changed gave about 10 ms, inside the spread of the runs; loading the server modules with `require` in place of `import` gave nothing.
+
+What would close the gap is to keep the models of the importers when the types a module exports did not change. That needs a rule for when two sets of exported types are the same, and a wrong rule gives stale output. It is a question for the owner, not for this pass.
 
 ## Walked
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
+| 2026-12-25 | `95473d5` | An agent with the docs and the package, and nothing else | The site was built, copied by hand to a folder in the order the tutorial gives, and served by `python -m http.server`. The filter, the wanted list, every link and the pages without script worked in Chromium. Not tried: a real host, a bucket, another system than Windows. What it stumbled on was fixed after: the examples of `docs/testing.md` used a component the docs never showed, the fix of `SS1301` named a field the row did not have, and two pages said too much |

@@ -34,7 +34,7 @@ export interface CompiledModule {
 export type CompilerAnswer =
   | { ok: true; kind: "modules"; root: string; info: SiteInfo; modules: readonly CompiledModule[] }
   | { ok: true; kind: "client"; entries: ReadonlyMap<string, string>; files: ReadonlyMap<string, string> }
-  | { ok: false; message: string };
+  | { ok: false; message: string; dead?: true };
 
 export interface CompilerData {
   root: string;
@@ -99,7 +99,7 @@ function recording(plugin: Plugin, root: string, loaded: Map<string, Loaded>): P
 }
 
 const knownLine = ({ id, name }: LiveComponent): string =>
-  `$known(${JSON.stringify(id)}, ${JSON.stringify(name)}, ${/^[A-Za-z_$][\w$]*$/.test(name) ? `typeof ${name} === "undefined" ? undefined : ${name}` : "undefined"});`;
+  `$known(${JSON.stringify(id)}, ${JSON.stringify(name)}, () => { try { return ${/^[A-Za-z_$][\w$]*$/.test(name) ? name : "undefined"}; } catch {} });`;
 
 function createCompiler(root: string) {
   const models = new Map<string, Analysis>();
@@ -135,7 +135,7 @@ function createCompiler(root: string) {
       models: found,
       ids,
     });
-    const { metafile } = await esbuild({
+    const built = await esbuild({
       absWorkingDir: root,
       entryPoints: [renderEntryPath],
       bundle: true,
@@ -149,7 +149,11 @@ function createCompiler(root: string) {
       metafile: true,
       logLevel: "silent",
       plugins: [compiler, ...siteResolve.plugins].map((plugin) => recording(plugin, root, loaded)),
+    }).catch((error: unknown) => {
+      check(root, record.diagnostics);
+      throw error;
     });
+    const { metafile } = built;
     check(root, record.diagnostics);
     const live = liveRegistry({ models: found, behaviours: record.behaviours, root, srcDir, ids });
     return { metafile, record, found, loaded, live };
@@ -177,10 +181,10 @@ function createCompiler(root: string) {
       const { source } = found.get(input) ?? {};
       const written = record.codes.get(input);
       const known = live.filter((component) => component.file === input && component.behaviour !== true);
-      const registered = known.length === 0 ? "" : `\nimport { registerComponent as $known } from ${JSON.stringify(registryUrl)};\n${known.map(knownLine).join("\n")}`;
-      const contents = source === undefined || written === undefined ? own.contents : withSourceMap(basename(input), source, written + registered, record.ranges.get(input) ?? []);
+      const registered = known.length === 0 ? "" : `import { registerComponent as $known } from ${JSON.stringify(registryUrl)}; ${known.map(knownLine).join(" ")} `;
+      const contents = source === undefined || written === undefined ? own.contents : withSourceMap(basename(input), source, written, record.ranges.get(input) ?? []);
       const { code } = await transform(contents, { loader: own.loader, format: "esm", target: "node22", define: { $dev: "false" }, sourcemap: "inline", sourcefile: basename(input) });
-      return code;
+      return registered + code;
     };
 
     const inputs = Object.entries(metafile.inputs).filter(([input]) => input !== renderEntryPath);
@@ -215,9 +219,19 @@ function messageOf(error: unknown): string {
 const { root, lock, port } = workerData as CompilerData;
 const flag = new Int32Array(lock);
 const answer = createCompiler(root);
-port.on("message", async (request: CompilerRequest) => {
-  const result = await answer(request).catch((error: unknown): CompilerAnswer => ({ ok: false, message: messageOf(error) }));
+const reply = (result: CompilerAnswer): void => {
   port.postMessage(result);
   Atomics.store(flag, 0, 1);
   Atomics.notify(flag, 0);
+};
+const stopped = (error: unknown): void => {
+  reply({ ok: false, message: messageOf(error), dead: true });
+  process.removeAllListeners("exit");
+  process.exit(1);
+};
+process.on("uncaughtException", stopped);
+process.on("unhandledRejection", stopped);
+process.on("exit", (code) => reply({ ok: false, message: `The compiler of statosphere/register stopped with exit code ${code}. Something it loads, such as stato.config.ts or a plugin, may have ended the process.`, dead: true }));
+port.on("message", async (request: CompilerRequest) => {
+  reply(await answer(request).catch((error: unknown): CompilerAnswer => ({ ok: false, message: messageOf(error) })));
 });

@@ -482,7 +482,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     if (name.class === "bundled" && !captured) bundled.push(id);
     if (name.class !== "instance" && name.class !== "iteration" && !captured) continue;
     if (assignmentOf(id) !== undefined) {
-      reportCaptureAssigned(work, id, id.text, initialOf(component, name.declaration?.start));
+      reportCaptureAssigned(work, id, id.text, name.class === "instance" ? initialOf(component, name.declaration?.start) : undefined);
       continue;
     }
     const { chain, path, key: computed } = chainOf(work, id);

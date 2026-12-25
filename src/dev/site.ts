@@ -20,7 +20,7 @@ import ss4004 from "../compiler/diagnostics/ss4004.ts";
 import ss4005 from "../compiler/diagnostics/ss4005.ts";
 import ss4006 from "../compiler/diagnostics/ss4006.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
-import { type Compiled, createSiblingCache, isSiteModule, isTyped, publicPath, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
+import { type Compiled, createSiblingCache, isSiteModule, isTyped, locatedText, publicPath, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
 import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session, type SessionOptions } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
@@ -142,11 +142,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     if (message.pluginName !== syntaxErrorSource && location.file.split("/").includes("node_modules")) {
       return { title: `The plugin ${message.pluginName} failed`, text: message.text };
     }
-    const at = `${location.file}:${location.line}:${location.column + 1}`;
-    if (message.pluginName === syntaxErrorSource) {
-      return { title: message.text, text: `${at}\n\n  ${location.line} | ${location.lineText}\n\n${message.text}` };
-    }
-    return { title: at, text: `${at}\n\n  ${location.line} | ${location.lineText}\n\n${message.text}` };
+    const text = locatedText(location, message.text);
+    return { title: message.pluginName === syntaxErrorSource ? message.text : (text.split("\n")[0] ?? ""), text };
   };
 
   const shownOf = (error: unknown): readonly ShownError[] => {

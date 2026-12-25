@@ -11,7 +11,7 @@ export interface TestedSite {
 }
 
 let site: TestedSite | undefined;
-const components = new WeakMap<object, TestedComponent>();
+const components: (TestedComponent & { get: () => unknown })[] = [];
 const names = new Map<string, string>();
 
 export function setSite(found: TestedSite): void {
@@ -25,13 +25,14 @@ export function testedSite(): TestedSite {
   return site;
 }
 
-export function registerComponent(id: string, name: string, component: unknown): void {
+// `get` is called later, because a module registers its components before it has made them.
+export function registerComponent(id: string, name: string, get: () => unknown): void {
   names.set(id, name);
-  if (typeof component === "function") components.set(component, { id, name });
+  components.push({ id, name, get });
 }
 
 export function componentOf(component: object): TestedComponent | undefined {
-  return components.get(component);
+  return components.find(({ get }) => get() === component);
 }
 
 export function nameOf(id: string): string | undefined {

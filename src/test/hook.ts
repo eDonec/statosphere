@@ -31,10 +31,21 @@ function ask<Kind extends CompilerRequest["kind"]>(request: Extract<CompilerRequ
   compiler ??= openCompiler();
   const { port, flag } = compiler;
   Atomics.store(flag, 0, 0);
-  port.postMessage(request);
-  if (Atomics.wait(flag, 0, 0, waitMs) === "timed-out") throw new Error(`The compiler of statosphere/register gave no answer in ${waitMs / 1000} s.`);
-  const answer = receiveMessageOnPort(port)?.message as CompilerAnswer;
-  if (!answer.ok) throw new Error(answer.message);
+  // A compiler that died since its last answer has left a message that says why.
+  let received = receiveMessageOnPort(port);
+  if (received === undefined) {
+    port.postMessage(request);
+    if (Atomics.wait(flag, 0, 0, waitMs) === "timed-out") {
+      compiler = undefined;
+      throw new Error(`The compiler of statosphere/register gave no answer in ${waitMs / 1000} s.`);
+    }
+    received = receiveMessageOnPort(port);
+  }
+  const answer = received?.message as CompilerAnswer;
+  if (!answer.ok) {
+    if (answer.dead === true) compiler = undefined;
+    throw new Error(answer.message);
+  }
   return answer as Answer<Kind>;
 }
 
@@ -63,7 +74,11 @@ export function register(): void {
       return url === undefined ? next(specifier, context) : { url, shortCircuit: true };
     },
     load(url, context, next) {
-      if (url.startsWith(clientScheme)) return { format: "module", source: client?.files.get(url.slice(clientScheme.length)) ?? "", shortCircuit: true };
+      if (url.startsWith(clientScheme)) {
+        const source = client?.files.get(url.slice(clientScheme.length));
+        if (source === undefined) throw new Error(`The client build no longer holds ${url}. A site module was imported while \`attach\` ran: import it before.`);
+        return { format: "module", source, shortCircuit: true };
+      }
       const plain = withoutQuery(url);
       const file = modules.has(plain) ? undefined : siteFile(plain);
       if (file !== undefined) {
