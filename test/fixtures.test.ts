@@ -796,7 +796,7 @@ describe("emit-server", () => {
   });
 
   for (const [file, feature, ending] of [
-    ["unit/ref.tsx", "ref", /no milestone builds it yet\.$/],
+    ["unit/ref.tsx", "ref", /is not supported\.$/],
   ] as const) {
     test(`refuses ${feature} with an error naming what builds it`, () => {
       assert.throws(

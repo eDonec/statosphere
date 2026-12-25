@@ -148,7 +148,7 @@ describe("a context in the compiler", () => {
 
   for (const [name, , message] of refused) {
     test(`refuses ${name}`, () => {
-      assert.throws(() => emit(`refuse/${name}.tsx`), { message: `refuse/${name}.tsx:${message} is not compiled yet; no milestone builds it yet.` });
+      assert.throws(() => emit(`refuse/${name}.tsx`), { message: `refuse/${name}.tsx:${message} is not supported.` });
     });
   }
 

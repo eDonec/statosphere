@@ -26,11 +26,11 @@ const outside = "A `$store` that is not `export const name = $store(initial, { �
 function optionsOf(work: Work, options: Node | undefined): Map<string, Node> {
   const found = new Map<string, Node>();
   if (options === undefined) return found;
-  if (!isObjectLiteralExpression(options)) return refuse(work, options, outside, "none");
+  if (!isObjectLiteralExpression(options)) return refuse(work, options, outside);
   for (const entry of options.properties) {
-    if (!isPropertyAssignment(entry) && !isShorthandPropertyAssignment(entry) && !isMethodDeclaration(entry)) return refuse(work, entry, outside, "none");
+    if (!isPropertyAssignment(entry) && !isShorthandPropertyAssignment(entry) && !isMethodDeclaration(entry)) return refuse(work, entry, outside);
     const name: Node = entry.name;
-    if (!isIdentifier(name) && !isStringLiteral(name)) return refuse(work, entry, outside, "none");
+    if (!isIdentifier(name) && !isStringLiteral(name)) return refuse(work, entry, outside);
     found.set(name.text, isPropertyAssignment(entry) ? unwrap(entry.initializer) : entry);
   }
   return found;
@@ -38,12 +38,12 @@ function optionsOf(work: Work, options: Node | undefined): Map<string, Node> {
 
 function readStore(work: Work, name: string, call: CallExpression): StoreModel | undefined {
   const [initial, given, extra] = call.arguments;
-  if (initial === undefined || extra !== undefined) refuse(work, call, outside, "none");
+  if (initial === undefined || extra !== undefined) refuse(work, call, outside);
   const options = optionsOf(work, given === undefined ? undefined : unwrap(given));
   const text = (option: string, accepted: (value: string) => boolean): string | undefined => {
     const value = options.get(option);
     if (value === undefined) return undefined;
-    if (!isStringLiteral(value) || !accepted(value.text)) return refuse(work, value, outside, "none");
+    if (!isStringLiteral(value) || !accepted(value.text)) return refuse(work, value, outside);
     return value.text;
   };
   const persist = text("persist", (value) => value === "local" || value === "session") as StoreModel["persist"];
@@ -53,14 +53,14 @@ function readStore(work: Work, name: string, call: CallExpression): StoreModel |
     return undefined;
   }
   const version = options.get("version");
-  if (version !== undefined && !isNumericLiteral(version)) refuse(work, version, outside, "none");
+  if (version !== undefined && !isNumericLiteral(version)) refuse(work, version, outside);
   const migrate = options.get("migrate");
-  if (migrate !== undefined && isMethodDeclaration(migrate)) refuse(work, migrate, "A `migrate` written as a method, where `migrate: (old, version) => …` is compiled,", "none");
+  if (migrate !== undefined && isMethodDeclaration(migrate)) refuse(work, migrate, "A `migrate` written as a method, where `migrate: (old, version) => …` is compiled,");
   const reflect: { field: string; attribute: string }[] = [];
   const reflected = options.get("reflect");
   if (reflected !== undefined) {
     for (const [field, value] of optionsOf(work, reflected)) {
-      if (!isStringLiteral(value) || !/^data-[a-z][a-z0-9-]*$/.test(value.text)) refuse(work, value, "A `reflect` attribute that is not a literal `data-` name in lower case", "none");
+      if (!isStringLiteral(value) || !/^data-[a-z][a-z0-9-]*$/.test(value.text)) refuse(work, value, "A `reflect` attribute that is not a literal `data-` name in lower case");
       reflect.push({ field, attribute: value.text });
     }
   }
@@ -84,7 +84,7 @@ export function readStores(work: Work): void {
   walk(tree, (node) => {
     if (runeOf(node) !== "$store" || !isCallExpression(node)) return undefined;
     const name = known.get(node);
-    if (name === undefined || !names.has(name) || !isIdentifier(node.expression)) return refuse(work, node, outside, "none");
+    if (name === undefined || !names.has(name) || !isIdentifier(node.expression)) return refuse(work, node, outside);
     const store = readStore(work, name, node);
     if (store !== undefined) work.module.stores.push(store);
     return undefined;

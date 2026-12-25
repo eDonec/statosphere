@@ -99,7 +99,7 @@ export function partElement(tree: SourceFile, file: string, name: string): HostE
   const fn = componentFunctions(tree).get(name === "default" ? "" : name);
   const found = fn === undefined ? { node: tree, what: "A declaration the compiler cannot follow" } : rowRoot(fn);
   if (!("what" in found)) return found;
-  return refuseAt(tree, file, found.node, `${found.what} in the component \`${name}\`, which a client-list row uses,`, "none");
+  return refuseAt(tree, file, found.node, `${found.what} in the component \`${name}\`, which a client-list row uses,`);
 }
 
 export function rowRoot(fn: ComponentFunction): HostElement | Problem {
@@ -250,7 +250,7 @@ const buildOnly: ReadonlySet<string> = new Set(["key", "ref", "use", "load"]);
 
 export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, isRow: boolean): { part: RowPart; filled: JsxAttribute[] } | "reported" {
   const tag = jsxTagName(opening);
-  const no = (node: Node, what: string): never => refuse(work, node, `${what} \`<${tag}>\` in a client-list row`, "none");
+  const no = (node: Node, what: string): never => refuse(work, node, `${what} \`<${tag}>\` in a client-list row`);
   if (isJsxElement(opening.parent) && opening.parent.openingElement === opening && significant(opening.parent.children).length > 0) no(opening.parent, "Children of");
   const { tree, file, fn } = declarationOf(work, fact);
   const live = fact.liveness === "live";

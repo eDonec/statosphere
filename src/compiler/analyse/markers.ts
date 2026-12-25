@@ -56,7 +56,7 @@ export function placeOf(work: Work, component: ComponentWork, element: Node): Pl
   let inner: Pick<Place, "scope" | "each"> | undefined;
   for (let current = above(element); current !== root; current = above(current)) {
     if (isFunctionLike(current) && !isMapCallback(current)) {
-      refuse(work, element, "A marked element inside a nested function that is not the inline callback of a `.map()` call", "none");
+      refuse(work, element, "A marked element inside a nested function that is not the inline callback of a `.map()` call");
     }
     if (sites.has(current)) inner ??= { scope: current, each: hostElementOf(work, current) === undefined ? "many" : count };
     if (hostElementOf(work, current) === undefined) count = "many";

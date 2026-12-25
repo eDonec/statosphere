@@ -50,15 +50,15 @@ export function readLifecycle(work: Work): void {
     const statement = call.parent;
     const component = work.components.find(({ fn }) => fn.body !== undefined && fn.body === statement.parent);
     if (component === undefined || !isIdentifier(call.expression) || !isExpressionStatement(statement)) {
-      return refuse(work, call, `A call of \`${rune}\` that is not a statement at the top level of a component body`, "none");
+      return refuse(work, call, `A call of \`${rune}\` that is not a statement at the top level of a component body`);
     }
     const [argument] = call.arguments;
     const fn = argument === undefined ? undefined : unwrap(argument);
     if (fn === undefined || call.arguments.length !== 1 || !isFunctionLiteral(fn)) {
-      return refuse(work, argument ?? call, `A call of \`${rune}\` whose argument is not one inline function`, "none");
+      return refuse(work, argument ?? call, `A call of \`${rune}\` whose argument is not one inline function`);
     }
-    if (rune === "$effect" && isAsync(fn)) refuse(work, fn, "An `async` function given to `$effect`", "none");
-    if (rune === "$effect" && isGenerator(fn)) refuse(work, fn, "A generator function given to `$effect`", "none");
+    if (rune === "$effect" && isAsync(fn)) refuse(work, fn, "An `async` function given to `$effect`");
+    if (rune === "$effect" && isGenerator(fn)) refuse(work, fn, "A generator function given to `$effect`");
     if (rune === "$client") checkReturns(work, fn);
     component.syntax.lifecycle.push({ rune, statement, fn });
     return undefined;

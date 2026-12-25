@@ -108,10 +108,10 @@ const textOnly: ReadonlySet<string> = new Set(["textarea", "title", "style", "sc
 
 export function checkBranchPosition(work: Work, component: ComponentWork, expression: JsxExpression): void {
   const { parent } = expression;
-  if (!isHtml(work, expression, component.syntax.rootElement as HostElement)) refuse(work, expression, "A branch inside `<svg>` or `<math>`", "none");
+  if (!isHtml(work, expression, component.syntax.rootElement as HostElement)) refuse(work, expression, "A branch inside `<svg>` or `<math>`");
   if (!isJsxElement(parent)) return;
   const text = hostNames(work.tags, parent.openingElement)?.some((name) => textOnly.has(name));
-  if (text === true) refuse(work, expression, `A branch as a child of \`<${jsxTagName(parent.openingElement)}>\``, "none");
+  if (text === true) refuse(work, expression, `A branch as a child of \`<${jsxTagName(parent.openingElement)}>\``);
 }
 
 type Known = { value: unknown } | undefined;

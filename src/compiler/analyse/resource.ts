@@ -47,13 +47,13 @@ function optionsOf(work: Work, options: Node | undefined): { initial: Node | und
   let initial: Node | undefined;
   let when: ResourceWork["when"] | undefined;
   if (options === undefined) return { initial, when: "attach" };
-  if (!isObjectLiteralExpression(options)) return refuse(work, options, outside, "none");
+  if (!isObjectLiteralExpression(options)) return refuse(work, options, outside);
   for (const entry of options.properties) {
     const option = optionOf(entry);
     const value = option === undefined ? undefined : unwrap(option.value);
     if (initial === undefined && option?.name === "initial") initial = option.value;
     else if (when === undefined && option?.name === "when" && value !== undefined && isStringLiteral(value) && (value.text === "attach" || value.text === "manual")) when = value.text;
-    else refuse(work, entry, outside, "none");
+    else refuse(work, entry, outside);
   }
   return { initial, when: when ?? "attach" };
 }
@@ -68,12 +68,12 @@ export function initialOf(call: CallExpression): Node | undefined {
 export function readResource(work: Work, component: ComponentWork | undefined, call: CallExpression): void {
   const declaration = declarationOf(call);
   if (component === undefined || declaration === undefined || !isIdentifier(call.expression) || !isIdentifier(declaration.name) || keyword(declaration) !== "const" || !atTopLevel(component, declaration)) {
-    refuse(work, call, outside, "none");
+    refuse(work, call, outside);
   }
   const [first, options, extra] = call.arguments;
   const fetcher = first === undefined ? undefined : unwrap(first);
   if (fetcher === undefined || extra !== undefined || !(isArrowFunction(fetcher) || isFunctionExpression(fetcher)) || isGenerator(fetcher)) {
-    refuse(work, extra ?? first ?? call, outside, "none");
+    refuse(work, extra ?? first ?? call, outside);
   }
   const { initial, when } = optionsOf(work, options === undefined ? undefined : unwrap(options));
   const name = declaration.name.text;
@@ -107,7 +107,7 @@ function memberOwn(work: Work, component: ComponentWork, resource: ResourceWork,
     const state = component.states.find((found) => found.name === `${resource.name}.${member}`);
     return state && { kind: "state", state };
   }
-  if (!isCallee(access) && !isHandlerValue(access)) refuse(work, access, "The `refresh` of a resource named as a value outside an `on*` attribute", "none");
+  if (!isCallee(access) && !isHandlerValue(access)) refuse(work, access, "The `refresh` of a resource named as a value outside an `on*` attribute");
   return { kind: "refresh", resource };
 }
 
@@ -120,9 +120,9 @@ export function resolveMembers(work: Work, names: Names): Names {
     if (id.parent === resource.fn.declaration) continue;
     const access = id.parent;
     const own = isPropertyAccessExpression(access) && access.expression === id ? memberOwn(work, component, resource, access) : undefined;
-    if (own === undefined) return refuse(work, id, "A use of a resource other than `.value`, `.loading`, `.error` and `.refresh`", "none");
+    if (own === undefined) return refuse(work, id, "A use of a resource other than `.value`, `.loading`, `.error` and `.refresh`");
     const changed = isDeleteExpression(access.parent) ? access.parent : assignmentOf(access);
-    if (changed !== undefined) refuse(work, changed, "An assignment to a member of a resource", "none");
+    if (changed !== undefined) refuse(work, changed, "An assignment to a member of a resource");
     resource.reads.push({ range: rangeOf(access), member: (access as PropertyAccessExpression).name.text as ResourceWork["reads"][number]["member"] });
     if (own.kind === "refresh" && isCallee(access)) resource.calls.push(rangeOf(callOf(access)));
     resolved.set(id, { ...info, own });

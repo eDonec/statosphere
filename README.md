@@ -10,7 +10,7 @@ Milestones 0 to 7 are built: the static build, the compiler core, the dev server
 
 A component that declares `$state` or `$resource`, calls `$effect` or `$client`, or handles an event gets one small script. State, derived constants, bindings, handlers with delegation, loops, captures, `$ref`, `$effect`, `$client`, `$resource`, lists held in state, URLs bound to state and branches on state compile. `load` picks when a component's script is fetched: at once, when it becomes visible, when the browser is idle, on the first interaction or when a media query matches. A hand-written behaviour in a `.client.ts` file attaches to an element with `use`. A page with no such component or behaviour has no `<script>` added.
 
-`stato check` reports TypeScript's errors and the compiler's without writing output, and `stato explain` prints what one component compiles to. What is not compiled yet is refused with an error that says so.
+`stato check` reports TypeScript's errors and the compiler's without writing output, and `stato explain` prints what one component compiles to. What is not supported is refused with an error that says so.
 
 ## Using it
 

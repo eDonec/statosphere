@@ -52,7 +52,7 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
 ];
 
 const inline = (body: string): string => list("rows").replace(/return .*;/, () => `return <div onClick={() => (n += 1)}>${body}</div>;`);
-const none = "no milestone builds it yet";
+const none = "is not supported";
 const keyless = list("rows.slice(n)").replace(" key={row.id}", "");
 const reported: (readonly [string, string, readonly string[]])[] = [
   ["a row with no key beside a client function", keyless.replace("{ q = \"a\"; n += 1; }", "bump()").replace("  return", "  const bump = () => { n += 1; };\n  return"), ["SS1301"]],

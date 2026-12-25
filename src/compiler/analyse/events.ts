@@ -214,7 +214,7 @@ export function findHandlers(work: Work, names: Names): void {
       }
       const inRow = syntax.bindings.some(({ clientList }) => clientList !== undefined && contains(clientList.row, mine.element));
       if (inRow && syntax.direct.has(handler)) {
-        refuse(work, mine.attribute, `An \`${jsxAttributeName(mine.attribute)}\` handler in a client-list row that is attached to its element and not delegated on the root`, "none");
+        refuse(work, mine.attribute, `An \`${jsxAttributeName(mine.attribute)}\` handler in a client-list row that is attached to its element and not delegated on the root`);
       }
       handler.delegated = inRow || (!syntax.direct.has(handler) && others.length > 0);
     }

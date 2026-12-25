@@ -9,7 +9,7 @@ import { $reflects, $store } from "../src/render/store.ts";
 import { openEmitter } from "./helpers/emit.ts";
 import { removeSite } from "./helpers/site.ts";
 
-const none = "is not compiled yet; no milestone builds it yet.";
+const none = "is not supported.";
 const shape = "A `$store` that is not `export const name = $store(initial, { … })` at module scope, with literal options,";
 
 const refused: readonly (readonly [string, string, string])[] = [

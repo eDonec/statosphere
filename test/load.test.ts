@@ -120,7 +120,7 @@ describe("load and use", () => {
     });
   }
 
-  const none = "is not compiled yet; no milestone builds it yet.";
+  const none = "is not supported.";
   for (const [name, what] of [
     ["held", "The `load` attribute on `<Held>`, whose only client code may be on a tag held in a variable,"],
     ["member", "The `load` attribute on `<parts.Handler>`, a tag whose component the compiler cannot find,"],
