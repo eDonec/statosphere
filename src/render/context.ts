@@ -5,7 +5,7 @@ import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import { mergeHead } from "./head.ts";
-import { Html, type Part, write } from "./html.ts";
+import { add, Html, type Part } from "./html.ts";
 
 export interface RenderContext {
   id(): string;
@@ -127,7 +127,25 @@ export function token(kind: "i" | "h", n: number): string {
   return `${kind}${n}`;
 }
 
-const tokens = /([ih])([1-9][0-9]*)/g;
+const tokenForm = /\uE000([ih])([1-9][0-9]*)\uE001/y;
+
+interface Token {
+  kind: string;
+  n: number;
+  start: number;
+  end: number;
+}
+
+// `indexOf` between the tokens: a pattern that looks for them itself reads a page of text several times slower.
+function tokensIn(text: string): Token[] {
+  const found: Token[] = [];
+  for (let start = text.indexOf("\uE000"); start !== -1; start = text.indexOf("\uE000", start + 1)) {
+    tokenForm.lastIndex = start;
+    const match = tokenForm.exec(text);
+    if (match !== null) found.push({ kind: match[1] as string, n: Number(match[2]), start, end: tokenForm.lastIndex });
+  }
+  return found;
+}
 
 function frameOf(ctx: RenderContext): Frame {
   if (!(ctx instanceof Frame)) throw new Error("A render context must come from createContext.");
@@ -162,12 +180,12 @@ export function $p(ctx: RenderContext, context: unknown, value: unknown, { html 
   const provided = contextOf(context, "What stands before `.Provider`", file, position);
   const { load } = frameOf(ctx);
   if (typeof html === "string") return html;
-  return (at) => write(html, provide(at, { context: provided, value, load, outside: false }));
+  return (at, out) => add(html, provide(at, { context: provided, value, load, outside: false }), out);
 }
 
 export function $o(contexts: readonly Context[], { html }: Html): Html {
   if (typeof html === "string") return new Html(html);
-  return new Html((at) => write(html, contexts.reduce((ctx, context) => provide(ctx, { context, value: undefined, load: undefined, outside: true }), at)));
+  return new Html((at, out) => add(html, contexts.reduce((ctx, context) => provide(ctx, { context, value: undefined, load: undefined, outside: true }), at), out));
 }
 
 export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string): unknown {
@@ -222,22 +240,26 @@ export function finish(ctx: RenderContext, html: string): Finished {
   const page = stateOf(ctx);
   const ids = new Map<number, number>();
   const heads = new Set<number>();
-  for (const [, kind, digits] of html.matchAll(tokens)) {
-    const n = Number(digits);
+  const tokens = tokensIn(html);
+  for (const { kind, n } of tokens) {
     if (kind === "i" && n <= page.ids && !ids.has(n)) ids.set(n, ids.size + 1);
     if (kind === "h" && n <= page.heads.length) heads.add(n);
   }
   for (let n = 1; n <= page.ids; n += 1) if (!ids.has(n)) ids.set(n, ids.size + 1);
-  const resolve = (text: string): string =>
-    text.replace(tokens, (whole, kind: string, digits: string) => {
-      const n = Number(digits);
-      if (kind === "i") return n <= page.ids ? `s${ids.get(n)}` : whole;
-      return n <= page.heads.length ? "" : whole;
-    });
+  const resolve = (text: string, found = tokensIn(text)): string => {
+    let resolved = "";
+    let at = 0;
+    for (const { kind, n, start, end } of found) {
+      if (n > (kind === "i" ? page.ids : page.heads.length)) continue;
+      resolved += text.slice(at, start) + (kind === "i" ? `s${ids.get(n)}` : "");
+      at = end;
+    }
+    return resolved + text.slice(at);
+  };
   const components = [...page.components].sort(([a], [b]) => compare(a, b));
   const head = mergeHead([...heads].flatMap((n) => page.heads[n - 1] ?? []));
   return {
-    html: resolve(html),
+    html: resolve(html, tokens),
     usage: {
       components: components.flatMap(([id, { loads }]) => [...loads].sort(compare).map((load) => ({ id, load }))),
       stylesheets: [...page.stylesheets].sort(compare),
@@ -246,7 +268,7 @@ export function finish(ctx: RenderContext, html: string): Finished {
       links: [...page.links].sort(compareLinks),
       captures: components.map(([component, { bytes }]) => ({ component, bytes })),
       captureGzipBytes: page.captures.length === 0 ? 0 : gzipSync(page.captures.sort(compare).join("\n"), { level: 9 }).byteLength,
-      inline: { scripts: hashes(page.inline.scripts.map(resolve)), styles: hashes(page.inline.styles.map(resolve)) },
+      inline: { scripts: hashes(page.inline.scripts.map((text) => resolve(text))), styles: hashes(page.inline.styles.map((text) => resolve(text))) },
       diagnostics: [...page.diagnostics],
     },
     captured: () =>
