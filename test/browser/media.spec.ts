@@ -210,7 +210,7 @@ for (const host of referenceHosts) {
       for (const video of await videos.all()) {
         await expect(video).toBeVisible();
         await expect(video).toHaveAttribute("poster", /^\/_stato\/clip-[A-Z0-9]{8}\.png$/);
-        await expect(video).toHaveAttribute("src", /^\/_stato\/clip-[A-Z0-9]{8}\.webm$/);
+        await expect(video).toHaveAttribute("src", /^\/_stato\/clip-[A-Z0-9]{8}\.mp4$/);
       }
       await expect(page.locator(".carousel li")).toHaveCount(15);
       for (const slide of await page.locator(".carousel li").all()) {
