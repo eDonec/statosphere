@@ -618,6 +618,10 @@ export function statosphereImports(tree: SourceFile): ImportSpecifier[] {
   return found;
 }
 
+export function importsTestHelpers(tree: SourceFile): boolean {
+  return tree.statements.some((statement) => isImportDeclaration(statement) && isStringLiteral(statement.moduleSpecifier) && statement.moduleSpecifier.text === "statosphere/test");
+}
+
 export function importedName(specifier: ImportSpecifier): string {
   return (specifier.propertyName ?? specifier.name).getText();
 }

@@ -38,7 +38,7 @@ export interface ServerBuild {
   mapStack: StackMap;
 }
 
-interface Registered extends LiveComponent {
+export interface RegisteredComponent extends LiveComponent {
   key: string;
 }
 
@@ -77,6 +77,26 @@ function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {
   return byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.code, b.code) || a.end - b.end;
 }
 
+interface RegistryInput {
+  models: ReadonlyMap<string, Analysis>;
+  behaviours: ReadonlySet<string>;
+  root: string;
+  srcDir: string;
+  ids: ReadonlyMap<string, string>;
+  dev?: boolean;
+}
+
+export function liveRegistry({ models, behaviours, root, srcDir, ids, dev = false }: RegistryInput): RegisteredComponent[] {
+  return [...models.values()]
+    .flatMap(({ model }): RegisteredComponent[] =>
+      model.components
+        .filter((component) => component.live)
+        .map((component) => ({ id: component.id, file: model.file, name: component.name, key: idKey({ file: model.file, root, srcDir }, component) })),
+    )
+    .concat([...behaviours].map((file) => ({ ...behaviourOf({ file, root, srcDir, ids, dev }), file, behaviour: true })))
+    .sort((a, b) => byCodeUnit(a.id, b.id) || byCodeUnit(a.key, b.key));
+}
+
 export function createServerGraph(
   config: ResolvedConfig,
   routes: readonly Route[],
@@ -110,23 +130,7 @@ export function createServerGraph(
   };
   const plugin = statoPlugin(pluginOptions);
 
-  const behaviours = (): Registered[] =>
-    [...record.behaviours].map((file) => ({ ...behaviourOf({ file, root: absRoot, srcDir, ids, dev: dev !== undefined }), file, behaviour: true }));
-
-  const registry = (): Registered[] =>
-    [...models.values()]
-      .flatMap(({ model }) =>
-        model.components
-          .filter((component) => component.live)
-          .map((component) => ({
-            id: component.id,
-            file: model.file,
-            name: component.name,
-            key: idKey({ file: model.file, root: absRoot, srcDir }, component),
-          })),
-      )
-      .concat(behaviours())
-      .sort((a, b) => byCodeUnit(a.id, b.id) || byCodeUnit(a.key, b.key));
+  const registry = (): RegisteredComponent[] => liveRegistry({ models, behaviours: record.behaviours, root: absRoot, srcDir, ids, dev: dev !== undefined });
 
   const routeFiles = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort();
   let entries = routeFiles;

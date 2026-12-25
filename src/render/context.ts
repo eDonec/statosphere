@@ -86,7 +86,7 @@ class PageContext {
   readonly diagnostics: Diagnostic[] = [];
   readonly reflected = new Set<string>();
   readonly components = new Map<string, { loads: Set<string>; bytes: number }>();
-  readonly captures: string[] = [];
+  readonly captures: { component: string | undefined; json: string }[] = [];
   readonly inline: { scripts: string[]; styles: string[] } = { scripts: [], styles: [] };
 
   constructor(site: SiteInfo) {
@@ -109,7 +109,7 @@ class PageContext {
   }
 
   captured(id: string, json: string): void {
-    this.captures.push(json);
+    this.captures.push({ component: id, json });
     const component = this.components.get(id);
     if (component !== undefined) component.bytes += Buffer.byteLength(json);
   }
@@ -231,7 +231,7 @@ export function finish(ctx: RenderContext, html: string): { html: string; usage:
       reflected: [...page.reflected].sort(compare),
       links: [...page.links].sort(compareLinks),
       captures: components.map(([component, { bytes }]) => ({ component, bytes })),
-      captureGzipBytes: page.captures.length === 0 ? 0 : gzipSync(page.captures.sort(compare).join("\n"), { level: 9 }).byteLength,
+      captureGzipBytes: page.captures.length === 0 ? 0 : gzipSync(page.captures.map(({ json }) => json).sort(compare).join("\n"), { level: 9 }).byteLength,
       inline: { scripts: hashes(page.inline.scripts.map(resolve)), styles: hashes(page.inline.styles.map(resolve)) },
       diagnostics: [...page.diagnostics],
     },

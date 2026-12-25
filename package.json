@@ -17,6 +17,11 @@
     "./jsx-runtime": {
       "types": "./src/types/jsx-runtime.d.ts"
     },
+    "./test": {
+      "types": "./dist/test/index.d.ts",
+      "default": "./dist/test/index.js"
+    },
+    "./register": "./dist/test/register.js",
     "./render": "./dist/render/index.js"
   },
   "sideEffects": false,

@@ -166,6 +166,6 @@ export function $v(
   const json = serialiseAll(ctx, values, file, offsets);
   if (json === undefined) return "";
   const text = form === "j" ? json : String(values[0]);
-  stateOf(ctx).captures.push(text);
+  stateOf(ctx).captures.push({ component: undefined, json: text });
   return ` data-v="${escapeAttribute(text).replaceAll("\r", "&#13;")}"`;
 }
