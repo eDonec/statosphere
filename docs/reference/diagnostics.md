@@ -1301,7 +1301,7 @@ SS1301  example.tsx:10:69
   The row `<li>` of this list has no `key`.
   The key names the row, so the build can check that no two rows are the same one.
 
-  Fix:  <li key={p.id}>
+  Fix:  <li key={p.id}>, with any string or number that no other row has in the place of `p.id`.
 ```
 
 This is accepted:

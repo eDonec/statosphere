@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import type { BuildFailure } from "esbuild";
 import { build as runBuild } from "../../build/index.ts";
 import { jsonReport, textReport } from "../../build/report.ts";
-import { format } from "../../compiler/diagnostics/index.ts";
+import { type Diagnostic, format } from "../../compiler/diagnostics/index.ts";
 import { syntaxErrorSource } from "../../compiler/plugin.ts";
 import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
@@ -16,9 +16,18 @@ export function sourceOf(root: string, file: string): string {
   }
 }
 
-export function syntaxErrorsOf(error: unknown): string[] {
+export function printed(root: string, diagnostics: readonly Diagnostic[]): string {
+  return diagnostics.map((diagnostic) => format(diagnostic, sourceOf(root, diagnostic.file))).join("\n");
+}
+
+export function isSyntaxError(error: unknown): boolean {
   const messages = (error as Partial<BuildFailure> | null)?.errors;
-  if (!Array.isArray(messages) || !messages.every((message) => message.pluginName === syntaxErrorSource)) return [];
+  return Array.isArray(messages) && messages.length > 0 && messages.every(({ pluginName }) => pluginName === syntaxErrorSource);
+}
+
+export function locatedErrorsOf(error: unknown): string[] {
+  const messages = (error as Partial<BuildFailure> | null)?.errors;
+  if (!Array.isArray(messages) || !messages.every(({ pluginName, location }) => location !== null && (pluginName === syntaxErrorSource || pluginName === ""))) return [];
   return messages.flatMap(({ text, location: at }) => (at === null ? [] : [`${at.file}:${at.line}:${at.column + 1}\n\n  ${at.line} | ${at.lineText}\n\n${text}`]));
 }
 
@@ -27,8 +36,8 @@ const isToolFrame = (line: string): boolean =>
   !/:\d+:\d+\)?$/.test(line) || /\bnode:|\bnode_modules[\\/]esbuild[\\/]/.test(line) || line.replaceAll("\\", "/").includes(packageFolder.replaceAll("\\", "/"));
 
 function describeError(error: unknown): string {
-  const syntax = syntaxErrorsOf(error);
-  if (syntax.length > 0) return syntax.join("\n\n");
+  const located = locatedErrorsOf(error);
+  if (located.length > 0) return located.join("\n\n");
   if (!(error instanceof Error)) return String(error);
   const stack = error.stack ?? "";
   const isMessage = /^Error\b/.test(stack);

@@ -1093,7 +1093,7 @@ describe("stato build", () => {
   for (const command of ["build", "check"]) {
     test(`stato ${command} names the module that imports a missing stylesheet`, async () => {
       const text = await failing(`cli-no-css-${command}`, { "src/pages/index.tsx": `import "../sites.css";\n${indexPage("")}` }, [], command);
-      assert.match(text, /src\/pages\/index\.tsx:1:7/);
+      assert.match(text, /^src\/pages\/index\.tsx:1:8$/m);
       assert.match(text, /Could not resolve "\.\.\/sites\.css"/);
       assert.doesNotMatch(text, /^\s+at /m);
     });
