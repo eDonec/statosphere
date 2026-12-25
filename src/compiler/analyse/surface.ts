@@ -9,6 +9,7 @@ import {
   isExportAssignment,
   isFunctionDeclaration,
   isFunctionExpression,
+  isFunctionLikeDeclaration,
   isJsxElementLike,
   isReturnStatement,
   isVariableStatement,
@@ -17,6 +18,7 @@ import {
   NodeFlags,
   type SourceFile,
   unwrap,
+  walk,
 } from "../ts/nodes.ts";
 import { returnsOf } from "./components.ts";
 import { type ModuleFacts, moduleFacts } from "./facts.ts";
@@ -37,9 +39,19 @@ function givesOnlyJsx(fn: ComponentFunction): boolean {
   return last !== undefined && isReturnStatement(last) && returnsOf(fn).every(({ expression }) => isJsxResult(expression));
 }
 
+function holdsFunction(root: Node): boolean {
+  let found = false;
+  walk(root, (node) => {
+    found ||= isFunctionLikeDeclaration(node);
+    return !found;
+  });
+  return found;
+}
+
 function hiddenBody(fn: ComponentFunction): Node | undefined {
   const generator = !isArrowFunction(fn) && fn.asteriskToken !== undefined;
   if (fn.body === undefined || (fn.type === undefined && (generator || !givesOnlyJsx(fn)))) return undefined;
+  if (fn.parameters.some(holdsFunction)) return undefined;
   const head = namesReadInHead(fn);
   return head.size > 0 && declaredNames(fn.body).some(({ text }) => head.has(text)) ? undefined : fn.body;
 }

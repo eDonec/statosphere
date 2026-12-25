@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { OnResolveOptions, OnResolveResult, Plugin, PluginBuild } from "esbuild";
 
 type Callback = Parameters<PluginBuild["onResolve"]>[1];
@@ -17,6 +18,7 @@ export interface SiteResolve {
   plugins: readonly Plugin[];
   standard(): boolean;
   ran(): boolean;
+  askedAnew(): boolean;
   claim(specifier: string, importer: string): Promise<{ file: string | undefined } | undefined>;
 }
 
@@ -31,6 +33,13 @@ function fileOf(result: OnResolveResult): string | undefined {
 export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
   const watched = sitePlugins.map((): Watched => ({ resolvers: [], altered: false, ran: false }));
 
+  const settled = new Map<string, ReadonlySet<string>>();
+  let round = new Map<string, Set<string>>();
+  const ask = (by: string, importer: string, specifier: string): void => {
+    const key = `${by}\n${importer}`;
+    round.set(key, (round.get(key) ?? new Set()).add(specifier));
+  };
+
   const plugins = sitePlugins.map((plugin, index): Plugin => ({
     ...plugin,
     async setup(build) {
@@ -40,7 +49,10 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
       await plugin.setup({
         ...build,
         onResolve(options, callback) {
-          build.onResolve(options, callback);
+          build.onResolve(options, (args) => {
+            ask("build", args.importer, args.path);
+            return callback(args);
+          });
           own.resolvers.push({ ...options, callback });
         },
         onLoad(options, callback) {
@@ -66,9 +78,16 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
     plugins,
     standard: () => !watched.some(({ altered }) => altered),
     ran: () => watched.some(({ ran }) => ran),
+    askedAnew() {
+      const anew = [...round].some(([key, asked]) => !isDeepStrictEqual(asked, settled.get(key)));
+      for (const [key, asked] of round) settled.set(key, asked);
+      round = new Map();
+      return anew;
+    },
     async claim(specifier, importer) {
       for (const { filter, namespace, callback } of watched.flatMap(({ resolvers }) => resolvers)) {
         if ((namespace || "file") !== "file" || !filter.test(specifier)) continue;
+        ask("claim", importer, specifier);
         let result: OnResolveResult | null | undefined;
         try {
           result = await callback({

@@ -233,6 +233,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const early = before === undefined || current.server.pluginsRan() ? undefined : current.css.rebuild(routes, before);
     early?.catch(() => undefined);
     const server = await current.server.rebuild();
+    const learned = current.server.pluginsAskedAnew() || current.server.pluginsRan();
     mapStack = server.mapStack;
     known = new Set([...known, ...server.inputs]);
     report(server.diagnostics);
@@ -240,7 +241,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     renderer.prepare(server.entryUrl);
     const settled = await Promise.allSettled([
       current.client.rebuild({ components: server.components, models: server.models }),
-      early !== undefined && !current.server.pluginsRan() && isDeepStrictEqual(before, server.modules) ? early : current.css.rebuild(routes, server.modules),
+      early !== undefined && !learned && isDeepStrictEqual(before, server.modules) ? early : current.css.rebuild(routes, server.modules),
     ]);
     const [client, css] = settled;
     if (client.status === "rejected") throw client.reason;
