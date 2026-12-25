@@ -57,7 +57,7 @@ export function startApi(cwd: string): API {
 }
 
 function isProcessExit(error: unknown): boolean {
-  return error instanceof Error && (error as NodeJS.ErrnoException).code === "EPIPE";
+  return error instanceof Error && ["EPIPE", "EBADF"].includes((error as NodeJS.ErrnoException).code ?? "");
 }
 
 type Found = ReturnType<Project["checker"]["getShorthandAssignmentValueSymbol"]>;

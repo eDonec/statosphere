@@ -1371,7 +1371,7 @@ export function startApi(cwd: string): API;
 //   project.checker.getTypeAtLocation(nodes)           array in, array out
 //   snapshot.update({ fileNotifications: { changed }, ensurePrograms: true }), then dispose the old snapshot
 //   api.close()
-// A dead child process shows as an Error whose code is "EPIPE". The session then
+// A dead child process shows as an Error whose code is "EPIPE" or "EBADF". The session then
 // builds a new API, reopens the project and repeats the request once.
 
 // src/compiler/splice.ts

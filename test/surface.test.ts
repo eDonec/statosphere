@@ -83,7 +83,7 @@ const childOf = (api: ReturnType<typeof startApi>): ChildProcess => (api as unkn
 const end = async (child: ChildProcess): Promise<void> => {
   child.ref();
   const gone = once(child, "exit");
-  child.kill();
+  child.kill("SIGKILL");
   await gone;
 };
 

@@ -66,7 +66,7 @@ Terms are defined in `SPEC.md` section 3.
   Every call of the API is a message to the compiler's child process, so analyse collects all the nodes of a module it needs types for and asks once; a loop of one-node calls is the cost the session exists to avoid.
   The nodes of one call come from one file, and the error after a second failure names that file.
 - `openSession` opens the project on the first call that needs it, not when it is created, so a compiler that fails to start fails that call, which then names its file.
-- A dead child process shows as an `Error` whose `code` is `"EPIPE"`, on the next request and also on `api.close()`.
+- A dead child process shows as an `Error` whose `code` is `"EPIPE"`, on the next request and also on `api.close()`. On Linux the code is `"EBADF"` once Node has noticed the exit and closed the pipe, which is what a crash between two edits gives; `isProcessExit` takes both. The compiler ignores `SIGTERM` there, so a test that ends it sends `SIGKILL`.
   The session then closes the old API, ignoring that error, builds a new one with `createApi`, reopens the project and repeats the request once (`run` in `session.ts`).
   A second `EPIPE` on the same request throws an error naming the file of `tree`, the file of the nodes of `types`, every file of `changed`, or the `tsconfig.json` for `files`, so a file that always crashes the compiler cannot loop.
 - Nodes belong to the process that parsed them.
