@@ -5,12 +5,6 @@ import { projectOf } from "./build.ts";
 import { interrupted } from "./preview.ts";
 
 export async function dev(cwd: string, flags: Flags, io: Io): Promise<number> {
-  const allowed = new Set(["config", "port", "host"]);
-  const extra = Object.keys(flags).find((flag) => !allowed.has(flag));
-  if (extra !== undefined) {
-    io.err(`stato dev takes --config, --port and --host and no other flag, got --${extra}.`);
-    return 1;
-  }
   const { root, configPath } = projectOf(cwd, flags.config);
   const server = await startDevServer({
     root,
