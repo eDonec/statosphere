@@ -41,6 +41,8 @@ for (const [name, config] of [
     for (const line of summary(times).split("\n")) t.diagnostic(line);
     const p95 = percentile(Object.values(times).flat(), 0.95);
     t.diagnostic(`all edits, 95th percentile: ${p95} ms`);
+    const seen = await timeEdits(page, project, [{ name: "a prop of a component, which its importers see and the target leaves out", file: "src/components/c000.tsx", from: "step = 1", to: (n: number) => `step = ${n + 1}`, done: () => restarted }], 20);
+    t.diagnostic(summary(seen));
     const start = performance.now();
     assert.ok((await build({ root, configPath })).ok);
     const full = performance.now() - start;
