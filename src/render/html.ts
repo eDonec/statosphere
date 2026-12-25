@@ -9,20 +9,18 @@ export class Html {
 }
 
 export type Text = string | Promise<string>;
-export type Part = Text | ((ctx: RenderContext) => Text);
+export type Writer = (ctx: RenderContext, out: Output) => void;
+export type Part = Text | Writer | readonly Part[];
+
+const special = /[&<>]/;
 
 export function escapeText(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return special.test(text) ? text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;") : text;
 }
 
 export function escapeAttribute(text: string): string {
-  return escapeText(text).replaceAll('"', "&quot;");
-}
-
-const isString = (part: Part): part is string => typeof part === "string";
-
-export function write(part: Part, ctx: RenderContext): Text {
-  return typeof part === "function" ? part(ctx) : part;
+  const escaped = escapeText(text);
+  return escaped.includes('"') ? escaped.replaceAll('"', "&quot;") : escaped;
 }
 
 // A promise that nothing awaits, because its place is never written or another part failed first, must not stop the worker.
@@ -31,11 +29,45 @@ function handled<T>(value: T): T {
   return value;
 }
 
+export class Output {
+  private readonly texts: Text[] = [];
+  private waits = false;
+
+  add(text: string): void {
+    this.texts.push(text);
+  }
+
+  wait(text: Promise<string>): void {
+    this.texts.push(handled(text));
+    this.waits = true;
+  }
+
+  done(): Text {
+    return this.waits ? Promise.all(this.texts).then((texts) => texts.join("")) : this.texts.join("");
+  }
+}
+
+export function add(part: Part, ctx: RenderContext, out: Output): void {
+  if (typeof part === "string") out.add(part);
+  else if (typeof part === "function") part(ctx, out);
+  else if (part instanceof Promise) out.wait(part);
+  else for (const inner of part as readonly Part[]) add(inner, ctx, out);
+}
+
+export function write(part: Part, ctx: RenderContext): Text {
+  if (typeof part === "string") return part;
+  const out = new Output();
+  add(part, ctx, out);
+  return out.done();
+}
+
+const isString = (part: Part): part is string => typeof part === "string";
+
 export function collect(parts: readonly Part[], finish: (texts: readonly string[]) => string): Part {
   if (parts.every(isString)) return finish(parts);
-  return (ctx) => {
+  return (ctx, out) => {
     const texts = parts.map((part) => handled(write(part, ctx)));
-    return texts.every(isString) ? finish(texts) : Promise.all(texts).then(finish);
+    add(texts.every(isString) ? finish(texts) : Promise.all(texts).then(finish), ctx, out);
   };
 }
 
@@ -49,7 +81,7 @@ export function $nl(...parts: readonly Part[]): Part {
 }
 
 export function join(parts: readonly Part[]): Part {
-  return collect(parts, (texts) => texts.join(""));
+  return parts.every(isString) ? parts.join("") : parts;
 }
 
 export function map(part: Part, finish: (text: string) => string): Part {
@@ -58,7 +90,7 @@ export function map(part: Part, finish: (text: string) => string): Part {
 
 export function later<T>(promise: Promise<T>, then: (value: T) => Part): Part {
   handled(promise);
-  return (ctx) => promise.then((value) => write(then(value), ctx));
+  return (ctx, out) => out.wait(promise.then((value) => write(then(value), ctx)));
 }
 
 export function $h(...parts: readonly Part[]): Html {
@@ -66,9 +98,9 @@ export function $h(...parts: readonly Part[]): Html {
 }
 
 export function $j(make: (ctx: RenderContext) => Html | Promise<Html>): Html {
-  return new Html((ctx) => {
+  return new Html((ctx, out) => {
     const made = make(ctx);
-    return made instanceof Promise ? made.then(({ html }) => write(html, ctx)) : write(made.html, ctx);
+    add(made instanceof Promise ? made.then(({ html }) => write(html, ctx)) : made.html, ctx, out);
   });
 }
 
@@ -76,9 +108,9 @@ type Component = (props: object, ctx: RenderContext, load?: string, own?: string
 
 export function $k(tag: unknown, props: object, load?: string, own?: string): Part {
   if (typeof tag !== "function") throw new Error(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
-  return (at) => {
+  return (at, out) => {
     const ctx = enter(at, tag.name, load);
-    return write($t((tag as Component)(props, ctx, load, own)), ctx);
+    add($t((tag as Component)(props, ctx, load, own)), ctx, out);
   };
 }
 

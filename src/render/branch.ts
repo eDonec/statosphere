@@ -1,7 +1,7 @@
 import ss1120 from "../compiler/diagnostics/ss1120.ts";
 import ss1320 from "../compiler/diagnostics/ss1320.ts";
 import { type RenderContext, RenderProblem, reportOnce } from "./context.ts";
-import { $t, type Html, join, map, type Part, type Text, write } from "./html.ts";
+import { $t, add, type Html, join, map, type Part, write } from "./html.ts";
 import { type Scan, scan } from "./scan.ts";
 
 export interface Side {
@@ -81,9 +81,9 @@ function guarded(make: () => Part, fail: (error: unknown) => never): Part {
   };
   const part = attempt(make);
   if (typeof part === "string") return part;
-  return (ctx): Text => {
+  return (ctx, out) => {
     const text = attempt(() => write(part, ctx));
-    return typeof text === "string" ? text : text.catch(fail);
+    add(typeof text === "string" ? text : text.catch(fail), ctx, out);
   };
 }
 
