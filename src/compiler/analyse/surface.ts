@@ -2,25 +2,23 @@ import { isDeepStrictEqual } from "node:util";
 import {
   allImports,
   type ComponentFunction,
+  declaredNames,
   holdsComponent,
   isArrowFunction,
   isBlock,
-  isClassLikeDeclaration,
   isExportAssignment,
   isFunctionDeclaration,
   isFunctionExpression,
-  isFunctionLikeDeclaration,
-  isJsxElement,
-  isJsxFragment,
-  isJsxSelfClosingElement,
-  isParenthesizedExpression,
+  isJsxElementLike,
   isReturnStatement,
   isVariableStatement,
+  namesReadInHead,
   type Node,
   NodeFlags,
   type SourceFile,
-  walk,
+  unwrap,
 } from "../ts/nodes.ts";
+import { returnsOf } from "./components.ts";
 import { type ModuleFacts, moduleFacts } from "./facts.ts";
 
 export interface Surface {
@@ -30,27 +28,20 @@ export interface Surface {
   component: boolean;
 }
 
-function isJsxResult(node: Node | undefined): boolean {
-  let inner = node;
-  while (inner !== undefined && isParenthesizedExpression(inner)) inner = inner.expression;
-  return inner !== undefined && (isJsxElement(inner) || isJsxSelfClosingElement(inner) || isJsxFragment(inner));
-}
+const isJsxResult = (node: Node | undefined): boolean => node !== undefined && isJsxElementLike(unwrap(node));
 
-function givesOnlyJsx({ body }: ComponentFunction): boolean {
+function givesOnlyJsx(fn: ComponentFunction): boolean {
+  const { body } = fn;
   if (body === undefined || !isBlock(body)) return isJsxResult(body);
   const last = body.statements.at(-1);
-  let only = last !== undefined && isReturnStatement(last);
-  walk(body, (node) => {
-    if (isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node)) return false;
-    if (isReturnStatement(node)) only &&= isJsxResult(node.expression);
-    return undefined;
-  });
-  return only;
+  return last !== undefined && isReturnStatement(last) && returnsOf(fn).every(({ expression }) => isJsxResult(expression));
 }
 
 function hiddenBody(fn: ComponentFunction): Node | undefined {
   const generator = !isArrowFunction(fn) && fn.asteriskToken !== undefined;
-  return fn.type !== undefined || (!generator && givesOnlyJsx(fn)) ? fn.body : undefined;
+  if (fn.body === undefined || (fn.type === undefined && (generator || !givesOnlyJsx(fn)))) return undefined;
+  const head = namesReadInHead(fn);
+  return head.size > 0 && declaredNames(fn.body).some(({ text }) => head.has(text)) ? undefined : fn.body;
 }
 
 function topFunctions(tree: SourceFile): ComponentFunction[] {

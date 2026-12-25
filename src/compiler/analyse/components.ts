@@ -58,7 +58,7 @@ export function hostElementOf(work: Work, node: Node): HostElement | undefined {
   return undefined;
 }
 
-function returnsOf(fn: ComponentFunction): ReturnStatement[] {
+export function returnsOf(fn: ComponentFunction): ReturnStatement[] {
   const found: ReturnStatement[] = [];
   const body = fn.body;
   if (body === undefined || !isBlock(body)) return found;

@@ -27,6 +27,7 @@ const same: Readonly<Record<string, readonly [string, string]>> = {
   "an early return of JSX": [component("  if (name) return <b>x</b>;\n  return <p>one</p>;"), component("  return <p>one</p>;")],
   "a nested function that returns something else": [component("  const f = () => { return 1; };\n  return <p>{f()}</p>;"), component("  const f = () => { return \"1\"; };\n  return <p>{f()}</p>;")],
   "the body of a function with a written result": ["export function f(): number | string { return 1; }\n", "export function f(): number | string { return \"1\"; }\n"],
+  "a local whose name is a prop's": [component("  return <p>{[1].map((name) => name)}</p>;"), component("  return <p>{[2].map((name) => name)}</p>;")],
 };
 
 const different: Readonly<Record<string, readonly [string, string]>> = {
@@ -41,6 +42,11 @@ const different: Readonly<Record<string, readonly [string, string]>> = {
   "a function that starts to hold JSX": ["export function Card(): string { return \"\"; }\n", "export function Card(): string { const x = <p>one</p>; return String(x); }\n"],
   "an import": ["export const Card = () => <p>one</p>;\n", "import \"./b.css\";\nexport const Card = () => <p>one</p>;\n"],
   "an import type inside a body": [component("  return <p>one</p>;"), component("  const x: import(\"./other.ts\").X | undefined = undefined;\n  return <p>{String(x)}</p>;")],
+  "a result type that names a constant of the body": ["export function f(): typeof x { const x = 1; return x; }\n", "export function f(): typeof x { const x = \"1\"; return x; }\n"],
+  "a constant of the body that hides one the result type names": ["const x = 1;\nexport function f(): typeof x { return x; }\n", "const x = 1;\nexport function f(): typeof x { const x = \"1\"; return x; }\n"],
+  "a function of the body that a default value calls": ["const h = () => 1;\nexport function f(p = h()): void {}\n", "const h = () => 1;\nexport function f(p = h()): void { function h() { return \"1\"; } }\n"],
+  "a function of the body that the default of a prop calls": [`const h = () => 1;\n${component("  return <p>{p}</p>;", "export function Card({ p = h() })")}`, `const h = () => 1;\n${component("  function h() { return \"1\"; }\n  return <p>{p}</p>;", "export function Card({ p = h() })")}`],
+  "a function of the body that a parameter's type names": ["const h = () => 1;\nexport function f(p: typeof h): void {}\n", "const h = () => 1;\nexport function f(p: typeof h): void { function h() { return \"1\"; } }\n"],
   "a generator": ["export function* f() { yield 1; return <p>one</p>; }\n", "export function* f() { yield \"1\"; return <p>one</p>; }\n"],
   "the constructor of a class": ["export class A { x; constructor() { this.x = 1; } }\n", "export class A { x; constructor() { this.x = \"1\"; } }\n"],
   "a body, in a module that keeps a variable": [`let last: string | number = 0;\nexport const read = last;\n${component("  return <p>one</p>;")}`, `let last: string | number = 0;\nexport const read = last;\n${component("  last = name;\n  return <p>one</p>;")}`],
@@ -226,3 +232,45 @@ describe("a warm dev site after an edit", () => {
       await warm.update({ added: [added], changed: [], removed: [] });
     }));
 });
+
+const carrying = (registration: string): string => `import { readFileSync } from "node:fs";
+let width = "";
+const carrier = {
+  name: "carrier",
+  setup(build) {
+    ${registration}
+    build.onLoad({ filter: /site\\.css$/ }, () => ({ contents: ".w { width: " + width + "px; }", loader: "css" }));
+  },
+};
+export default { site: "https://example.com", esbuildPlugins: [carrier] };
+`;
+
+for (const [what, registration] of [
+  ["loads", 'build.onLoad({ filter: /\\.note$/ }, ({ path }) => { width = readFileSync(path, "utf8").trim(); return { contents: "export default 1;", loader: "js" }; });'],
+  ["reads at the end of the server build", 'if (build.initialOptions.platform === "node") build.onEnd(() => { width = readFileSync("ROOT/src/a.note", "utf8").trim(); });\n    build.onLoad({ filter: /\\.note$/ }, () => ({ contents: "export default 1;", loader: "js" }));'],
+] as const) {
+  test(`CSS made from what a plugin ${what} is of the same edit`, async () => {
+    const name = `surface-carry-${what.split(" ")[0]}`;
+    const root = writeSite(name, {
+      "tsconfig.json": tsconfig,
+      "src/site.css": "",
+      "src/a.note": "1\n",
+      "src/note.d.ts": 'declare module "*.note" { const value: number; export default value; }\n',
+      "src/pages/index.tsx": 'import "../site.css";\nimport note from "../a.note";\nexport default function Index() {\n  return <main class="w">{note}</main>;\n}\n',
+    });
+    writeFileSync(join(root, "stato.config.ts"), carrying(registration.replace("ROOT", root.replaceAll("\\", "/"))));
+    const site = createDevSite({ root, cacheDir: join(root, "node_modules", ".cache", "carry"), log: () => undefined });
+    const css = (): string => (site.build()?.css.files ?? []).map(({ contents }) => new TextDecoder().decode(contents)).join("");
+    try {
+      for (const width of ["1", "2", "3"]) {
+        writeFileSync(join(root, "src/a.note"), `${width}\n`);
+        await site.update({ added: [], changed: [join(root, "src/a.note")], removed: [] });
+        assert.deepEqual(site.errors(), []);
+        assert.match(css(), new RegExp(`width: ?${width}px`));
+      }
+    } finally {
+      await site.close();
+      removeSite(name);
+    }
+  });
+}

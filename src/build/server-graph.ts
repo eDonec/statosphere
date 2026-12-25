@@ -44,6 +44,7 @@ export interface RegisteredComponent extends LiveComponent {
 
 export interface ServerGraph {
   rebuild(): Promise<ServerBuild>;
+  pluginsRan(): boolean;
   close(): Promise<void>;
 }
 
@@ -254,6 +255,7 @@ export function createServerGraph(
         mapStack: createStackMap({ root: absRoot, metafile: result.metafile, files: result.outputFiles, mapped: mapped() }),
       };
     },
+    pluginsRan: () => siteResolve.ran(),
     async close() {
       const open = current;
       current = undefined;

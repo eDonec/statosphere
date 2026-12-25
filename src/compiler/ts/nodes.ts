@@ -18,6 +18,7 @@ import {
   isJsxSelfClosingElement,
   isParenthesizedExpression,
   isPropertyAccessExpression,
+  isPropertySignatureDeclaration,
   isVariableDeclaration,
   type JsxAttribute,
   type JsxElement,
@@ -748,6 +749,16 @@ export function declaredNames(root: Node): Identifier[] {
     return undefined;
   });
   return found;
+}
+
+export function namesReadInHead(fn: ComponentFunction): ReadonlySet<string> {
+  const names = new Set<string>();
+  walk(fn, (node) => {
+    if (node === fn.body) return false;
+    if (isIdentifier(node) && !isDeclaredName(node) && !isPropertySignatureDeclaration(node.parent)) names.add(node.text);
+    return undefined;
+  });
+  return names;
 }
 
 export function scopeOf(id: Identifier): Node {
