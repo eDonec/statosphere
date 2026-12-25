@@ -36,7 +36,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | E2 | B | An edit is hidden from importers when it lies in the body of a top-level function whose result type is written or is always JSX, whose head reads no name the body declares, and whose parameters hold no function | Ask TypeScript for the exported types and compare them: a printed type is not the type, two of one name may differ, and each question is a round trip |
 | E3 | B | In doubt the importers are compiled again: methods, nested functions, generators, and any module with a `let` or `var` at module scope | Follow the assignments: more code to be wrong in, for modules that are rare |
 | E4 | B | In dev the CSS build starts with the server build, and runs again when what the modules import, or ask a plugin for, changed. It waits where a site plugin loads a file in the server build or acts at its start or end | Leave it after the server build: with plugins the target was missed by about 30 ms. Start it early always: a plugin that collects names in the server build and writes their rules in the CSS build would be one edit behind, which a test shows |
-| E5 | B | An edit that changes a prop is timed and printed by the bench, and held to no target | Hold it to 300 ms: it takes about 310 to 350 ms at the median where a component has 40 importers. Leave it out: the figure would then hide the case the rule does not help |
+| E5 | B | An edit that changes a prop is timed and printed by the bench, and held to no target | Hold it to 300 ms: it takes about 310 to 370 ms at the median where a component has 40 importers. Leave it out: the figure would then hide the case the rule does not help |
 | E6 | S | The render worker resolves the build's own modules with a hook, from their names | Keep Node's resolver: about 30 ms of file system calls after an edit that renames 41 modules |
 | E7 | S | The files a compile reads the tree of are noted by the session it is given | List them by hand in analyse: a later read would be forgotten, and stale output is how it would show |
 
@@ -76,21 +76,21 @@ No new code, and no fixture changes: the emitted text is the same.
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| `npm run bench` | the targets of `SPEC.md` 25.3 | Met in four runs of four, on the final code and an idle machine. See below |
+| `npm run bench` | the targets of `SPEC.md` 25.3 | Met in three runs of three on the final code with the machine idle, and missed with plugins when it was busy. See below |
 | A dev site after an edit gives what a new one gives | equal | Equal: `test/surface.test.ts`, and by hand 687 comparisons over the four example sites, with 55 more that stopped on the same errors |
 | Fixtures and byte ceilings | unchanged | Unchanged |
-| `npm run verify` | green | Not in one run: it was stopped in the browser tests when the machine ran out of memory. Its parts, on the Windows laptop: build, types and lint clean; 1693 unit tests, 2 skipped; Chromium 404, Firefox 403 and the edit-time test pass. WebKit: 96 tests left out by name, most of which open the media page; of the rest 335 pass and 6 time out on `/media/`, as the same 6 do on `06a1350` (`docs/code-notes.md`). CI runs it whole |
+| `npm run verify` | green | Every part passes on the final code, on the Windows laptop, run one by one because a whole run was stopped when the machine ran out of memory: build, types and lint clean; 1696 unit tests, 2 skipped; Chromium 404, Firefox 403, WebKit 403 and the edit-time test. Nothing is left out in WebKit any more: the clip of the media page is an MP4 now |
 
-Times are in milliseconds, 95th percentile for edits, 2026-12-25. "Before" is two runs on `06a1350`; "after" is the four runs.
+Times are in milliseconds, 95th percentile for edits, 2026-12-25. "Before" is two runs on `06a1350`; "after" is three runs on the final code.
 
 | | Target | Before, without plugins | After | Before, with plugins | After |
 | - | ------ | ----------------------- | ----- | -------------------- | ----- |
-| Edits | 300 | 362, 372 | 238, 232, 237, 241 | 420, 429 | 277, 277, 285, 280 |
-| Cold start | 3000 | 1600 to 1700 | 1572 to 1744 | 1600 to 1700 | 1541 to 1610 |
-| Full build | 20000 | 3200 to 3600 | 3089 to 3190 | 3200 to 3600 | 3207 to 3270 |
-| A prop of a component with 40 importers, median (E5) | none | not measured | 309 to 313 | not measured | 339 to 351 |
+| Edits | 300 | 362, 372 | 250, 244, 241 | 420, 429 | 285, 294, 292 |
+| Cold start | 3000 | 1600 to 1700 | 1603 to 1690 | 1600 to 1700 | 1617 to 1742 |
+| Full build | 20000 | 3200 to 3600 | 3160 to 3348 | 3200 to 3600 | 3256 to 3546 |
+| A prop of a component with 40 importers, median (E5) | none | not measured | 307 to 328 | not measured | 355 to 366 |
 
-- With plugins the margin is about 15 ms. Of the runs made while the code was still changing, two went over: 321 ms with plugins in one, and 632 ms without in another. The cause was not found; other work on the machine is likely.
+- With plugins the margin is 6 to 15 ms, so a busy machine misses. With other programs at 55 to 70% of the processor, five runs gave 254 to 306 ms without plugins (one 236) and 307 to 380 ms with them. Before the fixes of the last review four idle runs gave 277 to 285 ms with plugins; whether those fixes cost the difference could not be told from the noise.
 - The render worker still starts again after 50 rebuilds, and that one edit takes 400 to 510 ms.
 - A site where a plugin loads files in the server build does not get the early CSS build (E4).
 
@@ -98,4 +98,4 @@ Times are in milliseconds, 95th percentile for edits, 2026-12-25. "Before" is tw
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
-| 2026-12-25 | `feat/m9`, before its merge | The agent that built it | The reviews found a crash of `require` in server modules and two ways to stale output, after the first version had passed its own tests. Each has a test now. No person has used it on a real site |
+| 2026-12-25 | `feat/m9`, before its merge | The agent that built it | The reviews found a crash of `require` in server modules and four ways to stale output, after the first version had passed its own tests. Each has a test now. No person has used it on a real site |
