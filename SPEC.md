@@ -2118,7 +2118,7 @@ On a 200-component, 500-page site on a current laptop, with or without plugins i
 
 Type queries cross a process boundary to the native compiler. A spike measured that round trip at a few milliseconds per edited module, far inside the first two targets ([section 28](#28-open-questions)).
 
-Milestone 8 measured edits at 348 ms without plugins and 370 ms with them (2026-12-25). Milestone 9 brought them under the target; its file holds the figures. The edits measured change a page, the markup of a component and a handler. An edit that changes what other modules can see of a module, such as the type of a prop, compiles its importers again and takes about 310 to 350 ms at the median on the bench site, where one component has 40 of them ([18.1](#181-architecture)).
+Milestone 8 measured edits at 348 ms without plugins and 370 ms with them (2026-12-25). Milestone 9 brought them under the target; its file holds the figures. The edits measured change a page, the markup of a component and a handler. An edit that changes what other modules can see of a module, such as the type of a prop, compiles its importers again and takes about 310 to 370 ms at the median on the bench site, where one component has 40 of them ([18.1](#181-architecture)).
 
 ### 25.4 Speed in the browser
 
