@@ -26,7 +26,7 @@ Run the tests from the folder that holds `stato.config.ts` and `tsconfig.json`. 
 
 ## Test the HTML
 
-`render` takes a piece of JSX and gives you what a build would write for it:
+`render` takes a piece of JSX and gives you what a build would write for it. This tests the `Counter` of [Getting started](getting-started.md#the-first-page), in a file `src/components/counter.test.tsx` beside it:
 
 ```tsx
 import assert from "node:assert/strict";
@@ -39,7 +39,7 @@ test("the counter starts where it is told to", async () => {
 
   assert.match(html, /<output[^>]*>5<\/output>/);
   assert.deepEqual(live, ["Counter"]);
-  assert.deepEqual(captures, [{ component: "Counter", values: [5, 1] }]);
+  assert.deepEqual(captures, [{ component: "Counter", values: [5] }]);
 });
 ```
 
@@ -76,7 +76,7 @@ test("the counter counts", async () => {
   const root = document.body.firstElementChild!;
 
   await attach(root, Counter);
-  root.querySelector<HTMLButtonElement>("[aria-label=Increase]")!.click();
+  root.querySelector("button")!.click();
 
   assert.equal(root.querySelector("output")!.textContent, "6");
 });

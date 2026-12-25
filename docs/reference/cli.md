@@ -100,7 +100,7 @@ At levels 0 and 1 an unknown address gives a plain "Not found". Use `--level 2` 
 
 ## `stato check`
 
-Reports TypeScript's errors and the compiler's. It takes `--config` and no other flag. It prints nothing when there is nothing to report.
+Reports TypeScript's errors in every file, and the compiler's errors in the pages and all they import. A component that no page uses yet is not compiled, so put it on a page before you trust a silent result. The command prints nothing when there is nothing to report.
 
 It compiles but does not render, so it does not find what only shows when pages are made: codes that start with `SS2`, with the exception of those about the names of page files. `stato build` finds them.
 

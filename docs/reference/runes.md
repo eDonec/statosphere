@@ -397,7 +397,7 @@ Write attributes as in HTML: `class`, `for`, `tabindex`, `maxlength`. A React na
 - `class` also takes an array or an object: `class={["tab", active && "is-active"]}`, `class={{ tab: true, "is-active": active }}`.
 - `style` also takes an object with CSS names: `style={{ "--progress": percent, "font-size": "2rem" }}`.
 - Text is always escaped. In links and other addresses, anything that could run a script, such as `javascript:`, becomes `#`.
-- `value` and `checked` can be bound to state. Read the visitor's input in a handler: `<input value={text} onInput={(event) => (text = event.currentTarget.value)} />`. For `value` the state is a string or a number, for `checked` a boolean ([SS1142](diagnostics.md#ss1142)).
+- `value` and `checked` can be bound to state. Read the visitor's input in a handler: `<input value={text} onInput={(event) => (text = event.currentTarget.value)} />`, and for a checkbox `<input type="checkbox" checked={on} onChange={(event) => (on = event.currentTarget.checked)} />`. For `value` the state is a string or a number, for `checked` a boolean ([SS1142](diagnostics.md#ss1142)).
 - A few `data-` names belong to the compiler, such as `data-c`, `data-r` and `data-p` ([SS1012](diagnostics.md#ss1012)). You may read `data-enhanced` in CSS: a live component gets it when its script has started.
 - Text that changes and stands beside other text is wrapped in a `<span>`. To avoid it, write one expression: `` {`Clicked ${count} times`} ``.
 
