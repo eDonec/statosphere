@@ -591,13 +591,6 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
   const byId = new Map(options.components.map((component) => [component.id, component]));
   const emitted = new WeakMap<Analysis, string>();
-  const helpers = new Map<string, string>();
-
-  const helperText = (name: string): string => {
-    const text = helpers.get(name) ?? readFileSync(helperFile(name), "utf8");
-    helpers.set(name, text);
-    return text;
-  };
 
   build.onResolve({ filter: /.*/ }, async (args) => {
     if (args.namespace !== "file" || args.importer === "" || args.pluginData === builtinProbe) return undefined;
@@ -617,7 +610,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
 
   build.onResolve({ filter: /^stato:helper\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato", sideEffects: false }));
   build.onLoad({ filter: /^helper\//, namespace: "stato" }, (args) => ({
-    contents: helperText(args.path.slice("helper/".length)),
+    contents: readFileSync(helperFile(args.path.slice("helper/".length)), "utf8"),
     loader: extname(ownFile) === ".ts" ? "ts" : "js",
   }));
 

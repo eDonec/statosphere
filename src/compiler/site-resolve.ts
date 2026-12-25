@@ -10,11 +10,13 @@ interface Registered extends OnResolveOptions {
 interface Watched {
   resolvers: Registered[];
   altered: boolean;
+  ran: boolean;
 }
 
 export interface SiteResolve {
   plugins: readonly Plugin[];
   standard(): boolean;
+  ran(): boolean;
   claim(specifier: string, importer: string): Promise<{ file: string | undefined } | undefined>;
 }
 
@@ -27,12 +29,12 @@ function fileOf(result: OnResolveResult): string | undefined {
 }
 
 export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
-  const watched = sitePlugins.map((): Watched => ({ resolvers: [], altered: false }));
+  const watched = sitePlugins.map((): Watched => ({ resolvers: [], altered: false, ran: false }));
 
   const plugins = sitePlugins.map((plugin, index): Plugin => ({
     ...plugin,
     async setup(build) {
-      const own: Watched = { resolvers: [], altered: false };
+      const own: Watched = { resolvers: [], altered: false, ran: watched[index]?.ran === true };
       watched[index] = own;
       const before = resolveOptions(build);
       await plugin.setup({
@@ -40,6 +42,20 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
         onResolve(options, callback) {
           build.onResolve(options, callback);
           own.resolvers.push({ ...options, callback });
+        },
+        onLoad(options, callback) {
+          build.onLoad(options, (args) => {
+            own.ran = true;
+            return callback(args);
+          });
+        },
+        onStart(callback) {
+          own.ran = true;
+          build.onStart(callback);
+        },
+        onEnd(callback) {
+          own.ran = true;
+          build.onEnd(callback);
         },
       });
       own.altered = resolveOptions(build) !== before;
@@ -49,6 +65,7 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
   return {
     plugins,
     standard: () => !watched.some(({ altered }) => altered),
+    ran: () => watched.some(({ ran }) => ran),
     async claim(specifier, importer) {
       for (const { filter, namespace, callback } of watched.flatMap(({ resolvers }) => resolvers)) {
         if ((namespace || "file") !== "file" || !filter.test(specifier)) continue;
