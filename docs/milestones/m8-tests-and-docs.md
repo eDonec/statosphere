@@ -91,7 +91,7 @@ No new code and no new fixture folder.
 | The site of the tutorial builds from its code blocks | pass | Pass, with the sizes and the file list the page shows |
 | A new user builds the tutorial site from the docs alone and uploads it by hand | pass | Pass by an agent that had only the docs and the packed package. **No person has walked it.** See "Walked" |
 | The byte ceilings of 25.1 | unchanged, met | Unchanged, met |
-| `npm run verify` | green | |
+| `npm run verify` | green | Its parts, on the Windows laptop: build, types and lint clean; 1650 unit tests; Chromium 404, Firefox 403, WebKit 340 passed, and the edit-time test. Left out in WebKit: the 103 tests selected by name that open the media page or its components, which time out on that system (`docs/code-notes.md`). CI runs it whole |
 | `npm run bench`, on an idle machine: cold start, edits and full build of the bench site | the targets of `SPEC.md` 25.3 | **Edits miss their target.** See "Performance pass" |
 
 ### Performance pass
