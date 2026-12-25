@@ -98,7 +98,7 @@ Terms are defined in `SPEC.md` section 3.
 
 - `refuseNamed` in `analyse/index.ts` makes one walk in source order and throws a plain `Error`, with no `SS` code, at the first refused node, so a module with several refused constructs reports the first one.
   It takes the place of M0's `refuseLaterFeatures` and keeps its rune detection by `runeOf`.
-  `$id` and `$dev` are not refused, and neither is a spread attribute on a component.
+  `$id` and `$dev` are not refused, and neither is a spread attribute, except where `analyse/spreads.ts`, `lists.ts` and `parts.ts` say so.
 - Every named refusal goes through `refuse(work, node, what)` in `analyse/index.ts`, so the text has one form; refusal 9 alone throws its own text, "A declaration named `$x` is not compiled: names that start with `$` are reserved for the compiler in a module with a live component.", because no milestone lifts it.
   `test/analyse.test.ts` holds one case for each, with the exact location.
 - `analyse` returns as soon as a step reports an error, so one mistake does not cascade into other codes; the plugin and `test/helpers/emit.ts` then pass `model: undefined` to `emitServer`, which compiles the module as M0 did and still reports `SS1010` and `SS1011`.
@@ -346,6 +346,7 @@ Terms are defined in `SPEC.md` section 3.
   `$ctx.used($file);` goes right after a block body's `{`, on its own line with the first statement's indentation when that statement starts a line; an expression body becomes `($ctx.used($file), <body>)`.
 - `emitServer` no longer refuses constructs of later milestones: `analyse` runs before it, in the plugin and in `test/helpers/emit.ts`, and throws those refusals (see "Analyse").
   A spread attribute on a component is compiled as an object spread.
+- A spread on a host element is one object literal given to `$s`, or to `$w` when the element has no children of its own, since the object may hold them. Attributes before the last spread go into the literal, where a later one wins; those after it are written as ever, and their names are set to `undefined` in the literal, so no name is written twice: a parser keeps the first of two, and the last must win. `$w` also gets the `$data` of a root with an island, because the island follows the children.
 - `emitServer` also throws a plain `Error` for a use of the render context outside every component function: `$id()`, a component call, `<Head>`, or a URL attribute, since `$u` takes `$ctx`; in a module that imports `statosphere/test` such JSX is wrapped in `$j(($ctx) => …)` instead, which `render` calls with its context; JSX inside a function nested in a component is inside it.
   Without this the emitted code would compile and then fail at render with a `ReferenceError` for `$ctx`.
 - A component whose first parameter is a rest parameter is refused the same way, because `$ctx` cannot follow a rest parameter.
@@ -438,8 +439,9 @@ Terms are defined in `SPEC.md` section 3.
 ## Render
 
 - Each list in `src/compiler/html-tables.ts` names its source in a one-line comment above it.
-- A part of the HTML (`Part` in `html.ts`) is a string, a promise of one, or a function of the render context that writes it. `$k(Tag, props, load, own)` is such a function: `Tag` is called when the HTML around it is written, with a context made at that place (`enter` in `context.ts`), so a component runs after the one that receives it as a child. Everything else in the markup, the props and `$c` included, is evaluated where it is written.
-- `collect` is the one place that turns parts into text, with `join` and `map` over it. It stays a string while every part is one, so markup with no component below it costs no closure. A helper that needs finished text (`$b`, `$list`, `$rows`, `$select`, `$d`, `$head`, `$r`) goes through one of the three and never awaits a part itself.
+- A part of the HTML (`Part` in `html.ts`) is a string, a promise of one, a list of parts, or a function that is given the render context and the `Output` to write to. `$k(Tag, props, load, own)` is such a function: `Tag` is called when the HTML around it is written, with a context made at that place (`enter` in `context.ts`), so a component runs after the one that receives it as a child. Everything else in the markup, the props and `$c` included, is evaluated where it is written.
+- `collect` is the one place that turns parts into text, with `join` and `map` over it. It stays a string while every part is one, so markup with no component below it costs nothing at the end. A helper that needs finished text (`$b`, `$list`, `$rows`, `$select`, `$d`, `$head`, `$r`) goes through one of the three and never awaits a part itself.
+- `add` writes a part into one `Output` for the whole page: a list of texts joined once at the end, with a promise standing in its place. A helper must not return joined text where it can return its parts, since text joined at each element was copied once for every element around it. `escapeText` and `escapeAttribute` look for a special character before they replace any, and `finish` finds its tokens with `indexOf`. Together they took a page of 100 blocks from 5.9 ms to 3.6 (2026-12-25).
 - A promise in the markup gets an empty `catch` when it is met, because its place may never be written and a rejection nobody handles stops the worker. The error is not lost where the place is written: the promise is awaited there.
 - A part can be written more than once, when children are. What a helper records (a slot of `$head`, the positions of `$list`) must therefore not change between two writes.
 - `$head` takes its slot when it is called and fills it when it is written, so every head entry is resolved before `finish`, which is synchronous.

@@ -13,6 +13,7 @@ import {
   isJsxExpression,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
+  isJsxSpreadAttribute,
   isLiteralInitialiser,
   isLiveSyntax,
   isReturnStatement,
@@ -166,6 +167,7 @@ export function findComponents(work: Work): void {
 export function renderedNodes(work: Work, component: ComponentWork): Node[] {
   const found: Node[] = [];
   ownNodes(component.fn, (node) => {
+    if (isJsxSpreadAttribute(node)) found.push(node.expression);
     if (!isJsxExpression(node) || node.expression === undefined || isLiteralInitialiser(unwrap(node.expression)) || holdsJsx(node.expression)) return undefined;
     const { parent } = node;
     if (!isJsxAttribute(parent) || !isHostElement(work.tags, parent.parent.parent as JsxTagged)) found.push(node.expression);

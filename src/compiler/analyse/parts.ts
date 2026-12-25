@@ -129,6 +129,7 @@ export function rowRoot(fn: ComponentFunction): HostElement | Problem {
   });
   walk(root, (node) => {
     if (isJsxAttribute(node) && ["ref", "use"].includes(jsxAttributeName(node))) no(node, `A \`${jsxAttributeName(node)}\` attribute`);
+    if (isJsxSpreadAttribute(node)) no(node, "A spread attribute");
     if (isJsxFragment(node)) no(node, "A fragment");
     if ((isJsxElement(node) || isJsxSelfClosingElement(node)) && !isHostTag(openingOf(node))) no(node, "A component or a tag held in a variable");
     if ((isJsxElement(node) || isJsxSelfClosingElement(node)) && isJsxElement(node.parent) && node !== root) {

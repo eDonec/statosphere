@@ -25,6 +25,7 @@ import {
   type JsxFragment,
   type JsxOpeningElement,
   type JsxSelfClosingElement,
+  type JsxSpreadAttribute,
   ModifierFlags,
   type Node,
 } from "typescript/ast";
@@ -101,6 +102,7 @@ export type {
   JsxExpression,
   JsxFragment,
   JsxSelfClosingElement,
+  JsxSpreadAttribute,
   Node,
   ObjectBindingPattern,
   SourceFile,

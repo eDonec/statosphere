@@ -7,7 +7,6 @@ import {
   isExportAssignment,
   isFunctionDeclaration,
   isJsxAttribute,
-  isJsxSpreadAttribute,
   isParenthesizedExpression,
   isVariableDeclaration,
   type JsxAttribute,
@@ -75,6 +74,7 @@ import type { Followed } from "./passes.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
 import { resolveMembers, type ResourceWork } from "./resource.ts";
 import { findRuns } from "./runs.ts";
+import { checkSpreads, refuseHeadSpreads } from "./spreads.ts";
 import { checkState, checkStateCount, readState } from "./state.ts";
 import { checkLiveTags, findTags, isHostElement } from "./tags.ts";
 
@@ -277,13 +277,6 @@ export function liveComponents(work: Work): ComponentWork[] {
   return work.components.filter((component) => component.live);
 }
 
-function refuseSpreads(work: Work): void {
-  walk(work.input.tree, (node) => {
-    if (isJsxSpreadAttribute(node) && isHostElement(work.tags, node.parent.parent as JsxTagged)) refuse(work, node, "A spread attribute on a host element");
-    return undefined;
-  });
-}
-
 function refuseOutsideHandlers(work: Work): void {
   walk(work.input.tree, (node) => {
     if (!isJsxAttribute(node) || !isHostElement(work.tags, node.parent.parent as JsxTagged)) return undefined;
@@ -388,7 +381,7 @@ export function analyse(input: AnalyseInput): Analysis {
   work.shared = sharedNames(work);
   findTags(work);
   if (hasErrors(work)) return finish();
-  refuseSpreads(work);
+  refuseHeadSpreads(work);
   readStores(work);
   findComponents(work);
   readContexts(work);
@@ -423,6 +416,7 @@ export function analyse(input: AnalyseInput): Analysis {
   checkLiveProps(work, names);
   if (hasErrors(work)) return finish();
   classify(work, names);
+  checkSpreads(work, names);
   if (hasErrors(work)) return finish();
   checkState(work, names);
   if (hasErrors(work)) return finish();

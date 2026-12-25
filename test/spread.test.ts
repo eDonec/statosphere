@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { after, describe, test } from "node:test";
+import type { SiteInfo } from "../src/build/protocol.ts";
+import { $c, $island, $s, $t, $w, createContext, write } from "../src/render/index.ts";
+import { stateOf } from "../src/render/context.ts";
+import { openEmitter } from "./helpers/emit.ts";
+
+const site: SiteInfo = { site: "https://example.com", base: "/docs/", urls: "directory", assetsDir: "_stato", routes: [] };
+const spread = (tag: string, given: object, ctx = createContext(site)): string => $s(tag, given as Record<string, unknown>, ctx, "a.tsx", 9, "2:3");
+const whole = (tag: string, given: object): unknown => {
+  const ctx = createContext(site);
+  return write($w(tag, given as Record<string, unknown>, ctx, "a.tsx", 9, "2:3", undefined), ctx);
+};
+
+describe("the attributes of a spread", () => {
+  for (const [name, tag, given, expected] of [
+    ["follow the table of 7.3", "div", { hidden: true, inert: false, "aria-busy": false, "data-a": true, "data-b": false, id: null, title: undefined, tabindex: 0 }, ' hidden aria-busy="false" data-a="" tabindex="0"'],
+    ["take the forms of class and style", "div", { class: ["a", { b: true, c: false }], style: { color: "red" } }, ' class="a b" style="color:red"'],
+    ["are escaped", "div", { title: '"><script>' }, ' title="&quot;&gt;&lt;script&gt;"'],
+    ["pass safeUrl", "a", { href: "javascript:alert(1)" }, ' href="#"'],
+    ["pass safeUrl whatever the case of the name", "a", { HREF: "javascript:alert(1)" }, ' href="#"'],
+    ["take the base", "a", { href: "/x/" }, ' href="/docs/x/"'],
+    ["leave key and children out", "div", { key: 1, children: "x", id: "a" }, ' id="a"'],
+    ["leave a handler that is not given out", "button", { onClick: undefined, onFocus: false, type: "button" }, ' type="button"'],
+  ] as const) {
+    test(name, () => assert.equal(spread(tag, given), expected));
+  }
+
+  test("record an internal link at the place of the spread", () => {
+    const ctx = createContext(site);
+    spread("a", { href: "/x/" }, ctx);
+    assert.deepEqual(stateOf(ctx).links, [{ href: "/x/", attribute: "href", file: "a.tsx", start: 9 }]);
+  });
+
+  for (const [name, tag, given, expected] of [
+    ["a React name", "div", { className: "a" }, "The spread on this `<div>` holds the attribute `className`. The name in HTML is `class`."],
+    ["a handler", "div", { onClick: () => {} }, "holds the attribute `onClick`. A handler is written on the element itself, where the compiler can see it."],
+    ["a handler as text", "div", { onclick: "go()" }, "holds the attribute `onclick`. A handler"],
+    ["a ref", "div", { ref: {} }, "holds the attribute `ref`. It is read by the compiler"],
+    ["a name of the compiler", "div", { "data-C": "x" }, "holds the attribute `data-C`. The compiler owns this name."],
+    ["the value of a select", "select", { value: "a" }, "holds the attribute `value`. The `value` of a `<select>` is no attribute in HTML"],
+    ["a name that would end the tag", "div", { "x><script": "a" }, "No attribute can have this name."],
+    ["a name with a space", "div", { "a onclick": "a" }, "No attribute can have this name."],
+    ["one attribute under two names", "a", { HREF: "/a/", href: undefined }, "holds the attribute `HREF`. The element has `href` too, which is the same attribute in HTML."],
+    ["an empty name", "div", { "": "a" }, "No attribute can have this name."],
+  ] as const) {
+    test(`refuse ${name}`, () => {
+      assert.throws(() => spread(tag, given), (error: Error) => error.message.startsWith("a.tsx:2:3: ") && error.message.includes(expected));
+    });
+  }
+});
+
+describe("the children of a spread", () => {
+  test("are written, escaped, where the element has none", () => {
+    assert.equal(whole("p", { id: "a", children: ["x < y", $t(1)] }), ' id="a">x &lt; y1');
+    assert.equal(whole("p", {}), ">");
+    assert.equal(whole("br", { children: undefined }), ">");
+    assert.equal(whole("textarea", { children: "\na" }), ">\n\na");
+  });
+
+  test("may be a promise", async () => {
+    assert.equal(await whole("p", { children: Promise.resolve("late") }), ">late");
+  });
+
+  test("are refused where they cannot be written", () => {
+    assert.throws(() => whole("br", { children: "x" }), /a\.tsx:2:3: The spread on this `<br>` holds `children`\. This element has no children\./);
+    assert.throws(() => whole("style", { children: "p{}" }), /holds `children`\. Its text is written inside it\./);
+  });
+
+  test("stand before the island of a root", () => {
+    const ctx = createContext(site);
+    const data = $island("always");
+    const mark = $c(ctx, "abcd", "a.tsx", ["v"], [0], undefined, data);
+    assert.equal(write($w("p", { children: "x" }, ctx, "a.tsx", 9, "2:3", data, mark), ctx), ' data-c="abcd">x<script type="application/json" data-d>["v"]</script>');
+  });
+});
+
+const live = (inside: string, before = ""): string => `import { Head } from "statosphere";\nvoid Head;\nfunction Item(rest: { id?: string }) {\n  return <li {...rest}>x</li>;\n}\nexport function Box({ list, ...rest }: { list: { id: string }[]; class?: string }) {\n  let n = $state(0);\n  let rows = $state([{ id: "a" }]);\n  ${before}\n  return <div onClick={() => { n++; rows = []; }}>${inside}</div>;\n}\n`;
+const refused: readonly (readonly [string, string, string])[] = [
+  ["a spread that reads state", live("<p {...{ title: String(n) }} />"), "A spread attribute that reads state"],
+  ["a spread that reads state through a function", live("<p {...given()} />", "const given = () => ({ title: String(n) });"), "A spread attribute that reads state"],
+  ["a spread that reads a derived constant", live("<p {...given} />", "const given = $derived({ title: String(n) });"), "A spread attribute that reads state"],
+  ["a binding before a spread", live("<p title={String(n)} {...rest} />"), "An attribute bound to state before a spread, which could replace it,"],
+  ["a spread in a client-list row", live("<ul>{rows.map((row) => <li key={row.id}><b {...row}>x</b></li>)}</ul>"), "A spread attribute in a client-list row"],
+  ["a spread in a component of a client-list row", live("<ul>{rows.map((row) => <Item key={row.id} id={row.id} />)}</ul>"), "A spread attribute in the component `Item`, which a client-list row uses,"],
+  ["a spread on the row of a projection", live("<ul>{list.filter((i) => i.id !== String(n)).map((i) => <li key={i.id} {...i}>x</li>)}</ul>"), "A spread attribute on the row of a projection"],
+  ["a spread on the component of a projection's row", live("<ul>{list.filter((i) => i.id !== String(n)).map((i) => <Item key={i.id} id={i.id} />)}</ul>"), "A spread attribute on the element of `<Item>` as the row of a projection"],
+  ["a spread on an entry of the head", 'import { Head } from "statosphere";\nexport function Box(rest: { name?: string }) {\n  return <Head><meta {...rest} /></Head>;\n}\n', "A spread attribute on an entry of `<Head>`, whose name decides what it replaces,"],
+];
+
+const emitter = openEmitter("spread-unit", {
+  ...Object.fromEntries(refused.map(([, source], index) => [`refused/${index}.tsx`, source])),
+  "react.tsx": 'export function Box(rest: object) {\n  return <p className="a" {...rest} htmlFor="b" />;\n}\n',
+  "outside.tsx": "const rest = { id: \"a\" };\nexport const top = <p {...rest} />;\n",
+  "projection.tsx": live("<ul>{list.filter((i) => i.id !== String(n)).map((i) => <li key={i.id}><b {...i}>x</b></li>)}</ul>"),
+  "nested.tsx": 'import type { Children } from "statosphere";\ninterface Given {\n  children?: Children;\n}\nexport function Box(given: Given) {\n  let n = $state(0);\n  return <div onClick={() => n++}><b>{n}</b><i {...given} /></div>;\n}\n',
+});
+after(() => emitter.close());
+
+describe("a spread in the compiler", () => {
+  for (const [index, [name, , what]] of refused.entries()) {
+    test(`refuses ${name}`, () => {
+      assert.throws(() => emitter.emit(`refused/${index}.tsx`), (error: Error) => error.message.includes(`: ${what} is not supported.`) || assert.fail(error.message));
+    });
+  }
+
+  test("reports a React name written beside it, before or after", () => {
+    assert.deepEqual(emitter.emit("react.tsx").diagnostics.map(({ code }) => code), ["SS1010", "SS1010"]);
+  });
+
+  test("needs a component function around it", () => {
+    assert.throws(() => emitter.emit("outside.tsx"), /The spread attribute on `<p>` needs the render context/);
+  });
+
+  test("may stand inside the row of a projection", () => {
+    assert.deepEqual(emitter.emit("projection.tsx").diagnostics, []);
+  });
+
+  test("its children may hold another instance, so the component checks what it owns", () => {
+    assert.equal(emitter.emit("nested.tsx").model?.components[0]?.nested, true);
+  });
+});

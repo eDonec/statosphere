@@ -29,6 +29,7 @@ import {
   type JsxElement,
   type JsxFragment,
   type JsxSelfClosingElement,
+  type JsxSpreadAttribute,
   type JsxTagged,
   jsxAttributeName,
   jsxTagName,
@@ -292,14 +293,35 @@ function contentPieces(
   const skipsHandlers = e.live?.skipsHandlers(opening) === true;
   const use = findJsxAttribute(opening, "use");
   const held = valueElements.has(tag) ? heldValue(opening) : undefined;
-  for (const attribute of opening.attributes.properties) {
-    if (isJsxSpreadAttribute(attribute)) continue;
+  const isWritten = (attribute: JsxAttribute): boolean => {
     const name = jsxAttributeName(attribute);
-    if (name === "key" || name === "ref" || name === "use" || name === "load" || attribute === held || (skipsHandlers && /^on/i.test(name))) continue;
-    attributePieces(e, attribute, tag, pieces);
+    return !(name === "key" || name === "ref" || name === "use" || name === "load" || attribute === held || (skipsHandlers && /^on/i.test(name)));
+  };
+  const { properties } = opening.attributes;
+  const spread = properties.find(isJsxSpreadAttribute);
+  const own = properties.slice(properties.findLastIndex(isJsxSpreadAttribute) + 1).filter(isJsxAttribute);
+  const takesChildren = spread !== undefined && children.length === 0 && held === undefined && e.headTarget?.element !== node;
+  const written: Piece[] = takesChildren ? [] : pieces;
+  if (spread !== undefined) {
+    const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || isWritten(property));
+    const writeGiven = (): void => writeSpread(e, tag, spread, given, own);
+    if (takesChildren) written.push(writeGiven, () => e.out.insert(e.live?.island(opening) === true ? "$data" : "undefined"));
+    else {
+      written.push(() => {
+        e.helpers.add("$s");
+        e.out.insert("$s(");
+        writeGiven();
+        e.out.insert(")");
+      });
+    }
   }
-  pieces.push(...(e.live?.after(opening) ?? []));
-  if (use !== undefined) pieces.push(() => writeUse(e, use, findJsxAttribute(opening, "load")));
+  for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, written);
+  written.push(...(e.live?.after(opening) ?? []));
+  if (use !== undefined) written.push(() => writeUse(e, use, findJsxAttribute(opening, "load")));
+  if (takesChildren) {
+    pieces.push(() => writeCall(e, "$w", written));
+    return;
+  }
   pieces.push(">");
   if (voidElements.has(tag)) {
     const first = children[0];
@@ -379,7 +401,25 @@ function constantAttribute(name: string, value: string | true): string {
   return ` ${name}="${escapeConstant(value, true)}"`;
 }
 
-function attributePieces(e: ServerEmit, attribute: JsxAttribute, tag: string, pieces: Piece[]): void {
+// Attributes before the last spread go into its object, where a later one wins; the names written after it are taken out.
+function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (JsxAttribute | JsxSpreadAttribute)[], own: readonly JsxAttribute[]): void {
+  e.out.insert(`${literal(tag)}, { `);
+  given.forEach((property, index) => {
+    if (index > 0) e.out.insert(", ");
+    if (isJsxSpreadAttribute(property)) {
+      e.out.insert("...");
+      e.emitNode(property.expression);
+    } else {
+      checkName(e, property);
+      e.out.insert(`${propertyKey(jsxAttributeName(property))}: `);
+      writeValue(e, property);
+    }
+  });
+  for (const attribute of own) e.out.insert(`, ${propertyKey(jsxAttributeName(attribute))}: undefined`);
+  e.out.insert(` }, $ctx, $file, ${spread.getStart()}, ${positionOf(spread)}`);
+}
+
+function checkName(e: ServerEmit, attribute: JsxAttribute): void {
   const name = jsxAttributeName(attribute);
   const html = reactAttributeNames.get(name);
   if (html !== undefined) {
@@ -394,6 +434,11 @@ function attributePieces(e: ServerEmit, attribute: JsxAttribute, tag: string, pi
       fix: ss1010.fix(name, html, written),
     });
   }
+}
+
+function attributePieces(e: ServerEmit, attribute: JsxAttribute, tag: string, pieces: Piece[]): void {
+  checkName(e, attribute);
+  const name = jsxAttributeName(attribute);
   const value = attribute.initializer;
   const bound = value !== undefined && isJsxExpression(value) ? value.expression : undefined;
   if (e.side === "off" && bound !== undefined && e.live?.isBinding(bound) === true) return;

@@ -433,6 +433,14 @@ The same rules apply at build time and to bindings in the browser.
 - `style` accepts a string or an object. In the object form, keys are CSS property names as written in CSS, including custom properties: `style={{ "--progress": pct }}`. An entry whose key is no property name, or whose value would end its declaration or run into the next one (a `;` outside quotes and brackets, an unclosed quote, bracket or comment), is left out of the HTML, as `setProperty` ignores it in the browser. A string is written as it is.
 - `key` is consumed by the compiler ([section 11](#11-lists)): it is removed from the output on every tag, components included, and is required only on the rows of [section 11](#11-lists). A `key` that reads state is refused. `ref`, `use` and `load` are reserved ([sections 8.5](#85-refs), [14](#14-behaviours-the-escape-hatch), [10.3](#103-load-strategies)).
 
+**Spread attributes.** `{...props}` on a host element gives it the entries of an object that the build evaluates, by the table above:
+
+- A later name wins, as in an object literal: `<a class="link" {...rest} href={to}>` takes `class` from `rest` when it holds one, and never its `href`. One name is written once. A later `undefined` removes an earlier value.
+- `children` of the object are the children of the element when none are written between its tags. A void element, `<style>` and `<script>` take no children from an object: that is a build error.
+- `key` is left out. A URL attribute is checked and rewritten like a written one ([21](#21-security)), and an internal link is reported at the spread.
+- These are build errors with no `SS` code, at the place of the spread, because the names are known only at render: a React name of [7.2](#72-attribute-names), an `on*` handler, `ref`, `use` or `load`, a name of [7.5](#75-reserved-attributes), `value` on a `<select>` or `<textarea>`, a name the element also has in lower case, and a name HTML does not allow. An entry that is `null`, `undefined` or `false` is no error.
+- The browser never reads the object, so a spread that reads state is refused, and so is an attribute bound to state before a spread, which could replace it. Written after the spread it is bound as ever ([section 26](#26-milestones)).
+
 ### 7.4 Children and escaping
 
 - Strings and numbers are escaped (`&`, `<`, `>` in text; also `"` in attributes).
@@ -2164,7 +2172,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 | A `.map()` over an array held in state | M5 |
 | A call of `$resource`; a URL attribute bound to state, `data` on `<object>` included | M5 |
 | A call of `$context` or `$store`; state read in an attribute passed to a component; a component that is not live in a client-list row | M6 |
-| A spread attribute on a host element; a live component declared inside another function, or with more than one `return`, or with a handler or binding on JSX outside its `return`; a `class`, `style` or text binding outside the forms of [8.4](#84-bindings) and [8.6](#86-text-bindings); a derived constant with a pattern outside [8.3](#83-derived-constants); client code that reads a name of an outer loop's callback; a marked element inside a nested function that is not the inline callback of a `.map()` call; `srcdoc` bound to state; an `on*` handler on a host element outside every component function | not assigned |
+| A live component declared inside another function, or with more than one `return`, or with a handler or binding on JSX outside its `return`; a `class`, `style` or text binding outside the forms of [8.4](#84-bindings) and [8.6](#86-text-bindings); a derived constant with a pattern outside [8.3](#83-derived-constants); client code that reads a name of an outer loop's callback; a marked element inside a nested function that is not the inline callback of a `.map()` call; `srcdoc` bound to state; an `on*` handler on a host element outside every component function | not assigned |
 | A declaration whose name starts with `$` in a module with a live component. Its error says the names are reserved for the compiler, since no milestone lifts it | never: the names are reserved |
 | JSX in a module-scope declaration that client code reads. Until then the client build fails with esbuild's own error, a known limit of M1 | M3 |
 
@@ -2205,6 +2213,12 @@ A use in any other position is refused, with the `SS` code that covers it where 
 - `$context`, `$context.live`, `$use` and `$store` outside the forms of [section 13](#13-shared-state), a live context read through a pattern, and a use of a store or of a live context in a component other than `name.field`, one read through `import * as` included. A `const` at module scope that only gives a store or a context another name, and an `export { cart }` of an imported one, stand for it. A store held in an object at module scope is not seen: a component that reads it there gets its build-time value.
 - On a component in a client-list row: children, JSX in a prop, a spread, `load`, a build-time context, and a component that has a branch (a `hidden` attribute does the same), another component, a `ref`, a `use` or another statement before its `return`, a rest element in the props of one that starts work, a derived constant read in the initialiser of a `$state`, that does not return one host element, or that has a `<tr>`, `<td>`, `<th>` or `<col>` without the parent the HTML parser would add, and a store of its own module that its code reaches. An `export default` function with no name is not a component outside a page, so a row cannot use it.
 - A default of a live prop that is not a literal.
+
+**From Milestone 9.** A spread attribute on a host element is built ([7.3](#73-attribute-values)). These are still refused by position, and no milestone is assigned to them:
+
+- A spread that reads state, and an attribute bound to state before a spread.
+- A spread anywhere in a client-list row, or on the row of a projection.
+- A spread on an entry of `<Head>`, whose name decides what it replaces.
 
 1.0 is M0 to M6, about 31 weeks. M7, M8, M8B and M9 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
@@ -2294,7 +2308,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **`csp`, `budgets` and `load` before their milestones.** Only their defaults are accepted until the milestone that builds each one fixes its shape ([5.3](#53-statoconfigts), [26](#26-milestones)).
 - **Route edge cases.** An empty catch-all value is refused. Only the top-level `404.tsx` is the not-found page; a nested one is an ordinary page. A non-HTML route has no params, and `404.html` is not in its `routes` ([6.1](#61-files-to-routes), [6.2](#62-page-modules), [6.5](#65-non-html-routes)).
 - **Character references.** A string that becomes a JavaScript value decodes numeric references and the XHTML table of 253 names, as TypeScript's JSX does; constant HTML text keeps them as written ([7.4](#74-children-and-escaping)).
-- **Before their milestones.** A spread attribute on a host element, a custom element and the type of `use` arrive with the milestones that build them; until then a spread on a host element is refused, a custom element is a type error and `use` is typed `unknown` ([26](#26-milestones)).
+- **Before their milestones.** A custom element and the type of `use` arrive with the milestones that build them; until then a custom element is a type error and `use` is typed `unknown` ([26](#26-milestones)).
 - **Refusal by position.** From M1 a construct the milestone does not compile is a plain error with no `SS` code, found by position: state, derived constants and client functions are used only in the allowed positions of [section 26](#26-milestones), which also lists what M1 refuses by name.
 - **Sections 9 and 8.11 across M1 and M3.** M1 builds handlers, delegation, non-bubbling events, the `Capture` suffix and the flush when a handler returns. M3 builds already-fired events, passive listeners and the other runs of 8.11 ([26](#26-milestones)).
 - **One delegated listener.** Two fixed elements that handle the same event share one listener on the root, and the chunk of section 4 is drawn that way: 260 bytes against 291 for two direct listeners ([4](#4-at-a-glance), [9.2](#92-what-the-compiler-does-for-you)).
@@ -2477,5 +2491,6 @@ The answers below were chosen by Milestone 9 with the owner away. Each is a prop
 
 - **What Milestone 9 is.** The target for edits of 25.3, the only one of that section not met ([26](#26-milestones)).
 - **When the importers of an edited module are compiled again.** When they could see the edit, decided from syntax alone, and in doubt always ([18.1](#181-architecture)).
+- **Spread attributes on a host element.** An object of the build, where a later name wins as in an object literal. `children` in it are the element's when it has none of its own. A name the element could not be given by hand is a build error at the spread, not dropped ([7.3](#73-attribute-values)).
 - **When CSS is built in dev.** Beside the server build, except on a site where a plugin loads a file in the server build or acts at its start or end ([18.1](#181-architecture)).
 - **What the target covers.** The edits the bench has always timed. One that changes a prop is timed and printed, and held to nothing ([25.3](#253-speed-targets)).
