@@ -300,12 +300,12 @@ function contentPieces(
   const { properties } = opening.attributes;
   const spread = properties.find(isJsxSpreadAttribute);
   const own = properties.slice(properties.findLastIndex(isJsxSpreadAttribute) + 1).filter(isJsxAttribute);
-  const takesChildren = spread !== undefined && children.length === 0 && held === undefined && e.headTarget?.element !== node;
+  const takesChildren = spread !== undefined && children.length === 0;
   const written: Piece[] = takesChildren ? [] : pieces;
   if (spread !== undefined) {
     const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || isWritten(property));
     const writeGiven = (): void => writeSpread(e, tag, spread, given, own);
-    if (takesChildren) written.push(writeGiven, () => e.out.insert(e.live?.island(opening) === true ? "$data" : "undefined"));
+    if (takesChildren) written.push(writeGiven, () => writeOwn(e, e.live?.island(opening) === true, held, e.headTarget?.element === node));
     else {
       written.push(() => {
         e.helpers.add("$s");
@@ -415,8 +415,34 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
       writeValue(e, property);
     }
   });
-  for (const attribute of own) e.out.insert(`, ${propertyKey(jsxAttributeName(attribute))}: undefined`);
+  const names = own.map(jsxAttributeName);
+  for (const name of new Set(names.flatMap((name) => (/^on/i.test(name) ? [name] : [name, name.toLowerCase()])))) e.out.insert(`, ${propertyKey(name)}: undefined`);
   e.out.insert(` }, $ctx, $file, ${spread.getStart()}, ${positionOf(spread)}`);
+}
+
+// What goes with the children `$w` finds in the object.
+function writeOwn(e: ServerEmit, island: boolean, held: JsxAttribute | undefined, isHead: boolean): void {
+  const value = held?.initializer !== undefined && isJsxExpression(held.initializer) ? held.initializer.expression : undefined;
+  const isLeftOut = e.side === "off" && value !== undefined && e.live?.isBinding(value) === true;
+  const entries: (() => void)[] = [];
+  if (island) entries.push(() => e.out.insert("data: $data"));
+  if (isHead) entries.push(() => e.out.insert(`before: ${literal(headToken)}`));
+  if (held !== undefined && !isLeftOut) {
+    entries.push(() => {
+      e.out.insert("value: ");
+      writeValue(e, held);
+    });
+  }
+  if (entries.length === 0) {
+    e.out.insert("undefined");
+    return;
+  }
+  e.out.insert("{ ");
+  entries.forEach((entry, index) => {
+    if (index > 0) e.out.insert(", ");
+    entry();
+  });
+  e.out.insert(" }");
 }
 
 function checkName(e: ServerEmit, attribute: JsxAttribute): void {

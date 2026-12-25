@@ -435,10 +435,10 @@ The same rules apply at build time and to bindings in the browser.
 
 **Spread attributes.** `{...props}` on a host element gives it the entries of an object that the build evaluates, by the table above:
 
-- A later name wins, as in an object literal: `<a class="link" {...rest} href={to}>` takes `class` from `rest` when it holds one, and never its `href`. One name is written once. A later `undefined` removes an earlier value.
-- `children` of the object are the children of the element when none are written between its tags. A void element, `<style>` and `<script>` take no children from an object: that is a build error.
+- A later name wins, as in an object literal: `<a class="link" {...rest} href={to}>` takes `class` from `rest` when it holds one, and never its `href`. One name is written once. A later `undefined` removes an earlier value. An attribute written before a spread becomes a value of that object, so its character references are those of JSX ([28.2](#282-decided)).
+- `children` of the object are the children of the element when none are written between its tags. A `value` written on a `<select>` marks the option among them, and one written on a `<textarea>` cannot stand beside them. A void element, `<style>` and `<script>` take no children from an object: that is a build error.
 - `key` is left out. A URL attribute is checked and rewritten like a written one ([21](#21-security)), and an internal link is reported at the spread.
-- These are build errors with no `SS` code, at the place of the spread, because the names are known only at render: a React name of [7.2](#72-attribute-names), an `on*` handler, `ref`, `use` or `load`, a name of [7.5](#75-reserved-attributes), `value` on a `<select>` or `<textarea>`, a name the element also has in lower case, and a name HTML does not allow. An entry that is `null`, `undefined` or `false` is no error.
+- These are build errors with no `SS` code, at the place of the spread, because the names are known only at render: a React name of [7.2](#72-attribute-names), an `on*` handler, `ref`, `use` or `load`, a name of [7.5](#75-reserved-attributes), `value` on a `<select>` or `<textarea>`, a name given twice in different cases, and a name HTML does not allow. An entry that is `null`, `undefined` or `false` is no error.
 - The browser never reads the object, so a spread that reads state is refused, and so is an attribute bound to state before a spread, which could replace it. Written after the spread it is bound as ever ([section 26](#26-milestones)).
 
 ### 7.4 Children and escaping
@@ -2218,7 +2218,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 
 - A spread that reads state, and an attribute bound to state before a spread.
 - A spread anywhere in a client-list row, or on the row of a projection.
-- A spread on an entry of `<Head>`, whose name decides what it replaces.
+- A spread on an entry of `<Head>`, whose name decides what it replaces. An entry inside an expression replaces nothing, so it may have one.
 
 1.0 is M0 to M6, about 31 weeks. M7, M8, M8B and M9 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 

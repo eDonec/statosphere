@@ -1,6 +1,7 @@
 import { compilerAttributes, isUrlAttribute, newlineEaters, rawTextElements, reactAttributeNames, valueElements, voidElements } from "../compiler/html-tables.ts";
 import { $a, $u } from "./attributes.ts";
 import type { RenderContext } from "./context.ts";
+import { $select, $textarea } from "./controls.ts";
 import { $nl, $t, join, type Part } from "./html.ts";
 import { $d, type Island } from "./serialize.ts";
 
@@ -26,6 +27,7 @@ function refuse(tag: string, name: string, reason: string, file: string, positio
 
 export function $s(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string): string {
   let text = "";
+  let cased: Set<string> | undefined;
   for (const name of Object.keys(given)) {
     const value = given[name];
     if (value === null || value === undefined || name === "children" || name === "key") continue;
@@ -33,18 +35,36 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     const reason = problemOf(tag, name);
     if (reason !== undefined) refuse(tag, name, reason, file, position);
     const lower = name.toLowerCase();
-    if (lower !== name && lower in given) refuse(tag, name, `The element has \`${lower}\` too, which is the same attribute in HTML`, file, position);
+    if (lower !== name) {
+      if (Object.hasOwn(given, lower) || cased?.has(lower) === true) refuse(tag, name, `The element has \`${lower}\` too, which is the same attribute in HTML`, file, position);
+      cased = (cased ?? new Set()).add(lower);
+    }
     text += isUrlAttribute(lower, tag) ? $u(lower, value, ctx, file, start, tag) : $a(name, value);
   }
   return text;
 }
 
+interface Own {
+  data?: Island;
+  value?: unknown;
+  before?: string;
+}
+
+function contentOf(tag: string, children: Part, own: Own | undefined): Part {
+  if (own !== undefined && "value" in own) return tag === "select" ? $select(own.value, children) : $textarea(own.value);
+  if (own?.before !== undefined) return join([own.before, children]);
+  return newlineEaters.has(tag) ? $nl(children) : children;
+}
+
 // An element with no children written on it takes those of the spread.
-export function $w(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string, data: Island | undefined, ...after: readonly Part[]): Part {
+export function $w(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string, own: Own | undefined, ...after: readonly Part[]): Part {
   const children = $t(given.children);
   if (children !== "" && (voidElements.has(tag) || rawTextElements.has(tag))) {
     refuse(tag, "children", voidElements.has(tag) ? "This element has no children" : "Its text is written inside it", file, position);
   }
-  const inner = newlineEaters.has(tag) ? $nl(children) : children;
-  return join([$s(tag, given, ctx, file, start, position), ...after, ">", data === undefined ? inner : $d(data, inner)]);
+  if (own !== undefined && "value" in own && tag === "textarea" && children !== "") {
+    refuse(tag, "children", "A `<textarea>` takes its text from `value` or from its children, not from both", file, position);
+  }
+  const inner = contentOf(tag, children, own);
+  return join([$s(tag, given, ctx, file, start, position), ...after, ">", own?.data === undefined ? inner : $d(own.data, inner)]);
 }
