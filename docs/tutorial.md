@@ -667,7 +667,7 @@ SS2010  src/pages/_layout.tsx:15:14
 
   Fix:  Point `href` at an existing page, a file under `public/` or an imported asset, or add the page that `/abuot/` names.
 
-  Docs: https://statosphere.dev/diagnostics#ss2010
+  Docs: https://statosphere.dev/diagnostics/ss2010
 
 The build failed with 1 error; nothing was written.
 ```

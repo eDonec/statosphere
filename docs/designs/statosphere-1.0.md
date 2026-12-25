@@ -1402,7 +1402,7 @@ export interface DiagnosticDefinition<Args extends readonly unknown[] = readonly
   message(...args: Args): string;
   fix?(...args: Args): string;
 }
-/** The docs link is `https://statosphere.dev/diagnostics#ss<code>` until the docs have a home. */
+/** The docs link is `https://statosphere.dev/diagnostics/ss<code>` until the docs have a home. */
 export function format(diagnostic: Diagnostic, sourceText: string): string;
 
 // src/compiler/plugin.ts: virtual modules, all in the esbuild namespace "stato"
