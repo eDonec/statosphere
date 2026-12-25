@@ -329,6 +329,7 @@ for (const [argv, refused] of [
 test("--help and --version print to standard output and exit with code 0", async () => {
   const out: string[] = [];
   const io = { out: (line: string) => out.push(line), err: () => assert.fail("nothing goes to standard error") };
+  assert.equal(await main(["build", "--help"], io), 0);
   assert.equal(await main(["--help"], io), 0);
   for (const name of ["dev", "build", "preview", "check", "explain"]) assert.match(out.join("\n"), new RegExp(`^  stato ${name}\\b`, "m"));
   out.length = 0;

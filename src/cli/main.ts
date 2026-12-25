@@ -59,8 +59,8 @@ function refusal(command: keyof typeof commands, positionals: readonly string[],
 
 export async function main(argv: readonly string[], io: Io = processIo): Promise<number> {
   try {
-    if (argv[0] === "--help" || argv[0] === "--version") {
-      io.out(argv[0] === "--help" ? help() : version());
+    if (argv.includes("--help") || argv[0] === "--version") {
+      io.out(argv.includes("--help") ? help() : version());
       return 0;
     }
     const { command, positionals, flags } = parseCommandLine(argv);

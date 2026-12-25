@@ -220,9 +220,17 @@ function placeInSource(root: string, errors: readonly Message[]): void {
     if (location === null || (location.namespace !== "file" && location.namespace !== "")) continue;
     const path = resolve(root, location.file);
     if (!isTyped(path) || !existsSync(path)) continue;
-    const at = readFileSync(path, "utf8").split(/\r?\n/).indexOf(location.lineText);
-    if (at !== -1) location.line = at + 1;
+    const { line } = location;
+    const found = readFileSync(path, "utf8").split(/\r?\n/).flatMap((text, index) => (text === location.lineText ? [index + 1] : []));
+    const nearest = found.sort((a, b) => Math.abs(a - line) - Math.abs(b - line))[0];
+    if (nearest === undefined) Object.assign(location, { line: 1, column: 0, lineText: "" });
+    else location.line = nearest;
   }
+}
+
+// A line that is only in the emitted module is left out, so the text then names the file alone.
+export function locatedText({ file, line, column, lineText }: NonNullable<Message["location"]>, text: string): string {
+  return lineText === "" ? `${file}\n\n${text}` : `${file}:${line}:${column + 1}\n\n  ${line} | ${lineText}\n\n${text}`;
 }
 
 function idsFor(ids: ReadonlyMap<string, string>, srcDir: string, path: string): string {

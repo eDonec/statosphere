@@ -1099,6 +1099,28 @@ describe("stato build", () => {
     });
   }
 
+  test("assigning to a constant in a handler gives SS1133 at the author's line, not the emitted one", async () => {
+    const text = await failing("cli-const", {
+      "src/pages/index.tsx": 'export function X({ ids }: { ids: string[] }) {\n  const n = 0;\n  return <p><button onClick={() => { n = 1; }}>{n}</button>{ids.length}</p>;\n}\nexport default () => <X ids={[]} />;\n',
+    });
+    assert.match(text, /^SS1133 {2}src\/pages\/index\.tsx:3:/);
+    assert.match(text, /Fix: {2}let n = \$state\(0\);/);
+    assert.doesNotMatch(text, /\$h\(/);
+  });
+
+  test("a variable of a loop is not told to become state where it stands", async () => {
+    const text = await failing("cli-loop-let", {
+      "src/pages/index.tsx": 'export function X({ ids }: { ids: string[] }) {\n  return <ul>{ids.map((id) => { let n = 0; return <li><button onClick={() => { n = 1; }}>{id}{n}</button></li>; })}</ul>;\n}\nexport default () => <X ids={["a"]} />;\n',
+    });
+    assert.match(text, /SS1133/);
+    assert.doesNotMatch(text, /let n = \$state/);
+  });
+
+  test("an unresolved import is placed on its own line, not on the same text in a comment", async () => {
+    const text = await failing("cli-comment-line", { "src/pages/index.tsx": `/*\nimport "../gone.css";\n*/\nimport "../gone.css";\n${indexPage("")}` });
+    assert.match(text, /^src\/pages\/index\.tsx:4:8$/m);
+  });
+
   test("pages with no root layout are reported once", async () => {
     const root = siteOf("cli-no-layout", {});
     rmSync(join(root, "src/pages/_layout.tsx"));

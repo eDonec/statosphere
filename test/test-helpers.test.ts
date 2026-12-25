@@ -157,6 +157,17 @@ test("render refuses what is not JSX", async () => {
   "src/wrong.test.tsx": 'import "./components/wrong";\n',
   "src/throws.test.tsx": 'import { test } from "node:test";\nimport { render } from "statosphere/test";\nimport { Throws } from "./components/throws";\ntest("throws", async () => {\n  await render(<Throws on={true} />);\n});\n',
   "src/syntax.test.tsx": "const a = ;\n",
+  "src/awaited.test.tsx": `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { render } from "statosphere/test";
+
+function Own() {
+  let n = $state(1);
+  return <button onClick={() => (n += 1)}>{n}</button>;
+}
+
+await test("a live component of the test file itself", async () => assert.deepEqual((await render(<Own />)).live, ["Own"]));
+`,
 };
 
 let root = "";
@@ -179,6 +190,30 @@ describe("statosphere/register and statosphere/test", () => {
     const { status, output } = run(root, ...hook, "src/passing.test.tsx", "src/plain.test.ts");
     assert.equal(status, 0, output);
   });
+
+  test("know a component of a test file that awaits its tests", () => {
+    const { status, output } = run(root, ...hook, "src/awaited.test.tsx");
+    assert.equal(status, 0, output);
+  });
+
+  for (const [name, config, said] of [
+    ["ends the process", "process.exit(3);\n", /The compiler of statosphere\/register stopped with exit code 3/],
+    ["rejects a promise nobody waits for", 'Promise.reject(new Error("late in the config"));\nawait new Promise((done) => setTimeout(done, 200));\n', /late in the config/],
+  ] as const) {
+    test(`say at once why the compiler stopped when the config ${name}`, () => {
+      const site = `test-helpers-dead-${name.split(" ")[0]}`;
+      const dead = writeSite(site, { ...files, "stato.config.ts": `${config}export default { site: "https://example.com" };\n` });
+      try {
+        const start = performance.now();
+        const { status, output } = run(dead, ...hook, "src/plain.test.ts");
+        assert.equal(status, 1);
+        assert.match(output, said);
+        assert.ok(performance.now() - start < 30_000);
+      } finally {
+        removeSite(site);
+      }
+    });
+  }
 
   test("render writes the bytes a build writes", async () => {
     assert.equal((await build({ root })).ok, true);
