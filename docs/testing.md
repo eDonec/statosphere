@@ -1,0 +1,99 @@
+# Testing your components
+
+StatoSphere has two entry points for tests. `statosphere/register` lets Node import your `.tsx` files. `statosphere/test` gives you `render` and `attach`. They work with Node's own test runner, so you need no bundler and no other test library.
+
+## Set up
+
+Install Node's types, so that TypeScript knows `node:test`:
+
+```sh
+npm install --save-dev @types/node
+```
+
+Add them to `types` in `tsconfig.json`:
+
+```json
+"types": ["statosphere", "node"]
+```
+
+Add a script to `package.json`:
+
+```json
+"test": "node --import statosphere/register --test \"src/**/*.test.tsx\""
+```
+
+Run the tests from the folder that holds `stato.config.ts` and `tsconfig.json`. Keep test files out of `src/pages/`, where every file is a page.
+
+## Test the HTML
+
+`render` takes a piece of JSX and gives you what a build would write for it:
+
+```tsx
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { render } from "statosphere/test";
+import { Counter } from "./counter";
+
+test("the counter starts where it is told to", async () => {
+  const { html, live, captures } = await render(<Counter start={5} />);
+
+  assert.match(html, /<output[^>]*>5<\/output>/);
+  assert.deepEqual(live, ["Counter"]);
+  assert.deepEqual(captures, [{ component: "Counter", values: [5, 1] }]);
+});
+```
+
+| Field      | Holds |
+| ---------- | ----- |
+| `html`     | The HTML, with the ids and markers of a build. What a component puts in `<Head>` is not in it |
+| `live`     | The names of the live components, each once, sorted. An empty list means that no script ships |
+| `captures` | For each live instance that sends values to the browser, its component and those values |
+
+`live` and `captures` are worth a test of their own. They fail when a component that was static starts to ship a script, or when a whole record goes into the page where one field was meant to.
+
+If a build would stop at an error, `render` rejects with the same message. An error in a file you import fails the test file when it is loaded.
+
+## Test what happens in the browser
+
+`attach` runs the script of a component on an element. It needs a DOM, which you choose. This example uses `happy-dom`:
+
+```sh
+npm install --save-dev @happy-dom/global-registrator
+```
+
+```tsx
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { attach, render } from "statosphere/test";
+import { Counter } from "./counter";
+
+GlobalRegistrator.register();
+
+test("the counter counts", async () => {
+  const { html } = await render(<Counter start={5} />);
+  document.body.innerHTML = html;
+  const root = document.body.firstElementChild!;
+
+  await attach(root, Counter);
+  root.querySelector<HTMLButtonElement>("[aria-label=Increase]")!.click();
+
+  assert.equal(root.querySelector("output")!.textContent, "6");
+});
+```
+
+The script is the one a build ships. A few things follow from that:
+
+- The element has to be the root of the component. `attach` says so if it is not.
+- `attach` starts one component. If its root holds other live components, attach each of them.
+- It starts at once, whatever `load` says, and does not set `data-enhanced`. A page does both.
+- The browser's copy of a store is not the copy your test imports. Look at the page to see what changed.
+
+## Test in a real browser
+
+Layout, focus, stylesheets and the way a page starts its scripts need a real browser. Build the site, run `stato preview`, and point a tool such as Playwright at it. You need neither `render` nor `attach` for that.
+
+## Limits
+
+- The hook works where Node loads the modules itself: `node --test` and other runners that leave loading to Node. A runner with a loader of its own, such as Vitest or Jest, does not use it.
+- A component can be live only because a parent passes it state. In a test it is live if a component your test file reaches does so.
