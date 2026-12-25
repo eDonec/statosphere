@@ -1,5 +1,4 @@
-import { type Diagnostic, format } from "../compiler/diagnostics/index.ts";
-import { sourceOf } from "../cli/commands/build.ts";
+import { printed } from "../cli/commands/build.ts";
 import { createContext, finish, type RenderContext, RenderProblem, stateOf } from "../render/context.ts";
 import { Html, write } from "../render/html.ts";
 import { clientEntry } from "./hook.ts";
@@ -18,10 +17,6 @@ export interface Rendered {
   html: string;
   live: readonly string[];
   captures: readonly Capture[];
-}
-
-function printed(root: string, diagnostics: readonly Diagnostic[]): string {
-  return diagnostics.map((diagnostic) => format(diagnostic, sourceOf(root, diagnostic.file))).join("\n");
 }
 
 async function text(html: Html, ctx: RenderContext, root: string): Promise<string> {

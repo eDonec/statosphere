@@ -4,13 +4,13 @@ import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type MessagePort, workerData } from "node:worker_threads";
 import { build as esbuild, type Loader, type Plugin, transform } from "esbuild";
-import { sourceOf, syntaxErrorsOf } from "../cli/commands/build.ts";
+import { locatedErrorsOf, printed } from "../cli/commands/build.ts";
 import { buildClient } from "../build/client-graph.ts";
 import type { SiteInfo } from "../build/protocol.ts";
 import { liveRegistry, rootLayoutOf } from "../build/server-graph.ts";
 import { fiveLetterIds } from "../compiler/analyse/ids.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
-import { type Diagnostic, format } from "../compiler/diagnostics/index.ts";
+import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { type LiveComponent, renderEntryPath, type ServerRecord, statoPlugin, toRootPath } from "../compiler/plugin.ts";
 import { createSiteResolve } from "../compiler/site-resolve.ts";
 import { withSourceMap } from "../compiler/sourcemap.ts";
@@ -56,10 +56,6 @@ export const moduleScheme = "stato-module:";
 const plainLoaders: Readonly<Record<string, Loader>> = { ".json": "json", ".txt": "text" };
 
 const registryUrl = new URL(`./registry${extname(import.meta.url)}`, import.meta.url).href;
-
-function printed(root: string, diagnostics: readonly Diagnostic[]): string {
-  return diagnostics.map((diagnostic) => format(diagnostic, sourceOf(root, diagnostic.file))).join("\n");
-}
 
 function check(root: string, diagnostics: readonly Diagnostic[]): void {
   const errors = diagnostics.filter(({ severity }) => severity === "error");
@@ -211,8 +207,8 @@ function createCompiler(root: string) {
 }
 
 function messageOf(error: unknown): string {
-  const syntax = syntaxErrorsOf(error);
-  if (syntax.length > 0) return syntax.join("\n\n");
+  const located = locatedErrorsOf(error);
+  if (located.length > 0) return located.join("\n\n");
   return error instanceof Error ? error.message : String(error);
 }
 

@@ -11,7 +11,7 @@ import { discoverRoutes } from "../../router/discover.ts";
 import { byCodeUnit } from "../../router/routes.ts";
 import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
-import { projectOf, sourceOf, syntaxErrorsOf } from "./build.ts";
+import { isSyntaxError, locatedErrorsOf, projectOf, sourceOf } from "./build.ts";
 
 function typeErrors(session: Session, root: string): string[] {
   const found = [...session.diagnostics()].sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start);
@@ -51,9 +51,9 @@ export async function compileSite(cwd: string, config: string | undefined, io: I
     for (const diagnostic of diagnostics) io.err(format(diagnostic, sourceOf(root, diagnostic.file)));
     return types.length > 0 || hasError(diagnostics) ? undefined : server;
   } catch (error) {
-    const syntax = syntaxErrorsOf(error);
-    if (syntax.length === 0) io.err(error instanceof Error ? error.message : String(error));
-    else if (!options.types) io.err(syntax.join("\n\n"));
+    if (options.types && isSyntaxError(error)) return undefined;
+    const located = locatedErrorsOf(error);
+    io.err(located.length > 0 ? located.join("\n\n") : error instanceof Error ? error.message : String(error));
     return undefined;
   } finally {
     for (const graph of graphs) await graph.close();
