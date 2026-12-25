@@ -11,12 +11,12 @@ import { emitterTsconfig, followedIn } from "./helpers/emit.ts";
 import { repoRoot, writeSite } from "./helpers/site.ts";
 
 const refusals: readonly (readonly [string, string, string])[] = [
-  ["store", "  const s = $store(0);", "2:13: A `$store` that is not `export const name = $store(initial, { … })` at module scope, with literal options, is not compiled yet; no milestone builds it yet."],
+  ["store", "  const s = $store(0);", "2:13: A `$store` that is not `export const name = $store(initial, { … })` at module scope, with literal options, is not supported."],
 ];
 
 const attributeRefusals: readonly (readonly [string, string, string])[] = [
-  ["ref", "<div ref={undefined} />", "3:15: A `ref` attribute whose value is not the name of a ref of the same component is not compiled yet; no milestone builds it yet."],
-  ["spread", "<div {...props} />", "3:15: A spread attribute on a host element is not compiled yet; no milestone builds it yet."],
+  ["ref", "<div ref={undefined} />", "3:15: A `ref` attribute whose value is not the name of a ref of the same component is not supported."],
+  ["spread", "<div {...props} />", "3:15: A spread attribute on a host element is not supported."],
 ];
 
 const files: Record<string, string> = { "tsconfig.json": emitterTsconfig };
@@ -998,7 +998,7 @@ function at(file: string, marker: string): string {
 }
 
 const endings: Readonly<Record<string, string>> = {
-  none: "is not compiled yet; no milestone builds it yet.",
+  none: "is not supported.",
   reserved: "is not compiled: names that start with `$` are reserved for the compiler in a module with a live component.",
 };
 
@@ -1006,7 +1006,7 @@ describe("named refusals 7 to 24", () => {
   for (const [name, , marker, what, milestone] of laterNamed) {
     test(`refuses ${name}`, () => {
       const file = `named/${name}.tsx`;
-      const ending = endings[milestone] ?? `is not compiled yet; it arrives in Milestone ${milestone}.`;
+      const ending = endings[milestone];
       assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
     });
   }
@@ -1018,7 +1018,7 @@ describe("named refusals 7 to 24", () => {
 
 describe("a use the allow-list rule refuses with no code and no row", () => {
   for (const [name, , marker, what] of unlisted) {
-    test(`refuses ${name}, and no milestone builds it yet`, () => {
+    test(`refuses ${name}, and is not supported`, () => {
       const file = `unlisted/${name}.tsx`;
       assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
     });
@@ -1493,7 +1493,7 @@ describe("the owner decisions of 2026-11-23", () => {
   for (const [name, , marker, what, milestone] of decisionRefusals) {
     test(`refuses ${name}`, () => {
       const file = `decisions/${name}.tsx`;
-      const ending = endings[milestone] ?? `is not compiled yet; it arrives in Milestone ${milestone}.`;
+      const ending = endings[milestone];
       assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
     });
   }
@@ -1591,7 +1591,7 @@ describe("the final review of Milestone 1", () => {
   test("a client function named as a value in server code is refused, and a server function is not", () => {
     const file = "final/serverValue.tsx";
     assert.throws(() => analyse(inputOf(file)), {
-      message: `${at(file, "inc);")}: A client function named as a value in code the build evaluates is not compiled yet; no milestone builds it yet.`,
+      message: `${at(file, "inc);")}: A client function named as a value in code the build evaluates is not supported.`,
     });
     assert.deepEqual(modelOf("serverFunctionValue").diagnostics, []);
   });
@@ -1618,7 +1618,7 @@ describe("the code review of PR 4", () => {
   for (const [name, , marker, what, milestone] of prReviewRefusals) {
     test(`refuses ${name}`, () => {
       const file = `pr4/refuse-${name}.tsx`;
-      const ending = endings[milestone] ?? `is not compiled yet; it arrives in Milestone ${milestone}.`;
+      const ending = endings[milestone];
       assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
     });
   }

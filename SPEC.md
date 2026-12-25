@@ -1990,9 +1990,13 @@ import { render, attach } from "statosphere/test";
 const { html, live, captures } = await render(<Counter start={5} />);
 ```
 
-- `render` returns the HTML, the live components used and the captures written.
-- `attach(element, Component)` runs the compiled client function on a DOM element. The DOM comes from the test's environment (a browser, or a DOM library the project chooses).
-- `statosphere/register` is a Node module hook that compiles `.tsx` on import, so tests need no bundler.
+- `render` takes one piece of JSX and returns a promise of the HTML, the live components used and the captures written. `html` is what a build writes for that JSX, ids and markers included; what `<Head>` holds is not in it. `live` holds the name of each live component, once, sorted. `captures` holds `{ component, values }` for each live instance that captures something, in the order they rendered, with `values` in slot order; a value that differs in each turn of a loop is on its own element, in `html`.
+- What stops a build stops `render`: the promise rejects with the diagnostic as `stato build` prints it. A warning goes to standard error.
+- `attach(element, Component)` runs the compiled client function on a DOM element. The DOM comes from the test's environment: a DOM library the project chooses, whose `document` and other globals the test sets first. It returns a promise that resolves when the function has returned. The element must be the root of an instance of the component. The function is the one a build ships, so `load`, `data-enhanced` and the other components inside the root are the page entry's work and are left to the test. A test in a real browser needs neither function: it opens a page of `stato preview`.
+- `statosphere/register` is a Node module hook that compiles `.tsx` on import, so tests need no bundler: `node --import statosphere/register --test "src/**/*.test.tsx"`. It compiles every TypeScript module of the site a test reaches, and gives imported stylesheets, assets and behaviours the values a build gives them. It works in a runner that loads modules with Node's own loader.
+- The hook reads `stato.config.ts` and `tsconfig.json` from the folder the tests run in. Without a config file it uses the defaults of [5.3](#53-statoconfigts), with `http://localhost` as `site`.
+- A test file is compiled as a page is: a component is live because of its own code, or because a component the test file reaches passes it a live prop ([8.12](#812-live-props)). Each module is compiled once in a process, for the first file that reaches it.
+- Server and client code are separate copies in a test, as they are in a site. After `attach`, a store the test imports still has its first value.
 
 ### 23.2 For the framework
 
@@ -2134,7 +2138,7 @@ Estimates are for one person and are rough. Each milestone ends with its exit te
 
 Each diagnostic code is built in the milestone that builds its feature.
 
-**Refused before their milestones.** A construct the current milestone does not compile is refused with a plain error, with no `SS` code, that gives the location and the milestone that builds it. From Milestone 1 the refusal is by position, not by a list of constructs. State, derived constants and client functions may be used only here:
+**Refused before their milestones.** A construct the current milestone does not compile is refused with a plain error, with no `SS` code, that gives the location. Until Milestone 8 it also named the milestone that builds the construct; it now says that the construct is not supported. From Milestone 1 the refusal is by position, not by a list of constructs. State, derived constants and client functions may be used only here:
 
 | Name | Allowed position |
 | ---- | ---------------- |
@@ -2454,3 +2458,10 @@ The answers below were chosen by Milestone 7 with the owner away. Each is a prop
 - **Budgets.** One report for each budget and page file; dev reports them in `?explain` ([25.2](#252-site-budgets)).
 - **Whose packages.** What a source package imports is found from the site ([16.1](#161-shape)).
 - **When maps of build-time code are made.** When an error needs them ([16.7](#167-source-maps)).
+
+The answers below were chosen by Milestone 8 with the owner away. Each is a proposal until the owner merges its pull request, and `docs/milestones/m8-tests-and-docs.md` gives the other option of each.
+
+- **What `render` returns.** The bytes of a build, names of live components, and captures by instance ([23.1](#231-for-sites)).
+- **What `attach` runs.** The client function of a build, on a DOM the test provides, and nothing of the page entry ([23.1](#231-for-sites)).
+- **What the hook compiles.** Every TypeScript module of the site, with the config of the folder the tests run in ([23.1](#231-for-sites)).
+- **Constructs with no `SS` code.** Their error says that they are not supported, and names no milestone ([26](#26-milestones)).

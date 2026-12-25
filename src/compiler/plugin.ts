@@ -621,7 +621,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       options.diagnostics.push(...diagnostics);
       if (diagnostics.some(({ severity }) => severity === "error")) return { contents: `export const $${part} = () => {};`, loader: "js" };
       const url = options.plainUrls ? undefined : model.components.flatMap(({ lists }) => lists).flatMap(({ bindings }) => bindings).find(({ target }) => target.kind === "url");
-      if (url !== undefined) refuseAt(session.tree(args.path), file, url.expression.start, `A URL that a client-list row fills in the component \`${part}\`, on a site with a \`base\` or with \`urls: "file"\`,`, "none");
+      if (url !== undefined) refuseAt(session.tree(args.path), file, url.expression.start, `A URL that a client-list row fills in the component \`${part}\`, on a site with a \`base\` or with \`urls: "file"\`,`);
       const { code, ranges } = emitPart({ sourceText: source, model });
       return { contents: options.sourceMaps === true ? withSourceMap(basename(args.path), source, code, ranges) : code, loader: "ts", resolveDir: dirname(args.path) };
     }

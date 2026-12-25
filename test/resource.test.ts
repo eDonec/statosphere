@@ -25,7 +25,7 @@ const box = (body: string, jsx = "", top = ""): string =>
   ].join("\n");
 const basic = `const r = $resource(${load}, { initial });`;
 const empty = `const r = $resource(${load});`;
-const none = "is not compiled yet; no milestone builds it yet.";
+const none = "is not supported.";
 const form = "A `$resource` that is not `const name = $resource(fetcher, { initial, when })` at the top level of a component body, with an inline fetcher and literal options,";
 const use = "A use of a resource other than `.value`, `.loading`, `.error` and `.refresh`";
 const member = "An assignment to a member of a resource";

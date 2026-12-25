@@ -31,7 +31,7 @@ const box = (body: string, before = "", top = ""): string =>
     "",
   ].join("\n");
 const row = (inside: string, attributes = "", source = "items"): string => `<ul>{${source}.map((p, i) => <li key={p.id}${attributes}>${inside}</li>)}</ul>`;
-const none = "is not compiled yet; no milestone builds it yet.";
+const none = "is not supported.";
 const pair = (body: string): string => `function Pair({ a }: { a: string; b?: JSX.Element; children?: JSX.Element }) {\n  return ${body};\n}`;
 const inPair = (what: string): string => `${what} in the component \`Pair\`, which a client-list row uses,`;
 const attached = (name: string): string => `An \`${name}\` handler in a client-list row that is attached to its element and not delegated on the root`;
@@ -285,7 +285,7 @@ describe("the codes a client list reports", () => {
     assert.deepEqual(codes("far-store.tsx"), []);
     assert.deepEqual(codes("far-effect.tsx"), []);
     assert.deepEqual(codes("far-client.tsx"), ["`<Watch>` calls `$client`, and it is in a row of a list held in state."]);
-    assert.throws(() => codes("far-site.tsx"), /A build-time context read by `<Site>` in a client-list row is not compiled yet/);
+    assert.throws(() => codes("far-site.tsx"), /A build-time context read by `<Site>` in a client-list row is not supported/);
   });
 });
 

@@ -371,15 +371,15 @@ function flushedAwaits(fn: Node, sites: readonly Site[]): Range[] {
 }
 
 function refuseUnflushable(work: Work, fn: Node, sites: readonly Site[]): void {
-  if (isGenerator(fn)) refuse(work, fn, "A generator function in client code that can assign state", "none");
+  if (isGenerator(fn)) refuse(work, fn, "A generator function in client code that can assign state");
   ownLevel(fn, (node) => {
     if (isForOfStatement(node) && node.awaitModifier !== undefined) {
-      refuse(work, node, "A `for await` loop in client code that can assign state", "none");
+      refuse(work, node, "A `for await` loop in client code that can assign state");
     }
   });
   for (const { node } of sites) {
     for (let current = node.parent; current !== fn; current = current.parent) {
-      if (isPropertyDeclaration(current)) refuse(work, node, "State assigned in a class field", "none");
+      if (isPropertyDeclaration(current)) refuse(work, node, "State assigned in a class field");
     }
   }
 }

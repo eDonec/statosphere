@@ -1,3 +1,4 @@
+import { compilerAttributes } from "../html-tables.ts";
 import type { DiagnosticDefinition } from "./index.ts";
 
 const ss1012 = {
@@ -5,7 +6,7 @@ const ss1012 = {
   severity: "error",
   message: (attribute: string) =>
     `\`${attribute}\` is written by the compiler and cannot be written by hand.\nThe compiler finds elements by it, and a second value would break the lookup.`,
-  fix: (_attribute: string) => "Use a `data-*` name outside the list of SPEC.md section 7.5.",
+  fix: (_attribute: string) => `Use another \`data-*\` name. The compiler keeps these for itself: ${compilerAttributes.join(", ")}.`,
 } satisfies DiagnosticDefinition<[attribute: string]>;
 
 export default ss1012;

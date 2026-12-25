@@ -109,7 +109,7 @@ function channelOf(component: ComponentWork, kind: ChannelWork["kind"], name: st
 
 function readProvider(work: Work, component: ComponentWork, names: Names, name: string, opening: JsxTagged): void {
   const fact = work.shared.get(name) as SharedFact & { kind: "context" };
-  if (component.channels.some((channel) => channel.kind === "provider" && channel.name === name)) refuse(work, opening, `A second provider of \`${name}\` in one component`, "none");
+  if (component.channels.some((channel) => channel.kind === "provider" && channel.name === name)) refuse(work, opening, `A second provider of \`${name}\` in one component`);
   const attribute = findJsxAttribute(opening, "value");
   const value = attribute === undefined ? undefined : valueOfAttribute(attribute);
   const literal = value === undefined ? undefined : unwrap(value);
@@ -145,7 +145,7 @@ export function readConsumers(work: Work): void {
       const fact = argument !== undefined && isIdentifier(argument) ? work.shared.get(argument.text) : undefined;
       if (fact?.kind !== "context" || !fact.live) return undefined;
       const declaration = node.parent;
-      if (!isVariableDeclaration(declaration) || !isIdentifier(declaration.name)) refuse(work, node, "A live context that is not read as `const name = $use(Context)`", "none");
+      if (!isVariableDeclaration(declaration) || !isIdentifier(declaration.name)) refuse(work, node, "A live context that is not read as `const name = $use(Context)`");
       component.syntax.consumers.set(declaration.getStart(), (argument as Identifier).text);
       return undefined;
     });
@@ -159,14 +159,14 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       if (info === undefined) return undefined;
       const text = (node as Identifier).text;
       const member = isPropertyAccessExpression(node.parent) && node.parent.expression === node ? work.shared.get(`${text}.${node.parent.name.text}`) : undefined;
-      if (info.class === "bundled" && (member?.kind === "store" || member?.live === true)) refuse(work, node.parent, `A store or a live context read through \`import * as ${text}\``, "none");
+      if (info.class === "bundled" && (member?.kind === "store" || member?.live === true)) refuse(work, node.parent, `A store or a live context read through \`import * as ${text}\``);
       const store = info.class === "bundled" && work.shared.get(text)?.kind === "store";
       const consumed = store ? undefined : contextRead(work, info);
       if (!store && consumed === undefined) return undefined;
       const { parent } = node;
       if (isVariableDeclaration(parent) && parent.name === node) return undefined;
       if (!isPropertyAccessExpression(parent) || parent.expression !== node || parent.name.text === "$") {
-        refuse(work, node, `A use of the ${store ? "store" : "live context"} \`${text}\` other than \`${text}.field\` in a component`, "none");
+        refuse(work, node, `A use of the ${store ? "store" : "live context"} \`${text}\` other than \`${text}.field\` in a component`);
       }
       const fact = consumed === undefined ? undefined : (work.shared.get(consumed) as SharedFact & { kind: "context" });
       const channel = channelOf(component, store ? "store" : "context", text, fact === undefined ? undefined : contextId(work.input, fact));

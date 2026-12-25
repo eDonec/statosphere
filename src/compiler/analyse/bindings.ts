@@ -58,11 +58,11 @@ export function checkReserved(work: Work): void {
 }
 
 function refuseClass(work: Work, node: Node): never {
-  return refuse(work, node, "A `class` binding that is not a string or an array or object literal of class names", "none");
+  return refuse(work, node, "A `class` binding that is not a string or an array or object literal of class names");
 }
 
 function refuseStyle(work: Work, node: Node): never {
-  return refuse(work, node, "A `style` binding that is not a string or an object literal of plain entries", "none");
+  return refuse(work, node, "A `style` binding that is not a string or an object literal of plain entries");
 }
 
 function isClassArrayEntry(entry: Node): boolean {
@@ -129,7 +129,7 @@ function checkScript(work: Work, expression: JsxExpression): void {
   const inText = isJsxElement(parent);
   if (!inText && !(isJsxAttribute(parent) && scriptUrls.has(jsxAttributeName(parent).toLowerCase()))) return;
   const opening = inText ? parent.openingElement : (parent.parent.parent as JsxTagged);
-  if (hostNames(work.tags, opening)?.includes("script") === true) refuse(work, inText ? expression : parent, "A binding on a `<script>` element", "none");
+  if (hostNames(work.tags, opening)?.includes("script") === true) refuse(work, inText ? expression : parent, "A binding on a `<script>` element");
 }
 
 function insideHead(work: Work, expression: Node, heads: ReadonlySet<string>): boolean {
@@ -184,19 +184,19 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const opening = parent.parent.parent as JsxTagged;
         const name = jsxAttributeName(parent);
         const lower = name.toLowerCase();
-        if (name === "use" || name === "load") refuse(work, parent, `State read in the \`${name}\` attribute, which only the build evaluates,`, "none");
+        if (name === "use" || name === "load") refuse(work, parent, `State read in the \`${name}\` attribute, which only the build evaluates,`);
         const tags = hostNames(work.tags, opening) ?? [];
         const control = oneAnswer(work, opening, (name) => isControl(name, lower), `\`${lower}\` bound to state`);
         if (control === undefined) continue;
         if (control) {
           if (found.inRow !== undefined && work.input.part === undefined) checkRowControl(work, names, parent, value);
           const bound = stateOf(names, unwrap(value));
-          if (bound?.local !== undefined && bound.origin === undefined) refuse(work, parent, `\`${lower}\` bound to a member of a resource alone`, "none");
-          if (lower === "value" && inputType(opening) === "file") refuse(work, parent, "`value` bound to state on a file input, which a page may not set,", "none");
+          if (bound?.local !== undefined && bound.origin === undefined) refuse(work, parent, `\`${lower}\` bound to a member of a resource alone`);
+          if (lower === "value" && inputType(opening) === "file") refuse(work, parent, "`value` bound to state on a file input, which a page may not set,");
           add(component, nodes, { ...found, control }, { kind: "property", name: lower }, value, found.reads);
           continue;
         }
-        if (lower === "srcdoc") refuse(work, parent, found.inRow === undefined ? "An `srcdoc` attribute bound to state" : "An `srcdoc` attribute filled in a client-list row", "none");
+        if (lower === "srcdoc") refuse(work, parent, found.inRow === undefined ? "An `srcdoc` attribute bound to state" : "An `srcdoc` attribute filled in a client-list row");
         const inner = unwrap(value);
         if (tags.some((name) => isUrlAttribute(lower, name))) {
           add(component, nodes, found, { kind: "url", name: lower, media: tags.every((name) => isMediaUrl(lower, name)) }, value, found.reads);
@@ -214,7 +214,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         continue;
       }
       if (!isJsxElement(parent)) {
-        refuse(work, expression, "A text binding that is not a child of a host element or of a component", "none");
+        refuse(work, expression, "A text binding that is not a child of a host element or of a component");
       }
       const host = isHostElement(work.tags, parent.openingElement);
       if (!host || significant(parent.children).length !== 1) {
@@ -222,7 +222,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const bare = host && oneAnswer(work, parent.openingElement, (name) => unwrappable.has(name), found.inRow === undefined ? "text bound to state beside other children" : "text filled beside other children");
         if (bare === undefined) continue;
         if (bare || !isHtml(work, expression, component.syntax.rootElement as HostElement)) {
-          refuse(work, expression, `A text binding that needs a \`<span>\` wrapper in \`<${tag}>\``, "none");
+          refuse(work, expression, `A text binding that needs a \`<span>\` wrapper in \`<${tag}>\``);
         }
         found.element = expression;
       }
@@ -256,7 +256,7 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
       const { target, shape } = binding;
       if (target.kind === "text" && found.inRow !== undefined && !isRowText(work, node, type)) continue;
       if (target.kind === "text" && shape !== "string" && shape !== "number") {
-        refuse(work, node, "A text binding whose type is not `string` or `number`", "none");
+        refuse(work, node, "A text binding whose type is not `string` or `number`");
       }
       if (target.kind === "class" && target.form === "string" && shape !== "string") refuseClass(work, node);
       if (target.kind === "style" && target.form === "string" && shape !== "string") refuseStyle(work, node);

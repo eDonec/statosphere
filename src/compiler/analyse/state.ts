@@ -72,7 +72,7 @@ function derivedNames(work: Work, declaration: VariableDeclaration): { names: st
   const accessors: string[] = [];
   const at: Node[] = [];
   const outside = (): never =>
-    refuse(work, pattern, "A derived constant with a pattern that has defaults, nesting, renaming or a rest element", "none");
+    refuse(work, pattern, "A derived constant with a pattern that has defaults, nesting, renaming or a rest element");
   if (isObjectBindingPattern(pattern)) {
     for (const element of pattern.elements) {
       if (element.dotDotDotToken !== undefined || element.initializer !== undefined || element.propertyName !== undefined) {
@@ -352,7 +352,7 @@ export function checkState(work: Work, names: Names): void {
         }
         return undefined;
       }
-      refuse(work, node, `A read of \`${node.text}\` in this position`, "none");
+      refuse(work, node, `A read of \`${node.text}\` in this position`);
     });
   }
 }

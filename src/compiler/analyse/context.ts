@@ -24,14 +24,14 @@ import { atTopLevel, declarationOf, keyword } from "./state.ts";
 function readDeclaration(work: Work, call: CallExpression): void {
   const live = isLiveContextCall(call);
   const rune = live ? "$context.live" : "$context";
-  if (isPropertyAccessExpression(call.expression) && !live) refuse(work, call, `A call of \`${call.expression.getText()}\``, "none");
+  if (isPropertyAccessExpression(call.expression) && !live) refuse(work, call, `A call of \`${call.expression.getText()}\``);
   const declaration = declarationOf(call);
   const atModuleScope = declaration !== undefined && isSourceFile(declaration.parent.parent.parent);
   if (!atModuleScope || !isIdentifier(declaration.name) || keyword(declaration) !== "const") {
-    refuse(work, call, `A call of \`${rune}\` that is not the whole initialiser of a \`const\` at module scope`, "none");
+    refuse(work, call, `A call of \`${rune}\` that is not the whole initialiser of a \`const\` at module scope`);
   }
   if (call.arguments.length > (live ? 0 : 1) || call.arguments.some(isSpreadElement)) {
-    refuse(work, call, live ? "A call of `$context.live` with an argument" : "A call of `$context` with more than its fallback", "none");
+    refuse(work, call, live ? "A call of `$context.live` with an argument" : "A call of `$context` with more than its fallback");
   }
   const name = declaration.name.text;
   const fact = work.shared.get(name);
@@ -42,23 +42,23 @@ function checkUse(work: Work, call: CallExpression): void {
   const declaration = declarationOf(call);
   const placed = declaration !== undefined && keyword(declaration) === "const" && work.components.some((component) => atTopLevel(component, declaration));
   if (!placed || !isIdentifier(call.expression)) {
-    refuse(work, call, "A call of `$use` that is not the whole initialiser of a `const` at the top level of a component", "none");
+    refuse(work, call, "A call of `$use` that is not the whole initialiser of a `const` at the top level of a component");
   }
   const [context, second] = call.arguments;
   if (context === undefined || !isIdentifier(context) || second !== undefined) {
-    refuse(work, call, "A call of `$use` whose argument is not the name of a context", "none");
+    refuse(work, call, "A call of `$use` whose argument is not the name of a context");
   }
 }
 
 function checkProvider(work: Work, opening: JsxTagged, context: Node): void {
   const tag = jsxTagName(opening);
-  if (!isIdentifier(context)) refuse(work, opening.tagName, `The tag \`<${tag}>\`, a provider that is not written \`<Name.Provider>\`,`, "none");
+  if (!isIdentifier(context)) refuse(work, opening.tagName, `The tag \`<${tag}>\`, a provider that is not written \`<Name.Provider>\`,`);
   for (const attribute of opening.attributes.properties) {
     if (isJsxAttribute(attribute) && jsxAttributeName(attribute) === "value") continue;
     const what = isJsxAttribute(attribute) ? `The \`${jsxAttributeName(attribute)}\` attribute` : "A spread attribute";
-    refuse(work, attribute, `${what} on \`<${tag}>\`, which takes \`value\` and children only,`, "none");
+    refuse(work, attribute, `${what} on \`<${tag}>\`, which takes \`value\` and children only,`);
   }
-  if (findJsxAttribute(opening, "value") === undefined) refuse(work, opening.tagName, `\`<${tag}>\` with no \`value\``, "none");
+  if (findJsxAttribute(opening, "value") === undefined) refuse(work, opening.tagName, `\`<${tag}>\` with no \`value\``);
 }
 
 const openingOf = (node: Node): JsxTagged | undefined => (isJsxOpeningElement(node) || isJsxSelfClosingElement(node) ? node : undefined);

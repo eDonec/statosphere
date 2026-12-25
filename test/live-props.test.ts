@@ -4,7 +4,7 @@ import { build } from "../src/build/index.ts";
 import { openEmitter } from "./helpers/emit.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
-const none = "is not compiled yet; no milestone builds it yet.";
+const none = "is not supported.";
 const user = (given = "n={count}", type = "number", start = "0"): string =>
   `export function User() {\n  let count = $state<${type}>(${start});\n  return <p><button onClick={() => (count = ${start})}>+</button><Child ${given} /></p>;\n}\n`;
 const child = (parameter: string, body = "<b>{n}</b>", given?: string, type?: string, start?: string): string =>

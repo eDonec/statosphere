@@ -174,7 +174,7 @@ function findHandlerSyntax(work: Work, component: ComponentWork): HandlerSyntax[
     const opening = node.parent.parent as JsxTagged;
     if (!isHostElement(work.tags, opening)) return undefined;
     if (returned === undefined || !contains(returned, node)) {
-      refuse(work, node, "A handler or binding on JSX outside the `return` of a live component", "none");
+      refuse(work, node, "A handler or binding on JSX outside the `return` of a live component");
     }
     const element = (isJsxSelfClosingElement(opening) ? opening : opening.parent) as HostElement;
     const value = node.initializer !== undefined && isJsxExpression(node.initializer) ? node.initializer.expression : undefined;
@@ -370,13 +370,13 @@ export function hostOf(expression: JsxExpression): Node {
 function checkBindingRegion(work: Work, component: ComponentWork, expression: JsxExpression, id: Identifier): void {
   const returned = component.syntax.returned;
   if (returned === undefined || !contains(returned, expression)) {
-    refuse(work, id, "A handler or binding on JSX outside the `return` of a live component", "none");
+    refuse(work, id, "A handler or binding on JSX outside the `return` of a live component");
   }
   const parent = expression.parent;
-  if (isJsxAttribute(parent) && jsxAttributeName(parent) === "key") refuse(work, id, "State read in a `key`", "none");
+  if (isJsxAttribute(parent) && jsxAttributeName(parent) === "key") refuse(work, id, "State read in a `key`");
   const found = bindingAt(component, expression, id);
   if (found?.branch === undefined && found?.list === undefined && found?.clientList === undefined && expression.expression !== undefined && holdsJsx(expression.expression)) {
-    refuse(work, id, "A JSX expression that reads state and holds JSX", "none");
+    refuse(work, id, "A JSX expression that reads state and holds JSX");
   }
 }
 
@@ -397,7 +397,7 @@ function checkPositions(work: Work, component: ComponentWork, names: Names, read
     if (target.kind === "function") {
       if (region.kind === "handler-value" || isComponentAttributeValue(work, region, id)) continue;
       if (!isCallee(id) && !isClientCode(region) && (client || region.kind === "derived" || target.fn.client)) {
-        refuse(work, id, "A client function named as a value in code the build evaluates", "none");
+        refuse(work, id, "A client function named as a value in code the build evaluates");
       }
       if (region.kind === "jsx" && isCallee(id) && target.fn.reads !== 0) checkBindingRegion(work, component, region.expression, id);
       continue;

@@ -36,7 +36,7 @@ function readCall(work: Work, call: CallExpression): void {
   const callee = call.expression;
   const all = isPropertyAccessExpression(callee) && callee.name.text === "all";
   if (declaration === undefined || component === undefined || !isIdentifier(declaration.name) || keyword(declaration) !== "const" || (!all && !isIdentifier(callee))) {
-    refuse(work, call, "A call of `$ref` that is not the whole initialiser of a `const` at the top level of a component body", "none");
+    refuse(work, call, "A call of `$ref` that is not the whole initialiser of a `const` at the top level of a component body");
   }
   const ref: RefWork = { name: declaration.name.text, all, elements: [], reads: [], declaration, placed: [] };
   component.refs.push(ref);
@@ -56,9 +56,9 @@ export function readRefs(work: Work): void {
   });
   walk(work.input.tree, (node) => {
     if (!isJsxAttribute(node) || jsxAttributeName(node) !== "ref") return undefined;
-    if (!isHostElement(work.tags, node.parent.parent as JsxTagged)) refuse(work, node, "A `ref` attribute on a component", "none");
+    if (!isHostElement(work.tags, node.parent.parent as JsxTagged)) refuse(work, node, "A `ref` attribute on a component");
     const value = namedRef(node);
-    if (value === undefined) return refuse(work, node, notARef, "none");
+    if (value === undefined) return refuse(work, node, notARef);
     work.refAttributes.push({ attribute: node, value });
     return undefined;
   });
@@ -73,12 +73,12 @@ function place(work: Work, refAt: (id: Node) => RefWork | undefined): void {
   for (const { attribute, value } of work.refAttributes) {
     const ref = refAt(value);
     const component = work.components.findLast(({ fn }) => contains(fn, attribute));
-    if (ref === undefined || component === undefined || !component.refs.includes(ref)) refuse(work, attribute, notARef, "none");
+    if (ref === undefined || component === undefined || !component.refs.includes(ref)) refuse(work, attribute, notARef);
     const opening = attribute.parent.parent as JsxTagged;
     if (!ref.all && inLoop(component, attribute)) reportAt(work, ss1110, attribute, ref.name, "loop");
     else if (!ref.all && ref.placed.length > 0) reportAt(work, ss1110, attribute, ref.name, "second");
     const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
-    if (ref.all && sideAround(component, element) !== undefined) refuse(work, attribute, "A `$ref.all` on an element inside a branch", "none");
+    if (ref.all && sideAround(component, element) !== undefined) refuse(work, attribute, "A `$ref.all` on an element inside a branch");
     ref.placed.push({ attribute, element });
   }
   for (const component of work.components) {
@@ -131,7 +131,7 @@ export function placeRefs(work: Work, siteOf: (id: Node) => DeclarationSite | un
     const { returned } = component.syntax;
     for (const { reads, placed } of component.refs) {
       const outside = reads.length === 0 || returned === undefined ? undefined : placed.find(({ attribute }) => !contains(returned, attribute));
-      if (outside !== undefined) refuse(work, outside.attribute, "A `ref` on JSX outside the `return` of a live component", "none");
+      if (outside !== undefined) refuse(work, outside.attribute, "A `ref` on JSX outside the `return` of a live component");
     }
   }
 }

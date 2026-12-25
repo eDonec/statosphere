@@ -70,12 +70,12 @@ export function checkLoad(work: Work): void {
       if (use !== undefined && root !== undefined) reportAt(work, ss1410, use, root.name);
       continue;
     }
-    if (use !== undefined) refuse(work, use, "The `use` attribute on a component", "none");
+    if (use !== undefined) refuse(work, use, "The `use` attribute on a component");
     if (load === undefined) continue;
     const liveness = factOf(work, opening)?.liveness;
-    if (liveness === undefined) refuse(work, load, `The \`load\` attribute on \`<${tag}>\`, a tag whose component the compiler cannot find,`, "none");
+    if (liveness === undefined) refuse(work, load, `The \`load\` attribute on \`<${tag}>\`, a tag whose component the compiler cannot find,`);
     if (liveness === "unknown") {
-      refuse(work, load, `The \`load\` attribute on \`<${tag}>\`, whose only client code may be on a tag held in a variable,`, "none");
+      refuse(work, load, `The \`load\` attribute on \`<${tag}>\`, whose only client code may be on a tag held in a variable,`);
     }
     if (liveness === "static") reportAt(work, ss1210, load, tag, "component");
   }

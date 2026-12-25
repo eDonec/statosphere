@@ -617,7 +617,11 @@ stages unchanged.
 *   **`statosphere/register`** is a Node module hook for an author's own test
     runner. It compiles `.tsx` files on import with the same analyse and emit
     stages, using one TypeScript session for the process. It is a different
-    hook, and the build itself uses none.
+    hook, and the build itself uses none. Node calls the hook synchronously and
+    esbuild's plugins are asynchronous, so the compiler runs in a worker thread
+    that the hook waits for. The worker bundles from the test file with the
+    server plugin to find and compile what it reaches, and the hook gives Node
+    each module by itself, so a module keeps its own URL.
 
 ### What runs in the browser
 
@@ -673,6 +677,8 @@ SPEC.md is edited to match in M0.
 | 24: development adds a browser test driver "and nothing more"        | Also adds `@types/node`, types only. `tsc` cannot check code that imports `node:fs` without it               |
 | 5.3: no option for the number of render workers                       | `workers`, by default `"auto"`: the most a build opens, the number growing with the work                    |
 | 16.7: maps of build-time code stay in the build's cache               | Made in memory when an error needs them. esbuild counts a map in the hash of a file name, so a stored one would make dev reload modules whose lines only moved |
+| 23.1: what `render`, `attach` and the hook do in detail               | Written out in 23.1 by M8                                                                                    |
+| 26: a refusal names the milestone that builds the construct           | From M8 it says that the construct is not supported                                                          |
 
 ### How the plan maps to the milestones
 
@@ -2119,6 +2125,8 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/test/index.ts`    | M8 | `render` and `attach` for site authors                                                                |
 | `src/test/register.ts` | M8 | Registers the Node module hook                                                                        |
 | `src/test/hook.ts`     | M8 | The hook itself: compiles `.tsx` on import through analyse and emit; registered with `module.registerHooks`, which Node 22 marks as in active development                                   |
+| `src/test/compiler.ts` | M8 | The worker the hook waits for: one TypeScript session, the server plugin for a test file, the client build for `attach` |
+| `src/test/registry.ts` | M8 | Which function is which live component, filled by a line the hook adds to a compiled module           |
 
 #### 14. `test/` and `playwright.config.ts`: the framework's own tests
 
@@ -2277,6 +2285,7 @@ A diagnostics folder has one of three shapes:
 | `docs/reference/config.md`       | M8 | Every config option                                                       |
 | `docs/reference/cli.md`          | M8 | Every command and flag                                                    |
 | `docs/reference/diagnostics.md`  | M8 | Generated from the diagnostics files, one section per code                |
+| `docs/testing.md`                | M8 | `statosphere/test` and `statosphere/register`                             |
 | `docs/hosting.md`                | M8 | Host levels, buckets, cache headers                                       |
 | `scripts/gen-diagnostics-doc.ts` | M8 | Writes `docs/reference/diagnostics.md` from the registry; the output is checked in, and CI fails if it differs from a fresh run                  |
 

@@ -249,17 +249,13 @@ export function contains(outer: Node, inner: Node): boolean {
   return outer.getStart() <= inner.getStart() && inner.end <= outer.end;
 }
 
-export function refuse(work: Work, node: Node | number, what: string, milestone: number | "none"): never {
-  return refuseAt(work.input.tree, work.input.file, node, what, milestone);
+export function refuse(work: Work, node: Node | number, what: string): never {
+  return refuseAt(work.input.tree, work.input.file, node, what);
 }
 
-export function refuseAt(tree: SourceFile, file: string, node: Node | number, what: string, milestone: number | "none"): never {
-  const ending =
-    milestone === "none"
-      ? "is not compiled yet; no milestone builds it yet."
-      : `is not compiled yet; it arrives in Milestone ${milestone}.`;
+export function refuseAt(tree: SourceFile, file: string, node: Node | number, what: string): never {
   const at = typeof node === "number" ? node : node.getStart();
-  throw new Error(`${location(tree.text, file, at)}: ${what} ${ending}`);
+  throw new Error(`${location(tree.text, file, at)}: ${what} is not supported.`);
 }
 
 export function reportAt<Args extends readonly unknown[]>(
@@ -283,7 +279,7 @@ export function liveComponents(work: Work): ComponentWork[] {
 
 function refuseSpreads(work: Work): void {
   walk(work.input.tree, (node) => {
-    if (isJsxSpreadAttribute(node) && isHostElement(work.tags, node.parent.parent as JsxTagged)) refuse(work, node, "A spread attribute on a host element", "none");
+    if (isJsxSpreadAttribute(node) && isHostElement(work.tags, node.parent.parent as JsxTagged)) refuse(work, node, "A spread attribute on a host element");
     return undefined;
   });
 }
@@ -293,7 +289,7 @@ function refuseOutsideHandlers(work: Work): void {
     if (!isJsxAttribute(node) || !isHostElement(work.tags, node.parent.parent as JsxTagged)) return undefined;
     const name = jsxAttributeName(node);
     if (!/^on/i.test(name) || work.components.some((component) => contains(component.fn, node))) return undefined;
-    return refuse(work, node, `An \`${name}\` handler outside a component function`, "none");
+    return refuse(work, node, `An \`${name}\` handler outside a component function`);
   });
 }
 
@@ -310,10 +306,10 @@ function refuseLiveShapes(work: Work): void {
   if (live.length === 0) return;
   for (const component of live) {
     if (!isTopLevel(component.fn, work.input.tree)) {
-      refuse(work, component.fn, `A live component declared inside another function${passedTo(work, component.fn)}`, "none");
+      refuse(work, component.fn, `A live component declared inside another function${passedTo(work, component.fn)}`);
     }
     const second = component.syntax.returns[1];
-    if (second !== undefined) refuse(work, second, `A live component with more than one \`return\`${passedTo(work, component.fn)}`, "none");
+    if (second !== undefined) refuse(work, second, `A live component with more than one \`return\`${passedTo(work, component.fn)}`);
   }
   for (const name of declaredNames(work.input.tree)) {
     if (name.text.startsWith("$")) {

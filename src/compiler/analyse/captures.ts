@@ -430,14 +430,14 @@ function checkPartialRead(work: Work, names: Names, partial: readonly Identifier
   if (name?.own?.kind === "derived") {
     const { reads } = name.own.derived;
     if (reads.some(({ range }) => range.start === id.getStart())) {
-      refuse(work, id, `A client read of \`${id.text}\`, a \`$derived\` that reads no state and starts a projection, where a plain \`const\` is compiled,`, "none");
+      refuse(work, id, `A client read of \`${id.text}\`, a \`$derived\` that reads no state and starts a projection, where a plain \`const\` is compiled,`);
     }
     return;
   }
   const { path, key } = chainOf(work, id);
   const whole = chainOf(work, base).path;
   if (key === undefined && path.length <= whole.length && path.every((part, at) => whole[at] === part)) {
-    refuse(work, id, `A client read of the whole of \`${id.text}\`, which the build cuts before a projection starts from it,`, "none");
+    refuse(work, id, `A client read of the whole of \`${id.text}\`, which the build cuts before a projection starts from it,`);
   }
 }
 
@@ -500,7 +500,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const element = elementOfRead(component, id);
     const loop = declaringLoop(id, key);
     if (element === undefined || loop === undefined || innerLoop(element, root) !== loop) {
-      refuse(work, id, "Client code that reads a name of an outer loop's callback", "none");
+      refuse(work, id, "Client code that reads a name of an outer loop's callback");
     }
     if (isIndexOf(loop, key)) {
       const index = syntax.loopIndex.get(element) ?? { name: id.text, reads: [] };
@@ -575,7 +575,7 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
     if (isImportDeclaration(statement)) {
       if (read === undefined) return false;
       const specifier = isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : "";
-      if (isStatosphere(specifier)) refuse(work, read.origin, "Client code that reads a name imported from `statosphere`", "none");
+      if (isStatosphere(specifier)) refuse(work, read.origin, "Client code that reads a name imported from `statosphere`");
       continue;
     }
     if (holdsAwait(statement)) {
@@ -654,12 +654,12 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
   mark(work, names, marked, queue);
   if (part !== undefined) {
     const store = [...marked].find((statement) => declaresStore(work, statement));
-    if (store !== undefined) refuse(work, store, `A store of its own module that the component \`${part}\`, which a client-list row uses, reaches`, "none");
+    if (store !== undefined) refuse(work, store, `A store of its own module that the component \`${part}\`, which a client-list row uses, reaches`);
     const changed = identifiersIn(work.input.tree).find((id) => {
       const at = names.get(id)?.declaration?.start;
       return at !== undefined && isChanged(id) && [...marked].some((statement) => !isImportDeclaration(statement) && statement.getStart() <= at && at < statement.end && topLevelNames(statement).includes(id.text));
     });
-    if (changed !== undefined) refuse(work, changed, `A change of \`${changed.text}\`, a module-scope value that the component \`${part}\`, which a client-list row uses, also reads and that has to move to a module of its own,`, "none");
+    if (changed !== undefined) refuse(work, changed, `A change of \`${changed.text}\`, a module-scope value that the component \`${part}\`, which a client-list row uses, also reads and that has to move to a module of its own,`);
   } else reachExports(work, names, marked);
   const sorted = [...marked].sort((a, b) => a.getStart() - b.getStart());
   work.module.clientImports = sorted.filter(isImportDeclaration).map(rangeOf);
@@ -747,7 +747,7 @@ export function setIslands(work: Work): void {
   for (const component of liveComponents(work)) {
     const holds = holdsIsland(work, component);
     if (component.projections.length > 0) {
-      if (!holds) refuse(work, component.syntax.rootElement as HostElement, "A component with a projection whose root cannot hold a `<script>`", "none");
+      if (!holds) refuse(work, component.syntax.rootElement as HostElement, "A component with a projection whose root cannot hold a `<script>`");
       component.island = "always";
     } else if (holds && component.syntax.unbounded) component.island = "auto";
   }
