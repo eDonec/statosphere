@@ -1,3 +1,4 @@
+import { registerHooks } from "node:module";
 import { getHeapStatistics } from "node:v8";
 import { type MessagePort, parentPort } from "node:worker_threads";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
@@ -5,6 +6,7 @@ import ss2002 from "../compiler/diagnostics/ss2002.ts";
 import { createContext, finish, RenderProblem, stateOf } from "../render/context.ts";
 import { $k, Html, write } from "../render/html.ts";
 import { pageUrl, paramProblem, type Route, withBase } from "../router/routes.ts";
+import { serverModuleResolver } from "./module-resolve.ts";
 import { createPathsStore, type PathsEntry } from "./paths-store.ts";
 import type { BuiltPage, Request, Response, SiteInfo, WorkerError } from "./protocol.ts";
 
@@ -63,6 +65,15 @@ function asWorkerError(error: unknown, context: string): WorkerError {
 function serve(port: MessagePort): void {
   const store = createPathsStore();
   let loaded: { entry: RenderEntry; site: SiteInfo } | undefined;
+  let folder: string | undefined;
+
+  const importEntry = (url: string): Promise<unknown> => {
+    if (folder === undefined) {
+      folder = new URL(".", url).href;
+      registerHooks({ resolve: serverModuleResolver(folder) });
+    }
+    return import(url);
+  };
 
   const state = () => {
     if (loaded === undefined) throw new Error("The worker got a request before `load`.");
@@ -144,10 +155,10 @@ function serve(port: MessagePort): void {
     const { id } = request;
     switch (request.kind) {
       case "import":
-        await import(request.url);
+        await importEntry(request.url);
         return { id, ok: true, kind: "import" };
       case "load": {
-        const imported = (await import(request.url)) as { routes?: RenderEntry };
+        const imported = (await importEntry(request.url)) as { routes?: RenderEntry };
         if (imported.routes === undefined) throw new Error(`\`${request.url}\` exports no \`routes\`.`);
         loaded = { entry: imported.routes, site: request.site };
         return { id, ok: true, kind: "load", heap: getHeapStatistics().used_heap_size };
