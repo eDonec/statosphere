@@ -182,7 +182,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         const warning = styleAttributeWarning(config.csp, { url: page.url, html: result.html, file: page.route.file });
         if (warning !== undefined) finaliseDiagnostics.push(warning);
       }
-      else finaliseDiagnostics.push(result.diagnostic);
+      else if (layout !== undefined || finaliseDiagnostics.every(({ code }) => code !== result.diagnostic.code)) finaliseDiagnostics.push(result.diagnostic);
     }
     const early = unique([...renderDiagnostics, ...finaliseDiagnostics]);
     if (hasError(early)) return failed(early);

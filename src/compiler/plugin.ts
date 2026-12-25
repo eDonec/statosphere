@@ -1,8 +1,8 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build as esbuild, type Loader, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
+import { build as esbuild, type Loader, type Message, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
 import type { Route } from "../router/routes.ts";
 import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
@@ -214,6 +214,17 @@ function syntaxMessage(file: string, source: string, start: number, text: string
   return { pluginName: syntaxErrorSource, text, location: { file, line, column, lineText: (source.split("\n")[line - 1] ?? "").trimEnd() } };
 }
 
+// esbuild counts lines in the emitted module, which starts with a line the author did not write.
+function placeInSource(root: string, errors: readonly Message[]): void {
+  for (const { location } of errors) {
+    if (location === null || (location.namespace !== "file" && location.namespace !== "")) continue;
+    const path = resolve(root, location.file);
+    if (!isTyped(path) || !existsSync(path)) continue;
+    const at = readFileSync(path, "utf8").split(/\r?\n/).indexOf(location.lineText);
+    if (at !== -1) location.line = at + 1;
+  }
+}
+
 function idsFor(ids: ReadonlyMap<string, string>, srcDir: string, path: string): string {
   const prefix = `${modulePath(srcDir, path)}#`;
   return JSON.stringify([...ids].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
@@ -409,6 +420,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     record.diagnostics.length = 0;
   });
 
+  build.onEnd(({ errors }) => placeInSource(root, errors));
+
   build.onResolve({ filter: /^stato:render-entry$/ }, () => ({ path: "render-entry", namespace: "stato" }));
   build.onLoad({ filter: /^render-entry$/, namespace: "stato" }, () => ({
     contents: renderEntrySource(options.routes),
@@ -418,7 +431,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
 
   build.onResolve({ filter: cssFilter }, (args) => {
     if (args.namespace !== "file") return undefined;
-    return { path: cssPath(args.path, args.importer), sideEffects: false };
+    const path = cssPath(args.path, args.importer);
+    return existsSync(path) ? { path, sideEffects: false } : undefined;
   });
   build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));
 
@@ -593,7 +607,8 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
 
   build.onResolve({ filter: cssFilter }, (args) => {
     if (args.namespace !== "file") return undefined;
-    return { path: cssPath(args.path, args.importer), sideEffects: false };
+    const path = cssPath(args.path, args.importer);
+    return existsSync(path) ? { path, sideEffects: false } : undefined;
   });
   build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));
   build.onLoad({ filter: assetFilter, namespace: "file" }, (args) =>

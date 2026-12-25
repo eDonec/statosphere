@@ -210,7 +210,7 @@ function createCompiler(root: string) {
   return (request: CompilerRequest): Promise<CompilerAnswer> => (request.kind === "modules" ? modules(request.file) : client());
 }
 
-function describe(error: unknown): string {
+function messageOf(error: unknown): string {
   const syntax = syntaxErrorsOf(error);
   if (syntax.length > 0) return syntax.join("\n\n");
   return error instanceof Error ? error.message : String(error);
@@ -220,7 +220,7 @@ const { root, lock, port } = workerData as CompilerData;
 const flag = new Int32Array(lock);
 const answer = createCompiler(root);
 port.on("message", async (request: CompilerRequest) => {
-  const result = await answer(request).catch((error: unknown): CompilerAnswer => ({ ok: false, message: describe(error) }));
+  const result = await answer(request).catch((error: unknown): CompilerAnswer => ({ ok: false, message: messageOf(error) }));
   port.postMessage(result);
   Atomics.store(flag, 0, 1);
   Atomics.notify(flag, 0);

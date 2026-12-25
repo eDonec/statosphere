@@ -99,7 +99,8 @@ export function $same(element: Element | null, component: string, binding: numbe
   let checked = false;
   try {
     copy.append(inside);
-    if (isControl(copy) && isControl(element) && element.type !== "file") {
+    if (isControl(copy) && isControl(server) && isControl(element) && element.type !== "file") {
+      server.value = element.defaultValue;
       copy.value = element.defaultValue;
       value = copy.value;
     }
