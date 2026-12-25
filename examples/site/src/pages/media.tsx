@@ -2,7 +2,7 @@ import { Head } from "statosphere";
 import { AmbientVideo } from "../components/ambient-video";
 import carousel from "../components/carousel.client";
 import poster from "../components/clip.png";
-import clip from "../components/clip.webm";
+import clip from "../components/clip.mp4";
 import { Signup } from "../components/signup";
 
 const interval = 6000;

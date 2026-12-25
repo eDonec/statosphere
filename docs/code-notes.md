@@ -758,8 +758,8 @@ Terms are defined in `SPEC.md` section 3.
 - `copySite(name, from, skip)` in `test/helpers/site.ts` leaves out the top-level entries named in `skip`; `test/invariants.test.ts` skips `node_modules`, `dist` and `package-lock.json` of `examples/site`, because the copy has its own `node_modules/statosphere` junction.
 - A feature folder may hold `entry.js`, the page entry for its usage record with `/_stato/<id>.js` as each chunk's URL and the default config.
   A `.client.ts` file in a feature folder is given to analyse as written and to the rendered page as the plugin's stub; `fixtures/behaviour` has a file that throws in Node, so running it would fail the test.
-- `examples/site/src/components/clip.webm` and its poster `clip.png` were made with these commands, run in that folder; the page imports both, so the build hashes them:
-  `ffmpeg -f lavfi -i testsrc=size=320x180:rate=10:duration=2 -an -c:v libvpx-vp9 -b:v 0 -crf 50 -pix_fmt yuv420p -threads 1 -map_metadata -1 -fflags +bitexact -flags:v +bitexact clip.webm`
+- `examples/site/src/components/clip.mp4` and its poster `clip.png` were made with these commands, run in that folder; the page imports both, so the build hashes them:
+  `ffmpeg -f lavfi -i testsrc=size=320x180:rate=10:duration=2 -an -c:v libx264 -profile:v baseline -preset veryslow -crf 28 -pix_fmt yuv420p -threads 1 -movflags +faststart -map_metadata -1 -fflags +bitexact -flags:v +bitexact clip.mp4`
   `ffmpeg -f lavfi -i testsrc=size=320x180:rate=10:duration=2 -frames:v 1 -map_metadata -1 -fflags +bitexact -flags:v +bitexact clip.png`
 - The media page uses each component eagerly as well as lazily, so its entry imports every chunk statically and no request waits for a trigger there.
   `test/browser/media.spec.ts` therefore checks the requests of lazy chunks on a copy of the site whose page has `<EagerMedia />` taken out; keep that tag on one line of `media.tsx`.
@@ -775,7 +775,7 @@ Terms are defined in `SPEC.md` section 3.
 - The product list of `examples/site` asks for its data only on Refresh (`when: "manual"`): a request at attach would replace the built rows at a moment no test controls, and the parity test compares the document right after attach.
   Its image and link addresses in `public/api/products.json` are files of `public/` and anchors on the shop page, because a JSON file cannot name a hashed asset and the site test follows every link.
 - `python3 -m http.server` lets 5 connections wait, and Windows refuses the next one, so with many Playwright workers a chunk or an image of any page may fail with `ERR_CONNECTION_REFUSED`. The two lists of the shop page therefore use one image each. `--workers=2` makes it rare.
-- Playwright's WebKit on Windows never fires `load` on a page with a `<video>` whose file it fetches, with no code of ours on it, so every test that opens the media page of `examples/site` times out there in `page.goto`.
+- The clip of `examples/site` is H.264 in MP4. Playwright's WebKit on Windows downloads a WebM video whole and then neither reads nor refuses it, so `load` never fires on the page (WebKit 27.2; VP8 and the VP9 clip the site had before, with no code of ours on the page). MP4, MP3 and WAV load there.
 - WebKit runs in Playwright's own image where the machine cannot start it. From the repository root, with the tag of the installed `@playwright/test`:
   `docker run --rm --init --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" mcr.microsoft.com/playwright:v1.65.1-noble npx playwright test --project=webkit`
   The repository is mounted at its own path, because the test sites link to it by absolute path, and `--user` keeps what the run writes in the repository yours. It uses the `node_modules` and `dist` of the machine, so it needs Linux x64 and `npm run build` first.

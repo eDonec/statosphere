@@ -2260,7 +2260,7 @@ A diagnostics folder has one of three shapes:
 | `examples/site/src/components/ambient-video.tsx` | M3 | The `AmbientVideo` of SPEC.md 10.5, used with each load strategy          |
 | `examples/site/src/components/signup.tsx`        | M3 | The `Signup` of SPEC.md 8.7                                               |
 | `examples/site/src/components/carousel.client.ts` | M3 | A hand-written behaviour                                                 |
-| `examples/site/src/components/clip.webm`         | M3 | The video file `AmbientVideo` plays                                       |
+| `examples/site/src/components/clip.mp4`          | M3 | The video file `AmbientVideo` plays                                       |
 | `examples/site/src/pages/media.tsx`              | M3 | Hosts the video, the signup form and the carousel                         |
 | `examples/site/src/components/people-table.tsx`  | M4 | A sortable, filterable, paginated table                                   |
 | `examples/site/src/pages/people.tsx`             | M4 | Hosts the table                                                           |

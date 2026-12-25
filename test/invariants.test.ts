@@ -259,7 +259,7 @@ describe("the output of examples/site", () => {
       ],
     );
     assert.equal(paths.filter((path) => /^_stato\/site-[A-Z0-9]{8}\.css$/.test(path)).length, 1);
-    assert.equal(paths.filter((path) => /^_stato\/clip-[A-Z0-9]{8}\.webm$/.test(path)).length, 1);
+    assert.equal(paths.filter((path) => /^_stato\/clip-[A-Z0-9]{8}\.mp4$/.test(path)).length, 1);
   });
 
   test("no page with no live component has a script or preload the compiler adds, and a page with one has one entry", () => {
