@@ -2289,7 +2289,7 @@ A diagnostics folder has one of three shapes:
 | `docs/reference/diagnostics.md`  | M8 | Generated from the diagnostics files, one section per code                |
 | `docs/testing.md`                | M8 | `statosphere/test` and `statosphere/register`                             |
 | `docs/hosting.md`                | M8 | Host levels, buckets, cache headers                                       |
-| `scripts/gen-diagnostics-doc.ts` | M8 | Writes `docs/reference/diagnostics.md` from the registry; the output is checked in, and CI fails if it differs from a fresh run                  |
+| `scripts/gen-diagnostics-doc.ts` | M8 | Writes `docs/reference/diagnostics.md` from the fixture of each code, run through the compiler, and from sample values for `SS2060` and the dev checks; the output is checked in, and CI fails if it differs from a fresh run                  |
 
 ### Verification Plan
 

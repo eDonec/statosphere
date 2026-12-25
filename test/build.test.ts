@@ -1108,6 +1108,16 @@ describe("stato build", () => {
     assert.doesNotMatch(text, /\$h\(/);
   });
 
+  for (const [name, source, line] of [
+    ["before a space at the end of its line", "export default function Index() {\n  const a = ; \n  return <p>x</p>;\n}\n", "2:13"],
+    ["at the end of the file", "export default function Index() {\n  return <p>x</p>;\n", "3:1"],
+  ] as const) {
+    test(`a syntax error ${name} keeps its place`, async () => {
+      const text = await failing("cli-syntax-place", { "src/pages/index.tsx": source });
+      assert.ok(text.startsWith(`src/pages/index.tsx:${line}\n`), text);
+    });
+  }
+
   test("a variable of a loop is not told to become state where it stands", async () => {
     const text = await failing("cli-loop-let", {
       "src/pages/index.tsx": 'export function X({ ids }: { ids: string[] }) {\n  return <ul>{ids.map((id) => { let n = 0; return <li><button onClick={() => { n = 1; }}>{id}{n}</button></li>; })}</ul>;\n}\nexport default () => <X ids={["a"]} />;\n',

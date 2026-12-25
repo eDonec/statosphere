@@ -36,6 +36,7 @@ export function Counter({ start = 0, step = 1 }: { start?: number; step?: number
   "src/stores/cart.ts": "export const cart = $store({ units: 2 });\n",
   "src/components/units.tsx": 'import { cart } from "../stores/cart";\nexport function Units() {\n  return <b>{cart.units}</b>;\n}\nexport function Buy() {\n  return <button onClick={() => (cart.units += 1)}>Buy</button>;\n}\n',
   "src/components/late.tsx": 'import { Counter } from "./counter";\nexport async function Late() {\n  const start = await Promise.resolve(7);\n  return <section><Counter start={start} /><p>{"<b>"}</p></section>;\n}\n',
+  "src/components/slow.tsx": 'export async function Slow({ name }: { name: string }) {\n  const id = $id();\n  if (name === "slow") await new Promise((done) => setTimeout(done, 20));\n  let last = $state("");\n  return <button id={id} onClick={() => (last = name + id)}>{last}</button>;\n}\n',
   "src/components/keys.tsx": "export function Keys({ ids }: { ids: string[] }) {\n  return <ul>{ids.map((id) => <li key={id}>{id}</li>)}</ul>;\n}\n",
   "src/components/theme.tsx": 'export const Theme = $context<string>();\nexport function Themed() {\n  const theme = $use(Theme);\n  return <p>{theme}</p>;\n}\n',
   "src/components/wrong.tsx": "export function Wrong() {\n  let items = $state<string[]>([]);\n  return <button onClick={() => items.push(\"x\")}>Add</button>;\n}\n",
@@ -85,6 +86,7 @@ import { attach, render } from "statosphere/test";
 import { Counter } from "./components/counter";
 import { Keys } from "./components/keys";
 import { Late } from "./components/late";
+import { Slow } from "./components/slow";
 import { Theme, Themed } from "./components/theme";
 import { Buy, Units } from "./components/units";
 import { cart } from "./stores/cart";
@@ -112,6 +114,12 @@ test("an async component is awaited and text is escaped", async () => {
   assert.match(html, /<p>&lt;b&gt;<\\/p>/);
   assert.deepEqual(live, ["Counter"]);
   assert.deepEqual(captures, [{ component: "Counter", values: [7, 1] }]);
+});
+
+test("captures are in document order, whichever component is ready first, and hold the ids of the page", async () => {
+  const { html, captures } = await render(<div><Slow name="slow" /><Slow name="fast" /></div>);
+  const ids = [...html.matchAll(/ id="([^"]*)"/g)].map(([, id]) => id);
+  assert.deepEqual(captures, [{ component: "Slow", values: ["slow", ids[0]] }, { component: "Slow", values: ["fast", ids[1]] }]);
 });
 
 test("a context reaches what its provider is around", async () => {

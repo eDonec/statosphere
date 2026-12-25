@@ -31,7 +31,6 @@ function ask<Kind extends CompilerRequest["kind"]>(request: Extract<CompilerRequ
   compiler ??= openCompiler();
   const { port, flag } = compiler;
   Atomics.store(flag, 0, 0);
-  // A compiler that died since its last answer has left a message that says why.
   let received = receiveMessageOnPort(port);
   if (received === undefined) {
     port.postMessage(request);

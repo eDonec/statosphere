@@ -1,5 +1,5 @@
 import { printed } from "../cli/commands/build.ts";
-import { createContext, finish, type RenderContext, RenderProblem, stateOf } from "../render/context.ts";
+import { createContext, finish, type RenderContext, RenderProblem } from "../render/context.ts";
 import { Html, write } from "../render/html.ts";
 import { clientEntry } from "./hook.ts";
 import { componentOf, nameOf, testedSite } from "./registry.ts";
@@ -32,7 +32,7 @@ export async function render(html: Html): Promise<Rendered> {
   const { root, info } = testedSite();
   if (!(html instanceof Html)) throw new TypeError("`render` takes one piece of JSX, such as `render(<Counter start={5} />)`.");
   const ctx = createContext(info);
-  const { html: finished, usage } = finish(ctx, await text(html, ctx, root));
+  const { html: finished, usage, captured } = finish(ctx, await text(html, ctx, root));
   const errors = usage.diagnostics.filter(({ severity }) => severity === "error");
   if (errors.length > 0) throw new Error(printed(root, errors));
   if (usage.diagnostics.length > 0) process.stderr.write(printed(root, usage.diagnostics));
@@ -40,8 +40,8 @@ export async function render(html: Html): Promise<Rendered> {
   return {
     html: finished,
     live: [...new Set(live)].sort(),
-    captures: stateOf(ctx).captures.flatMap(({ component, json }) => {
-      const name = component === undefined ? undefined : nameOf(component);
+    captures: captured().flatMap(({ component, json }) => {
+      const name = nameOf(component);
       return name === undefined ? [] : [{ component: name, values: JSON.parse(json) as unknown[] }];
     }),
   };

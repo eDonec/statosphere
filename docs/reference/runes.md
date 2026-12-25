@@ -50,7 +50,7 @@ export function Counter({ start = 0 }: { start?: number }) {
 - Replace arrays and objects. `items.push(x)` and `user.name = "x"` are refused ([SS1102](diagnostics.md#ss1102)). Write `items = [...items, x]` and `user = { ...user, name: "x" }`. In development the values are frozen, so a change the compiler cannot see throws an error.
 - The first value is computed at build time. If it is not written out as a literal, it is put into the page as a [capture](../concepts.md#captures).
 - For an empty array or `null`, give the type: `$state<string[]>([])`.
-- A component has at most 31 of them ([SS1103](diagnostics.md#ss1103)). A `$resource` counts as three.
+- A component has at most 31 of them ([SS1103](diagnostics.md#ss1103)). A `$resource` counts as three, and each [live prop](#live-props) as one.
 
 The page is updated when the handler or callback returns. In an `async` function it is also updated before each `await`.
 
@@ -396,7 +396,7 @@ Write attributes as in HTML: `class`, `for`, `tabindex`, `maxlength`. A React na
 
 - `class` also takes an array or an object: `class={["tab", active && "is-active"]}`, `class={{ tab: true, "is-active": active }}`.
 - `style` also takes an object with CSS names: `style={{ "--progress": percent, "font-size": "2rem" }}`.
-- Text is always escaped. In links and other addresses, anything that could run a script, such as `javascript:`, becomes `#`.
+- Text is always escaped. In an address that is not a fixed text, only `http:`, `https:`, `mailto:`, `tel:`, relative addresses and `#fragments` pass, and on the `src` of media also `data:image/` and `blob:`. Anything else, such as `javascript:` or `sms:`, becomes `#`.
 - `value` and `checked` can be bound to state. Read the visitor's input in a handler: `<input value={text} onInput={(event) => (text = event.currentTarget.value)} />`, and for a checkbox `<input type="checkbox" checked={on} onChange={(event) => (on = event.currentTarget.checked)} />`. For `value` the state is a string or a number, for `checked` a boolean ([SS1142](diagnostics.md#ss1142)).
 - A few `data-` names belong to the compiler, such as `data-c`, `data-r` and `data-p` ([SS1012](diagnostics.md#ss1012)). You may read `data-enhanced` in CSS: a live component gets it when its script has started.
 - Text that changes and stands beside other text is wrapped in a `<span>`. To avoid it, write one expression: `` {`Clicked ${count} times`} ``.
@@ -463,7 +463,7 @@ In a client list, whose array is state, a response or a store, also:
 
 - Everything in the row must be able to run in the browser ([SS1310](diagnostics.md#ss1310)).
 - A row may be a component with its own state. It may not use `$client` ([SS1311](diagnostics.md#ss1311)).
-- A row cannot hold another such list ([SS1312](diagnostics.md#ss1312)).
+- A row cannot hold another `.map()` with elements in it, wherever its array comes from ([SS1312](diagnostics.md#ss1312)).
 
 ## Live props
 

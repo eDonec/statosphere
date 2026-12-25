@@ -203,7 +203,7 @@ There is also a context for the build alone, [`$context`](reference/runes.md#con
 
 ## Without JavaScript
 
-The HTML is complete before any script runs. If scripts are blocked or fail, visitors see the first state of every component and can read everything in it. What does not work is the controls. Hide those until their script has started:
+The HTML is complete before any script runs. If scripts are blocked or fail, visitors see the first state of every component and can read everything in it. What does not work is the controls. Hide those until their script has started. For a component whose root has the class `stock`:
 
 ```css
 .stock:not([data-enhanced]) button {
