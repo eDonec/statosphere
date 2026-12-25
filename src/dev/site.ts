@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { BuildFailure, Message } from "esbuild";
 import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
 import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
@@ -32,6 +33,7 @@ import { classify } from "./classify.ts";
 import type { DevChange, ShownError } from "./events.ts";
 import { buildForm, type Explained, type PageInfo, pageComponents } from "./page.ts";
 import { createRenderer, PageProblem } from "./renderer.ts";
+import { createSurfaces, type Surfaces } from "./surfaces.ts";
 import { type FileChanges, ignored } from "./watch.ts";
 
 export interface DevSiteOptions {
@@ -83,6 +85,7 @@ interface Graphs {
   session: Session;
   cache: ModelCache<Compiled>;
   siblings: SiblingCache;
+  surfaces: Surfaces;
   client: ClientGraph;
   css: CssGraph;
 }
@@ -190,7 +193,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const client = createClientGraph({ config, root, session, sourceMaps: true, devUrl: `${devPrefix(config)}dev.js` });
     const css = createCssGraph(config, root);
     try {
-      return withServer({ config, configInputs: new Set(inputs), session, cache: createModelCache<Compiled>(), siblings: createSiblingCache((file) => !ignored(root, config.outDir, file)), client, css });
+      return withServer({ config, configInputs: new Set(inputs), session, cache: createModelCache<Compiled>(), siblings: createSiblingCache((file) => !ignored(root, config.outDir, file)), surfaces: createSurfaces(session), client, css });
     } catch (error) {
       session.close();
       throw error;
@@ -226,6 +229,9 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
   const compile = async (current: Opened): Promise<GoodBuild> => {
     const { config, routes } = current;
+    const before = good?.routes === routes ? good.server.modules : undefined;
+    const early = before === undefined ? undefined : current.css.rebuild(routes, before);
+    early?.catch(() => undefined);
     const server = await current.server.rebuild();
     mapStack = server.mapStack;
     known = new Set([...known, ...server.inputs]);
@@ -234,7 +240,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     renderer.prepare(server.entryUrl);
     const settled = await Promise.allSettled([
       current.client.rebuild({ components: server.components, models: server.models }),
-      current.css.rebuild(routes, server.modules),
+      early !== undefined && isDeepStrictEqual(before, server.modules) ? early : current.css.rebuild(routes, server.modules),
     ]);
     const [client, css] = settled;
     if (client.status === "rejected") throw client.reason;
@@ -280,9 +286,14 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const outside = all.some((path, index) => !imported(files[index] ?? "") && !(isSiteModule(path) && !changed.includes(path)));
     if (added.length + removed.length > 0) opened.siblings.clear();
     else opened.siblings.invalidate(changed);
-    if (moved || ambient) opened.cache.clear();
-    else opened.cache.invalidate(files);
-    opened.session.changed(changed.filter(typed), [...added, ...removed].filter(typed));
+    const { cache, surfaces } = opened;
+    if (moved || ambient) cache.clear();
+    let hidden: ReadonlySet<string> = new Set();
+    try {
+      hidden = surfaces.change(changed.filter(typed), [...added, ...removed].filter(typed), moved || ambient);
+    } finally {
+      cache.invalidate(files, new Set([...hidden].map((path) => toRootPath(root, path))));
+    }
     if (moved) {
       const { server, ...graphs } = opened;
       await server.close();
