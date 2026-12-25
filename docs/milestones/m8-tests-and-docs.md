@@ -47,6 +47,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | T9 | S | The diagnostics page takes each example from the code's own fixture, run through the compiler | Examples by hand: they would drift from the messages |
 | T10 | S | `test/docs.test.ts` builds the site of `docs/tutorial.md` from its code blocks | Trust the prose: the exit test depends on every line of it |
 | T11 | B | An error with no `SS` code says "is not supported" and names no milestone | Keep "no milestone builds it yet": milestones mean nothing to a site author |
+| T12 | B | Every command refuses a flag or a name it does not use, and `--help` and `--version` exist | Keep `build` and `preview` ignoring them: `stato build --port 3` looked as if it worked |
 
 ## Target files
 
@@ -60,7 +61,8 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | `src/render/context.ts`, `src/render/serialize.ts` | Modify | Captures keep the component they belong to |
 | `src/build/server-graph.ts` | Modify | The list of live components is shared with the hook |
 | `package.json` | Modify | The `./test` and `./register` entries |
-| `src/compiler/analyse/*.ts`, `src/compiler/diagnostics/*.ts` | Modify | The message review |
+| `src/compiler/analyse/*.ts`, `src/compiler/diagnostics/*.ts`, `src/compiler/plugin.ts`, `src/compiler/ts/session.ts`, `src/router/discover.ts`, `src/cli/*.ts` | Modify | The message review |
+| `src/dev/browser/checks.ts` | Modify | A false `SS4001` on a checkbox, found while writing the tutorial |
 | `scripts/gen-diagnostics-doc.ts` | Create | Writes the diagnostics page |
 | `docs/getting-started.md`, `docs/tutorial.md`, `docs/concepts.md`, `docs/hosting.md`, `docs/testing.md`, `docs/reference/*.md` | Create | The docs |
 | `test/test-helpers.test.ts`, `test/docs.test.ts` | Create | Their tests |

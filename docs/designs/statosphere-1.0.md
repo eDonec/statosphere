@@ -2154,6 +2154,8 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `docs/tailwind.md`                 | M2 | A recipe for Tailwind CSS through `esbuildPlugins`                                                     |
 | `test/browser/hot-reload.spec.ts`  | M2 | Each row of SPEC.md 18.3 in a browser: what changes, and which state survives                          |
 | `test/browser/edit-time.spec.ts`   | M2 | The time from a saved file to an updated browser on the reference site, run alone after the others     |
+| `test/test-helpers.test.ts` | M8 | `render`, `attach` and the hook of `statosphere/register`, in a site of their own |
+| `test/docs.test.ts` | M8 | The diagnostics page is what its generator writes; the sites of getting started and the tutorial build from their code blocks; the links between the docs |
 | `test/dev.test.ts`                 | M2 | The change classifier; `paths` results reused while the page module is unchanged and rerun when it or one of its imports changes; a class instance in a stored result passes `instanceof` after an edit elsewhere; a content file change recycles the worker |
 | `test/lint-rule.test.ts`           | M5 | The custom lint rule reports a side effect and module-level state, and accepts the two allowed `WeakMap`s |
 | `test/config.test.ts`              | M0 | Defaults, unknown keys, wrong types; flag parsing                                                      |
