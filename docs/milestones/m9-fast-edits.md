@@ -58,6 +58,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | `src/compiler/analyse/components.ts` | Modify | Exports `returnsOf` |
 | `test/dev.test.ts` | Modify | The new field of a cached module |
 | `examples/site/src/components/clip.mp4`, `clip.webm` | Create, delete | The owner asked for the time-outs of the media page to be fixed: WebKit on Windows hangs on WebM |
+| `src/compiler/ts/session.ts` | Modify | On Linux a compiler that died between two edits was not started again |
 | `test/bench.test.ts` | Modify | Times an edit that importers see |
 
 ## Diagnostics and fixtures
@@ -98,4 +99,4 @@ Times are in milliseconds, 95th percentile for edits, 2026-12-25. "Before" is tw
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
-| 2026-12-25 | `feat/m9`, before its merge | The agent that built it | The reviews found a crash of `require` in server modules and four ways to stale output, after the first version had passed its own tests. Each has a test now. No person has used it on a real site |
+| 2026-12-25 | `feat/m9`, before its merge | The agent that built it | The reviews found a crash of `require` in server modules and four ways to stale output, after the first version had passed its own tests. Each has a test now. The first CI run hung: on Linux the compiler ignores the signal a test sent, and behind that the session did not start a dead compiler again. No person has used it on a real site |
