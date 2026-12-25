@@ -1163,7 +1163,7 @@ SS1201  example.tsx:13:13
   A handler is passed to the component `<Card>` as `onPick`.
   Two components compile separately, so a function cannot cross from one script to the other in version 1.
 
-  Fix:  Handle the event on an element of this component.
+  Fix:  Handle the event on an element of this component. To tell a parent about it, change a store or a live context that both read.
 ```
 
 This is accepted:
@@ -1301,7 +1301,7 @@ SS1301  example.tsx:10:69
   The row `<li>` of this list has no `key`.
   The key names the row, so the build can check that no two rows are the same one.
 
-  Fix:  <li key={item.id}>
+  Fix:  <li key={p.id}>
 ```
 
 This is accepted:

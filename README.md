@@ -2,11 +2,13 @@
 
 StatoSphere is a compiler and build tool that turns JSX and TypeScript into plain HTML plus one small script per interactive component. There is no hydration, no virtual DOM and no runtime library in the browser.
 
+New here? Start with [`docs/getting-started.md`](docs/getting-started.md) and then [`docs/tutorial.md`](docs/tutorial.md).
+
 `SPEC.md` is the specification. `docs/designs/statosphere-1.0.md` is the plan for 1.0, `Architecture.md` maps what is built, and `docs/code-notes.md` holds the rules the code follows.
 
 ## Status
 
-Milestones 0 to 7 are built: the static build, the compiler core, the dev server, what completes a self-contained interactive component, projections (a list that filters, sorts and paginates rows the build rendered) with form controls bound to state, and client lists (a list whose rows the browser makes from state or from a response) with `$resource`, shared state (live props, contexts and stores that persist), and hosting: a content security policy with hashes, a manifest, redirects, budgets and pages with one inline script. A client list writes and moves only what changed, and its speed is measured against vanilla JavaScript: the operations of js-framework-benchmark take 7 to 25% longer, where the target of Milestone 8B, which is still open, is 5%. A multi-page site builds with `stato build`, is served with `stato preview` and is developed with `stato dev`, which applies an edit to the open page and keeps the state of the components it did not change.
+Milestones 0 to 8 are built: the static build, the compiler core, the dev server, what completes a self-contained interactive component, projections (a list that filters, sorts and paginates rows the build rendered) with form controls bound to state, and client lists (a list whose rows the browser makes from state or from a response) with `$resource`, shared state (live props, contexts and stores that persist), and hosting: a content security policy with hashes, a manifest, redirects, budgets and pages with one inline script, and test helpers and the docs. A client list writes and moves only what changed, and its speed is measured against vanilla JavaScript: the operations of js-framework-benchmark take up to 7% longer, where the target of Milestone 8B, which is still open, is 5%. A multi-page site builds with `stato build`, is served with `stato preview` and is developed with `stato dev`, which applies an edit to the open page and keeps the state of the components it did not change.
 
 A component that declares `$state` or `$resource`, calls `$effect` or `$client`, or handles an event gets one small script. State, derived constants, bindings, handlers with delegation, loops, captures, `$ref`, `$effect`, `$client`, `$resource`, lists held in state, URLs bound to state and branches on state compile. `load` picks when a component's script is fetched: at once, when it becomes visible, when the browser is idle, on the first interaction or when a media query matches. A hand-written behaviour in a `.client.ts` file attaches to an element with `use`. A page with no such component or behaviour has no `<script>` added.
 
@@ -30,6 +32,15 @@ npx statosphere preview --level 2 # emulates a host that sends the headers and r
 ```
 
 Inside package scripts the binary is `stato`. In dev, `?nojs` on any page shows it without script and `?explain` labels each live component with its size and captures.
+
+| Page | Holds |
+| ---- | ----- |
+| [Getting started](docs/getting-started.md) | Install, a first page, and the three commands |
+| [Tutorial](docs/tutorial.md) | A small site from an empty folder to an upload |
+| [Concepts](docs/concepts.md) | Build time and browser time, live and static, what ships |
+| [Testing](docs/testing.md) | `render`, `attach` and the hook that lets Node import `.tsx` |
+| [Hosting](docs/hosting.md) | What a host needs, headers, caching and the order to upload in |
+| Reference | [Runes](docs/reference/runes.md), [config](docs/reference/config.md), [CLI](docs/reference/cli.md), [diagnostics](docs/reference/diagnostics.md) |
 
 [`docs/tailwind.md`](docs/tailwind.md) is a recipe for Tailwind CSS through `esbuildPlugins`.
 
@@ -56,7 +67,7 @@ npm run verify            # build, check, lint, test and test:browser, in that o
 
 `UPDATE_FIXTURES=1 npm test` (in PowerShell, `$env:UPDATE_FIXTURES=1; npm test`) rewrites the expected fixture files. Run it only on purpose and read the whole diff before keeping it.
 
-`node scripts/gen-jsx-types.ts` regenerates `src/types/jsx.d.ts` when the TypeScript version changes. `node scripts/gen-bench-site.ts` writes the generated site of 200 components and 500 pages to `.tmp/bench-site`.
+`node scripts/gen-diagnostics-doc.ts` regenerates `docs/reference/diagnostics.md` when a message or a diagnostics fixture changes; a test fails until it is run. `node scripts/gen-jsx-types.ts` regenerates `src/types/jsx.d.ts` when the TypeScript version changes. `node scripts/gen-bench-site.ts` writes the generated site of 200 components and 500 pages to `.tmp/bench-site`.
 
 ## Licence
 
