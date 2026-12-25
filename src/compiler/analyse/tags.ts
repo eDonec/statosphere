@@ -14,6 +14,7 @@ import {
   isJsxFragment,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
+  isJsxSpreadAttribute,
   isLiveSyntax,
   isPropertyAccessExpression,
   isPropertyAssignment,
@@ -92,7 +93,7 @@ function nodesTypesStepMayAsk(work: Work): Node[] {
   return found;
 }
 
-function insideHead(work: Work, opening: JsxTagged): boolean {
+export function insideHead(work: Work, opening: JsxTagged): boolean {
   let parent: Node = isJsxSelfClosingElement(opening) ? opening.parent : opening.parent.parent;
   while (isJsxFragment(parent)) parent = parent.parent;
   if (!isJsxElement(parent) || isHostElement(work.tags, parent.openingElement)) return false;
@@ -114,6 +115,9 @@ function checkMembers(work: Work, opening: JsxTagged): void {
     };
     oneAnswer(work, opening, kind, `the \`${name}\` attribute`);
     if (name === "value") oneAnswer(work, opening, (tag) => (valueElements.has(tag) ? tag : ""), "the `value` attribute");
+  }
+  if (opening.attributes.properties.some(isJsxSpreadAttribute)) {
+    oneAnswer(work, opening, (tag) => (valueElements.has(tag) || rawTextElements.has(tag) || newlineEaters.has(tag) || tag === "object" ? tag : isMediaUrl("src", tag) ? "media" : ""), "the attributes a spread can hold");
   }
   if (work.input.rootLayout === true) {
     oneAnswer(work, opening, (tag) => (layoutElements.has(tag) ? tag : ""), "the root layout");

@@ -22,6 +22,7 @@ import {
   isJsxExpression,
   isJsxFragment,
   isJsxSelfClosingElement,
+  isJsxSpreadAttribute,
   isLiteralInitialiser,
   isObjectBindingPattern,
   isPropertyAccessExpression,
@@ -191,6 +192,11 @@ function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client:
     if (written === undefined) refuse(work, hidden, "A `hidden` attribute on the row of a projection, which sets it,");
     refuseAt(written.tree, written.file, hidden, `A \`hidden\` attribute on the element of \`<${jsxTagName(opening)}>\` as the row of a projection, which sets it,`);
   }
+  const spread = (written === undefined ? opening : openingOf(written.element)).attributes.properties.find(isJsxSpreadAttribute);
+  if (spread !== undefined && !client) {
+    if (written === undefined) refuse(work, spread, "A spread attribute on the row of a projection");
+    refuseAt(written.tree, written.file, spread, `A spread attribute on the element of \`<${jsxTagName(opening)}>\` as the row of a projection`);
+  }
   const key = findJsxAttribute(opening, "key");
   if (key !== undefined && (!client || keyOf(key) !== undefined)) return result;
   const item = callback.parameters[0]?.name;
@@ -339,6 +345,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       attribute(node);
       return false;
     }
+    if (isJsxSpreadAttribute(node)) refuse(work, node, "A spread attribute in a client-list row");
     if (isJsxExpression(node)) {
       if (node.expression === undefined || isLiteralInitialiser(unwrap(node.expression))) return false;
       const found = branchForm(node.expression);

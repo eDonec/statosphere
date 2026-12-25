@@ -16,6 +16,7 @@ No milestone followed M8, and M8B waits for the owner's word on its target. This
 
 - In: a rule for when the importers of an edited module need not be compiled again (18.1).
 - In: what else an edit spends time on that the profile shows to be ours.
+- In, added by the owner on 2026-12-25 while the pull request was open: a page renders faster than React renders it, and `{...props}` works on a host element (7.3).
 - Out: the speed of js-framework-benchmark: M8B.
 - Out: keeping state across an edit to a component (28.1, 2), and every other open question.
 - Out: the output of a build, which does not change by a byte.
@@ -39,6 +40,10 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | E5 | B | An edit that changes a prop is timed and printed by the bench, and held to no target | Hold it to 300 ms: it takes about 310 to 370 ms at the median where a component has 40 importers. Leave it out: the figure would then hide the case the rule does not help |
 | E6 | S | The render worker resolves the build's own modules with a hook, from their names | Keep Node's resolver: about 30 ms of file system calls after an edit that renames 41 modules |
 | E7 | S | The files a compile reads the tree of are noted by the session it is given | List them by hand in analyse: a later read would be forgotten, and stale output is how it would show |
+| E8 | B | A spread on a host element is an object of the build, where a later name wins and `children` count | Merge `class` values: React and object literals do not, and `class` already takes an array |
+| E9 | B | A name an element cannot take by hand (`className`, `onClick`, `ref`, a reserved name) is a build error at the spread, with no code | Drop it, or translate React's names: the first hides a lost handler, the second gives the dialect two spellings. A code of its own: `$n` and `$l` report values of the build without one |
+| E10 | B | An attribute bound to state must stand after the spread, and a spread is refused in client-list rows and on entries of `<Head>` | Decide at render which one wins: the browser would need to know the answer |
+| E11 | S | Markup is written into one output per page, not joined at each element | Keep the joins and only make escaping cheaper: slower than React by a quarter |
 
 ## Target files
 
@@ -60,10 +65,13 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | `examples/site/src/components/clip.mp4`, `clip.webm` | Create, delete | The owner asked for the time-outs of the media page to be fixed: WebKit on Windows hangs on WebM |
 | `src/compiler/ts/session.ts` | Modify | On Linux a compiler that died between two edits was not started again |
 | `test/bench.test.ts` | Modify | Times an edit that importers see |
+| `src/render/spread.ts`, `src/compiler/analyse/spreads.ts`, `test/spread.test.ts`, `fixtures/spread/` | Create | The spread on a host element |
+| `src/compiler/emit-server/jsx.ts` | Modify | Emits it |
+| `src/render/html.ts`, `src/render/context.ts`, `src/render/branch.ts`, `src/render/attributes.ts` | Modify | One output per page, and escaping that looks first |
 
 ## Diagnostics and fixtures
 
-No new code, and no fixture changes: the emitted text is the same.
+No new code, and no change to an existing fixture: the emitted text is the same. `fixtures/spread/` is new.
 
 ## Tasks
 

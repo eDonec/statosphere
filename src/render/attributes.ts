@@ -38,6 +38,7 @@ function styleText(value: unknown): string {
 
 export function $a(name: string, value: unknown): string {
   if (value === null || value === undefined) return "";
+  if (typeof value === "string" && name === "class") return write(name, value);
   if (booleanAttributes.has(name)) return value ? ` ${name}` : "";
   if (name.startsWith("aria-")) return write(name, String(value));
   if (value === false) return "";

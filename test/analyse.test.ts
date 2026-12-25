@@ -16,7 +16,6 @@ const refusals: readonly (readonly [string, string, string])[] = [
 
 const attributeRefusals: readonly (readonly [string, string, string])[] = [
   ["ref", "<div ref={undefined} />", "3:15: A `ref` attribute whose value is not the name of a ref of the same component is not supported."],
-  ["spread", "<div {...props} />", "3:15: A spread attribute on a host element is not supported."],
 ];
 
 const files: Record<string, string> = { "tsconfig.json": emitterTsconfig };
@@ -762,6 +761,7 @@ Object.assign(files, {
     "",
   ].join("\n"),
   "tags/spread.tsx": 'export function Box({ as: Tag, ...rest }: { as: "p" | "div" }) {\n  return <Tag {...rest} />;\n}\n',
+  "tags/spread-names.tsx": 'export function Box({ as: Tag, ...rest }: { as: "p" | "select" }) {\n  return <Tag {...rest} />;\n}\n',
   "tags/reserved.tsx": 'export function Box({ as: Tag }: { as: "p" | "div" }) {\n  return <Tag data-c="x" />;\n}\n',
 });
 
@@ -1745,7 +1745,8 @@ describe("tags held in a variable", () => {
   });
 
   test("a spread and a reserved attribute on it follow the rules of a host element", () => {
-    assert.throws(() => analyse(inputOf("tags/spread.tsx")), /A spread attribute on a host element/);
+    assert.deepEqual(analyse(inputOf("tags/spread.tsx")).diagnostics, []);
+    assert.deepEqual(analyse(inputOf("tags/spread-names.tsx")).diagnostics.map((d) => d.code), ["SS1013"]);
     assert.deepEqual(analyse(inputOf("tags/reserved.tsx")).diagnostics.map((d) => d.code), ["SS1012"]);
   });
 });

@@ -18,9 +18,10 @@ export function escapeText(text: string): string {
   return special.test(text) ? text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;") : text;
 }
 
+const specialInAttribute = /[&<>"]/;
+
 export function escapeAttribute(text: string): string {
-  const escaped = escapeText(text);
-  return escaped.includes('"') ? escaped.replaceAll('"', "&quot;") : escaped;
+  return specialInAttribute.test(text) ? escapeText(text).replaceAll('"', "&quot;") : text;
 }
 
 // A promise that nothing awaits, because its place is never written or another part failed first, must not stop the worker.
@@ -81,7 +82,12 @@ export function $nl(...parts: readonly Part[]): Part {
 }
 
 export function join(parts: readonly Part[]): Part {
-  return parts.every(isString) ? parts.join("") : parts;
+  let text = "";
+  for (const part of parts) {
+    if (typeof part !== "string") return parts;
+    text += part;
+  }
+  return text;
 }
 
 export function map(part: Part, finish: (text: string) => string): Part {

@@ -963,8 +963,8 @@ a function. Every expression in them would then run later than the author wrote
 it, and a counter raised in a loop would show its last value in every row. The
 plan delays only the component call: its props are evaluated in place, and the
 component is rendered when the HTML around it is written (`$k` in
-`src/render/html.ts`). A part of the HTML is a string, a promise of one, or a
-function of the render context.
+`src/render/html.ts`). A part of the HTML is a string, a promise of one, a
+list of parts, or a function that writes to the page's one output.
 
 ### Alternative U: One copy of a shared value per component
 
@@ -1954,6 +1954,7 @@ the place where they are written.
 | `src/compiler/analyse/index.ts`        | M1 | Runs the stages below in order for one module and returns its model and diagnostics, and its facts once `facts.ts` exists; throws the refusals by position of SPEC.md 26 |
 | `src/compiler/analyse/cache.ts`        | M2 | Holds compiled modules by file; recomputes one when its text changes, when a module whose tree analyse or emit-server read for it does or, when it holds a live component or writes `load` on a component, when any module in its transitive imports changes in a way its importers can see (M9); drops everything when `tsconfig.json` or an ambient declaration file changes                 |
 | `src/compiler/analyse/surface.ts`      | M9 | What the importers of a module can see of it, read from its syntax, and whether two versions show the same |
+| `src/compiler/analyse/spreads.ts`      | M9 | Where a spread attribute on a host element is refused: when it reads state, after a bound attribute, and on an entry of `<Head>` |
 | `src/compiler/analyse/facts.ts`        | M3 | Builds a module's facts from its syntax tree alone: which exports are components, which are live, stores and contexts |
 | `src/compiler/analyse/components.ts`   | M1 | Finds components, decides live or static, checks the single-root rule                                   |
 | `src/compiler/analyse/classify.ts`     | M1 | Marks each statement and expression of a component body as server or client code                        |
@@ -2069,6 +2070,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/render/keys.ts`       | M4 | Called by the list code emit-server writes: checks row keys are unique and valid (`SS2040`) and warns over 2000 rows (`SS3030`) |
 | `src/render/list.ts` | M4 | `$list`, which writes the rows of a projection in projected order and the rest with `hidden`, and gives the island the place of each row, and `$row`, a row with its key. Kept apart from `keys.ts`, which holds the key checks only. From M5 also `$rows`, which writes the rows of a client list with `data-k` and then the row template |
 | `src/render/controls.ts` | M4 | `value` on `<select>` and `<textarea>` at build time, which HTML has no attribute for |
+| `src/render/spread.ts` | M9 | `$s` and `$w`: the attributes of a spread on a host element, and the element's children when the object holds them |
 | `src/render/serialize.ts`  | M1 | Checks a captured value is JSON-serialisable (`SS2020`) and writes it for an attribute or a data island; holds `$c` and `$v`, the helpers that write a root's and a marked element's capture attributes |
 | `src/render/branch.ts`     | M3 | `$b`: renders both sides of a branch, wraps the inactive one in its template, marks a component branch's element, reports `SS1120` and `SS1320`. From M5 it also writes the standing template of a branch in a client-list row |
 | `src/render/scan.ts`       | M3 | A small scanner over the tags of rendered HTML, for `branch.ts`                                           |
