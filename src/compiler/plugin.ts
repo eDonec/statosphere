@@ -197,6 +197,7 @@ export interface Compiled {
   followed: string;
   typed: boolean;
   imports: readonly string[];
+  trees: readonly string[];
   records: readonly ModuleImport[];
   code: string;
   ranges: readonly CopiedRange[];
@@ -370,7 +371,14 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     followed ??= findFollowed();
     const live = await followed;
     const own = live.get(path);
-    const followedBy = (imports: readonly string[]): string => JSON.stringify([path, ...imports.map((other) => resolve(root, other))].map((other) => [...(live.get(other) ?? [])].map(([name, props]) => [name, ...props.keys()])));
+    const followedBy = (imports: readonly string[]): string => {
+      const reached = new Set([file, ...imports]);
+      const found = [...live].flatMap(([other, components]) => {
+        const name = toRootPath(root, other);
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...props.keys()])])] : [];
+      });
+      return found.sort().join("\n");
+    };
     const previous = cache.get(file);
     const fresh = previous?.ids === ids && previous.followed === followedBy(previous.imports) && (own === undefined || previous.diagnostics.length === 0) && (options.cache !== undefined || previous.analysis.source === session.tree(path).text);
     if (previous !== undefined && fresh) return previous;
@@ -381,7 +389,15 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const rootLayout = file === options.rootLayout;
     const usesFacts = readsFacts(tree, own !== undefined || (passes.get(path)?.found.components.size ?? 0) > 0);
     const facts = usesFacts ? await importedFacts(path, runtimeImports(tree).filter((specifier) => !cssFilter.test(specifier)), live) : new Map<string, Facts>();
-    const analysis = analyse({ file, root, srcDir, tree, session, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own });
+    const trees = new Set<string>();
+    const noting: Session = {
+      ...session,
+      tree(other) {
+        if (other !== path) trees.add(toRootPath(root, other));
+        return session.tree(other);
+      },
+    };
+    const analysis = analyse({ file, root, srcDir, tree, session: noting, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own });
     const emitted = emitServer({
       file,
       sourceText: tree.text,
@@ -389,7 +405,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       model: analysis.diagnostics.some((d) => d.severity === "error") ? undefined : analysis.model,
       pageModule,
       rootLayout,
-      treeOf: (other) => session.tree(resolve(root, other)),
+      treeOf: (other) => noting.tree(resolve(root, other)),
     });
     const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
     const typed = usesFacts || analysis.model.tags.length > 0 || analysis.model.stores.length > 0 || analysis.model.components.some((component) => component.live);
@@ -399,6 +415,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       followed: followedBy(imports),
       typed,
       imports,
+      trees: [...trees],
       records: await recordsOf(path, runtimeImports(tree), clientOnly),
       code: emitted.code,
       ranges: emitted.ranges,
@@ -573,6 +590,14 @@ export const partSuffix = "?part=";
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
   const byId = new Map(options.components.map((component) => [component.id, component]));
+  const emitted = new WeakMap<Analysis, string>();
+  const helpers = new Map<string, string>();
+
+  const helperText = (name: string): string => {
+    const text = helpers.get(name) ?? readFileSync(helperFile(name), "utf8");
+    helpers.set(name, text);
+    return text;
+  };
 
   build.onResolve({ filter: /.*/ }, async (args) => {
     if (args.namespace !== "file" || args.importer === "" || args.pluginData === builtinProbe) return undefined;
@@ -592,7 +617,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
 
   build.onResolve({ filter: /^stato:helper\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato", sideEffects: false }));
   build.onLoad({ filter: /^helper\//, namespace: "stato" }, (args) => ({
-    contents: readFileSync(helperFile(args.path.slice("helper/".length)), "utf8"),
+    contents: helperText(args.path.slice("helper/".length)),
     loader: extname(ownFile) === ".ts" ? "ts" : "js",
   }));
 
@@ -652,8 +677,12 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     if (analysis === undefined) return undefined;
     const { model, source } = analysis;
     if (model.stores.length === 0 && !model.components.some((component) => component.live)) return undefined;
-    const { code, ranges } = emitClient({ sourceText: source, model });
-    const contents = options.sourceMaps === true ? withSourceMap(basename(args.path), source, code, ranges) : code;
+    let contents = emitted.get(analysis);
+    if (contents === undefined) {
+      const { code, ranges } = emitClient({ sourceText: source, model });
+      contents = options.sourceMaps === true ? withSourceMap(basename(args.path), source, code, ranges) : code;
+      emitted.set(analysis, contents);
+    }
     return { contents, loader: "ts", resolveDir: dirname(args.path) };
   });
 }

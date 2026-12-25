@@ -151,6 +151,13 @@ export function createCssGraph(config: ResolvedConfig, root: string): CssGraph {
   const absRoot = resolve(root);
   const outdir = join(absRoot, config.outDir);
   let current: { key: string; context: CssContext } | undefined;
+  let last: Promise<unknown> = Promise.resolve();
+
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = last.then(work);
+    last = next.catch(() => undefined);
+    return next;
+  };
 
   const optionsFor = (entries: CssPlan["entries"], indexes: readonly number[]) => ({
     absWorkingDir: absRoot,
@@ -230,5 +237,5 @@ export function createCssGraph(config: ResolvedConfig, root: string): CssGraph {
     };
   };
 
-  return { rebuild, close };
+  return { rebuild: (routes, modules) => inTurn(() => rebuild(routes, modules)), close: () => inTurn(close) };
 }

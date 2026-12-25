@@ -51,7 +51,7 @@ describe("the change classifier", () => {
 
 test("the model cache drops a changed module and the modules compiled from types that reach it", () => {
   const cache = createModelCache();
-  const add = (file: string, typed: boolean, ...imports: string[]): void => cache.set(file, { typed, imports });
+  const add = (file: string, typed: boolean, ...imports: string[]): void => cache.set(file, { typed, imports, trees: [] });
   add("types.ts", false);
   add("mid.tsx", false, "types.ts");
   add("live.tsx", true, "mid.tsx");
