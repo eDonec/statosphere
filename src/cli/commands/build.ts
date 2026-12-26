@@ -93,6 +93,7 @@ async function watchLibrary(root: string, configPath: string | undefined, flags:
   let folder = outDir;
   let building: Promise<void> | undefined;
   let again: string | undefined;
+  let beside: readonly string[] = [];
   const watcher = watchFolders({
     root,
     outDir: () => folder,
@@ -106,7 +107,8 @@ async function watchLibrary(root: string, configPath: string | undefined, flags:
       const start = performance.now();
       folder = await loadConfig(root, configPath).then((config) => config.outDir, () => folder);
       const { ok, packages } = await runOnce(root, configPath, flags, io);
-      if (packages !== undefined) watcher.beside(packages);
+      beside = ok ? (packages ?? []) : [...new Set([...beside, ...(packages ?? [])])];
+      watcher.beside(beside);
       if (ok) io.err(`${what === "" ? "Built" : `Built after ${what}`} in ${Math.round(performance.now() - start)} ms. Watching for edits; press Ctrl+C to stop.`);
       else io.err("Watching for edits; press Ctrl+C to stop.");
     }

@@ -47,7 +47,6 @@ export interface RegisteredComponent extends LiveComponent {
 
 export interface ServerGraph {
   rebuild(): Promise<ServerBuild>;
-  // The modules a program imports, one for each entry and those they share, from what the last rebuild compiled.
   bundle(entries: Readonly<Record<string, string>>, sourceMaps: boolean): Promise<OutputAsset[]>;
   pluginsRan(): boolean;
   pluginsAskedAnew(): boolean;
@@ -63,7 +62,6 @@ export function rootLayoutOf(config: ResolvedConfig, root: string, routes: reado
   return routes.some((route) => route.layouts[0] === layout) ? layout : undefined;
 }
 
-// The routes of a site. The entries of a library stand for them: each is a module that is compiled and has no page.
 export function graphRoutes(config: ResolvedConfig, root: string): ReturnType<typeof discoverRoutes> {
   if (config.library === undefined) return discoverRoutes(join(root, config.srcDir, "pages"), root);
   const files = Object.entries(config.library.entries).map(([name, path]): Route => ({ kind: "file", pattern: `/${name}.js`, file: toRootPath(resolve(root), resolve(root, path)), layouts: [], params: [] }));

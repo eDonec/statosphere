@@ -22,7 +22,6 @@ export interface ClientBuild {
   inputs: ReadonlySet<string>;
   chunks: ReadonlyMap<string, string>;
   imports: ReadonlyMap<string, readonly string[]>;
-  // For each output, what the browser may ask for after it: dynamic imports and assets.
   later: ReadonlyMap<string, readonly string[]>;
   files: readonly OutputAsset[];
   diagnostics: readonly Diagnostic[];

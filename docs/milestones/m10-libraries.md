@@ -45,6 +45,8 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | L12 | B | Any component of a page of `renderPage` may write the `<head>` | The rule of a root layout, whose own file writes it: the compiler cannot know which component a program will render as a page |
 | L13 | B | An entry inside `outDir`, and `assetsDir` at `.` or in `chunks`, are refused | Accept them: a build would replace its own source, or the caller would serve the server modules |
 | L14 | B | When `assets` is on another origin, the default policy of `csp` allows that origin | Leave `'self'` alone: the policy would block the files of the page itself |
+| L15 | B | JSX of a helper brings the stylesheet of its module: in a site when the module holds a component too, in a library always | Only components bring one, as before: a helper called by the program itself would lose its styles in silence. In a site the page's own module already brings it |
+| L16 | B | A value cannot spell a place the build keeps in a page: U+E000 is written as a character reference, or as U+FFFD where nothing is escaped | Leave it, as before: with stored content it let text end a `<style>` and inject a script |
 
 ## Target files
 
@@ -68,6 +70,10 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | `test/outside.test.ts`, `test/library-config.test.ts`, `test/library.test.ts`, `test/library-commands.test.ts`, `test/render-page.test.ts`, `test/block-kit.test.ts`, `test/browser/block-kit.spec.ts` | Create | Their tests |
 | `test/invariants.test.ts`, `test/browser/hosts.ts` | Modify | What `statosphere/library` imports; the published pages on both hosts |
 | `docs/libraries.md` | Create | The guide |
+| `src/render/css.ts` | Modify | The check of a style value takes time that grows with its length |
+| `fixtures/outside-component/` | Create | What emit-server writes outside a component |
+| `package.json`, `.github/workflows/ci.yml`, `biome.json`, `tsconfig.check.json`, `.gitignore` | Modify | The entry point, the example in CI, the Vitest project left out of the checks |
+| `test/docs.test.ts`, `test/fixtures.test.ts`, `test/helpers/library.ts`, `docs/testing.md`, `docs/reference/` | Modify, create | The guide builds as written; the rest of the documents |
 
 ## Diagnostics and fixtures
 

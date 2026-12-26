@@ -26,6 +26,7 @@
         }
       ]
     },
+    { "type": "Lamp", "props": { "label": "Oven light" } },
     { "type": "Links", "props": { "items": [{ "text": "About", "href": "/about/" }, { "text": "The mill", "href": "https://example.com/", "external": true }] } }
   ]
 }

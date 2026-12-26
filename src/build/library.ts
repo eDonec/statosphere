@@ -7,7 +7,7 @@ import { assetKey } from "../render/tokens.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
 import { budgetReport, checkBudgets } from "./budgets.ts";
 import { buildClient, type ClientBuild } from "./client-graph.ts";
-import { buildCss, type CssBuild, moduleCss } from "./css-graph.ts";
+import { bringsCss, buildCss, type CssBuild, moduleCss } from "./css-graph.ts";
 import { libraryFormat, type LibraryComponent, type LibraryManifest, type LibraryModule, libraryManifestName, lineLengths } from "./library-manifest.ts";
 import { componentReport, measuredComponents, type Report } from "./report.ts";
 import type { ServerBuild, ServerGraph } from "./server-graph.ts";
@@ -27,7 +27,7 @@ export interface LibraryInput {
 const sorted = <T>(entries: Iterable<readonly [string, T]>): Record<string, T> => Object.fromEntries([...entries].sort(([a], [b]) => byCodeUnit(a, b)));
 
 function lostStylesheet(server: ServerBuild, css: CssBuild): string | undefined {
-  const brought = new Set([...server.modules].filter(([, { component }]) => component).flatMap(([file]) => [...moduleCss(server.modules, file)]));
+  const brought = new Set([...server.modules].filter(([, record]) => bringsCss(record)).flatMap(([file]) => [...moduleCss(server.modules, file)]));
   return css.order.find((file) => !brought.has(file));
 }
 
@@ -40,7 +40,7 @@ function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, cl
     return [id, { name, file, chunk: inside(chunk), imports: (client?.imports.get(chunk) ?? []).map(inside), ...(behaviour === true ? { behaviour } : {}) }];
   };
   const module = (file: string): [string, LibraryModule] => {
-    const sheet = server.modules.get(file)?.component === true ? css.stylesheetOf(file) : undefined;
+    const sheet = css.stylesheetOf(file);
     return [file, { stylesheets: sheet === undefined ? [] : [inside(sheet)], lines: lineLengths(server.models.get(file)?.source ?? "") }];
   };
   const chunks = new Set(client?.chunks.values());
@@ -50,7 +50,7 @@ function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, cl
     package: library.name,
     assetsDir: config.assetsDir,
     components: sorted(server.components.map(component)),
-    modules: sorted([...server.modules.keys()].map(module)),
+    modules: sorted([...server.modules].filter(([, record]) => bringsCss(record)).map(([file]) => module(file))),
     stylesheets: [...new Set([...css.urls.values()].map(inside))],
     assets: sorted(assets.map((path) => [assetKey(inside(path)), inside(path)])),
     uses: sorted(uses.map(([path, used]) => [inside(path), used.map(inside)])),

@@ -57,6 +57,7 @@ export type ModuleImport = { kind: "css"; file: string } | { kind: "module"; fil
 
 export interface ModuleRecord {
   component: boolean;
+  notes?: boolean;
   imports: readonly ModuleImport[];
 }
 
@@ -206,6 +207,7 @@ export interface Compiled {
   code: string;
   ranges: readonly CopiedRange[];
   component: boolean;
+  notes: boolean;
   diagnostics: readonly Diagnostic[];
   analysis: Analysis;
 }
@@ -431,7 +433,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       records: await recordsOf(path, runtimeImports(tree), clientOnly),
       code: emitted.code,
       ranges: emitted.ranges,
-      component: analysis.model.components.length > 0 || emitted.notes,
+      component: analysis.model.components.length > 0,
+      notes: emitted.notes,
       diagnostics: [...analysis.diagnostics, ...emitted.diagnostics],
       analysis,
     };
@@ -575,7 +578,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     options.models.set(file, compiled.analysis);
     record.codes.set(file, compiled.code);
     record.ranges.set(file, compiled.ranges);
-    record.modules.set(file, { component: compiled.component, imports: compiled.records });
+    record.modules.set(file, { component: compiled.component, ...(compiled.notes ? { notes: true } : {}), imports: compiled.records });
     record.diagnostics.push(...compiled.diagnostics);
     return { contents: compiled.code, loader: "ts", resolveDir: dirname(args.path) };
   });

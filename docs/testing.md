@@ -119,5 +119,5 @@ This is tried with Vitest 4.1.12, whose option is experimental. `render`, `attac
 ## Limits
 
 - The hook compiles each file by itself. A type that a file passes on needs the word `type`, as in `export { type Shape, area } from "./shape"`, although a build does without it. With `"isolatedModules": true` in `tsconfig.json`, `stato check` finds the places.
-- The hook works where Node loads the modules itself: `node --test` and other runners that leave loading to Node. A runner with a loader of its own, such as Jest, does not use it. Vitest can be told to leave loading to Node, as [below](#with-vitest).
+- The hook works where Node loads the modules itself: `node --test` and other runners that leave loading to Node. A runner with a loader of its own, such as Jest, does not use it. Vitest can be told to leave loading to Node: see [With Vitest](#with-vitest).
 - A component can be live only because a parent passes it state. In a test it is live if a component your test file reaches does so.

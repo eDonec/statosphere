@@ -53,6 +53,8 @@ export function cssOrder(modules: ModuleRecords, routes: readonly Route[], rootL
   return order;
 }
 
+export const bringsCss = (record: ModuleRecord | undefined): boolean => record?.component === true || record?.notes === true;
+
 export function moduleCss(modules: ModuleRecords, file: string): Set<string> {
   const css = new Set<string>();
   const seen = new Set<string>();
@@ -109,7 +111,7 @@ export function planCss(
   const chains = unique(html.map(chainCss));
   const ownLists = [
     ...html.map((route) => ownCss(route.file)),
-    ...[...modules].filter(([file, record]) => record.component && !layoutFiles.has(file)).map(([file]) => ownCss(file)),
+    ...[...modules].filter(([file, record]) => bringsCss(record) && !layoutFiles.has(file)).map(([file]) => ownCss(file)),
   ];
   const without = (chain: readonly string[], list: readonly string[]): string[] => {
     const linked = new Set(chain);

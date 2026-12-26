@@ -130,18 +130,26 @@ test("stato build --watch follows a source package that the first build refuses"
     stop = done;
   });
   const running = build(root, { watch: true }, io, () => stopped);
-  const builds = async (count: number): Promise<void> => {
-    for (let waited = 0; lines.filter((line) => line.includes("Watching for edits")).length < count; waited += 25) {
-      assert.ok(waited < 20_000, text());
+  const until = async (what: string, met: () => boolean): Promise<void> => {
+    for (let waited = 0; !met(); waited += 25) {
+      assert.ok(waited < 20_000, `${what} did not come:\n${text()}`);
       await setTimeout(25);
     }
   };
+  const builds = (count: number): Promise<void> => until(`build ${count}`, () => lines.filter((line) => line.includes("Watching for edits")).length >= count);
   try {
     await builds(1);
     assert.match(text(), /SS1010/);
     writeFileSync(join(root, "..", "kit", "tab.tsx"), 'export const Tab = () => <p class="x">tab</p>;\n');
     await builds(2);
     assert.ok(existsSync(join(root, "dist", "index.js")), text());
+    writeFileSync(join(root, "src", "index.ts"), `export { Tab } from "kit";\nexport { Bad } from "./bad";\n`);
+    writeFileSync(join(root, "src", "bad.tsx"), 'export const Bad = () => <p className="x">bad</p>;\n');
+    await until("the refusal", () => text().split("SS1010").length > 2);
+    const before = lines.length;
+    await setTimeout(300);
+    writeFileSync(join(root, "..", "kit", "tab.tsx"), 'export const Tab = () => <p class="y">tab</p>;\n');
+    await until("a build after the kit", () => lines.slice(before).some((line) => line.includes("Watching for edits")));
   } finally {
     stop();
     assert.equal(await running, 0);

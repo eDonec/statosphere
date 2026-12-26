@@ -27,6 +27,12 @@ describe("the library option", () => {
     assert.equal(validateConfig({ site: "https://example.com" }).library, undefined);
   });
 
+  for (const path of ["../x.ts", "/x.ts", "src/x.d.ts", "src/x.client.ts", "src/x.js"]) {
+    test(`refuses the entry ${path}`, () => {
+      assert.throws(() => validateConfig({ library: { entries: { index: path } } }), /Config option "library" has the entry "index" at/);
+    });
+  }
+
   for (const [option, value] of Object.entries({
     site: "https://example.com",
     base: "/a/",

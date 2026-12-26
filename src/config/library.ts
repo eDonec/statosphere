@@ -14,7 +14,7 @@ export function libraryProblem(value: unknown): string | undefined {
   const { entries, mount, ...rest } = value;
   const [unknown] = Object.keys(rest);
   if (unknown !== undefined) return `has no key "${unknown}": its key is entries`;
-  if (mount !== undefined) return "has mount, which is not supported";
+  if (mount !== undefined) return "has mount, which is not supported yet. Remove it";
   if (!isRecord(entries) || Object.keys(entries).length === 0) return "must have entries, an object that maps the name of each output module to its source file";
   const names = new Map<string, string>();
   for (const [name, path] of Object.entries(entries)) {

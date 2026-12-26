@@ -41,7 +41,7 @@ export class RenderPageError extends Error {
 const site: SiteInfo = { site: "", base: "/", urls: "directory", assetsDir: "", routes: [] };
 
 function addressOf(assets: unknown): string {
-  if (typeof assets === "string" && /^(?!\/\/)(?:https?:\/\/[A-Za-z0-9.:[\]-]+)?(?:\/[A-Za-z0-9._~%!$*+,=:@-]*)*$/.test(assets) && assets !== "" && URL.canParse(assets, "http://a")) return assets.endsWith("/") ? assets : `${assets}/`;
+  if (typeof assets === "string" && /^(?!\/\/)(?:https?:\/\/[A-Za-z0-9.:[\]-]+)?(?:\/[A-Za-z0-9._~%!$+=:@-]*)*$/.test(assets) && assets !== "" && URL.canParse(assets, "http://a")) return assets.endsWith("/") ? assets : `${assets}/`;
   throw new TypeError(`The option \`assets\` of renderPage is ${JSON.stringify(assets) ?? "undefined"}. It must be the URL of the folder with the files of the library: a path that starts with "/", or an http or https address, with no query and no fragment.`);
 }
 

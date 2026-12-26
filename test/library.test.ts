@@ -149,6 +149,22 @@ describe("what the options of a library change", () => {
     });
   }
 
+  test("the stylesheet of a module with only a helper comes with the helper, and with a component that imports the module", async () => {
+    const root = site("library-helper-css", libraryFiles({
+      "src/h.css": "p { color: red }\n",
+      "src/helpers.tsx": `import "./h.css";\nexport const size = 2;\nexport const line = () => <p>a</p>;\n`,
+      "src/other.tsx": `import { line } from "./helpers";\nexport const again = line;\n`,
+      "src/index.tsx": `import { size } from "./helpers";\nimport { again } from "./other";\nexport const Sized = () => <html><head></head><body>{size}</body></html>;\nexport const Lined = ({ inside }: { inside: () => unknown }) => <html><head></head><body>{inside() as never}</body></html>;\nexport { again };\n`,
+      "stato.config.ts": `export default { library: { entries: { index: "src/index.tsx" } } };\n`,
+    }));
+    await buildOk(root);
+    const { library, module } = await loadLibrary<{ Sized: () => unknown; Lined: (props: { inside: () => unknown }) => unknown; again: () => unknown }>(root);
+    for (const page of [renderPage(library, module.Sized, {}, { assets: "/a/" }), renderPage(library, module.Lined, { inside: module.again }, { assets: "/a/" })]) {
+      assert.match((await page).html, /<link rel="stylesheet"/);
+    }
+    assert.deepEqual(Object.keys(library.modules), ["src/helpers.tsx", "src/index.tsx"]);
+  });
+
   test("a source package is compiled in, and another package stays an import", async () => {
     const root = site("library-packages", {
       ...libraryFiles({

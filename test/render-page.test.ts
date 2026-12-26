@@ -24,7 +24,7 @@ const files: Readonly<Record<string, string>> = {
   ...blocks,
   "src/index.ts": `export { Page } from "./page";\nexport * from "./cases";\n`,
   "src/cases.tsx": `
-import { Head } from "statosphere";
+import { Head, raw } from "statosphere";
 import logo from "./logo it's.svg";
 import { Counter } from "./counter";
 const Theme = $context<string>();
@@ -50,6 +50,7 @@ export const Data = ({ text }: { text: string }) => <Shell><Head><title>t</title
 export const Coloured = ({ color }: { color: string }) => <Shell><Head><title>t</title></Head><p style={{ color }}>x</p></Shell>;
 export const Robots = ({ lang }: { lang: string }) => <html lang={lang}><head><meta charset="utf-8" /></head><body><Head><meta name="robots" content="index" /></Head><Head><meta name="robots" content="noindex" /></Head></body></html>;
 export const Early = ({ text }: { text: string | string[] }) => <html><head><title>{text}</title><meta charset="utf-8" /></head><body></body></html>;
+export const Joined = ({ html, text }: { html: string; text: string }) => <html><head><title>{raw(html)}{text}</title><meta charset="utf-8" /></head><body></body></html>;
 export const Titled = ({ lang }: { lang: string }) => <html lang={lang}><head><title>t</title></head><body></body></html>;
 `,
 };
@@ -139,6 +140,13 @@ describe("renderPage", () => {
     for (const text of ["\uE000head\uE001", ["\uE000", "head\uE001"]]) {
       const early = await rendered("Early", { text }, { csp: {} });
       assert.match(early.html, /<head><title>&#xE000;head\uE001<\/title><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"/);
+    }
+  });
+
+  test("nor can one that raw() writes, with the text after it", async () => {
+    for (const [html, text] of [["<br>\uE000", "head\uE001"], ["<br>\uE000he", "ad\uE001"], ["<br>\uE000head\uE001", ""]] as const) {
+      const page = await rendered("Joined", { html, text }, { csp: {} });
+      assert.match(page.html, /<\/title><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"/);
     }
   });
 
@@ -252,7 +260,7 @@ describe("what stops renderPage", () => {
     assert.equal(fine?.status, "fulfilled");
   });
 
-  for (const assets of ["", "//host/", "a/", "./a/", "../a/", "ftp://x/", "javascript:x", "/a b/", '/a"/', "/a/?x", "/a/#x", "/a'/", "/<a>/", "/a\\b/", undefined as unknown as string]) {
+  for (const assets of ["", "//host/", "a/", "./a/", "../a/", "ftp://x/", "javascript:x", "/a b/", '/a"/', "/a/?x", "/a/#x", "/a'/", "/<a>/", "/a\\b/", "/a*/", "/a,b/", undefined as unknown as string]) {
     test(`assets ${JSON.stringify(assets)}`, async () => {
       assert.match((await failure(rendered("Nested", {}, { assets }))).message, /^The option `assets` of renderPage/);
     });
