@@ -31,7 +31,7 @@ for (const host of kitHosts) {
         await expect(page.getByRole("article", { name: "Rye bread" })).toContainText("Baked at <five> in the morning");
         await expect(page.locator(".split")).toHaveCSS("display", "grid");
         await expect(page.locator("#rye")).toHaveCSS("background-image", /\/_blocks\/corner-[A-Z0-9]{8}\.svg/);
-        expect(await page.locator("img").evaluate((image) => (image as unknown as { naturalWidth: number }).naturalWidth)).toBe(48);
+        expect(await page.locator("header img").evaluate((image) => (image as unknown as { naturalWidth: number }).naturalWidth)).toBe(48);
         await expect(page.getByRole("group", { name: "Loaves of rye" }).locator("output")).toHaveText("1");
         expect(found()).toEqual([]);
       });
@@ -68,6 +68,20 @@ for (const host of kitHosts) {
       await expect(rye.getByRole("button", { name: "More" })).toBeDisabled();
       await expect(buns.locator("output")).toHaveText("0");
       await expect(buns.getByRole("button", { name: "Less" })).toBeDisabled();
+      expect(found()).toEqual([]);
+    });
+
+    test("a script gives an imported picture the address the markup gives it", async ({ page }) => {
+      await open(page, host, "/");
+      const lamp = page.getByRole("button", { name: "Oven light" });
+      const picture = lamp.locator("img");
+      const off = await picture.getAttribute("src");
+      expect(off).toMatch(/^\/_blocks\/corner-[A-Z0-9]{8}\.svg$/);
+      await lamp.click();
+      await expect(lamp).toHaveAttribute("aria-pressed", "true");
+      await expect(picture).toHaveAttribute("src", (await page.locator("header img").getAttribute("src")) ?? "");
+      await lamp.click();
+      await expect(picture).toHaveAttribute("src", off ?? "");
       expect(found()).toEqual([]);
     });
 

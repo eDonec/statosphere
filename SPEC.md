@@ -468,6 +468,7 @@ The same rules apply at build time and to bindings in the browser.
 - The HTML parser ignores a newline right after `<pre>`, `<textarea>` and `<listing>`. When the first child of one is an expression or a component whose text starts with a newline, the build writes one more, so the text arrives whole.
 - `true`, `false`, `null` and `undefined` render nothing.
 - Arrays render each item in order. Promises are awaited; siblings render concurrently and are written in source order.
+- The build keeps places in a page, such as that of the head content, as text that starts with the private-use character U+E000, and no value can write one. In text and attributes that character is written `&#xE000;`, which a browser reads as the same character. In `<style>`, `<script>` and `raw()`, where nothing is escaped, a value that spells such a place has U+FFFD there instead.
 - `raw(html)` from `statosphere` inserts a string without escaping. It is build-time only; client code cannot call it (`SS1031`).
 - Void elements are written without a closing tag. Children on a void element are `SS1011`.
 
@@ -1523,7 +1524,7 @@ StatoSphere has no styling system. Components import CSS files, and the build sh
 import "./tabs.css";
 ```
 
-- A CSS file imported by a module is needed on a page when a component from that module renders on that page, or when the module is that page or one of its layouts. A CSS file imported by a non-component module belongs to that module's importers.
+- A CSS file imported by a module is needed on a page when a component from that module renders on that page, or when the module is that page or one of its layouts. A CSS file imported by a non-component module belongs to that module's importers. JSX that a helper function of a module gives brings that module's CSS as a component of it does ([7.1](#71-components)): in a site when the module holds a component too, in a library always, because a program may call the helper itself.
 - `css: "split"` (default): CSS imported by layouts is bundled into one file per layout chain. Each component module's CSS is its own hashed file, linked only on pages that render the component. A page links its layout chain's file first, then its components' files. A CSS file the layout chain already holds is left out of the component files on that page, so no page links a CSS file twice.
 - `css: "site"`: one stylesheet for the whole site.
 - **Order is global and deterministic.** All CSS files have one site-wide order (import order from the root layout down, ties broken by path). Inside every stylesheet the files keep that order. With `css: "site"` the same two files never swap between pages. With `css: "split"` the layout chain's CSS always comes before the components' CSS, so a component file can come after a layout file that follows it in the site-wide order. Use `@layer` for anything order-sensitive.
@@ -1743,7 +1744,7 @@ export default defineConfig({
 | `<entry>.js`         | One per entry: a module with the exports of its source file, whose components are the server variant ([16.3](#163-server-variant)) |
 | `chunks/`            | The modules the entries share, so that a component imported through two entries is one function           |
 | `<assetsDir>/`       | The client chunks, stylesheets and assets, with a content hash in each name                               |
-| `stato-library.json` | The library manifest: for each live component and behaviour its id, name, chunk and the chunks that one imports; for each component module its stylesheets and the length of each line of its source; the assets; and the options a page entry needs. It names files by their path inside `<assetsDir>` |
+| `stato-library.json` | The library manifest: for each live component and behaviour its id, name, chunk and the chunks that one imports; for each component module its stylesheets and the length of each line of its source; the assets; the files each file loads later; the options a page entry needs; the name of the package and the version of the format. It names files by their path inside `<assetsDir>` |
 
 - The compiler, the diagnostics and the rules on output are those of a site: ids ([16.5](#165-component-ids-and-markers)), determinism ([16.6](#166-determinism)), a fresh folder swapped in on success ([17.1](#171-steps)). A library has a client chunk for every live component its entries reach, since no render says which are used.
 - `site` is not required. An option that is about pages (`site`, `base`, `srcDir`, `urls`, `entry`, `redirects`, `links`, `speculation`, `csp`, `publicDir`, `workers`, and the page budgets) is refused beside `library`, and so is `scripts: "inline"`. `css: "split"` gives each component module its stylesheet and `"site"` one for the library. With `"split"`, a stylesheet that no component module brings is an error, because no page would link it.
@@ -1768,7 +1769,7 @@ const { html, files } = await renderPage(library, Page, { content }, { assets: "
 
 - `renderPage` takes the manifest, a component, its props and options. The component writes the whole document, by the rules of a root layout ([6.3](#63-layouts), `SS2004`), except that any component it uses may write the `<head>`. Which components stand in the page may be decided by data: a tag may be read from a map of components.
 - `html` is the page as a build would write it: the doctype, `<Head>` content, stylesheet links, `modulepreload` links and the page entry, in the order of [6.3](#63-layouts), for what the page rendered and nothing more. A page with no live component and no behaviour gets no script.
-- `files` lists the files of the library that the page needs, sorted. The caller serves the folder, or only those files. `assets` is the URL they are served under, a path that starts with one `/` or an http or https address, and the caller may serve them from another origin. The address of an imported asset is made from it too; in client code it is made from the address of the script, as a path when that is on the origin of the page, so that it equals the one in the markup.
+- `files` lists the files of the library that the page needs, sorted. The caller serves the folder, or only those files. `assets` is the URL they are served under, a path that starts with one `/` or an http or https address, and the caller may serve them from another origin. The address of an imported asset is made from it too; in client code it is made from the address of the script, as a path when that is on the origin of the page, so that it equals the one in the markup when `assets` is a path. Until the page is finished, code that runs at render sees a placeholder: it may write the address or pass it on, not take it apart.
 - It starts no compiler, no bundler, no process and no worker, and reads no file. The program needs `statosphere` when it runs, and nothing of it but the render code is loaded.
 - Pages may render at the same time. The same library, component and props give the same bytes, whatever else is rendering.
 - What stops a build at render rejects the promise, with the diagnostic as [section 20](#20-diagnostics) prints it, without the code frame, and its code as `code`. The library ships no source, so the frame is what is missing; the file, line and column are there. Warnings are in `warnings`, each with `code` and `message`. No other page is affected.
@@ -2148,6 +2149,7 @@ src/
   render/          HTML string helpers, escaping, render context, Head
   router/          route discovery, paths, redirects
   build/           the three esbuild builds (server, client and CSS), page finalising, CSP, report, manifest
+  library/         renderPage
   dev/             HTTP server, events, dev client, overlay
   client/          the internal helpers: reconcile, safe-url, context, props, store
   test/            the public test helpers
@@ -2171,7 +2173,7 @@ Rules:
 - **Node 22 or later.**
 - Every module in `src/client/` has no top-level side effects and no module-level mutable state except one `WeakMap` each in `context` and `props`. The package declares `sideEffects: false`. A lint rule enforces this, because tree shaking depends on it.
 - `jsx.d.ts` (element and attribute types) is generated by a script from TypeScript's DOM library, with a hand-kept exception table, and checked in.
-- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types), `statosphere/jsx-runtime` (types only), `statosphere/test`, `statosphere/register`. `statosphere/library` (`renderPage`). Milestone 11 adds `statosphere/mount`. The compiler's API is internal until 1.0.
+- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types), `statosphere/jsx-runtime` (types only), `statosphere/test`, `statosphere/register`, `statosphere/library` (`renderPage`). Milestone 11 adds `statosphere/mount`. The compiler's API is internal until 1.0.
 - The package also exports `statosphere/render`, which emitted server code imports. It is internal, and site code must not import it.
 
 ## 25. Size and speed budgets
@@ -2648,6 +2650,9 @@ The answers below were chosen when Milestones 10 to 13 were written (2026-12-26)
 
 The answers below were chosen by Milestone 10 with the owner away. Each is a proposal until the owner merges its pull request, and `docs/milestones/m10-libraries.md` gives the other option of each.
 
+- **Which options a library refuses.** Those about pages, and those that would do nothing ([17.8](#178-libraries)).
+- **Which stylesheet a helper's JSX brings.** That of its module ([15.1](#151-css)).
+- **Text that looks like a place of the build.** It stays text ([7.4](#74-children-and-escaping)).
 - **What a parent owns when a helper may give components.** It asks the markup ([7.1](#71-components)).
 - **A stylesheet no component brings.** An error with `css: "split"` ([17.8](#178-libraries)).
 - **How files are named.** By their path inside `<assetsDir>`, and `assets` is the URL of that folder ([17.8](#178-libraries), [17.9](#179-rendering-a-page-on-demand)).

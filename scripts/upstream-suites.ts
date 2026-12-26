@@ -236,9 +236,11 @@ async function vitest(): Promise<void> {
   rmSync(root, { recursive: true, force: true });
   cpSync(fixture, root, { recursive: true });
   run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: root });
-  const output = run(process.execPath, [join("node_modules", "vitest", "vitest.mjs"), "run"], { cwd: root, env: { NO_COLOR: "1" } });
   const files = readdirSync(join(fixture, "src")).filter((file) => file.endsWith(".test.tsx")).length;
-  if (!new RegExp(`Test Files\\s+${files} passed \\(${files}\\)`).test(output)) throw new Error("Vitest did not run every test file.");
+  for (const pool of ["forks", "threads"]) {
+    const output = run(process.execPath, [join("node_modules", "vitest", "vitest.mjs"), "run", "--pool", pool], { cwd: root, env: { NO_COLOR: "1", CI: "1" } });
+    if (!new RegExp(`Test Files\\s+${files} passed \\(${files}\\)`).test(output)) throw new Error(`Vitest did not run every test file with the pool ${pool}.`);
+  }
 }
 
 const suites = { todomvc, "js-framework-benchmark": benchmark, vitest } as const;

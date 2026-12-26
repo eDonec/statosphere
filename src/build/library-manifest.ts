@@ -16,7 +16,6 @@ export interface LibraryModule {
   lines: string;
 }
 
-// `stato-library.json`. Every path but those of the author's source is inside the assets folder.
 export interface LibraryManifest {
   format: number;
   package: string;

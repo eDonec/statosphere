@@ -15,7 +15,6 @@ export interface LoadOptions {
 }
 
 interface CommonConfig {
-  srcDir?: string;
   outDir?: string;
   assetsDir?: string;
   css?: "split" | "site";
@@ -27,6 +26,7 @@ interface CommonConfig {
 export interface SiteConfig extends CommonConfig {
   site: string;
   base?: string;
+  srcDir?: string;
   publicDir?: string;
   urls?: "directory" | "file";
   scripts?: "modules" | "inline";

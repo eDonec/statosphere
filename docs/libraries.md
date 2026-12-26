@@ -189,6 +189,7 @@ What to know:
 - **An error stops one page.** `renderPage` rejects, and `code` holds the code of the [diagnostic](reference/diagnostics.md) if it has one. Other pages go on.
 - **Props are trusted to have the right types.** They come from your data, so check it before you render. Text is always escaped.
 - **Files on another host.** Browsers load scripts of another origin only if it sends `Access-Control-Allow-Origin`. The default policy of `csp` allows the origin of `assets`; a directive you write yourself has to name it.
+- **An imported asset has no address yet.** While a page renders, `import logo from "./logo.svg"` gives a placeholder that `renderPage` replaces. Write it into the page or pass it on; do not take it apart, as `new URL(logo)` would.
 - **One library for each page.** All components of a page come from the library whose manifest you pass.
 - **One version.** Build the library with the version of `statosphere` the program uses.
 - **Keep old files.** A page published last month names the files of that build. Keep them until you publish the page again.

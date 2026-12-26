@@ -45,7 +45,6 @@ export interface EmitServerInput {
 export interface EmitServerResult {
   code: string;
   ranges: readonly CopiedRange[];
-  // Whether JSX outside a component notes this module on a page.
   notes: boolean;
   diagnostics: readonly Diagnostic[];
 }
@@ -61,7 +60,6 @@ function fail(source: string, file: string, node: Node, message: string): never 
 interface Loose {
   inTests: ReadonlySet<Node>;
   outside: ReadonlySet<Node>;
-  // Of the JSX outside a component, what stands in no other such JSX.
   outermost: ReadonlySet<Node>;
 }
 

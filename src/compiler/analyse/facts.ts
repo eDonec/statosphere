@@ -50,7 +50,6 @@ export interface ComponentFact {
 
 export type SharedFact = { kind: "context"; live: boolean; file: string; name: string } | { kind: "store"; reflects: boolean };
 
-// A value that is no component and may hand components on, such as a helper function that returns JSX.
 export interface GivingFact {
   kind: "giving";
 }
