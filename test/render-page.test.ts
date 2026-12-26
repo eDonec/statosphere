@@ -135,19 +135,20 @@ describe("renderPage", () => {
   });
 
   test("a value cannot take the place of the head", async () => {
-    const { html } = await rendered("Titled", { lang: ">\uE000head\uE001" });
-    assert.match(html, /<html lang="&gt;&#xE000;head\uE001"><head><title>t<\/title>/);
-    for (const text of ["\uE000head\uE001", ["\uE000", "head\uE001"]]) {
+    const { html } = await rendered("Titled", { lang: "><!--stato-head-->" });
+    assert.match(html, /<html lang="&gt;&lt;!--stato-head--&gt;"><head><title>t<\/title>/);
+    for (const text of ["<!--stato-head-->", ["<!--stato-", "head-->"]]) {
       const early = await rendered("Early", { text }, { csp: {} });
-      assert.match(early.html, /<head><title>&#xE000;head\uE001<\/title><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"/);
+      assert.match(early.html, /<head><title>&lt;!--stato-head--&gt;<\/title><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"/);
     }
   });
 
   test("nor can one that raw() writes, with the text after it", async () => {
-    for (const [html, text] of [["<br>\uE000", "head\uE001"], ["<br>\uE000he", "ad\uE001"], ["<br>\uE000head\uE001", ""]] as const) {
+    for (const [html, text] of [["<br><!--stato-", "head-->"], ["<br><!--stato-head-->", ""], ["<br><!--stato-<!--stato-head-->head-->", ""]] as const) {
       const page = await rendered("Joined", { html, text }, { csp: {} });
       assert.match(page.html, /<\/title><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"/);
     }
+    assert.match((await rendered("Joined", { html: "<i>\uE000", text: "h1\uE001" })).html, /<i>&#xE000;h1\uE001<\/title>/);
   });
 
   test("a value cannot use the place of a <Head> to hide the end of a <style> or <script>, or to change the order of heads", async () => {
@@ -170,7 +171,7 @@ describe("renderPage", () => {
   });
 
   test("the hash of a style is the hash of the text that is written", async () => {
-    const { html, policy } = await rendered("Css", { css: "p{}x>\uE000head\uE001b{}\0" });
+    const { html, policy } = await rendered("Css", { css: "p{}x><!--stato-head-->b{}\0" });
     const written = (/<style>([^<]*)<\/style>/.exec(html)?.[1] ?? "").replaceAll("\0", "\uFFFD");
     assert.deepEqual(policy.styles, [`'sha256-${createHash("sha256").update(written).digest("base64")}'`]);
   });

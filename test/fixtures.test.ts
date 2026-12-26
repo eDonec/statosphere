@@ -716,12 +716,12 @@ describe("emit-server", () => {
 
   test("the head token follows the opening <head> tag when there is no charset or viewport tag", () => {
     const { code } = emitter.emit("unit/head-open.tsx", { rootLayout: true }).server;
-    assert.ok(code.includes('$h("<html><head>\\uE000head\\uE001<title>Plain</title></head><body></body></html>")'), code);
+    assert.ok(code.includes('$h("<html><head><!--stato-head--><title>Plain</title></head><body></body></html>")'), code);
   });
 
   test("a root layout with no <head> gets no head token, and only the root layout gets one", () => {
-    assert.ok(!emitter.emit("unit/no-head.tsx", { rootLayout: true }).server.code.includes("\\uE000head"));
-    assert.ok(!emitter.emit("unit/head-open.tsx", { rootLayout: false }).server.code.includes("\\uE000head"));
+    assert.ok(!emitter.emit("unit/no-head.tsx", { rootLayout: true }).server.code.includes("stato-head"));
+    assert.ok(!emitter.emit("unit/head-open.tsx", { rootLayout: false }).server.code.includes("stato-head"));
   });
 
   test("a string that becomes a JavaScript value decodes references as TypeScript's JSX does", () => {
@@ -905,7 +905,7 @@ describe("a tag held in a variable in emit-server", () => {
   test("the head token, a head key, raw text and a media URL follow the element's name", () => {
     const { server, diagnostics } = emitter.emit("unit/tag-layout.tsx", { rootLayout: true });
     assert.deepEqual(diagnostics, []);
-    assert.match(server.code, /" charset=\\"utf-8\\">\\uE000head\\uE001"/);
+    assert.match(server.code, /" charset=\\"utf-8\\"><!--stato-head-->"/);
     assert.match(server.code, /\$head\(\$ctx, \[\["title", /);
     assert.match(server.code, /\$r\(\$ctx, "style", /);
     assert.match(server.code, /\$u\("src", "data:image\/png;base64,AA", \$ctx, \$file, \d+, "img"\)/);
