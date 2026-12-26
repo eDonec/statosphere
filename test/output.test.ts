@@ -287,18 +287,21 @@ describe("how a module's imports are found", () => {
   });
 
   test("a relative import that names its file is found without esbuild, and any other is left to it", () => {
-    const root = writeSite("output-direct", { ...importCases, "src/lib/both.ts": 'export const both = "ts";\n' });
+    const root = writeSite("output-direct", { ...importCases, "src/lib/both.ts": 'export const both = "ts";\n', "src/lib/panel.tsx": "", "src/lib/plain.js": "", "src/lib/plain.ts": "" });
     sites.push("output-direct");
     const importer = join(root, "src", "pages", "index.tsx");
     const lib = (file: string) => join(root, "src", "lib", file);
     assert.equal(siblingFile("../lib/exact.ts", importer), lib("exact.ts"));
     assert.equal(siblingFile("../lib/exact", importer), lib("exact.ts"));
     assert.equal(siblingFile("../lib/both", importer), lib("both.tsx"));
+    assert.equal(siblingFile("../lib/both.js", importer), lib("both.ts"));
+    assert.equal(siblingFile("../lib/panel.jsx", importer), lib("panel.tsx"));
+    assert.equal(siblingFile("../lib/plain.js", importer), lib("plain.js"));
     if (process.platform === "win32") {
       const lower = (path: string): string => `${path.charAt(0).toLowerCase()}${path.slice(1)}`;
       assert.equal(siblingFile("../lib/exact.ts", lower(importer)), lower(lib("exact.ts")));
     }
-    for (const specifier of ["../lib/folder", "../lib/rewritten.js", "../lib/EXACT.ts", "../lib/missing", "#lib/aliased", "exact.ts", "..", "../lib/"]) {
+    for (const specifier of ["../lib/folder", "../lib/missing.js", "../lib/EXACT.ts", "../lib/missing", "#lib/aliased", "exact.ts", "..", "../lib/"]) {
       assert.equal(siblingFile(specifier, importer), undefined, specifier);
     }
   });

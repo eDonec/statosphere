@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build as esbuild, type Loader, type Message, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
+import { build as esbuild, type Loader, type Message, type PartialMessage, type Plugin, type PluginBuild, type ResolveResult } from "esbuild";
 import { urlOfFile } from "../render/tokens.ts";
 import { assetToken } from "./asset-token.ts";
 import type { Route } from "../router/routes.ts";
@@ -152,7 +152,9 @@ const upperDrive = (path: string): string => path.replace(/^[a-z]:/, (drive) => 
 export function siblingFile(specifier: string, importer: string): string | undefined {
   if (!/^\.\.?\//.test(specifier) || /(^|\/)\.{0,2}$/.test(specifier)) return undefined;
   const base = resolve(dirname(importer), specifier);
-  const file = [base, `${base}.tsx`, `${base}.ts`].find((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
+  const stem = /\.jsx?$/.test(base) ? base.slice(0, base.lastIndexOf(".")) : undefined;
+  const typed = stem === undefined ? [] : [`${stem}.ts`, `${stem}.tsx`];
+  const file = [base, `${base}.tsx`, `${base}.ts`, ...typed].find((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
   return file !== undefined && upperDrive(realpathSync.native(file)) === upperDrive(file) ? file : undefined;
 }
 
@@ -305,6 +307,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const files = new Map<string, string>();
   const passes = new Map<string, { text: string; found: ModulePasses; files: readonly (readonly [string, string])[] }>();
   const resolved = new Map<string, Promise<string | undefined>>();
+  const answers = new Map<string, Promise<ResolveResult>>();
   const packages = new Map<string, Promise<string | undefined>>();
   let followed: Promise<ReadonlyMap<string, Followed>> | undefined;
 
@@ -450,6 +453,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (options.siblings === undefined) siblings.clear();
     files.clear();
     resolved.clear();
+    answers.clear();
     followed = undefined;
     options.models.clear();
     record.modules.clear();
@@ -502,7 +506,10 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (claimed !== undefined) return claimed.file;
     const sibling = options.siteResolve.standard() ? siblings.find(specifier, importer) : undefined;
     if (sibling !== undefined) return sibling;
-    const resolved = await build.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
+    const key = `${options.siteResolve.plugins.length === 0 ? dirname(importer) : importer}\n${specifier}`;
+    const asked = answers.get(key) ?? build.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
+    answers.set(key, asked);
+    const resolved = await asked;
     return resolved.errors.length > 0 || resolved.external || resolved.namespace !== "file" ? undefined : resolved.path;
   };
 
