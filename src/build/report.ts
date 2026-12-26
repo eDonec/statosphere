@@ -1,6 +1,8 @@
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { ComponentModel, Fields, Range } from "../compiler/analyse/model.ts";
-import { type BudgetReport, gzipBytes } from "./budgets.ts";
+import type { LiveComponent } from "../compiler/plugin.ts";
+import { type BudgetReport, gzipBytes, type Measured } from "./budgets.ts";
+import { byCodeUnit } from "../router/routes.ts";
 import type { Usage } from "./protocol.ts";
 
 export interface PageReport {
@@ -22,8 +24,18 @@ interface CaptureReport {
   bytes: number;
 }
 
+export interface ComponentReport {
+  component: string;
+  file: string;
+  chunk: string;
+  bytes: number;
+  gzipBytes: number;
+}
+
 export interface Report {
   pages: readonly PageReport[];
+  // Of a library, which has no pages.
+  components?: readonly ComponentReport[];
   budgets: BudgetReport;
 }
 
@@ -57,6 +69,33 @@ export function capturesOf(models: ReadonlyMap<string, Analysis>, captures: Usag
   });
 }
 
+type Chunk = { path: string; contents: string | Uint8Array } | undefined;
+
+export function measuredComponents(components: readonly LiveComponent[], models: ReadonlyMap<string, Analysis>, chunkOf: (id: string) => Chunk): Measured[] {
+  return components.map(({ id, name, file }) => {
+    const root = models.get(file)?.model.components.find((component) => component.id === id)?.fn;
+    const chunk = chunkOf(id);
+    return { budget: "component", at: name, file, bytes: chunk === undefined ? 0 : gzipBytes(chunk.contents), ...(root === undefined ? {} : root) };
+  });
+}
+
+export function componentReport(components: readonly LiveComponent[], chunkOf: (id: string) => Chunk): ComponentReport[] {
+  return components
+    .flatMap(({ id, name: component, file }) => {
+      const chunk = chunkOf(id);
+      return chunk === undefined ? [] : [{ component, file, chunk: chunk.path, bytes: Buffer.byteLength(chunk.contents), gzipBytes: gzipBytes(chunk.contents) }];
+    })
+    .sort((a, b) => byCodeUnit(a.file, b.file) || byCodeUnit(a.component, b.component));
+}
+
+function componentLines(components: readonly ComponentReport[]): string[] {
+  const widthOf = (text: (entry: ComponentReport) => string): number => Math.max(0, ...components.map((entry) => text(entry).length));
+  const [names, chunks, sizes] = [widthOf(({ component }) => component), widthOf(({ chunk }) => chunk), widthOf(({ bytes }) => String(bytes))];
+  return components.map(({ component, chunk, bytes, gzipBytes }) => `${component.padEnd(names)}  ${chunk.padEnd(chunks)}  ${String(bytes).padStart(sizes)} B (${gzipBytes} B gzip)`);
+}
+
+const budgetsOf = ({ components, budgets }: Report): Partial<BudgetReport> => (components === undefined ? budgets : { component: budgets.component });
+
 export function textReport(report: Report): string {
   const width = Math.max(0, ...report.pages.map((page) => page.file.length));
   const htmlWidth = Math.max(0, ...report.pages.map((page) => String(page.htmlBytes).length));
@@ -66,12 +105,13 @@ export function textReport(report: Report): string {
     ...(page.chunks.length === 0 ? [] : [`  chunks    ${page.chunks.join(", ")}`]),
     ...(page.captures.length === 0 ? [] : [`  captures  ${page.captures.map(({ component, fields, bytes }) => `${component} ${bytes} B: ${fields.join(", ")}`).join("; ")}`]),
   ]);
-  const budgets = Object.entries(report.budgets).map(([name, { largest, limit, at }]) => `${name} ${largest} of ${limit} B${at === null ? "" : ` (${at})`}`);
-  return [...pages, `budgets, largest with gzip: ${budgets.join(", ")}`].join("\n");
+  const budgets = Object.entries(budgetsOf(report)).map(([name, { largest, limit, at }]) => `${name} ${largest} of ${limit} B${at === null ? "" : ` (${at})`}`);
+  return [...pages, ...componentLines(report.components ?? []), `budgets, largest with gzip: ${budgets.join(", ")}`].join("\n");
 }
 
 export function jsonReport(report: Report): string {
-  return JSON.stringify(report, null, 2);
+  const { pages, components } = report;
+  return JSON.stringify({ ...(components === undefined ? { pages } : { components }), budgets: budgetsOf(report) }, null, 2);
 }
 
 export function pageScript(

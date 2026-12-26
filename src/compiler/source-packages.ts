@@ -7,6 +7,9 @@ interface SourcePackage {
   dir: string;
 }
 
+// What the ids of modules outside a source package are made from: the source folder of a site, or the package a library is built from.
+export type SourceRoot = string | SourcePackage;
+
 type Nearest = SourcePackage | "other" | undefined;
 
 const nearest = new Map<string, Nearest>();
@@ -45,11 +48,13 @@ export function sourcePackageOf(file: string): SourcePackage | undefined {
   return found === "other" ? undefined : found;
 }
 
-export function modulePath(srcDir: string, path: string): string {
+export function modulePath(srcDir: SourceRoot, path: string): string {
   const found = sourcePackageOf(path);
-  const own = found === undefined || srcDir === found.dir || srcDir.startsWith(found.dir + sep);
-  const inside = relative(own ? srcDir : found.dir, path).split(sep).join("/");
-  return own ? inside : `${found.name}/${inside}`;
+  const home = typeof srcDir === "string" ? srcDir : srcDir.dir;
+  const own = found === undefined || home === found.dir || home.startsWith(found.dir + sep);
+  const inside = relative(own ? home : found.dir, path).split(sep).join("/");
+  if (!own) return `${found.name}/${inside}`;
+  return typeof srcDir === "string" ? inside : `${srcDir.name}/${inside}`;
 }
 
 function names(specifier: string, importer: string): boolean {

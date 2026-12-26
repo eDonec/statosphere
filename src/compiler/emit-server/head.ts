@@ -13,8 +13,6 @@ import {
   walk,
 } from "../ts/nodes.ts";
 
-export const headToken = "\uE000head\uE001";
-
 export interface HeadTarget {
   element: JsxElement | JsxSelfClosingElement;
   after: JsxChild | undefined;
@@ -35,18 +33,17 @@ function isHeadStart(tags: readonly TagUse[], child: JsxChild): boolean {
   return constantText(findJsxAttribute(opening, "name"))?.toLowerCase() === "viewport";
 }
 
-export function findHeadTarget(tree: SourceFile, tags: readonly TagUse[]): HeadTarget | undefined {
-  let target: HeadTarget | undefined;
+export function headTargets(tree: SourceFile, tags: readonly TagUse[]): HeadTarget[] {
+  const targets: HeadTarget[] = [];
   walk(tree, (node) => {
-    if (target !== undefined) return false;
     if (!isJsxElement(node) && !isJsxSelfClosingElement(node)) return undefined;
     const opening = isJsxElement(node) ? node.openingElement : node;
     if (hostNames(tags, opening)?.[0] !== "head") return undefined;
     const children = isJsxElement(node) ? node.children : [];
-    target = { element: node, after: children.filter((child) => isHeadStart(tags, child)).at(-1) };
+    targets.push({ element: node, after: children.filter((child) => isHeadStart(tags, child)).at(-1) });
     return false;
   });
-  return target;
+  return targets;
 }
 
 export function layoutShell(tree: SourceFile, tags: readonly TagUse[]): string {

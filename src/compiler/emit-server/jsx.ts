@@ -41,7 +41,8 @@ import {
 import { writeBranch } from "./branches.ts";
 import { writeList, writeRows } from "./lists.ts";
 import { writeSkeleton } from "./parts.ts";
-import { type HeadKey, type HeadTarget, headKey, headToken } from "./head.ts";
+import { headToken } from "../../render/tokens.ts";
+import { type HeadKey, type HeadTarget, headKey } from "./head.ts";
 
 export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
 
@@ -53,7 +54,7 @@ export interface ServerEmit {
   readonly diagnostics: Diagnostic[];
   readonly headNames: ReadonlySet<string>;
   readonly tags: readonly TagUse[];
-  readonly headTarget: HeadTarget | undefined;
+  readonly headTargets: readonly HeadTarget[];
   readonly live: LiveParts | undefined;
   treeOf(file: string): SourceFile;
   side: SideState;
@@ -327,7 +328,7 @@ function contentPieces(
   if (spread !== undefined) {
     const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || isWritten(property));
     const writeGiven = (): void => writeSpread(e, tag, spread, given, own);
-    if (takesChildren) written.push(writeGiven, () => writeOwn(e, e.live?.island(opening) === true, held, e.headTarget?.element === node));
+    if (takesChildren) written.push(writeGiven, () => writeOwn(e, e.live?.island(opening) === true, held, e.headTargets.some(({ element }) => element === node)));
     else {
       written.push(() => {
         openCall(e, "$s");
@@ -370,7 +371,7 @@ function contentPieces(
     const inner: Piece[] = island ? [() => e.out.insert("$data")] : pieces;
     if (held !== undefined) heldPieces(e, held, tag, children, inner);
     else if (newlineEaters.has(tag)) keptNewlinePieces(e, children, inner);
-    else childrenPieces(e, children, inner, e.headTarget?.element === node ? e.headTarget : undefined);
+    else childrenPieces(e, children, inner, e.headTargets.find(({ element }) => element === node));
     if (island) pieces.push(() => writeCall(e, "$d", inner));
   }
 }

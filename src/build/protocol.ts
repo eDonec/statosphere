@@ -27,7 +27,7 @@ export type Response =
   | { id: number; ok: true; kind: "import" }
   | { id: number; ok: true; kind: "load"; heap: number }
   | { id: number; ok: true; kind: "paths"; params: readonly Record<string, string>[]; ms?: number }
-  | { id: number; ok: true; kind: "render"; html: string; usage: Usage }
+  | { id: number; ok: true; kind: "render"; html: string; usage: PageUsage }
   | { id: number; ok: true; kind: "renderFile"; body: string | Uint8Array }
   | { id: number; ok: false; error: WorkerError };
 
@@ -45,9 +45,12 @@ export interface Usage {
   reflected: readonly string[];
   links: readonly Link[];
   captures: readonly { component: string; bytes: number }[];
-  captureGzipBytes: number;
   inline: { scripts: readonly string[]; styles: readonly string[] };
   diagnostics: readonly Diagnostic[];
+}
+
+export interface PageUsage extends Usage {
+  captureGzipBytes: number;
 }
 
 export interface WorkerError {

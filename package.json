@@ -22,6 +22,10 @@
       "default": "./dist/test/index.js"
     },
     "./register": "./dist/test/register.js",
+    "./library": {
+      "types": "./dist/library/index.d.ts",
+      "default": "./dist/library/index.js"
+    },
     "./render": "./dist/render/index.js"
   },
   "sideEffects": false,

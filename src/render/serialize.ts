@@ -1,6 +1,6 @@
 import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
-import { type RenderContext, reportOnce, stateOf } from "./context.ts";
+import { nameIn, type RenderContext, reportOnce, stateOf } from "./context.ts";
 import { escapeAttribute, join, map, type Part } from "./html.ts";
 
 type Refused = { bad: string; found: string };
@@ -123,7 +123,7 @@ export function $l(value: unknown, file: string, position: string): string | und
 }
 
 export function rootAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number): string {
-  stateOf(ctx).root(id, load);
+  stateOf(ctx).root(id, load, nameIn(ctx), file);
   const data = json === undefined ? "" : ` data-p="${escapeAttribute(json)}"`;
   if (json !== undefined) {
     stateOf(ctx).captured(id, json, `data-c="${escapeAttribute(id)}"${data}`);

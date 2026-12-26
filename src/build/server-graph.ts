@@ -21,6 +21,9 @@ import { withSourceMap } from "../compiler/sourcemap.ts";
 import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
+import { chunksDir, sourceRootOf } from "../config/library.ts";
+import type { SourceRoot } from "../compiler/source-packages.ts";
+import { discoverRoutes } from "../router/discover.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
 import { createModuleStore, type ModuleStore } from "./module-store.ts";
 import { createStackMap, type StackMap } from "./stack-map.ts";
@@ -44,6 +47,8 @@ export interface RegisteredComponent extends LiveComponent {
 
 export interface ServerGraph {
   rebuild(): Promise<ServerBuild>;
+  // The modules a program imports, one for each entry and those they share, from what the last rebuild compiled.
+  bundle(entries: Readonly<Record<string, string>>, sourceMaps: boolean): Promise<OutputAsset[]>;
   pluginsRan(): boolean;
   pluginsAskedAnew(): boolean;
   close(): Promise<void>;
@@ -56,6 +61,13 @@ export function cacheDir(root: string): string {
 export function rootLayoutOf(config: ResolvedConfig, root: string, routes: readonly Route[]): string | undefined {
   const layout = `${toRootPath(resolve(root), resolve(root, config.srcDir, "pages"))}/_layout.tsx`;
   return routes.some((route) => route.layouts[0] === layout) ? layout : undefined;
+}
+
+// The routes of a site. The entries of a library stand for them: each is a module that is compiled and has no page.
+export function graphRoutes(config: ResolvedConfig, root: string): ReturnType<typeof discoverRoutes> {
+  if (config.library === undefined) return discoverRoutes(join(root, config.srcDir, "pages"), root);
+  const files = Object.entries(config.library.entries).map(([name, path]): Route => ({ kind: "file", pattern: `/${name}.js`, file: toRootPath(resolve(root), resolve(root, path)), layouts: [], params: [] }));
+  return { routes: files.sort((a, b) => byCodeUnit(a.pattern, b.pattern)), diagnostics: [] };
 }
 
 function reachable(metafile: Metafile, from: string): Set<string> {
@@ -83,7 +95,7 @@ interface RegistryInput {
   models: ReadonlyMap<string, Analysis>;
   behaviours: ReadonlySet<string>;
   root: string;
-  srcDir: string;
+  srcDir: SourceRoot;
   ids: ReadonlyMap<string, string>;
   dev?: boolean;
 }
@@ -110,7 +122,7 @@ export function createServerGraph(
   const store = dev?.store ?? createModuleStore(cacheDir(absRoot));
   const emptyRecord = (): ServerRecord => ({ modules: new Map(), codes: new Map(), ranges: new Map(), assets: new Map(), behaviours: new Set(), diagnostics: [] });
   const record = emptyRecord();
-  const srcDir = resolve(absRoot, config.srcDir);
+  const srcDir = sourceRootOf(config, absRoot);
   const models = new Map<string, Analysis>();
   const ids = new Map<string, string>();
   const siteResolve = createSiteResolve(config.esbuildPlugins);
@@ -118,6 +130,7 @@ export function createServerGraph(
     mode: "server" as const,
     root: absRoot,
     srcDir,
+    library: config.library !== undefined,
     routes,
     rootLayout: rootLayoutOf(config, absRoot, routes),
     session,
@@ -165,17 +178,21 @@ export function createServerGraph(
 
   const open = (): Promise<BuildContext<{ metafile: true; write: false }>> => context(optionsOf(plugin, siteResolve));
 
-  const mapped = (): (() => ReturnType<typeof bundle<{ metafile: true; write: false }>>) => {
-    const site = createSiteResolve(config.esbuildPlugins);
+  const compiledAgain = (site: SiteResolve) => {
     const codes = new Map(record.codes);
     const ranges = new Map(record.ranges);
     const sources = new Map([...models].map(([file, { source }]) => [file, source]));
-    const compiler = (): ReturnType<typeof statoPlugin> => {
-      const written = new Map([...codes].map(([file, code]) => [file, withSourceMap(basename(file), sources.get(file) ?? "", code, ranges.get(file) ?? [])]));
+    return (sourceMaps: boolean): ReturnType<typeof statoPlugin> => {
+      const written = new Map([...codes].map(([file, code]) => [file, sourceMaps ? withSourceMap(basename(file), sources.get(file) ?? "", code, ranges.get(file) ?? []) : code]));
       return statoPlugin({ ...pluginOptions, siteResolve: site, record: emptyRecord(), models: new Map(), written });
     };
+  };
+
+  const mapped = (): (() => ReturnType<typeof bundle<{ metafile: true; write: false }>>) => {
+    const site = createSiteResolve(config.esbuildPlugins);
+    const compiler = compiledAgain(site);
     const from = entries;
-    return () => bundle({ ...optionsOf(compiler(), site), entryPoints: entryPointsOf(from), sourcemap: "external" });
+    return () => bundle({ ...optionsOf(compiler(true), site), entryPoints: entryPointsOf(from), sourcemap: "external" });
   };
 
   const settle = async () => {
@@ -255,6 +272,20 @@ export function createServerGraph(
         codes: new Map(record.codes),
         mapStack: createStackMap({ root: absRoot, metafile: result.metafile, files: result.outputFiles, mapped: mapped() }),
       };
+    },
+    async bundle(modules, sourceMaps) {
+      const site = createSiteResolve(config.esbuildPlugins);
+      const outdir = resolve(absRoot, config.outDir);
+      const result = await bundle({
+        ...optionsOf(compiledAgain(site)(sourceMaps), site),
+        entryPoints: Object.entries(modules).map(([out, file]) => ({ in: resolve(absRoot, file), out })),
+        outdir,
+        entryNames: "[name]",
+        chunkNames: `${chunksDir}/[name]-[hash]`,
+        outExtension: { ".js": ".js" },
+        sourcemap: sourceMaps ? "linked" : false,
+      });
+      return result.outputFiles.map(({ path, contents }) => ({ path: toRootPath(outdir, path), contents })).sort((a, b) => byCodeUnit(a.path, b.path));
     },
     pluginsRan: () => siteResolve.ran(),
     pluginsAskedAnew: () => siteResolve.askedAnew(),

@@ -4,7 +4,7 @@ import { Worker } from "node:worker_threads";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2003 from "../compiler/diagnostics/ss2003.ts";
 import { outputFile, pageUrl, type Route, withBase } from "../router/routes.ts";
-import type { BuiltPage, Request, Response, SiteInfo, Usage, WorkerError } from "./protocol.ts";
+import type { BuiltPage, Request, Response, SiteInfo, PageUsage, WorkerError } from "./protocol.ts";
 
 export interface RenderPoolOptions {
   entryUrl: string;
@@ -24,7 +24,7 @@ export interface PlannedPage {
 
 export interface RenderedPage extends PlannedPage {
   html: string;
-  usage: Usage;
+  usage: PageUsage;
 }
 
 export interface RenderedFile {

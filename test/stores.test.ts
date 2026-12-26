@@ -3,7 +3,7 @@ import { after, describe, test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { finalisePage } from "../src/build/finalise.ts";
 import { reflectScript } from "../src/build/reflect.ts";
-import { headToken } from "../src/compiler/emit-server/head.ts";
+import { headToken } from "../src/render/tokens.ts";
 import { createContext, finish } from "../src/render/context.ts";
 import { $reflects, $store } from "../src/render/store.ts";
 import { openEmitter } from "./helpers/emit.ts";

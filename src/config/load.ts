@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import type { ResolvedConfig } from "./define.ts";
-import { packageOf } from "./library.ts";
+import { folderOf, packageOf } from "./library.ts";
 import { checkFolders, validateConfig } from "./validate.ts";
 
 export const configFileName = "stato.config.ts";
@@ -58,7 +58,7 @@ export async function readConfig(root: string, configPath?: string): Promise<{ c
   try {
     const config = validateConfig(module.default);
     checkFolders(config, resolve(root), file);
-    return { config: config.library === undefined ? config : { ...config, library: packageOf(config.library, resolve(root)) }, inputs };
+    return { config: config.library === undefined ? config : { ...config, assetsDir: folderOf(config.assetsDir), library: packageOf(config.library, resolve(root), config.outDir) }, inputs };
   } catch (error) {
     throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
   }

@@ -1,0 +1,86 @@
+import { resolve } from "node:path";
+import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import type { LiveComponent } from "../compiler/plugin.ts";
+import type { Session } from "../compiler/ts/session.ts";
+import type { Library, ResolvedConfig } from "../config/define.ts";
+import { assetKey } from "../render/tokens.ts";
+import { byCodeUnit, type Route } from "../router/routes.ts";
+import { budgetReport, checkBudgets } from "./budgets.ts";
+import { buildClient, type ClientBuild } from "./client-graph.ts";
+import { buildCss, type CssBuild, moduleCss } from "./css-graph.ts";
+import { libraryFormat, type LibraryComponent, type LibraryManifest, type LibraryModule, libraryManifestName, lineLengths } from "./library-manifest.ts";
+import { componentReport, measuredComponents, type Report } from "./report.ts";
+import type { ServerBuild, ServerGraph } from "./server-graph.ts";
+import { type OutputFile, writeOutput } from "./write.ts";
+
+export interface LibraryInput {
+  config: ResolvedConfig;
+  library: Library;
+  root: string;
+  routes: readonly Route[];
+  session: Session;
+  graph: ServerGraph;
+  server: ServerBuild;
+  sourceMaps: boolean;
+}
+
+const sorted = <T>(entries: Iterable<readonly [string, T]>): Record<string, T> => Object.fromEntries([...entries].sort(([a], [b]) => byCodeUnit(a, b)));
+
+function lostStylesheet(server: ServerBuild, css: CssBuild): string | undefined {
+  const brought = new Set([...server.modules].filter(([, { component }]) => component).flatMap(([file]) => [...moduleCss(server.modules, file)]));
+  return css.order.find((file) => !brought.has(file));
+}
+
+function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, client: ClientBuild | undefined, assets: readonly string[]): LibraryManifest {
+  const folder = `${config.assetsDir}/`;
+  const inside = (path: string): string => path.replace(/^\//, "").slice(folder.length);
+  const component = ({ id, name, file, behaviour }: LiveComponent): [string, LibraryComponent] => {
+    const chunk = client?.chunks.get(id);
+    if (chunk === undefined) throw new Error(`The client build wrote no chunk for \`${name}\` in ${file}.`);
+    return [id, { name, file, chunk: inside(chunk), imports: (client?.imports.get(chunk) ?? []).map(inside), ...(behaviour === true ? { behaviour } : {}) }];
+  };
+  const module = (file: string): [string, LibraryModule] => {
+    const sheet = server.modules.get(file)?.component === true ? css.stylesheetOf(file) : undefined;
+    return [file, { stylesheets: sheet === undefined ? [] : [inside(sheet)], lines: lineLengths(server.models.get(file)?.source ?? "") }];
+  };
+  const chunks = new Set(client?.chunks.values());
+  const uses = [...[...(client?.later ?? [])].filter(([path]) => chunks.has(path)), ...css.assets].filter(([, used]) => used.length > 0);
+  return {
+    format: libraryFormat,
+    package: library.name,
+    assetsDir: config.assetsDir,
+    components: sorted(server.components.map(component)),
+    modules: sorted([...server.modules.keys()].map(module)),
+    stylesheets: [...new Set([...css.urls.values()].map(inside))],
+    assets: sorted(assets.map((path) => [assetKey(inside(path)), inside(path)])),
+    uses: sorted(uses.map(([path, used]) => [inside(path), used.map(inside)])),
+    load: config.load,
+  };
+}
+
+export async function buildLibrary(input: LibraryInput): Promise<{ ok: boolean; diagnostics: readonly Diagnostic[]; report: Report }> {
+  const { config, library, root, routes, session, graph, server, sourceMaps } = input;
+  const css = await buildCss(config, root, routes, server.modules);
+  const lost = config.css === "split" ? lostStylesheet(server, css) : undefined;
+  if (lost !== undefined) {
+    throw new Error(`No component brings the stylesheet \`${lost}\` to a page. With \`css: "split"\` a stylesheet comes with the module of a component that is rendered. Import it in one, such as the component that writes \`<html>\`, or set \`css: "site"\`.`);
+  }
+  const { components, models } = server;
+  const client = components.length === 0 ? undefined : await buildClient({ config, root, session, components, models, sourceMaps, library: true });
+  const chunkOf = (id: string): OutputFile | undefined => client?.files.find(({ path }) => `/${path}` === client.chunks.get(id));
+  const measured = measuredComponents(components, models, chunkOf);
+  const diagnostics = [...server.diagnostics, ...(client?.diagnostics ?? []), ...checkBudgets(config.budgets, measured)];
+  const report: Report = { pages: [], components: componentReport(components, chunkOf), budgets: budgetReport(config.budgets, measured) };
+  if (diagnostics.some(({ severity }) => severity === "error")) return { ok: false, diagnostics, report };
+
+  const manifest = manifestOf(input, css, client, server.assets.map(({ path }) => path));
+  const files: OutputFile[] = [
+    ...(await graph.bundle(library.entries, sourceMaps)),
+    ...css.files,
+    ...(client?.files ?? []),
+    ...server.assets,
+    { path: libraryManifestName, contents: `${JSON.stringify(manifest, null, 2)}\n` },
+  ];
+  await writeOutput(resolve(root, config.outDir), undefined, [...new Map(files.map((file) => [file.path, file])).values()]);
+  return { ok: true, diagnostics, report };
+}

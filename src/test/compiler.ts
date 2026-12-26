@@ -18,6 +18,7 @@ import { createQueries, type Queries } from "../compiler/ts/queries.ts";
 import { openSession, type Session } from "../compiler/ts/session.ts";
 import { defaults } from "../config/defaults.ts";
 import type { ResolvedConfig } from "../config/define.ts";
+import { sourceRootOf } from "../config/library.ts";
 import { configFileName, loadConfig } from "../config/load.ts";
 import { discoverRoutes } from "../router/discover.ts";
 import { redirectLinks } from "../router/redirects.ts";
@@ -64,9 +65,10 @@ function check(root: string, diagnostics: readonly Diagnostic[]): void {
 }
 
 async function openSite(root: string): Promise<Site> {
-  const config = existsSync(join(root, configFileName)) ? await loadConfig(root) : { ...defaults(), site: "http://localhost" };
+  const found = existsSync(join(root, configFileName)) ? await loadConfig(root) : { ...defaults(), site: "" };
+  const config = found.site === "" ? { ...found, site: "http://localhost" } : found;
   const pages = join(root, config.srcDir, "pages");
-  const { routes, diagnostics } = existsSync(pages) ? discoverRoutes(pages, root) : { routes: [], diagnostics: [] };
+  const { routes, diagnostics } = config.library === undefined && existsSync(pages) ? discoverRoutes(pages, root) : { routes: [], diagnostics: [] };
   check(root, diagnostics);
   const session = openSession(join(root, "tsconfig.json"));
   const { site, base, urls, assetsDir } = config;
@@ -114,7 +116,7 @@ function createCompiler(root: string) {
 
   const bundle = async (site: Site, file: string) => {
     const { config, routes, session, queries } = site;
-    const srcDir = resolve(root, config.srcDir);
+    const srcDir = sourceRootOf(config, root);
     const record: ServerRecord = { modules: new Map(), codes: new Map(), ranges: new Map(), assets: new Map(), behaviours: new Set(), diagnostics: [] };
     const found = new Map<string, Analysis>();
     const loaded = new Map<string, Loaded>();

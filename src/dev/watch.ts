@@ -46,6 +46,48 @@ export function ignored(root: string, outDir: string, path: string): boolean {
   });
 }
 
+export interface FolderWatcher extends Watcher {
+  // Watches these folders too, and none but them of those it watched beside the root.
+  beside(folders: readonly string[]): void;
+}
+
+export function watchFolders(options: WatchOptions): FolderWatcher {
+  const root = resolve(options.root);
+  const open = (folder: string): Watcher =>
+    watchProject({
+      ...options,
+      root: folder,
+      onChange(all) {
+        const own = (files: readonly string[]): readonly string[] => (root.startsWith(folder + sep) ? files.filter((file) => !file.startsWith(root + sep)) : files);
+        const changes = { added: own(all.added), changed: own(all.changed), removed: own(all.removed) };
+        if (changes.added.length + changes.changed.length + changes.removed.length > 0) options.onChange(changes);
+      },
+    });
+  const watchers = new Map([[root, open(root)]]);
+  let closed = false;
+  return {
+    beside(folders) {
+      if (closed) return;
+      const wanted = new Set([root, ...folders]);
+      for (const folder of wanted) if (!watchers.has(folder)) watchers.set(folder, open(folder));
+      for (const [folder, watcher] of watchers) {
+        if (wanted.has(folder)) continue;
+        watcher.close();
+        watchers.delete(folder);
+      }
+    },
+    close() {
+      closed = true;
+      for (const watcher of watchers.values()) watcher.close();
+    },
+  };
+}
+
+export function watchedName(root: string, { added, changed, removed }: FileChanges): string {
+  const files = [...added, ...changed, ...removed].map((file) => relative(root, file).split(sep).join("/"));
+  return `${files[0] ?? "a change"}${files.length > 1 ? ` and ${files.length - 1} more` : ""}`;
+}
+
 export function watchProject(options: WatchOptions): Watcher {
   const root = resolve(options.root);
   const stamps = new Map<string, string>();

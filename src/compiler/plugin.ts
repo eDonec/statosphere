@@ -3,6 +3,7 @@ import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild, type Loader, type Message, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
+import { assetToken, urlOfFile } from "../render/tokens.ts";
 import type { Route } from "../router/routes.ts";
 import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
@@ -16,7 +17,7 @@ import { devModule, emitClient } from "./emit-client/index.ts";
 import { emitPart, partPrefix } from "./emit-client/parts.ts";
 import { emitServer } from "./emit-server/index.ts";
 import type { SiteResolve } from "./site-resolve.ts";
-import { forgetPackages, modulePath, resolveSourcePackage, sourcePackageOf } from "./source-packages.ts";
+import { forgetPackages, modulePath, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import type { CopiedRange } from "./splice.ts";
 import { allImports, holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
@@ -76,7 +77,8 @@ export interface ServerRecord {
 export interface ServerPluginOptions {
   mode: "server";
   root: string;
-  srcDir: string;
+  srcDir: SourceRoot;
+  library?: boolean;
   routes: readonly Route[];
   pages?: readonly string[];
   rootLayout: string | undefined;
@@ -110,10 +112,12 @@ export interface ClientPluginOptions {
   models(): ReadonlyMap<string, Analysis>;
   session: Session;
   queries: Queries;
-  srcDir: string;
+  srcDir: SourceRoot;
+  library?: boolean;
   plainUrls: boolean;
   diagnostics: Diagnostic[];
   assets: Map<string, Uint8Array>;
+  assetsBySource?: Map<string, string>;
   sourceMaps?: boolean;
   devUrl?: string;
 }
@@ -232,7 +236,7 @@ export function locatedText({ file, line, column, lineText }: NonNullable<Messag
   return line === 0 ? `${file}\n\n${text}` : `${file}:${line}:${column + 1}\n\n  ${line} | ${lineText}\n\n${text}`;
 }
 
-function idsFor(ids: ReadonlyMap<string, string>, srcDir: string, path: string): string {
+function idsFor(ids: ReadonlyMap<string, string>, srcDir: SourceRoot, path: string): string {
   const prefix = `${modulePath(srcDir, path)}#`;
   return JSON.stringify([...ids].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
@@ -257,7 +261,7 @@ function cssPath(specifier: string, importer: string): string {
 
 async function loadAsset(
   path: string,
-  options: { root: string; assetsDir: string; base: string },
+  options: { root: string; assetsDir: string; base: string; library?: boolean; mode: "server" | "client" },
   keep: (path: string, contents: Uint8Array) => void,
 ): Promise<{ contents: string; loader: "js" }> {
   const result = await esbuild({
@@ -275,7 +279,14 @@ async function loadAsset(
   let contents = "";
   for (const output of result.outputFiles) {
     if (output.path.endsWith(".js")) contents = output.text;
-    else keep(toRootPath(options.root, output.path), output.contents);
+    else {
+      const kept = toRootPath(options.root, output.path);
+      keep(kept, output.contents);
+      if (options.library !== true) continue;
+      const inside = kept.slice(options.assetsDir.length + 1);
+      if (options.mode === "server") return { contents: `export default ${JSON.stringify(assetToken(inside))};\n`, loader: "js" };
+      return { contents: `export default /* @__PURE__ */ (() => new URL(${JSON.stringify(`./${urlOfFile(inside)}`)}, import.meta.url).href)();\n`, loader: "js" };
+    }
   }
   return { contents, loader: "js" };
 }
@@ -386,7 +397,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const errors = session.syntaxErrors(path);
     if (errors.length > 0) return errors.map(({ start, message }) => syntaxMessage(file, tree.text, start, message));
     const pageModule = pages.has(file);
-    const rootLayout = file === options.rootLayout;
+    const rootLayout = options.library === true || file === options.rootLayout;
     const usesFacts = readsFacts(tree, own !== undefined || (passes.get(path)?.found.components.size ?? 0) > 0);
     const facts = usesFacts ? await importedFacts(path, runtimeImports(tree).filter((specifier) => !cssFilter.test(specifier)), live) : new Map<string, Facts>();
     const trees = new Set<string>();
@@ -636,7 +647,10 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   });
   build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));
   build.onLoad({ filter: assetFilter, namespace: "file" }, (args) =>
-    loadAsset(args.path, options, (path, contents) => options.assets.set(path, contents)),
+    loadAsset(args.path, options, (path, contents) => {
+      options.assets.set(path, contents);
+      options.assetsBySource?.set(toRootPath(root, args.path), path);
+    }),
   );
 
   build.onResolve({ filter: /^stato:part\// }, (args) => {

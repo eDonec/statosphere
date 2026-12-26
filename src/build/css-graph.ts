@@ -19,6 +19,7 @@ export interface CssPlan {
   order: readonly string[];
   entries: readonly (readonly string[])[];
   entriesFor(route: Route, used: readonly string[]): readonly (readonly string[])[];
+  entryOf(file: string): readonly string[];
 }
 
 export interface CssBuild {
@@ -26,6 +27,9 @@ export interface CssBuild {
   inputs: ReadonlySet<string>;
   urls: ReadonlyMap<string, string>;
   files: readonly OutputAsset[];
+  assets: ReadonlyMap<string, readonly string[]>;
+  // The stylesheet of one component module of a library.
+  stylesheetOf(file: string): string | undefined;
   stylesheets(route: Route, used: readonly string[]): readonly string[];
 }
 
@@ -98,6 +102,7 @@ export function planCss(
       order,
       entries: all,
       entriesFor: (route) => (route.kind === "file" ? [] : all),
+      entryOf: () => order,
     };
   }
 
@@ -123,6 +128,7 @@ export function planCss(
       const own = [route.file, ...used].filter((file) => !layoutFiles.has(file));
       return linkedWith(chainCss(route), own.map(ownCss));
     },
+    entryOf: ownCss,
   };
 }
 
@@ -172,7 +178,7 @@ export function createCssGraph(config: ResolvedConfig, root: string): CssGraph {
     outdir,
     entryNames: "[dir]/[name]-[hash]",
     assetNames: `${config.assetsDir}/[name]-[hash]`,
-    publicPath: publicPath(config.base),
+    ...(config.library === undefined ? { publicPath: publicPath(config.base) } : {}),
     loader: assetLoaders,
     logLevel: "silent" as const,
     plugins: [statoPlugin({ mode: "css", root: absRoot, entries }), ...config.esbuildPlugins],
@@ -198,6 +204,7 @@ export function createCssGraph(config: ResolvedConfig, root: string): CssGraph {
     const { entries } = plan;
     const urls = new Map<string, string>();
     const inputs = new Set<string>(plan.order);
+    const assets = new Map<string, readonly string[]>();
     let files: OutputAsset[] = [];
     if (entries.length > 0) {
       const key = JSON.stringify(entries);
@@ -212,6 +219,10 @@ export function createCssGraph(config: ResolvedConfig, root: string): CssGraph {
         .sort((a, b) => byCodeUnit(a.path, b.path));
       const written = new Set(files.map((file) => file.path));
       const paths = outputsOf(result.metafile.outputs);
+      for (const [path, { imports }] of Object.entries(result.metafile.outputs)) {
+        const rooted = (output: string): string => toRootPath(outdir, resolve(absRoot, output));
+        assets.set(rooted(path), imports.filter(({ external }) => external !== true).map((used) => rooted(used.path)).sort());
+      }
       for (const [index, list] of entries.entries()) {
         let path = paths.get(index);
         if (path === undefined) path = outputsOf((await build(optionsFor(entries, [index]))).metafile.outputs).get(index);
@@ -226,6 +237,8 @@ export function createCssGraph(config: ResolvedConfig, root: string): CssGraph {
       inputs,
       urls,
       files,
+      assets,
+      stylesheetOf: (file) => urls.get(plan.entryOf(file).join("\n")),
       stylesheets(route, used) {
         const linked = plan.entriesFor(route, used).map((list) => {
           const url = urls.get(list.join("\n"));
