@@ -143,7 +143,7 @@ describe("load and use", () => {
     assert.deepEqual(emitter.emit("use-root-variable.tsx").diagnostics.map((d) => d.code), ["SS1410"]);
   });
 
-  test("use outside a component is refused, as it needs the page's context", () => {
-    assert.throws(() => emitter.emit("use-outside.tsx"), /The `use` attribute/);
+  test("use outside a component waits for the page", () => {
+    assert.ok(emitter.emit("use-outside.tsx").server.code.includes('$h($y($f, $at, $file), "<p", $y($use, $at, go, $file, '));
   });
 });

@@ -1,15 +1,12 @@
 import { sideOf } from "../analyse/branches.ts";
-import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range, TagUse } from "../analyse/model.ts";
+import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { markerOf } from "../analyse/ids.ts";
 import { initialOf } from "../analyse/resource.ts";
-import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
-import { isUrlAttribute, rawTextElements } from "../html-tables.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
   type CallExpression,
   type ComponentFunction,
-  findJsxAttribute,
   isAwaitExpression,
   isBlock,
   isCallExpression,
@@ -18,20 +15,12 @@ import {
   isFunctionLikeDeclaration,
   isIdentifier,
   isImportDeclaration,
-  isJsxAttribute,
-  isJsxElement,
   isJsxElementLike,
-  isJsxOpeningElement,
-  isJsxSelfClosingElement,
-  isJsxSpreadAttribute,
   isShorthandPropertyAssignment,
-  jsxAttributeName,
   type JsxTagged,
-  jsxTagName,
   type Node,
   runeOf,
   type SourceFile,
-  significant,
   headImportNames,
   importsTestHelpers,
   unwrapAll,
@@ -39,7 +28,7 @@ import {
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
 import { findHeadTarget } from "./head.ts";
-import { emitJsx, type LiveParts, literal, type Piece, positionOf, type ServerEmit, type SideState } from "./jsx.ts";
+import { emitJsx, emitTop, type LiveParts, literal, type Piece, positionOf, type ServerEmit, type SideState } from "./jsx.ts";
 import { markerParts, ownTest, rootPart } from "./markers.ts";
 
 export interface EmitServerInput {
@@ -66,49 +55,33 @@ function fail(source: string, file: string, node: Node, message: string): never 
   throw new Error(`${location(source, file, node.getStart())}: ${message}`);
 }
 
-function contextUse(node: Node, tags: readonly TagUse[], headNames: ReadonlySet<string>): string | undefined {
-  if (runeOf(node) === "$id") return "`$id()`";
-  if (!isJsxOpeningElement(node) && !isJsxSelfClosingElement(node)) return undefined;
-  const tag = jsxTagName(node);
-  const names = hostNames(tags, node);
-  if (names === undefined) return headNames.has(tag) ? `\`<${tag}>\`` : `The component call \`<${tag}>\``;
-  if (names[0] !== tag) return `The tag \`<${tag}>\`, held in a variable,`;
-  if (findJsxAttribute(node, "use") !== undefined) return "The `use` attribute";
-  if (node.attributes.properties.some(isJsxSpreadAttribute)) return `The spread attribute on \`<${tag}>\``;
-  for (const property of node.attributes.properties) {
-    if (isJsxAttribute(property) && isUrlAttribute(jsxAttributeName(property).toLowerCase(), tag)) {
-      return `The URL attribute \`${jsxAttributeName(property)}\` on \`<${tag}>\``;
-    }
-  }
-  if (rawTextElements.has(tag) && isJsxOpeningElement(node) && isJsxElement(node.parent) && significant(node.parent.children).length > 0) {
-    return `The text inside \`<${tag}>\``;
-  }
-  return undefined;
+interface Loose {
+  inTests: ReadonlySet<Node>;
+  outside: ReadonlySet<Node>;
+  // Of the JSX outside a component, what stands in no other such JSX.
+  outermost: ReadonlySet<Node>;
 }
 
-function refuseContextOutsideComponents(
-  tree: SourceFile,
-  source: string,
-  file: string,
-  components: ReadonlySet<Node>,
-  tags: readonly TagUse[],
-  headNames: ReadonlySet<string>,
-): ReadonlySet<Node> {
+function jsxOutsideComponents(tree: SourceFile, source: string, file: string, components: ReadonlySet<Node>): Loose {
   const inTests = new Set<Node>();
+  const outside = new Set<Node>();
+  const outermost = new Set<Node>();
   const test = importsTestHelpers(tree);
+  let end = 0;
   walk(tree, (node) => {
     if (components.has(node)) return false;
-    if (test && isJsxElementLike(node)) {
-      inTests.add(node);
-      return false;
+    if (isJsxElementLike(node)) {
+      (test ? inTests : outside).add(node);
+      if (test) return false;
+      if (node.getStart() >= end) {
+        outermost.add(node);
+        end = node.end;
+      }
     }
-    const use = contextUse(node, tags, headNames);
-    if (use !== undefined) {
-      fail(source, file, node, `${use} needs the render context, so JSX that uses it must be inside a component function.`);
-    }
+    if (runeOf(node) === "$id") fail(source, file, node, "`$id()` needs the render context, so it must be inside a component function.");
     return undefined;
   });
-  return inTests;
+  return { inTests, outside, outermost };
 }
 
 function awaits(root: Node): boolean {
@@ -242,7 +215,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     return undefined;
   });
   const headNames = headImportNames(tree);
-  const inTests = refuseContextOutsideComponents(tree, source, file, new Set(components), tags, headNames);
+  const { inTests, outside, outermost } = jsxOutsideComponents(tree, source, file, new Set(components));
+  const notesOutside = components.length > 0 && imports.length > 0;
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
   const usedText = (fn: Node): string => {
     const reflects = liveStarts.get(fn.getStart())?.reflects ?? [];
@@ -321,7 +295,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
 
   const plain = (node: Node): (() => void) | undefined => {
     if (isJsxElementLike(node)) {
-      if (!inTests.has(node)) return () => emitJsx(e, node);
+      if (!inTests.has(node)) return () => emitTop(e, node, outside.has(node), notesOutside && outermost.has(node));
       return () => {
         e.helpers.add("$j");
         out.insert(`$j(${awaits(node) ? "async " : ""}($ctx: RenderContext) => `);

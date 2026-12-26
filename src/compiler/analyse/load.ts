@@ -2,6 +2,8 @@ import { readsBuiltContext } from "./shared.ts";
 import ss1210 from "../diagnostics/ss1210.ts";
 import ss1410 from "../diagnostics/ss1410.ts";
 import {
+  type ComponentFunction,
+  componentFunctions,
   declaredNames,
   findJsxAttribute,
   importedAs,
@@ -15,7 +17,7 @@ import {
   type SourceFile,
   walk,
 } from "../ts/nodes.ts";
-import { type ComponentFact, isLeaf, shareable, usedAsShared } from "./facts.ts";
+import { type ComponentFact, givingOf, isLeaf, shareable, usedAsShared } from "./facts.ts";
 import { liveComponents, refuse, reportAt, type Work } from "./index.ts";
 import { livePropsOf } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
@@ -40,7 +42,16 @@ export function readsFacts(tree: SourceFile, follows: boolean): boolean {
     return reads ? false : undefined;
   });
   if (reads) return true;
-  return components.length > 0 && (holdsState(tree) || follows);
+  if (components.length === 0) return false;
+  if (holdsState(tree) || follows) return true;
+  const givesOf = givingOf(tree);
+  const tags = new Set(components.map(jsxTagName));
+  return [...componentFunctions(tree)].some(([name, fn]) => tags.has(name) && givesOf(fn).from.length > 0);
+}
+
+function mayGive(work: Work, fn: ComponentFunction): boolean {
+  const { gives, from } = givingOf(work.input.tree)(fn);
+  return gives || from.some(({ specifier, name }) => work.input.facts?.get(specifier)?.get(name)?.kind === "giving");
 }
 
 export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefined {
@@ -56,7 +67,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   }
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
-  return { kind: "component", liveness: component.live ? "live" : "static", live: livePropsOf(work, component.fn), file: work.input.file, name: component.name, leaf: isLeaf(component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn) };
+  return { kind: "component", liveness: component.live ? "live" : "static", live: livePropsOf(work, component.fn), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn) };
 }
 
 export function checkLoad(work: Work): void {

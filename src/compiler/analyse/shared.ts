@@ -27,7 +27,7 @@ import {
 } from "../ts/nodes.ts";
 import type { NameInfo, Names } from "./captures.ts";
 import { ownNodes } from "./components.ts";
-import { type SharedFact, sharedOf, usedAsShared } from "./facts.ts";
+import { type Fact, type SharedFact, sharedOf, usedAsShared } from "./facts.ts";
 import { contextId } from "./ids.ts";
 import { type ComponentWork, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { valueOfAttribute } from "./live-props.ts";
@@ -40,12 +40,14 @@ export interface ChannelWork extends Channel {
   writes: { range: Range; field: string }[];
 }
 
+const isShared = (fact: Fact): fact is SharedFact => fact.kind === "store" || fact.kind === "context";
+
 export function sharedNames(work: Work): ReadonlyMap<string, SharedFact> {
   const { tree, facts, file } = work.input;
   const found = new Map<string, SharedFact>();
   for (const { local, specifier, name } of valueImports(tree)) {
     const fact = facts?.get(specifier)?.get(name);
-    if (fact !== undefined && fact.kind !== "component") found.set(local, fact);
+    if (fact !== undefined && isShared(fact)) found.set(local, fact);
   }
   for (const { name, declaration, value } of moduleConstants(tree)) {
     const own = sharedOf(value);
@@ -56,7 +58,7 @@ export function sharedNames(work: Work): ReadonlyMap<string, SharedFact> {
     if (same !== undefined) found.set(name, same);
   }
   for (const { local, specifier } of namespaceImports(tree)) {
-    for (const [name, fact] of facts?.get(specifier) ?? []) if (fact.kind !== "component") found.set(`${local}.${name}`, fact);
+    for (const [name, fact] of facts?.get(specifier) ?? []) if (isShared(fact)) found.set(`${local}.${name}`, fact);
   }
   return found;
 }

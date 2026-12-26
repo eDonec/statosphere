@@ -57,6 +57,7 @@ export interface ServerEmit {
   readonly live: LiveParts | undefined;
   treeOf(file: string): SourceFile;
   side: SideState;
+  outside?: boolean;
   emitNode(node: Node): void;
 }
 
@@ -115,6 +116,15 @@ function writeCall(e: ServerEmit, name: string, pieces: readonly Piece[]): void 
   e.out.insert(")");
 }
 
+// Opens a call that needs the render context. Outside a component there is none yet, so the helper is called when there is.
+function openCall(e: ServerEmit, name: string): void {
+  e.helpers.add(name);
+  if (e.outside === true) e.helpers.add("$y").add("$at");
+  e.out.insert(e.outside === true ? `$y(${name}, ` : `${name}(`);
+}
+
+const contextOf = (e: ServerEmit): string => (e.outside === true ? "$at" : "$ctx");
+
 export function writePieces(e: ServerEmit, pieces: readonly Piece[]): void {
   merge(pieces).forEach((piece, index) => {
     if (index > 0) e.out.insert(", ");
@@ -130,12 +140,24 @@ function from(e: ServerEmit, node: Node, write: () => void): void {
   e.out.glue(around);
 }
 
-export function emitJsx(e: ServerEmit, node: JsxNode): void {
-  from(e, node, () => writeJsx(e, node));
+export function emitJsx(e: ServerEmit, node: JsxNode, first: readonly Piece[] = []): void {
+  from(e, node, () => writeJsx(e, node, first));
 }
 
-function writeJsx(e: ServerEmit, node: JsxNode): void {
-  const pieces: Piece[] = [];
+// JSX outside a component stands in no function that notes the module for its stylesheets, so `notes` asks for that.
+export function emitTop(e: ServerEmit, node: JsxNode, outside: boolean, notes = false): void {
+  const around = e.outside ?? false;
+  e.outside = outside;
+  const note = (): void => {
+    openCall(e, "$f");
+    e.out.insert(`${contextOf(e)}, $file)`);
+  };
+  emitJsx(e, node, notes ? [note] : []);
+  e.outside = around;
+}
+
+function writeJsx(e: ServerEmit, node: JsxNode, first: readonly Piece[]): void {
+  const pieces: Piece[] = [...first];
   nodePieces(e, node, pieces);
   const key = !isJsxFragment(node) && e.live?.isRow(node, e.side) === true ? findJsxAttribute(openingOf(node), "key") : undefined;
   if (key !== undefined) {
@@ -262,8 +284,8 @@ function writeLoad(e: ServerEmit, load: JsxAttribute): void {
 }
 
 function writeUse(e: ServerEmit, use: JsxAttribute, load: JsxAttribute | undefined): void {
-  e.helpers.add("$use");
-  e.out.insert("$use($ctx, ");
+  openCall(e, "$use");
+  e.out.insert(`${contextOf(e)}, `);
   writeValue(e, use);
   e.out.insert(`, $file, ${use.getStart()}, ${positionOf(use)}`);
   if (load !== undefined) {
@@ -308,8 +330,7 @@ function contentPieces(
     if (takesChildren) written.push(writeGiven, () => writeOwn(e, e.live?.island(opening) === true, held, e.headTarget?.element === node));
     else {
       written.push(() => {
-        e.helpers.add("$s");
-        e.out.insert("$s(");
+        openCall(e, "$s");
         writeGiven();
         e.out.insert(")");
       });
@@ -319,7 +340,11 @@ function contentPieces(
   written.push(...(e.live?.after(opening) ?? []));
   if (use !== undefined) written.push(() => writeUse(e, use, findJsxAttribute(opening, "load")));
   if (takesChildren) {
-    pieces.push(() => writeCall(e, "$w", written));
+    pieces.push(() => {
+      openCall(e, "$w");
+      writePieces(e, written);
+      e.out.insert(")");
+    });
     return;
   }
   pieces.push(">");
@@ -382,8 +407,8 @@ function rawTextPieces(e: ServerEmit, tag: string, children: readonly Child[], p
   const last = children.at(-1);
   if (first === undefined || last === undefined) return;
   pieces.push(() => {
-    e.helpers.add("$r");
-    e.out.insert(`$r($ctx, ${literal(tag)}, $file, ${first.node.getStart()}, ${last.node.end}`);
+    openCall(e, "$r");
+    e.out.insert(`${contextOf(e)}, ${literal(tag)}, $file, ${first.node.getStart()}, ${last.node.end}`);
     for (const child of children) {
       if (e.side === "off" && isJsxExpression(child.node) && e.live?.isBinding(child.node.expression as Expression) === true) continue;
       e.out.insert(", ");
@@ -417,7 +442,7 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
   });
   const names = own.map(jsxAttributeName);
   for (const name of new Set(names.flatMap((name) => (/^on/i.test(name) ? [name] : [name, name.toLowerCase()])))) e.out.insert(`, ${propertyKey(name)}: undefined`);
-  e.out.insert(` }, $ctx, $file, ${spread.getStart()}, ${positionOf(spread)}`);
+  e.out.insert(` }, ${contextOf(e)}, $file, ${spread.getStart()}, ${positionOf(spread)}`);
 }
 
 // What goes with the children `$w` finds in the object.
@@ -478,10 +503,10 @@ function attributePieces(e: ServerEmit, attribute: JsxAttribute, tag: string, pi
     });
   } else if (isUrlAttribute(lower, tag)) {
     pieces.push(() => {
-      e.helpers.add("$u");
-      e.out.insert(`$u(${literal(lower)}, `);
+      openCall(e, "$u");
+      e.out.insert(`${literal(lower)}, `);
       writeValue(e, attribute);
-      e.out.insert(`, $ctx, $file, ${attribute.getStart()}, ${literal(tag)})`);
+      e.out.insert(`, ${contextOf(e)}, $file, ${attribute.getStart()}, ${literal(tag)})`);
     });
   } else if (value === undefined) {
     pieces.push(constantAttribute(name, true));
@@ -572,8 +597,8 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
 function writeProvider(e: ServerEmit, opening: JsxTagged, children: readonly Child[]): void {
   const context = providedContext(opening) as Node;
   const value = findJsxAttribute(opening, "value");
-  e.helpers.add("$p");
-  e.out.insert("$p($ctx, ");
+  openCall(e, "$p");
+  e.out.insert(`${contextOf(e)}, `);
   e.out.copy(context.getStart(), context.end);
   e.out.insert(", ");
   if (value === undefined) e.out.insert("undefined");
@@ -607,8 +632,8 @@ function writeKey(e: ServerEmit, key: HeadKey): void {
 }
 
 function writeHead(e: ServerEmit, children: readonly Child[]): void {
-  e.helpers.add("$head");
-  e.out.insert("$head($ctx, [");
+  openCall(e, "$head");
+  e.out.insert(`${contextOf(e)}, [`);
   children.forEach((child, index) => {
     if (index > 0) e.out.insert(", ");
     e.out.insert("[");

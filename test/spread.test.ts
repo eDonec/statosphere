@@ -128,8 +128,8 @@ describe("a spread in the compiler", () => {
     assert.deepEqual(emitter.emit("react.tsx").diagnostics.map(({ code }) => code), ["SS1010", "SS1010"]);
   });
 
-  test("needs a component function around it", () => {
-    assert.throws(() => emitter.emit("outside.tsx"), /The spread attribute on `<p>` needs the render context/);
+  test("waits for the page outside a component", () => {
+    assert.ok(emitter.emit("outside.tsx").server.code.includes('$y($w, "p", { ...rest }, $at, $file, '));
   });
 
   test("may stand inside the row of a projection", () => {
