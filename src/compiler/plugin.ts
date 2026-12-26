@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build as esbuild, type Loader, type Message, type PartialMessage, type Plugin, type PluginBuild, type ResolveResult } from "esbuild";
+import { build as esbuild, type Loader, type Message, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
 import { urlOfFile } from "../render/tokens.ts";
 import { assetToken } from "./asset-token.ts";
 import type { Route } from "../router/routes.ts";
@@ -307,7 +307,6 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const files = new Map<string, string>();
   const passes = new Map<string, { text: string; found: ModulePasses; files: readonly (readonly [string, string])[] }>();
   const resolved = new Map<string, Promise<string | undefined>>();
-  const answers = new Map<string, Promise<ResolveResult>>();
   const packages = new Map<string, Promise<string | undefined>>();
   let followed: Promise<ReadonlyMap<string, Followed>> | undefined;
 
@@ -453,7 +452,6 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (options.siblings === undefined) siblings.clear();
     files.clear();
     resolved.clear();
-    answers.clear();
     followed = undefined;
     options.models.clear();
     record.modules.clear();
@@ -506,10 +504,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (claimed !== undefined) return claimed.file;
     const sibling = options.siteResolve.standard() ? siblings.find(specifier, importer) : undefined;
     if (sibling !== undefined) return sibling;
-    const key = `${options.siteResolve.plugins.length === 0 ? dirname(importer) : importer}\n${specifier}`;
-    const asked = answers.get(key) ?? build.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
-    answers.set(key, asked);
-    const resolved = await asked;
+    const resolved = await build.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
     return resolved.errors.length > 0 || resolved.external || resolved.namespace !== "file" ? undefined : resolved.path;
   };
 
