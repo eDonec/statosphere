@@ -76,7 +76,7 @@ export function buildForm(
           ...analysis,
           model: {
             ...analysis.model,
-            components: analysis.model.components.map((component) => ({ ...component, dev: false, id: buildId(component.id) })),
+            components: analysis.model.components.map((component) => ({ ...component, dev: false, removable: false, id: buildId(component.id) })),
           },
         },
       ]),
