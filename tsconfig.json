@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "composite": true,
     "target": "es2023",
     "lib": ["es2023"],
     "module": "nodenext",
@@ -16,6 +17,6 @@
     "skipLibCheck": true
   },
   "include": ["src"],
-  "exclude": ["src/client", "src/dev/browser", "src/types"],
+  "exclude": ["src/client", "src/dev/browser", "src/mount", "src/types"],
   "references": [{ "path": "./src/client" }, { "path": "./src/dev/browser" }]
 }

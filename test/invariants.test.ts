@@ -545,3 +545,23 @@ describe("what statosphere/library imports", () => {
     assert.deepEqual(await outside({ stdin: { contents, resolveDir: repoRoot, loader: "ts" } }), ["esbuild", "node:fs", "node:path", "typescript"]);
   });
 });
+
+describe("the render code, which also runs in an editor", () => {
+  const inBrowser = async (entry: Pick<BuildOptions, "entryPoints" | "stdin">): Promise<string[]> => {
+    const { metafile, outputFiles } = await esbuild({ ...entry, bundle: true, write: false, outdir: repoRoot, format: "esm", platform: "neutral", packages: "external", metafile: true, logLevel: "silent" });
+    const modules = Object.values(metafile.inputs).flatMap(({ imports }) => imports.filter(({ external }) => external).map(({ path }) => path));
+    const globals = [...(outputFiles ?? []).map(({ text }) => text).join("").matchAll(/\b(?:Buffer|process|setImmediate|__dirname)\b/g)].map(([name]) => name);
+    return [...new Set([...modules, ...globals])].sort();
+  };
+
+  for (const entry of ["render", "mount"]) {
+    test(`statosphere/${entry} uses nothing of Node`, async () => {
+      assert.deepEqual(await inBrowser({ entryPoints: [join(repoRoot, "src", entry, "index.ts")] }), []);
+    });
+  }
+
+  test("the check finds a module and a global of Node", async () => {
+    const contents = 'import { createHash } from "node:crypto"; console.log(createHash("sha256"), Buffer.from("a"));';
+    assert.deepEqual(await inBrowser({ stdin: { contents, resolveDir: repoRoot, loader: "ts" } }), ["Buffer", "node:crypto"]);
+  });
+});
