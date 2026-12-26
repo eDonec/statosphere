@@ -1,4 +1,5 @@
 import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
+import { policyProblem } from "./csp.ts";
 import { type Defaults, defaults } from "./defaults.ts";
 import type { ResolvedConfig } from "./define.ts";
 import { redirectProblem } from "../router/redirects.ts";
@@ -63,23 +64,6 @@ const loadOptions: Check = (value) => {
   return Number.isSafeInteger(idleTimeout) && Number(idleTimeout) >= 0 ? undefined : "takes an idleTimeout that is a whole number of milliseconds of at least 0";
 };
 
-const scriptDirectives: ReadonlySet<string> = new Set(["default-src", "script-src", "script-src-elem", "script-src-attr"]);
-
-const aPolicy: Check = (value) => {
-  if (value === false) return undefined;
-  if (!isRecord(value)) return "must be an object of directives, or false for no policy";
-  for (const [name, sources] of Object.entries(value)) {
-    if (!/^[a-z][a-z-]*$/.test(name)) return `has no directive "${name}": a directive is written in lower case, such as "connect-src"`;
-    if (sources === false) continue;
-    if (typeof sources !== "string") return `takes a string or false for "${name}"`;
-    if (!/^[\x20-\x7e]*$/.test(sources) || /[;,]/.test(sources)) return `has a "${name}" with a character no directive can hold: its sources are separated by spaces`;
-    if (scriptDirectives.has(name) && /'unsafe-inline'/i.test(sources)) {
-      return `has 'unsafe-inline' in "${name}", which browsers ignore beside a hash; the build allows each inline script by its hash, and csp: false writes no policy`;
-    }
-  }
-  return undefined;
-};
-
 const budgetKeys = Object.keys(defaults().budgets);
 
 const byteLimits: Check = (value) => {
@@ -109,7 +93,7 @@ const checks: Readonly<Record<string, Check>> = {
   load: loadOptions,
   scripts: oneOf("modules", "inline"),
   entry: oneOf("inline", "file"),
-  csp: aPolicy,
+  csp: policyProblem,
   budgets: byteLimits,
   redirects: (value) => (isRecord(value) ? undefined : "must be an object that maps an old path to a new path or URL"),
   speculation: aBoolean,
@@ -129,7 +113,7 @@ export function checkFolders(config: ResolvedConfig, root: string, configFile: s
   const outDir = resolve(root, config.outDir);
   const own = "; the build replaces outDir whole, so it must be a folder of its own such as \"dist\"";
   if (within(outDir, root)) refuse("outDir", `resolves to ${outDir}, the project root or a folder above it${own}`);
-  for (const option of ["srcDir", "publicDir"] as const) {
+  for (const option of config.library === undefined ? (["srcDir", "publicDir"] as const) : (["srcDir"] as const)) {
     if (within(outDir, resolve(root, config[option]))) refuse("outDir", `resolves to ${outDir}, which is or holds ${option}${own}`);
   }
   if (within(outDir, resolve(configFile))) refuse("outDir", `resolves to ${outDir}, which holds the config file${own}`);

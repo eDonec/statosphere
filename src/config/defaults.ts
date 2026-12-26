@@ -1,3 +1,4 @@
+import { defaultPolicy } from "./csp.ts";
 import type { ResolvedConfig } from "./define.ts";
 
 export type Defaults = Omit<ResolvedConfig, "site" | "library">;
@@ -14,17 +15,7 @@ export function defaults(): Defaults {
     entry: "inline",
     css: "split",
     target: "es2022",
-    csp: {
-      "default-src": "'self'",
-      "script-src": "'self'",
-      "style-src": "'self'",
-      "style-src-attr": "'unsafe-inline'",
-      "img-src": "'self' data:",
-      "connect-src": "'self'",
-      "base-uri": "'none'",
-      "form-action": "'self'",
-      "object-src": "'none'",
-    },
+    csp: { ...defaultPolicy },
     budgets: { component: 2048, pageJs: 15360, pageHtml: 153600, captures: 20480 },
     redirects: {},
     links: "error",

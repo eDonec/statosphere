@@ -6,6 +6,7 @@ import ss2002 from "../compiler/diagnostics/ss2002.ts";
 import { createContext, finish, RenderProblem, stateOf } from "../render/context.ts";
 import { $k, Html, write } from "../render/html.ts";
 import { pageUrl, paramProblem, type Route, withBase } from "../router/routes.ts";
+import { gzipBytes } from "./budgets.ts";
 import { serverModuleResolver } from "./module-resolve.ts";
 import { createPathsStore, type PathsEntry } from "./paths-store.ts";
 import type { BuiltPage, Request, Response, SiteInfo, WorkerError } from "./protocol.ts";
@@ -171,8 +172,8 @@ function serve(port: MessagePort): void {
         return { id, ok: true, kind: "paths", params, ...(cached ? {} : { ms: performance.now() - start }) };
       }
       case "render": {
-        const { html, usage } = await render(request.route, request.index);
-        return { id, ok: true, kind: "render", html, usage };
+        const { html, usage, captureText } = await render(request.route, request.index);
+        return { id, ok: true, kind: "render", html, usage: { ...usage, captureGzipBytes: captureText === "" ? 0 : gzipBytes(captureText) } };
       }
       case "renderFile":
         return { id, ok: true, kind: "renderFile", body: await renderFile(request.route, request.pages) };

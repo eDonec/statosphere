@@ -25,7 +25,7 @@ interface Command {
 
 const commands = {
   dev: { does: "serve the site for development and apply each edit", flags: ["config", "port", "host"] },
-  build: { does: "write the site to its output folder", flags: ["config", "report", "sourcemap", "emit"] },
+  build: { does: "write the site or the library to its output folder", flags: ["config", "report", "sourcemap", "emit", "watch"] },
   preview: { does: "serve the output folder", flags: ["config", "port", "host", "level"] },
   check: { does: "report type errors and compiler errors, and write nothing", flags: ["config"] },
   explain: { does: "print what one component compiles to", flags: ["config"] },

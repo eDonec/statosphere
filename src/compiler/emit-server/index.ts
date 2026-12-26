@@ -27,7 +27,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
-import { findHeadTarget } from "./head.ts";
+import { headTargets } from "./head.ts";
 import { emitJsx, emitTop, type LiveParts, literal, type Piece, positionOf, type ServerEmit, type SideState } from "./jsx.ts";
 import { markerParts, ownTest, rootPart } from "./markers.ts";
 
@@ -271,7 +271,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     diagnostics: [],
     headNames,
     tags,
-    headTarget: input.rootLayout === true ? findHeadTarget(tree, tags) : undefined,
+    headTargets: input.rootLayout === true ? headTargets(tree, tags) : [],
     live,
     side: "on",
     treeOf: (path) => (path === file ? tree : input.treeOf(path)),

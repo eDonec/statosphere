@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { join, posix, resolve } from "node:path";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { publicPath, toRootPath } from "../compiler/plugin.ts";
+import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session } from "../compiler/ts/session.ts";
 import { defaults } from "../config/defaults.ts";
 import { configFileName, loadConfig } from "../config/load.ts";
-import { discoverRoutes } from "../router/discover.ts";
 import { asciiUrl, redirectClash, redirectLinks, redirectStub, redirectsOf, redirectTarget } from "../router/redirects.ts";
 import { matchRoute, outputFile, withBase } from "../router/routes.ts";
 import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
@@ -17,12 +17,13 @@ import { pagePolicy, styleAttributeWarning } from "./csp.ts";
 import { type Entry, finalisePage, policyTag } from "./finalise.ts";
 import { type HostFile, hostFiles } from "./host-files.ts";
 import { inlineScript } from "./inline.ts";
+import { buildLibrary } from "./library.ts";
 import { checkLinks } from "./links.ts";
 import { createManifest, type Listed, manifestName } from "./manifest.ts";
 import type { Link, SiteInfo, Usage } from "./protocol.ts";
 import { createRenderPool, type RenderPool } from "./render-pool.ts";
-import { capturesOf, type PageReport, pageScript, type Report } from "./report.ts";
-import { cacheDir, createServerGraph, rootLayoutOf, type ServerGraph } from "./server-graph.ts";
+import { capturesOf, measuredComponents, type PageReport, pageScript, type Report } from "./report.ts";
+import { cacheDir, createServerGraph, graphRoutes, rootLayoutOf, type ServerGraph } from "./server-graph.ts";
 import type { StackMap } from "./stack-map.ts";
 import { listFiles, type OutputFile, publicClashes, removeLeftovers, writeOutput } from "./write.ts";
 
@@ -39,6 +40,13 @@ export interface BuildResult {
   ok: boolean;
   diagnostics: readonly Diagnostic[];
   report: Report;
+  // Folders of source packages outside the project that a library was compiled from.
+  packages?: readonly string[];
+}
+
+function packagesOf(root: string, inputs: ReadonlySet<string>): string[] {
+  const dirs = [...inputs].map((file) => sourcePackageOf(resolve(root, file))?.dir);
+  return [...new Set(dirs.filter((dir) => dir !== undefined && dir !== root))].sort() as string[];
 }
 
 export const hasError = (diagnostics: readonly Diagnostic[]): boolean => diagnostics.some((d) => d.severity === "error");
@@ -88,7 +96,10 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const outDir = resolve(root, config.outDir);
     await removeLeftovers(outDir);
 
-    const discovered = discoverRoutes(join(root, config.srcDir, "pages"), root);
+    const { library } = config;
+    if (library !== undefined && options.emit !== undefined) throw new Error("--emit writes files for the host of a site, and this config builds a library.");
+
+    const discovered = graphRoutes(config, root);
     if (hasError(discovered.diagnostics)) return failed(discovered.diagnostics);
     const { routes } = discovered;
 
@@ -97,6 +108,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const server = await graph.rebuild();
     mapStack = server.mapStack;
     if (hasError(server.diagnostics)) return failed(server.diagnostics);
+    if (library !== undefined) return { ...(await buildLibrary({ config, library, root, routes, session, graph, server, sourceMaps: options.sourceMaps === true })), packages: packagesOf(root, server.inputs) };
     const css = await buildCss(config, root, routes, server.modules);
 
     const emit = [...new Set(options.emit)];
@@ -225,11 +237,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
             config.links === "warn" ? "warning" : "error",
           );
     const measured: Measured[] = [
-      ...live.map(({ id, name, file }): Measured => {
-        const root = server.models.get(file)?.model.components.find((component) => component.id === id)?.fn;
-        const chunk = chunkFiles.get(client?.chunks.get(id) ?? "");
-        return { budget: "component", at: name, file, bytes: chunk === undefined ? 0 : gzipBytes(chunk.contents), ...(root === undefined ? {} : root) };
-      }),
+      ...measuredComponents(live, server.models, (id) => chunkFiles.get(client?.chunks.get(id) ?? "")),
       ...pages.flatMap(({ url: at, source: file, report }): Measured[] => [
         { budget: "pageJs", at, file, bytes: report.scriptGzipBytes },
         { budget: "pageHtml", at, file, bytes: report.htmlGzipBytes },

@@ -179,6 +179,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
   const withServer = (graphs: Graphs): Opened => {
     const { config, session, cache, siblings } = graphs;
+    if (config.library !== undefined) throw new Error("This config builds a library, which has no pages to serve. Use stato build --watch.");
     const { routes, diagnostics } = discoverRoutes(join(root, config.srcDir, "pages"), root);
     report(diagnostics);
     const wrong = redirectOverRoute(config.redirects, routes);

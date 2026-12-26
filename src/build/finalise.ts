@@ -1,8 +1,8 @@
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2004, { type MissingPart } from "../compiler/diagnostics/ss2004.ts";
-import { headToken } from "../compiler/emit-server/head.ts";
 import type { CspDirectives } from "../config/define.ts";
 import { escapeAttribute } from "../render/html.ts";
+import { headToken } from "../render/tokens.ts";
 import { pagePolicy } from "./csp.ts";
 import type { Usage } from "./protocol.ts";
 import { reflectScript } from "./reflect.ts";
@@ -16,6 +16,8 @@ export interface FinaliseOptions {
   entry: Entry | undefined;
   csp?: CspDirectives | false;
   speculation?: string;
+  // The component that writes the page, where no layout does.
+  document?: string;
 }
 
 export type Entry = string | { src: string } | { classic: string };
@@ -46,7 +48,8 @@ const speculationRules = (base: string): string =>
   JSON.stringify({ prefetch: [{ where: { href_matches: `${base.replace(/[\\*+?:(){}]/g, "\\$&")}*` }, eagerness: "moderate" }] }).replaceAll("<", "\\u003c");
 
 export function finalisePage(html: string, usage: Usage, options: FinaliseOptions): FinaliseResult {
-  const at = html.indexOf(headToken);
+  // Only markup ends in ">": in a value an author or a visitor gave, it is escaped.
+  const at = html.indexOf(`>${headToken}`) + 1 || -1;
   const missing = options.layout === undefined ? "layout" : missingPart(html, at);
   if (missing !== undefined) {
     const file = options.layout ?? options.file;
@@ -58,8 +61,8 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
         file,
         start: 0,
         end: 0,
-        message: ss2004.message(file, missing, options.expectedLayout),
-        fix: ss2004.fix(file, missing, options.expectedLayout),
+        message: ss2004.message(file, missing, options.expectedLayout, options.document),
+        fix: ss2004.fix(file, missing, options.expectedLayout, options.document),
       },
     };
   }
@@ -73,5 +76,5 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
     ...(rules === "" ? [] : [`<script type="speculationrules">${rules}</script>`]),
   ];
   const head = [policy === undefined ? "" : policyTag(policy.meta), usage.head, reflect === "" ? "" : `<script>${reflect}</script>`, ...links];
-  return { ok: true, html: doctype + html.slice(0, at) + head.join("") + html.slice(at + headToken.length), ...(policy === undefined ? {} : { policy: policy.header }) };
+  return { ok: true, html: doctype + html.slice(0, at) + head.join("") + html.slice(at + headToken.length).replaceAll(`>${headToken}`, ">"), ...(policy === undefined ? {} : { policy: policy.header }) };
 }

@@ -71,7 +71,8 @@ describe("the library option", () => {
 
   test('refuses an assetsDir named "chunks", the folder of the shared modules', () => {
     assert.match(refusal({ library, assetsDir: "chunks" }), /^Config option "assetsDir" cannot be "chunks"/);
-    assert.match(refusal({ library, assetsDir: "Chunks/a" }), /^Config option "assetsDir"/);
+    assert.match(refusal({ library, assetsDir: "./Chunks/a" }), /^Config option "assetsDir" cannot/);
+    assert.match(refusal({ library, assetsDir: "./" }), /^Config option "assetsDir" must name a folder/);
   });
 });
 

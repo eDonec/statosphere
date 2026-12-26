@@ -1,11 +1,14 @@
+import { loadConfig } from "../../config/load.ts";
 import { startDevServer } from "../../dev/server.ts";
 import type { Flags } from "../args.ts";
+import { interrupted } from "../interrupted.ts";
 import type { Io } from "../main.ts";
-import { projectOf } from "./build.ts";
-import { interrupted } from "./preview.ts";
+import { projectOf, refuseLibrary } from "./build.ts";
 
 export async function dev(cwd: string, flags: Flags, io: Io): Promise<number> {
   const { root, configPath } = projectOf(cwd, flags.config);
+  // Another mistake in the config is shown in the page, which follows the edit that mends it.
+  refuseLibrary(await loadConfig(root, configPath).catch(() => undefined), "dev");
   const server = await startDevServer({
     root,
     port: flags.port ?? 5173,

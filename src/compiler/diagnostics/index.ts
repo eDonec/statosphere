@@ -1,3 +1,4 @@
+import { print } from "./print.ts";
 import ss1001 from "./ss1001.ts";
 import ss1002 from "./ss1002.ts";
 import ss1003 from "./ss1003.ts";
@@ -141,13 +142,11 @@ const all: readonly DiagnosticDefinition[] = [
   ss4006,
 ];
 
+export { docsLink } from "./print.ts";
+
 export const definitions: ReadonlyMap<DiagnosticCode, DiagnosticDefinition> = new Map(
   all.map((definition) => [definition.code, definition]),
 );
-
-export function docsLink(code: DiagnosticCode): string {
-  return `https://statosphere.dev/diagnostics/${code.toLowerCase()}`;
-}
 
 function lineAt(source: string, offset: number): { number: number; start: number; end: number } {
   let number = 1;
@@ -167,12 +166,6 @@ export function location(sourceText: string, file: string, offset: number): stri
   return `${file}:${line.number}:${offset - line.start + 1}`;
 }
 
-const indent = (text: string): string =>
-  text
-    .split("\n")
-    .map((line) => `  ${line}`)
-    .join("\n");
-
 export function format(diagnostic: Diagnostic, sourceText: string): string {
   const start = Math.min(Math.max(diagnostic.start, 0), sourceText.length);
   const line = lineAt(sourceText, start);
@@ -181,15 +174,5 @@ export function format(diagnostic: Diagnostic, sourceText: string): string {
   const gutter = String(line.number);
   const lead = text.slice(0, column - 1).replace(/[^\t]/g, " ");
   const width = Math.max(1, Math.min(diagnostic.end, line.end) - start);
-  const out = [
-    `${diagnostic.code}  ${diagnostic.file}:${line.number}:${column}`,
-    "",
-    `  ${gutter} | ${text}`,
-    `  ${" ".repeat(gutter.length)} | ${lead}${"^".repeat(width)}`,
-    indent(diagnostic.message),
-    "",
-  ];
-  if (diagnostic.fix !== undefined) out.push(`  Fix:  ${diagnostic.fix.replaceAll("\n", "\n        ")}`, "");
-  out.push(`  Docs: ${docsLink(diagnostic.code)}`, "");
-  return out.join("\n");
+  return print(diagnostic, line.number, column, [`  ${gutter} | ${text}`, `  ${" ".repeat(gutter.length)} | ${lead}${"^".repeat(width)}`]);
 }

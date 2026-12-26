@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
-import { isAbsolute, join, normalize, relative, resolve } from "node:path";
+import { isAbsolute, join, normalize, resolve, sep } from "node:path";
+import type { SourceRoot } from "../compiler/source-packages.ts";
 import type { Library } from "./define.ts";
 
 export const chunksDir = "chunks";
@@ -29,13 +30,16 @@ export function libraryProblem(value: unknown): string | undefined {
   return undefined;
 }
 
+export const folderOf = (path: string): string => normalize(path).replaceAll("\\", "/").replace(/\/$/, "");
+
 export function besideLibrary(config: Readonly<Record<string, unknown>>): { option: string; reason: string } | undefined {
   const page = aboutPages.find((option) => config[option] !== undefined);
   if (page !== undefined) return { option: page, reason: "is about the pages of a site, and this config builds a library" };
   if (config.scripts === "inline") return { option: "scripts", reason: 'cannot be "inline" for a library, whose scripts are files that its pages share' };
   const budget = isRecord(config.budgets) ? pageBudgets.find((name) => (config.budgets as Record<string, unknown>)[name] !== undefined) : undefined;
   if (budget !== undefined) return { option: "budgets", reason: `has "${budget}", which measures a page of a site: a library has the budget component` };
-  if (typeof config.assetsDir === "string" && normalize(config.assetsDir).split(/[\\/]/)[0]?.toLowerCase() === chunksDir) {
+  if (typeof config.assetsDir === "string" && folderOf(config.assetsDir) === ".") return { option: "assetsDir", reason: "must name a folder inside outDir, which holds what a browser may ask for and none of the server modules" };
+  if (typeof config.assetsDir === "string" && folderOf(config.assetsDir).split("/")[0]?.toLowerCase() === chunksDir) {
     return { option: "assetsDir", reason: `cannot be "${chunksDir}", the folder of the modules that the entries of a library share` };
   }
   return undefined;
@@ -50,20 +54,16 @@ function nameIn(root: string): string | undefined {
   }
 }
 
-export function packageOf(library: Omit<Library, "name">, root: string): Library {
+export function packageOf(library: Omit<Library, "name">, root: string, outDir: string): Library {
   const name = nameIn(root);
   if (name === undefined) throw new Error('Config option "library" needs a package.json with a name beside the config file: the ids of its components are made from it.');
   for (const [entry, path] of Object.entries(library.entries)) {
     if (statSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() !== true) throw new Error(`Config option "library" has the entry "${entry}" at "${path}", which is no file.`);
+    if (resolve(root, path).startsWith(resolve(root, outDir) + sep)) throw new Error(`Config option "outDir" is or holds the folder of the entry "${entry}", and a build replaces the whole folder.`);
   }
   return { entries: library.entries, name };
 }
 
-export type SourceRoot = string | { name: string; dir: string };
-
 export function sourceRootOf(config: { srcDir: string; library?: Library }, root: string): SourceRoot {
   return config.library === undefined ? resolve(root, config.srcDir) : { name: config.library.name, dir: resolve(root) };
 }
-
-export const entryFiles = ({ entries }: Library, root: string): Map<string, string> =>
-  new Map(Object.entries(entries).map(([name, path]) => [name, relative(root, resolve(root, path)).replaceAll("\\", "/")]));

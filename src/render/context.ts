@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { gzipSync } from "node:zlib";
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
@@ -77,6 +76,9 @@ class Frame implements RenderContext {
   }
 }
 
+// The URL of an asset by its key, where a build does not know it.
+type Addresses = Pick<ReadonlyMap<string, string>, "get">;
+
 interface Captured {
   component: string;
   json: string;
@@ -85,19 +87,21 @@ interface Captured {
 
 class PageContext {
   readonly site: SiteInfo;
+  readonly addresses: Addresses;
   ids = 0;
   readonly heads: (readonly HeadEntry[])[] = [];
   readonly stylesheets = new Set<string>();
   readonly links: Link[] = [];
   readonly diagnostics: Diagnostic[] = [];
   readonly reflected = new Set<string>();
-  readonly components = new Map<string, { loads: Set<string>; bytes: number }>();
+  readonly components = new Map<string, { loads: Set<string>; bytes: number; name: string; file: string }>();
   readonly captures: string[] = [];
   readonly instances: Captured[] = [];
   readonly inline: { scripts: string[]; styles: string[] } = { scripts: [], styles: [] };
 
-  constructor(site: SiteInfo) {
+  constructor(site: SiteInfo, addresses: Addresses) {
     this.site = site;
+    this.addresses = addresses;
   }
 
   id(): string {
@@ -109,8 +113,8 @@ class PageContext {
     this.stylesheets.add(file);
   }
 
-  root(id: string, load: string | undefined): void {
-    const component = this.components.get(id) ?? { loads: new Set(), bytes: 0 };
+  root(id: string, load: string | undefined, name: string, file: string): void {
+    const component = this.components.get(id) ?? { loads: new Set(), bytes: 0, name, file };
     component.loads.add(load?.replace(/:.*/s, "") ?? "eager");
     this.components.set(id, component);
   }
@@ -127,11 +131,12 @@ export function token(kind: "i" | "h", n: number): string {
   return `${kind}${n}`;
 }
 
-const tokenForm = /\uE000([ih])([1-9][0-9]*)\uE001/y;
+const tokenForm = /\uE000(?:([ih])([1-9][0-9]*)|a([0-9a-f]{12}))\uE001/y;
 
 interface Token {
   kind: string;
   n: number;
+  asset: string;
   start: number;
   end: number;
 }
@@ -142,7 +147,7 @@ function tokensIn(text: string): Token[] {
   for (let start = text.indexOf("\uE000"); start !== -1; start = text.indexOf("\uE000", start + 1)) {
     tokenForm.lastIndex = start;
     const match = tokenForm.exec(text);
-    if (match !== null) found.push({ kind: match[1] as string, n: Number(match[2]), start, end: tokenForm.lastIndex });
+    if (match !== null) found.push({ kind: match[1] ?? "a", n: Number(match[2]), asset: match[3] ?? "", start, end: tokenForm.lastIndex });
   }
   return found;
 }
@@ -160,6 +165,8 @@ export function $f(ctx: RenderContext, file: string): string {
 export function stateOf(ctx: RenderContext): PageContext {
   return frameOf(ctx).page;
 }
+
+export const nameIn = (ctx: RenderContext): string => frameOf(ctx).names?.name ?? "";
 
 export function enter(ctx: RenderContext, name: string, load: string | undefined): RenderContext {
   const { page, names, provided } = frameOf(ctx);
@@ -218,8 +225,8 @@ export function reportOnce(ctx: RenderContext, found: Diagnostic): void {
   if (!diagnostics.some((d) => d.code === found.code && d.file === found.file && d.start === found.start)) diagnostics.push(found);
 }
 
-export function createContext(site: SiteInfo): RenderContext {
-  return new Frame(new PageContext(site));
+export function createContext(site: SiteInfo, addresses: Addresses = new Map()): RenderContext {
+  return new Frame(new PageContext(site, addresses));
 }
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -238,6 +245,8 @@ const hashes = (texts: readonly string[]): string[] => [...new Set(texts.map(sou
 export interface Finished {
   html: string;
   usage: Usage;
+  assets: ReadonlySet<string>;
+  captureText: string;
   captured(): { component: string; json: string }[];
 }
 
@@ -245,6 +254,7 @@ export function finish(ctx: RenderContext, html: string): Finished {
   const page = stateOf(ctx);
   const ids = new Map<number, number>();
   const heads = new Set<number>();
+  const assets = new Set<string>();
   const tokens = tokensIn(html);
   for (const { kind, n } of tokens) {
     if (kind === "i" && n <= page.ids && !ids.has(n)) ids.set(n, ids.size + 1);
@@ -254,9 +264,11 @@ export function finish(ctx: RenderContext, html: string): Finished {
   const resolve = (text: string, found = tokensIn(text)): string => {
     let resolved = "";
     let at = 0;
-    for (const { kind, n, start, end } of found) {
-      if (n > (kind === "i" ? page.ids : page.heads.length)) continue;
-      resolved += text.slice(at, start) + (kind === "i" ? `s${ids.get(n)}` : "");
+    for (const { kind, n, asset, start, end } of found) {
+      const address = page.addresses.get(asset);
+      if (kind === "a" ? address === undefined : n > (kind === "i" ? page.ids : page.heads.length)) continue;
+      if (kind === "a") assets.add(asset);
+      resolved += text.slice(at, start) + (address ?? (kind === "i" ? `s${ids.get(n)}` : ""));
       at = end;
     }
     return resolved + text.slice(at);
@@ -272,10 +284,11 @@ export function finish(ctx: RenderContext, html: string): Finished {
       reflected: [...page.reflected].sort(compare),
       links: [...page.links].sort(compareLinks),
       captures: components.map(([component, { bytes }]) => ({ component, bytes })),
-      captureGzipBytes: page.captures.length === 0 ? 0 : gzipSync(page.captures.sort(compare).join("\n"), { level: 9 }).byteLength,
       inline: { scripts: hashes(page.inline.scripts.map((text) => resolve(text))), styles: hashes(page.inline.styles.map((text) => resolve(text))) },
       diagnostics: [...page.diagnostics],
     },
+    assets,
+    captureText: page.captures.sort(compare).join("\n"),
     captured: () =>
       page.instances
         .map(({ component, json, written }) => ({ component, json: resolve(json), at: html.indexOf(written) }))

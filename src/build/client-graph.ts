@@ -14,6 +14,7 @@ import {
 import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
+import { sourceRootOf } from "../config/library.ts";
 import { byCodeUnit } from "../router/routes.ts";
 
 export interface ClientBuild {
@@ -21,6 +22,8 @@ export interface ClientBuild {
   inputs: ReadonlySet<string>;
   chunks: ReadonlyMap<string, string>;
   imports: ReadonlyMap<string, readonly string[]>;
+  // For each output, what the browser may ask for after it: dynamic imports and assets.
+  later: ReadonlyMap<string, readonly string[]>;
   files: readonly OutputAsset[];
   diagnostics: readonly Diagnostic[];
 }
@@ -51,6 +54,21 @@ function staticImports(metafile: Metafile, from: string): string[] {
   return [...seen];
 }
 
+function laterFiles(metafile: Metafile, from: string, assets: ReadonlyMap<string, string>): string[] {
+  const reached = new Set([from]);
+  const found = new Set<string>();
+  for (const path of reached) {
+    const output = metafile.outputs[path];
+    for (const used of output?.imports ?? []) if (used.external !== true) reached.add(used.path);
+    for (const [input, { bytesInOutput }] of Object.entries(output?.inputs ?? {})) {
+      const asset = bytesInOutput > 0 ? assets.get(input) : undefined;
+      if (asset !== undefined) found.add(asset);
+    }
+  }
+  const eager = new Set([from, ...staticImports(metafile, from)]);
+  return [...found, ...[...reached].filter((path) => !eager.has(path))].sort();
+}
+
 const hashedImport = /((?:\bfrom|\bimport)\s*"\.\/[^"\n]*)-[A-Z0-9]{8}\.js"/g;
 
 function codeOf(text: string): string {
@@ -63,6 +81,8 @@ export interface ClientGraphOptions {
   session: Session;
   sourceMaps?: boolean;
   devUrl?: string;
+  // The files are served from an address the build does not know.
+  library?: boolean;
 }
 
 export interface ClientGraphInput {
@@ -91,6 +111,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   const root = resolve(options.root);
   const diagnostics: Diagnostic[] = [];
   const assets = new Map<string, Uint8Array>();
+  const assetsBySource = new Map<string, string>();
   let models: ReadonlyMap<string, Analysis> = new Map();
   let current: { key: string; context: ClientContext } | undefined;
   const dev = options.devUrl !== undefined;
@@ -130,9 +151,11 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           session: options.session,
           queries,
           plainUrls: config.base === "/" && config.urls === "directory",
-          srcDir: resolve(root, config.srcDir),
+          srcDir: sourceRootOf(config, root),
+          library: options.library ?? false,
           diagnostics,
           assets,
+          assetsBySource,
         }),
         ...config.esbuildPlugins,
       ],
@@ -148,6 +171,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     models = input.models;
     diagnostics.length = 0;
     assets.clear();
+    assetsBySource.clear();
     const key = JSON.stringify(input.components);
     if (current?.key !== key) {
       await close();
@@ -164,8 +188,10 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     const codes = new Map<string, string>();
     const texts = new Map(result.outputFiles.map((output) => [toRootPath(root, output.path), codeOf(output.text)]));
     const imports = new Map<string, readonly string[]>();
+    const later = new Map<string, readonly string[]>();
     for (const [output, meta] of Object.entries(result.metafile.outputs).sort(([a], [b]) => byCodeUnit(a, b))) {
       imports.set(url(output), staticImports(result.metafile, output).map(url).sort());
+      later.set(url(output), laterFiles(result.metafile, output, assetsBySource).map(url));
       const id = meta.entryPoint?.startsWith("stato:component/") ? meta.entryPoint.slice("stato:component/".length) : undefined;
       if (id === undefined) continue;
       chunks.set(id, url(output));
@@ -177,6 +203,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       inputs: new Set(Object.keys(result.metafile.inputs).map((input) => input.replace(/\?part=.*$/, ""))),
       chunks,
       imports,
+      later,
       files,
       diagnostics: [...diagnostics].sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.message, b.message)),
     };

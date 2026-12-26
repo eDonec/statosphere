@@ -5,7 +5,11 @@ import { build as runBuild } from "../../build/index.ts";
 import { jsonReport, textReport } from "../../build/report.ts";
 import { type Diagnostic, format } from "../../compiler/diagnostics/index.ts";
 import { locatedText, syntaxErrorSource } from "../../compiler/plugin.ts";
+import type { ResolvedConfig } from "../../config/define.ts";
+import { loadConfig } from "../../config/load.ts";
+import { watchedName, watchFolders } from "../../dev/watch.ts";
 import type { Flags } from "../args.ts";
+import { interrupted } from "../interrupted.ts";
 import type { Io } from "../main.ts";
 
 export function sourceOf(root: string, file: string): string {
@@ -51,8 +55,12 @@ export function projectOf(cwd: string, config: string | undefined): { root: stri
   return { root: dirname(configPath), configPath };
 }
 
-export async function build(cwd: string, flags: Flags, io: Io): Promise<number> {
-  const { root, configPath } = projectOf(cwd, flags.config);
+interface Ran {
+  ok: boolean;
+  packages: readonly string[] | undefined;
+}
+
+async function runOnce(root: string, configPath: string | undefined, flags: Flags, io: Io): Promise<Ran> {
   let result: Awaited<ReturnType<typeof runBuild>>;
   try {
     result = await runBuild({
@@ -63,15 +71,61 @@ export async function build(cwd: string, flags: Flags, io: Io): Promise<number> 
     });
   } catch (error) {
     io.err(describeError(error));
-    return 1;
+    return { ok: false, packages: undefined };
   }
-  for (const diagnostic of result.diagnostics) io.err(format(diagnostic, sourceOf(root, diagnostic.file)));
-  if (!result.ok) {
-    const errors = result.diagnostics.filter((d) => d.severity === "error").length;
+  const { ok, diagnostics, report, packages } = result;
+  for (const diagnostic of diagnostics) io.err(format(diagnostic, sourceOf(root, diagnostic.file)));
+  if (!ok) {
+    const errors = diagnostics.filter((d) => d.severity === "error").length;
     io.err(`The build failed with ${errors} ${errors === 1 ? "error" : "errors"}; nothing was written.`);
-    return 1;
-  }
-  if (flags.report === "json") io.out(jsonReport(result.report));
-  else io.err(textReport(result.report));
+  } else if (flags.report === "json") io.out(jsonReport(report));
+  else io.err(textReport(report));
+  return { ok, packages };
+}
+
+export function refuseLibrary(config: ResolvedConfig | undefined, command: string): void {
+  if (config?.library !== undefined) throw new Error(`stato ${command} serves the pages of a site, and this config builds a library. Use stato build --watch, and look at its components in the program that renders them.`);
+}
+
+async function watchLibrary(root: string, configPath: string | undefined, flags: Flags, io: Io, stopped: () => Promise<void>): Promise<number> {
+  const { library, outDir } = await loadConfig(root, configPath);
+  if (library === undefined) throw new Error("--watch builds a library again after an edit, and this config builds a site. For a site there is stato dev.");
+  let folder = outDir;
+  let building: Promise<void> | undefined;
+  let again: string | undefined;
+  const watcher = watchFolders({
+    root,
+    outDir: () => folder,
+    onChange: (changes) => request(watchedName(root, changes)),
+    onError: (error) => io.err(`Watching files failed: ${error.message}`),
+  });
+  const buildAll = async (): Promise<void> => {
+    while (again !== undefined) {
+      const what = again;
+      again = undefined;
+      const start = performance.now();
+      folder = await loadConfig(root, configPath).then((config) => config.outDir, () => folder);
+      const { ok, packages } = await runOnce(root, configPath, flags, io);
+      if (packages !== undefined) watcher.beside(packages);
+      if (ok) io.err(`${what === "" ? "Built" : `Built after ${what}`} in ${Math.round(performance.now() - start)} ms. Watching for edits; press Ctrl+C to stop.`);
+      else io.err("Watching for edits; press Ctrl+C to stop.");
+    }
+    building = undefined;
+  };
+  const request = (what: string): void => {
+    again = what;
+    building ??= buildAll();
+  };
+  request("");
+  await stopped();
+  watcher.close();
+  again = undefined;
+  await building;
   return 0;
+}
+
+export async function build(cwd: string, flags: Flags, io: Io, stopped = interrupted): Promise<number> {
+  const { root, configPath } = projectOf(cwd, flags.config);
+  if (flags.watch === true) return watchLibrary(root, configPath, flags, io, stopped);
+  return (await runOnce(root, configPath, flags, io)).ok ? 0 : 1;
 }

@@ -23,6 +23,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { Queries, Type } from "../ts/queries.ts";
+import type { SourceRoot } from "../source-packages.ts";
 import type { Session } from "../ts/session.ts";
 import { type BranchForm, setConditionals } from "./branches.ts";
 import { checkReserved, findBindings, setShapes } from "./bindings.ts";
@@ -81,7 +82,7 @@ import { checkLiveTags, findTags, isHostElement } from "./tags.ts";
 export interface AnalyseInput {
   file: string;
   root: string;
-  srcDir: string;
+  srcDir: SourceRoot;
   tree: SourceFile;
   session: Session;
   queries: Queries;

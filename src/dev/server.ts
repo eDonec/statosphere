@@ -15,7 +15,7 @@ import { createEventStream, type ShownError } from "./events.ts";
 import { entryModule, messagePage, type PageInfo } from "./page.ts";
 import { type CheckReport, createDevSite, devPrefix, type DevSite, type GoodBuild } from "./site.ts";
 import { hostAllowed, isLoopbackName, openHttp, plain, regularFile, segments, send, type StaticServer } from "./static.ts";
-import { type Watcher, watchProject } from "./watch.ts";
+import { watchedName, watchFolders } from "./watch.ts";
 
 export interface DevServerOptions {
   root: string;
@@ -236,32 +236,14 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     const failed = running.errors();
     if (failed.length > 0) options.log(failed.map((error) => error.text).join("\n\n"));
     else options.log(`${what} in ${Math.round(performance.now() - start)} ms`);
-    watchPackages();
+    watcher.beside(running.packages());
   };
-  const watchFolder = (folder: string): Watcher => watchProject({
-    root: folder,
+  const watcher = watchFolders({
+    root,
     outDir: () => running.outDir(),
-    onChange: (all) => {
-      const own = (files: readonly string[]): readonly string[] => (root.startsWith(folder + sep) ? files.filter((file) => !file.startsWith(root + sep)) : files);
-      const changes = { added: own(all.added), changed: own(all.changed), removed: own(all.removed) };
-      if (changes.added.length + changes.changed.length + changes.removed.length === 0) return;
-      const files = [...changes.added, ...changes.changed, ...changes.removed].map((file) => toRootPath(root, file));
-      const more = files.length > 1 ? ` and ${files.length - 1} more` : "";
-      void apply(changes, `Rebuilt after ${files[0] ?? "a change"}${more}`);
-    },
+    onChange: (changes) => void apply(changes, `Rebuilt after ${watchedName(root, changes)}`),
     onError: (error) => options.log(`Watching files failed: ${error.message}`),
   });
-  const watchers = new Map([[root, watchFolder(root)]]);
-  let closed = false;
-  const watchPackages = (): void => {
-    const wanted = new Set([root, ...(closed ? [] : running.packages())]);
-    for (const folder of wanted) if (!watchers.has(folder) && !closed) watchers.set(folder, watchFolder(folder));
-    for (const [folder, watcher] of watchers) {
-      if (wanted.has(folder)) continue;
-      watcher.close();
-      watchers.delete(folder);
-    }
-  };
   const first = options.configPath ?? join(root, configFileName);
   const ready = apply({ added: [first], changed: [], removed: [] }, "Built").finally(started);
   return {
@@ -269,8 +251,7 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     port: http.port,
     ready,
     async close() {
-      closed = true;
-      for (const watcher of watchers.values()) watcher.close();
+      watcher.close();
       events.close();
       await http.close();
       await running.close();

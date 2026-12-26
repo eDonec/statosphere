@@ -51,9 +51,9 @@ export function publicClashes(
   });
 }
 
-async function fill(target: string, publicDir: string, files: readonly OutputFile[]): Promise<void> {
+async function fill(target: string, publicDir: string | undefined, files: readonly OutputFile[]): Promise<void> {
   await mkdir(target, { recursive: true });
-  if (existsSync(publicDir)) await cp(publicDir, target, { recursive: true });
+  if (publicDir !== undefined && existsSync(publicDir)) await cp(publicDir, target, { recursive: true });
   for (const file of files) {
     const path = join(target, file.path);
     await mkdir(dirname(path), { recursive: true });
@@ -86,7 +86,7 @@ async function swap(outDir: string): Promise<void> {
   await rm(old, { recursive: true, force: true });
 }
 
-export async function writeOutput(outDir: string, publicDir: string, files: readonly OutputFile[]): Promise<void> {
+export async function writeOutput(outDir: string, publicDir: string | undefined, files: readonly OutputFile[]): Promise<void> {
   const fresh = outDir + newSuffix;
   try {
     await fill(fresh, publicDir, files);

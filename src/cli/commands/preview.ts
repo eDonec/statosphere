@@ -3,24 +3,14 @@ import { resolve } from "node:path";
 import { loadConfig } from "../../config/load.ts";
 import { startStaticServer } from "../../dev/static.ts";
 import type { Flags } from "../args.ts";
+import { interrupted } from "../interrupted.ts";
 import type { Io } from "../main.ts";
-import { projectOf } from "./build.ts";
-
-export function interrupted(): Promise<void> {
-  return new Promise((done) => {
-    const stop = (): void => {
-      process.off("SIGINT", stop);
-      process.off("SIGTERM", stop);
-      done();
-    };
-    process.on("SIGINT", stop);
-    process.on("SIGTERM", stop);
-  });
-}
+import { projectOf, refuseLibrary } from "./build.ts";
 
 export async function preview(cwd: string, flags: Flags, io: Io): Promise<number> {
   const { root, configPath } = projectOf(cwd, flags.config);
   const config = await loadConfig(root, configPath);
+  refuseLibrary(config, "preview");
   const folder = resolve(root, config.outDir);
   if (!existsSync(folder) || !statSync(folder).isDirectory()) {
     throw new Error(`No output folder at ${folder}. Run stato build first.`);

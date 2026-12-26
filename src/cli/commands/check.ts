@@ -2,12 +2,11 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { buildClient } from "../../build/client-graph.ts";
 import { hasError } from "../../build/index.ts";
-import { cacheDir, createServerGraph, type ServerBuild, type ServerGraph } from "../../build/server-graph.ts";
+import { cacheDir, createServerGraph, graphRoutes, type ServerBuild, type ServerGraph } from "../../build/server-graph.ts";
 import { type Diagnostic, format, location } from "../../compiler/diagnostics/index.ts";
 import { toRootPath } from "../../compiler/plugin.ts";
 import { openSession, type Session } from "../../compiler/ts/session.ts";
 import { loadConfig } from "../../config/load.ts";
-import { discoverRoutes } from "../../router/discover.ts";
 import { byCodeUnit } from "../../router/routes.ts";
 import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
@@ -28,7 +27,7 @@ interface Compiled {
 
 async function compile(root: string, configPath: string | undefined, session: Session, graphs: ServerGraph[]): Promise<Compiled> {
   const config = await loadConfig(root, configPath);
-  const discovered = discoverRoutes(join(root, config.srcDir, "pages"), root);
+  const discovered = graphRoutes(config, root);
   if (hasError(discovered.diagnostics)) return { diagnostics: discovered.diagnostics };
   const graph = createServerGraph(config, discovered.routes, session, root);
   graphs.push(graph);
