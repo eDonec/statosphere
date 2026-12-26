@@ -69,12 +69,12 @@ No new code. `fixtures/attributes` holds the four names.
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| Exit test: litetile publishes, previews and edits its sites with no React in what it renders, with its own checks passing | passes in the CI of litetile | |
+| Exit test: litetile publishes, previews and edits its sites with no React in what it renders, with its own checks passing | passes in the CI of litetile | passed, 2026-12-26, in the CI of pull request 373 of litetile; what it does not hold was walked by hand, see below |
 | The DOM of the two renders | the same but for the differences listed below | 5,398 documents (every block in every option, as a draft, in French, every site part, whole sites): 3,054 have the same DOM, 2,344 differ only as listed below, none in anything else |
 | Scripts of a page | none more than before | the same script files and the same number of inline scripts in all 5,398 documents; no block of litetile has a client chunk |
 | `update` of a mounted block of litetile, 95th percentile | under 16 ms | 0.3 ms; 1.8 ms with the processor slowed four times (`SPEC.md` 25.3) |
 | Fixtures and byte ceilings here | unchanged | the ceilings are; `fixtures/attributes` changed with F1, by hand |
-| `npm run verify` here | green | |
+| `npm run verify` here | green | green in CI on Node 22.18 and 24. On the Windows machine one test of 1,357 runs out of its 30 s, the parity test in WebKit when the whole suite runs; `master` does the same there |
 
 ## Differences from the React render
 
