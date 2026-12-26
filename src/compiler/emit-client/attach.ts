@@ -301,7 +301,7 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
 export function writeAttach(out: Splice, component: ComponentModel, source: string): void {
   out.glue(component.fn.start);
   out.insert(`export function $${component.name}($root) {\n`);
-  if (component.dev) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
+  if (component.removable) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);
   writeState(out, component);
   writeLiveState(out, component);
@@ -328,7 +328,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeListeners(out, component, source, flush);
   writeClients(out, component, source);
   writeFirstEffects(out, component, source);
-  if (component.dev) writeDispose(out, component);
+  if (component.removable) writeDispose(out, component);
   out.insert("}\n");
   out.glue(undefined);
 }

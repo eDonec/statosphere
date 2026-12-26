@@ -1,7 +1,7 @@
 import type { LoadOptions } from "../config/define.ts";
 
 export const libraryManifestName = "stato-library.json";
-export const libraryFormat = 1;
+export const libraryFormat = 2;
 
 export interface LibraryComponent {
   name: string;
@@ -16,6 +16,11 @@ export interface LibraryModule {
   lines: string;
 }
 
+export interface LibraryMount {
+  frame: string;
+  chunks: Readonly<Record<string, string>>;
+}
+
 export interface LibraryManifest {
   format: number;
   package: string;
@@ -26,6 +31,7 @@ export interface LibraryManifest {
   assets: Readonly<Record<string, string>>;
   uses: Readonly<Record<string, readonly string[]>>;
   load: LoadOptions;
+  mount?: LibraryMount;
 }
 
 export const lineLengths = (source: string): string => source.split("\n").map((line) => line.length).join(" ");

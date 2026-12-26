@@ -27,5 +27,5 @@ export function writeSync(out: Splice, component: ComponentModel): void {
   }
   if (dirty || written !== 0) out.insert(`${depth}${written === 0 ? "if ($dirty) " : ""}$flush();\n`);
   out.insert(`${indent}};\n${indent}$sync();\n`);
-  out.insert(`${indent}addEventListener("pageshow", $sync${component.dev ? ", { signal: $stop.signal }" : ""});\n`);
+  out.insert(`${indent}addEventListener("pageshow", $sync${component.removable ? ", { signal: $stop.signal }" : ""});\n`);
 }

@@ -45,6 +45,7 @@ export interface ComponentModel {
   id: string;
   island: Island;
   dev: boolean;
+  removable: boolean;
   nested: boolean;
   hosts: boolean;
   root: Range;

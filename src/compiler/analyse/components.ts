@@ -128,6 +128,7 @@ export function findComponents(work: Work): void {
       id: "",
       island: "never",
       dev: part === undefined && (work.input.dev ?? false),
+      removable: part === undefined && (work.input.dev ?? false),
       nested: false,
       hosts: false,
       root: { start: 0, end: 0 },
