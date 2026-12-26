@@ -1746,7 +1746,7 @@ export default function Post({ params }: PageProps) {
 
 ### SS2004
 
-The root layout file does not itself write `<html>` (outermost), `<head>` and `<body>`.
+The root layout file does not itself write `<html>` (outermost), `<head>` and `<body>`, or the component given to `renderPage` does not give such a document.
 
 ```tsx
 import type { LayoutProps } from "statosphere";

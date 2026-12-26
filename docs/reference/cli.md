@@ -51,8 +51,11 @@ Builds the site and replaces the output folder. When anything fails, it writes n
 | ---- | ------- | ------- |
 | `--report json` | a text report | Prints the report as JSON on standard output |
 | `--sourcemap` | off | Writes a `.map` file beside each script. It holds your source code |
+| `--watch` | off | Only for a [library](../libraries.md): builds again after each edit, until you press Ctrl+C. A failed build leaves the last good one in place |
 | `--emit <list>` | nothing | Writes `_headers`, `_redirects` or both: `--emit headers`, `--emit redirects` or `--emit headers,redirects`. See [Hosting](../hosting.md#hosts-that-read-_headers-and-_redirects) |
 | `--config <path>` | `stato.config.ts` | The config file |
+
+A library has no pages to serve or host, so `stato dev`, `stato preview` and `--emit` are refused for one; `stato check` and `stato explain` work.
 
 The build does not report type errors. Run `stato check` before it, for example with `"build": "stato check && stato build"`.
 
@@ -71,12 +74,15 @@ budgets, largest with gzip: component 174 of 2048 B (Counter), pageJs 284 of 153
 - `captures` lists, for each component, the bytes and the names of the data the build wrote into the page for its script.
 - The last line gives the largest value of each [budget](config.md#budgets), its limit, and where it was found.
 
+The report of a library has a line for each live component and behaviour, with its script file and the size of that file, and the budget `component`.
+
 The text report goes to standard error, with all other messages. With `--report json`, standard output holds one JSON document:
 
 | Key | Holds |
 | --- | ----- |
 | `pages[]` | `url`, `file`, `htmlBytes`, `htmlGzipBytes`, `scriptBytes`, `scriptGzipBytes`, `chunks`, `captures`, `captureGzipBytes` |
 | `pages[].captures[]` | `component`, `file`, `fields`, `bytes` |
+| `components[]` | Only for a library, whose `pages` is empty: `component`, `file`, `chunk`, `bytes`, `gzipBytes` |
 | `budgets` | For each budget `limit`, `largest` and `at`. `at` is the component or page with the largest value, or `null` |
 
 ## `stato preview`

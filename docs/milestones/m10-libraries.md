@@ -42,27 +42,30 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | L9 | B | The report of a library lists its live components and behaviours with the size of each chunk, and holds the budget `component` | No report: a library is where a component's size is decided |
 | L10 | B | `--watch` runs the whole build again | Keep the graphs warm, as dev does: faster, and a second way to be stale. A build of the example takes about a second |
 | L11 | B | `policy` is `{ scripts, styles }`, two lists of hashes. With `csp`, a policy that the browser would not apply to a `style` attribute is `SS3010` in `warnings` | The text of a policy: the caller that wants one gives `csp` |
+| L12 | B | Any component of a page of `renderPage` may write the `<head>` | The rule of a root layout, whose own file writes it: the compiler cannot know which component a program will render as a page |
+| L13 | B | An entry inside `outDir`, and `assetsDir` at `.` or in `chunks`, are refused | Accept them: a build would replace its own source, or the caller would serve the server modules |
 
 ## Target files
 
 | Path | Create, modify or delete | Why |
 | ---- | ------------------------ | --- |
-| `src/compiler/emit-server/index.ts`, `src/compiler/emit-server/jsx.ts` | Modify | JSX outside a component; a head token in every document of a library |
-| `src/render/html.ts`, `src/render/index.ts` | Modify | `$y` and `$at` |
-| `src/compiler/analyse/facts.ts`, `src/compiler/analyse/load.ts` | Modify | L2 |
-| `src/render/head-token.ts` | Create | The token of `<head>`, which render code reads without the compiler |
-| `src/render/context.ts`, `src/build/worker.ts` | Modify | Asset tokens; the gzip size of captures moves to the worker |
-| `src/config/define.ts`, `src/config/validate.ts`, `src/config/library.ts` | Modify, create | The option |
-| `src/build/csp.ts` | Modify | Checks directives for the config and for `renderPage` |
-| `src/compiler/source-packages.ts`, `src/compiler/analyse/ids.ts` | Modify | Ids of a library |
-| `src/compiler/plugin.ts`, `src/build/server-graph.ts`, `src/build/client-graph.ts`, `src/build/css-graph.ts` | Modify | Build with addresses that are not fixed |
+| `src/compiler/emit-server/` | Modify | JSX outside a component; a head token in every document of a library |
+| `src/render/html.ts`, `src/render/context.ts`, `src/render/index.ts` | Modify | `$y`, `$at` and `$f`; asset tokens |
+| `src/render/tokens.ts` | Create | The tokens of `<head>` and of assets, which render code reads without the compiler |
+| `src/compiler/analyse/`, `src/compiler/ts/nodes.ts` | Modify | L2 |
+| `src/compiler/diagnostics/print.ts` | Create | A diagnostic without its source |
+| `src/config/library.ts`, `src/config/csp.ts` | Create | The option; the check of directives for the config and for `renderPage` |
+| `src/config/define.ts`, `src/config/validate.ts`, `src/config/load.ts`, `src/config/defaults.ts` | Modify | The option |
+| `src/compiler/source-packages.ts`, `src/compiler/plugin.ts` | Modify | Ids of a library; addresses that are not fixed |
 | `src/build/library.ts`, `src/build/library-manifest.ts` | Create | The build and the manifest |
+| `src/build/` | Modify | The three graphs for a library; `finalisePage` for a page without a layout; the gzip size of captures moves to the worker |
 | `src/library/index.ts`, `src/library/render-page.ts` | Create | `statosphere/library` |
-| `src/cli/` | Modify | `--watch`, and refusals |
+| `src/cli/`, `src/dev/watch.ts` | Modify | `--watch`, and refusals |
 | `src/test/compiler.ts` | Modify | The hook on a library |
 | `examples/block-kit/` | Create | The library and the publisher |
-| `scripts/upstream-suites.ts` | Modify | The Vitest suite |
-| `test/library.test.ts`, `test/render-page.test.ts`, `test/outside.test.ts`, `test/browser/block-kit.spec.ts` | Create | Their tests |
+| `scripts/upstream-suites.ts`, `test/vitest/` | Modify, create | The Vitest suite |
+| `test/outside.test.ts`, `test/library-config.test.ts`, `test/library.test.ts`, `test/library-commands.test.ts`, `test/render-page.test.ts`, `test/block-kit.test.ts`, `test/browser/block-kit.spec.ts` | Create | Their tests |
+| `test/invariants.test.ts`, `test/browser/hosts.ts` | Modify | What `statosphere/library` imports; the published pages on both hosts |
 | `docs/libraries.md` | Create | The guide |
 
 ## Diagnostics and fixtures

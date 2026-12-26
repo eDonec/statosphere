@@ -12,7 +12,7 @@ export default defineConfig({
 });
 ```
 
-`site` is required. An option that does not exist, or a value that is not allowed, is an error that names the option. The file is TypeScript and may import other files and packages. Paths are relative to the folder of the config file.
+`site` is required, except in a config with [`library`](#library). An option that does not exist, or a value that is not allowed, is an error that names the option. The file is TypeScript and may import other files and packages. Paths are relative to the folder of the config file.
 
 | Option | Default | |
 | ------ | ------- | - |
@@ -35,6 +35,7 @@ export default defineConfig({
 | [`target`](#target) | `"es2022"` | The JavaScript version of the scripts |
 | [`esbuildPlugins`](#esbuildplugins) | `[]` | Extra esbuild plugins |
 | [`workers`](#workers) | `"auto"` | How many threads render pages |
+| [`library`](#library) | none | Builds a package of components instead of a site |
 
 ## `site`
 
@@ -199,3 +200,17 @@ An array of [esbuild plugins](https://esbuild.github.io/plugins/), for example t
 ## `workers`
 
 The most threads a build uses to render pages: a whole number of at least 1, or `"auto"`, which is one for each processor less one. The number never changes the output.
+
+## `library`
+
+Builds components that a program renders, instead of a site. [Libraries](../libraries.md) is the guide.
+
+```ts
+export default defineConfig({
+  library: { entries: { index: "src/index.ts" } },
+});
+```
+
+`entries` maps the name of each output module to its source file: this one writes `dist/index.js`. `package.json` beside the config must have a `name`.
+
+A library has no pages, so these are errors beside it: `site`, `base`, `urls`, `entry`, `redirects`, `links`, `speculation`, `csp`, `publicDir`, `workers`, `scripts: "inline"`, and every budget but `component`. `assetsDir` must be a folder of its own, because it is the one folder you serve.

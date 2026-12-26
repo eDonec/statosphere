@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { listFiles } from "../src/build/write.ts";
 import { definitions } from "../src/compiler/diagnostics/index.ts";
 import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
@@ -61,6 +62,26 @@ for (const name of ["getting-started", "tutorial"]) {
   });
 }
 
+test("the library and the program of docs/libraries.md write the page they describe", () => {
+  const page = readFileSync(join(repoRoot, "docs", "libraries.md"), "utf8");
+  const root = writeSite("docs-libraries", filesOf(page));
+  try {
+    const checked = stato(root, "check");
+    assert.equal(checked.status, 0, checked.stderr);
+    assert.equal(checked.stderr + checked.stdout, "");
+    const built = stato(root, "build");
+    assert.equal(built.status, 0, built.stderr);
+    const listed = blocksOf(page).find((text) => text.startsWith("dist/")) ?? "";
+    assert.deepEqual(listFiles(join(root, "dist")).map((path) => `dist/${path.replace(/-[A-Z0-9]{8}\./, "-HASH.")}`).sort(), listed.trim().split("\n"));
+    const run = spawnSync(process.execPath, ["publish.js"], { cwd: root, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(readFileSync(join(root, "out", "index.html"), "utf8"), /<p>Written by a program\.<\/p><button type="button"/);
+    assert.equal(listFiles(join(root, "out", "blocks")).length, 2);
+  } finally {
+    removeSite("docs-libraries");
+  }
+});
+
 test("the first example of docs/testing.md passes on the component of docs/getting-started.md", () => {
   const read = (name: string): string => readFileSync(join(repoRoot, "docs", `${name}.md`), "utf8");
   const example = /^```tsx\n([\s\S]*?)^```$/m.exec(read("testing"))?.[1] ?? "";
@@ -77,7 +98,7 @@ test("the first example of docs/testing.md passes on the component of docs/getti
 
 test("every link between the docs names a page and a heading that exist", () => {
   const folder = join(repoRoot, "docs");
-  const pages = ["getting-started.md", "tutorial.md", "concepts.md", "hosting.md", "testing.md", "tailwind.md", ...["runes", "config", "cli", "diagnostics"].map((name) => `reference/${name}.md`)];
+  const pages = ["getting-started.md", "tutorial.md", "concepts.md", "hosting.md", "testing.md", "libraries.md", "tailwind.md", ...["runes", "config", "cli", "diagnostics"].map((name) => `reference/${name}.md`)];
   const anchors = (file: string): Set<string> =>
     new Set([...readFileSync(file, "utf8").matchAll(/^#+ (.+)$/gm)].map(([, heading = ""]) => heading.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "").replaceAll(" ", "-")));
   for (const page of pages) {

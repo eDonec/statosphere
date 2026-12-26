@@ -93,8 +93,31 @@ The script is the one a build ships. A few things follow from that:
 
 Layout, focus, stylesheets and the way a page starts its scripts need a real browser. Build the site, run `stato preview`, and point a tool such as Playwright at it. You need neither `render` nor `attach` for that.
 
+## With Vitest
+
+Vitest loads modules through Vite unless you tell it not to. Tell it, and give Node the hook, in `vitest.config.ts`:
+
+```ts
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  test: {
+    include: ["src/**/*.test.tsx"],
+    execArgv: ["--import", "statosphere/register"],
+    experimental: { viteModuleRunner: false },
+  },
+});
+```
+
+This is tried with Vitest 4.1.12, whose option is experimental. `render`, `attach` with `// @vitest-environment happy-dom`, `vi.fn`, `vi.mock` with or without a factory, and inline snapshots work, in processes and in threads. Vite no longer touches your code, so this does not work:
+
+- What Vite adds: `import.meta.env`, `import.meta.glob`, `define`, aliases and the plugins of a Vite config. The hook compiles your files as `stato build` does.
+- `vi.spyOn` on an export of a module, and `vi.resetModules`. Use `vi.mock`.
+- The place of a failed `expect` in a `.test.tsx` file may be shown a few lines away from where it is.
+- Coverage of `.tsx` files (`--coverage`) fails to read them.
+
 ## Limits
 
 - The hook compiles each file by itself. A type that a file passes on needs the word `type`, as in `export { type Shape, area } from "./shape"`, although a build does without it. With `"isolatedModules": true` in `tsconfig.json`, `stato check` finds the places.
-- The hook works where Node loads the modules itself: `node --test` and other runners that leave loading to Node. A runner with a loader of its own, such as Vitest or Jest, does not use it.
+- The hook works where Node loads the modules itself: `node --test` and other runners that leave loading to Node. A runner with a loader of its own, such as Jest, does not use it. Vitest can be told to leave loading to Node, as [below](#with-vitest).
 - A component can be live only because a parent passes it state. In a test it is live if a component your test file reaches does so.

@@ -696,7 +696,7 @@ SPEC.md is edited to match in M0.
 | M8 (after 1.0) | Test helpers, the register hook, docs                                                          |
 | M8B (after 1.0) | Native speed: the client-list emitter and `reconcile`, against js-framework-benchmark |
 | M9 (after 1.0) | Fast edits: the surface of a module, CSS beside the server build in dev, the resolve hook of the render worker |
-| M10 (after 1.0) | The library build and its manifest, `renderPage`, JSX outside a component. Its target files are listed when its milestone file is written |
+| M10 (after 1.0) | The library build and its manifest, `renderPage`, JSX outside a component, the test hook under Vitest |
 | M11 (after 1.0) | `mount`: the patching, disposing and recording of the dev client, shared with an editor; removable client chunks. Target files as for M10 |
 | M12 (after 1.0) | What the port of litetile shows to be missing |
 | M13 (after 1.0) | The release process and the documentation site |
@@ -1071,6 +1071,23 @@ every order, and holds that rule by leaving out the rows that would cross it.
 *   **List by hand which trees a compile reads**: declined for a session that
     notes them, because a later read would be forgotten, and stale output is
     how it would show.
+
+### Alternative AB: JSX outside a component
+
+*   **Wrap the whole expression in a function of the render context**, as JSX
+    in a test file is: declined. SPEC.md 7.1 evaluates its expressions where
+    they stand, so a loop variable or a `throw` acts there. Only the call of a
+    helper that needs the context waits, with values already evaluated:
+    `$y($u, "href", href, $at)`.
+*   **Give every function a hidden context parameter**: declined. The compiler
+    cannot change a call it does not see, such as `items.map(entry)`.
+
+### Alternative AC: Addresses in a library
+
+*   **Fix `assets` in the config**: declined. One build of a library serves
+    pages of many sites, each with its own address.
+*   **Rewrite the finished HTML**: declined. It needs a parser. The build
+    writes a token for each address, as for `<head>`, and `finish` fills it.
 
 ## Risks and mitigations
 
@@ -1513,9 +1530,11 @@ What emit-server writes:
 *   **The children of `<style>` and `<script>`** become one
     `$r($ctx, tag, $file, start, end, …)` call, with each constant text child
     as a decoded string literal and each expression child copied, so a
-    closing sequence split over two children is still found. Such an element
-    with children outside a component is refused, like a URL attribute,
-    because `$r` needs the render context.
+    closing sequence split over two children is still found.
+*   **Outside a component** there is no `$ctx`. A helper that takes it is
+    called through `$y`, with `$at` where the context goes: `$y($r, $at, …)`
+    gives a part that calls it when the HTML around it is written
+    (Alternative AB).
 *   **A component** `<C a={1}>…</C>` becomes
     `$k(C, { a: 1, children: $h(…) })`, which calls `C` when the HTML around
     it is written, with a context made at that place (Alternative T). A
@@ -1940,6 +1959,9 @@ the place where they are written.
 | `src/cli/commands/explain.ts` | M3 | Prints one component's two variants, markers and captures                                              |
 | `src/config/define.ts`        | M0 | `defineConfig` and the config type, one field per option in SPEC.md 5.3, without the `deploy` options. Both `urls` values work from M0 |
 | `src/config/defaults.ts`      | M0 | The default value of every option, in one place                                                        |
+| `src/config/library.ts`       | M10 | The `library` option: its checks, what is refused beside it, the package it is |
+| `src/config/csp.ts`           | M10 | The default policy and the check of directives, for the config and for `renderPage` |
+| `src/cli/interrupted.ts`      | M10 | Waits for Ctrl+C, for `stato dev` and `--watch` |
 | `src/config/load.ts`          | M0 | Bundles `stato.config.ts` with esbuild into the cache folder and imports it by file URL                |
 | `src/config/validate.ts`      | M0 | Rejects unknown keys and wrong types with a message naming the option. An option whose feature a later milestone builds (`scripts`, `entry`, `csp`, `budgets`, `redirects`, `load`, `speculation`) accepts only a value deeply equal to its default until then; another value is a config error that names the option |
 
@@ -1956,6 +1978,7 @@ the place where they are written.
 | `src/compiler/site-resolve.ts`      | M2 | Records the `onResolve` callbacks of the site's plugins and asks them about one import, so that an import no plugin claims is found on disk |
 | `src/compiler/source-packages.ts`   | M7 | Which files belong to a source package, the name of a module inside one, and the file an import of one leads to (SPEC.md 16.1). The ids, the plugin and the dev server ask it |
 | `src/compiler/plugin.ts`            | M0 | The esbuild plugin: picks the variant by build mode, defines the virtual modules, strips CSS imports from the server and client graphs and records them; resolves imported assets to hashed URLs (SPEC.md 15.2) with esbuild's `file` loader for `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, `.mp4`, `.webm`, `.mp3` and `.pdf`, other types being the job of `esbuildPlugins`; keeps packages external in the server build (SPEC.md 17.1); sets `$dev` to `false` in builds so esbuild removes its branches (SPEC.md 18.2); from M7 compiles source packages marked `"statosphere": true` |
+| `src/compiler/diagnostics/print.ts` | M10 | Prints a diagnostic from a line and a column, with no source, for `renderPage` |
 | `src/compiler/diagnostics/index.ts` | M0 | The diagnostic type, the registry of codes, and the formatter that prints the code frame and the fix         |
 
 #### 5. `src/compiler/analyse/`
@@ -2077,6 +2100,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/render/html.ts`       | M0 | Escaping, the value type that marks a string as already HTML, which `raw()` and rendered children return (SPEC.md 7.4), joining children, awaiting promises in source order, and the unescaped children of `<style>` and `<script>`, reporting `SS2006`; from M3 `$n`, the name of a tag held in a variable |
 | `src/render/attributes.ts` | M0 | Attribute encoding by kind, `class` and `style` forms, and the URL helper that applies `base`, the `.html` rewrite and `safeUrl`, and records each link. From M5 a URL attribute that is a binding gets `safeUrl` alone |
 | `src/render/context.ts`    | M0 | The render context: context values, the id counter, the usage record, the parent marker; `createContext` and `finish`, which resolves the id and head tokens |
+| `src/render/tokens.ts`     | M10 | The tokens that stand for the head and for the address of an asset until a page is finished |
 | `src/render/head.ts`       | M0 | The `Head` export, `$head`, and the replace-by-identity rule (SPEC.md 6.4), applied in document order when the page is finished |
 | `src/render/raw.ts`        | M0 | `raw()`                                                                                                   |
 | `src/render/keys.ts`       | M4 | Called by the list code emit-server writes: checks row keys are unique and valid (`SS2040`) and warns over 2000 rows (`SS3030`) |
@@ -2123,6 +2147,9 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/budgets.ts`      | M7 | Measures gzip sizes against `budgets`                                                                      |
 | `src/build/inline.ts`       | M7 | `scripts: "inline"`: one classic script per page with no imports                                           |
 | `src/build/host-files.ts`   | M7 | Writes `_headers` and `_redirects` for `--emit`                                                            |
+| `src/build/library.ts`      | M10 | Builds a library: the CSS, a chunk for every live component, the entries, and the manifest |
+| `src/build/library-manifest.ts` | M10 | The type of `stato-library.json`, and the lengths of source lines that place an error without the source |
+| `src/library/render-page.ts`, `src/library/index.ts` | M10 | `statosphere/library`: `renderPage`, from the manifest to a finished page |
 | `src/build/stack-map.ts`    | M7 | Rewrites the frames of an error thrown by server code to the author's files (SPEC.md 16.7), from a second build with maps made only when an error needs it. A part of its own, because the build and the dev server both use it |
 
 #### 11. `src/dev/`
@@ -2207,6 +2234,9 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `scripts/gen-bench-site.ts`        | M0 | Writes a StatoSphere site to `.tmp/bench-site`: 200 components, 20 static pages and one dynamic route of 480 pages, the sizes the worker spike used. Static components in M0; M1 makes some of them live |
 | `scripts/upstream-suites.ts` | after M6 | Checks out TodoMVC and js-framework-benchmark at fixed commits under `.tmp/upstream/` and runs their own tests on the two examples of those names; since M8B, `npm run upstream -- time` times the second against its `vanillajs` entry |
 | `test/browser/hosts.ts`            | M0 | Builds `examples/site`, then starts and stops `python3 -m http.server`, `busybox httpd -f -p <port>` and `stato preview --level 2` on the build output, each on a free port. When a host program is missing, as on Windows, its tests are skipped with a message that names the program. When the `CI` environment variable is set, a missing program is an error and not a skip                    |
+| `test/outside.test.ts`, `test/library-config.test.ts`, `test/library.test.ts`, `test/library-commands.test.ts`, `test/render-page.test.ts`, `test/helpers/library.ts` | M10 | JSX outside a component; the option; the build and its manifest; the commands; `renderPage` |
+| `test/block-kit.test.ts`, `test/browser/block-kit.spec.ts` | M10 | Build and publish `examples/block-kit`: the same bytes twice, and the pages on both reference hosts |
+| `test/vitest/`                     | M10 | The project the suite `vitest` of `scripts/upstream-suites.ts` installs and runs |
 | `test/browser/todomvc.spec.ts`, `test/browser/js-framework-benchmark.spec.ts` | after M6 | Drive the two examples in three browsers, offline, with what the upstream suites ask |
 | `test/browser/edge-cases.spec.ts`, `test/browser/reconcile-orders.spec.ts` | after M6 | Edge cases of escaping, controls, events and rows, chosen from the test lists of React, Solid and Svelte, and every order of a small list with each focus |
 | `test/browser/site.spec.ts`        | M0 | Drives the reference site in real browsers on both hosts, with and without script                        |
@@ -2313,6 +2343,7 @@ A diagnostics folder has one of three shapes:
 | `examples/ui-kit/package.json`                   | M7 | A source package with `"statosphere": true`                               |
 | `examples/ui-kit/src/notice.tsx`                 | M7 | One component the reference site imports from that package                  |
 | `examples/ui-kit/src/notice.css`                 | M7 | Its stylesheet, for CSS that comes from a package |
+| `examples/block-kit/`                            | M10 | A library of blocks chosen by data, its content as JSON, and `publish.ts`, which writes its pages with `renderPage` |
 
 #### 17. `docs/` and its generator
 
@@ -2327,6 +2358,7 @@ A diagnostics folder has one of three shapes:
 | `docs/reference/cli.md`          | M8 | Every command and flag                                                    |
 | `docs/reference/diagnostics.md`  | M8 | Generated from the diagnostics files, one section per code                |
 | `docs/testing.md`                | M8 | `statosphere/test` and `statosphere/register`                             |
+| `docs/libraries.md`              | M10 | Build components once and render pages of them in a program              |
 | `docs/hosting.md`                | M8 | Host levels, buckets, cache headers                                       |
 | `scripts/gen-diagnostics-doc.ts` | M8 | Writes `docs/reference/diagnostics.md` from the fixture of each code, run through the compiler, and from sample values for `SS2060` and the dev checks; the output is checked in, and CI fails if it differs from a fresh run                  |
 
