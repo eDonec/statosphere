@@ -27,6 +27,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | # | Kind | Decision | Other option, and why it was not chosen |
 | - | ---- | -------- | --------------------------------------- |
 | F1 | B | `draggable`, `contenteditable`, `spellcheck` and `writingsuggestions` are written `"true"` and `"false"`, like `aria-*` (7.3) | Strings in litetile: `draggable={true}` would go on giving every author an element that cannot be dragged |
+| F2 | B | An import of `./x.js` whose file is `x.ts` is found on the disk, without a call to esbuild (no change of behaviour) | Leave it: the library of litetile spends 10 s of each build and test run on it |
 | L1 | L | `packages/blocks` is the library. It compiles the components of `packages/render` as a source package; the rest of `packages/render` stays plain TypeScript that anything may import | Two libraries: a page has one manifest |
 | L2 | L | The renderer takes the function that renders a document from its caller, as it takes the map of blocks | Import the library: the renderer never imports the blocks |
 | L3 | L | The previews are route handlers that answer with the HTML | Pages of Next.js around a string: React would still write the document |
@@ -42,8 +43,8 @@ Here:
 | ---- | ------------------------ | --- |
 | `SPEC.md` | Modify | The status of M12, how the two renders are compared, the measured speeds |
 | `docs/designs/statosphere-1.0.md` | Modify | The row of M12 |
-| `src/compiler/html-tables.ts`, `src/render/attributes.ts`, `src/render/spread.ts`, `src/compiler/emit-server/jsx.ts`, `src/compiler/emit-client/bindings.ts` | Modify | F1 |
-| `test/render.test.ts`, `test/client-lists.test.ts`, `fixtures/attributes/` | Modify | Its tests |
+| `src/compiler/html-tables.ts`, `src/render/attributes.ts`, `src/render/spread.ts`, `src/compiler/emit-server/jsx.ts`, `src/compiler/emit-client/bindings.ts` | Modify | F1, F2 |
+| `test/render.test.ts`, `test/client-lists.test.ts`, `fixtures/attributes/`, `test/output.test.ts` | Modify | Their tests |
 
 In litetile: `packages/render`, `packages/blocks`, `packages/editor`, `packages/config`, `apps/publisher`, `apps/api`, `scripts/`, `vendor/`, `turbo.json` and the documents.
 
