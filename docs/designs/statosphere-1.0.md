@@ -696,6 +696,10 @@ SPEC.md is edited to match in M0.
 | M8 (after 1.0) | Test helpers, the register hook, docs                                                          |
 | M8B (after 1.0) | Native speed: the client-list emitter and `reconcile`, against js-framework-benchmark |
 | M9 (after 1.0) | Fast edits: the surface of a module, CSS beside the server build in dev, the resolve hook of the render worker |
+| M10 (after 1.0) | The library build and its manifest, `renderPage`, JSX outside a component. Its target files are listed when its milestone file is written |
+| M11 (after 1.0) | `mount`: the patching, disposing and recording of the dev client, shared with an editor; removable client chunks. Target files as for M10 |
+| M12 (after 1.0) | What the port of litetile shows to be missing |
+| M13 (after 1.0) | The release process and the documentation site |
 
 1.0 ends with M6. Until M8, the only documentation is `README.md` and the
 diagnostic messages.
