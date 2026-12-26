@@ -74,7 +74,7 @@ No new code. `fixtures/attributes` holds the four names.
 | Scripts of a page | none more than before | the same script files and the same number of inline scripts in all 5,398 documents; no block of litetile has a client chunk |
 | `update` of a mounted block of litetile, 95th percentile | under 16 ms | 0.3 ms; 1.8 ms with the processor slowed four times (`SPEC.md` 25.3) |
 | Fixtures and byte ceilings here | unchanged | the ceilings are; `fixtures/attributes` changed with F1, by hand |
-| `npm run verify` here | green | green in CI on Node 22.18 and 24. On the Windows machine one test of 1,357 runs out of its 30 s, the parity test in WebKit when the whole suite runs; `master` does the same there |
+| `npm run verify` here | green | green in CI on Node 22.18 and 24, and on the Windows machine once the parity test, which ran out of its 30 s in WebKit there, was split by journey |
 
 ## Differences from the React render
 

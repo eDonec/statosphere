@@ -813,6 +813,7 @@ Terms are defined in `SPEC.md` section 3.
   The repository is mounted at its own path, because the test sites link to it by absolute path, and `--user` keeps what the run writes in the repository yours. It uses the `node_modules` and `dist` of the machine, so it needs Linux x64 and `npm run build` first.
 - The parity snapshot rewrites the markers of `data-c`, `data-r` and `data-t` to one form for dev and build, inside every `<template>` too, because `querySelectorAll` does not enter a template and `outerHTML` writes its content.
 - The carousel keeps its position in the list's scroll offset and nowhere in the DOM, so its timer cannot change the document between two snapshots of the parity test.
+- The parity test is one test for each journey through `examples/site`, not one for all of it, because Playwright gives each test 30 s and a WebKit step takes two to three times longer while the whole suite runs. The pages of a journey share storage, so a page that reads what another saved belongs in the journey of that page.
 
 - `test/helpers/attach.ts` loads a fixture's `page.html` in a browser page and attaches its `client.ts`; its `before` runs between the two, which is how `lists.spec.ts` stands in for a value the browser restored.
 
