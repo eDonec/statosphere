@@ -1,4 +1,4 @@
-import { compilerAttributes, isUrlAttribute, newlineEaters, rawTextElements, reactAttributeNames, valueElements, voidElements } from "../compiler/html-tables.ts";
+import { compilerAttributes, isUrlAttribute, newlineEaters, rawTextElements, reactAttributeNames, valueElements, voidElements, writesFalse } from "../compiler/html-tables.ts";
 import { $a, $u } from "./attributes.ts";
 import type { RenderContext } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
@@ -31,7 +31,7 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
   for (const name of Object.keys(given)) {
     const value = given[name];
     if (value === null || value === undefined || name === "children" || name === "key") continue;
-    if (value === false && !name.startsWith("aria-")) continue;
+    if (value === false && !writesFalse(name)) continue;
     const reason = problemOf(tag, name);
     if (reason !== undefined) refuse(tag, name, reason, file, position);
     const lower = name.toLowerCase();

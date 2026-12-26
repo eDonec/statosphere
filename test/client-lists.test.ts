@@ -158,6 +158,7 @@ const written: readonly (readonly [string, string, readonly string[], readonly s
   ["a row that reads the state of its source is looked at whole when that changes", 'export function Box() {\n  let items = $state(["a"]);\n  let q = $state("");\n  return <ul onClick={() => { items = []; q = "b"; }}>{items.filter((p) => p !== q).map((p) => <li key={p} title={q}>{p}</li>)}</ul>;\n}\n', ["$reconcile("], ["$list0(0)"]],
   ["a list in a custom element is told to leave it where it is", 'export function Box() {\n  let items = $state([{ id: "a" }]);\n  return <div onClick={() => (items = [])}><my-list>{items.map((p) => <i key={p.id}>{p.id}</i>)}</my-list></div>;\n}\n', ["$fill0, 1);", "$list0(0);"], []],
   ["an `aria-*` attribute outside the table is looked up once", box(row("<b aria-foo={p.done}>x</b>")), ["const $e2 = $row.querySelector", '$e2.removeAttribute("aria-foo")'], []],
+  ["an attribute that keeps `false` is set to it", box(row("<b draggable={p.done}>x</b>")), ['$e2.setAttribute("draggable", $v0)'], ["toggleAttribute"]],
   ["a list with no assignment to its state", "export function Box() {\n  let items = $state([{ id: 1 }]);\n  return <ul>{items.map((p) => <li key={p.id} onClick={() => console.log(p.id)}>x</li>)}</ul>;\n}\n", ["const $at0"], ["$reconcile", "$fill0", "$flush", "$t0"]],
 ];
 

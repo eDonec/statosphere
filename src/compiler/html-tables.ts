@@ -15,6 +15,13 @@ export const voidElements: ReadonlySet<string> = new Set([
   "wbr",
 ]);
 
+// HTML Living Standard, Index, Attributes: every attribute whose keywords include "true" and "false".
+const trueFalseAttributes: ReadonlySet<string> = new Set(["contenteditable", "draggable", "spellcheck", "writingsuggestions"]);
+
+export function writesFalse(name: string): boolean {
+  return name.startsWith("aria-") || trueFalseAttributes.has(name.toLowerCase());
+}
+
 // HTML Living Standard, Index, Attributes: every attribute whose value is "Boolean attribute".
 export const booleanAttributes: ReadonlySet<string> = new Set([
   "allowfullscreen",

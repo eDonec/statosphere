@@ -1,4 +1,5 @@
 import type { Binding, BindingTarget } from "../analyse/model.ts";
+import { writesFalse } from "../html-tables.ts";
 
 export const urlCheck = "$safeUrl";
 
@@ -65,7 +66,7 @@ export function bindingStatement(
     case "attribute": {
       const name = JSON.stringify(target.name);
       if (shape === "string" || shape === "number") return `${element}.setAttribute(${name}, ${value})`;
-      if (target.name.startsWith("aria-")) {
+      if (writesFalse(target.name)) {
         return `(${value}) == null ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${value})`;
       }
       if (shape === "boolean") return `${element}.toggleAttribute(${name}, ${value})`;

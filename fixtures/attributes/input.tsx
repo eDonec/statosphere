@@ -19,6 +19,8 @@ export default function Page() {
       <div aria-hidden={on} aria-expanded={off} aria-label={nothing} aria-describedby={missing} aria-roledescription={text}></div>
       <div data-on={on} data-off={off} data-none={nothing} data-missing={missing} data-text={text} data-zero={zero} data-empty></div>
       <div title={on} lang={off} dir={nothing} translate={missing} id={text} tabindex={zero}></div>
+      <div draggable contenteditable={on} spellcheck={off} writingsuggestions={nothing}></div>
+      <div {...{ draggable: off, contenteditable: on, spellcheck: missing }}></div>
       <p class="plain" style="color: red">Constant</p>
       <p class={["a", off && "b", ["c", nothing, ["d"]]]}>Array</p>
       <p class={{ active: on, hidden: off }}>Object</p>
