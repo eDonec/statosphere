@@ -242,7 +242,7 @@ export default defineConfig({
 | `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links: one inline rule on every page, for links under `base`, at `moderate` eagerness. A build only |
 | `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin    |
 | `workers`        | `"auto"`      | The most render workers a build opens, a whole number of at least 1. `"auto"` allows one per processor less one ([section 17.1](#171-steps)) |
-| `library`        | none          | Builds a library instead of a site: `{ entries, mount }` ([section 17.8](#178-libraries)). Milestone 10 |
+| `library`        | none          | Builds a library instead of a site: `{ entries }`, and `mount` from Milestone 11 ([section 17.8](#178-libraries)) |
 
 The config file is bundled with esbuild on its own, before the site's builds, so it may be TypeScript.
 
@@ -256,7 +256,7 @@ The config file is bundled with esbuild on its own, before the site's builds, so
 | `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output                 |
 | `stato explain <name>` | Prints one component's server module, client module, markers and captures. Answers "what ships?"  |
 
-Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)). For a library it takes `--watch` too, from Milestone 10, and refuses `--emit` ([section 17.8](#178-libraries)). A command refuses a flag or a name that does nothing for it. `stato --help` lists the commands with their flags and `stato --version` prints the version.
+Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)). For a library it takes `--watch` too, and refuses `--emit` ([section 17.8](#178-libraries)). A command refuses a flag or a name that does nothing for it. `stato --help` lists the commands with their flags and `stato --version` prints the version.
 
 `stato dev` defaults to `--port 5173` and `--host localhost`, and checks the `Host` header of every request by the rule below. A `--host` other than `localhost` prints a warning that source is exposed to the network. A port in use is an error.
 
@@ -404,7 +404,7 @@ const Heading = isH1 ? "h1" : "h2";
 - The tag's value is a build-time value, since the browser cannot rename an element. A tag that reads state or a derived constant is refused by the rules that already cover such a read: `SS1104` when the tag is itself state or a derived constant, `SS1105` when it is a plain declaration that reads one, or the positions of [section 26](#26-milestones).
 - At render the value is checked against the members of the type. Any other value takes a cast to get there, and is a build error that names the usage. It has no `SS` code.
 
-**JSX outside a component** (Milestone 10). A function that is not a component may return JSX that uses components, and so may a function that makes a component:
+**JSX outside a component.** A function that is not a component may return JSX that uses components, and so may a function that makes a component:
 
 ```tsx
 const entry = (item: Item) => <li><Icon name={item.icon} /></li>;
@@ -417,7 +417,7 @@ const slotOf = (nodes: Node[]) =>
 
 - The expressions in such JSX are evaluated where they are written. The components in it are rendered when the HTML around it is written, as everywhere else, so a build-time context reaches them ([13.1](#131-build-time-context)).
 - It is build-time code. State, a handler, a binding, `ref` and `$id()` or `$use` in such a function are refused, and a live component is still declared at the top level of its module. Using a live component there is allowed, with build-time props.
-- Until Milestone 10 a component in such JSX is refused, with no `SS` code.
+- A component that calls such a function, or reads a value that may hold components, is not known to render host elements only. A live parent then checks what it owns by asking the markup, as it does for a component that takes children ([16.4](#164-client-variant)).
 
 ### 7.2 Attribute names
 
@@ -1728,7 +1728,7 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 
 ### 17.8 Libraries
 
-Milestone 10. Some programs render pages from content they store, such as a site builder that publishes its customers' sites. They have components but no `src/pages/`, and cannot start a compiler for each page. A library is those components, built once:
+Some programs render pages from content they store, such as a site builder that publishes its customers' sites. They have components but no `src/pages/`, and cannot start a compiler for each page. A library is those components, built once:
 
 ```ts
 export default defineConfig({
@@ -1743,10 +1743,12 @@ export default defineConfig({
 | `<entry>.js`         | One per entry: a module with the exports of its source file, whose components are the server variant ([16.3](#163-server-variant)) |
 | `chunks/`            | The modules the entries share, so that a component imported through two entries is one function           |
 | `<assetsDir>/`       | The client chunks, stylesheets and assets, with a content hash in each name                               |
-| `stato-library.json` | The library manifest: for each live component and behaviour its id, name, chunk and the chunks that one imports; for each module its stylesheets; and the options a page entry needs |
+| `stato-library.json` | The library manifest: for each live component and behaviour its id, name, chunk and the chunks that one imports; for each component module its stylesheets and the length of each line of its source; the assets; and the options a page entry needs. It names files by their path inside `<assetsDir>` |
 
 - The compiler, the diagnostics and the rules on output are those of a site: ids ([16.5](#165-component-ids-and-markers)), determinism ([16.6](#166-determinism)), a fresh folder swapped in on success ([17.1](#171-steps)). A library has a client chunk for every live component its entries reach, since no render says which are used.
-- `site` is not required. An option that is about pages (`site`, `base`, `urls`, `entry`, `redirects`, `links`, `speculation`, `csp`, `publicDir`, and the page budgets) is refused beside `library`, and so is `scripts: "inline"`. `css: "split"` gives each component module its stylesheet and `"site"` one for the library.
+- `site` is not required. An option that is about pages (`site`, `base`, `urls`, `entry`, `redirects`, `links`, `speculation`, `csp`, `publicDir`, `workers`, and the page budgets) is refused beside `library`, and so is `scripts: "inline"`. `css: "split"` gives each component module its stylesheet and `"site"` one for the library. With `"split"`, a stylesheet that no component module brings is an error, because no page would link it.
+- An entry is a TypeScript module inside the package and outside `outDir`. `assetsDir` is a folder of its own, not `chunks`, so that a caller serves it without serving the server modules. The package needs a `name` in its `package.json`.
+- The report lists each live component and behaviour with its chunk and its size, and holds the budget `component`. With `--report json` it has `components`: `{ "component", "file", "chunk", "bytes", "gzipBytes" }`, and an empty `pages`.
 - A library is closed: which props follow state ([8.12](#812-live-props)) is found among its own components. A site that wants to pass state to a package's components uses a source package ([16.1](#161-shape)). A library may itself use source packages, which are compiled into it. Every other package stays an import.
 - The build writes no type declarations. A package gives its types from its source, or writes them with `tsc --emitDeclarationOnly`.
 - `stato build --watch` builds again after an edit, for the watcher of the program that uses the library. `stato dev`, `stato preview` and `--emit` are refused; `stato check` and `stato explain` work.
@@ -1754,7 +1756,7 @@ export default defineConfig({
 
 ### 17.9 Rendering a page on demand
 
-Milestone 10. A program renders a page of a library with one call:
+A program renders a page of a library with one call:
 
 ```ts
 import { renderPage } from "statosphere/library";
@@ -1764,15 +1766,15 @@ import library from "@acme/blocks/stato-library.json" with { type: "json" };
 const { html, files } = await renderPage(library, Page, { content }, { assets: "/_system/4f1a/" });
 ```
 
-- `renderPage` takes the manifest, a component, its props and options. The component writes the whole document, by the rules of a root layout ([6.3](#63-layouts), `SS2004`). Which components stand in the page may be decided by data: a tag may be read from a map of components.
+- `renderPage` takes the manifest, a component, its props and options. The component writes the whole document, by the rules of a root layout ([6.3](#63-layouts), `SS2004`), except that any component it uses may write the `<head>`. Which components stand in the page may be decided by data: a tag may be read from a map of components.
 - `html` is the page as a build would write it: the doctype, `<Head>` content, stylesheet links, `modulepreload` links and the page entry, in the order of [6.3](#63-layouts), for what the page rendered and nothing more. A page with no live component and no behaviour gets no script.
-- `files` lists the files of the library that the page needs, sorted. The caller serves the folder, or only those files. `assets` is the URL they are served under, and the caller may serve them from another origin.
+- `files` lists the files of the library that the page needs, sorted. The caller serves the folder, or only those files. `assets` is the URL they are served under, a path that starts with `/` or an http or https address, and the caller may serve them from another origin. The address of an imported asset is made from it too; in client code it is made from the address of the script.
 - It starts no compiler, no bundler, no process and no worker, and reads no file. The program needs `statosphere` when it runs, and nothing of it but the render code is loaded.
 - Pages may render at the same time. The same library, component and props give the same bytes, whatever else is rendering.
-- What stops a build at render rejects the promise, with the diagnostic as [section 20](#20-diagnostics) prints it and its code as `code`. Warnings are in `warnings`. No other page is affected.
+- What stops a build at render rejects the promise, with the diagnostic as [section 20](#20-diagnostics) prints it, without the code frame, and its code as `code`. The library ships no source, so the frame is what is missing; the file, line and column are there. Warnings are in `warnings`, each with `code` and `message`. No other page is affected.
 - Links are the caller's: nothing is prefixed, rewritten or checked, since the library does not know the pages. `safeUrl` applies as ever ([21](#21-security)).
-- `csp` in the options takes the directives of [17.6](#176-content-security-policy) and writes the policy into the page. Without it no policy is written, because the caller may add markup or send its own header. `policy` in the result holds the hashes of the inline scripts and styles the page has.
-- All live components of a page come from the library whose manifest is given. One the manifest does not list is an error that names it.
+- `csp` in the options takes the directives of [17.6](#176-content-security-policy) and writes the policy into the page. Without it no policy is written, because the caller may add markup or send its own header. `policy` in the result is `{ scripts, styles }`, the hashes of the inline scripts and styles the page has. A policy given in `csp` that blocks a `style` attribute of the page is `SS3010` in `warnings`.
+- All components of a page come from the library whose manifest is given. A component of a module the manifest does not list, static or live, is an error that names it.
 
 ### 17.10 Mounting in an editor
 
@@ -2039,7 +2041,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS2001` | Two page files have the same route once param names are set aside ([6.1](#61-files-to-routes))    |
 | `SS2002` | A dynamic route without `paths`                                                                   |
 | `SS2003` | `paths` returned the same params twice, or a dynamic-route page writes another page's output file |
-| `SS2004` | The root layout file does not itself write `<html>` (outermost), `<head>` and `<body>`            |
+| `SS2004` | The root layout file does not itself write `<html>` (outermost), `<head>` and `<body>`, or the component given to `renderPage` does not give such a document |
 | `SS2005` | A file in `public/` has the output path of a file the build writes                                |
 | `SS2006` | The text inside `<style>` or `<script>` could end the element early                               |
 | `SS2010` | A broken internal link                                                                            |
@@ -2116,7 +2118,7 @@ const { html, live, captures } = await render(<Counter start={5} />);
 - JSX in a module that imports `statosphere/test` may stand outside a component, as in the example above. It is evaluated when `render` writes it.
 - What stops a build stops `render`: the promise rejects with the diagnostic as `stato build` prints it. A warning goes to standard error.
 - `attach(element, Component)` runs the compiled client function on a DOM element. The DOM comes from the test's environment: a DOM library the project chooses, whose `document` and other globals the test sets first. It returns a promise that resolves when the function has returned. The element must be the root of an instance of the component. The function is the one a build ships, so `load`, `data-enhanced` and the other components inside the root are the page entry's work and are left to the test. A test in a real browser needs neither function: it opens a page of `stato preview`.
-- `statosphere/register` is a Node module hook that compiles `.tsx` on import, so tests need no bundler: `node --import statosphere/register --test "src/**/*.test.tsx"`. It compiles every TypeScript module of the site a test reaches, and gives imported stylesheets, assets and behaviours the values a build gives them. It compiles each module by itself, so a type a module passes on needs the word `type`, which a build does not ask for. It works in a runner that loads modules with Node's own loader. Vitest 4.1.12 has an option for that, `experimental.viteModuleRunner: false`, not tried yet; Milestone 10 tests that and documents it, and what Vitest cannot do in that mode.
+- `statosphere/register` is a Node module hook that compiles `.tsx` on import, so tests need no bundler: `node --import statosphere/register --test "src/**/*.test.tsx"`. It compiles every TypeScript module of the site a test reaches, and gives imported stylesheets, assets and behaviours the values a build gives them. It compiles each module by itself, so a type a module passes on needs the word `type`, which a build does not ask for. It works in a runner that loads modules with Node's own loader. Vitest 4.1.12 is one with `experimental.viteModuleRunner: false` and `--import statosphere/register` in `execArgv`: the suite `vitest` of `npm run upstream` runs `render`, `attach` in a DOM and `vi.mock` that way, and `docs/testing.md` lists what Vitest cannot do in that mode. In a library the hook compiles as for a site, with the ids of the library.
 - The hook reads `stato.config.ts` and `tsconfig.json` from the folder the tests run in. Without a config file it uses the defaults of [5.3](#53-statoconfigts), with `http://localhost` as `site`.
 - A test file is compiled as a page is: a component is live because of its own code, or because a component the test file reaches passes it a live prop ([8.12](#812-live-props)). Each module is compiled once in a process, for the first file that reaches it.
 - Server and client code are separate copies in a test, as they are in a site. After `attach`, a store the test imports still has its first value.
@@ -2169,7 +2171,7 @@ Rules:
 - **Node 22 or later.**
 - Every module in `src/client/` has no top-level side effects and no module-level mutable state except one `WeakMap` each in `context` and `props`. The package declares `sideEffects: false`. A lint rule enforces this, because tree shaking depends on it.
 - `jsx.d.ts` (element and attribute types) is generated by a script from TypeScript's DOM library, with a hand-kept exception table, and checked in.
-- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types), `statosphere/jsx-runtime` (types only), `statosphere/test`, `statosphere/register`. Milestone 10 adds `statosphere/library` and Milestone 11 `statosphere/mount`. The compiler's API is internal until 1.0.
+- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types), `statosphere/jsx-runtime` (types only), `statosphere/test`, `statosphere/register`. `statosphere/library` (`renderPage`). Milestone 11 adds `statosphere/mount`. The compiler's API is internal until 1.0.
 - The package also exports `statosphere/render`, which emitted server code imports. It is internal, and site code must not import it.
 
 ## 25. Size and speed budgets
@@ -2242,14 +2244,14 @@ Type queries cross a process boundary to the native compiler. A spike measured t
 
 Milestone 8 measured edits at 348 ms without plugins and 370 ms with them (2026-12-25). Milestone 9 brought them under the target; its file holds the figures. The edits measured change a page, the markup of a component and a handler. An edit that changes what other modules can see of a module, such as the type of a prop, compiles its importers again and takes about 310 to 370 ms at the median on the bench site, where one component has 40 of them ([18.1](#181-architecture)).
 
-Two targets are for programs that use a library, from Milestones 10 and 11:
+Two targets are for programs that use a library, the second from Milestone 11:
 
 | Measure                                                                  | Target                                              |
 | ------------------------------------------------------------------------ | --------------------------------------------------- |
 | `renderPage`, to the bytes of the page                                   | not slower than React 19's `renderToStaticMarkup`, to bytes, on the same page |
 | `update` of one mounted component to the changed DOM, 95th percentile    | under 16 ms, one frame                              |
 
-The first is measured by hand on a page of all the blocks of litetile ([26](#26-milestones)), both sides in production mode. In Milestone 9 that page took 3.4 to 3.5 ms against 4.1 to 4.2 ms, through the test helper and without a document head (2026-12-25).
+The first is measured by hand on a page of all the blocks of litetile ([26](#26-milestones)), both sides in production mode. In Milestone 9 that page took 3.4 to 3.5 ms against 4.1 to 4.2 ms, through the test helper and without a document head (2026-12-25). Milestone 10 measured `renderPage` itself on another page, because that copy of the blocks was gone: 100 generated components in ten shapes, 60 KB of HTML, the whole document with its head. It took 0.43 ms against 0.44 ms for React 19.3.1 at the median, over three runs of 1,000 pages for each side, and both wrote the same DOM (2026-12-26). Milestone 12 measures it on the blocks of litetile.
 
 ### 25.4 Speed in the browser
 
@@ -2643,3 +2645,17 @@ The answers below were chosen when Milestones 10 to 13 were written (2026-12-26)
 - **An editor renders in the browser.** Rendering each edit on a server would add a round trip to every key press, and keeping React copies of the components would mean two sources for one markup ([17.10](#1710-mounting-in-an-editor)).
 - **A mount is patched like dev.** The rules of hot reload for differences and for removing an instance serve the editor too, rather than a second set ([17.10](#1710-mounting-in-an-editor)).
 - **Holes, not foreign components.** The editor's framework gets an element to fill. StatoSphere renders no component of another framework ([17.10](#1710-mounting-in-an-editor)).
+
+The answers below were chosen by Milestone 10 with the owner away. Each is a proposal until the owner merges its pull request, and `docs/milestones/m10-libraries.md` gives the other option of each.
+
+- **What a parent owns when a helper may give components.** It asks the markup ([7.1](#71-components)).
+- **A stylesheet no component brings.** An error with `css: "split"` ([17.8](#178-libraries)).
+- **How files are named.** By their path inside `<assetsDir>`, and `assets` is the URL of that folder ([17.8](#178-libraries), [17.9](#179-rendering-a-page-on-demand)).
+- **Addresses of imported assets.** Filled in at render, and in client code taken from the address of the script ([17.9](#179-rendering-a-page-on-demand)).
+- **An error of `renderPage`.** File, line and column, and no code frame ([17.9](#179-rendering-a-page-on-demand)).
+- **Components of another library.** An error, static ones too ([17.9](#179-rendering-a-page-on-demand)).
+- **The report of a library.** Its live components with their sizes, and the budget `component` ([17.8](#178-libraries)).
+- **What `--watch` does.** The whole build again ([17.8](#178-libraries)).
+- **What `policy` holds.** Two lists of hashes, not the text of a policy ([17.9](#179-rendering-a-page-on-demand)).
+- **Who writes `<head>`.** Any component of the page ([17.9](#179-rendering-a-page-on-demand)).
+- **Where an entry and the assets may be.** An entry outside `outDir`, the assets in a folder of their own ([17.8](#178-libraries)).

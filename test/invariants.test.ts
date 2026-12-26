@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { type BuildOptions, build as esbuild } from "esbuild";
 import { build } from "../src/build/index.ts";
 import { listFiles } from "../src/build/write.ts";
 import { rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
@@ -526,4 +527,21 @@ describe("only src/compiler/ts/ imports typescript", () => {
       assert.doesNotMatch(output, /noRestrictedImports/, output);
     });
   }
+});
+
+describe("what statosphere/library imports", () => {
+  const outside = async (entry: Pick<BuildOptions, "entryPoints" | "stdin">): Promise<string[]> => {
+    const { metafile } = await esbuild({ ...entry, bundle: true, write: false, format: "esm", platform: "node", packages: "external", metafile: true, logLevel: "silent" });
+    const found = Object.values(metafile.inputs).flatMap(({ imports }) => imports.filter(({ external }) => external).map(({ path }) => path));
+    return [...new Set(found)].filter((path) => path !== "node:crypto").sort();
+  };
+
+  test("is its own code and node:crypto: no compiler, bundler, file, process or worker", async () => {
+    assert.deepEqual(await outside({ entryPoints: [join(repoRoot, "src", "library", "index.ts")] }), []);
+  });
+
+  test("the check finds a package, a Node module and a dynamic import, also through another file", async () => {
+    const contents = 'export * from "./src/config/library.ts"; import "typescript"; import { createHash } from "node:crypto"; export const later = () => [import("esbuild"), createHash("sha256")];';
+    assert.deepEqual(await outside({ stdin: { contents, resolveDir: repoRoot, loader: "ts" } }), ["esbuild", "node:fs", "node:path", "typescript"]);
+  });
 });

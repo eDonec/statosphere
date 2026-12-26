@@ -339,7 +339,7 @@ Terms are defined in `SPEC.md` section 3.
 - The live contexts a component provides are its channels of kind `provider`. The emitters read them for `$o` and for `data-x`, which stands after what `$c` writes.
 - `<Head>` is any tag whose name is a local binding of `Head` imported, not type-only, from `statosphere`; fragments among its children are flattened, and each remaining child is one entry.
   A `<meta>` key comes from `name`, else `property`; an expression value gives `"meta:" + (value)`; a `<link>` is canonical only for a constant `rel` that is `canonical` in any case.
-- The head token goes after the last direct child of the first `<head>` element that is a `<meta>` with `charset` or a constant `name` of `viewport` (any case), else straight after `<head>`; `headToken` in `emit-server/head.ts` is the one copy of its text, which `src/build/finalise.ts` imports.
+- The head token goes after the last direct child of the first `<head>` element that is a `<meta>` with `charset` or a constant `name` of `viewport` (any case), else straight after `<head>`; `headToken` in `src/render/tokens.ts` is the one copy of its text. In a library every `<head>` gets one, because any component may write the document; `finalisePage` uses the one that follows a `>` and strips the rest.
 - A component with no parameter gains `$props: unknown, $ctx: RenderContext`; one with parameters gains `, $ctx: RenderContext` after its first; a parenthesis-free arrow parameter is wrapped in parentheses.
   The parameter list is parenthesised when the character before `parameters.pos` is `(`.
 - Every component function records its use, whether or not its module imports CSS, because CSS can reach a component module through a module with no component (`moduleCss` in `src/build/css-graph.ts`).
@@ -347,8 +347,7 @@ Terms are defined in `SPEC.md` section 3.
 - `emitServer` no longer refuses constructs of later milestones: `analyse` runs before it, in the plugin and in `test/helpers/emit.ts`, and throws those refusals (see "Analyse").
   A spread attribute on a component is compiled as an object spread.
 - A spread on a host element is one object literal given to `$s`, or to `$w` when the element has no children of its own, since the object may hold them. Attributes before the last spread go into the literal, where a later one wins; those after it are written as ever, and their names are set to `undefined` in the literal, so no name is written twice: a parser keeps the first of two, and the last must win. `$w` also gets what goes with those children: the `$data` of a root with an island, the written `value` of a `<select>` or `<textarea>`, and the token of `<head>`. A component with such an element counts as one that holds others (`mayGiveChildren` in `components.ts`), whatever the type of the object, since the object may hold more than its type names.
-- `emitServer` also throws a plain `Error` for a use of the render context outside every component function: `$id()`, a component call, `<Head>`, or a URL attribute, since `$u` takes `$ctx`; in a module that imports `statosphere/test` such JSX is wrapped in `$j(($ctx) => …)` instead, which `render` calls with its context; JSX inside a function nested in a component is inside it.
-  Without this the emitted code would compile and then fail at render with a `ReferenceError` for `$ctx`.
+- JSX outside every component function has no `$ctx`, so a helper that takes it is called through `$y(helper, …, $at, …)`: the arguments are evaluated at once, and `$at` becomes the context when the HTML around it is written. Only `$id()` is still refused there. The outermost element also notes its module (`$f`), so that its stylesheet reaches the page. In a module that imports `statosphere/test` such JSX is wrapped in `$j(($ctx) => …)` instead, which `render` calls with its context; JSX inside a function nested in a component is inside it.
 - A component whose first parameter is a rest parameter is refused the same way, because `$ctx` cannot follow a rest parameter.
 - `use` and `load` are left out of an element's attributes; `$use(...)` follows them, like `$c(...)` on a live root, so `data-c`, `data-p` and `data-l` come last.
 - `load` on a component becomes the call's third argument through `$l(value, $file, position)`, which checks the value where the usage is known, since the component that writes `data-l` cannot name its caller.
@@ -379,7 +378,7 @@ Terms are defined in `SPEC.md` section 3.
 - Live props are in the order of their names, not of the parents that pass them, so the slots of a push do not depend on which page is read first.
 - `Compiled.followed` is the part of the model cache's key that no import covers: a parent decides the live props of a child, so an edit of one parent can change the child and the other parents.
 - `data-c` ids of live contexts have six letters and those of components four or five, so `[data-x~=…]` never meets a component's id.
-- Facts tell a parent what an imported component is without compiling it: whether it is live, and whether it is a `leaf`, which renders host elements only. A component whose components are all leaves needs no ownership check (`nested`): a component call outside a component function is refused, so the tags a component writes, its props, and the expressions it renders or hands on whose type may hold elements (`renderedNodes`) are all it can render. A component that calls `$use` is no leaf, because a build-time context may hand it elements. It still finds its data island as the last one in its root (`hosts`), because a leaf may have an island of its own.
+- Facts tell a parent what an imported component is without compiling it: whether it is live, and whether it is a `leaf`, which renders host elements only. A component whose components are all leaves needs no ownership check (`nested`). Since JSX outside a component may hold components, a component that calls or reads something whose type may give them (`givesComponents`, `mayGive`) is no leaf either. With those left out, the tags a component writes, its props, and the expressions it renders or hands on whose type may hold elements (`renderedNodes`) are all it can render. A component that calls `$use` is no leaf, because a build-time context may hand it elements. It still finds its data island as the last one in its root (`hosts`), because a leaf may have an island of its own.
 - A module with stores and no live component still goes through emit-client, which writes `$store` as calls of `stato:helper/store`. A plain module is copied whole; one that holds JSX keeps only what its stores and its exports reach (`reachStores`).
   A module that only client code imports never passes the server build, so the client loader analyses it when its text holds `$store`.
 - `usedAsShared` finds a store or a context by name, before types are asked for, because it decides whether a component is live. It counts every use but a tag and a call, follows `const` aliases (`aliasedName`) and leaves out names a nearer scope declares (`scopesOf`). A use that is not `name.field` then makes the component live, and `resolveShared` refuses it.
@@ -610,6 +609,15 @@ Terms are defined in `SPEC.md` section 3.
 - npm does not install the peer of a linked package, so `examples/ui-kit` has `statosphere` as a dev dependency and its own `npm install`. Without it TypeScript finds no JSX types for its files.
 - When the site is inside its package (`kit/example`), the package folder is watched and what changes under the site is left to the site's own watcher.
 - `copySite` copies the `file:` packages of a site into its `node_modules`, so the unit tests use the kit installed and the browser tests use it linked.
+
+### Libraries
+
+- A library has one more build than a site: `ServerGraph.bundle` bundles the server variants by entry into `<entry>.js` and `chunks/`, and `buildClient` gets every live component, since nothing is rendered.
+- `libraryFormat` in `src/build/library-manifest.ts` goes up with any change to the manifest or to what emitted server code asks of `statosphere/render`. A library is built by one version and rendered by another, and this number is all that tells.
+- The address of an asset is a token, `\uE000a<hash>\uE001` (`assetToken`), because it is known only at render. `finish` fills it in and notes the asset as used. Client code uses `new URL("…", import.meta.url)` instead, only when `buildClient` is given `library: true`: the test hook builds one chunk in memory, where that address means nothing. A token must reach the HTML whole, so a component that cuts up or encodes the address of an asset gets a broken one.
+- A CSS file of a library names its images relative to itself, so `css-graph.ts` sets no `publicPath`. The manifest's `uses` lists what a file loads later: the images of a stylesheet, the chunks and assets of a chunk. `renderPage` follows it to fill `files`.
+- The manifest holds the length of each source line, not the source, so `renderPage` can give line and column (`placeOf`).
+- The names in a library's ids are the package name and the path from the config file, as in a source package. The name comes from `package.json`, so a rename changes every id.
 
 ## Dev server
 
@@ -859,6 +867,12 @@ Terms are defined in `SPEC.md` section 3.
 - The TodoMVC suite at that commit cannot pass for any app that stores its todos: it calls `reset` on a spy, which its version of Cypress no longer has, and after a reload it goes on with rows of the page before. Its own `knockoutjs` app fails the same three tests. `todomvcRepairs` renames the call and looks the rows up again, changes no assertion, and stops the run when a line it repairs is not there exactly once. Upstream leaves these checks out for the apps it maintains; stato runs all 29.
 - The TodoMVC app writes its own `localStorage` entry instead of using `persist`, because the suite looks for a key that holds a bare array of todos and a store writes `[version, fields]`.
 - `examples/js-framework-benchmark/stato.config.ts` sets `entry: "file"`, because the policy the upstream CSP check serves allows no inline script, not even by hash.
+
+- `statosphere/library` imports its own code and `node:crypto`, and nothing else, statically or dynamically.
+  Why: a program renders pages with no compiler, bundler, process or worker, and `renderPage` reads no file (SPEC 17.9); one import of a shared build module could bring all of them in.
+  Enforced by "what statosphere/library imports" (`test/invariants.test.ts`), over the import graph esbuild reports for `src/library/index.ts`, and by the modules a program really loads (`test/render-page.test.ts`); guarded by the case beside the first.
+  Exceptions: `node:crypto`, for the hashes of a policy and the keys of assets.
+  Source: SPEC 17.9.
 
 ## Tooling and CI
 
