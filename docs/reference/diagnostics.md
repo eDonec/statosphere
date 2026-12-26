@@ -219,7 +219,7 @@ SS1012  example.tsx:2:15
   `data-r` is written by the compiler and cannot be written by hand.
   The compiler finds elements by it, and a second value would break the lookup.
 
-  Fix:  Use another `data-*` name. The compiler keeps these for itself: data-c, data-p, data-l, data-x, data-o, data-r, data-i, data-v, data-k, data-d, data-t, data-enhanced.
+  Fix:  Use another `data-*` name. The compiler keeps these for itself: data-c, data-p, data-l, data-x, data-o, data-r, data-i, data-v, data-k, data-d, data-t, data-h, data-enhanced.
 ```
 
 This is accepted:

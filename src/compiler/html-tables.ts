@@ -515,6 +515,7 @@ export const compilerAttributes: readonly string[] = [
   "data-k",
   "data-d",
   "data-t",
+  "data-h",
   "data-enhanced",
 ];
 
