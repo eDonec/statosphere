@@ -1,0 +1,159 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { readFileSync } from "node:fs";
+import { extname, join } from "node:path";
+import { build as bundle } from "esbuild";
+import { libraryFiles, buildOk } from "./library.ts";
+import { removeSite, writeSite } from "./site.ts";
+
+export const mountFiles: Readonly<Record<string, string>> = {
+  "src/index.ts": `export * from "./live";\nexport * from "./plain";\nexport * from "./shared";\n`,
+  "src/plain.tsx": `
+import logo from "./logo.svg";
+import { Counter } from "./live";
+import "./plain.css";
+type Slot = JSX.Element | string | undefined;
+export const Hero = ({ title, look = "light", count, children }: { title?: Slot; look?: string; count?: string; children?: Slot }) => (
+  <header class={["hero", look]}>
+    <img src={logo} alt="" />
+    <h2>{title}</h2>
+    {count && <Counter label={count} />}
+    <div class="body">{children}</div>
+  </header>
+);
+export const Two = ({ first, second, wrap = false }: { first?: Slot; second?: Slot; wrap?: boolean }) => (
+  <div>{wrap ? <section>{first}</section> : first}<hr />{second}</div>
+);
+export const Many = ({ slots }: { slots: JSX.Element[] }) => <ul>{slots.map((slot) => <li>{slot}</li>)}</ul>;
+export const Row = ({ text }: { text: string }) => <tr><td>{text}</td></tr>;
+export const Late = async ({ text, ms }: { text: string; ms: number }) => {
+  await new Promise((done) => setTimeout(done, ms));
+  if (text === "bad") throw new Error("late and bad");
+  return <p>{text}</p>;
+};
+export const Fails = ({ text }: { text: string }) => {
+  if (text === "bad") throw new Error("bad text");
+  return <p>{text}</p>;
+};
+export const Ids = () => {
+  const id = $id();
+  return <label for={id}>x<input id={id} /></label>;
+};
+export const Quiet = () => <div><noscript><img src="/never.png" alt="" /></noscript><script>{"window.ran = true"}</script></div>;
+export const Whole = () => <html><head></head><body></body></html>;
+export const InRow = ({ slot }: { slot: JSX.Element }) => <table><tbody><tr>{slot}</tr></tbody></table>;
+`,
+  "src/plain.css": ".hero { color: rgb(1, 2, 3) }\n",
+  "src/logo.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>\n`,
+  "src/live.tsx": `
+import logo from "./logo.svg";
+import mark from "./mark.client";
+const log = (what: string) => ((window as never as { log?: string[] }).log ??= []).push(what);
+export function Counter({ label, start = 0 }: { label: string; start?: number }) {
+  let n = $state(start);
+  return <button class="counter" aria-label={label} title={n > 2 ? logo : "low"} onClick={() => n++}>{n}</button>;
+}
+export function Ticker({ name }: { name: string }) {
+  let n = $state(0);
+  let wide = $state(false);
+  $effect(() => {
+    log("start " + name + " " + String($dev));
+    const timer = setInterval(() => log("tick " + name), 10);
+    window.addEventListener("ping", () => log("ping " + name));
+    const query = matchMedia("(min-width: 500px)");
+    wide = query.matches;
+    return () => log("end " + name);
+  });
+  return <p class="ticker" onClick={() => n++}><output>{n}</output><b>{wide ? "wide" : "narrow"}</b></p>;
+}
+export function Box({ children }: { children?: JSX.Element | string }) {
+  let open = $state(false);
+  return <section class="box"><button class="toggle" onClick={() => (open = !open)}>{open ? "open" : "shut"}</button><div>{children}</div></section>;
+}
+export const Marked = ({ text }: { text: string }) => <a class="marked" use={mark.with({ text })}>{text}</a>;
+export const Lazy = ({ label }: { label: string }) => <div><div style="height: 5000px"></div><Counter label={label} load="visible" /></div>;
+export function Breaker({ text }: { text: string }) {
+  return <div class="breaker"><i>{text}</i><button onClick={(event) => event.currentTarget.parentElement?.replaceChildren("gone")}>break</button></div>;
+}
+`,
+  "src/mark.client.ts": `
+export default (root: HTMLElement, { text }: { text: string }) => {
+  const click = () => { root.dataset.clicked = text; };
+  root.addEventListener("click", click);
+  document.addEventListener("ping", () => { root.dataset.pinged = text; });
+  return () => { ((window as never as { log?: string[] }).log ??= []).push("unmark " + text); };
+};
+`,
+  "src/shared.tsx": `
+const Tone = $context.live<{ tone: string }>();
+export const cart = $store({ count: 0 });
+export function ToneBox({ children }: { children?: JSX.Element }) {
+  let tone = $state("low");
+  return <section class="tones"><button class="louder" onClick={() => (tone = "high")}>louder</button><Tone.Provider value={{ tone }}>{children}</Tone.Provider></section>;
+}
+export function ToneText() {
+  const shared = $use(Tone);
+  return <output class="tone">{shared.tone}</output>;
+}
+export const Toned = () => <ToneBox><ToneText /></ToneBox>;
+export function Adder() {
+  return <button class="adder" onClick={() => cart.count++}>add</button>;
+}
+export function Shown() {
+  return <output class="shown">{cart.count}</output>;
+}
+`,
+};
+
+const kit = `
+import * as blocks from "./dist/index.js";
+import library from "./dist/stato-library.json";
+import { hole, mount } from "statosphere/mount";
+const mounts = [];
+globalThis.kit = {
+  blocks, library, hole, mount, mounts,
+  errors: [],
+  show: (name, props, element = document.querySelector("#at"), options = {}) => mount(library, element, blocks[name], props, { assets: "/blocks/", ...options }),
+};
+addEventListener("error", (event) => { globalThis.kit.errors.push(event.message); event.preventDefault(); });
+`;
+
+const types: Readonly<Record<string, string>> = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".html": "text/html" };
+
+export interface MountPage {
+  url: string;
+  close(): Promise<void>;
+}
+
+export async function openMountPage(name: string): Promise<MountPage> {
+  const root = writeSite(name, libraryFiles({ ...mountFiles, "kit.js": kit }, "", "@acme/mounted"));
+  await writeConfig(root);
+  await buildOk(root);
+  const { outputFiles } = await bundle({ entryPoints: [join(root, "kit.js")], bundle: true, format: "esm", platform: "browser", write: false, logLevel: "silent" });
+  const script = outputFiles[0]?.contents ?? new Uint8Array();
+  const page = '<!doctype html><title>editor</title><script type="module" src="/kit.js"></script><div id="at"><i>before</i></div><div id="other"></div>';
+  const server: Server = createServer((request, response) => {
+    const path = decodeURIComponent(new URL(request.url ?? "/", "http://a").pathname);
+    try {
+      const body = path === "/" ? page : path === "/frame.html" ? '<!doctype html><title>canvas</title><div id="at"></div>' : path === "/kit.js" ? script : path.startsWith("/blocks/") ? readFileSync(join(root, "dist", "_stato", path.slice("/blocks/".length))) : undefined;
+      response.writeHead(body === undefined ? 404 : 200, { "Content-Type": types[extname(path)] ?? "text/html", "Content-Security-Policy": "script-src 'self'" });
+      response.end(body);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+    async close() {
+      server.closeAllConnections();
+      await new Promise((done) => server.close(done));
+      removeSite(name);
+    },
+  };
+}
+
+async function writeConfig(root: string): Promise<void> {
+  const { writeFile } = await import("node:fs/promises");
+  await writeFile(join(root, "stato.config.ts"), 'export default { library: { entries: { index: "src/index.ts" }, mount: true } };\n');
+}

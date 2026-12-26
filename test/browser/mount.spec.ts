@@ -1,0 +1,283 @@
+import { expect, type Page, test } from "@playwright/test";
+import { type MountPage, openMountPage } from "../helpers/mount-page.ts";
+
+let served: MountPage;
+let problems: string[] = [];
+
+test.beforeAll(async ({ browserName }, info) => {
+  test.setTimeout(60_000);
+  served = await openMountPage(`mount-${browserName}-${info.workerIndex}`);
+});
+test.afterAll(() => served.close());
+
+test.beforeEach(async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  await page.goto(served.url);
+  await page.waitForFunction("globalThis.kit !== undefined");
+});
+test.afterEach(() => expect(problems).toEqual([]));
+
+const run = <T>(page: Page, code: string): Promise<T> => page.evaluate(`(async () => { const { kit } = globalThis; const { show, hole, mounts } = kit; const at = document.querySelector("#at"); ${code} })()`) as Promise<T>;
+const errors = (page: Page): Promise<string[]> => run(page, "return kit.errors");
+const attached = (page: Page, count: number) => expect(page.locator("[data-enhanced]")).toHaveCount(count);
+
+test.describe("what a mount shows", () => {
+  test("is in place when the call has run, without what was in the element, and attaches after", async ({ page }) => {
+    const [now, inside] = await run<[string, string]>(page, 'const m = show("Hero", { title: "One", count: "bread" }); const now = at.querySelector("h2").textContent; await m; return [now, at.textContent]');
+    expect(now).toBe("One");
+    expect(inside).not.toContain("before");
+    await attached(page, 1);
+    await page.locator(".counter").click();
+    await expect(page.locator(".counter")).toHaveText("1");
+    await expect(page.locator("#at img").first()).toHaveAttribute("src", /^\/blocks\/logo-[A-Z0-9]{8}\.svg$/);
+  });
+
+  test("a script gives an imported picture the address the markup gives it", async ({ page }) => {
+    await run(page, 'await show("Hero", { count: "bread" })');
+    await attached(page, 1);
+    for (let click = 0; click < 3; click += 1) await page.locator(".counter").click();
+    await expect(page.locator(".counter")).toHaveAttribute("title", (await page.locator("#at img").getAttribute("src")) as string);
+  });
+
+  test("a row of a table keeps its tag in a table", async ({ page }) => {
+    expect(await run(page, 'const body = document.createElement("table").createTBody(); at.append(body.parentNode); const m = await show("Row", { text: "a" }, body); await m.update({ text: "b" }); return body.innerHTML')).toBe("<tr><td>b</td></tr>");
+  });
+
+  test("ids differ between two mounts and stay from one update to the next", async ({ page }) => {
+    const [one, two, again] = await run<string[]>(page, 'const m = await show("Ids", {}); await show("Ids", {}, document.querySelector("#other")); const id = (s) => document.querySelector(s + " input").id; const first = [id("#at"), id("#other")]; await m.update({}); return [...first, id("#at")]');
+    expect(one).not.toBe(two);
+    expect(again).toBe(one);
+  });
+
+  test("a script of the author does not run, and noscript holds text", async ({ page }) => {
+    const asked: string[] = [];
+    page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+    expect(await run(page, 'await show("Quiet", {}); return [globalThis.ran, at.querySelector("noscript").children.length, at.querySelector("noscript").textContent.includes("never.png")]')).toEqual([undefined, 0, true]);
+    await page.waitForTimeout(100);
+    expect(asked).not.toContain("/never.png");
+  });
+
+  test("a component under a context gets it, whichever chunk comes first", async ({ page }) => {
+    await page.route(/shared_tonebox/, async (route) => {
+      await new Promise((done) => setTimeout(done, 200));
+      await route.continue();
+    });
+    await run(page, 'await show("Toned", {})');
+    await attached(page, 2);
+    await page.locator(".louder").click();
+    await expect(page.locator(".tone")).toHaveText("high");
+    expect(await errors(page)).toEqual([]);
+  });
+
+  test("a store is shared by the mounts of a window, and a removed reader leaves it", async ({ page }) => {
+    await run(page, 'await show("Adder", {}); mounts.push(await show("Shown", {}, document.querySelector("#other")))');
+    await attached(page, 2);
+    await page.locator(".adder").click();
+    await expect(page.locator(".shown")).toHaveText("1");
+    await run(page, "globalThis.old = document.querySelector('.shown'); mounts[0].dispose()");
+    await page.locator(".adder").click();
+    expect(await run(page, "await null; return globalThis.old.textContent")).toBe("1");
+  });
+
+  test("a component waits for its load strategy", async ({ page }) => {
+    await run(page, 'await show("Lazy", { label: "far" })');
+    await page.waitForTimeout(100);
+    await attached(page, 0);
+    await page.locator(".counter").scrollIntoViewIfNeeded();
+    await attached(page, 1);
+  });
+});
+
+test.describe("an update", () => {
+  test("keeps the elements and the state of what did not change, and resets a live root whose HTML did", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Hero", { title: "One", count: "bread" })); globalThis.h = at.querySelector("h2"); globalThis.c = at.querySelector(".counter")');
+    await attached(page, 1);
+    await page.locator(".counter").click();
+    expect(await run(page, 'await mounts[0].update({ title: "Two", look: "dark", count: "bread" }); return [at.querySelector("h2") === globalThis.h, globalThis.h.textContent, at.firstChild.className, at.querySelector(".counter") === globalThis.c]')).toEqual([true, "Two", "hero dark", true]);
+    await expect(page.locator(".counter")).toHaveText("1");
+    expect(await run(page, 'mounts[0].update({ title: "Two", look: "dark", count: "buns" }); return [at.querySelector(".counter").textContent, at.querySelector(".counter").dataset.enhanced]')).toEqual(["0", ""]);
+    await page.locator(".counter").click();
+    await expect(page.locator(".counter")).toHaveText("1");
+  });
+
+  test("a component that throws rejects and leaves the last content", async ({ page }) => {
+    expect(await run(page, 'const m = await show("Fails", { text: "good" }); const why = await m.update({ text: "bad" }).catch((e) => e.message); const kept = at.textContent; await m.update({ text: "better" }); return [why, kept, at.textContent]')).toEqual(["bad text", "good", "better"]);
+  });
+
+  test("of several in flight the last one wins, and an earlier one stands when it fails", async ({ page }) => {
+    expect(await run(page, `
+      const m = await show("Late", { text: "first", ms: 0 });
+      const slow = m.update({ text: "slow", ms: 80 }); const fast = m.update({ text: "fast", ms: 5 });
+      await Promise.all([slow, fast]); const one = at.textContent;
+      const good = m.update({ text: "good", ms: 40 }); const why = await m.update({ text: "bad", ms: 1 }).catch((e) => e.message);
+      await good; return [one, why, at.textContent];`)).toEqual(["fast", "late and bad", "good"]);
+  });
+
+  test("content that a script took away is written again, with what is in the holes", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Box", { children: hole("in") })); globalThis.held = at.querySelector("[data-h]"); globalThis.held.textContent = "mine"');
+    await attached(page, 1);
+    expect(await run(page, 'at.querySelector("section").remove(); await mounts[0].update({ children: hole("in", { class: "x" }) }); return [at.querySelector("[data-h]") === globalThis.held, at.querySelector("[data-h]").outerHTML, at.querySelectorAll("section").length]')).toEqual([true, '<div data-h="in" class="x">mine</div>', 1]);
+    await page.locator(".toggle").click();
+    await expect(page.locator(".toggle")).toHaveText("open");
+  });
+});
+
+test.describe("a mount that is removed", () => {
+  test("runs the cleanups and undoes timers and listeners, as one whose HTML changed does", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Ticker", { name: "a" })); await show("Marked", { text: "m" }, document.querySelector("#other")).then((m) => mounts.push(m))');
+    await attached(page, 2);
+    await expect.poll(() => run(page, 'dispatchEvent(new Event("ping")); document.dispatchEvent(new Event("ping")); return globalThis.log.filter((l) => l === "tick a").length > 2 && globalThis.log.includes("ping a")')).toBe(true);
+    const after = await run<string[]>(page, `
+      const mark = document.querySelector(".marked"); mounts[0].dispose(); mounts[1].dispose(); mounts[0].dispose();
+      const from = globalThis.log.length; delete mark.dataset.pinged;
+      dispatchEvent(new Event("ping")); document.dispatchEvent(new Event("ping")); mark.click();
+      await new Promise((done) => setTimeout(done, 60));
+      return [...globalThis.log.filter((l) => /^(start|end|unmark)/.test(l)), String(globalThis.log.length - from), String(mark.dataset.pinged), String(mark.dataset.clicked), at.innerHTML];`);
+    expect(after).toEqual(["start a false", "end a", "unmark m", "0", "undefined", "undefined", ""]);
+  });
+
+  test("takes no update", async ({ page }) => {
+    expect(await run(page, 'const m = await show("Fails", { text: "a" }); m.dispose(); return m.update({ text: "b" }).catch((e) => e.message)')).toMatch(/mount of `Fails` was disposed/);
+  });
+
+  test("a second mount on an element takes the place of the first, also before the first has settled", async ({ page }) => {
+    expect(await run(page, `
+      const first = show("Late", { text: "first", ms: 40 }); const cleaned = first.then((m) => m.dispose());
+      const second = await show("Late", { text: "second", ms: 1 }); await cleaned;
+      const text = at.textContent; await second.update({ text: "third", ms: 0 }); return [text, at.textContent];`)).toEqual(["second", "third"]);
+  });
+
+  test("never attaches what was still loading", async ({ page }) => {
+    await page.route(/live_ticker/, async (route) => {
+      await new Promise((done) => setTimeout(done, 150));
+      await route.continue();
+    });
+    expect(await run(page, 'const m = await show("Ticker", { name: "late" }); m.dispose(); await new Promise((done) => setTimeout(done, 400)); return globalThis.log ?? []')).toEqual([]);
+  });
+
+  test("a chunk that does not come is reported, and the content stays", async ({ page }) => {
+    await page.route(/live_counter/, (route) => route.abort());
+    await run(page, 'await show("Hero", { title: "One", count: "bread" })');
+    await expect.poll(async () => (await errors(page)).length + problems.length).toBeGreaterThan(0);
+    problems = [];
+    await expect(page.locator("#at h2")).toHaveText("One");
+  });
+});
+
+test.describe("a hole", () => {
+  test("keeps its element, the caret and what the editor gave it, and is told only when one comes or goes", async ({ page }) => {
+    await run(page, `
+      globalThis.told = [];
+      const onHoles = (holes) => globalThis.told.push([...holes].map(([name, element]) => name + ":" + element.localName));
+      mounts.push(await show("Hero", { title: hole("title", { tag: "span", class: "t" }) }, at, { onHoles }));
+      const field = at.querySelector("[data-h]"); field.contentEditable = "true"; field.dataset.mine = "1"; field.focus();`);
+    await page.keyboard.type("Bread");
+    await page.keyboard.press("ArrowLeft");
+    await run(page, 'await mounts[0].update({ title: hole("title", { tag: "span", class: "u" }), look: "dark", count: "x" })');
+    await page.keyboard.type("-");
+    expect(await run(page, 'const f = at.querySelector("[data-h]"); return [f.textContent, f.className, f.dataset.mine, document.activeElement === f, at.firstChild.className]')).toEqual(["Brea-d", "u", "1", true, "hero dark"]);
+    await run(page, 'await mounts[0].update({ title: "plain" }); await mounts[0].update({ title: hole("title", { tag: "b" }), children: hole("body") })');
+    expect(await run(page, "return globalThis.told")).toEqual([["title:span"], [], ["title:b", "body:div"]]);
+  });
+
+  test("two that trade places take their content with them", async ({ page }) => {
+    expect(await run(page, `
+      const m = await show("Two", { first: hole("a"), second: hole("b") });
+      const [a, b] = at.querySelectorAll("[data-h]"); a.textContent = "A"; b.textContent = "B"; const seen = [];
+      const look = () => { const now = [...at.querySelectorAll("[data-h]")]; seen.push(now.map((h) => h.dataset.h + h.textContent).join() + " " + (now.includes(a) && now.includes(b))); };
+      await m.update({ first: hole("b"), second: hole("a") }); look();
+      await m.update({ first: hole("b"), second: hole("a"), wrap: true }); look();
+      await m.update({ first: hole("a"), second: hole("b") }); look();
+      return [...seen, at.firstChild.childNodes.length];`)).toEqual(["bB,aA true", "bB,aA true", "aA,bB true", 3]);
+  });
+
+  test("holes of a list follow any order, and come and go", async ({ page }) => {
+    expect(await run(page, `
+      const slots = (text) => ({ slots: [...text].map((name) => hole(name)) });
+      const m = await show("Many", slots("abcdef")); const wrong = [];
+      const first = new Map();
+      const fill = () => at.querySelectorAll("[data-h]").forEach((h) => { if (!h.textContent) h.textContent = h.dataset.h.toUpperCase(); });
+      fill();
+      for (const order of ["fedcba", "badcfe", "a", "ba", "cab", "bca", "zxbca", "cxz", "", "abc", "cba"]) {
+        const before = new Map([...at.querySelectorAll("[data-h]")].map((h) => [h.dataset.h, h]));
+        await m.update(slots(order));
+        const now = [...at.querySelectorAll("[data-h]")];
+        for (const h of now) if (before.has(h.dataset.h) && before.get(h.dataset.h) !== h) wrong.push(order + " lost " + h.dataset.h);
+        fill();
+        const text = [...at.querySelectorAll("li")].map((li) => li.textContent).join("");
+        if (text !== order.toUpperCase()) wrong.push(order + " gave " + text);
+      }
+      return wrong;`)).toEqual([]);
+  });
+
+  test("the focus survives the replacement of the live component around it where the browser can move a node", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Box", { children: hole("in") })); const f = at.querySelector("[data-h]"); f.contentEditable = "true"; f.focus()');
+    await attached(page, 1);
+    await page.keyboard.type("ab");
+    const [can, focused] = await run<[boolean, boolean]>(page, 'await mounts[0].update({ children: hole("in", { class: "new" }) }); const f = at.querySelector("[data-h]"); return ["moveBefore" in Element.prototype, document.activeElement === f && f.textContent === "ab"]');
+    expect(focused).toBe(can);
+  });
+
+  test("another mount lives in it, and the update around it leaves it alone", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Box", { children: hole("in") })); mounts.push(await show("Box", { children: "inner" }, at.querySelector("[data-h]")))');
+    await attached(page, 2);
+    const inner = page.locator("[data-h] .toggle");
+    const outer = page.locator("#at > .box > .toggle");
+    await inner.click();
+    await expect(inner).toHaveText("open");
+    await expect(outer).toHaveText("shut");
+    await run(page, 'await mounts[0].update({ children: hole("in", { class: "new" }) })');
+    await expect(inner).toHaveText("open");
+    await inner.click();
+    await expect(inner).toHaveText("shut");
+    await outer.click();
+    await expect(outer).toHaveText("open");
+    await expect(inner).toHaveText("shut");
+  });
+
+  test("refuses a name twice, a tag that holds nothing and a place where the parser drops it", async ({ page }) => {
+    const why = (code: string): Promise<string> => run(page, `try { ${code} } catch (e) { return e.message }`);
+    expect(await why('await show("Two", { first: hole("a"), second: hole("a") })')).toMatch(/hole `a` is rendered twice/);
+    expect(await why('hole("a", { tag: "img" })')).toMatch(/takes an element that can hold others/);
+    expect(await why('hole("")')).toMatch(/needs a name/);
+    expect(await why('await show("InRow", { slot: hole("cell", { tag: "tr" }) }, document.createElement("p"))')).toBeUndefined();
+    expect(await why('await show("Hero", { title: hole("cell", { tag: "td" }) })')).toMatch(/HTML parser drops its element/);
+  });
+});
+
+test.describe("in a frame", () => {
+  test("client code runs in the window of the frame, and the window of the editor is not changed", async ({ page }) => {
+    await run(page, `
+      globalThis.native = setInterval;
+      const frame = Object.assign(document.createElement("iframe"), { src: "/frame.html" }); frame.style.width = "300px";
+      await new Promise((done) => { frame.onload = done; document.body.append(frame); });
+      mounts.push(await show("Ticker", { name: "f" }, frame.contentDocument.querySelector("#at")));`);
+    const frame = page.frameLocator("iframe");
+    await expect(frame.locator(".ticker")).toHaveAttribute("data-enhanced", "");
+    await expect(frame.locator("b")).toHaveText("narrow");
+    expect(await run(page, 'const w = document.querySelector("iframe").contentWindow; return [globalThis.log, w.log.includes("start f false"), setInterval === globalThis.native, document.querySelectorAll("script").length, w.document.querySelectorAll("script").length]')).toEqual([undefined, true, true, 1, 0]);
+    expect(await run(page, 'const w = document.querySelector("iframe").contentWindow; mounts[0].dispose(); const from = w.log.length; await new Promise((done) => setTimeout(done, 60)); return w.log.length - from')).toBe(0);
+  });
+
+  test("an empty frame takes a mount, and a new document takes a new one", async ({ page }) => {
+    await run(page, 'const frame = document.createElement("iframe"); document.body.append(frame); await new Promise((done) => setTimeout(done, 50)); await show("Counter", { label: "a" }, frame.contentDocument.body)');
+    const counter = page.frameLocator("iframe").locator(".counter");
+    await expect(counter).toHaveAttribute("data-enhanced", "");
+    await counter.click();
+    await expect(counter).toHaveText("1");
+    await run(page, 'const frame = document.querySelector("iframe"); await new Promise((done) => { frame.onload = done; frame.src = "/frame.html"; }); await show("Counter", { label: "b" }, frame.contentDocument.querySelector("#at"))');
+    await expect(counter).toHaveAttribute("data-enhanced", "");
+    await counter.click();
+    await expect(counter).toHaveText("1");
+  });
+});
+
+test("wrong arguments are named", async ({ page }) => {
+  const why = (code: string): Promise<string> => run(page, `return Promise.resolve(${code}).then(() => "none", (e) => e.message)`);
+  expect(await why('kit.mount({ ...kit.library, mount: undefined }, at, kit.blocks.Row, {}, { assets: "/blocks/" })')).toMatch(/has no client chunks for `mount`/);
+  expect(await why('kit.mount(kit.library, null, kit.blocks.Row, {}, { assets: "/blocks/" })')).toMatch(/second argument of mount is not an element/);
+  expect(await why('kit.mount(kit.library, at, undefined, {}, { assets: "/blocks/" })')).toMatch(/third argument of mount is undefined/);
+  expect(await why("kit.mount(kit.library, at, kit.blocks.Row, {}, {})")).toMatch(/option `assets` of mount is undefined/);
+  expect(await why('show("Whole", {})')).toMatch(/`Whole` writes a whole document/);
+});

@@ -26,6 +26,10 @@
       "types": "./dist/library/index.d.ts",
       "default": "./dist/library/index.js"
     },
+    "./mount": {
+      "types": "./dist/mount/index.d.ts",
+      "default": "./dist/mount/index.js"
+    },
     "./render": "./dist/render/index.js"
   },
   "sideEffects": false,
@@ -33,7 +37,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "tsc --build",
+    "build": "tsc --build tsconfig.json src/mount",
     "check": "tsc -p tsconfig.check.json",
     "lint": "biome lint .",
     "test": "node --test \"test/*.test.ts\"",
