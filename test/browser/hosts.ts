@@ -94,7 +94,7 @@ function buildSite(flags: readonly string[] = []): void {
 }
 
 function publishKit(): void {
-  for (const args of [[cli, "build"], [join(kitRoot, "publish.ts")]]) {
+  for (const args of [[cli, "build"], [join(kitRoot, "publish.ts")], [join(kitRoot, "editor", "build.js")]]) {
     const result = spawnSync(process.execPath, args, { cwd: kitRoot, encoding: "utf8" });
     if (result.status !== 0) throw new Error(`node ${args.join(" ")} failed in examples/block-kit with exit code ${result.status}:\n${result.stdout}${result.stderr}`);
   }

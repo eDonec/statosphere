@@ -137,8 +137,8 @@ test.describe("a mount that is removed", () => {
     expect(after).toEqual(["start a false", "end a", "unmark m", "0", "undefined", "undefined", ""]);
   });
 
-  test("takes no update", async ({ page }) => {
-    expect(await run(page, 'const m = await show("Fails", { text: "a" }); m.dispose(); return m.update({ text: "b" }).catch((e) => e.message)')).toMatch(/mount of `Fails` was disposed/);
+  test("stays empty after an update", async ({ page }) => {
+    expect(await run(page, 'const m = await show("Fails", { text: "a" }); m.dispose(); await m.update({ text: "b" }); await m.update({ text: "bad" }); return at.innerHTML')).toBe("");
   });
 
   test("a second mount on an element takes the place of the first, also before the first has settled", async ({ page }) => {

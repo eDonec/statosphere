@@ -137,8 +137,7 @@ export async function mount<Props extends object>(
   }
   return {
     async update(next) {
-      if (disposed) throw new Error(`The mount of \`${component.name}\` was disposed, so it takes no update.`);
-      await render(next);
+      if (!disposed) await render(next);
     },
     dispose,
   };
