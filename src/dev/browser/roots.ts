@@ -20,7 +20,8 @@ export interface Roots<Instance extends Running> {
   readonly running: ReadonlyMap<Element, Instance>;
   readonly waiting: ReadonlyMap<Element, AbortController>;
   attach(roots: readonly Element[], resumed?: ReadonlySet<Node | undefined>): void;
-  dispose(within: Node): void;
+  // Without a node, every root, also one that a script took out of the document.
+  dispose(within?: Node): void;
 }
 
 export const isRoot = (node: Node): boolean => node.nodeType === 1 && (node as Element).hasAttribute("data-c");
@@ -35,6 +36,7 @@ const idOf = (root: Element): string => root.getAttribute("data-c") ?? "";
 export function createRoots<Instance extends Running>({ view, strategies, isReady, fetch, start }: RootsOptions<Instance>): Roots<Instance> {
   const running = new Map<Element, Instance>();
   const waiting = new Map<Element, AbortController>();
+  let eagerDone: Promise<unknown> = Promise.resolve();
 
   const attachNow = (root: Element): void => {
     const instance = start(root);
@@ -73,6 +75,7 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
       started = true;
       try {
         await fetch(idOf(root));
+        await eagerDone;
       } catch (error) {
         reportError(error);
         return;
@@ -109,7 +112,7 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     attach(roots, resumed = new Set()) {
       const eager = roots.filter((root) => !root.hasAttribute("data-l") || resumed.has(root));
       const ready = eager.every((root) => isReady(idOf(root)));
-      if (!ready) void attachTogether(eager);
+      if (!ready) eagerDone = Promise.all([eagerDone, attachTogether(eager)]);
       for (const root of roots) {
         if (!eager.includes(root)) attachLater(root, root.getAttribute("data-l") as string);
         else if (ready) attachNow(root);
@@ -118,7 +121,7 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     dispose(within) {
       const errors: unknown[] = [];
       for (const [root, instance] of running) {
-        if (!within.contains(root)) continue;
+        if (within?.contains(root) === false) continue;
         running.delete(root);
         try {
           instance.dispose();
@@ -127,7 +130,7 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
         }
       }
       for (const [root, stop] of waiting) {
-        if (!within.contains(root)) continue;
+        if (within?.contains(root) === false) continue;
         stop.abort();
         waiting.delete(root);
       }

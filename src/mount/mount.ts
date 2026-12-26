@@ -1,5 +1,5 @@
 import type { LibraryManifest } from "../build/library-manifest.ts";
-import { createPatcher, holesIn } from "../dev/browser/patch.ts";
+import { createPatcher, holesIn, Lost } from "../dev/browser/patch.ts";
 import { createRoots } from "../dev/browser/roots.ts";
 import { addressOf, checkLibrary, type LibraryComponentFunction, type RenderedComponent, renderComponent } from "../library/render.ts";
 import { headToken, urlOfFile } from "../render/tokens.ts";
@@ -18,17 +18,13 @@ export interface Mount<Props extends object> {
 }
 
 const mounted = new WeakMap<Element, () => void>();
-const counts = new WeakMap<Document, number>();
-
-function nextPrefix(document: Document): string {
-  const count = (counts.get(document) ?? 0) + 1;
-  counts.set(document, count);
-  return `s${count}_`;
-}
+let count = 0;
 
 // In a page whose scripts run, `<noscript>` holds text, and elements in it would load their pictures.
-function closeNoscripts(within: ParentNode): void {
-  for (const template of within.querySelectorAll("template")) closeNoscripts(template.content);
+// WebKit runs the script of an SVG that a parser made and a script moved, so it goes.
+function settle(within: ParentNode): void {
+  for (const template of within.querySelectorAll("template")) settle(template.content);
+  for (const script of within.querySelectorAll("script")) if (script.namespaceURI !== "http://www.w3.org/1999/xhtml") script.remove();
   for (const element of within.querySelectorAll("noscript")) element.textContent = element.innerHTML;
 }
 
@@ -36,7 +32,7 @@ function parse(element: Element, { html }: RenderedComponent, names: ReadonlySet
   if (html.includes(`>${headToken}`)) throw new Error(`\`${component}\` writes a whole document, which has no place in an element. Mount the component inside it.`);
   const holder = element.ownerDocument.implementation.createHTMLDocument("").createElementNS(element.namespaceURI, element.localName);
   holder.innerHTML = html;
-  closeNoscripts(holder);
+  settle(holder);
   const found = new Set(holesIn(holder).map((hole) => hole.getAttribute("data-h")));
   const lost = [...names].find((name) => !found.has(name));
   if (lost !== undefined) throw new Error(`The hole \`${lost}\` in \`${component}\` stands where the HTML parser drops its element. Give it a \`tag\` that may stand there.`);
@@ -82,7 +78,8 @@ export async function mount<Props extends object>(
     },
   });
   const patcher = createPatcher({ roots, holds: (live) => element.contains(live), refusesScripts: false });
-  const idPrefix = nextPrefix(document);
+  count += 1;
+  const idPrefix = `s${count}_`;
   let last: Element | undefined;
   let asked = 0;
   let shown = 0;
@@ -96,8 +93,9 @@ export async function mount<Props extends object>(
     try {
       if (last === undefined) patcher.fill(element, from, next);
       else patcher.patch(last, next);
-    } catch {
-      roots.dispose(element);
+    } catch (error) {
+      if (!(error instanceof Lost)) reportError(error);
+      roots.dispose();
       patcher.fill(element, from, next);
     }
     last = next;
@@ -122,9 +120,8 @@ export async function mount<Props extends object>(
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
-    roots.dispose(element);
-    element.replaceChildren();
-    patcher.holes.clear();
+    roots.dispose();
+    if (last !== undefined) element.replaceChildren();
     if (mounted.get(element) === dispose) mounted.delete(element);
   };
 

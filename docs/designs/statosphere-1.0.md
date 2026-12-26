@@ -1089,6 +1089,20 @@ every order, and holds that rule by leaving out the rows that would cross it.
 *   **Rewrite the finished HTML**: declined. It needs a parser. The build
     writes a token for each address, as for `<head>`, and `finish` fills it.
 
+### Alternative AD: The client chunks of a mount
+
+*   **One set of chunks for pages and mounts**: declined. Every published page
+    would carry the code that removes a component. A library built with
+    `mount: true` has a second set, `<name>.mount-<hash>.js`, from a client
+    build of its own.
+*   **Import the chunks from the editor's window**: declined. They would see
+    the `document` of the editor and not of its canvas. A script of the library
+    is loaded into the document of the mount and imports them there.
+*   **`eval` or an inline script in the frame**: declined. A policy without
+    `'unsafe-eval'` or `'unsafe-inline'` blocks both.
+*   **Leave the format of the manifest at 1**: declined. A program of an older
+    version would not know why `mount` is missing. The format is 2.
+
 ## Risks and mitigations
 
 | Risk | What is done about it |
@@ -2171,6 +2185,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/dev/events.ts`    | M2 | The Server-Sent Events endpoint                                                                             |
 | `src/dev/browser/tsconfig.json` | M2 | Compiles this folder for the browser with the DOM library. The dev server bundles `client.ts` with esbuild at start and serves it at `/_stato/dev.js` (SPEC.md 18.1) |
 | `src/dev/browser/client.ts` | M2 | The dev client that runs in the browser: keeps the last server HTML, applies the `html` diff, swaps components and stylesheets |
+| `src/dev/browser/patch.ts`, `src/dev/browser/roots.ts` | M11 | The difference of two server HTMLs put on the live DOM, with holes, and the live roots that run or wait. Shared by the dev client and `mount` |
 | `src/dev/browser/overlay.ts` | M2 | The error overlay and the `?explain` overlay, in the browser                                                |
 | `src/dev/browser/checks.ts` | M2 | The dev-only run-time checks that emitted code calls (`SS4001` to `SS4006`), and state freezing             |
 | `src/dev/browser/record.ts` | M3 | Records what an instance's client code sets up (listeners, timers, observers, sockets, workers) and undoes it on dispose (SPEC.md 18.3) |
