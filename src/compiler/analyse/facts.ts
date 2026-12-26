@@ -114,14 +114,14 @@ function isShadowed(root: Node, id: Node & { text: string }): boolean {
   return scopesOf(root, id.text).some((scope) => scope !== root.parent && scope.getStart() <= id.getStart() && id.end <= scope.end);
 }
 
-// What a function or a constant of the module can hand on, found through the names it reads in its own module.
-export function givingOf(tree: SourceFile): (root: Node, name?: string) => Gives {
+export function givingOf(tree: SourceFile): (root: Node | string, name?: string) => Gives {
   const statements = new Map<string, Node>(tree.statements.filter((statement) => !isImportDeclaration(statement)).flatMap((statement) => topLevelNames(statement).map((name) => [name, statement] as const)));
   const components = componentFunctions(tree);
   const imports = new Map(valueImports(tree).map((entry) => [entry.local, entry]));
   const spaces = new Map(namespaceImports(tree).map(({ local, specifier }) => [local, specifier]));
   const direct = givesComponents(tree);
-  return (root, own) => {
+  return (given, own) => {
+    const root = typeof given === "string" ? (statements.get(given) ?? tree) : given;
     let gives = own !== undefined && direct;
     const from = new Map<string, NamedImport>();
     const reached = new Set<Node>([root]);
@@ -150,10 +150,6 @@ export function isLeaf(fn: ComponentFunction): boolean {
     return consumes ? false : undefined;
   });
   return !consumes && jsxOpenings(fn).every(isHostTag);
-}
-
-function statementOf(tree: SourceFile, name: string): Node | undefined {
-  return tree.statements.find((statement) => !isImportDeclaration(statement) && topLevelNames(statement).includes(name));
 }
 
 function livenessOf(fn: ComponentFunction, components: ReadonlyMap<string, unknown>): Liveness {
@@ -191,7 +187,7 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
     const found = typeof target === "string" ? sharedAs(target) : undefined;
     if (found !== undefined) facts.set(name, found);
     else if (typeof target !== "string" || !local.has(target)) {
-      const given = givesOf(typeof target === "string" ? (statementOf(tree, target) ?? tree) : target, name);
+      const given = givesOf(target, name);
       if (given.gives || given.from.length > 0) facts.set(name, { kind: "giving", ...given });
     }
   }

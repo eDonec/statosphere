@@ -1,15 +1,11 @@
 import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
-import { policyProblem } from "./csp.ts";
+import { isRecord, policyProblem } from "./csp.ts";
 import { type Defaults, defaults } from "./defaults.ts";
 import type { ResolvedConfig } from "./define.ts";
 import { redirectProblem } from "../router/redirects.ts";
 import { besideLibrary, libraryProblem } from "./library.ts";
 
 type Check = (value: unknown) => string | undefined;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function oneOf(...choices: readonly string[]): Check {
   return (value) =>

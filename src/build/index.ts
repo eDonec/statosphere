@@ -40,7 +40,6 @@ export interface BuildResult {
   ok: boolean;
   diagnostics: readonly Diagnostic[];
   report: Report;
-  // Folders of source packages outside the project that a library was compiled from.
   packages?: readonly string[];
 }
 

@@ -1,5 +1,6 @@
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
 import { enter, type RenderContext, stateOf } from "./context.ts";
+import { inert, withoutHeads } from "./tokens.ts";
 
 export class Html {
   readonly html: Part;
@@ -12,13 +13,13 @@ export type Text = string | Promise<string>;
 export type Writer = (ctx: RenderContext, out: Output) => void;
 export type Part = Text | Writer | readonly Part[];
 
-const special = /[&<>]/;
+const special = /[&<>\uE000]/;
 
 export function escapeText(text: string): string {
-  return special.test(text) ? text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;") : text;
+  return special.test(text) ? inert(text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"), "&#xE000;") : text;
 }
 
-const specialInAttribute = /[&<>"]/;
+const specialInAttribute = /[&<>"\uE000]/;
 
 export function escapeAttribute(text: string): string {
   return specialInAttribute.test(text) ? escapeText(text).replaceAll('"', "&quot;") : text;
@@ -110,7 +111,6 @@ export function $j(make: (ctx: RenderContext) => Html | Promise<Html>): Html {
   });
 }
 
-// Stands for the render context in the arguments of a helper that waits for one.
 export const $at = Symbol("the render context");
 
 type Helper = (...args: never[]) => Part;
@@ -167,8 +167,12 @@ function rawPart(child: unknown): Part {
 
 const closers: Readonly<Record<string, readonly string[]>> = { style: ["</style"], script: ["</script", "<!--"] };
 
-function checkRaw(ctx: RenderContext, tag: string, file: string, start: number, end: number, text: string): string {
-  const lower = text.toLowerCase();
+// An address starts with a "/", so one after a "<" may end the element.
+const closingAddress = /<\uE000a[0-9a-f]{12}\uE001/g;
+
+function checkRaw(ctx: RenderContext, tag: string, file: string, start: number, end: number, given: string): string {
+  const text = withoutHeads(given);
+  const lower = text.toLowerCase().replace(closingAddress, `</${tag}`);
   const found = (closers[tag] ?? []).find((closer) => lower.includes(closer));
   if (found !== undefined) {
     stateOf(ctx).diagnostics.push({

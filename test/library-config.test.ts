@@ -37,6 +37,7 @@ describe("the library option", () => {
     speculation: false,
     csp: false,
     publicDir: "public",
+    srcDir: "source",
     workers: 2,
   })) {
     test(`refuses ${option} beside it, which is about pages`, () => {

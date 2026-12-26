@@ -167,6 +167,12 @@ describe("class and style", () => {
     assert.equal($a("style", { "x:y;color": "red", "a b": 1, "--ok": 2 }), ' style="--ok:2"');
   });
 
+  test("a long hostile style value is read in time that grows with its length", () => {
+    const start = performance.now();
+    for (const value of [`${"\\a".repeat(20_000)}!${"( ".repeat(20_000)}`, `url(${" ".repeat(80_000)}x(`]) $a("style", { a: value });
+    assert.ok(performance.now() - start < 2000);
+  });
+
   test("style as an object with a custom property", () => {
     assert.equal($a("style", { color: "red", "--progress": 0.5 }), ` style="color:red;--progress:0.5"`);
   });

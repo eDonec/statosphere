@@ -76,7 +76,6 @@ class Frame implements RenderContext {
   }
 }
 
-// The URL of an asset by its key, where a build does not know it.
 type Addresses = Pick<ReadonlyMap<string, string>, "get">;
 
 interface Captured {
@@ -235,9 +234,9 @@ function compareLinks(a: Link, b: Link): number {
   return compare(a.file, b.file) || a.start - b.start || compare(a.attribute, b.attribute) || compare(a.href, b.href);
 }
 
-// A browser hashes the text it parsed, and its parser turns every line ending into one newline.
+// A browser hashes the text it parsed, whose parser turns every line ending into one newline and a NUL into U+FFFD.
 export function sourceHash(text: string): string {
-  return `'sha256-${createHash("sha256").update(text.replace(/\r\n?/g, "\n")).digest("base64")}'`;
+  return `'sha256-${createHash("sha256").update(text.replace(/\r\n?/g, "\n").replaceAll("\0", "\uFFFD")).digest("base64")}'`;
 }
 
 const hashes = (texts: readonly string[]): string[] => [...new Set(texts.map(sourceHash))].sort(compare);

@@ -28,7 +28,6 @@ export interface CssBuild {
   urls: ReadonlyMap<string, string>;
   files: readonly OutputAsset[];
   assets: ReadonlyMap<string, readonly string[]>;
-  // The stylesheet of one component module of a library.
   stylesheetOf(file: string): string | undefined;
   stylesheets(route: Route, used: readonly string[]): readonly string[];
 }

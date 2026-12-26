@@ -1,14 +1,13 @@
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, normalize, resolve, sep } from "node:path";
 import type { SourceRoot } from "../compiler/source-packages.ts";
+import { isRecord } from "./csp.ts";
 import type { Library } from "./define.ts";
 
 export const chunksDir = "chunks";
 
-const aboutPages: readonly string[] = ["site", "base", "urls", "entry", "redirects", "links", "speculation", "csp", "publicDir", "workers"];
+const aboutPages: readonly string[] = ["site", "base", "srcDir", "urls", "entry", "redirects", "links", "speculation", "csp", "publicDir", "workers"];
 const pageBudgets: readonly string[] = ["pageJs", "pageHtml", "captures"];
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export function libraryProblem(value: unknown): string | undefined {
   if (!isRecord(value)) return "must be an object with entries, such as { entries: { index: \"src/index.ts\" } }";

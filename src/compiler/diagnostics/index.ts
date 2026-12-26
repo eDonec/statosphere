@@ -142,8 +142,6 @@ const all: readonly DiagnosticDefinition[] = [
   ss4006,
 ];
 
-export { docsLink } from "./print.ts";
-
 export const definitions: ReadonlyMap<DiagnosticCode, DiagnosticDefinition> = new Map(
   all.map((definition) => [definition.code, definition]),
 );
