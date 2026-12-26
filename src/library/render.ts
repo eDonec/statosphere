@@ -53,7 +53,6 @@ export interface RenderInput<Props extends object> {
 
 export interface RenderedComponent extends Finished {
   modules: readonly string[];
-  components: readonly { id: string; load: string }[];
 }
 
 export function renderComponent<Props extends object>({ library, component, props, assets, holes, idPrefix }: RenderInput<Props>): RenderedComponent | Promise<RenderedComponent> {
@@ -81,7 +80,7 @@ export function renderComponent<Props extends object>({ library, component, prop
       const { name, file } = page.components.get(id) ?? { name: id, file: "" };
       throw new Error(`The ${thing} holds the live component \`${name}\` of ${file}, which the library \`${library.package}\` does not list. Every live component and behaviour of a ${thing} comes from the library whose manifest is given.`);
     }
-    return { ...done, modules: [...page.stylesheets], components: done.usage.components };
+    return { ...done, modules: [...page.stylesheets] };
   };
   let text: string | Promise<string>;
   try {

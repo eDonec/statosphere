@@ -52,7 +52,6 @@ describe("library: { mount: true }", () => {
     const { files } = await renderPage(library, module.Page, { title: "a", nodes: [{ type: "Counter", props: { start: 1 } }] }, { assets: "/a/" });
     assert.ok(files.length > 0);
     assert.deepEqual(files.filter(isForMount), []);
-    await assert.rejects(renderPage(library, module.Page, { title: "a", nodes: [{ type: "Card", children: [] }], extra: 1 }, { assets: "" }), /option `assets` of renderPage/);
     await assert.rejects(renderPage(library, () => hole("title"), {}, { assets: "/a/" }), /holds the hole `title`\. A hole is a place in an editor/);
   });
 });

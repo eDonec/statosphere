@@ -70,6 +70,23 @@ test.describe("what a mount shows", () => {
     expect(await errors(page)).toEqual([]);
   });
 
+  test("a component that waits for its strategy starts after the context around it, however slow that is", async ({ page }) => {
+    await page.route(/shared_tonebox/, async (route) => {
+      await new Promise((done) => setTimeout(done, 400));
+      await route.continue();
+    });
+    await run(page, 'await show("TonedLater", {})');
+    await attached(page, 2);
+    await page.locator(".louder").click();
+    await expect(page.locator(".tone")).toHaveText("high");
+    expect(await errors(page)).toEqual([]);
+  });
+
+  test("a script in a drawing does not run either, first or after an update", async ({ page }) => {
+    const [same, size] = await run<[boolean, string]>(page, 'const m = await show("Drawn", { src: "/kit.js", size: "1" }); await m.update({ src: "/kit.js?2", size: "2" }); await new Promise((done) => setTimeout(done, 300)); return [globalThis.kit === kit, at.querySelector("circle").getAttribute("r")]');
+    expect([same, size]).toEqual([true, "2"]);
+  });
+
   test("a store is shared by the mounts of a window, and a removed reader leaves it", async ({ page }) => {
     await run(page, 'await show("Adder", {}); mounts.push(await show("Shown", {}, document.querySelector("#other")))');
     await attached(page, 2);
@@ -135,6 +152,20 @@ test.describe("a mount that is removed", () => {
       await new Promise((done) => setTimeout(done, 60));
       return [...globalThis.log.filter((l) => /^(start|end|unmark)/.test(l)), String(globalThis.log.length - from), String(mark.dataset.pinged), String(mark.dataset.clicked), at.innerHTML];`);
     expect(after).toEqual(["start a false", "end a", "unmark m", "0", "undefined", "undefined", ""]);
+  });
+
+  test("undoes a component that a script had taken out of it", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Ticker", { name: "a" }))');
+    await attached(page, 1);
+    const quiet = await run(page, `
+      at.querySelector(".ticker").remove(); await mounts[0].update({ name: "a" }); mounts[0].dispose();
+      const from = globalThis.log.length; dispatchEvent(new Event("ping")); await new Promise((done) => setTimeout(done, 60));
+      return [globalThis.log.filter((l) => l === "end a").length, globalThis.log.length - from];`);
+    expect(quiet).toEqual([1, 0]);
+  });
+
+  test("a first call that fails leaves what was in the element", async ({ page }) => {
+    expect(await run(page, 'const why = await show("Fails", { text: "bad" }).catch((e) => e.message); return [why, at.innerHTML]')).toEqual(["bad text", "<i>before</i>"]);
   });
 
   test("stays empty after an update", async ({ page }) => {
@@ -217,6 +248,26 @@ test.describe("a hole", () => {
     await page.keyboard.type("ab");
     const [can, focused] = await run<[boolean, boolean]>(page, 'await mounts[0].update({ children: hole("in", { class: "new" }) }); const f = at.querySelector("[data-h]"); return ["moveBefore" in Element.prototype, document.activeElement === f && f.textContent === "ab"]');
     expect(focused).toBe(can);
+  });
+
+  for (const [what, from, to] of [
+    ["to a later place", '{ first: hole("a"), second: "x" }', '{ first: "x", second: hole("a") }'],
+    ["to an earlier place", '{ first: "x", second: hole("a") }', '{ first: hole("a"), second: "x" }'],
+    ["to the place of the one after it", '{ first: hole("a"), second: hole("b") }', '{ first: hole("b"), second: hole("a") }'],
+    ["to the place of the one before it", '{ first: hole("b"), second: hole("a") }', '{ first: hole("a"), second: hole("b") }'],
+  ]) {
+    test(`the focus follows one that moves ${what} where the browser can move a node`, async ({ page }) => {
+      const [can, focused, count] = await run<[boolean, boolean, number]>(page, `
+        const m = await show("Two", ${from}); const a = at.querySelector("[data-h=a]"); a.tabIndex = 0; a.focus();
+        const held = document.activeElement === a; await m.update(${to});
+        return ["moveBefore" in Element.prototype, held && document.activeElement === a, at.firstChild.childNodes.length];`);
+      expect([focused, count]).toEqual([can, 3]);
+    });
+  }
+
+  test("in a hidden branch gives its mount ids of its own", async ({ page }) => {
+    const [one, two] = await run<string[]>(page, 'let found; const other = document.querySelector("#other"); await show("Ids", {}, other); await show("Fold", { children: hole("x") }, at, { onHoles: (h) => { found = h.get("x"); } }); await show("Ids", {}, found); return [found, other].map((e) => e.querySelector("input").id)');
+    expect(one).not.toBe(two);
   });
 
   test("in a branch that is hidden and shown is one element all along", async ({ page }) => {

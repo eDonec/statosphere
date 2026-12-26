@@ -55,6 +55,9 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
   const pairs = new WeakMap<Node, Node>();
   const holes = new Map<string, HTMLElement>();
   let before = new Map<string, Node>();
+  let leaving: (() => Node | undefined)[] = [];
+  let arrived: Element[] = [];
+  let again = new Set<Node | undefined>();
 
   const runningOf = (root: Element): Instance | undefined => roots.running.get(pairs.get(root) as Element);
 
@@ -112,22 +115,23 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     });
   };
 
-  const place = (node: Node, parent: Node, next: Node | null, resumed: readonly Node[]): (() => void) => {
+  const place = (node: Node, parent: Node, next: Node | null, resumed: readonly Node[]): void => {
     if (refusesScripts && runs(node)) throw new Lost();
     const live = (parent.ownerDocument ?? (parent as Document)).importNode(node, true);
     const found = rootsIn(live);
     const places = holesIn(live);
     parent.insertBefore(live, next);
     pair(node, live);
-    const again = new Set(resumed.map((root) => pairs.get(root)));
+    for (const root of resumed) again.add(pairs.get(root));
     keepHoles(holesIn(node), places);
-    return () => roots.attach(found, again);
+    arrived.push(...found);
   };
 
   const remove = (node: Node): void => {
     const live = liveOf(node);
     roots.dispose(live);
-    live.parentNode?.removeChild(live);
+    if (holes.size === 0) live.parentNode?.removeChild(live);
+    else leaving.push(() => pairs.get(node));
   };
 
   const replace = (from: Node, to: Node, resumed: readonly Node[] = []): void => {
@@ -138,14 +142,12 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     if (holes.size === 0) {
       const next = live.nextSibling;
       parent.removeChild(live);
-      place(to, parent, next, resumed)();
+      place(to, parent, next, resumed);
       return;
     }
-    // A hole keeps its focus only while it is in the document, so what is replaced leaves after the new content is in.
-    const attach = place(to, parent, live, resumed);
-    const old = from === to ? live : pairs.get(from);
-    (old ?? live).parentNode?.removeChild(old ?? live);
-    attach();
+    // A hole keeps its focus only while it is in the document, so what goes leaves at the end, when each hole has its new place.
+    place(to, parent, live, resumed);
+    leaving.push(() => (from === to ? live : pairs.get(from)));
   };
 
   const attachedIn = (from: Node, to: Node): Element[] => {
@@ -189,11 +191,19 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     if (next.length === shared) return;
     const after = end === undefined ? null : liveOf(end);
     if (after !== null && after.parentNode !== live) throw new Lost();
-    for (const extra of next.slice(shared)) place(extra, live, after, [])();
+    for (const extra of next.slice(shared)) place(extra, live, after, []);
   };
 
   const starting = (from: Node): void => {
     before = new Map(holesIn(from).map((hole) => [hole.getAttribute("data-h") as string, hole]));
+    leaving = [];
+    arrived = [];
+    again = new Set();
+  };
+
+  const finish = (): void => {
+    for (const old of leaving) old()?.parentNode?.removeChild(old() as Node);
+    roots.attach(arrived, again);
   };
 
   return {
@@ -201,19 +211,24 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     liveOf,
     runningOf,
     pair,
-    replace,
+    replace(from, to, resumed) {
+      starting(from);
+      replace(from, to, resumed);
+      finish();
+    },
     patch(from, to) {
       starting(from);
       patchNode(from, to);
+      finish();
     },
     fill(live, from, to) {
       starting(from);
       const mark = live.appendChild(live.ownerDocument.createComment(""));
-      const attaches = [...to.childNodes].map((child) => place(child, live, null, []));
+      for (const child of [...to.childNodes]) place(child, live, null, []);
       pairs.set(to, live);
       while (live.firstChild !== null && live.firstChild !== mark) live.firstChild.remove();
       mark.remove();
-      for (const attach of attaches) attach();
+      finish();
     },
   };
 }

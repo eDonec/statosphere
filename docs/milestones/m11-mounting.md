@@ -47,6 +47,8 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | E12 | B | A diagnostic of a mount rejects with the error of `renderPage`, `RenderPageError`. Warnings are left to `renderPage` | A list of warnings on every update: they are about the page, which the editor renders to publish |
 | E13 | B | When scripts changed the content so that a difference has no place to go, `mount` writes the content again and keeps the holes. The dev client reloads the page there | Reject: the editor could do no better |
 | E14 | B | `<noscript>` holds its text and not elements, as in a page whose scripts run | Leave the elements: its pictures would load |
+| E16 | B | A first call that fails leaves what the element held | Empty it: nothing was written, so there is nothing to take away |
+| E17 | B | The script of an `<svg>` is left out of a mount | Keep it: WebKit runs it, and 17.10 promises that no script of an author runs |
 | E15 | S | The format of the manifest goes to 2 | Leave it: a program of the old version would not know why `mount` is missing |
 
 ## Target files
@@ -91,13 +93,14 @@ No new code. `SS1012` now refuses `data-h` too.
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| Exit test: in a React editor with its canvas in a frame, a user types in a hole, changes props, moves and removes blocks and undoes it; the caret stays, nothing removed keeps running, and the canvas has the DOM of the published page | passes | |
-| The Puck suite, with `npm run upstream` | passes | |
-| `update` of one mounted component to the changed DOM, 95th percentile | under 16 ms | |
-| Fixtures and byte ceilings | unchanged | |
-| `npm run verify` | green | |
+| Exit test: in a React editor with its canvas in a frame, a user types in a hole, changes props, moves and removes blocks and undoes it; the caret stays, nothing removed keeps running, and the canvas has the DOM of the published page | passes | Passes in Chromium, Firefox and WebKit (`test/browser/editor.spec.ts`). On busybox: CI only |
+| The Puck suite, with `npm run upstream` | passes | Passes in Chromium with Puck 0.24.3 and React 19.3.1; the Vitest suite passes too |
+| `update` of one mounted component to the changed DOM, 95th percentile | under 16 ms | 1.9 ms, median 1.4, of 400 changes in the editor of `examples/block-kit`, React included; 11.4 and 8.0 with the processor slowed four times. Its blocks are small |
+| Fixtures and byte ceilings | unchanged | Unchanged |
+| `npm run verify` | green | Its parts one after another in a clean worktree, since one run of all met a machine short of memory: build, check and lint pass; 1889 Node tests pass and 2 are left to `npm run bench`; 1358 browser tests pass, 237 are skipped for busybox and 2 for composing text |
 
 ## Walked
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
+| 2026-12-26 | the last of the branch | Claude, for the owner to confirm in the pull request | A caret in a hole that moves stays only where the browser has `moveBefore`. A live block whose own HTML changes starts anew (E9). `update` was not measured on large blocks: M12 |

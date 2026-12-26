@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { build as bundle } from "esbuild";
 import { libraryFiles, buildOk } from "./library.ts";
@@ -40,6 +40,7 @@ export const Ids = () => {
   return <label for={id}>x<input id={id} /></label>;
 };
 export const Quiet = () => <div><noscript><img src="/never.png" alt="" /></noscript><script>{"window.ran = true"}</script></div>;
+export const Drawn = ({ src, size }: { src: string; size: string }) => <svg><script href={src}></script><circle r={size} /></svg>;
 export const Whole = () => <html><head></head><body></body></html>;
 export const InRow = ({ slot }: { slot: JSX.Element }) => <table><tbody><tr>{slot}</tr></tbody></table>;
 `,
@@ -97,6 +98,7 @@ export function ToneText() {
   return <output class="tone">{shared.tone}</output>;
 }
 export const Toned = () => <ToneBox><ToneText /></ToneBox>;
+export const TonedLater = () => <ToneBox><ToneText load="idle" /></ToneBox>;
 export function Adder() {
   return <button class="adder" onClick={() => cart.count++}>add</button>;
 }
@@ -127,8 +129,7 @@ export interface MountPage {
 }
 
 export async function openMountPage(name: string): Promise<MountPage> {
-  const root = writeSite(name, libraryFiles({ ...mountFiles, "kit.js": kit }, "", "@acme/mounted"));
-  writeFileSync(join(root, "stato.config.ts"), 'export default { library: { entries: { index: "src/index.ts" }, mount: true } };\n');
+  const root = writeSite(name, libraryFiles({ ...mountFiles, "kit.js": kit, "stato.config.ts": 'export default { library: { entries: { index: "src/index.ts" }, mount: true } };\n' }, "", "@acme/mounted"));
   await buildOk(root);
   const { outputFiles } = await bundle({ entryPoints: [join(root, "kit.js")], bundle: true, format: "esm", platform: "browser", write: false, logLevel: "silent" });
   const script = outputFiles[0]?.contents ?? new Uint8Array();

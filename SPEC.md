@@ -964,7 +964,7 @@ $client(() => {
 - `$client(fn)` is an expression statement at the top level of a component body, and `fn` is an inline arrow function or function expression. Any other form is refused ([section 26](#26-milestones)).
 - Runs once per instance, at attach, after refs resolve and before effects first run.
 - May be `async`.
-- It returns nothing. A built page never removes an instance, so a cleanup would have no caller; in dev, hot reload undoes what the instance set up by itself ([18.3](#183-hot-reload)). A `return` with a value in the body, or an expression body that is a function, is `SS1150`. An expression body that is anything else, such as a call, is allowed and its value is ignored.
+- It returns nothing. A built page never removes an instance, so a cleanup would have no caller; hot reload in dev and a mount in an editor undo what the instance set up by themselves ([18.3](#183-hot-reload), [17.10](#1710-mounting-in-an-editor)). A `return` with a value in the body, or an expression body that is a function, is `SS1150`. An expression body that is anything else, such as a call, is allowed and its value is ignored.
 - What the promise of an `async` body resolves to is ignored.
 - Several `$client` calls run in source order.
 
@@ -1502,7 +1502,7 @@ import carousel from "./carousel.client.ts";
 <div use={carousel.with({ interval: 4000 })} load="visible">…</div>
 ```
 
-- A `.client.ts` file default-exports `(root, props) => void | (() => void)`. The returned cleanup is used in dev only, and is optional there too: hot reload undoes what the call set up ([18.3](#183-hot-reload)).
+- A `.client.ts` file default-exports `(root, props) => void | (() => void)`. The returned cleanup is used in dev and in a mount only ([17.10](#1710-mounting-in-an-editor)), and is optional there too: both undo what the call set up ([18.3](#183-hot-reload)).
 - The import may name the file with or without its `.ts` ending. With the ending, `stato check` needs `allowImportingTsExtensions` in the site's `tsconfig.json`, which the config of [5.2](#52-tsconfigjson) does not set; without it, write `"./carousel.client"`.
 - Imported from a component, it is a reference. Its code never runs at build time. Only the default export is a reference: a named import from a `.client.ts` file in server code fails the server build with esbuild's own "No matching export".
 - The stylesheets it imports are linked on the pages that render it, as for any import only client code uses ([15.1](#151-css)).
@@ -1796,10 +1796,10 @@ This is a tool for editors. No page that `stato build` or `renderPage` writes ho
 - The library's server modules run in the browser as they are, so the editor and the published page share one transform. The render code uses nothing of Node. A component that itself uses Node cannot be mounted, and neither can one that writes a whole document or one of a module the manifest does not list.
 - The library is built with `library: { mount: true }`, which also writes the client chunks in a form that can be removed: each attach function returns its dispose function, as in dev ([18.3](#183-hot-reload)). They hold no dev checks, and `$dev` is `false`. They stand beside the chunks a page loads and `files` of `renderPage` never lists them, so no page changes with the option. Without it `mount` rejects.
 - `mount` owns the children of the element it is given and touches nothing else. The editor links the stylesheets, which the manifest lists. `<Head>` content is left out, and `<noscript>` holds text, as in any page whose scripts run.
-- A live component attaches when its chunk has arrived, by its load strategy, as on a page. The eager ones that one call brings attach together, in document order. A chunk that does not arrive is reported as an error of the window, and the HTML stays.
+- A live component attaches when its chunk has arrived, by its load strategy, as on a page. The eager ones that one call brings attach together, in document order, and one that waits for its strategy never attaches before them. A chunk that does not arrive is reported as an error of the window, and the HTML stays.
 - A mount on an element that holds one takes its place, and the older one is disposed at once.
 - A mount is a tree of its own: a context provided in another mount does not reach it. Stores are shared by the mounts of one window. The ids of `$id()` carry a prefix that differs for each mount in a document.
-- An author's `<script>` in a mount does not run.
+- An author's `<script>` in a mount does not run. One inside an `<svg>` is left out, because WebKit would run it.
 
 **Updating**
 
@@ -1807,7 +1807,7 @@ This is a tool for editors. No page that `stato build` or `renderPage` writes ho
 - `mount` and `update` return promises. Without an `async` component they are settled before the browser paints. When one settles the content is in place; its client chunks may still be loading. Of several updates in flight the last one asked for wins, and the promise of one that was overtaken resolves. An earlier one stands when the later fails.
 - When a script changed the content so that a difference has no place to go, the content is written again, with the holes kept.
 - `update` after `dispose` does nothing.
-- A component that throws rejects the promise and leaves the last good content in place. A diagnostic found at render rejects as in `renderPage`, with a `RenderPageError` ([17.9](#179-rendering-a-page-on-demand)). Warnings are left to `renderPage`.
+- A component that throws rejects the promise and leaves the last good content in place, which for a first call is what the element held before. A diagnostic found at render rejects as in `renderPage`, with a `RenderPageError` ([17.9](#179-rendering-a-page-on-demand)). Warnings are left to `renderPage`.
 - `dispose` removes the content, runs the cleanups and undoes what each instance set up, by the table of [18.3](#183-hot-reload), with the same limits.
 
 **Holes**
@@ -1815,7 +1815,7 @@ This is a tool for editors. No page that `stato build` or `renderPage` writes ho
 - `hole(name, { tag, class })` is a value for a prop that takes JSX. It renders one empty element with `data-h`, a `<div>` unless `tag` says otherwise, and the editor puts its own content there, such as a text field or a drop zone of its framework.
 - What is inside a hole is never read, compared or changed. A hole keeps its element from one update to the next while the component still renders its name, so a caret or a focus inside it survives an update that does not move it. A hole that moves takes its content along; the focus and the caret in it stay only in a browser with `moveBefore`. Attributes the editor adds to the element stay. A hole that gets another name or another tag is another hole.
 - `onHoles` is called with a new `Map` of the elements by name after a pass in which one came or went. An error it throws is reported and stops nothing.
-- A name rendered twice in one mount is an error. So is a hole in `renderPage` or `stato build`, and one with a tag that holds nothing or that the HTML parser drops where it stands, such as a `<div>` in a `<tr>`.
+- A name rendered twice in one mount is an error. So is a hole in `renderPage` or `stato build`, and one with a tag that holds nothing or that the HTML parser drops where it stands, such as a `<td>` in an `<h2>`. One the parser moves, such as a `<div>` in a `<tr>`, ends up where the parser puts it, as any element would.
 - Another component may be mounted in a hole. The editor removes it before the mount around it. A live one in a hole of a branch that starts hidden does not run, which is reported; `renderPage` refuses it too ([8.7](#87-conditional-rendering)).
 
 **Frames**
@@ -1894,7 +1894,7 @@ Rules for `component`:
   | `Worker` | `terminate()` |
 
 - The instance's client code is its attach function and everything that runs from it: handlers, effects, `$client` bodies, the callbacks of what the table lists, and the code after an `await`. The author writes no cleanup for any of it.
-- The record exists in dev only. The functions and constructors of the table are replaced once, when the dev client loads, for the life of the page, and pass straight through for code that is no instance's. `instanceof`, statics and subclassing work as before; `new WebSocket(url).constructor === WebSocket` is false in dev. What the table does not list is not undone: a library's own state, a change to the document outside the root, a global the code wrote. After an edit to such a component, reload the page.
+- The record exists in dev and in the window of a mount ([17.10](#1710-mounting-in-an-editor)), never on a page that is built. The functions and constructors of the table are replaced once, when the dev client or the script of the library loads, for the life of the page, and pass straight through for code that is no instance's. `instanceof`, statics and subclassing work as before; `new WebSocket(url).constructor === WebSocket` is false in dev. What the table does not list is not undone: a library's own state, a change to the document outside the root, a global the code wrote. After an edit to such a component, reload the page.
 - Code after an `await` is recorded when its function is written in the component's body. It is not in a module-scope or imported function, in a `.client.ts` file, or in a function that holds `for await` or `await using` or is a generator. A callback given to something the table does not list, such as `.then` or `element.onclick`, is not recorded either, though an effect its flush runs is.
 - The edges are decided as follows:
   - A function the page registered as a listener first and an instance registers again runs twice in dev, and one `removeEventListener` removes only the instance's copy.
@@ -2260,7 +2260,7 @@ Two targets are for programs that use a library:
 
 The first is measured by hand on a page of all the blocks of litetile ([26](#26-milestones)), both sides in production mode. In Milestone 9 that page took 3.4 to 3.5 ms against 4.1 to 4.2 ms, through the test helper and without a document head (2026-12-25). Milestone 10 measured `renderPage` itself on the same port, built as a library: all 103 blocks and site parts in a whole document of 459 KB with its head, against the React source of the same day under React 19.3.1. It took 3.8 to 4.2 ms against 4.6 to 4.9 ms to the bytes, and 3.2 to 3.4 against 3.3 to 3.6 ms for the string alone, at the median of 1,000 pages for each side, in three runs with both sides in one process and three with each in its own (2026-12-26). Both write the same DOM but for two `data-` attributes that are `""` here and `"true"` there, and one image preload that React adds. Milestone 12 measures it again on the finished port.
 
-The second was measured in Milestone 11 in the editor of `examples/block-kit`, whose blocks are small, from the input event of a prop in its side panel to the changed DOM in the canvas, React included: 1.4 ms at the median and 1.9 ms at the 95th percentile of 400 changes, and 7.9 and 11.1 ms with the processor slowed four times, in headless Chromium (2026-12-26). Milestone 12 measures it on the blocks of litetile.
+The second was measured in Milestone 11 in the editor of `examples/block-kit`, whose blocks are small, from the input event of a prop in its side panel to the changed DOM in the canvas, React included: 1.4 ms at the median and 1.9 ms at the 95th percentile of 400 changes, and 8.0 and 11.4 ms with the processor slowed four times, in headless Chromium (2026-12-26). Milestone 12 measures it on the blocks of litetile.
 
 ### 25.4 Speed in the browser
 
@@ -2523,7 +2523,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Runs during attach.** They flush bindings and run no effect; effects first run at step 7, once each ([8.11](#811-flush-timing), [10.2](#102-attach-order)).
 - **An effect that throws.** It ends that flush, the effects after it in the pass do not run, and the next flush is not turned away, and handles the bits that were set before the throw ([8.10](#810-effect)).
 - **Effect loops in dev.** The hundredth consecutive pass of one flush reports `SS4002` and ends that flush, so the tab does not hang before the warning can be read ([8.10](#810-effect), [18.4](#184-dev-checks)).
-- **Cleanups.** An effect's cleanup runs before its next run and, in dev, when the instance is replaced. A `$client` body has none: returning a value from it is `SS1150`, and in dev the dev client records what an instance sets up and undoes it when hot reload replaces the instance (owner, 2026-12-22: the author does not write for hot reload) ([8.10](#810-effect), [10.1](#101-client), [18.3](#183-hot-reload)).
+- **Cleanups.** An effect's cleanup runs before its next run and, in dev and in a mount, when the instance is replaced or removed. A `$client` body has none: returning a value from it is `SS1150`, and in dev the dev client records what an instance sets up and undoes it when hot reload replaces the instance (owner, 2026-12-22: the author does not write for hot reload) ([8.10](#810-effect), [10.1](#101-client), [18.3](#183-hot-reload)).
 - **Edges of the record in dev.** The wrappers stay for the life of the page and pass through for code that is no instance's. Which instance owns a shared listener, module state, a listener of the page's own and what a replaced instance does later is listed in the section ([18.3](#183-hot-reload)).
 - **Events that already fired.** The handler is called once, right after its listener is registered, with a new `Event`; nothing is dispatched ([9.2](#92-what-the-compiler-does-for-you)).
 - **Passive listeners.** The rule looks into a client function the handler names, and a delegated listener is passive only when every handler in it is ([9.2](#92-what-the-compiler-does-for-you)).
@@ -2684,4 +2684,5 @@ The answers below were chosen by Milestone 11 with the owner away. Each is a pro
 - **Diagnostics of a mount.** The error of `renderPage`; no warnings ([17.10](#1710-mounting-in-an-editor)).
 - **Content that a script changed.** Written again, with the holes kept ([17.10](#1710-mounting-in-an-editor)).
 - **`<noscript>` in a mount.** Text ([17.10](#1710-mounting-in-an-editor)).
+- **A first call that fails.** The element keeps what it held ([17.10](#1710-mounting-in-an-editor)).
 - **Where the chunks for a mount go.** Beside those of a page, under names of their own, so that a page never carries the code that removes ([17.10](#1710-mounting-in-an-editor)).

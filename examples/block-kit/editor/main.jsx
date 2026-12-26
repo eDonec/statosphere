@@ -23,10 +23,9 @@ const changes = {
   theme: (page) => ({ ...page, theme: page.theme === "light" ? "dark" : "light" }),
 };
 
-function history({ past, page, future }, action) {
-  if (action.type === "undo") return past.length === 0 ? { past, page, future } : { past: past.slice(0, -1), page: past.at(-1), future: [page, ...future] };
-  if (action.type === "redo") return future.length === 0 ? { past, page, future } : { past: [...past, page], page: future[0], future: future.slice(1) };
-  return { past: [...past, page], page: changes[action.type](page, action), future: [] };
+function history({ past, page }, action) {
+  if (action.type === "undo") return past.length === 0 ? { past, page } : { past: past.slice(0, -1), page: past.at(-1) };
+  return { past: [...past, page], page: changes[action.type](page, action) };
 }
 
 function Panel({ node, write }) {
@@ -40,7 +39,7 @@ function Panel({ node, write }) {
 }
 
 function Editor() {
-  const [{ past, page, future }, act] = useReducer(history, { past: [], page: first, future: [] });
+  const [{ past, page }, act] = useReducer(history, { past: [], page: first });
   const [selected, select] = useState();
   const [canvas, setCanvas] = useState();
   const write = (key, name, value) => act({ type: "write", key, name, value });
@@ -52,7 +51,6 @@ function Editor() {
     <>
       <nav aria-label="Edit">
         <button type="button" disabled={past.length === 0} onClick={() => act({ type: "undo" })}>Undo</button>
-        <button type="button" disabled={future.length === 0} onClick={() => act({ type: "redo" })}>Redo</button>
         <button type="button" onClick={() => act({ type: "theme" })}>Theme</button>
         <button type="button" disabled={node === undefined} onClick={() => act({ type: "move", key: selected, by: -1 })}>Up</button>
         <button type="button" disabled={node === undefined} onClick={() => act({ type: "move", key: selected, by: 1 })}>Down</button>
