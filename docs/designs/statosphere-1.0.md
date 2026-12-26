@@ -698,7 +698,7 @@ SPEC.md is edited to match in M0.
 | M9 (after 1.0) | Fast edits: the surface of a module, CSS beside the server build in dev, the resolve hook of the render worker |
 | M10 (after 1.0) | The library build and its manifest, `renderPage`, JSX outside a component, the test hook under Vitest |
 | M11 (after 1.0) | `mount`: the patching, disposing and recording of the dev client, shared with an editor; removable client chunks |
-| M12 (after 1.0) | What the port of litetile shows to be missing |
+| M12 (after 1.0) | What the port of litetile showed to be missing, in files that exist: the attributes that take the words `true` and `false` (`src/compiler/html-tables.ts` and the four writers of attributes), and the file of a `.js` import found without esbuild (`src/compiler/plugin.ts`) |
 | M13 (after 1.0) | The release process and the documentation site |
 
 1.0 ends with M6. Until M8, the only documentation is `README.md` and the

@@ -69,15 +69,36 @@ No new code. `fixtures/attributes` holds the four names.
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
 | Exit test: litetile publishes, previews and edits its sites with no React in what it renders, with its own checks passing | passes in the CI of litetile | |
-| The DOM of the two renders | the same but for the differences listed below | |
-| Scripts of a page | none more than before | |
-| `update` of a mounted block of litetile, 95th percentile | under 16 ms | |
+| The DOM of the two renders | the same but for the differences listed below | 5,398 documents (every block in every option, as a draft, in French, every site part, whole sites): 3,054 have the same DOM, 2,344 differ only as listed below, none in anything else |
+| Scripts of a page | the same script files and the same number of inline scripts in all 5,398 documents; no block of litetile has a client chunk |
+| `update` of a mounted block of litetile, 95th percentile | 0.3 ms; 1.8 ms with the processor slowed four times (`SPEC.md` 25.3) |
 | Fixtures and byte ceilings here | unchanged | |
 | `npm run verify` here | green | |
 
 ## Differences from the React render
 
-To be filled from the comparison.
+In the published HTML:
+
+- The elements of `<head>` stand in another order. The stylesheets keep their order among themselves, and so do the scripts.
+- A `data-*` attribute that is given `true` is `""` where React wrote `"true"`. 15 attributes of litetile are written so, and no stylesheet and no script of it reads the value.
+- React added the preload links of images. litetile now writes them, and they are the same.
+
+In litetile around it:
+
+- A preview that finds nothing answers an empty 404, where Next.js wrote its page.
+- In the canvas, the titles of the blocks `hero_panorama` and `hero_windows` now have the size of the published page. The React canvas measured the length of the title on the element that Puck puts in its place, and always chose the largest size.
+
+The thumbnails of the blocks and the design images, drawn from both checkouts, have the same pixels, but for `hero_panorama`: its picture changes from run to run on both sides, and both give the same set of pictures.
+
+## The editor in a browser
+
+The whole editor of litetile, with Puck and its canvas in a frame, was bundled from both checkouts and driven in headless Chromium by the same script, on a page with a header, a drop zone, a hidden block and a tool that is missing, on a page of a manual, and on a page of all the blocks. Both gave:
+
+- the same place, size, colour, opacity and font size for each of the 165, 109 and 1,728 elements measured, but for the title above;
+- the same text and caret while typing in a title, in a title inside a drop zone and in an item of a list, and the same blocks after undo, redo, duplicating, deleting, adding, dragging and four changes of settings;
+- no error on the page or in the console.
+
+That page had no server behind it. Saving, the previews and publishing were covered by the tests of litetile and not walked in a deployed copy.
 
 ## Walked
 
