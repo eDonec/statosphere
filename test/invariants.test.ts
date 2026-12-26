@@ -97,6 +97,7 @@ function markerProblems(html: string): string[] {
     }
     const load = element.attributes.get("data-l");
     if (load !== undefined && !/^(visible|idle|interact|media:.*\S.*)$/s.test(load)) problems.push(`<${element.tag} data-l="${load}"> is no load strategy`);
+    if (has("data-h")) problems.push(`<${element.tag} data-h> is a hole, which only a mount has`);
     if (has("data-k") && !isListRow(all, element)) problems.push(`<${element.tag} data-k> is not a row before its template`);
     if (has("data-t") && element.tag !== "template") problems.push(`<${element.tag} data-t> is not a template`);
     if (has("data-t") && !all.some((other) => other.ancestors.includes(element)) && !standsAfterItsSide(html, all, element)) {
@@ -408,6 +409,7 @@ describe("the output of examples/site", () => {
     for (const value of ["", "eager", "media:", "media: ", "visible idle", "Idle"]) {
       assert.deepEqual(markerProblems(`<p data-c="abcd" data-l="${value}">p</p>`), [`<p data-l="${value}"> is no load strategy`]);
     }
+    assert.deepEqual(markerProblems('<p data-h="title">p</p>'), ["<p data-h> is a hole, which only a mount has"]);
     assert.deepEqual(markerProblems('<b data-r="abcd0">b</b>'), ['<b data-r="abcd0"> is not a marker of any root']);
     assert.deepEqual(markerProblems('<div data-c="abcd"><div data-c="wxyz"></div><b data-r="wxyz0">b</b><i data-r="abcd0x">i</i></div>'), [
       '<b data-r="wxyz0"> is not a marker of "abcd"',
@@ -457,7 +459,7 @@ describe("the output of examples/site", () => {
     }
     assert.deepEqual(misplacedShared('<i data-c="p" data-x="k l"><b data-c="q" data-o="p1">x</b></i>'), []);
     assert.deepEqual(misplacedShared('<b data-c="q" data-o="p1">x</b>'), ["<b data-o> names no root around it"]);
-    assert.deepEqual(["data-x", "data-o", "data-c", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-k", "data-enhanced"].sort(), [...compilerAttributes].sort());
+    assert.deepEqual(["data-x", "data-o", "data-c", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
   });
 });
 

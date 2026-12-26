@@ -38,6 +38,10 @@ describe("library: { mount: true }", () => {
     for (const file of [mount.frame, ...Object.values(mount.chunks)]) assert.ok(isForMount(file) && `_stato/${file}` in rest, file);
   });
 
+  test("no chunk of a mount makes markup from a string", () => {
+    for (const [path, text] of Object.entries(built)) if (isForMount(path)) assert.doesNotMatch(text, /innerHTML|insertAdjacentHTML/, path);
+  });
+
   test("writes the same bytes twice", async () => {
     await buildOk(root);
     assert.deepEqual(contents(root), built);
