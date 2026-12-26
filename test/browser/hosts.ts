@@ -8,6 +8,7 @@ export interface Host {
   key: string;
   name: string;
   program: string;
+  folder?: "kit";
 }
 
 interface Command {
@@ -22,6 +23,9 @@ export const referenceHosts: readonly Host[] = [
   { key: "BUSYBOX", name: "busybox httpd", program: "busybox" },
 ];
 
+// The same two servers, on the pages that the publisher of examples/block-kit wrote.
+export const kitHosts: readonly Host[] = referenceHosts.map((host) => ({ ...host, key: `KIT_${host.key}`, folder: "kit" }));
+
 export const previewHost: Host = { key: "PREVIEW", name: "stato preview --level 2", program: "node" };
 
 export const fileHost: Host = { key: "FILE", name: "stato preview --level 0", program: "node" };
@@ -31,6 +35,7 @@ const fileConfig = "stato.file.config.ts";
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const siteRoot = join(repoRoot, "examples", "site");
 const outDir = join(siteRoot, "dist");
+const kitRoot = join(repoRoot, "examples", "block-kit");
 const cli = join(repoRoot, "dist", "cli", "main.js");
 
 // Windows refuses a connection beyond the queue of five that http.server asks for, where Linux tries it again.
@@ -80,12 +85,19 @@ function hasBusyboxHttpd(): boolean {
 
 function buildSite(flags: readonly string[] = []): void {
   if (!existsSync(cli)) throw new Error(`${cli} is missing. Run npm run build first.`);
-  for (const root of [siteRoot, join(repoRoot, "examples", "ui-kit")]) {
+  for (const root of [siteRoot, join(repoRoot, "examples", "ui-kit"), kitRoot]) {
     if (!existsSync(join(root, "node_modules", "statosphere"))) throw new Error(`Run npm install in ${root}: it has no node_modules/statosphere.`);
   }
   const result = spawnSync(process.execPath, [cli, "build", ...flags], { cwd: siteRoot, encoding: "utf8" });
   if (result.status !== 0) {
     throw new Error(`stato build ${flags.join(" ")} failed in examples/site with exit code ${result.status}:\n${result.stdout}${result.stderr}`);
+  }
+}
+
+function publishKit(): void {
+  for (const args of [[cli, "build"], [join(kitRoot, "publish.ts")]]) {
+    const result = spawnSync(process.execPath, args, { cwd: kitRoot, encoding: "utf8" });
+    if (result.status !== 0) throw new Error(`node ${args.join(" ")} failed in examples/block-kit with exit code ${result.status}:\n${result.stdout}${result.stderr}`);
   }
 }
 
@@ -133,19 +145,21 @@ async function commandFor(host: Host): Promise<Command | undefined> {
     };
   }
   const url = `http://127.0.0.1:${port}/`;
-  if (host.key === "PYTHON") {
+  const folder = host.folder === "kit" ? join(kitRoot, "published") : outDir;
+  if (host.program === "python3") {
     const python = realPython();
     if (python === undefined) return undefined;
     const args = process.platform === "win32" ? ["-c", longQueue, String(port)] : ["-m", "http.server", String(port), "--bind", "127.0.0.1"];
-    return { program: python, args, cwd: outDir, url };
+    return { program: python, args, cwd: folder, url };
   }
   if (!hasBusyboxHttpd()) return undefined;
-  return { program: "busybox", args: ["httpd", "-f", "-p", `127.0.0.1:${port}`, "-h", outDir], cwd: outDir, url };
+  return { program: "busybox", args: ["httpd", "-f", "-p", `127.0.0.1:${port}`, "-h", folder], cwd: folder, url };
 }
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
   buildSite();
   buildSite(["--config", fileConfig]);
+  publishKit();
   const children: ChildProcess[] = [];
   const stop = async (): Promise<void> => {
     await Promise.all(
@@ -163,7 +177,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     );
   };
   try {
-    for (const host of [...referenceHosts, previewHost, fileHost]) {
+    for (const host of [...referenceHosts, ...kitHosts, previewHost, fileHost]) {
       const command = await commandFor(host);
       if (command === undefined) {
         if (process.env.CI) throw new Error(`${host.program} is not installed, and CI runs every browser test on ${host.name}.`);

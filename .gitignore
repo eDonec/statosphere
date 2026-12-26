@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-file/
+published/
 .tmp/
 test-results/
 playwright-report/

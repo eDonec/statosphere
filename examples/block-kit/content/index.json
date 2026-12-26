@@ -1,0 +1,31 @@
+{
+  "lang": "en",
+  "title": "Bread & more",
+  "description": "A bakery on the corner",
+  "blocks": [
+    { "type": "Hero", "props": { "id": "top", "title": "Bread & more", "copied": "Copied" } },
+    {
+      "type": "Section",
+      "props": { "label": "Order" },
+      "children": [
+        {
+          "type": "Split",
+          "slots": {
+            "start": [
+              {
+                "type": "Card",
+                "props": { "id": "rye", "title": "Rye", "aria-label": "Rye bread" },
+                "children": [
+                  { "type": "Text", "props": { "text": "Baked at <five> in the morning" } },
+                  { "type": "Stepper", "props": { "label": "Loaves of rye", "start": 1, "max": 3 } }
+                ]
+              }
+            ],
+            "end": [{ "type": "Card", "props": { "title": "Buns" }, "children": [{ "type": "Stepper", "props": { "label": "Buns", "max": 12 } }] }]
+          }
+        }
+      ]
+    },
+    { "type": "Links", "props": { "items": [{ "text": "About", "href": "/about/" }, { "text": "The mill", "href": "https://example.com/", "external": true }] } }
+  ]
+}

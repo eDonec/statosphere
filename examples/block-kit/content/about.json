@@ -1,0 +1,10 @@
+{
+  "lang": "fr",
+  "title": "À propos",
+  "theme": "dark",
+  "blocks": [
+    { "type": "Heading", "props": { "level": 1, "text": "À propos" } },
+    { "type": "Card", "props": { "title": "Le four" }, "children": [{ "type": "Text", "props": { "text": "Il date de 1902." } }] },
+    { "type": "Links", "props": { "items": [{ "text": "Accueil", "href": "/" }] } }
+  ]
+}
