@@ -2270,7 +2270,7 @@ The output is as close to hand-written HTML and JavaScript as the compiler can m
 
 ## 26. Milestones
 
-Estimates are for one person and are rough. Each milestone ends with its exit test passing in CI, except that the timings of M8B, M9, M10 and M11 are taken by hand, as those of [25.3](#253-speed-targets) are, because a shared CI machine cannot resolve them; CI holds what each operation writes and moves. The exit test of M12 passes in the CI of litetile, which is another repository, and that of M13 is walked by hand.
+Estimates are for one person and are rough. Each milestone ends with its exit test passing in CI, except that the timings of M8B and M9 to M12 are taken by hand, as those of [25.3](#253-speed-targets) are, because a shared CI machine cannot resolve them; CI holds what each operation writes and moves. The exit test of M12 passes in the CI of litetile, which is another repository, and that of M13 is walked by hand.
 
 | #   | Scope                                                                                                                                                                                                     | Weeks | Exit test                                                                                                                                                  |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
