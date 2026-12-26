@@ -5,6 +5,7 @@ import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import {
   componentEntryPath,
+  frameEntryPath,
   type LiveComponent,
   type OutputAsset,
   publicPath,
@@ -21,6 +22,7 @@ export interface ClientBuild {
   codes: ReadonlyMap<string, string>;
   inputs: ReadonlySet<string>;
   chunks: ReadonlyMap<string, string>;
+  frame: string | undefined;
   imports: ReadonlyMap<string, readonly string[]>;
   later: ReadonlyMap<string, readonly string[]>;
   files: readonly OutputAsset[];
@@ -81,6 +83,7 @@ export interface ClientGraphOptions {
   sourceMaps?: boolean;
   devUrl?: string;
   library?: boolean;
+  mount?: boolean;
 }
 
 export interface ClientGraphInput {
@@ -113,15 +116,19 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   let models: ReadonlyMap<string, Analysis> = new Map();
   let current: { key: string; context: ClientContext } | undefined;
   const dev = options.devUrl !== undefined;
+  const mount = options.mount === true;
   const queries = createQueries(options.session);
 
   const open = (components: readonly LiveComponent[]): Promise<ClientContext> =>
     context({
       absWorkingDir: root,
-      entryPoints: components.map((component) => ({
-        in: componentEntryPath(component.id),
-        out: `${config.assetsDir}/${entryName(component, components)}`,
-      })),
+      entryPoints: [
+        ...components.map((component) => ({
+          in: componentEntryPath(component.id),
+          out: `${config.assetsDir}/${entryName(component, components)}${mount ? ".mount" : ""}`,
+        })),
+        ...(mount ? [{ in: frameEntryPath, out: `${config.assetsDir}/frame.mount` }] : []),
+      ],
       bundle: true,
       format: "esm",
       splitting: true,
@@ -134,7 +141,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       metafile: true,
       outdir: root,
       entryNames: "[dir]/[name]-[hash]",
-      chunkNames: `${config.assetsDir}/[name]-[hash]`,
+      chunkNames: `${config.assetsDir}/[name]${mount ? ".mount" : ""}-[hash]`,
       logLevel: "silent",
       plugins: [
         statoPlugin({
@@ -151,6 +158,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           plainUrls: config.base === "/" && config.urls === "directory",
           srcDir: sourceRootOf(config, root),
           library: options.library ?? false,
+          removable: mount,
           diagnostics,
           assets,
           assetsBySource,
@@ -183,6 +191,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       ...[...assets].map(([path, contents]) => ({ path, contents })),
     ].sort((a, b) => byCodeUnit(a.path, b.path));
     const chunks = new Map<string, string>();
+    let frame: string | undefined;
     const codes = new Map<string, string>();
     const texts = new Map(result.outputFiles.map((output) => [toRootPath(root, output.path), codeOf(output.text)]));
     const imports = new Map<string, readonly string[]>();
@@ -190,6 +199,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     for (const [output, meta] of Object.entries(result.metafile.outputs).sort(([a], [b]) => byCodeUnit(a, b))) {
       imports.set(url(output), staticImports(result.metafile, output).map(url).sort());
       later.set(url(output), laterFiles(result.metafile, output, assetsBySource).map(url));
+      if (meta.entryPoint === frameEntryPath) frame = url(output);
       const id = meta.entryPoint?.startsWith("stato:component/") ? meta.entryPoint.slice("stato:component/".length) : undefined;
       if (id === undefined) continue;
       chunks.set(id, url(output));
@@ -200,6 +210,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       codes,
       inputs: new Set(Object.keys(result.metafile.inputs).map((input) => input.replace(/\?part=.*$/, ""))),
       chunks,
+      frame,
       imports,
       later,
       files,

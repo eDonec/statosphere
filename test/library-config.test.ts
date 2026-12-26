@@ -23,6 +23,10 @@ describe("the library option", () => {
     assert.equal(config.budgets.component, 100);
   });
 
+  test("takes mount", () => {
+    for (const mount of [true, false]) assert.deepEqual(validateConfig({ library: { ...library, mount } }).library, { ...library, mount });
+  });
+
   test("a site has none", () => {
     assert.equal(validateConfig({ site: "https://example.com" }).library, undefined);
   });
@@ -66,7 +70,7 @@ describe("the library option", () => {
     ["two names that are one file on some disks", { entries: { Index: "src/a.ts", index: "src/b.ts" } }, /has the entries "Index" and "index"/],
     ["a behaviour", { entries: { index: "src/a.client.ts" } }, /has the entry "index" at "src\/a\.client\.ts"/],
     ["a stylesheet", { entries: { index: "src/a.css" } }, /has the entry "index" at "src\/a\.css"/],
-    ["mount", { ...library, mount: true }, /has mount, which is not supported/],
+    ["a mount that is no boolean", { ...library, mount: "yes" }, /has mount as "yes": it is true or false/],
     ["another key", { ...library, name: "x" }, /has no key "name"/],
   ] as const) {
     test(`refuses ${name}`, () => {

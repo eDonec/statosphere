@@ -12,7 +12,7 @@ export function hasEffectsInFlush(component: ComponentModel): boolean {
 
 export function isReentrant(component: ComponentModel): boolean {
   if (needsFlush(component) && component.flush.reentrant) return true;
-  return hasEffectsInFlush(component) && (component.row || component.dev || component.effects.some((effect) => effect.calls || effect.assigns !== 0 || effect.cleanup !== "none"));
+  return hasEffectsInFlush(component) && (component.row || component.removable || component.effects.some((effect) => effect.calls || effect.assigns !== 0 || effect.cleanup !== "none"));
 }
 
 // Whether a flush may happen before step 7 of the attach order.
@@ -35,7 +35,7 @@ interface Result {
 }
 
 function resultOf(component: ComponentModel, entry: Effect, name: string, kept: boolean): Result | undefined {
-  return entry.cleanup !== "none" && (kept || component.dev) ? { name, entry } : undefined;
+  return entry.cleanup !== "none" && (kept || component.removable) ? { name, entry } : undefined;
 }
 
 function results(component: ComponentModel): Result[] {

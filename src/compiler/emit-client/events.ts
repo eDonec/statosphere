@@ -81,8 +81,8 @@ function selector(component: ComponentModel, handler: Handler): string {
 
 function listenerOptions(component: ComponentModel, event: string, capture: boolean, passive: boolean): string {
   const listed = passiveEvents.has(event);
-  if (!component.dev && !listed) return capture ? ", true" : "";
-  const options = [...(capture ? ["capture: true"] : []), ...(listed ? [`passive: ${passive}`] : []), ...(component.dev ? ["signal: $stop.signal"] : [])];
+  if (!component.removable && !listed) return capture ? ", true" : "";
+  const options = [...(capture ? ["capture: true"] : []), ...(listed ? [`passive: ${passive}`] : []), ...(component.removable ? ["signal: $stop.signal"] : [])];
   return `, { ${options.join(", ")} }`;
 }
 
@@ -217,7 +217,7 @@ export function writeRowListeners(out: Splice, component: ComponentModel): void 
   if (events.length > 0) out.insert(`${indent}$list[$on] = 0;\n`);
   for (const event of events) {
     const passive = component.handlers.every((handler) => !handler.delegated || handler.event !== event || handler.passive);
-    out.insert(`${indent}$list.addEventListener(${JSON.stringify(event)}, $hear${listenerOptions({ ...component, dev: false }, event, false, passive)});\n`);
+    out.insert(`${indent}$list.addEventListener(${JSON.stringify(event)}, $hear${listenerOptions({ ...component, removable: false }, event, false, passive)});\n`);
   }
   out.insert("};\n");
 }

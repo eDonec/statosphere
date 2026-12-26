@@ -1,14 +1,14 @@
 import { resolve } from "node:path";
+import { assetKey } from "../compiler/asset-token.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import type { LiveComponent } from "../compiler/plugin.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { Library, ResolvedConfig } from "../config/define.ts";
-import { assetKey } from "../render/tokens.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
 import { budgetReport, checkBudgets } from "./budgets.ts";
 import { buildClient, type ClientBuild } from "./client-graph.ts";
 import { bringsCss, buildCss, type CssBuild, moduleCss } from "./css-graph.ts";
-import { libraryFormat, type LibraryComponent, type LibraryManifest, type LibraryModule, libraryManifestName, lineLengths } from "./library-manifest.ts";
+import { libraryFormat, type LibraryComponent, type LibraryManifest, type LibraryModule, type LibraryMount, libraryManifestName, lineLengths } from "./library-manifest.ts";
 import { componentReport, measuredComponents, type Report } from "./report.ts";
 import type { ServerBuild, ServerGraph } from "./server-graph.ts";
 import { type OutputFile, writeOutput } from "./write.ts";
@@ -31,7 +31,7 @@ function lostStylesheet(server: ServerBuild, css: CssBuild): string | undefined 
   return css.order.find((file) => !brought.has(file));
 }
 
-function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, client: ClientBuild | undefined, assets: readonly string[]): LibraryManifest {
+function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, client: ClientBuild | undefined, assets: readonly string[], mount: ClientBuild | undefined): LibraryManifest {
   const folder = `${config.assetsDir}/`;
   const inside = (path: string): string => path.replace(/^\//, "").slice(folder.length);
   const component = ({ id, name, file, behaviour }: LiveComponent): [string, LibraryComponent] => {
@@ -44,6 +44,8 @@ function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, cl
     return [file, { stylesheets: sheet === undefined ? [] : [inside(sheet)], lines: lineLengths(server.models.get(file)?.source ?? "") }];
   };
   const chunks = new Set(client?.chunks.values());
+  if (mount !== undefined && mount.frame === undefined) throw new Error("The client build wrote no script for the window of a mount.");
+  const mounted: LibraryMount | undefined = mount?.frame === undefined ? undefined : { frame: inside(mount.frame), chunks: sorted([...mount.chunks].map(([id, chunk]) => [id, inside(chunk)])) };
   const uses = [...[...(client?.later ?? [])].filter(([path]) => chunks.has(path)), ...css.assets].filter(([, used]) => used.length > 0);
   return {
     format: libraryFormat,
@@ -55,8 +57,12 @@ function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, cl
     assets: sorted(assets.map((path) => [assetKey(inside(path)), inside(path)])),
     uses: sorted(uses.map(([path, used]) => [inside(path), used.map(inside)])),
     load: config.load,
+    ...(mounted === undefined ? {} : { mount: mounted }),
   };
 }
+
+const removableForm = (models: ServerBuild["models"]): ServerBuild["models"] =>
+  new Map([...models].map(([file, analysis]) => [file, { ...analysis, model: { ...analysis.model, components: analysis.model.components.map((component) => ({ ...component, removable: true })) } }]));
 
 export async function buildLibrary(input: LibraryInput): Promise<{ ok: boolean; diagnostics: readonly Diagnostic[]; report: Report }> {
   const { config, library, root, routes, session, graph, server, sourceMaps } = input;
@@ -67,17 +73,19 @@ export async function buildLibrary(input: LibraryInput): Promise<{ ok: boolean; 
   }
   const { components, models } = server;
   const client = components.length === 0 ? undefined : await buildClient({ config, root, session, components, models, sourceMaps, library: true });
+  const mount = library.mount === true ? await buildClient({ config, root, session, components, models: removableForm(models), sourceMaps, library: true, mount: true }) : undefined;
   const chunkOf = (id: string): OutputFile | undefined => client?.files.find(({ path }) => `/${path}` === client.chunks.get(id));
   const measured = measuredComponents(components, models, chunkOf);
   const diagnostics = [...server.diagnostics, ...(client?.diagnostics ?? []), ...checkBudgets(config.budgets, measured)];
   const report: Report = { pages: [], components: componentReport(components, chunkOf), budgets: budgetReport(config.budgets, measured) };
   if (diagnostics.some(({ severity }) => severity === "error")) return { ok: false, diagnostics, report };
 
-  const manifest = manifestOf(input, css, client, server.assets.map(({ path }) => path));
+  const manifest = manifestOf(input, css, client, server.assets.map(({ path }) => path), mount);
   const files: OutputFile[] = [
     ...(await graph.bundle(library.entries, sourceMaps)),
     ...css.files,
     ...(client?.files ?? []),
+    ...(mount?.files ?? []),
     ...server.assets,
     { path: libraryManifestName, contents: `${JSON.stringify(manifest, null, 2)}\n` },
   ];

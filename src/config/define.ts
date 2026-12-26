@@ -40,7 +40,7 @@ export interface SiteConfig extends CommonConfig {
 }
 
 export interface LibraryConfig extends CommonConfig {
-  library: { entries: Readonly<Record<string, string>> };
+  library: { entries: Readonly<Record<string, string>>; mount?: boolean };
   scripts?: "modules";
   budgets?: Partial<Pick<Budgets, "component">>;
 }
@@ -49,6 +49,7 @@ export type Config = SiteConfig | LibraryConfig;
 
 export interface Library {
   entries: Readonly<Record<string, string>>;
+  mount?: boolean;
   name: string;
 }
 

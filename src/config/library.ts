@@ -13,8 +13,8 @@ export function libraryProblem(value: unknown): string | undefined {
   if (!isRecord(value)) return "must be an object with entries, such as { entries: { index: \"src/index.ts\" } }";
   const { entries, mount, ...rest } = value;
   const [unknown] = Object.keys(rest);
-  if (unknown !== undefined) return `has no key "${unknown}": its key is entries`;
-  if (mount !== undefined) return "has mount, which is not supported yet. Remove it";
+  if (unknown !== undefined) return `has no key "${unknown}": its keys are entries and mount`;
+  if (mount !== undefined && typeof mount !== "boolean") return `has mount as ${JSON.stringify(mount) ?? typeof mount}: it is true or false`;
   if (!isRecord(entries) || Object.keys(entries).length === 0) return "must have entries, an object that maps the name of each output module to its source file";
   const names = new Map<string, string>();
   for (const [name, path] of Object.entries(entries)) {
@@ -60,7 +60,7 @@ export function packageOf(library: Omit<Library, "name">, root: string, outDir: 
     if (statSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() !== true) throw new Error(`Config option "library" has the entry "${entry}" at "${path}", which is no file.`);
     if (resolve(root, path).startsWith(resolve(root, outDir) + sep)) throw new Error(`Config option "outDir" is or holds the folder of the entry "${entry}", and a build replaces the whole folder.`);
   }
-  return { entries: library.entries, name };
+  return { ...library, name };
 }
 
 export function sourceRootOf(config: { srcDir: string; library?: Library }, root: string): SourceRoot {

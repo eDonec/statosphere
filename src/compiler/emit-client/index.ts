@@ -24,6 +24,8 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   const out = createSplice(source);
   if (model.components.some((component) => component.live && component.dev)) {
     out.insert(`import { $find, $freeze, $instance, $keys, $loop, $same, $shown, $signal } from "${devModule}";\n`);
+  } else if (model.components.some((component) => component.live && component.removable)) {
+    out.insert(`import { $instance } from "${devModule}";\n`);
   }
   const lists = model.components.filter((component) => component.live && needsFlush(component)).flatMap((component) => component.lists);
   out.insert(helperImport("reconcile", { reconcile: lists.length > 0, text: lists.some(fillsText) }));

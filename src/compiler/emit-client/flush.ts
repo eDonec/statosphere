@@ -192,7 +192,7 @@ function writePass(out: Splice, component: ComponentModel, source: string, depth
 export function writeFlush(out: Splice, component: ComponentModel, source: string): void {
   const value = passesValue(component);
   const [one, two, three, four] = [1, 2, 3, 4].map((times) => indent.repeat(times)) as [string, string, string, string];
-  out.insert(`${one}const $flush = ${component.dev ? "$me.bind(" : ""}(${value ? "$v" : ""}) => {\n`);
+  out.insert(`${one}const $flush = ${component.removable ? "$me.bind(" : ""}(${value ? "$v" : ""}) => {\n`);
   if (isReentrant(component)) {
     out.insert(`${two}if ($busy) return${value ? " $v" : ""};\n${two}$busy = 1;\n`);
     const counted = component.dev && hasEffectsInFlush(component);
@@ -211,7 +211,7 @@ export function writeFlush(out: Splice, component: ComponentModel, source: strin
     writeSends(out, component, two);
   }
   if (value) out.insert(`${two}return $v;\n`);
-  out.insert(`${one}}${component.dev ? ")" : ""};\n`);
+  out.insert(`${one}}${component.removable ? ")" : ""};\n`);
 }
 
 export function writeRun(out: Splice, depth: string, flushes: boolean, guarded: boolean, block: boolean, write: (depth: string) => void): void {
@@ -358,14 +358,14 @@ function bodyRewrite(component: ComponentModel, wait: Wait): Rewrite {
   };
 }
 
-// In dev, the code after an `await` runs as the instance again, and what runs while it waits does not.
+// Where an instance can be removed, the code after an `await` runs as the instance again, and what runs while it waits does not.
 export function waitRewrites(component: ComponentModel): Rewrite[] {
-  if (!component.dev) return [];
+  if (!component.removable) return [];
   return component.waits.map((wait) => bodyRewrite(component, wait));
 }
 
 export function awaitRewrites(component: ComponentModel): Rewrite[] {
-  if (!component.dev) return [];
+  if (!component.removable) return [];
   return component.waits.flatMap((wait) => [
     ...wait.awaits.flatMap(({ range, operand }): Rewrite[] => [
       {

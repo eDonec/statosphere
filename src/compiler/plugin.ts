@@ -3,7 +3,8 @@ import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild, type Loader, type Message, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
-import { assetToken, urlOfFile } from "../render/tokens.ts";
+import { urlOfFile } from "../render/tokens.ts";
+import { assetToken } from "./asset-token.ts";
 import type { Route } from "../router/routes.ts";
 import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
@@ -121,6 +122,7 @@ export interface ClientPluginOptions {
   assetsBySource?: Map<string, string>;
   sourceMaps?: boolean;
   devUrl?: string;
+  removable?: boolean;
 }
 
 export interface CssPluginOptions {
@@ -584,14 +586,18 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   });
 }
 
+export const frameEntryPath = "stato:own/frame";
+
 export function componentEntryPath(id: string): string {
   return `stato:component/${id}`;
 }
 
 const ownFile = fileURLToPath(import.meta.url);
 
+const besideCompiler = (...path: readonly string[]): string => `${resolve(dirname(ownFile), "..", ...path)}${extname(ownFile)}`;
+
 function helperFile(name: string): string {
-  const file = resolve(dirname(ownFile), "..", "client", `${name}${extname(ownFile)}`);
+  const file = besideCompiler("client", name);
   if (!/^[a-z-]+$/.test(name) || statSync(file, { throwIfNoEntry: false })?.isFile() !== true) {
     throw new Error(`StatoSphere has no browser helper named ${JSON.stringify(name)}: ${file} is not a file.`);
   }
@@ -621,7 +627,18 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return { path: args.path, external: true };
   });
 
-  build.onResolve({ filter: /^stato:dev$/ }, () => ({ path: options.devUrl ?? devModule, external: true }));
+  if (options.removable === true) {
+    // One module for the frame script and every chunk, so that they share the running instance.
+    const own: Readonly<Record<string, string>> = { record: besideCompiler("dev", "browser", "record"), frame: besideCompiler("mount", "frame"), window: besideCompiler("mount", "window") };
+    build.onResolve({ filter: /^stato:(dev|own\/frame)$/ }, ({ path }) => ({ path: path === frameEntryPath ? "own/frame" : "own/record", namespace: "stato" }));
+    build.onResolve({ filter: /\/(record|window)\.[jt]s$/, namespace: "stato" }, ({ path, importer }) =>
+      importer.startsWith("own/") ? { path: `own/${basename(path, extname(path))}`, namespace: "stato" } : undefined,
+    );
+    build.onLoad({ filter: /^own\//, namespace: "stato" }, (args) => ({
+      contents: readFileSync(own[args.path.slice("own/".length)] as string, "utf8"),
+      loader: extname(ownFile) === ".ts" ? "ts" : "js",
+    }));
+  } else build.onResolve({ filter: /^stato:dev$/ }, () => ({ path: options.devUrl ?? devModule, external: true }));
 
   build.onResolve({ filter: /^stato:helper\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato", sideEffects: false }));
   build.onLoad({ filter: /^helper\//, namespace: "stato" }, (args) => ({
