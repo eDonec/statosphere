@@ -81,7 +81,6 @@ export interface ClientGraphOptions {
   session: Session;
   sourceMaps?: boolean;
   devUrl?: string;
-  // The files are served from an address the build does not know.
   library?: boolean;
 }
 

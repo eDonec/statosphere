@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
@@ -99,7 +99,7 @@ describe("the build of a library", () => {
     assert.match(text, /^grow {5}_stato\/grow_client-[A-Z0-9]{8}\.js +\d+ B \(\d+ B gzip\)$/m);
     assert.match(text, /^budgets, largest with gzip: component \d+ of 2048 B \(\w+\)$/m);
     const json = JSON.parse(jsonReport(result.report)) as { components: { component: string; file: string; chunk: string; bytes: number; gzipBytes: number }[]; budgets: Record<string, unknown> };
-    assert.deepEqual(Object.keys(json), ["components", "budgets"]);
+    assert.deepEqual(Object.keys(json), ["pages", "components", "budgets"]);
     assert.deepEqual(json.components.map(({ component, file }) => [component, file]), [["Counter", "src/counter.tsx"], ["grow", "src/grow.client.ts"]]);
     assert.deepEqual(Object.keys(json.budgets), ["component"]);
   });
@@ -174,7 +174,6 @@ describe("what a library build refuses", () => {
 
   test("a compiler error, and keeps the last output", async () => {
     const root = site("library-error", libraryFiles({ ...blocks, "dist/kept.txt": "kept" }));
-    const { writeFileSync } = await import("node:fs");
     writeFileSync(join(root, "src", "counter.tsx"), "export const Counter = ({ start }: { start: number }) => { let n = $state(start); return <><b onClick={() => n++}>{n}</b></>; };\n");
     const result = await build({ root });
     assert.deepEqual([result.ok, result.diagnostics.map(({ code }) => code)], [false, ["SS1001"]]);

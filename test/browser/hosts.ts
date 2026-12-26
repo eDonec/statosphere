@@ -23,7 +23,6 @@ export const referenceHosts: readonly Host[] = [
   { key: "BUSYBOX", name: "busybox httpd", program: "busybox" },
 ];
 
-// The same two servers, on the pages that the publisher of examples/block-kit wrote.
 export const kitHosts: readonly Host[] = referenceHosts.map((host) => ({ ...host, key: `KIT_${host.key}`, folder: "kit" }));
 
 export const previewHost: Host = { key: "PREVIEW", name: "stato preview --level 2", program: "node" };

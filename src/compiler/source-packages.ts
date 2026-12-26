@@ -7,7 +7,6 @@ interface SourcePackage {
   dir: string;
 }
 
-// What the ids of modules outside a source package are made from: the source folder of a site, or the package a library is built from.
 export type SourceRoot = string | SourcePackage;
 
 type Nearest = SourcePackage | "other" | undefined;

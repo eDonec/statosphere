@@ -13,7 +13,6 @@ export interface LibraryComponent {
 
 export interface LibraryModule {
   stylesheets: readonly string[];
-  // The length of each line of the source, for the place of an error.
   lines: string;
 }
 
@@ -33,11 +32,11 @@ export interface LibraryManifest {
 export const lineLengths = (source: string): string => source.split("\n").map((line) => line.length).join(" ");
 
 export function placeOf({ lines }: LibraryModule, offset: number): { line: number; column: number } {
-  let start = 0;
-  const lengths = lines.split(" ").map(Number);
-  for (const [index, length] of lengths.entries()) {
-    if (offset <= start + length || index === lengths.length - 1) return { line: index + 1, column: Math.max(0, offset - start) + 1 };
+  let [line, start] = [1, 0];
+  for (const length of lines.split(" ").slice(0, -1).map(Number)) {
+    if (offset <= start + length) break;
     start += length + 1;
+    line += 1;
   }
-  return { line: 1, column: 1 };
+  return { line, column: offset - start + 1 };
 }

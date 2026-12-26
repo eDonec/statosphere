@@ -37,7 +37,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | L4 | B | `files` and the manifest name a file by its path inside `<assetsDir>`, and `assets` is the URL of that folder | Paths from `outDir`: the caller would serve the server modules too |
 | L5 | B | The address of an imported asset is filled in by `renderPage`; in client code it is taken from the address of the script | Fix it in the build: `assets` could then not be chosen at render |
 | L6 | B | A diagnostic of `renderPage` gives file, line and column with no code frame. The manifest holds the length of each line of a component module | Ship the source in the manifest, or read it from disk: 17.9 rules out reading, and a library may not want to ship its source |
-| L7 | B | `workers` and `library.mount` are refused with `library`, until M11 for the second | Accept what does nothing |
+| L7 | B | `srcDir`, `workers` and `library.mount` are refused with `library`, until M11 for the last | Accept what does nothing |
 | L8 | B | A component of another library is an error in `renderPage`, static ones too when their module is not in the manifest | Only live ones: a static one would lose its stylesheet in silence |
 | L9 | B | The report of a library lists its live components and behaviours with the size of each chunk, and holds the budget `component` | No report: a library is where a component's size is decided |
 | L10 | B | `--watch` runs the whole build again | Keep the graphs warm, as dev does: faster, and a second way to be stale. A build of the example takes about a second |

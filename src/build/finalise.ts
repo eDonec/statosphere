@@ -16,7 +16,6 @@ export interface FinaliseOptions {
   entry: Entry | undefined;
   csp?: CspDirectives | false;
   speculation?: string;
-  // The component that writes the page, where no layout does.
   document?: string;
 }
 
@@ -48,7 +47,6 @@ const speculationRules = (base: string): string =>
   JSON.stringify({ prefetch: [{ where: { href_matches: `${base.replace(/[\\*+?:(){}]/g, "\\$&")}*` }, eagerness: "moderate" }] }).replaceAll("<", "\\u003c");
 
 export function finalisePage(html: string, usage: Usage, options: FinaliseOptions): FinaliseResult {
-  // Only markup ends in ">": in a value an author or a visitor gave, it is escaped.
   const at = html.indexOf(`>${headToken}`) + 1 || -1;
   const missing = options.layout === undefined ? "layout" : missingPart(html, at);
   if (missing !== undefined) {

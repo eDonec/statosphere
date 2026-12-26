@@ -54,6 +54,6 @@ export interface Library {
 
 export type ResolvedConfig = Required<Omit<SiteConfig, "load" | "budgets">> & { load: LoadOptions; budgets: Budgets; library?: Library };
 
-export function defineConfig<const Given extends Config>(config: Given): Given {
+export function defineConfig(config: Config): Config {
   return config;
 }

@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type LibraryManifest, type RenderedPage, renderPage } from "../dist/library/index.js";
+import { isWholeValue } from "../src/render/css.ts";
 import { blocks, buildOk, libraryFiles, loadLibrary } from "./helpers/library.ts";
 import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
@@ -44,6 +45,11 @@ export const Bad = ({ value }: { value: number }) => <Shell><Counter start={valu
 export const Styled = () => <Shell><p style="color:red">x</p></Shell>;
 export const Inline = () => <Shell><Head><link rel="icon" href={logo} /></Head><style>{\`a{background:url(\${logo})}\`}</style><script>{"self.a = 1"}</script></Shell>;
 export const Links = ({ to }: { to: string }) => <Shell><a href={to}>a</a><a href="/about/">b</a></Shell>;
+export const Css = ({ css }: { css: string | string[] }) => <Shell><Head><title>t</title></Head><style>{css}</style></Shell>;
+export const Data = ({ text }: { text: string }) => <Shell><Head><title>t</title></Head><script type="application/json">{text}</script></Shell>;
+export const Coloured = ({ color }: { color: string }) => <Shell><Head><title>t</title></Head><p style={{ color }}>x</p></Shell>;
+export const Robots = ({ lang }: { lang: string }) => <html lang={lang}><head><meta charset="utf-8" /></head><body><Head><meta name="robots" content="index" /></Head><Head><meta name="robots" content="noindex" /></Head></body></html>;
+export const Early = ({ text }: { text: string | string[] }) => <html><head><title>{text}</title><meta charset="utf-8" /></head><body></body></html>;
 export const Titled = ({ lang }: { lang: string }) => <html lang={lang}><head><title>t</title></head><body></body></html>;
 `,
 };
@@ -129,7 +135,41 @@ describe("renderPage", () => {
 
   test("a value cannot take the place of the head", async () => {
     const { html } = await rendered("Titled", { lang: ">\uE000head\uE001" });
-    assert.match(html, /<html lang="&gt;\uE000head\uE001"><head><title>t<\/title>/);
+    assert.match(html, /<html lang="&gt;&#xE000;head\uE001"><head><title>t<\/title>/);
+    for (const text of ["\uE000head\uE001", ["\uE000", "head\uE001"]]) {
+      const early = await rendered("Early", { text }, { csp: {} });
+      assert.match(early.html, /<head><title>&#xE000;head\uE001<\/title><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"/);
+    }
+  });
+
+  test("a value cannot use the place of a <Head> to hide the end of a <style> or <script>, or to change the order of heads", async () => {
+    for (const css of ["</sty\uE000h1\uE001le><script>alert(1)</script>", ["</sty\uE000h", "1\uE001le><script>alert(1)</script>"]]) {
+      assert.doesNotMatch((await rendered("Css", { css })).html, /<\/style><script>/);
+    }
+    assert.doesNotMatch((await rendered("Data", { text: "</scr\uE000h1\uE001ipt><img src=x>" })).html, /<\/script><img/);
+    const [key] = Object.keys(library.assets);
+    await assert.rejects(rendered("Css", { css: `<\uE000a${key}\uE001` }, { assets: "/style/" }), { code: "SS2006" });
+    assert.match((await rendered("Robots", { lang: "en\uE000h2\uE001" })).html, /content="noindex"/);
+  });
+
+  test("a style value cannot use a place to end its declaration", async () => {
+    const [key] = Object.keys(library.assets);
+    for (const color of ['"\\\uE000h1\uE001" "; position:fixed; x:"', `/* *\uE000a${key}\uE001; position:fixed; x:/* */`]) {
+      const style = /<p style="([^"]*)"/.exec((await rendered("Coloured", { color })).html)?.[1] ?? "";
+      const seen = style.replaceAll("&quot;", '"').replaceAll("&#xE000;", "\uE000");
+      assert.ok(seen === "" || isWholeValue(seen.slice("color:".length)), seen);
+    }
+  });
+
+  test("the hash of a style is the hash of the text that is written", async () => {
+    const { html, policy } = await rendered("Css", { css: "p{}x>\uE000head\uE001b{}\0" });
+    const written = (/<style>([^<]*)<\/style>/.exec(html)?.[1] ?? "").replaceAll("\0", "\uFFFD");
+    assert.deepEqual(policy.styles, [`'sha256-${createHash("sha256").update(written).digest("base64")}'`]);
+  });
+
+  test("a character of the private use area in a value is the same character in the page", async () => {
+    assert.match((await rendered("Early", { text: "\uE000 icon" })).html, /<title>&#xE000; icon<\/title>/);
+    assert.match((await rendered("Css", { css: 'i{content:"\uE000"}' })).html, /content:"\uE000"/);
   });
 
   test("pages rendered at the same time do not meet, and one page is the same bytes twice", async () => {

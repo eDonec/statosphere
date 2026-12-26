@@ -34,7 +34,6 @@ export interface ComponentReport {
 
 export interface Report {
   pages: readonly PageReport[];
-  // Of a library, which has no pages.
   components?: readonly ComponentReport[];
   budgets: BudgetReport;
 }
@@ -110,8 +109,7 @@ export function textReport(report: Report): string {
 }
 
 export function jsonReport(report: Report): string {
-  const { pages, components } = report;
-  return JSON.stringify({ ...(components === undefined ? { pages } : { components }), budgets: budgetsOf(report) }, null, 2);
+  return JSON.stringify({ ...report, budgets: budgetsOf(report) }, null, 2);
 }
 
 export function pageScript(

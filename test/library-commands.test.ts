@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { after, describe, test } from "node:test";
@@ -81,7 +81,6 @@ test("stato build --watch builds again after an edit, keeps the last output whil
     "../kit/tab.tsx": "export const Tab = () => <p>first tab</p>;\n",
   });
   made.add("library-watch");
-  const { symlinkSync } = await import("node:fs");
   symlinkSync(join(root, "..", "kit"), join(root, "node_modules", "kit"), "junction");
   const { lines, text, io } = capture();
   let stop = (): void => undefined;

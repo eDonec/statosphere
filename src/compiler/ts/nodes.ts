@@ -25,7 +25,6 @@ import {
   type JsxFragment,
   type JsxOpeningElement,
   type JsxSelfClosingElement,
-  type JsxSpreadAttribute,
   ModifierFlags,
   type Node,
 } from "typescript/ast";
@@ -261,7 +260,6 @@ export function isJsxAttribute(node: Node): node is JsxAttribute {
   return isTsJsxAttribute(node);
 }
 
-// Whether a tag of a component stands outside every component function, where a helper function or a constant gives it.
 export function givesComponents(tree: SourceFile): boolean {
   let found = false;
   walk(tree, (node) => {

@@ -1,6 +1,6 @@
 import type { Diagnostic, DiagnosticCode } from "./index.ts";
 
-export function docsLink(code: DiagnosticCode): string {
+function docsLink(code: DiagnosticCode): string {
   return `https://statosphere.dev/diagnostics/${code.toLowerCase()}`;
 }
 

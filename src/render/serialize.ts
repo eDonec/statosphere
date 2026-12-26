@@ -2,6 +2,7 @@ import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { nameIn, type RenderContext, reportOnce, stateOf } from "./context.ts";
 import { escapeAttribute, join, map, type Part } from "./html.ts";
+import { inert } from "./tokens.ts";
 
 type Refused = { bad: string; found: string };
 export type Serialised = { json: string } | Refused;
@@ -150,7 +151,7 @@ export function $c(
   measure(ctx, file, at, json);
   data.write = (html) => {
     const text = `${[json.slice(0, -1), ...data.positions.map((places) => JSON.stringify(places))].join(",")}]`;
-    const written = `<script type="application/json" data-d>${text.replaceAll("<", "\\u003c")}</script>`;
+    const written = `<script type="application/json" data-d>${inert(text.replaceAll("<", "\\u003c"), "\\ue000")}</script>`;
     stateOf(ctx).captured(id, text, written);
     return html + written;
   };

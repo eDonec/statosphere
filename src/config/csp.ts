@@ -14,9 +14,11 @@ export const defaultPolicy: CspDirectives = {
 
 const scriptDirectives: ReadonlySet<string> = new Set(["default-src", "script-src", "script-src-elem", "script-src-attr"]);
 
+export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
 export function policyProblem(value: unknown): string | undefined {
   if (value === false) return undefined;
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return "must be an object of directives, or false for no policy";
+  if (!isRecord(value)) return "must be an object of directives, or false for no policy";
   for (const [name, sources] of Object.entries(value)) {
     if (!/^[a-z][a-z-]*$/.test(name)) return `has no directive "${name}": a directive is written in lower case, such as "connect-src"`;
     if (sources === false) continue;
