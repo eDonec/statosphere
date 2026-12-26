@@ -61,22 +61,24 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | `src/build/library.ts`, `src/build/library-manifest.ts`, `src/config/library.ts`, `src/config/define.ts` | Modify | The option and the manifest |
 | `src/dev/browser/patch.ts`, `src/dev/browser/roots.ts` | Create | The difference of two trees, and the live roots, out of `client.ts` |
 | `src/dev/browser/client.ts` | Modify | Uses them |
+| `src/compiler/html-tables.ts` | Modify | `data-h` was in SPEC 7.5 and not in the table, so nothing refused it |
 | `src/mount/index.ts`, `src/mount/hole.ts`, `src/mount/mount.ts`, `src/mount/window.ts`, `src/mount/frame.ts`, `src/mount/tsconfig.json` | Create | `statosphere/mount` |
-| `examples/block-kit/editor/` | Create | The editor |
+| `examples/block-kit/editor/`, `examples/block-kit/src/editor.tsx` | Create | The editor, and the component it mounts: a block under the theme of the page |
+| `examples/block-kit/src/blocks/`, `package.json` and `stato.config.ts` of the example | Modify | Texts that take a hole; React, as its own development dependency |
 | `test/puck/`, `scripts/upstream-suites.ts` | Create, modify | The prototype |
-| `test/library-mount.test.ts`, `test/browser/mount.spec.ts`, `test/browser/editor.spec.ts` | Create | Their tests |
-| `test/invariants.test.ts`, `test/library-config.test.ts`, `test/library.test.ts`, `test/fixtures.test.ts`, `fixtures/removable/` | Modify, create | What `statosphere/mount` imports; the option; what emit-client writes |
-| `package.json`, `tsconfig.json`, `biome.json` | Modify | The entry point and its project |
+| `test/library-mount.test.ts`, `test/helpers/mount-page.ts`, `test/browser/mount.spec.ts`, `test/browser/editor.spec.ts` | Create | Their tests |
+| `test/invariants.test.ts`, `test/library-config.test.ts`, `test/fixtures.test.ts`, `test/stores.test.ts`, `test/browser/hosts.ts` | Modify | What `statosphere/mount` imports; the option; the usage record without its hashes; the editor is built with the rest |
+| `package.json`, `tsconfig.json`, `tsconfig.check.json`, `biome.json` | Modify | The entry point and its project |
 | `docs/libraries.md`, `docs/reference/config.md`, `docs/code-notes.md`, `Architecture.md`, `README.md` | Modify | The documents |
 
 ## Diagnostics and fixtures
 
-No new code.
+No new code. `SS1012` now refuses `data-h` too.
 
 ## Tasks
 
 1. Render code without Node, from the invariant.
-2. `removable` in emit-client, from its fixture.
+2. `removable` in emit-client, from the test of its text in `test/library-mount.test.ts`.
 3. The option, the chunks and the manifest, from `test/library-mount.test.ts`.
 4. The patcher and the roots out of the dev client, with its own tests unchanged.
 5. `mount` and `hole`, from `test/browser/mount.spec.ts`.

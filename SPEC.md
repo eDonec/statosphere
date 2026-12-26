@@ -242,7 +242,7 @@ export default defineConfig({
 | `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links: one inline rule on every page, for links under `base`, at `moderate` eagerness. A build only |
 | `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin    |
 | `workers`        | `"auto"`      | The most render workers a build opens, a whole number of at least 1. `"auto"` allows one per processor less one ([section 17.1](#171-steps)) |
-| `library`        | none          | Builds a library instead of a site: `{ entries }`, and `mount` from Milestone 11 ([section 17.8](#178-libraries)) |
+| `library`        | none          | Builds a library instead of a site: `{ entries, mount }` ([section 17.8](#178-libraries)) |
 
 The config file is bundled with esbuild on its own, before the site's builds, so it may be TypeScript.
 
@@ -1743,8 +1743,8 @@ export default defineConfig({
 | -------------------- | --------------------------------------------------------------------------------------------------------- |
 | `<entry>.js`         | One per entry: a module with the exports of its source file, whose components are the server variant ([16.3](#163-server-variant)) |
 | `chunks/`            | The modules the entries share, so that a component imported through two entries is one function           |
-| `<assetsDir>/`       | The client chunks, stylesheets and assets, with a content hash in each name                               |
-| `stato-library.json` | The library manifest: for each live component and behaviour its id, name, chunk and the chunks that one imports; for each component module its stylesheets and the length of each line of its source; the assets; the files each file loads later; the options a page entry needs; the name of the package and the version of the format. It names files by their path inside `<assetsDir>` |
+| `<assetsDir>/`       | The client chunks, stylesheets and assets, with a content hash in each name. With `mount: true` also a second set of chunks, `<name>.mount-<hash>.js`, for an editor ([17.10](#1710-mounting-in-an-editor)) |
+| `stato-library.json` | The library manifest: for each live component and behaviour its id, name, chunk and the chunks that one imports; for each component module its stylesheets and the length of each line of its source; the assets; the files each file loads later; the options a page entry needs; with `mount: true` the chunks for an editor and the script that loads them; the name of the package and the version of the format. It names files by their path inside `<assetsDir>` |
 
 - The compiler, the diagnostics and the rules on output are those of a site: ids ([16.5](#165-component-ids-and-markers)), determinism ([16.6](#166-determinism)), a fresh folder swapped in on success ([17.1](#171-steps)). A library has a client chunk for every live component its entries reach, since no render says which are used.
 - `site` is not required. An option that is about pages (`site`, `base`, `srcDir`, `urls`, `entry`, `redirects`, `links`, `speculation`, `csp`, `publicDir`, `workers`, and the page budgets) is refused beside `library`, and so is `scripts: "inline"`. `css: "split"` gives each component module its stylesheet and `"site"` one for the library. With `"split"`, a stylesheet that no component module brings is an error, because no page would link it.
@@ -1779,7 +1779,7 @@ const { html, files } = await renderPage(library, Page, { content }, { assets: "
 
 ### 17.10 Mounting in an editor
 
-Milestone 11. An editor shows the page its user is building with the same components that will be published, and changes their props as the user works. `mount` renders one component of a library into an element of the editor's page:
+An editor shows the page its user is building with the same components that will be published, and changes their props as the user works. `mount` renders one component of a library into an element of the editor's page:
 
 ```ts
 import { hole, mount } from "statosphere/mount";
@@ -1793,30 +1793,34 @@ This is a tool for editors. No page that `stato build` or `renderPage` writes ho
 
 **Rendering**
 
-- The library's server modules run in the browser as they are, so the editor and the published page share one transform. The render code uses nothing of Node. A component that itself uses Node cannot be mounted.
-- The library is built with `library: { mount: true }`, which also writes the client chunks in a form that can be removed: each attach function returns its dispose function, as in dev ([18.3](#183-hot-reload)). They hold no dev checks, and `$dev` is `false`.
-- `mount` owns the children of the element it is given and touches nothing else. The editor links the stylesheets, which the manifest lists. `<Head>` content is left out.
+- The library's server modules run in the browser as they are, so the editor and the published page share one transform. The render code uses nothing of Node. A component that itself uses Node cannot be mounted, and neither can one that writes a whole document or one of a module the manifest does not list.
+- The library is built with `library: { mount: true }`, which also writes the client chunks in a form that can be removed: each attach function returns its dispose function, as in dev ([18.3](#183-hot-reload)). They hold no dev checks, and `$dev` is `false`. They stand beside the chunks a page loads and `files` of `renderPage` never lists them, so no page changes with the option. Without it `mount` rejects.
+- `mount` owns the children of the element it is given and touches nothing else. The editor links the stylesheets, which the manifest lists. `<Head>` content is left out, and `<noscript>` holds text, as in any page whose scripts run.
+- A live component attaches when its chunk has arrived, by its load strategy, as on a page. The eager ones that one call brings attach together, in document order. A chunk that does not arrive is reported as an error of the window, and the HTML stays.
+- A mount on an element that holds one takes its place, and the older one is disposed at once.
 - A mount is a tree of its own: a context provided in another mount does not reach it. Stores are shared by the mounts of one window. The ids of `$id()` carry a prefix that differs for each mount in a document.
 - An author's `<script>` in a mount does not run.
 
 **Updating**
 
 - `update` renders the component again with the new props, compares the new HTML with the last one, not with the live DOM, and applies the differences by the rules of the `html` diff ([18.3](#183-hot-reload)): what did not change keeps its elements, and a live root or behaviour whose HTML did not change keeps its state. One whose HTML changed is removed and attached again.
-- `mount` and `update` return promises. Without an `async` component they are settled before the browser paints. Of several updates in flight the last one asked for wins.
-- A component that throws rejects the promise and leaves the last good content in place.
+- `mount` and `update` return promises. Without an `async` component they are settled before the browser paints. When one settles the content is in place; its client chunks may still be loading. Of several updates in flight the last one asked for wins, and the promise of one that was overtaken resolves. An earlier one stands when the later fails.
+- When a script changed the content so that a difference has no place to go, the content is written again, with the holes kept.
+- `update` after `dispose` does nothing.
+- A component that throws rejects the promise and leaves the last good content in place. A diagnostic found at render rejects as in `renderPage`, with a `RenderPageError` ([17.9](#179-rendering-a-page-on-demand)). Warnings are left to `renderPage`.
 - `dispose` removes the content, runs the cleanups and undoes what each instance set up, by the table of [18.3](#183-hot-reload), with the same limits.
 
 **Holes**
 
-- `hole(name, { tag, class })` is a value for a prop that takes JSX. It renders one empty element with `data-h`, and the editor puts its own content there, such as a text field or a drop zone of its framework.
-- What is inside a hole is never read, compared or changed. A hole keeps its element from one update to the next while the component still renders its name, so a caret or a focus inside it survives an update that does not move it.
-- `onHoles` is called with the elements by name after a pass in which one came or went.
-- A name rendered twice in one mount is an error. So is a hole in `renderPage` or `stato build`.
-- Another component may be mounted in a hole. The editor removes it before the mount around it.
+- `hole(name, { tag, class })` is a value for a prop that takes JSX. It renders one empty element with `data-h`, a `<div>` unless `tag` says otherwise, and the editor puts its own content there, such as a text field or a drop zone of its framework.
+- What is inside a hole is never read, compared or changed. A hole keeps its element from one update to the next while the component still renders its name, so a caret or a focus inside it survives an update that does not move it. A hole that moves takes its content along; the focus and the caret in it stay only in a browser with `moveBefore`. Attributes the editor adds to the element stay. A hole that gets another name or another tag is another hole.
+- `onHoles` is called with a new `Map` of the elements by name after a pass in which one came or went. An error it throws is reported and stops nothing.
+- A name rendered twice in one mount is an error. So is a hole in `renderPage` or `stato build`, and one with a tag that holds nothing or that the HTML parser drops where it stands, such as a `<div>` in a `<tr>`.
+- Another component may be mounted in a hole. The editor removes it before the mount around it. A live one in a hole of a branch that starts hidden does not run, which is reported; `renderPage` refuses it too ([8.7](#87-conditional-rendering)).
 
 **Frames**
 
-- The element may be in another document of the same origin, such as the frame an editor draws its canvas in. Client chunks, and the wrappers that record what they set up, run in the window of that document: `document`, `window` and media queries are those of the frame, and the editor's own window is not changed.
+- The element may be in another document of the same origin, such as the frame an editor draws its canvas in. Client chunks, and the wrappers that record what they set up, run in the window of that document: `document`, `window` and media queries are those of the frame, and the editor's own window is not changed. A script of the library, loaded once into the document from `assets`, does this, so a policy that allows scripts from there is enough.
 - When that document is replaced, its mounts are gone, and the editor mounts again.
 
 ## 18. Dev server
@@ -2077,7 +2081,7 @@ SS1102  src/components/cart.tsx:14:5
 - **Secrets.** Client code cannot reach `process.env`. A capture tainted by a non-`PUBLIC_` variable is refused. The check follows direct assignments in the component body; it is a guard against accidents, not a proof.
 - **Named elements.** A browser lets a form control named `x` stand in for the property `x` of its `<form>`, and an `<img>`, `<form>`, `<iframe>`, `<embed>` or `<object>` named `x` for the property `x` of the document. Client code reads such properties (`previousElementSibling`, `activeElement`, `setAttribute`), so a `name` or `id` on these elements that comes from data the site does not control can stop a list from updating, though it cannot run code. Give such a value a prefix (`name={"qty-" + item.id}`); the compiler does not check it.
 - **Data islands** escape `<` so a value cannot close the script element.
-- **Mounts.** `mount` parses the HTML the render code wrote with `DOMParser` and moves nodes. That HTML went through the same escaping and `safeUrl` as a page. `raw()` markup in it is trusted as in a build, though a parsed `<script>` does not run; an event attribute inside it would ([17.10](#1710-mounting-in-an-editor)).
+- **Mounts.** `mount` parses the HTML the render code wrote in a document that runs and loads nothing, and moves nodes. That HTML went through the same escaping and `safeUrl` as a page. `raw()` markup in it is trusted as in a build, though a parsed `<script>` does not run; an event attribute inside it would ([17.10](#1710-mounting-in-an-editor)).
 - **CSP** is on by default. Scripts are allowed by hash and never by `'unsafe-inline'`; only `style` attributes are allowed inline ([17.6](#176-content-security-policy)).
 - **Storage** contents are parsed defensively and fall back to the initial value.
 - **Dev server** binds to `localhost` by default and serves only the project.
@@ -2149,7 +2153,8 @@ src/
   render/          HTML string helpers, escaping, render context, Head
   router/          route discovery, paths, redirects
   build/           the three esbuild builds (server, client and CSS), page finalising, CSP, report, manifest
-  library/         renderPage
+  library/         renderPage, and what it shares with mount
+  mount/           mount and hole, and the script that runs in the document of a mount
   dev/             HTTP server, events, dev client, overlay
   client/          the internal helpers: reconcile, safe-url, context, props, store
   test/            the public test helpers
@@ -2173,7 +2178,7 @@ Rules:
 - **Node 22 or later.**
 - Every module in `src/client/` has no top-level side effects and no module-level mutable state except one `WeakMap` each in `context` and `props`. The package declares `sideEffects: false`. A lint rule enforces this, because tree shaking depends on it.
 - `jsx.d.ts` (element and attribute types) is generated by a script from TypeScript's DOM library, with a hand-kept exception table, and checked in.
-- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types), `statosphere/jsx-runtime` (types only), `statosphere/test`, `statosphere/register`, `statosphere/library` (`renderPage`). Milestone 11 adds `statosphere/mount`. The compiler's API is internal until 1.0.
+- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types), `statosphere/jsx-runtime` (types only), `statosphere/test`, `statosphere/register`, `statosphere/library` (`renderPage`), `statosphere/mount` (`mount`, `hole`). The compiler's API is internal until 1.0.
 - The package also exports `statosphere/render`, which emitted server code imports. It is internal, and site code must not import it.
 
 ## 25. Size and speed budgets
@@ -2246,7 +2251,7 @@ Type queries cross a process boundary to the native compiler. A spike measured t
 
 Milestone 8 measured edits at 348 ms without plugins and 370 ms with them (2026-12-25). Milestone 9 brought them under the target; its file holds the figures. The edits measured change a page, the markup of a component and a handler. An edit that changes what other modules can see of a module, such as the type of a prop, compiles its importers again and takes about 310 to 370 ms at the median on the bench site, where one component has 40 of them ([18.1](#181-architecture)).
 
-Two targets are for programs that use a library, the second from Milestone 11:
+Two targets are for programs that use a library:
 
 | Measure                                                                  | Target                                              |
 | ------------------------------------------------------------------------ | --------------------------------------------------- |
@@ -2254,6 +2259,8 @@ Two targets are for programs that use a library, the second from Milestone 11:
 | `update` of one mounted component to the changed DOM, 95th percentile    | under 16 ms, one frame                              |
 
 The first is measured by hand on a page of all the blocks of litetile ([26](#26-milestones)), both sides in production mode. In Milestone 9 that page took 3.4 to 3.5 ms against 4.1 to 4.2 ms, through the test helper and without a document head (2026-12-25). Milestone 10 measured `renderPage` itself on the same port, built as a library: all 103 blocks and site parts in a whole document of 459 KB with its head, against the React source of the same day under React 19.3.1. It took 3.8 to 4.2 ms against 4.6 to 4.9 ms to the bytes, and 3.2 to 3.4 against 3.3 to 3.6 ms for the string alone, at the median of 1,000 pages for each side, in three runs with both sides in one process and three with each in its own (2026-12-26). Both write the same DOM but for two `data-` attributes that are `""` here and `"true"` there, and one image preload that React adds. Milestone 12 measures it again on the finished port.
+
+The second was measured in Milestone 11 in the editor of `examples/block-kit`, whose blocks are small, from the input event of a prop in its side panel to the changed DOM in the canvas, React included: 1.4 ms at the median and 1.9 ms at the 95th percentile of 400 changes, and 7.9 and 11.1 ms with the processor slowed four times, in headless Chromium (2026-12-26). Milestone 12 measures it on the blocks of litetile.
 
 ### 25.4 Speed in the browser
 
@@ -2354,7 +2361,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 **Milestones 10 to 13** lead to the first release. Its condition is the owner's: StatoSphere must first be able to replace React in litetile, a site builder, in everything litetile renders for its customers. That is its blocks, the pages its publisher writes, their previews, and the same blocks inside its editor. The dashboard and the editor around the canvas stay in React. A trial on a copy of its blocks (2026-12-25) compiled all 100, after renamed attributes and a few dozen edits by hand, and gave the markup React gives but for harmless differences and the image preloads React adds, so what is missing is ways to use components outside `stato build`, more than language.
 
 - **M10** comes first because M11 and M12 both stand on a built library. `examples/block-kit` has what the trial met: blocks chosen by data from a map, blocks inside blocks, spreads, helper functions that return JSX, a live component and a behaviour. The Vitest check runs with the suites of `npm run upstream`, because Vitest is not a dependency of this repository.
-- **M11** holds the largest risk, so it starts with a prototype on a real Puck canvas: one block with a text edited in place and one with a drop zone. The prototype answers questions 10 and 11 of [28.1](#281-open), and [17.10](#1710-mounting-in-an-editor) is corrected from it before the rest is built.
+- **M11** holds the largest risk, so it starts with a prototype on a real Puck canvas: one block with a text edited in place and one with a drop zone. The prototype answered two open questions ([28.2](#282-decided)) and stays as a suite of `npm run upstream`, because Puck is not a dependency of this repository.
 - **M12** is work in both repositories. In litetile: port the blocks and the renderer, make rendering asynchronous, host mounts in its canvas, and write the preload links for images that React added by itself. Until the switch its publisher can render a page both ways, and the two must parse to the same DOM except for differences the milestone file lists. Its behaviours may stay as they are. Publisher, previews and canvas switch together, because they share the blocks. Here: only what the port shows to be missing, each decided in this document first. A switched page loads no more script than before.
 - **M13** publishes. Every error of the compiler links to a page of the documentation site, so the site is live before the package is.
 
@@ -2393,9 +2400,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 7. **Internationalisation.** Whether the `[locale]` pattern is enough or routing needs to know about languages (alternate links, per-locale 404s).
 8. **Reserved attribute prefix.** `data-c`, `data-r` and the others are short but could collide with a site's own attributes. `SS1012` reports the collision; a configurable prefix would avoid it.
 9. **Live components in conditional branches.** A branch cannot contain a live root (`SS1320`), so `{data && <Results data={data} />}` with a live `Results` is refused and the markup must be host elements or sit under a `hidden` binding. Supporting it needs the page entry to attach roots inside templates, and a child that tolerates being rendered before its live props have a value.
-10. **Holes under a real editor.** Whether a text edited in place and a drop zone of Puck work inside a hole of a mount, in its frame, with the caret, dragging and undo intact, and whether client chunks can be loaded into that frame. The prototype of M11 answers it ([17.10](#1710-mounting-in-an-editor)).
-11. **State across an update of a mount.** An update that changes the HTML of a live root resets it, so a tab block goes back to its first tab when its user edits a label in a side panel. Whether that is good enough in an editor, or the state must be kept, which is question 2 again. The prototype of M11 shows how often it happens.
-12. **The first release.** Its version number, given that this document calls M0 to M6 "1.0"; the npm account that owns the package; and whether the documentation site is built with StatoSphere. Needed before M13.
+10. **The first release.** Its version number, given that this document calls M0 to M6 "1.0"; the npm account that owns the package; and whether the documentation site is built with StatoSphere. Needed before M13.
 
 ### 28.2 Decided
 
@@ -2665,3 +2670,18 @@ The answers below were chosen by Milestone 10 with the owner away. Each is a pro
 - **Who writes `<head>`.** Any component of the page ([17.9](#179-rendering-a-page-on-demand)).
 - **The default policy when assets have their own origin.** It allows that origin ([17.9](#179-rendering-a-page-on-demand)).
 - **Where an entry and the assets may be.** An entry outside `outDir`, the assets in a folder of their own ([17.8](#178-libraries)).
+
+The answers below were chosen by Milestone 11 with the owner away. Each is a proposal until the owner merges its pull request, and `docs/milestones/m11-mounting.md` gives the other option of each.
+
+- **Holes under a real editor.** They work. In Puck 0.24.3, in its frame, a text edited in place keeps its caret, a drop zone takes blocks from its palette and from elsewhere on the page, and undo brings them back. Client chunks run in that frame. `npm run upstream -- puck` holds it ([17.10](#1710-mounting-in-an-editor)).
+- **State across an update of a mount.** A live root whose HTML changed is reset, as in dev; every other one keeps its state, also when its block moves within its element. In the prototype that happens when the user changes a prop of that very block, and not when they edit the text, a prop or the blocks around it. A block dragged into another drop zone is mounted anew, because React makes a new element for it. Keeping the state there stays question 2 ([17.10](#1710-mounting-in-an-editor)).
+- **When a mount is ready.** Its promise settles with the content in place, before the client chunks have arrived ([17.10](#1710-mounting-in-an-editor)).
+- **A second mount on one element.** It takes the place of the first, because React runs an effect twice in development ([17.10](#1710-mounting-in-an-editor)).
+- **Updates that overtake each other, and one after `dispose`.** Their promises resolve ([17.10](#1710-mounting-in-an-editor)).
+- **A hole that moves.** It keeps its content, and its focus only where the browser has `moveBefore` ([17.10](#1710-mounting-in-an-editor)).
+- **A hole with another name or tag.** Another hole ([17.10](#1710-mounting-in-an-editor)).
+- **What cannot be mounted.** A whole document, and a component the manifest does not list ([17.10](#1710-mounting-in-an-editor)).
+- **Diagnostics of a mount.** The error of `renderPage`; no warnings ([17.10](#1710-mounting-in-an-editor)).
+- **Content that a script changed.** Written again, with the holes kept ([17.10](#1710-mounting-in-an-editor)).
+- **`<noscript>` in a mount.** Text ([17.10](#1710-mounting-in-an-editor)).
+- **Where the chunks for a mount go.** Beside those of a page, under names of their own, so that a page never carries the code that removes ([17.10](#1710-mounting-in-an-editor)).

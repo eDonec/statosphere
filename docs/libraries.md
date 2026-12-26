@@ -194,6 +194,49 @@ What to know:
 - **One version.** Build the library with the version of `statosphere` the program uses.
 - **Keep old files.** A page published last month names the files of that build. Keep them until you publish the page again.
 
+## An editor
+
+A site builder shows the page while its user changes it. `mount` renders one component into an element of the editor, in the browser, with the code that writes the published page. Build the library with `mount: true`:
+
+```ts
+export default defineConfig({
+  library: { entries: { index: "src/index.ts" }, mount: true },
+});
+```
+
+```js
+import { Text } from "my-blocks";
+import library from "my-blocks/stato-library.json";
+import { hole, mount } from "statosphere/mount";
+
+const text = hole("text", { tag: "span" });
+const mounted = await mount(library, element, Text, { text }, {
+  assets: "/blocks/",
+  onHoles: (holes) => holes.get("text")?.append(field),
+});
+
+await mounted.update({ text });
+mounted.dispose();
+```
+
+| Call | Does |
+| ---- | ---- |
+| `mount(library, element, component, props, options)` | Writes the component into the element, in place of what is there. `assets` is the URL of the folder with the library's files, all of `dist/_stato` |
+| `update(props)` | Renders again and changes only what differs. A live component whose HTML did not change keeps its state |
+| `dispose()` | Empties the element and stops what the components started: timers, listeners, observers, sockets and effects |
+| `hole(name, { tag, class })` | A value for a prop that takes JSX. It leaves an empty element for the editor's own content: a text field, a drop zone, another mount |
+| `onHoles(holes)` | Called with a `Map` from the names to their elements when one came or went |
+
+What to know:
+
+- **Holes keep what you put in them.** An update never looks inside, so the caret of a text field stays where it is. A prop that takes a hole needs a type that allows one, such as `JSX.Element | string`.
+- **Load the stylesheets yourself.** Their names are in `library.stylesheets`.
+- **A frame works.** The element may be in an `<iframe>` of the same origin. The components then run in the frame, so media queries are those of the frame.
+- **With React,** call `mount` in an effect, `dispose` in its cleanup, and put your own elements into the holes with `createPortal`. `examples/block-kit/editor` is a small editor made this way, with a canvas in a frame, moves and undo.
+- **A click in a hole** reaches React through the tree of components and not through the elements around the hole, so listen on an element around the whole canvas, and use `event.target.closest`.
+- **The promise settles when the content is there.** The scripts of live components follow, as on a page.
+- **A block that changes starts anew.** When an update changes the HTML of a live component, that one loses its state. The others do not.
+
 ## Helper functions
 
 `show` above is not a component: it is a function that returns JSX, and it may use components. Its expressions are evaluated when it is called, and the components in it are rendered in their place in the page. State, handlers and `ref` belong in a component.
