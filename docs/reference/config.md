@@ -213,4 +213,6 @@ export default defineConfig({
 
 `entries` maps the name of each output module to its source file: this one writes `dist/index.js`. `package.json` beside the config must have a `name`.
 
+`mount: true` also writes the scripts that [an editor](../libraries.md#an-editor) needs to show the components. No published page loads them. The default is `false`.
+
 A library has no pages, so these are errors beside it: `site`, `base`, `srcDir`, `urls`, `entry`, `redirects`, `links`, `speculation`, `csp`, `publicDir`, `workers`, `scripts: "inline"`, and every budget but `component`. `assetsDir` must be a folder of its own, because it is the one folder you serve.

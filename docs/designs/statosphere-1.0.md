@@ -697,7 +697,7 @@ SPEC.md is edited to match in M0.
 | M8B (after 1.0) | Native speed: the client-list emitter and `reconcile`, against js-framework-benchmark |
 | M9 (after 1.0) | Fast edits: the surface of a module, CSS beside the server build in dev, the resolve hook of the render worker |
 | M10 (after 1.0) | The library build and its manifest, `renderPage`, JSX outside a component, the test hook under Vitest |
-| M11 (after 1.0) | `mount`: the patching, disposing and recording of the dev client, shared with an editor; removable client chunks. Its target files are listed when its milestone file is written |
+| M11 (after 1.0) | `mount`: the patching, disposing and recording of the dev client, shared with an editor; removable client chunks |
 | M12 (after 1.0) | What the port of litetile shows to be missing |
 | M13 (after 1.0) | The release process and the documentation site |
 
@@ -2149,6 +2149,10 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/host-files.ts`   | M7 | Writes `_headers` and `_redirects` for `--emit`                                                            |
 | `src/build/library.ts`      | M10 | Builds a library: the CSS, a chunk for every live component, the entries, and the manifest |
 | `src/build/library-manifest.ts` | M10 | The type of `stato-library.json`, and the lengths of source lines that place an error without the source |
+| `src/library/render.ts` | M11 | What `renderPage` and `mount` share: the component written with a fresh context, and its diagnostics as an error |
+| `src/build/hash.ts`, `src/compiler/asset-token.ts` | M11 | The hashes that need `node:crypto`, out of `src/render/` |
+| `src/mount/index.ts`, `src/mount/hole.ts`, `src/mount/mount.ts`, `src/mount/window.ts`, `src/mount/tsconfig.json` | M11 | `statosphere/mount`: `mount` and `hole`, and the loading of client chunks into the document of a mount |
+| `src/mount/frame.ts` | M11 | The script of a library that runs in that document: the wrappers of `record.ts`, and the import of chunks |
 | `src/library/render-page.ts`, `src/library/index.ts` | M10 | `statosphere/library`: `renderPage`, from the manifest to a finished page |
 | `src/build/stack-map.ts`    | M7 | Rewrites the frames of an error thrown by server code to the author's files (SPEC.md 16.7), from a second build with maps made only when an error needs it. A part of its own, because the build and the dev server both use it |
 
@@ -2236,6 +2240,9 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/hosts.ts`            | M0 | Builds `examples/site`, then starts and stops `python3 -m http.server`, `busybox httpd -f -p <port>` and `stato preview --level 2` on the build output, each on a free port. When a host program is missing, as on Windows, its tests are skipped with a message that names the program. When the `CI` environment variable is set, a missing program is an error and not a skip                    |
 | `test/outside.test.ts`, `test/library-config.test.ts`, `test/library.test.ts`, `test/library-commands.test.ts`, `test/render-page.test.ts`, `test/helpers/library.ts` | M10 | JSX outside a component; the option; the build and its manifest; the commands; `renderPage` |
 | `test/block-kit.test.ts`, `test/browser/block-kit.spec.ts` | M10 | Build and publish `examples/block-kit`: the same bytes twice, and the pages on both reference hosts |
+| `test/library-mount.test.ts`, `test/helpers/mount-page.ts`, `test/browser/mount.spec.ts` | M11 | The chunks for a mount and the manifest; every rule of `mount` and `hole` in three browsers, under a policy |
+| `test/browser/editor.spec.ts` | M11 | Drives `examples/block-kit/editor/` and compares its canvas with the published page |
+| `test/puck/` | M11 | The Puck editor the suite `puck` of `scripts/upstream-suites.ts` bundles and drives |
 | `test/vitest/`                     | M10 | The project the suite `vitest` of `scripts/upstream-suites.ts` installs and runs |
 | `test/browser/todomvc.spec.ts`, `test/browser/js-framework-benchmark.spec.ts` | after M6 | Drive the two examples in three browsers, offline, with what the upstream suites ask |
 | `test/browser/edge-cases.spec.ts`, `test/browser/reconcile-orders.spec.ts` | after M6 | Edge cases of escaping, controls, events and rows, chosen from the test lists of React, Solid and Svelte, and every order of a small list with each focus |
@@ -2343,6 +2350,7 @@ A diagnostics folder has one of three shapes:
 | `examples/ui-kit/package.json`                   | M7 | A source package with `"statosphere": true`                               |
 | `examples/ui-kit/src/notice.tsx`                 | M7 | One component the reference site imports from that package                  |
 | `examples/ui-kit/src/notice.css`                 | M7 | Its stylesheet, for CSS that comes from a package |
+| `examples/block-kit/editor/`, `examples/block-kit/src/editor.tsx` | M11 | A small editor in React: its canvas in a frame, texts and drop zones in holes, props, moves, removal and undo |
 | `examples/block-kit/`                            | M10 | A library of blocks chosen by data, its content as JSON, and `publish.ts`, which writes its pages with `renderPage` |
 
 #### 17. `docs/` and its generator

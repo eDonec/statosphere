@@ -290,6 +290,7 @@ Terms are defined in `SPEC.md` section 3.
 - A flush that throws resets `$busy` and leaves `$dirty`, as the sketch in the milestone file does: what an effect assigned before the throw has not reached the page, and the next flush writes it.
 - `copyCode` puts run and `await` rewrites before assignments, because they can span the same range and the first of equal ranges is the outer one.
   In dev the order is the body of a waiting function (`waitRewrites`), the runs, the `await`s (`awaitRewrites`), then the rest.
+- `dev` and `removable` in the component model are two things. `removable` makes attach return its dispose function and names the running instance; `dev` adds the checks and the readable ids. A dev build has both, a chunk for a mount only the first, a page neither.
 - The dev form names the running instance to the dev client: `const $me = $instance();` comes first in attach, the flush is `$me.bind(…)`, and an `async` function with an `await` (`ComponentModel.waits`) becomes `{ const $run = $me.enter(); try { … } finally { $run.leave(); } }` with each `await x` written `$run.back(await $run.leave(x))`.
   A rejected `await` skips `back`, so a `catch` or `finally` block it can lead to starts with `$run.back();`. That rewrite covers the block's `{`, because an empty range is dropped when another rewrite starts at the same place.
   Nothing here adds a promise or a tick, so dev keeps the order of a build.
@@ -617,9 +618,26 @@ Terms are defined in `SPEC.md` section 3.
 - `libraryFormat` in `src/build/library-manifest.ts` goes up with any change to the manifest or to what emitted server code asks of `statosphere/render`. A library is built by one version and rendered by another, and this number is all that tells.
 - The address of an asset is a token, `\uE000a<hash>\uE001` (`assetToken`), because it is known only at render. `finish` fills it in and notes the asset as used. Client code uses `new URL("…", import.meta.url)` instead, only when `buildClient` is given `library: true`: the test hook builds one chunk in memory, where that address means nothing. A token must reach the HTML whole, so a component that cuts up or encodes the address of an asset gets a broken one.
 - A CSS file of a library names its images relative to itself, so `css-graph.ts` sets no `publicPath`. The manifest's `uses` lists what a file loads later: the images of a stylesheet, the chunks and assets of a chunk. `renderPage` follows it to fill `files`.
+- With `mount: true` the client build runs a second time with every component `removable` (`removableForm` in `library.ts`). It is a build of its own so that no page shares a chunk with it: esbuild would move code both need into one file, and the bytes of a page would follow the option. `test/library-mount.test.ts` compares the files with and without the option.
+- `mount.frame` in the manifest is found by `frameEntryPath` in esbuild's metafile, which names the resolved path of a virtual entry, not the name it was asked for.
 - A module of a library notes itself for its JSX outside a component even when it has no component by name, as `export default () => <html>…`, so that its stylesheet reaches the page.
 - The manifest holds the length of each source line, not the source, so `renderPage` can give line and column (`placeOf`).
+- `src/library/render.ts` is what `renderPage` and `mount` share, and returns the result itself, not a promise, when no component is async. `mount` depends on that: the content is then in place before the call returns.
 - The names in a library's ids are the package name and the path from the config file, as in a source package. The name comes from `package.json`, so a rename changes every id.
+
+### Mounts
+
+- `src/mount/` runs in an editor's browser, in its own TypeScript project, and shares the patching (`patch.ts`), the live roots (`roots.ts`) and the record (`record.ts`) with the dev client. `patch.ts` and `roots.ts` know neither the overlay nor events, and get what differs as options.
+- `frame.ts` is not part of the editor's bundle. It is a file of the library that `window.ts` loads with a `<script type="module">` into the document of the mount, because an `import()` runs in the window of the code that calls it: chunks imported from the editor would see the editor's `document`. It leaves itself in a `Map` at `Symbol.for("statosphere.mount")`, by file name, since two libraries may share a document.
+- The HTML is parsed with `innerHTML` in a document of `createHTMLDocument`, on an element with the tag of the one mounted into, because `<tr>` parses only in a table. Nothing runs or loads there. That document has scripts off, so `<noscript>` is turned back into text (`closeNoscripts`).
+- A hole must reach the parsed tree: a `<div>` in a `<tr>` is moved or dropped by the parser, and the editor would wait for a hole that never comes. `parse` compares the names rendered with the names found.
+- The live element of a hole is kept in `patcher.holes` and put in the place of the new, empty one, also when everything around it is replaced. `moveBefore` keeps the focus, and throws when the new place is not connected, so the new content is inserted first and the holes are moved into it after.
+- The attributes of a hole's element are compared with those of the last HTML, as everywhere, so what an editor adds to it stays.
+- The content of a `<template>` belongs to a document with no window. A mount in a hole of a hidden branch therefore takes its base address from the editor's window, and a live component there is reported.
+- `order` and `shown` in `mount.ts` decide between updates in flight: a result is dropped when a later one is already in place, not when a later one was only asked for, so one that fails leaves the earlier.
+- Ids of `$id()` start with `s<n>_`, where `n` counts the mounts of a document. It differs from what the page gets, `s<n>`, and an editor must not store it.
+- React mounts an effect twice in development, and the second `mount` comes before the promise of the first has settled. `mounted` holds the dispose function from the start for that reason.
+- The canvas and the published page can differ in the order of attributes and in `data-enhanced`; `test/browser/editor.spec.ts` compares them without either.
 
 ## Dev server
 
@@ -864,6 +882,7 @@ Terms are defined in `SPEC.md` section 3.
   Exceptions: none.
   Source: SPEC 24.
 
+- The suite `puck` of `scripts/upstream-suites.ts` bundles `test/puck/src/` with Puck and React in `.tmp/upstream/puck/` and drives it with `test/puck/drive.ts`. Its overlay takes the clicks of the pointer, so the test clicks the buttons of a block by script. A drag needs a pause before the first move and before the drop, because Puck decides after a delay.
 - `scripts/upstream-suites.ts` runs the tests of two other projects, unchanged but for the two lines below, at the commits it names. Their packages are installed in their own checkout under `.tmp/upstream/`, so Cypress and the rest are no dependency of this repository.
   Why: a copy of a suite drifts from it, and a pass then proves little. The specs `todomvc.spec.ts` and `js-framework-benchmark.spec.ts` ask the same in three browsers and offline, which is why they are in the gate and the script is not.
 - The TodoMVC suite at that commit cannot pass for any app that stores its todos: it calls `reset` on a spy, which its version of Cypress no longer has, and after a reload it goes on with rows of the page before. Its own `knockoutjs` app fails the same three tests. `todomvcRepairs` renames the call and looks the rows up again, changes no assertion, and stops the run when a line it repairs is not there exactly once. Upstream leaves these checks out for the apps it maintains; stato runs all 29.
@@ -873,8 +892,18 @@ Terms are defined in `SPEC.md` section 3.
 - `statosphere/library` imports its own code and `node:crypto`, and nothing else, statically or dynamically.
   Why: a program renders pages with no compiler, bundler, process or worker, and `renderPage` reads no file (SPEC 17.9); one import of a shared build module could bring all of them in.
   Enforced by "what statosphere/library imports" (`test/invariants.test.ts`), over the import graph esbuild reports for `src/library/index.ts`, and by the modules a program really loads (`test/render-page.test.ts`); guarded by the case beside the first.
-  Exceptions: `node:crypto`, for the hashes of a policy and the keys of assets.
+  Exceptions: `node:crypto`, for the hashes of a policy.
   Source: SPEC 17.9.
+- `src/render/` and `statosphere/mount` import nothing of Node.
+  Why: the render code runs in an editor's browser (SPEC 17.10), where a bundler stops at a `node:` import.
+  Enforced by "the render code, which also runs in an editor" (`test/invariants.test.ts`), over the import graph esbuild reports; guarded by the case beside it.
+  Exceptions: none.
+  Source: SPEC 17.10.
+- No page of the output holds `data-h`, and no chunk for a mount holds `innerHTML`.
+  Why: a hole is a place in an editor, and the chunks for a mount are generated client code like any other (SPEC 17.10 and 21).
+  Enforced by `markerProblems` (`test/invariants.test.ts`), guarded by the case beside it, and by `test/library-mount.test.ts`.
+  Exceptions: `src/mount/mount.ts` itself parses with `innerHTML`, in a document that runs nothing.
+  Source: SPEC 7.5, 17.10 and 21.
 
 ## Tooling and CI
 
