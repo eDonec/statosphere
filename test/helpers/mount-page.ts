@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { build as bundle } from "esbuild";
 import { libraryFiles, buildOk } from "./library.ts";
@@ -72,8 +72,9 @@ export function Box({ children }: { children?: JSX.Element | string }) {
 }
 export const Marked = ({ text }: { text: string }) => <a class="marked" use={mark.with({ text })}>{text}</a>;
 export const Lazy = ({ label }: { label: string }) => <div><div style="height: 5000px"></div><Counter label={label} load="visible" /></div>;
-export function Breaker({ text }: { text: string }) {
-  return <div class="breaker"><i>{text}</i><button onClick={(event) => event.currentTarget.parentElement?.replaceChildren("gone")}>break</button></div>;
+export function Fold({ children, start = false }: { children?: JSX.Element | string; start?: boolean }) {
+  let open = $state(start);
+  return <section class="fold"><button class="unfold" onClick={() => (open = !open)}>{open ? "close" : "open"}</button>{open && <div class="inside">{children}</div>}</section>;
 }
 `,
   "src/mark.client.ts": `
@@ -127,7 +128,7 @@ export interface MountPage {
 
 export async function openMountPage(name: string): Promise<MountPage> {
   const root = writeSite(name, libraryFiles({ ...mountFiles, "kit.js": kit }, "", "@acme/mounted"));
-  await writeConfig(root);
+  writeFileSync(join(root, "stato.config.ts"), 'export default { library: { entries: { index: "src/index.ts" }, mount: true } };\n');
   await buildOk(root);
   const { outputFiles } = await bundle({ entryPoints: [join(root, "kit.js")], bundle: true, format: "esm", platform: "browser", write: false, logLevel: "silent" });
   const script = outputFiles[0]?.contents ?? new Uint8Array();
@@ -151,9 +152,4 @@ export async function openMountPage(name: string): Promise<MountPage> {
       removeSite(name);
     },
   };
-}
-
-async function writeConfig(root: string): Promise<void> {
-  const { writeFile } = await import("node:fs/promises");
-  await writeFile(join(root, "stato.config.ts"), 'export default { library: { entries: { index: "src/index.ts" }, mount: true } };\n');
 }

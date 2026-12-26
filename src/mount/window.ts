@@ -24,6 +24,7 @@ export interface ChunkUrls {
 const chunksOf = new WeakMap<Document, Map<string, Chunks>>();
 
 function loadFrame(document: Document, url: string): Promise<Frame> {
+  if (document.defaultView === null) return Promise.reject(new Error("A live component is mounted in an element with no window, such as a hole in a branch that is hidden, so it does not run there. `renderPage` refuses it too."));
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.type = "module";
