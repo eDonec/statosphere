@@ -1,9 +1,11 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
+import { context } from "esbuild";
 import { copySite, repoRoot } from "../test/helpers/site.ts";
+import { drivePuck } from "../test/puck/drive.ts";
 
 interface Upstream {
   url: string;
@@ -65,7 +67,7 @@ function installOnce(root: string, install: () => void): void {
   cpSync(join(root, ".git", "HEAD"), stamp);
 }
 
-function buildExample(example: Suite, base: string): string {
+function buildExample(example: Suite | "block-kit", base: string): string {
   const root = copySite(`upstream-${example}`, join(repoRoot, "examples", example), ["dist", "node_modules"]);
   run(process.execPath, [cli, "build"], { cwd: root, env: { EXAMPLE_BASE: base } });
   return root;
@@ -243,7 +245,38 @@ async function vitest(): Promise<void> {
   }
 }
 
-const suites = { todomvc, "js-framework-benchmark": benchmark, vitest } as const;
+async function puck(): Promise<void> {
+  const root = join(cache, "puck");
+  rmSync(root, { recursive: true, force: true });
+  cpSync(join(repoRoot, "test", "puck"), root, { recursive: true });
+  run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: root });
+  const kit = buildExample("block-kit", "/");
+  symlinkSync(repoRoot, join(root, "node_modules", "statosphere"), "junction");
+  symlinkSync(kit, join(root, "node_modules", "statosphere-example-block-kit"), "junction");
+  const out = join(root, "out");
+  cpSync(join(root, "src", "index.html"), join(out, "index.html"));
+  cpSync(join(kit, "dist", "_stato"), join(out, "_blocks"), { recursive: true });
+  const bundle = await context({
+    entryPoints: [join(root, "src", "main.jsx")],
+    bundle: true,
+    format: "esm",
+    outdir: out,
+    tsconfigRaw: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "react" } },
+    define: { "process.env.NODE_ENV": '"development"' },
+    logLevel: "warning",
+  });
+  const browser = await chromium.launch();
+  try {
+    await bundle.rebuild();
+    const { port } = await bundle.serve({ host: "127.0.0.1", port: await freePort(), servedir: out });
+    await drivePuck(await browser.newPage({ viewport: { width: 1500, height: 900 } }), `http://127.0.0.1:${port}/`);
+  } finally {
+    await browser.close();
+    await bundle.dispose();
+  }
+}
+
+const suites = { todomvc, "js-framework-benchmark": benchmark, vitest, puck } as const;
 const isSuite = (name: string): name is keyof typeof suites => Object.hasOwn(suites, name);
 
 const [mode, rounds, ...operations] = process.argv.slice(2);
