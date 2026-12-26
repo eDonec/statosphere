@@ -95,8 +95,22 @@ No new code. `SS2004` gets a wording for `renderPage`.
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
+| Exit test: `examples/block-kit` renders pages from stored JSON with no compiler running, on both reference hosts, with and without script, the same bytes twice | passes | Passes on `python3 -m http.server` in the three browsers. The busybox half was skipped on the laptop, where busybox is not installed; CI runs it |
+| JSX outside a component | `test/outside.test.ts`, `fixtures/outside-component/` | Passes |
+| The test hook under Vitest, with `npm run upstream` | passes | Passes, 4 tests with each of the pools `forks` and `threads`; the TodoMVC and js-framework-benchmark suites pass too |
+| `renderPage` on a page of 100 blocks against `renderToStaticMarkup` of React 19.3.1 | faster | 0.43 ms against 0.44 ms at the median, in each of four runs. By hand, on generated blocks of ten shapes: the trial blocks of litetile were not at hand. It was slower for a time, after the fix of L16, until the head place became plain characters |
+| Fixtures and byte ceilings | unchanged | Ceilings unchanged. One expected line changed, in `fixtures/head/layout.server.ts`: the text of the head place |
+| `npm run verify` | green | Every part passes on the final code: build, types and lint clean; 1880 unit tests, 2 skipped; 1238 browser tests with one worker, 230 skipped, mostly for busybox. Run whole, with the default workers, it failed on one test each time: the parity test in WebKit passes its 30 seconds under load. It takes 14 seconds alone, here and on `master`, and fails on `master` too under the same load |
+
+Known limits:
+
+- A helper that another module puts into a map or registry at run time is not followed when a parent decides whether to check what it owns (`docs/code-notes.md`).
+- `renderPage` does not notice a component of another library whose module has the same path in its package.
+- With an absolute `assets` on the page's own origin, the markup has the full address of an imported asset and a script has the path.
+- After a build that failed with a plain error and not a diagnostic, `--watch` learns of no new source package.
 
 ## Walked
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
+| 2026-12-26 | `feat/m10`, before its merge | The agent that built it | The reviews found that stored text could stand for a place of the build and so inject a script, which sites could do before M10 too; callbacks with a capital name taken for components; and live parents that took a helper's component for their own markup. Each has a test now. No person has used it with a real program |
