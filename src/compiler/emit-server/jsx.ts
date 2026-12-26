@@ -12,6 +12,7 @@ import {
   reactAttributeNames,
   valueElements,
   voidElements,
+  writesFalse,
 } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
 import {
@@ -423,7 +424,7 @@ function rawTextPieces(e: ServerEmit, tag: string, children: readonly Child[], p
 
 function constantAttribute(name: string, value: string | true): string {
   if (booleanAttributes.has(name)) return value === true || value !== "" ? ` ${name}` : "";
-  if (value === true) return name.startsWith("aria-") ? ` ${name}="true"` : ` ${name}=""`;
+  if (value === true) return writesFalse(name) ? ` ${name}="true"` : ` ${name}=""`;
   return ` ${name}="${escapeConstant(value, true)}"`;
 }
 

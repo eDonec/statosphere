@@ -1,5 +1,5 @@
 import { safeUrl } from "../client/safe-url.ts";
-import { booleanAttributes, isMediaUrl } from "../compiler/html-tables.ts";
+import { booleanAttributes, isMediaUrl, writesFalse } from "../compiler/html-tables.ts";
 import { fileForm, isInternal } from "../router/routes.ts";
 import { type RenderContext, stateOf } from "./context.ts";
 import { isPropertyName, isWholeValue } from "./css.ts";
@@ -40,7 +40,7 @@ export function $a(name: string, value: unknown): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string" && name === "class") return write(name, value);
   if (booleanAttributes.has(name)) return value ? ` ${name}` : "";
-  if (name.startsWith("aria-")) return write(name, String(value));
+  if (writesFalse(name)) return write(name, String(value));
   if (value === false) return "";
   if (value === true) return ` ${name}=""`;
   if (name === "class") return write(name, classList(value));

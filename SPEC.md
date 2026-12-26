@@ -443,10 +443,12 @@ The same rules apply at build time and to bindings in the browser.
 | -------------------------------------------- | -------------- | --------- | ------------------- | ----------------- |
 | HTML boolean (`hidden`, `disabled`, `open`…) | present        | absent    | absent              | present if truthy |
 | `aria-*`                                     | `"true"`       | `"false"` | absent              | string            |
+| `draggable`, `contenteditable`, `spellcheck`, `writingsuggestions` | `"true"` | `"false"` | absent | string |
 | `data-*`                                     | present, empty | absent    | absent              | string            |
 | Everything else                              | present, empty | absent    | absent              | string            |
 
 - HTML has no `value` attribute on `<select>` and `<textarea>`. At build time `value` on a `<select>` marks the matching `<option>` as `selected`, and `value` on a `<textarea>` is written as its text. A `<textarea>` with both `value` and children is a build error with no `SS` code.
+- The four names of the third row take the words `true` and `false` in HTML, and leaving them out means something else than `false`: an image without `draggable` can be dragged ([28.2](#282-decided)).
 - `hidden` is an HTML boolean, so `hidden="until-found"` renders as `hidden`.
 - `class` accepts a string, an array (falsy entries dropped, nested arrays flattened) or an object of `name: boolean`.
 - `style` accepts a string or an object. In the object form, keys are CSS property names as written in CSS, including custom properties: `style={{ "--progress": pct }}`. An entry whose key is no property name, or whose value would end its declaration or run into the next one (a `;` outside quotes and brackets, an unclosed quote, bracket or comment), is left out of the HTML, as `setProperty` ignores it in the browser. A string is written as it is.
@@ -2686,3 +2688,7 @@ The answers below were chosen by Milestone 11 with the owner away. Each is a pro
 - **`<noscript>` in a mount.** Text ([17.10](#1710-mounting-in-an-editor)).
 - **A first call that fails.** The element keeps what it held ([17.10](#1710-mounting-in-an-editor)).
 - **Where the chunks for a mount go.** Beside those of a page, under names of their own, so that a page never carries the code that removes ([17.10](#1710-mounting-in-an-editor)).
+
+The answers below were chosen by Milestone 12 with the owner away. Each is a proposal until the owner merges its pull request, and `docs/milestones/m12-litetile.md` gives the other option of each.
+
+- **`false` on an attribute that takes the word.** `draggable`, `contenteditable`, `spellcheck` and `writingsuggestions` are written `"true"` and `"false"`, like `aria-*`. Before, `draggable={false}` left the attribute out and `draggable={true}` wrote it empty, and HTML reads both as its default ([7.3](#73-attribute-values)).
