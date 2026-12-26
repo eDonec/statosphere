@@ -1,0 +1,10 @@
+.card {
+  padding: 1rem;
+  border: 1px solid;
+  border-radius: 0.5rem;
+  background: url("../assets/corner.svg") no-repeat top right;
+}
+
+.card-dark {
+  border-style: dashed;
+}
