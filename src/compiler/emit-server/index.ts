@@ -38,12 +38,15 @@ export interface EmitServerInput {
   model: ModuleModel | undefined;
   pageModule?: boolean;
   rootLayout?: boolean;
+  library?: boolean;
   treeOf(file: string): SourceFile;
 }
 
 export interface EmitServerResult {
   code: string;
   ranges: readonly CopiedRange[];
+  // Whether JSX outside a component notes this module on a page.
+  notes: boolean;
   diagnostics: readonly Diagnostic[];
 }
 
@@ -216,7 +219,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   });
   const headNames = headImportNames(tree);
   const { inTests, outside, outermost } = jsxOutsideComponents(tree, source, file, new Set(components));
-  const notesOutside = components.length > 0 && imports.length > 0;
+  const notesOutside = input.library === true || (components.length > 0 && imports.length > 0);
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
   const usedText = (fn: Node): string => {
     const reflects = liveStarts.get(fn.getStart())?.reflects ?? [];
@@ -409,6 +412,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const header = names.length === 0 ? "" : `import { ${names.join(", ")} } from "statosphere/render";\n`;
   return {
     code: header + body.text,
+    notes: notesOutside && outermost.size > 0,
     ranges: body.ranges.map((range) => ({ ...range, outputStart: range.outputStart + header.length })),
     diagnostics: e.diagnostics,
   };

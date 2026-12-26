@@ -285,7 +285,7 @@ async function loadAsset(
       if (options.library !== true) continue;
       const inside = kept.slice(options.assetsDir.length + 1);
       if (options.mode === "server") return { contents: `export default ${JSON.stringify(assetToken(inside))};\n`, loader: "js" };
-      return { contents: `export default /* @__PURE__ */ (() => new URL(${JSON.stringify(`./${urlOfFile(inside)}`)}, import.meta.url).href)();\n`, loader: "js" };
+      return { contents: `export default /* @__PURE__ */ (({ origin, pathname, href }) => (origin === location.origin ? pathname : href))(new URL(${JSON.stringify(`./${urlOfFile(inside)}`)}, import.meta.url));\n`, loader: "js" };
     }
   }
   return { contents, loader: "js" };
@@ -416,6 +416,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       model: analysis.diagnostics.some((d) => d.severity === "error") ? undefined : analysis.model,
       pageModule,
       rootLayout,
+      library: options.library === true,
       treeOf: (other) => noting.tree(resolve(root, other)),
     });
     const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
@@ -430,7 +431,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       records: await recordsOf(path, runtimeImports(tree), clientOnly),
       code: emitted.code,
       ranges: emitted.ranges,
-      component: analysis.model.components.length > 0,
+      component: analysis.model.components.length > 0 || emitted.notes,
       diagnostics: [...analysis.diagnostics, ...emitted.diagnostics],
       analysis,
     };

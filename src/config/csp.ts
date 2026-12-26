@@ -12,6 +12,14 @@ export const defaultPolicy: CspDirectives = {
   "object-src": "'none'",
 };
 
+// `'self'` is the host of the page, and the files of a library may have another.
+export function policyFor(assets: string): CspDirectives {
+  if (assets.startsWith("/")) return defaultPolicy;
+  const { origin } = new URL(assets);
+  const from = ["default-src", "script-src", "style-src", "img-src"].map((name) => [name, `${defaultPolicy[name]} ${origin}`]);
+  return { ...defaultPolicy, ...Object.fromEntries(from) };
+}
+
 const scriptDirectives: ReadonlySet<string> = new Set(["default-src", "script-src", "script-src-elem", "script-src-attr"]);
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

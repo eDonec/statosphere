@@ -7,7 +7,9 @@ import {
   exportNameOfDeclaration,
   exportedComponents,
   functionNameOf,
+  holdsDynamicImport,
   identifiersIn,
+  namespaceExports,
   isCallExpression,
   isHostTag,
   isJsxOpeningElement,
@@ -126,6 +128,7 @@ export function givingOf(tree: SourceFile): (root: Node | string, name?: string)
     const from = new Map<string, NamedImport>();
     const reached = new Set<Node>([root]);
     for (const reader of reached) {
+      gives ||= holdsDynamicImport(reader);
       for (const id of identifiersIn(reader)) {
         const { text, parent } = id;
         const [statement, space] = [statements.get(text), spaces.get(text)];
@@ -152,7 +155,7 @@ export function isLeaf(fn: ComponentFunction): boolean {
   return !consumes && jsxOpenings(fn).every(isHostTag);
 }
 
-function livenessOf(fn: ComponentFunction, components: ReadonlyMap<string, unknown>): Liveness {
+export function livenessOf(fn: ComponentFunction, components: ReadonlyMap<string, unknown>): Liveness {
   let found: Liveness = "static";
   ownNodes(fn, (node) => {
     if (isLiveSyntax(node, isHostTag)) found = "live";
@@ -183,6 +186,7 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
   };
   const facts = new Map<string, Own>();
   const givesOf = givingOf(tree);
+  for (const name of namespaceExports(tree)) facts.set(name, { kind: "giving", gives: true, from: [] });
   for (const [name, target] of ownExports(tree)) {
     const found = typeof target === "string" ? sharedAs(target) : undefined;
     if (found !== undefined) facts.set(name, found);

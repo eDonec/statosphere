@@ -17,7 +17,7 @@ import {
   type SourceFile,
   walk,
 } from "../ts/nodes.ts";
-import { type ComponentFact, givingOf, isLeaf, shareable, usedAsShared } from "./facts.ts";
+import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, usedAsShared } from "./facts.ts";
 import { liveComponents, refuse, reportAt, type Work } from "./index.ts";
 import { livePropsOf } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
@@ -46,10 +46,11 @@ export function readsFacts(tree: SourceFile, follows: boolean): boolean {
   if (holdsState(tree) || follows) return true;
   const givesOf = givingOf(tree);
   const tags = new Set(components.map(jsxTagName));
-  return [...componentFunctions(tree)].some(([name, fn]) => tags.has(name) && givesOf(fn).from.length > 0);
+  const local = componentFunctions(tree);
+  return [...local].some(([name, fn]) => (tags.has(name) || livenessOf(fn, local) === "live") && givesOf(fn).from.length > 0);
 }
 
-function mayGive(work: Work, fn: ComponentFunction): boolean {
+export function mayGive(work: Work, fn: ComponentFunction): boolean {
   const { gives, from } = givingOf(work.input.tree)(fn);
   return gives || from.some(({ specifier, name }) => work.input.facts?.get(specifier)?.get(name)?.kind === "giving");
 }

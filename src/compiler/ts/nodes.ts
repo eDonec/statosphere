@@ -65,6 +65,7 @@ import {
   isParameterDeclaration,
   isPrefixUnaryExpression,
   isPropertyAssignment,
+  isReturnStatement,
   isShorthandPropertyAssignment,
   isSatisfiesExpression,
   isStringLiteral,
@@ -307,8 +308,15 @@ function hasComponentName(node: ComponentFunction): boolean {
   return /^[A-Z]/.test(functionNameOf(node) ?? "");
 }
 
+// One that is called or passed on where it is written has a caller that knows nothing of components.
+function isHandedBack(fn: FunctionExpression): boolean {
+  let node: Node = fn;
+  while (isWrapper(node.parent)) node = node.parent;
+  return isReturnStatement(node.parent) || (isArrowFunction(node.parent) && node.parent.body === node);
+}
+
 export function functionNameOf(fn: ComponentFunction): string | undefined {
-  const name = isFunctionDeclaration(fn) ? fn.name : isVariableDeclaration(fn.parent) ? fn.parent.name : isFunctionExpression(fn) ? fn.name : undefined;
+  const name = isFunctionDeclaration(fn) ? fn.name : isVariableDeclaration(fn.parent) ? fn.parent.name : isFunctionExpression(fn) && isHandedBack(fn) ? fn.name : undefined;
   return name !== undefined && isIdentifier(name) ? name.text : undefined;
 }
 
@@ -524,6 +532,23 @@ export function exportedComponents(tree: SourceFile): Map<string, ComponentFunct
   return found;
 }
 
+// `export * as name from "…"`: what it holds is not followed.
+export function namespaceExports(tree: SourceFile): string[] {
+  return tree.statements.flatMap((statement) => {
+    const clause = isExportDeclaration(statement) && !statement.isTypeOnly ? statement.exportClause : undefined;
+    return clause === undefined || isNamedExports(clause) ? [] : [clause.name.text];
+  });
+}
+
+export function holdsDynamicImport(root: Node): boolean {
+  let found = false;
+  walk(root, (node) => {
+    if (isCallExpression(node) && node.expression.kind === SyntaxKind.ImportKeyword) found = true;
+    return found ? false : undefined;
+  });
+  return found;
+}
+
 export function exportEdges(tree: SourceFile): ExportEdges {
   const names: { specifier: string; imported: string; exported: string }[] = [];
   const stars: string[] = [];
@@ -539,7 +564,7 @@ export function exportEdges(tree: SourceFile): ExportEdges {
       }
     }
   }
-  const own = new Set<string>();
+  const own = new Set(namespaceExports(tree));
   const imports = valueImports(tree);
   for (const [exported, target] of ownExports(tree)) {
     const from = typeof target === "string" ? imports.find(({ local }) => local === aliasedName(tree, target)) : undefined;

@@ -110,6 +110,17 @@ export default () => <main>{dots}{dots}</main>;
     assert.equal(bodyOf(html), "<main><b><i></i></b><b><i></i></b></main>");
   });
 
+  test("a function expression that is called or passed on where it is written is no component, whatever its name", async () => {
+    const html = await pageOf("callback", {
+      "src/pages/index.tsx": `
+const list = (items: string[]) => <ul>{items.map(function Item(x, index) { return <li>{x}{index}</li>; })}</ul>;
+const made = (function Make() { return { row: () => <i>r</i> }; })();
+export default () => <main>{["a"].map(function Item(x, index) { return <b>{x}{index}</b>; })}{list(["c"])}{made.row()}</main>;
+`,
+    });
+    assert.equal(bodyOf(html), "<main><b>a0</b><ul><li>c0</li></ul><i>r</i></main>");
+  });
+
   test("a live component works there with values of the build, and load too", async () => {
     const html = await pageOf("live", {
       "src/counter.tsx": `export function Counter({ start }: { start: number }) { let n = $state(start); return <button onClick={() => n++}>{n}</button>; }\n`,
@@ -174,6 +185,14 @@ describe("what a component may hold when a helper function gives it", () => {
     "namespace.tsx": `import * as again from "./again.ts";\nexport const Card = () => <p>{again.pass()}</p>;\n`,
     "imported.tsx": outer("<Card />", `import { Card } from "./card.tsx";\n`),
     "spaced.tsx": outer("<Card />", `import { Card } from "./namespace.tsx";\n`),
+    "calls.tsx": `export const Calls = ({ r }: { r: () => JSX.Element }) => <p>{r()}</p>;\n`,
+    "spaces.ts": `export * as again from "./again.ts";\n`,
+    "through.tsx": `import { again } from "./spaces.ts";\nexport const Card = () => <p>{again.pass()}</p>;\n`,
+    "later.tsx": `export const Card = async () => { const again = await import("./again.ts"); return <p>{again.pass()}</p>; };\n`,
+    "prop.tsx": outer("<Calls r={() => pass()} />", `import { Calls } from "./calls.tsx";\nimport { pass } from "./again.ts";\n`),
+    "prophandler.tsx": `import { Calls } from "./calls.tsx";\nimport { pass } from "./again.ts";\nexport function Outer() { return <div onClick={() => {}}><Calls r={() => pass()} /></div>; }\n`,
+    "reexported.tsx": outer("<Card />", `import { Card } from "./through.tsx";\n`),
+    "dynamic.tsx": outer("<Card />", `import { Card } from "./later.tsx";\n`),
     "leaf.tsx": outer("<Sum />", `import { Sum } from "./sum.tsx";\n`),
     "local.tsx": outer("<Card />", `import { pass } from "./again.ts";\nconst Card = () => <p>{pass()}</p>;\n`),
     "same.tsx": outer("<Card />", `import { Inner } from "./inner.tsx";\nconst give = () => <Inner />;\nconst Card = () => <p>{give()}</p>;\n`),
@@ -187,7 +206,7 @@ describe("what a component may hold when a helper function gives it", () => {
     emitter.close();
     removeSite("outside-nested");
   });
-  for (const [file, nested] of [["imported", true], ["spaced", true], ["leaf", false], ["local", true], ["same", true], ["handler", true]] as const) {
+  for (const [file, nested] of [["imported", true], ["spaced", true], ["prop", true], ["prophandler", true], ["reexported", true], ["dynamic", true], ["leaf", false], ["local", true], ["same", true], ["handler", true]] as const) {
     test(`${file}.tsx ${nested ? "checks" : "does not check"} what it owns`, () => {
       const { model, diagnostics } = emitter.emit(`${file}.tsx`, { pageModule: false });
       assert.deepEqual(diagnostics, []);

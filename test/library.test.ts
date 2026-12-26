@@ -6,8 +6,8 @@ import { after, before, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
 import { jsonReport, textReport } from "../src/build/report.ts";
 import { listFiles } from "../src/build/write.ts";
-import type { LibraryManifest } from "../src/library/index.ts";
-import { blocks, buildOk, libraryFiles } from "./helpers/library.ts";
+import { type LibraryManifest, renderPage } from "../dist/library/index.js";
+import { blocks, buildOk, libraryFiles, loadLibrary } from "./helpers/library.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const made = new Set<string>();
@@ -77,7 +77,7 @@ describe("the build of a library", () => {
   test("a stylesheet and a script name their assets from their own address", () => {
     const text = (name: string): string => readFileSync(join(root, "dist", filesOf(root).find((path) => plain(path) === name) ?? ""), "utf8");
     assert.match(text("_stato/card.css"), /url\("?\.\/dot & 1-[A-Z0-9]{8}\.svg"?\)/);
-    assert.match(text("_stato/counter.js"), /new URL\("\.\/logo%20it%27s-[A-Z0-9]{8}\.svg",import\.meta\.url\)/);
+    assert.match(text("_stato/counter.js"), /===location\.origin\?.*new URL\("\.\/logo%20it%27s-[A-Z0-9]{8}\.svg",import\.meta\.url\)/);
     assert.match(text("_stato/counter.js"), /from"\.\/chunk-[A-Z0-9]{8}\.js"/);
   });
 
@@ -133,6 +133,21 @@ describe("what the options of a library change", () => {
     assert.equal(map.sourcesContent[at], blocks["src/page.tsx"]);
     assert.ok(filesOf(root).some((path) => /^_stato\/counter-.*\.js\.map$/.test(path)));
   });
+
+  for (const css of ["site", "split"]) {
+    test(`the stylesheet of a module whose only component has no name comes with it, with css: ${css}`, async () => {
+      const root = site(`library-unnamed-${css}`, libraryFiles({
+        "src/page.css": "p { color: red }\n",
+        "src/page.tsx": `import "./page.css";\nexport default ({ t }: { t: string }) => <html><head></head><body><p>{t}</p></body></html>;\n`,
+        "src/index.ts": `export { default as Page } from "./page";\n`,
+      }, `css: "${css}"`));
+      await buildOk(root);
+      const { library, module } = await loadLibrary<{ Page: (props: { t: string }) => unknown }>(root);
+      const { html, files } = await renderPage(library, module.Page, { t: "a" }, { assets: "/a/" });
+      assert.match(html, /<link rel="stylesheet" href="\/a\/[a-z]+-[A-Z0-9]{8}\.css">/);
+      assert.equal(files.length, 1);
+    });
+  }
 
   test("a source package is compiled in, and another package stays an import", async () => {
     const root = site("library-packages", {

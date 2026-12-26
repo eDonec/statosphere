@@ -6,7 +6,7 @@ import type { SiteInfo } from "../build/protocol.ts";
 import { reflectScript } from "../build/reflect.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { print } from "../compiler/diagnostics/print.ts";
-import { defaultPolicy, policyProblem } from "../config/csp.ts";
+import { policyFor, policyProblem } from "../config/csp.ts";
 import type { CspDirectives } from "../config/define.ts";
 import { createContext, finish, RenderProblem, sourceHash, stateOf } from "../render/context.ts";
 import { $k, write } from "../render/html.ts";
@@ -41,7 +41,7 @@ export class RenderPageError extends Error {
 const site: SiteInfo = { site: "", base: "/", urls: "directory", assetsDir: "", routes: [] };
 
 function addressOf(assets: unknown): string {
-  if (typeof assets === "string" && /^(?:https?:\/\/[A-Za-z0-9.:[\]-]+)?(?:\/[A-Za-z0-9._~%!$*+,=:@-]*)*$/.test(assets) && assets !== "") return assets.endsWith("/") ? assets : `${assets}/`;
+  if (typeof assets === "string" && /^(?!\/\/)(?:https?:\/\/[A-Za-z0-9.:[\]-]+)?(?:\/[A-Za-z0-9._~%!$*+,=:@-]*)*$/.test(assets) && assets !== "" && URL.canParse(assets, "http://a")) return assets.endsWith("/") ? assets : `${assets}/`;
   throw new TypeError(`The option \`assets\` of renderPage is ${JSON.stringify(assets) ?? "undefined"}. It must be the URL of the folder with the files of the library: a path that starts with "/", or an http or https address, with no query and no fragment.`);
 }
 
@@ -73,7 +73,7 @@ export async function renderPage<Props extends object>(
   const { csp: given = false } = options;
   const problem = policyProblem(given);
   if (problem !== undefined) throw new TypeError(`The option \`csp\` of renderPage ${problem}.`);
-  const csp = given === false ? false : { ...defaultPolicy, ...given };
+  const csp = given === false ? false : { ...policyFor(assets), ...given };
   const urlOf = (file: string): string => assets + urlOfFile(file);
 
   const ctx = createContext(site, {

@@ -198,6 +198,14 @@ describe("csp in renderPage", () => {
     assert.ok(written.includes(policy.scripts[0] ?? "-"));
   });
 
+  test("the default directives allow the files where they are served from", async () => {
+    const { html } = await rendered("Styled", {}, { assets: "https://cdn.example:8080/l/", csp: { "img-src": "'none'" } });
+    const policy = /content="(default-src[^"]*)"/.exec(html)?.[1] ?? "";
+    for (const name of ["default-src", "script-src", "style-src"]) assert.match(policy, new RegExp(`(^|; )${name} 'self' https://cdn\\.example:8080(;| )`));
+    assert.match(policy, /img-src 'none'/);
+    assert.match(policy, /connect-src 'self';/);
+  });
+
   test("warns about a style attribute the policy blocks, and gives the warning its code", async () => {
     const { warnings } = await rendered("Styled", {}, { csp: { "style-src-attr": false } });
     assert.deepEqual(warnings.map(({ code }) => code), ["SS3010"]);
@@ -244,7 +252,7 @@ describe("what stops renderPage", () => {
     assert.equal(fine?.status, "fulfilled");
   });
 
-  for (const assets of ["", "a/", "./a/", "../a/", "ftp://x/", "javascript:x", "/a b/", '/a"/', "/a/?x", "/a/#x", "/a'/", "/<a>/", "/a\\b/", undefined as unknown as string]) {
+  for (const assets of ["", "//host/", "a/", "./a/", "../a/", "ftp://x/", "javascript:x", "/a b/", '/a"/', "/a/?x", "/a/#x", "/a'/", "/<a>/", "/a\\b/", undefined as unknown as string]) {
     test(`assets ${JSON.stringify(assets)}`, async () => {
       assert.match((await failure(rendered("Nested", {}, { assets }))).message, /^The option `assets` of renderPage/);
     });
