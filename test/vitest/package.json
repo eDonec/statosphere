@@ -1,0 +1,12 @@
+{
+  "name": "statosphere-vitest",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "statosphere": "file:../../.."
+  },
+  "devDependencies": {
+    "happy-dom": "20.0.11",
+    "vitest": "4.1.12"
+  }
+}

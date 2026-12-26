@@ -1,0 +1,1 @@
+{ "compilerOptions": { "target": "es2023", "lib": ["es2023","dom","dom.iterable"], "jsx": "preserve", "jsxImportSource": "statosphere", "types": ["statosphere"], "module": "esnext", "moduleResolution": "bundler", "strict": true, "noEmit": true, "skipLibCheck": true }, "include": ["src"] }
