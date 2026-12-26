@@ -230,8 +230,19 @@ const timings = (rounds: number, operations: readonly string[]): Promise<void> =
     process.stdout.write(`\n| Operation | vanillajs, ms | stato, ms | Ratio | 95% interval | Script alone, vanillajs and stato | Samples |\n| --- | --- | --- | --- | --- | --- | --- |\n${lines.join("")}\nRounds dropped because the runner failed: ${failed}\n`);
   });
 
-const suites: Readonly<Record<Suite, () => Promise<void>>> = { todomvc, "js-framework-benchmark": benchmark };
-const isSuite = (name: string): name is Suite => Object.hasOwn(suites, name);
+async function vitest(): Promise<void> {
+  const root = join(cache, "vitest");
+  const fixture = join(repoRoot, "test", "vitest");
+  rmSync(root, { recursive: true, force: true });
+  cpSync(fixture, root, { recursive: true });
+  run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: root });
+  const output = run(process.execPath, [join("node_modules", "vitest", "vitest.mjs"), "run"], { cwd: root, env: { NO_COLOR: "1" } });
+  const files = readdirSync(join(fixture, "src")).filter((file) => file.endsWith(".test.tsx")).length;
+  if (!new RegExp(`Test Files\\s+${files} passed \\(${files}\\)`).test(output)) throw new Error("Vitest did not run every test file.");
+}
+
+const suites = { todomvc, "js-framework-benchmark": benchmark, vitest } as const;
+const isSuite = (name: string): name is keyof typeof suites => Object.hasOwn(suites, name);
 
 const [mode, rounds, ...operations] = process.argv.slice(2);
 if (mode === "time") {
@@ -241,9 +252,9 @@ if (mode === "time") {
 }
 const asked = process.argv.slice(2);
 const unknown = asked.filter((name) => !isSuite(name));
-if (unknown.length > 0) throw new Error(`No suite named ${unknown.join(", ")}. The suites are ${Object.keys(suites).join(" and ")}.`);
+if (unknown.length > 0) throw new Error(`No suite named ${unknown.join(", ")}. The suites are ${Object.keys(suites).join(", ")}.`);
 if (!existsSync(resolve(cli))) throw new Error(`${cli} is missing. Run npm run build first.`);
-for (const name of asked.length > 0 ? asked.filter(isSuite) : (Object.keys(suites) as Suite[])) {
+for (const name of asked.length > 0 ? asked.filter(isSuite) : (Object.keys(suites) as (keyof typeof suites)[])) {
   await suites[name]();
   process.stdout.write(`\n${name}: every upstream check passed.\n`);
 }

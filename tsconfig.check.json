@@ -7,5 +7,5 @@
     "rewriteRelativeImportExtensions": false
   },
   "include": ["test", "scripts", "playwright.config.ts"],
-  "exclude": []
+  "exclude": ["test/vitest"]
 }
