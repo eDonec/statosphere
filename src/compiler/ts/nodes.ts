@@ -261,6 +261,17 @@ export function isJsxAttribute(node: Node): node is JsxAttribute {
   return isTsJsxAttribute(node);
 }
 
+// Whether a tag of a component stands outside every component function, where a helper function or a constant gives it.
+export function givesComponents(tree: SourceFile): boolean {
+  let found = false;
+  walk(tree, (node) => {
+    if (found || isComponentFunction(node, { pageModule: true })) return false;
+    if ((isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) && !isHostTag(node)) found = true;
+    return undefined;
+  });
+  return found;
+}
+
 export function jsxOpenings(tree: Node): JsxTagged[] {
   const found: JsxTagged[] = [];
   walk(tree, (node) => {
@@ -299,7 +310,7 @@ function hasComponentName(node: ComponentFunction): boolean {
 }
 
 export function functionNameOf(fn: ComponentFunction): string | undefined {
-  const name = isFunctionDeclaration(fn) ? fn.name : isVariableDeclaration(fn.parent) ? fn.parent.name : undefined;
+  const name = isFunctionDeclaration(fn) ? fn.name : isVariableDeclaration(fn.parent) ? fn.parent.name : isFunctionExpression(fn) ? fn.name : undefined;
   return name !== undefined && isIdentifier(name) ? name.text : undefined;
 }
 

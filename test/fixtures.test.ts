@@ -732,12 +732,20 @@ describe("emit-server", () => {
     assert.ok(code.includes('$h("<p title=\\"&copy; &bogus;\\">", $t(text), " &copy;</p>")'), code);
   });
 
-  for (const file of ["unit/outside-component.tsx", "unit/outside-id.tsx", "unit/outside-url.tsx", "unit/outside-head.tsx", "unit/outside-style.tsx"]) {
-    test(`refuses ${file}, which needs the render context outside a component function`, () => {
-      assert.throws(
-        () => emitter.emit(file),
-        (error: unknown) => error instanceof Error && /must be inside a component function/.test(error.message),
-      );
+  test("refuses `$id()` outside a component function", () => {
+    assert.throws(() => emitter.emit("unit/outside-id.tsx"), /must be inside a component function/);
+  });
+
+  for (const [file, call] of [
+    ["unit/outside-component.tsx", "$k("],
+    ["unit/outside-url.tsx", '$y($u, "href", '],
+    ["unit/outside-head.tsx", "$y($head, $at, ["],
+    ["unit/outside-style.tsx", '$y($r, $at, "style", $file, '],
+  ] as const) {
+    test(`${file}: a helper outside a component waits for the render context, and its values do not`, () => {
+      const { code } = emitter.emit(file).server;
+      assert.ok(code.includes(call), code);
+      assert.ok(!code.split("\n").some((line) => line.includes(call) && line.includes("$ctx")), code);
     });
   }
 
@@ -767,15 +775,9 @@ describe("emit-server", () => {
     assert.ok(!/HREF|Src|ACTION/.test(code), code);
   });
 
-  test("refuses a URL attribute in any case outside a component, and xlink:href too", () => {
-    assert.throws(
-      () => emitter.emit("unit/url-outside.tsx"),
-      (error: unknown) => error instanceof Error && /`HREF`.*must be inside a component function/.test(error.message),
-    );
-    assert.throws(
-      () => emitter.emit("unit/xlink-outside.tsx"),
-      (error: unknown) => error instanceof Error && /`xlink:href`.*must be inside a component function/.test(error.message),
-    );
+  test("a URL attribute in any case is checked outside a component, and xlink:href too", () => {
+    assert.ok(emitter.emit("unit/url-outside.tsx").server.code.includes('$y($u, "href", '));
+    assert.ok(emitter.emit("unit/xlink-outside.tsx").server.code.includes('$y($u, "xlink:href", '));
   });
 
   for (const [file, name] of [
@@ -890,8 +892,8 @@ describe("emit-client after the review", () => {
 });
 
 describe("a tag held in a variable in emit-server", () => {
-  test("outside a component it is refused, because $n needs the render context", () => {
-    assert.throws(() => emitter.emit("unit/tag-outside.tsx"), /The tag `<Tag>`, held in a variable, needs the render context/);
+  test("outside a component it is checked by $n as inside one", () => {
+    assert.ok(emitter.emit("unit/tag-outside.tsx").server.code.includes("$e($n(Tag, "));
   });
 
   test("SS1010 and SS1011 name the tag as written", () => {

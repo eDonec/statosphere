@@ -152,6 +152,11 @@ function frameOf(ctx: RenderContext): Frame {
   return ctx;
 }
 
+export function $f(ctx: RenderContext, file: string): string {
+  ctx.used(file);
+  return "";
+}
+
 export function stateOf(ctx: RenderContext): PageContext {
   return frameOf(ctx).page;
 }

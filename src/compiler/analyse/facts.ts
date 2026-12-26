@@ -15,7 +15,10 @@ import {
   isLiveSyntax,
   isPropertyAccessExpression,
   jsxOpenings,
+  givesComponents,
+  isImportDeclaration,
   jsxTagName,
+  topLevelNames,
   moduleConstants,
   type NamedImport,
   namespaceImports,
@@ -45,11 +48,21 @@ export interface ComponentFact {
 
 export type SharedFact = { kind: "context"; live: boolean; file: string; name: string } | { kind: "store"; reflects: boolean };
 
-export type Fact = ComponentFact | SharedFact;
+// A value that is no component and may hand components on, such as a helper function that returns JSX.
+export interface GivingFact {
+  kind: "giving";
+}
+
+export type Fact = ComponentFact | SharedFact | GivingFact;
 
 export type Facts = ReadonlyMap<string, Fact>;
 
-type Own = (Omit<ComponentFact, "file" | "live"> & { uses: readonly NamedImport[] }) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
+interface Gives {
+  gives: boolean;
+  from: readonly NamedImport[];
+}
+
+type Own = (Omit<ComponentFact, "file" | "live"> & Gives & { uses: readonly NamedImport[] }) | ({ kind: "giving" } & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -59,6 +72,12 @@ export interface ModuleFacts extends ExportEdges {
 interface Found {
   origin: string;
   fact: Fact | undefined;
+}
+
+interface Located {
+  from: string;
+  name: string;
+  own: Own | undefined;
 }
 
 export function sharedOf(value: Node): { kind: "context"; live: boolean } | { kind: "store"; reflects: boolean } | undefined {
@@ -91,6 +110,39 @@ export function usedAsShared(fn: ComponentFunction, candidates: ReadonlySet<stri
   return found;
 }
 
+function isShadowed(root: Node, id: Node & { text: string }): boolean {
+  return scopesOf(root, id.text).some((scope) => scope !== root.parent && scope.getStart() <= id.getStart() && id.end <= scope.end);
+}
+
+// What a function or a constant of the module can hand on, found through the names it reads in its own module.
+export function givingOf(tree: SourceFile): (root: Node, name?: string) => Gives {
+  const statements = new Map<string, Node>(tree.statements.filter((statement) => !isImportDeclaration(statement)).flatMap((statement) => topLevelNames(statement).map((name) => [name, statement] as const)));
+  const components = componentFunctions(tree);
+  const imports = new Map(valueImports(tree).map((entry) => [entry.local, entry]));
+  const spaces = new Map(namespaceImports(tree).map(({ local, specifier }) => [local, specifier]));
+  const direct = givesComponents(tree);
+  return (root, own) => {
+    let gives = own !== undefined && direct;
+    const from = new Map<string, NamedImport>();
+    const reached = new Set<Node>([root]);
+    for (const reader of reached) {
+      for (const id of identifiersIn(reader)) {
+        const { text, parent } = id;
+        const [statement, space] = [statements.get(text), spaces.get(text)];
+        const imported = imports.get(text) ?? (space !== undefined && isPropertyAccessExpression(parent) && parent.expression === id ? { local: text, specifier: space, name: parent.name.text } : undefined);
+        if (statement === undefined && imported === undefined && space === undefined) continue;
+        if (components.has(text) || isShadowed(reader, id)) continue;
+        if (statement !== undefined) {
+          gives ||= direct;
+          reached.add(statement);
+        } else if (imported === undefined) gives = true;
+        else from.set(`${imported.specifier}\n${imported.name}`, imported);
+      }
+    }
+    return { gives, from: [...from.values()] };
+  };
+}
+
 export function isLeaf(fn: ComponentFunction): boolean {
   let consumes = false;
   walk(fn, (node) => {
@@ -98,6 +150,10 @@ export function isLeaf(fn: ComponentFunction): boolean {
     return consumes ? false : undefined;
   });
   return !consumes && jsxOpenings(fn).every(isHostTag);
+}
+
+function statementOf(tree: SourceFile, name: string): Node | undefined {
+  return tree.statements.find((statement) => !isImportDeclaration(statement) && topLevelNames(statement).includes(name));
 }
 
 function livenessOf(fn: ComponentFunction, components: ReadonlyMap<string, unknown>): Liveness {
@@ -130,16 +186,21 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
     return namespaceImports(tree).filter((entry) => entry.local === local).map(({ specifier }) => ({ local: name, specifier, name: member }));
   };
   const facts = new Map<string, Own>();
+  const givesOf = givingOf(tree);
   for (const [name, target] of ownExports(tree)) {
     const found = typeof target === "string" ? sharedAs(target) : undefined;
     if (found !== undefined) facts.set(name, found);
+    else if (typeof target !== "string" || !local.has(target)) {
+      const given = givesOf(typeof target === "string" ? (statementOf(tree, target) ?? tree) : target, name);
+      if (given.gives || given.from.length > 0) facts.set(name, { kind: "giving", ...given });
+    }
   }
   for (const [name, fn] of exportedComponents(tree)) {
     const used = usedAsShared(fn, candidates);
     const shared = [...used].some((name) => makesLive(sharedAs(name)));
-    facts.set(name, { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf) });
+    facts.set(name, { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf), ...givesOf(fn) });
   }
-  const uses = [...facts.values()].flatMap((fact) => (fact.kind === "component" ? fact.uses.map(({ specifier }) => specifier) : []));
+  const uses = [...facts.values()].flatMap((fact) => [...(fact.kind === "component" ? fact.uses : []), ...("from" in fact ? fact.from : [])].map(({ specifier }) => specifier));
   return { ...exportEdges(tree), facts, uses: [...new Set(uses)] };
 }
 
@@ -149,38 +210,54 @@ export interface Links {
   liveOf(file: string, component: string): readonly string[];
 }
 
+const keyOf = ({ from, name }: { from: string; name: string }): string => `${from}\n${name}`;
+
 function finder({ factsOf, fileOf, liveOf }: Links): (from: string, name: string, seen: Set<string>) => Found | undefined {
+  const locate = (from: string, name: string, seen: Set<string>): Located | undefined => {
+    const key = keyOf({ from, name });
+    if (seen.has(key)) return undefined;
+    seen.add(key);
+    const facts = factsOf(from);
+    if (facts.own.has(name)) return { from, name, own: facts.facts.get(name) };
+    const edge = facts.names.find((candidate) => candidate.exported === name);
+    if (edge !== undefined) {
+      const target = fileOf(edge.specifier, from);
+      return target === undefined ? undefined : locate(target, edge.imported, seen);
+    }
+    if (name === "default") return undefined;
+    const origins = new Map<string, Located>();
+    for (const specifier of facts.stars) {
+      const target = fileOf(specifier, from);
+      const found = target === undefined ? undefined : locate(target, name, new Set(seen));
+      if (found !== undefined) origins.set(keyOf(found), found);
+    }
+    return origins.size === 1 ? [...origins.values()][0] : undefined;
+  };
+  const mayGive = (from: string, own: Gives, seen = new Set<string>()): boolean =>
+    own.gives ||
+    own.from.some(({ specifier, name }) => {
+      const target = fileOf(specifier, from);
+      const found = target === undefined ? undefined : locate(target, name, new Set());
+      if (found?.own?.kind !== "giving" || seen.has(keyOf(found))) return false;
+      seen.add(keyOf(found));
+      return mayGive(found.from, found.own, seen);
+    });
   const settle = (from: string, fact: Own | undefined, seen: ReadonlySet<string>): Fact | undefined => {
     if (fact?.kind === "context") return { ...fact, file: from };
+    if (fact?.kind === "giving") return mayGive(from, fact) ? { kind: "giving" } : undefined;
     if (fact?.kind !== "component") return fact;
-    const { kind, uses, leaf, name: declared } = fact;
+    const { kind, uses, name: declared } = fact;
     const live = liveOf(from, declared);
     const reads = (matches: (fact: Fact | undefined) => boolean) => ({ specifier, name: imported }: NamedImport): boolean => {
       const target = fileOf(specifier, from);
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact);
     };
     const shared = fact.shared || uses.some(reads(makesLive));
-    return { kind, live, leaf, shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, liveness: shared || live.length > 0 ? "live" : fact.liveness };
+    return { kind, live, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, liveness: shared || live.length > 0 ? "live" : fact.liveness };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
-    const key = `${from}\n${name}`;
-    if (seen.has(key)) return undefined;
-    seen.add(key);
-    const facts = factsOf(from);
-    if (facts.own.has(name)) return { origin: key, fact: settle(from, facts.facts.get(name), seen) };
-    const edge = facts.names.find((candidate) => candidate.exported === name);
-    if (edge !== undefined) {
-      const target = fileOf(edge.specifier, from);
-      return target === undefined ? undefined : find(target, edge.imported, seen);
-    }
-    if (name === "default") return undefined;
-    const origins = new Map<string, Found>();
-    for (const specifier of facts.stars) {
-      const target = fileOf(specifier, from);
-      const found = target === undefined ? undefined : find(target, name, new Set(seen));
-      if (found !== undefined) origins.set(found.origin, found);
-    }
-    return origins.size === 1 ? [...origins.values()][0] : undefined;
+    const located = locate(from, name, seen);
+    return located === undefined ? undefined : { origin: keyOf(located), fact: settle(located.from, located.own, seen) };
   };
   return find;
 }

@@ -110,6 +110,15 @@ export function $j(make: (ctx: RenderContext) => Html | Promise<Html>): Html {
   });
 }
 
+// Stands for the render context in the arguments of a helper that waits for one.
+export const $at = Symbol("the render context");
+
+type Helper = (...args: never[]) => Part;
+
+export function $y(helper: Helper, ...args: readonly unknown[]): Part {
+  return (ctx, out) => add(helper(...(args.map((arg) => (arg === $at ? ctx : arg)) as never[])), ctx, out);
+}
+
 type Component = (props: object, ctx: RenderContext, load?: string, own?: string) => unknown;
 
 export function $k(tag: unknown, props: object, load?: string, own?: string): Part {

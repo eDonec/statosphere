@@ -1,10 +1,10 @@
 export { $a, $u, $url } from "./attributes.ts";
 export { $use, BehaviourReference } from "./behaviour.ts";
 export { $b } from "./branch.ts";
-export { $get, $o, $p, $x, createContext, finish, type RenderContext } from "./context.ts";
+export { $f, $get, $o, $p, $x, createContext, finish, type RenderContext } from "./context.ts";
 export { $select, $textarea } from "./controls.ts";
 export { $head } from "./head.ts";
-export { $e, $h, $j, $k, $m, $n, $nl, $r, $t, Html, type Part, write } from "./html.ts";
+export { $at, $e, $h, $j, $k, $m, $n, $nl, $r, $t, $y, Html, type Part, write } from "./html.ts";
 export { $list, $row, $rows } from "./list.ts";
 export { $s, $w } from "./spread.ts";
 export { $reflects, $store } from "./store.ts";
