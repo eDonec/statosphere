@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { join, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import { devPolicy } from "../build/csp.ts";
 import { mimeType } from "../build/manifest.ts";
-import { publicPath, toRootPath } from "../compiler/plugin.ts";
+import { publicPath } from "../compiler/plugin.ts";
 import type { SessionOptions } from "../compiler/ts/session.ts";
 import { defaults } from "../config/defaults.ts";
 import { configFileName } from "../config/load.ts";
