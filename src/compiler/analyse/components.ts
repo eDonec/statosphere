@@ -28,7 +28,7 @@ import { foreignElements, rawTextElements, voidElements } from "../html-tables.t
 import type { Type } from "../ts/queries.ts";
 import { holdsJsx } from "./classify.ts";
 import { type ComponentSyntax, type ComponentWork, type HostElement, rangeOf, reportAt, type Work } from "./index.ts";
-import { factOf } from "./load.ts";
+import { factOf, mayGive } from "./load.ts";
 import { livePropsOf } from "./live-props.ts";
 import { reflectedBy, usesShared } from "./shared.ts";
 import { hostNames, isHostElement } from "./tags.ts";
@@ -197,6 +197,6 @@ export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>, r
     const type = props.get(component);
     const given = takesChildren || (type !== undefined && work.input.queries.holdsHtml(type)) || rendered.get(component)?.some((found) => work.input.queries.rendersHtml(found)) === true;
     component.hosts = given || others.length > 0;
-    component.nested = given || others.some((opening) => factOf(work, opening)?.leaf !== true);
+    component.nested = given || others.some((opening) => factOf(work, opening)?.leaf !== true) || (others.length > 0 && mayGive(work, component.fn));
   }
 }

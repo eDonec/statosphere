@@ -116,6 +116,38 @@ test("stato build --watch builds again after an edit, keeps the last output whil
   }
 });
 
+test("stato build --watch follows a source package that the first build refuses", async () => {
+  const root = site("library-watch-refused/app", {
+    ...libraryFiles({ ...blocks, "src/index.ts": `export { Tab } from "kit";\n` }),
+    "../kit/package.json": '{ "name": "kit", "statosphere": true, "exports": "./tab.tsx" }',
+    "../kit/tab.tsx": 'export const Tab = () => <p className="x">tab</p>;\n',
+  });
+  made.add("library-watch-refused");
+  symlinkSync(join(root, "..", "kit"), join(root, "node_modules", "kit"), "junction");
+  const { lines, text, io } = capture();
+  let stop = (): void => undefined;
+  const stopped = new Promise<void>((done) => {
+    stop = done;
+  });
+  const running = build(root, { watch: true }, io, () => stopped);
+  const builds = async (count: number): Promise<void> => {
+    for (let waited = 0; lines.filter((line) => line.includes("Watching for edits")).length < count; waited += 25) {
+      assert.ok(waited < 20_000, text());
+      await setTimeout(25);
+    }
+  };
+  try {
+    await builds(1);
+    assert.match(text(), /SS1010/);
+    writeFileSync(join(root, "..", "kit", "tab.tsx"), 'export const Tab = () => <p class="x">tab</p>;\n');
+    await builds(2);
+    assert.ok(existsSync(join(root, "dist", "index.js")), text());
+  } finally {
+    stop();
+    assert.equal(await running, 0);
+  }
+});
+
 test("the test hook serves a library, with the ids of its build", async () => {
   const root = site("library-hook", {
     ...libraryFiles({

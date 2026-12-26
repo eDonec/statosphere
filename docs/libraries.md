@@ -188,7 +188,7 @@ What to know:
 - **Links are yours.** The library does not know your pages, so it neither checks nor changes a link. An address that could run script is still removed.
 - **An error stops one page.** `renderPage` rejects, and `code` holds the code of the [diagnostic](reference/diagnostics.md) if it has one. Other pages go on.
 - **Props are trusted to have the right types.** They come from your data, so check it before you render. Text is always escaped.
-- **Files on another host.** Browsers load scripts of another origin only if it sends `Access-Control-Allow-Origin`. If you give `csp`, add that origin to `script-src`, `style-src` and `img-src`, because `'self'` is the host of the page.
+- **Files on another host.** Browsers load scripts of another origin only if it sends `Access-Control-Allow-Origin`. The default policy of `csp` allows the origin of `assets`; a directive you write yourself has to name it.
 - **One library for each page.** All components of a page come from the library whose manifest you pass.
 - **One version.** Build the library with the version of `statosphere` the program uses.
 - **Keep old files.** A page published last month names the files of that build. Keep them until you publish the page again.

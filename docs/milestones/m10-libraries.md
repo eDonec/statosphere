@@ -44,6 +44,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | L11 | B | `policy` is `{ scripts, styles }`, two lists of hashes. With `csp`, a policy that the browser would not apply to a `style` attribute is `SS3010` in `warnings` | The text of a policy: the caller that wants one gives `csp` |
 | L12 | B | Any component of a page of `renderPage` may write the `<head>` | The rule of a root layout, whose own file writes it: the compiler cannot know which component a program will render as a page |
 | L13 | B | An entry inside `outDir`, and `assetsDir` at `.` or in `chunks`, are refused | Accept them: a build would replace its own source, or the caller would serve the server modules |
+| L14 | B | When `assets` is on another origin, the default policy of `csp` allows that origin | Leave `'self'` alone: the policy would block the files of the page itself |
 
 ## Target files
 

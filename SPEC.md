@@ -1768,13 +1768,13 @@ const { html, files } = await renderPage(library, Page, { content }, { assets: "
 
 - `renderPage` takes the manifest, a component, its props and options. The component writes the whole document, by the rules of a root layout ([6.3](#63-layouts), `SS2004`), except that any component it uses may write the `<head>`. Which components stand in the page may be decided by data: a tag may be read from a map of components.
 - `html` is the page as a build would write it: the doctype, `<Head>` content, stylesheet links, `modulepreload` links and the page entry, in the order of [6.3](#63-layouts), for what the page rendered and nothing more. A page with no live component and no behaviour gets no script.
-- `files` lists the files of the library that the page needs, sorted. The caller serves the folder, or only those files. `assets` is the URL they are served under, a path that starts with `/` or an http or https address, and the caller may serve them from another origin. The address of an imported asset is made from it too; in client code it is made from the address of the script.
+- `files` lists the files of the library that the page needs, sorted. The caller serves the folder, or only those files. `assets` is the URL they are served under, a path that starts with one `/` or an http or https address, and the caller may serve them from another origin. The address of an imported asset is made from it too; in client code it is made from the address of the script, as a path when that is on the origin of the page, so that it equals the one in the markup.
 - It starts no compiler, no bundler, no process and no worker, and reads no file. The program needs `statosphere` when it runs, and nothing of it but the render code is loaded.
 - Pages may render at the same time. The same library, component and props give the same bytes, whatever else is rendering.
 - What stops a build at render rejects the promise, with the diagnostic as [section 20](#20-diagnostics) prints it, without the code frame, and its code as `code`. The library ships no source, so the frame is what is missing; the file, line and column are there. Warnings are in `warnings`, each with `code` and `message`. No other page is affected.
 - Links are the caller's: nothing is prefixed, rewritten or checked, since the library does not know the pages. `safeUrl` applies as ever ([21](#21-security)).
-- `csp` in the options takes the directives of [17.6](#176-content-security-policy) and writes the policy into the page. Without it no policy is written, because the caller may add markup or send its own header. `policy` in the result is `{ scripts, styles }`, the hashes of the inline scripts and styles the page has. A policy given in `csp` that blocks a `style` attribute of the page is `SS3010` in `warnings`.
-- All components of a page come from the library whose manifest is given. A component of a module the manifest does not list, static or live, is an error that names it.
+- `csp` in the options takes the directives of [17.6](#176-content-security-policy) and writes the policy into the page. When `assets` is on another origin, that origin stands beside `'self'` in the defaults of `default-src`, `script-src`, `style-src` and `img-src`. Without `csp` no policy is written, because the caller may add markup or send its own header. `policy` in the result is `{ scripts, styles }`, the hashes of the inline scripts and styles the page has. A policy given in `csp` that blocks a `style` attribute of the page is `SS3010` in `warnings`.
+- All components of a page come from the library whose manifest is given. A component of a module the manifest does not list, static or live, is an error that names it. Modules are known by their path in the package, so one of another library with the same path is not noticed.
 
 ### 17.10 Mounting in an editor
 
@@ -2658,4 +2658,5 @@ The answers below were chosen by Milestone 10 with the owner away. Each is a pro
 - **What `--watch` does.** The whole build again ([17.8](#178-libraries)).
 - **What `policy` holds.** Two lists of hashes, not the text of a policy ([17.9](#179-rendering-a-page-on-demand)).
 - **Who writes `<head>`.** Any component of the page ([17.9](#179-rendering-a-page-on-demand)).
+- **The default policy when assets have their own origin.** It allows that origin ([17.9](#179-rendering-a-page-on-demand)).
 - **Where an entry and the assets may be.** An entry outside `outDir`, the assets in a folder of their own ([17.8](#178-libraries)).

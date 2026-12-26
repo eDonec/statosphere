@@ -106,7 +106,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     graph = createServerGraph(config, routes, session, root);
     const server = await graph.rebuild();
     mapStack = server.mapStack;
-    if (hasError(server.diagnostics)) return failed(server.diagnostics);
+    if (hasError(server.diagnostics)) return { ...failed(server.diagnostics), packages: packagesOf(root, new Set(server.diagnostics.map(({ file }) => file))) };
     if (library !== undefined) return { ...(await buildLibrary({ config, library, root, routes, session, graph, server, sourceMaps: options.sourceMaps === true })), packages: packagesOf(root, server.inputs) };
     const css = await buildCss(config, root, routes, server.modules);
 
