@@ -1,8 +1,8 @@
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss3010 from "../compiler/diagnostics/ss3010.ts";
 import type { CspDirectives } from "../config/define.ts";
-import { sourceHash } from "../render/context.ts";
 import { scan } from "../render/scan.ts";
+import { sourceHash } from "./hash.ts";
 import type { Usage } from "./protocol.ts";
 
 type Policy = Map<string, string>;

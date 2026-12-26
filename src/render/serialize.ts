@@ -2,7 +2,7 @@ import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { nameIn, type RenderContext, reportOnce, stateOf } from "./context.ts";
 import { escapeAttribute, join, map, type Part } from "./html.ts";
-import { inert } from "./tokens.ts";
+import { byteLength, inert } from "./tokens.ts";
 
 type Refused = { bad: string; found: string };
 export type Serialised = { json: string } | Refused;
@@ -106,7 +106,7 @@ export function $pick(value: unknown, fields: Fields, each = false): unknown {
 }
 
 function measure(ctx: RenderContext, file: string, at: number, json: string): void {
-  const bytes = Buffer.byteLength(json);
+  const bytes = byteLength(json);
   if (bytes > warnFrom) reportOnce(ctx, { code: ss3020.code, severity: ss3020.severity, file, start: at, end: at, message: ss3020.message(bytes), fix: ss3020.fix(bytes) });
 }
 
@@ -145,7 +145,7 @@ export function $c(
 ): string {
   const json = values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets);
   const at = offsets[0] ?? 0;
-  if (data === undefined || json === undefined || (data.mode === "auto" && Buffer.byteLength(json) <= islandFrom)) {
+  if (data === undefined || json === undefined || (data.mode === "auto" && byteLength(json) <= islandFrom)) {
     return rootAttributes(ctx, id, json, load, file, at);
   }
   measure(ctx, file, at, json);

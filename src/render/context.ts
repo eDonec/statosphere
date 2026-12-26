@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, type Part } from "./html.ts";
+import { byteLength } from "./tokens.ts";
 
 export interface RenderContext {
   id(): string;
@@ -96,6 +96,7 @@ class PageContext {
   readonly components = new Map<string, { loads: Set<string>; bytes: number; name: string; file: string }>();
   readonly captures: string[] = [];
   readonly instances: Captured[] = [];
+  holes: Set<string> | undefined;
   readonly inline: { scripts: string[]; styles: string[] } = { scripts: [], styles: [] };
 
   constructor(site: SiteInfo, addresses: Addresses) {
@@ -122,7 +123,7 @@ class PageContext {
     this.captures.push(json);
     this.instances.push({ component: id, json, written });
     const component = this.components.get(id);
-    if (component !== undefined) component.bytes += Buffer.byteLength(json);
+    if (component !== undefined) component.bytes += byteLength(json);
   }
 }
 
@@ -234,22 +235,21 @@ function compareLinks(a: Link, b: Link): number {
   return compare(a.file, b.file) || a.start - b.start || compare(a.attribute, b.attribute) || compare(a.href, b.href);
 }
 
-// A browser hashes the text it parsed, whose parser turns every line ending into one newline and a NUL into U+FFFD.
-export function sourceHash(text: string): string {
-  return `'sha256-${createHash("sha256").update(text.replace(/\r\n?/g, "\n").replaceAll("\0", "\uFFFD")).digest("base64")}'`;
+export interface InlineTexts {
+  scripts: readonly string[];
+  styles: readonly string[];
 }
-
-const hashes = (texts: readonly string[]): string[] => [...new Set(texts.map(sourceHash))].sort(compare);
 
 export interface Finished {
   html: string;
-  usage: Usage;
+  usage: Omit<Usage, "inline">;
+  inline: InlineTexts;
   assets: ReadonlySet<string>;
   captureText: string;
   captured(): { component: string; json: string }[];
 }
 
-export function finish(ctx: RenderContext, html: string): Finished {
+export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finished {
   const page = stateOf(ctx);
   const ids = new Map<number, number>();
   const heads = new Set<number>();
@@ -267,7 +267,7 @@ export function finish(ctx: RenderContext, html: string): Finished {
       const address = page.addresses.get(asset);
       if (kind === "a" ? address === undefined : n > (kind === "i" ? page.ids : page.heads.length)) continue;
       if (kind === "a") assets.add(asset);
-      resolved += text.slice(at, start) + (address ?? (kind === "i" ? `s${ids.get(n)}` : ""));
+      resolved += text.slice(at, start) + (address ?? (kind === "i" ? `${idPrefix}${ids.get(n)}` : ""));
       at = end;
     }
     return resolved + text.slice(at);
@@ -283,9 +283,9 @@ export function finish(ctx: RenderContext, html: string): Finished {
       reflected: [...page.reflected].sort(compare),
       links: [...page.links].sort(compareLinks),
       captures: components.map(([component, { bytes }]) => ({ component, bytes })),
-      inline: { scripts: hashes(page.inline.scripts.map((text) => resolve(text))), styles: hashes(page.inline.styles.map((text) => resolve(text))) },
       diagnostics: [...page.diagnostics],
     },
+    inline: { scripts: page.inline.scripts.map((text) => resolve(text)), styles: page.inline.styles.map((text) => resolve(text)) },
     assets,
     captureText: page.captures.sort(compare).join("\n"),
     captured: () =>

@@ -89,7 +89,7 @@ describe("a store in the build", () => {
   });
 
   test("the script stands after the head's own entries and before the stylesheets, and cannot be closed by a value", () => {
-    const usage = { ...finish(createContext(site), "").usage, head: "<title>x</title>", reflected: ['[null,"",1,[["a","data-a","</script>"]]]'] };
+    const usage = { ...finish(createContext(site), "").usage, inline: { scripts: [], styles: [] }, head: "<title>x</title>", reflected: ['[null,"",1,[["a","data-a","</script>"]]]'] };
     const page = finalisePage(`<html><head>${headToken}</head><body></body></html>`, usage, { stylesheets: ["/a.css"], layout: "l", file: "f", expectedLayout: "l", preloads: [], entry: undefined });
     assert.ok(page.ok);
     assert.match(page.html, /<title>x<\/title><script>.*<\/script><link rel="stylesheet"/);
