@@ -1,6 +1,6 @@
 import type { ResolvedConfig } from "./define.ts";
 
-export type Defaults = Omit<ResolvedConfig, "site">;
+export type Defaults = Omit<ResolvedConfig, "site" | "library">;
 
 export function defaults(): Defaults {
   return {
