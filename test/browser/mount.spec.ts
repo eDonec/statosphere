@@ -219,6 +219,32 @@ test.describe("a hole", () => {
     expect(focused).toBe(can);
   });
 
+  test("in a branch that is hidden and shown is one element all along", async ({ page }) => {
+    await run(page, `globalThis.told = []; const m = await show("Fold", { children: hole("x") }, at, { onHoles: (h) => { globalThis.told.push([...h.keys()].join()); h.get("x")?.replaceChildren("mine"); } }); globalThis.m = m;`);
+    await attached(page, 1);
+    for (let turn = 0; turn < 2; turn += 1) {
+      await page.locator(".unfold").click();
+      await expect(page.locator(".inside [data-h=x]")).toHaveText("mine");
+      await run(page, 'await globalThis.m.update({ children: hole("x") })');
+      await expect(page.locator(".inside [data-h=x]")).toHaveText("mine");
+      await page.locator(".unfold").click();
+      await expect(page.locator(".inside")).toHaveCount(0);
+      await run(page, 'await globalThis.m.update({ children: hole("x") })');
+    }
+    await run(page, 'await globalThis.m.update({ children: hole("x"), start: true })');
+    await expect(page.locator(".inside [data-h=x]")).toHaveText("mine");
+    expect(await run(page, "return globalThis.told")).toEqual(["x"]);
+  });
+
+  test("in a hidden branch shows a static component, and reports a live one", async ({ page }) => {
+    await run(page, 'let found; await show("Fold", { children: hole("x") }, at, { onHoles: (h) => { found = h.get("x"); } }); await show("Hero", { title: "Plain", count: "a" }, found);');
+    await expect.poll(() => errors(page)).toEqual([expect.stringMatching(/an element with no window, such as a hole in a branch that is hidden/)]);
+    await attached(page, 1);
+    await page.locator(".unfold").click();
+    await expect(page.locator(".inside h2")).toHaveText("Plain");
+    problems = [];
+  });
+
   test("another mount lives in it, and the update around it leaves it alone", async ({ page }) => {
     await run(page, 'mounts.push(await show("Box", { children: hole("in") })); mounts.push(await show("Box", { children: "inner" }, at.querySelector("[data-h]")))');
     await attached(page, 2);

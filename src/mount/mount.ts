@@ -58,7 +58,8 @@ export async function mount<Props extends object>(
   const assets = addressOf(options?.assets, "mount");
   const { onHoles } = options;
   const document = element.ownerDocument;
-  const urlOf = (file: string): string => new URL(assets + urlOfFile(file), document.baseURI).href;
+  const { baseURI } = document.defaultView?.document ?? window.document;
+  const urlOf = (file: string): string => new URL(assets + urlOfFile(file), baseURI).href;
   const chunks = chunksIn(document, { frame: urlOf(files.frame), chunkOf: (id) => urlOf(files.chunks[id] as string) });
 
   const roots = createRoots({
