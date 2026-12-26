@@ -14,30 +14,46 @@ export interface LoadOptions {
   idleTimeout: number;
 }
 
-export interface Config {
-  site: string;
-  base?: string;
+interface CommonConfig {
   srcDir?: string;
   outDir?: string;
-  publicDir?: string;
   assetsDir?: string;
+  css?: "split" | "site";
+  target?: string;
+  load?: Partial<LoadOptions>;
+  esbuildPlugins?: readonly Plugin[];
+}
+
+export interface SiteConfig extends CommonConfig {
+  site: string;
+  base?: string;
+  publicDir?: string;
   urls?: "directory" | "file";
   scripts?: "modules" | "inline";
   entry?: "inline" | "file";
-  css?: "split" | "site";
-  target?: string;
   csp?: CspDirectives | false;
   budgets?: Partial<Budgets>;
   redirects?: Readonly<Record<string, string>>;
   links?: "error" | "warn" | "off";
-  load?: Partial<LoadOptions>;
   speculation?: boolean;
-  esbuildPlugins?: readonly Plugin[];
   workers?: number | "auto";
 }
 
-export type ResolvedConfig = Required<Omit<Config, "load" | "budgets">> & { load: LoadOptions; budgets: Budgets };
+export interface LibraryConfig extends CommonConfig {
+  library: { entries: Readonly<Record<string, string>> };
+  scripts?: "modules";
+  budgets?: Partial<Pick<Budgets, "component">>;
+}
 
-export function defineConfig(config: Config): Config {
+export type Config = SiteConfig | LibraryConfig;
+
+export interface Library {
+  entries: Readonly<Record<string, string>>;
+  name: string;
+}
+
+export type ResolvedConfig = Required<Omit<SiteConfig, "load" | "budgets">> & { load: LoadOptions; budgets: Budgets; library?: Library };
+
+export function defineConfig<const Given extends Config>(config: Given): Given {
   return config;
 }

@@ -2,6 +2,7 @@ import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
 import { type Defaults, defaults } from "./defaults.ts";
 import type { ResolvedConfig } from "./define.ts";
 import { redirectProblem } from "../router/redirects.ts";
+import { besideLibrary, libraryProblem } from "./library.ts";
 
 type Check = (value: unknown) => string | undefined;
 
@@ -112,6 +113,7 @@ const checks: Readonly<Record<string, Check>> = {
   budgets: byteLimits,
   redirects: (value) => (isRecord(value) ? undefined : "must be an object that maps an old path to a new path or URL"),
   speculation: aBoolean,
+  library: libraryProblem,
 };
 
 function refuse(option: string, reason: string): never {
@@ -139,15 +141,19 @@ export function validateConfig(value: unknown): ResolvedConfig {
   for (const key of Object.keys(value)) {
     if (!(key in checks)) refuse(key, "is unknown");
   }
-  if (!("site" in value)) refuse("site", "is required: the absolute origin of the site, such as \"https://example.com\"");
+  const isLibrary = value.library !== undefined;
+  if (isLibrary) {
+    const beside = besideLibrary(value);
+    if (beside !== undefined) refuse(beside.option, beside.reason);
+  } else if (!("site" in value)) refuse("site", "is required: the absolute origin of the site, such as \"https://example.com\"");
   for (const [option, check] of Object.entries(checks)) {
-    if (option === "site" || value[option] !== undefined) {
+    if ((option === "site" && !isLibrary) || value[option] !== undefined) {
       const reason = check(value[option]);
       if (reason !== undefined) refuse(option, reason);
     }
   }
   if (value.scripts === "inline" && value.entry === "file") refuse("entry", 'cannot be "file" with scripts: "inline", which writes no script file');
-  const resolved: Record<string, unknown> = { site: value.site };
+  const resolved: Record<string, unknown> = { site: value.site ?? "", ...(isLibrary ? { library: value.library } : {}) };
   for (const [option, fallback] of Object.entries(filled)) {
     resolved[option] = value[option] ?? fallback;
   }
