@@ -33,7 +33,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | L3 | L | The previews are route handlers that answer with the HTML | Pages of Next.js around a string: React would still write the document |
 | L4 | L | `statosphere` is installed from a packed file in `vendor/`, with the commit it was made from beside it | A Git dependency: CI and the images of litetile would need access to a private repository. npm: that is M13 |
 | L5 | L | The old and the new render are compared from two checkouts, and the switch is one pull request | Both in the publisher until the switch, as 26 had it: every block would exist twice in one tree |
-| L6 | L | The types of the library are written by hand in one small file, and a test holds them to what the build exports | Its sources: the TypeScript of a React package would check them as React |
+| L6 | L | The types of the library are written by hand in one small file, and a test holds them to what the library exports in its source | Its sources: the TypeScript of a React package would check them as React |
 
 ## Target files
 
@@ -41,9 +41,10 @@ Here:
 
 | Path | Create, modify or delete | Why |
 | ---- | ------------------------ | --- |
-| `SPEC.md` | Modify | The status of M12, how the two renders are compared, the measured speeds |
+| `SPEC.md` | Modify | How the two renders are compared, the measured speeds |
 | `docs/designs/statosphere-1.0.md` | Modify | The row of M12 |
-| `src/compiler/html-tables.ts`, `src/render/attributes.ts`, `src/render/spread.ts`, `src/compiler/emit-server/jsx.ts`, `src/compiler/emit-client/bindings.ts` | Modify | F1, F2 |
+| `src/compiler/html-tables.ts`, `src/render/attributes.ts`, `src/render/spread.ts`, `src/compiler/emit-server/jsx.ts`, `src/compiler/emit-client/bindings.ts` | Modify | F1 |
+| `src/compiler/plugin.ts`, `docs/code-notes.md` | Modify | F2 |
 | `test/render.test.ts`, `test/client-lists.test.ts`, `fixtures/attributes/`, `test/output.test.ts` | Modify | Their tests |
 
 In litetile: `packages/render`, `packages/blocks`, `packages/editor`, `packages/config`, `apps/publisher`, `apps/api`, `scripts/`, `vendor/`, `turbo.json` and the documents.
@@ -70,9 +71,9 @@ No new code. `fixtures/attributes` holds the four names.
 | ----- | -------- | -------- |
 | Exit test: litetile publishes, previews and edits its sites with no React in what it renders, with its own checks passing | passes in the CI of litetile | |
 | The DOM of the two renders | the same but for the differences listed below | 5,398 documents (every block in every option, as a draft, in French, every site part, whole sites): 3,054 have the same DOM, 2,344 differ only as listed below, none in anything else |
-| Scripts of a page | the same script files and the same number of inline scripts in all 5,398 documents; no block of litetile has a client chunk |
-| `update` of a mounted block of litetile, 95th percentile | 0.3 ms; 1.8 ms with the processor slowed four times (`SPEC.md` 25.3) |
-| Fixtures and byte ceilings here | unchanged | |
+| Scripts of a page | none more than before | the same script files and the same number of inline scripts in all 5,398 documents; no block of litetile has a client chunk |
+| `update` of a mounted block of litetile, 95th percentile | under 16 ms | 0.3 ms; 1.8 ms with the processor slowed four times (`SPEC.md` 25.3) |
+| Fixtures and byte ceilings here | unchanged | the ceilings are; `fixtures/attributes` changed with F1, by hand |
 | `npm run verify` here | green | |
 
 ## Differences from the React render
@@ -98,9 +99,12 @@ The whole editor of litetile, with Puck and its canvas in a frame, was bundled f
 - the same text and caret while typing in a title, in a title inside a drop zone and in an item of a list, and the same blocks after undo, redo, duplicating, deleting, adding, dragging and four changes of settings;
 - no error on the page or in the console.
 
-That page had no server behind it. Saving, the previews and publishing were covered by the tests of litetile and not walked in a deployed copy.
+That page had no server behind it. The whole of litetile was then run on this machine with a real Postgres and a real object store: sign in, type in the title of the home page, add a gallery, open the previews of the page, the brand and the navigation, publish, and read the published page. All of it worked, with no error in the console and no script of React or Next.js in a preview or in the published page. It was not walked on staging, which needs a deploy.
+
+What this did not find, the code review did: a text that a block shows twice, and an item of a list without an id of its own, made the block fail in the canvas. The parity test of litetile now draws every block with an editor in each of its texts.
 
 ## Walked
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
+| 2026-12-26 | the last of the branch | Claude, for the owner to confirm in the pull requests | On one machine, without Cloudflare and not on staging |
