@@ -6,6 +6,7 @@ import { after, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { pageEntry } from "../src/build/entry.ts";
 import { finalisePage } from "../src/build/finalise.ts";
+import { inlineHashes } from "../src/build/hash.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
 import { behaviourOf } from "../src/compiler/analyse/ids.ts";
 import type { ModuleModel } from "../src/compiler/analyse/model.ts";
@@ -388,7 +389,7 @@ describe("feature fixtures", () => {
       const done = render.finish(ctx, await render.write(result, ctx));
       let html = done.html;
       if (layout !== undefined) {
-        const finished = finalisePage(done.html, done.usage, {
+        const finished = finalisePage(done.html, { ...done.usage, inline: inlineHashes(done.inline) }, {
           stylesheets: [],
           layout: "layout.tsx",
           file: "input.tsx",

@@ -7,6 +7,7 @@ import { createContext, finish, RenderProblem, stateOf } from "../render/context
 import { $k, Html, write } from "../render/html.ts";
 import { pageUrl, paramProblem, type Route, withBase } from "../router/routes.ts";
 import { gzipBytes } from "./budgets.ts";
+import { inlineHashes } from "./hash.ts";
 import { serverModuleResolver } from "./module-resolve.ts";
 import { createPathsStore, type PathsEntry } from "./paths-store.ts";
 import type { BuiltPage, Request, Response, SiteInfo, WorkerError } from "./protocol.ts";
@@ -172,8 +173,8 @@ function serve(port: MessagePort): void {
         return { id, ok: true, kind: "paths", params, ...(cached ? {} : { ms: performance.now() - start }) };
       }
       case "render": {
-        const { html, usage, captureText } = await render(request.route, request.index);
-        return { id, ok: true, kind: "render", html, usage: { ...usage, captureGzipBytes: captureText === "" ? 0 : gzipBytes(captureText) } };
+        const { html, usage, inline, captureText } = await render(request.route, request.index);
+        return { id, ok: true, kind: "render", html, usage: { ...usage, inline: inlineHashes(inline), captureGzipBytes: captureText === "" ? 0 : gzipBytes(captureText) } };
       }
       case "renderFile":
         return { id, ok: true, kind: "renderFile", body: await renderFile(request.route, request.pages) };
