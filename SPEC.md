@@ -84,7 +84,7 @@ These are refused on purpose. Each one would need a runtime that every page pays
 - Image optimisation and a plugin ecosystem (not in version 1).
 - Markdown and MDX (not in version 1). Convert Markdown at build time with any library and insert the result with `raw()` ([section 7.4](#74-children-and-escaping)). Components inside Markdown are not supported.
 
-Applications that are mostly client state, such as editors and dashboards, are the wrong fit. Use a client framework for those.
+Applications that are mostly client state, such as editors and dashboards, are the wrong fit. Use a client framework for those. Such an editor may show StatoSphere components inside its own page ([17.10](#1710-mounting-in-an-editor)); the editor itself stays in its framework.
 
 ## 3. Glossary
 
@@ -110,6 +110,9 @@ Applications that are mostly client state, such as editors and dashboards, are t
 | Projection       | A filter, sort or slice over a build-time array, driven by state ([section 11.1](#111-projections))                              |
 | Client list      | A list whose source array is state, so rows are created in the browser ([section 11.2](#112-client-lists))                       |
 | Behaviour        | A hand-written client module attached to an element ([section 14](#14-behaviours-the-escape-hatch))                              |
+| Library          | A set of components built once, without pages, for another program to render ([section 17.8](#178-libraries))                    |
+| Mount            | A component rendered in the browser by an editor, which updates and removes it ([section 17.10](#1710-mounting-in-an-editor))    |
+| Hole             | An element of a mount whose content belongs to the editor                                                                        |
 
 ## 4. At a glance
 
@@ -239,6 +242,7 @@ export default defineConfig({
 | `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links: one inline rule on every page, for links under `base`, at `moderate` eagerness. A build only |
 | `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin    |
 | `workers`        | `"auto"`      | The most render workers a build opens, a whole number of at least 1. `"auto"` allows one per processor less one ([section 17.1](#171-steps)) |
+| `library`        | none          | Builds a library instead of a site: `{ entries, mount }` ([section 17.8](#178-libraries)). Milestone 10 |
 
 The config file is bundled with esbuild on its own, before the site's builds, so it may be TypeScript.
 
@@ -252,7 +256,7 @@ The config file is bundled with esbuild on its own, before the site's builds, so
 | `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output                 |
 | `stato explain <name>` | Prints one component's server module, client module, markers and captures. Answers "what ships?"  |
 
-Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)). A command refuses a flag or a name that does nothing for it. `stato --help` lists the commands with their flags and `stato --version` prints the version.
+Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)). For a library it takes `--watch` too, from Milestone 10, and refuses `--emit` ([section 17.8](#178-libraries)). A command refuses a flag or a name that does nothing for it. `stato --help` lists the commands with their flags and `stato --version` prints the version.
 
 `stato dev` defaults to `--port 5173` and `--host localhost`, and checks the `Host` header of every request by the rule below. A `--host` other than `localhost` prints a warning that source is exposed to the network. A port in use is an error.
 
@@ -400,6 +404,21 @@ const Heading = isH1 ? "h1" : "h2";
 - The tag's value is a build-time value, since the browser cannot rename an element. A tag that reads state or a derived constant is refused by the rules that already cover such a read: `SS1104` when the tag is itself state or a derived constant, `SS1105` when it is a plain declaration that reads one, or the positions of [section 26](#26-milestones).
 - At render the value is checked against the members of the type. Any other value takes a cast to get there, and is a build error that names the usage. It has no `SS` code.
 
+**JSX outside a component** (Milestone 10). A function that is not a component may return JSX that uses components, and so may a function that makes a component:
+
+```tsx
+const entry = (item: Item) => <li><Icon name={item.icon} /></li>;
+
+const slotOf = (nodes: Node[]) =>
+  function Slot({ class: name }: { class?: string }) {
+    return <div class={name}>{nodes.map(entry)}</div>;
+  };
+```
+
+- The expressions in such JSX are evaluated where they are written. The components in it are rendered when the HTML around it is written, as everywhere else, so a build-time context reaches them ([13.1](#131-build-time-context)).
+- It is build-time code. State, a handler, a binding, `ref` and `$id()` or `$use` in such a function are refused, and a live component is still declared at the top level of its module. Using a live component there is allowed, with build-time props.
+- Until Milestone 10 a component in such JSX is refused, with no `SS` code.
+
 ### 7.2 Attribute names
 
 Attributes use HTML's names in lowercase, not React's: `class`, `for`, `tabindex`, `playsinline`, `maxlength`. Writing a React attribute name on a host element is `SS1010`, with the correct name in the message. The React names are those in the table in `src/compiler/html-tables.ts`, such as `className` and `htmlFor`. A prop passed to a component is never `SS1010`. A name with an upper-case letter that is not in the table is left alone, because SVG has such attributes. `aria-*` and `data-*` are written as in HTML.
@@ -469,6 +488,7 @@ The compiler owns these names. Writing one by hand is `SS1012`.
 | `data-k`        | list row             | Row key                                                |
 | `data-d`        | `<script>` in root   | Data island                                            |
 | `data-t`        | `<template>` in root | Row or branch template; for a branch, its marker       |
+| `data-h`        | hole                 | Name of a hole, in a mount only ([17.10](#1710-mounting-in-an-editor)) |
 | `data-enhanced` | root                 | Set by the page entry after a successful attach        |
 
 `data-enhanced` may be read in CSS and in tests. It must not be written by hand.
@@ -1589,6 +1609,7 @@ For each component module:
 - The examples in this document use one-letter ids for readability.
 - In dev, the id is the component name, `_` and the letters of its build id (`Counter_uhwz`), and a marker is the id, a dot and the number (`Counter_uhwz.1`).
 - A behaviour's id is made the same way, with the export name `default`. In dev it starts with the file's base name up to the first dot (`carousel_abcd`).
+- In a library the hash is taken from the package name and the path inside the package, as for a source package, so two libraries give different ids to files of the same path ([17.8](#178-libraries)).
 - An element has at most one marker. All of its bindings, handlers and refs share it. The root has no marker: its bindings and handlers use the attach function's parameter.
 - The compiler's attributes follow the author's: `data-c`, `data-p`, `data-l`, `data-x` with its ids separated by spaces, then `data-o` on a root, with `data-i` and `data-v` after `data-o` when the child is in a loop of its parent; `data-r`, `data-i`, `data-v` on a marked element.
 - Marker numbers follow source order.
@@ -1704,6 +1725,96 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 ### 17.7 Report
 
 `stato build` prints, per page: HTML bytes, script bytes (raw and gzip), the chunks referenced, and the captures written. A last line gives the largest value measured against each budget ([25.2](#252-site-budgets)). The script bytes are what the page loads before any lazy trigger: the entry and the chunks of eager roots. The chunks are listed eager first, then lazy. `--report json` prints one JSON document to standard output in place of the text report: `{ "pages": [{ "url", "file", "htmlBytes", "htmlGzipBytes", "scriptBytes", "scriptGzipBytes", "chunks", "captures", "captureGzipBytes" }], "budgets" }`, with pages in route order. An entry of `captures` is `{ "component", "file", "fields", "bytes" }`, one for each component of the page that captures. `budgets` maps each budget to `{ "limit", "largest", "at" }`, where `at` is the component or the page of the largest value, or `null` where there is none. Everything else the build prints goes to standard error.
+
+### 17.8 Libraries
+
+Milestone 10. Some programs render pages from content they store, such as a site builder that publishes its customers' sites. They have components but no `src/pages/`, and cannot start a compiler for each page. A library is those components, built once:
+
+```ts
+export default defineConfig({
+  library: { entries: { index: "src/index.ts", previews: "src/previews.ts" } },
+});
+```
+
+`stato build` then writes to `outDir`:
+
+| Path                 | Holds                                                                                                     |
+| -------------------- | --------------------------------------------------------------------------------------------------------- |
+| `<entry>.js`         | One per entry: a module with the exports of its source file, whose components are the server variant ([16.3](#163-server-variant)) |
+| `chunks/`            | The modules the entries share, so that a component imported through two entries is one function           |
+| `<assetsDir>/`       | The client chunks, stylesheets and assets, with a content hash in each name                               |
+| `stato-library.json` | The library manifest: for each live component and behaviour its id, name, chunk and the chunks that one imports; for each module its stylesheets; and the options a page entry needs |
+
+- The compiler, the diagnostics and the rules on output are those of a site: ids ([16.5](#165-component-ids-and-markers)), determinism ([16.6](#166-determinism)), a fresh folder swapped in on success ([17.1](#171-steps)). A library has a client chunk for every live component its entries reach, since no render says which are used.
+- `site` is not required. An option that is about pages (`site`, `base`, `urls`, `entry`, `redirects`, `links`, `speculation`, `csp`, `publicDir`, and the page budgets) is refused beside `library`, and so is `scripts: "inline"`. `css: "split"` gives each component module its stylesheet and `"site"` one for the library.
+- A library is closed: which props follow state ([8.12](#812-live-props)) is found among its own components. A site that wants to pass state to a package's components uses a source package ([16.1](#161-shape)). A library may itself use source packages, which are compiled into it. Every other package stays an import.
+- The build writes no type declarations. A package gives its types from its source, or writes them with `tsc --emitDeclarationOnly`.
+- `stato build --watch` builds again after an edit, for the watcher of the program that uses the library. `stato dev`, `stato preview` and `--emit` are refused; `stato check` and `stato explain` work.
+- With `--sourcemap` the server modules get maps too, so a program run with Node's `--enable-source-maps` shows the author's lines.
+
+### 17.9 Rendering a page on demand
+
+Milestone 10. A program renders a page of a library with one call:
+
+```ts
+import { renderPage } from "statosphere/library";
+import { Page } from "@acme/blocks";
+import library from "@acme/blocks/stato-library.json" with { type: "json" };
+
+const { html, files } = await renderPage(library, Page, { content }, { assets: "/_system/4f1a/" });
+```
+
+- `renderPage` takes the manifest, a component, its props and options. The component writes the whole document, by the rules of a root layout ([6.3](#63-layouts), `SS2004`). Which components stand in the page may be decided by data: a tag may be read from a map of components.
+- `html` is the page as a build would write it: the doctype, `<Head>` content, stylesheet links, `modulepreload` links and the page entry, in the order of [6.3](#63-layouts), for what the page rendered and nothing more. A page with no live component and no behaviour gets no script.
+- `files` lists the files of the library that the page needs, sorted. The caller serves the folder, or only those files. `assets` is the URL they are served under, and the caller may serve them from another origin.
+- It starts no compiler, no bundler, no process and no worker, and reads no file. The program needs `statosphere` when it runs, and nothing of it but the render code is loaded.
+- Pages may render at the same time. The same library, component and props give the same bytes, whatever else is rendering.
+- What stops a build at render rejects the promise, with the diagnostic as [section 20](#20-diagnostics) prints it and its code as `code`. Warnings are in `warnings`. No other page is affected.
+- Links are the caller's: nothing is prefixed, rewritten or checked, since the library does not know the pages. `safeUrl` applies as ever ([21](#21-security)).
+- `csp` in the options takes the directives of [17.6](#176-content-security-policy) and writes the policy into the page. Without it no policy is written, because the caller may add markup or send its own header. `policy` in the result holds the hashes of the inline scripts and styles the page has.
+- All live components of a page come from the library whose manifest is given. One the manifest does not list is an error that names it.
+
+### 17.10 Mounting in an editor
+
+Milestone 11. An editor shows the page its user is building with the same components that will be published, and changes their props as the user works. `mount` renders one component of a library into an element of the editor's page:
+
+```ts
+import { hole, mount } from "statosphere/mount";
+
+const hero = await mount(library, element, Hero, { title: hole("title", { tag: "span" }), look }, { assets, onHoles });
+await hero.update({ title: hole("title", { tag: "span" }), look: "dark" });
+hero.dispose();
+```
+
+This is a tool for editors. No page that `stato build` or `renderPage` writes holds any of it, so principle 4 stands for every page a visitor loads.
+
+**Rendering**
+
+- The library's server modules run in the browser as they are, so the editor and the published page share one transform. The render code uses nothing of Node. A component that itself uses Node cannot be mounted.
+- The library is built with `library: { mount: true }`, which also writes the client chunks in a form that can be removed: each attach function returns its dispose function, as in dev ([18.3](#183-hot-reload)). They hold no dev checks, and `$dev` is `false`.
+- `mount` owns the children of the element it is given and touches nothing else. The editor links the stylesheets, which the manifest lists. `<Head>` content is left out.
+- A mount is a tree of its own: a context provided in another mount does not reach it. Stores are shared by the mounts of one window. The ids of `$id()` carry a prefix that differs for each mount in a document.
+- An author's `<script>` in a mount does not run.
+
+**Updating**
+
+- `update` renders the component again with the new props, compares the new HTML with the last one, not with the live DOM, and applies the differences by the rules of the `html` diff ([18.3](#183-hot-reload)): what did not change keeps its elements, and a live root or behaviour whose HTML did not change keeps its state. One whose HTML changed is removed and attached again.
+- `mount` and `update` return promises. Without an `async` component they are settled before the browser paints. Of several updates in flight the last one asked for wins.
+- A component that throws rejects the promise and leaves the last good content in place.
+- `dispose` removes the content, runs the cleanups and undoes what each instance set up, by the table of [18.3](#183-hot-reload), with the same limits.
+
+**Holes**
+
+- `hole(name, { tag, class })` is a value for a prop that takes JSX. It renders one empty element with `data-h`, and the editor puts its own content there, such as a text field or a drop zone of its framework.
+- What is inside a hole is never read, compared or changed. A hole keeps its element from one update to the next while the component still renders its name, so a caret or a focus inside it survives an update that does not move it.
+- `onHoles` is called with the elements by name after a pass in which one came or went.
+- A name rendered twice in one mount is an error. So is a hole in `renderPage` or `stato build`.
+- Another component may be mounted in a hole. The editor removes it before the mount around it.
+
+**Frames**
+
+- The element may be in another document of the same origin, such as the frame an editor draws its canvas in. Client chunks, and the wrappers that record what they set up, run in the window of that document: `document`, `window` and media queries are those of the frame, and the editor's own window is not changed.
+- When that document is replaced, its mounts are gone, and the editor mounts again.
 
 ## 18. Dev server
 
@@ -1963,6 +2074,7 @@ SS1102  src/components/cart.tsx:14:5
 - **Secrets.** Client code cannot reach `process.env`. A capture tainted by a non-`PUBLIC_` variable is refused. The check follows direct assignments in the component body; it is a guard against accidents, not a proof.
 - **Named elements.** A browser lets a form control named `x` stand in for the property `x` of its `<form>`, and an `<img>`, `<form>`, `<iframe>`, `<embed>` or `<object>` named `x` for the property `x` of the document. Client code reads such properties (`previousElementSibling`, `activeElement`, `setAttribute`), so a `name` or `id` on these elements that comes from data the site does not control can stop a list from updating, though it cannot run code. Give such a value a prefix (`name={"qty-" + item.id}`); the compiler does not check it.
 - **Data islands** escape `<` so a value cannot close the script element.
+- **Mounts.** `mount` parses the HTML the render code wrote with `DOMParser` and moves nodes. That HTML went through the same escaping and `safeUrl` as a page. `raw()` markup in it is trusted as in a build, though a parsed `<script>` does not run; an event attribute inside it would ([17.10](#1710-mounting-in-an-editor)).
 - **CSP** is on by default. Scripts are allowed by hash and never by `'unsafe-inline'`; only `style` attributes are allowed inline ([17.6](#176-content-security-policy)).
 - **Storage** contents are parsed defensively and fall back to the initial value.
 - **Dev server** binds to `localhost` by default and serves only the project.
@@ -2004,10 +2116,11 @@ const { html, live, captures } = await render(<Counter start={5} />);
 - JSX in a module that imports `statosphere/test` may stand outside a component, as in the example above. It is evaluated when `render` writes it.
 - What stops a build stops `render`: the promise rejects with the diagnostic as `stato build` prints it. A warning goes to standard error.
 - `attach(element, Component)` runs the compiled client function on a DOM element. The DOM comes from the test's environment: a DOM library the project chooses, whose `document` and other globals the test sets first. It returns a promise that resolves when the function has returned. The element must be the root of an instance of the component. The function is the one a build ships, so `load`, `data-enhanced` and the other components inside the root are the page entry's work and are left to the test. A test in a real browser needs neither function: it opens a page of `stato preview`.
-- `statosphere/register` is a Node module hook that compiles `.tsx` on import, so tests need no bundler: `node --import statosphere/register --test "src/**/*.test.tsx"`. It compiles every TypeScript module of the site a test reaches, and gives imported stylesheets, assets and behaviours the values a build gives them. It compiles each module by itself, so a type a module passes on needs the word `type`, which a build does not ask for. It works in a runner that loads modules with Node's own loader.
+- `statosphere/register` is a Node module hook that compiles `.tsx` on import, so tests need no bundler: `node --import statosphere/register --test "src/**/*.test.tsx"`. It compiles every TypeScript module of the site a test reaches, and gives imported stylesheets, assets and behaviours the values a build gives them. It compiles each module by itself, so a type a module passes on needs the word `type`, which a build does not ask for. It works in a runner that loads modules with Node's own loader. Vitest 4.1.12 has an option for that, `experimental.viteModuleRunner: false`, not tried yet; Milestone 10 tests that and documents it, and what Vitest cannot do in that mode.
 - The hook reads `stato.config.ts` and `tsconfig.json` from the folder the tests run in. Without a config file it uses the defaults of [5.3](#53-statoconfigts), with `http://localhost` as `site`.
 - A test file is compiled as a page is: a component is live because of its own code, or because a component the test file reaches passes it a live prop ([8.12](#812-live-props)). Each module is compiled once in a process, for the first file that reaches it.
 - Server and client code are separate copies in a test, as they are in a site. After `attach`, a store the test imports still has its first value.
+- The hook serves a library as it does a site ([17.8](#178-libraries)). A program that uses a built library tests against its output and needs no hook.
 
 ### 23.2 For the framework
 
@@ -2046,6 +2159,7 @@ examples/
   todomvc/         the app the TodoMVC suite tests
   js-framework-benchmark/  the table js-framework-benchmark drives
   edge-cases/      small components for the edge cases of lists, controls, events and escaping
+  block-kit/       a library and a small publisher and editor that use it (M10, M11)
 docs/
 ```
 
@@ -2055,7 +2169,7 @@ Rules:
 - **Node 22 or later.**
 - Every module in `src/client/` has no top-level side effects and no module-level mutable state except one `WeakMap` each in `context` and `props`. The package declares `sideEffects: false`. A lint rule enforces this, because tree shaking depends on it.
 - `jsx.d.ts` (element and attribute types) is generated by a script from TypeScript's DOM library, with a hand-kept exception table, and checked in.
-- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types), `statosphere/jsx-runtime` (types only), `statosphere/test`, `statosphere/register`. The compiler's API is internal until 1.0.
+- Public entry points: `statosphere` (`defineConfig`, `Head`, `raw`, types), `statosphere/jsx-runtime` (types only), `statosphere/test`, `statosphere/register`. Milestone 10 adds `statosphere/library` and Milestone 11 `statosphere/mount`. The compiler's API is internal until 1.0.
 - The package also exports `statosphere/render`, which emitted server code imports. It is internal, and site code must not import it.
 
 ## 25. Size and speed budgets
@@ -2128,13 +2242,22 @@ Type queries cross a process boundary to the native compiler. A spike measured t
 
 Milestone 8 measured edits at 348 ms without plugins and 370 ms with them (2026-12-25). Milestone 9 brought them under the target; its file holds the figures. The edits measured change a page, the markup of a component and a handler. An edit that changes what other modules can see of a module, such as the type of a prop, compiles its importers again and takes about 310 to 370 ms at the median on the bench site, where one component has 40 of them ([18.1](#181-architecture)).
 
+Two targets are for programs that use a library, from Milestones 10 and 11:
+
+| Measure                                                                  | Target                                              |
+| ------------------------------------------------------------------------ | --------------------------------------------------- |
+| `renderPage`, to the bytes of the page                                   | not slower than React 19's `renderToStaticMarkup`, to bytes, on the same page |
+| `update` of one mounted component to the changed DOM, 95th percentile    | under 16 ms, one frame                              |
+
+The first is measured by hand on a page of all the blocks of litetile ([26](#26-milestones)), both sides in production mode. In Milestone 9 that page took 3.4 to 3.5 ms against 4.1 to 4.2 ms, through the test helper and without a document head (2026-12-25).
+
 ### 25.4 Speed in the browser
 
 The output is as close to hand-written HTML and JavaScript as the compiler can make it, and that is measured. For every operation js-framework-benchmark times, the median of `examples/js-framework-benchmark` is at most 5% above the median of that project's own `vanillajs` entry, taken in the same run on the same idle machine. The aim is 2%. The target holds for each operation alone, not for their mean. It is not met: Milestone 8B ([26](#26-milestones)) brought the ratios from between 1.13 and 18.6 to between 1.00 and 1.07, and its file names what is left.
 
 ## 26. Milestones
 
-Estimates are for one person and are rough. Each milestone ends with its exit test passing in CI, except that the timings of M8B and M9 are taken by hand, as those of [25.3](#253-speed-targets) are, because a shared CI machine cannot resolve them; CI holds what each operation writes and moves.
+Estimates are for one person and are rough. Each milestone ends with its exit test passing in CI, except that the timings of M8B, M9, M10 and M11 are taken by hand, as those of [25.3](#253-speed-targets) are, because a shared CI machine cannot resolve them; CI holds what each operation writes and moves. The exit test of M12 passes in the CI of litetile, which is another repository, and that of M13 is walked by hand.
 
 | #   | Scope                                                                                                                                                                                                     | Weeks | Exit test                                                                                                                                                  |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2149,6 +2272,10 @@ Estimates are for one person and are rough. Each milestone ends with its exit te
 | M8  | Test helpers, docs, error-message review, performance pass                                                                                                                                                | 3     | A new user builds the tutorial site from the docs alone and uploads it by hand                                                                             |
 | M8B | Native speed: rounds of measuring, finding the cause and removing it, on js-framework-benchmark ([25.4](#254-speed-in-the-browser)) | open | No operation of js-framework-benchmark takes more than 5% longer than its `vanillajs` entry, and the aim is 2% |
 | M9  | Edits in dev within their target: importers kept when they cannot see an edit ([18.1](#181-architecture), [25.3](#253-speed-targets)) | 1 | `npm run bench` meets every target of 25.3, with and without plugins, and a dev site after an edit gives what a new one gives |
+| M10 | Components without a site: libraries ([17.8](#178-libraries)), `renderPage` ([17.9](#179-rendering-a-page-on-demand)), JSX outside a component ([7.1](#71-components)), the test hook under Vitest ([23.1](#231-for-sites)) | 4 | A small publisher in `examples/block-kit` renders pages from stored JSON with no compiler running; they pass on both reference hosts, with and without script, and are the same bytes twice |
+| M11 | Components in an editor: `mount`, holes, removable client chunks, render code that runs in a browser ([17.10](#1710-mounting-in-an-editor)) | 5 | In a React editor with its canvas in a frame, a user types in a hole, changes props, moves and removes blocks and undoes it; the caret stays, nothing removed keeps running, and the canvas has the DOM of the published page |
+| M12 | litetile on StatoSphere: its blocks, publisher, previews and editor canvas, and what that shows to be missing here | open | litetile publishes, previews and edits its sites with no React in what it renders, with its own checks passing |
+| M13 | The first release: package, version policy, changelog, release from a tag, documentation site with a page for each diagnostic | 2 | On Windows, macOS and Linux, a new user installs the package from npm and builds the tutorial site from the published docs |
 
 Each diagnostic code is built in the milestone that builds its feature.
 
@@ -2220,7 +2347,16 @@ A use in any other position is refused, with the `SS` code that covers it where 
 - A spread anywhere in a client-list row, or on the row of a projection.
 - A spread on an entry of `<Head>`, whose name decides what it replaces. An entry inside an expression replaces nothing, so it may have one.
 
-1.0 is M0 to M6, about 31 weeks. M7, M8, M8B and M9 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
+**Milestones 10 to 13** lead to the first release. Its condition is the owner's: StatoSphere must first be able to replace React in litetile, a site builder, in everything litetile renders for its customers. That is its blocks, the pages its publisher writes, their previews, and the same blocks inside its editor. The dashboard and the editor around the canvas stay in React. A trial on a copy of its blocks (2026-12-25) compiled all 100, after renamed attributes and a few dozen edits by hand, and gave the markup React gives but for harmless differences and the image preloads React adds, so what is missing is ways to use components outside `stato build`, more than language.
+
+- **M10** comes first because M11 and M12 both stand on a built library. `examples/block-kit` has what the trial met: blocks chosen by data from a map, blocks inside blocks, spreads, helper functions that return JSX, a live component and a behaviour. The Vitest check runs with the suites of `npm run upstream`, because Vitest is not a dependency of this repository.
+- **M11** holds the largest risk, so it starts with a prototype on a real Puck canvas: one block with a text edited in place and one with a drop zone. The prototype answers questions 10 and 11 of [28.1](#281-open), and [17.10](#1710-mounting-in-an-editor) is corrected from it before the rest is built.
+- **M12** is work in both repositories. In litetile: port the blocks and the renderer, make rendering asynchronous, host mounts in its canvas, and write the preload links for images that React added by itself. Until the switch its publisher can render a page both ways, and the two must parse to the same DOM except for differences the milestone file lists. Its behaviours may stay as they are. Publisher, previews and canvas switch together, because they share the blocks. Here: only what the port shows to be missing, each decided in this document first. A switched page loads no more script than before.
+- **M13** publishes. Every error of the compiler links to a page of the documentation site, so the site is live before the package is.
+
+M10 to M12 refuse by position what they do not build, like the milestones before them.
+
+1.0 is M0 to M6, about 31 weeks. M7, M8, M8B and M9 to M13 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
 The order is chosen so each milestone tests the riskiest unproven idea next. The TypeScript 7 layer comes first because every later milestone stands on it; the spike in [section 28](#28-open-questions) covers its feasibility, and M0 turns it into code. M1 answers whether the compiler approach holds at all: if `Counter` and `Tabs` cannot meet their ceilings with readable diagnostics, the design is revisited before anything else is built. M3 does the same for branches, the one mechanism that moves nodes.
 
@@ -2253,6 +2389,9 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 7. **Internationalisation.** Whether the `[locale]` pattern is enough or routing needs to know about languages (alternate links, per-locale 404s).
 8. **Reserved attribute prefix.** `data-c`, `data-r` and the others are short but could collide with a site's own attributes. `SS1012` reports the collision; a configurable prefix would avoid it.
 9. **Live components in conditional branches.** A branch cannot contain a live root (`SS1320`), so `{data && <Results data={data} />}` with a live `Results` is refused and the markup must be host elements or sit under a `hidden` binding. Supporting it needs the page entry to attach roots inside templates, and a child that tolerates being rendered before its live props have a value.
+10. **Holes under a real editor.** Whether a text edited in place and a drop zone of Puck work inside a hole of a mount, in its frame, with the caret, dragging and undo intact, and whether client chunks can be loaded into that frame. The prototype of M11 answers it ([17.10](#1710-mounting-in-an-editor)).
+11. **State across an update of a mount.** An update that changes the HTML of a live root resets it, so a tab block goes back to its first tab when its user edits a label in a side panel. Whether that is good enough in an editor, or the state must be kept, which is question 2 again. The prototype of M11 shows how often it happens.
+12. **The first release.** Its version number, given that this document calls M0 to M6 "1.0"; the npm account that owns the package; and whether the documentation site is built with StatoSphere. Needed before M13.
 
 ### 28.2 Decided
 
@@ -2275,7 +2414,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Edit to fresh types.** About 12 ms at the 95th percentile, of which 2 to 3 ms is the type query (the TypeScript 7 API entry above).
 - **Server graph files.** The server graph is written as one file per module with a content hash in its name, so an edit reloads only what changed ([17.1](#171-steps)).
 - **Fixture files.** The expected files of a compiler fixture are `server.ts` and `client.ts`, the emitters' own output before esbuild, with `page.html` ([23.2](#232-for-the-framework)).
-- **Scope of 1.0.** 1.0 is M0 to M6, about 31 weeks; M7, M8, M8B and M9 follow it ([26](#26-milestones)).
+- **Scope of 1.0.** 1.0 is M0 to M6, about 31 weeks; M7, M8, M8B and M9 to M13 follow it ([26](#26-milestones)).
 - **No upload command.** StatoSphere does not upload the output. Section 19 gives the upload order as guidance for any tool ([19.4](#194-upload-order)).
 - **Render entry point.** The package also exports `statosphere/render`, which emitted server code imports. It is internal, and site code must not import it ([24](#24-the-frameworks-own-repository)).
 - **The `routes` entries.** Each entry is `{ route, url, params }`: the route pattern, the page's URL with `base` applied in the link form of the `urls` mode, and its params. Entries are in route order, then `paths` order ([6.5](#65-non-html-routes)).
@@ -2494,3 +2633,13 @@ The answers below were chosen by Milestone 9 with the owner away. Each is a prop
 - **Spread attributes on a host element.** An object of the build, where a later name wins as in an object literal. `children` in it are the element's when it has none of its own. A name the element could not be given by hand is a build error at the spread, not dropped ([7.3](#73-attribute-values)).
 - **When CSS is built in dev.** Beside the server build, except on a site where a plugin loads a file in the server build or acts at its start or end ([18.1](#181-architecture)).
 - **What the target covers.** The edits the bench has always timed. One that changes a prop is timed and printed, and held to nothing ([25.3](#253-speed-targets)).
+
+The answers below were chosen when Milestones 10 to 13 were written (2026-12-26). That the first release waits for litetile is the owner's decision; each of the others is a proposal until the owner merges the pull request that adds it.
+
+- **What comes before the first release.** StatoSphere can replace React in what litetile renders, the canvas of its editor included ([26](#26-milestones)).
+- **A library is built, not compiled by its user.** A publisher renders with no compiler running. A source package stays the way to share components between sites ([17.8](#178-libraries)).
+- **The manifest is an argument.** `renderPage` and `mount` read no file, so the same call works in Node and in a bundled browser program ([17.9](#179-rendering-a-page-on-demand)).
+- **No policy unless asked.** A page of `renderPage` has a `<meta>` policy only when the caller gives directives, unlike a page of `stato build` ([17.9](#179-rendering-a-page-on-demand)).
+- **An editor renders in the browser.** Rendering each edit on a server would add a round trip to every key press, and keeping React copies of the components would mean two sources for one markup ([17.10](#1710-mounting-in-an-editor)).
+- **A mount is patched like dev.** The rules of hot reload for differences and for removing an instance serve the editor too, rather than a second set ([17.10](#1710-mounting-in-an-editor)).
+- **Holes, not foreign components.** The editor's framework gets an element to fill. StatoSphere renders no component of another framework ([17.10](#1710-mounting-in-an-editor)).
