@@ -1,6 +1,8 @@
 import { forgetReports } from "./checks.ts";
-import { install, Recorder } from "./record.ts";
 import { type ShownError, showErrors, showLabels } from "./overlay.ts";
+import { createPatcher, Lost } from "./patch.ts";
+import { attachRecorded, install } from "./record.ts";
+import { createRoots, rootsIn, type Running } from "./roots.ts";
 
 export { $find, $freeze, $keys, $loop, $same, $shown, $signal } from "./checks.ts";
 export { $instance } from "./record.ts";
@@ -17,11 +19,9 @@ interface PageInfo {
   explain?: Readonly<Record<string, { name: string; file: string; bytes: number; gzip: number; budget: number; captures: readonly string[] }>>;
 }
 
-interface Instance {
+interface Instance extends Running {
   id: string;
   code: string;
-  record: Recorder;
-  dispose: unknown;
 }
 
 interface Attacher {
@@ -30,14 +30,9 @@ interface Attacher {
   attach: Attach | undefined;
 }
 
-class Lost extends Error {}
-
 install(globalThis as unknown as Record<string, unknown>);
 
 const attachers = new Map<string, Attacher>();
-const instances = new Map<Element, Instance>();
-const waiting = new Map<Element, AbortController>();
-const pairs = new WeakMap<Node, Node>();
 let server = document;
 let version = 0;
 let failed = false;
@@ -45,44 +40,20 @@ let queue: Promise<void> = Promise.resolve();
 let strategies = { visibleMargin: "0px", idleTimeout: 0 };
 
 const parse = (html: string): Document => new DOMParser().parseFromString(html, "text/html");
-const elementOf = (node: Node): Element | undefined => (node.nodeType === Node.ELEMENT_NODE ? (node as Element) : undefined);
-const isRoot = (node: Node): boolean => elementOf(node)?.hasAttribute("data-c") === true;
-const isAttached = (root: Element): boolean => instances.has(pairs.get(root) as Element);
-const holds = (node: Node, tag: string): boolean => node.nodeName === tag || (elementOf(node)?.querySelector(tag) ?? null) !== null;
-// The data of an instance is a script that never runs, so it can be replaced with its root.
-const runs = (node: Node): boolean => (node.nodeName === "SCRIPT" ? elementOf(node)?.hasAttribute("data-d") !== true : (elementOf(node)?.querySelector("script:not([data-d])") ?? null) !== null);
-const same = (a: Node, b: Node): boolean => a.isEqualNode(b) && (!holds(a, "TEMPLATE") || elementOf(a)?.outerHTML === elementOf(b)?.outerHTML);
 
-function liveOf(node: Node): Node {
-  const live = pairs.get(node);
-  if (live === undefined || !live.isConnected) throw new Lost();
-  return live;
-}
-
-function pair(from: Node, to: Node): void {
-  pairs.set(from, to);
-  if (from.nodeName === "NOSCRIPT") return;
-  const children = [...from.childNodes];
-  let candidates = [...to.childNodes];
-  for (const [index, child] of children.entries()) {
-    const alone = child.cloneNode(false);
-    const alike = (node: Node): boolean => node.nodeName === child.nodeName;
-    let found = candidates.findIndex((node) => alike(node) && node.cloneNode(false).isEqualNode(alone));
-    if (found === -1 && candidates.filter(alike).length === children.slice(index).filter(alike).length) found = candidates.findIndex(alike);
-    if (found === -1) continue;
-    pair(child, candidates[found] as Node);
-    candidates = candidates.slice(found + 1);
-  }
-}
-
-function carry(from: Node, to: Node): void {
-  const live = pairs.get(from);
-  if (live !== undefined) pairs.set(to, live);
-  from.childNodes.forEach((child, index) => {
-    const other = to.childNodes[index];
-    if (other !== undefined) carry(child, other);
-  });
-}
+const roots = createRoots<Instance>({
+  view: () => window,
+  strategies: () => strategies,
+  isReady: (id) => attachers.get(id)?.attach !== undefined,
+  fetch: fetchAttacher,
+  start(root) {
+    const id = root.getAttribute("data-c") ?? "";
+    const { attach, code = "" } = attachers.get(id) ?? {};
+    if (attach === undefined) return undefined;
+    return { id, code, dispose: attachRecorded(attach, root) };
+  },
+});
+const { liveOf, runningOf, pair, patch, replace } = createPatcher({ roots, holds: (live) => live.isConnected, refusesScripts: true });
 
 function enqueue(work: () => void | Promise<void>): Promise<void> {
   queue = queue.then(async () => {
@@ -94,33 +65,6 @@ function enqueue(work: () => void | Promise<void>): Promise<void> {
     }
   });
   return queue;
-}
-
-function dispose(within: Node): void {
-  for (const [root, { record, dispose: cleanup }] of instances) {
-    if (root !== within && !within.contains(root)) continue;
-    instances.delete(root);
-    record.dispose(cleanup);
-  }
-  for (const [root, stop] of waiting) {
-    if (root !== within && !within.contains(root)) continue;
-    stop.abort();
-    waiting.delete(root);
-  }
-}
-
-function attachRoot(root: Element): void {
-  const id = root.getAttribute("data-c") ?? "";
-  const { attach, code = "" } = attachers.get(id) ?? {};
-  if (attach === undefined) return;
-  const instance: Instance = { id, code, record: new Recorder(), dispose: undefined };
-  instances.set(root, instance);
-  try {
-    instance.dispose = instance.record.run(() => attach(root));
-    root.setAttribute("data-enhanced", "");
-  } catch (error) {
-    reportError(error);
-  }
 }
 
 async function fetchAttacher(id: string): Promise<void> {
@@ -136,139 +80,6 @@ async function fetchAttacher(id: string): Promise<void> {
       await enqueue(refresh);
     }
   }
-}
-
-function attachLater(root: Element, load: string): void {
-  const stop = new AbortController();
-  const { signal } = stop;
-  waiting.set(root, stop);
-  let started = false;
-  const start = async (): Promise<void> => {
-    if (started || signal.aborted) return;
-    started = true;
-    try {
-      await fetchAttacher(root.getAttribute("data-c") ?? "");
-    } catch (error) {
-      reportError(error);
-      return;
-    }
-    if (signal.aborted) return;
-    waiting.delete(root);
-    stop.abort();
-    attachRoot(root);
-  };
-  if (load === "visible") {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) void start();
-      },
-      { rootMargin: strategies.visibleMargin },
-    );
-    observer.observe(root);
-    signal.addEventListener("abort", () => observer.disconnect());
-  } else if (load === "idle") {
-    if ("requestIdleCallback" in window) requestIdleCallback(() => void start());
-    else setTimeout(start, strategies.idleTimeout);
-  } else if (load === "interact") {
-    for (const type of ["pointerenter", "focusin", "touchstart"]) root.addEventListener(type, start, { signal });
-  } else {
-    const query = matchMedia(load.slice("media:".length));
-    const check = (): void => {
-      if (query.matches) void start();
-    };
-    query.addEventListener("change", check, { signal });
-    check();
-  }
-}
-
-function attachAll(within: Element | Document, resumed: ReadonlySet<Node | undefined> = new Set()): void {
-  const roots = [...within.querySelectorAll("[data-c]")];
-  if (within instanceof Element && isRoot(within)) roots.unshift(within);
-  for (const root of roots) {
-    const load = root.getAttribute("data-l");
-    if (load === null || resumed.has(root)) attachRoot(root);
-    else attachLater(root, load);
-  }
-}
-
-function insert(node: Node, parent: Node, before: Node | null, resumed: readonly Node[] = []): void {
-  if (runs(node)) throw new Lost();
-  const live = document.importNode(node, true);
-  parent.insertBefore(live, before);
-  pair(node, live);
-  const element = elementOf(live);
-  if (element !== undefined) attachAll(element, new Set(resumed.map((root) => pairs.get(root))));
-}
-
-function remove(node: Node): void {
-  const live = liveOf(node);
-  dispose(live);
-  live.parentNode?.removeChild(live);
-}
-
-function replace(from: Node, to: Node, resumed: readonly Node[] = []): void {
-  const live = liveOf(from);
-  const parent = live.parentNode;
-  if (parent === null || runs(from)) throw new Lost();
-  const after = live.nextSibling;
-  dispose(live);
-  parent.removeChild(live);
-  insert(to, parent, after, resumed);
-}
-
-function syncAttributes(from: Element, to: Element, live: Element): void {
-  for (const name of from.getAttributeNames()) if (!to.hasAttribute(name)) live.removeAttribute(name);
-  for (const { name, value } of to.attributes) if (from.getAttribute(name) !== value) live.setAttribute(name, value);
-}
-
-function rootsIn(node: Node): Element[] {
-  const element = elementOf(node);
-  if (element === undefined) return [];
-  return [...(isRoot(element) ? [element] : []), ...element.querySelectorAll("[data-c]")];
-}
-
-function attachedIn(from: Node, to: Node): Element[] {
-  const before = rootsIn(from);
-  return rootsIn(to).filter((root, index) => {
-    const old = before[index];
-    return old !== undefined && old.getAttribute("data-c") === root.getAttribute("data-c") && isAttached(old);
-  });
-}
-
-function patch(from: Node, to: Node): void {
-  if (same(from, to)) {
-    carry(from, to);
-    return;
-  }
-  if (from.nodeName === "SCRIPT" || to.nodeName === "SCRIPT") throw new Lost();
-  const a = elementOf(from);
-  const b = elementOf(to);
-  if (from.nodeName !== to.nodeName || isRoot(from) || isRoot(to) || ["NOSCRIPT", "TEMPLATE"].includes(from.nodeName)) {
-    replace(from, to, attachedIn(from, to));
-    return;
-  }
-  const live = liveOf(from);
-  pairs.set(to, live);
-  if (a === undefined || b === undefined) {
-    live.nodeValue = to.nodeValue;
-    return;
-  }
-  syncAttributes(a, b, live as Element);
-  const old = [...from.childNodes];
-  const next = [...to.childNodes];
-  while (old.length > 0 && next.length > 0 && same(old[0] as Node, next[0] as Node)) carry(old.shift() as Node, next.shift() as Node);
-  let end: Node | undefined;
-  while (old.length > 0 && next.length > 0 && same(old.at(-1) as Node, next.at(-1) as Node)) {
-    end = old.pop() as Node;
-    carry(end, next.pop() as Node);
-  }
-  const shared = Math.min(old.length, next.length);
-  for (let index = 0; index < shared; index += 1) patch(old[index] as Node, next[index] as Node);
-  for (const extra of old.slice(shared)) remove(extra);
-  if (next.length === shared) return;
-  const before = end === undefined ? null : liveOf(end);
-  if (before !== null && before.parentNode !== live) throw new Lost();
-  for (const extra of next.slice(shared)) insert(extra, live, before);
 }
 
 async function load(components: PageInfo["components"]): Promise<void> {
@@ -293,22 +104,22 @@ function ownersReach(root: Element): Element {
       if (marker === null) continue;
       const id = marker.slice(0, marker.lastIndexOf("."));
       const owner = (name === "data-o" ? element.parentElement : element)?.closest(`[data-c="${id}"]`) ?? null;
-      if (owner !== null && owner !== root && owner.contains(root) && isAttached(owner)) return ownersReach(owner);
+      if (owner !== null && owner !== root && owner.contains(root) && runningOf(owner) !== undefined) return ownersReach(owner);
     }
   }
   return root;
 }
 
 function restoreStale(): void {
-  const roots = new Set<Element>();
+  const stale = new Set<Element>();
   for (const root of server.querySelectorAll("[data-c]")) {
     const component = attachers.get(root.getAttribute("data-c") ?? "");
-    const instance = instances.get(pairs.get(root) as Element);
-    if (component !== undefined && instance !== undefined && instance.code !== component.code) roots.add(ownersReach(root));
+    const instance = runningOf(root);
+    if (component !== undefined && instance !== undefined && instance.code !== component.code) stale.add(ownersReach(root));
   }
-  for (const root of roots) {
-    if ([...roots].some((other) => other !== root && other.contains(root))) continue;
-    replace(root, root, attachedIn(root, root));
+  for (const root of stale) {
+    if ([...stale].some((other) => other !== root && other.contains(root))) continue;
+    replace(root, root, rootsIn(root).filter((inside) => runningOf(inside) !== undefined));
   }
 }
 
@@ -380,7 +191,7 @@ function listen(id: string, page: PageInfo): void {
 function explain(info: NonNullable<PageInfo["explain"]>): void {
   const draw = (): void => {
     showLabels(
-      [...instances.keys(), ...waiting.keys()].flatMap((element) => {
+      [...roots.running.keys(), ...roots.waiting.keys()].flatMap((element) => {
         const about = info[element.getAttribute("data-c") ?? ""];
         if (about === undefined) return [];
         const island = [...element.querySelectorAll("script[data-d]")].find((script) => script.parentElement?.closest("[data-c]") === element);
@@ -406,7 +217,7 @@ export function start(page: PageInfo, attach: Readonly<Record<string, Attach>>):
     pair(server.documentElement, document.documentElement);
     strategies = page.load ?? strategies;
     for (const [id, { url, code }] of Object.entries(page.components)) attachers.set(id, { url, code, attach: attach[id] });
-    attachAll(document);
+    roots.attach(rootsIn(document));
     if (page.explain !== undefined) explain(page.explain);
   }
   showErrors(page.errors);

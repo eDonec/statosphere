@@ -97,6 +97,18 @@ export function $instance(): Recorder {
   return current ?? new Recorder();
 }
 
+export function attachRecorded(attach: (root: Element) => unknown, root: Element): Undo {
+  const record = new Recorder();
+  let cleanup: unknown;
+  try {
+    cleanup = record.run(() => attach(root));
+    root.setAttribute("data-enhanced", "");
+  } catch (error) {
+    reportError(error);
+  }
+  return () => record.dispose(cleanup);
+}
+
 type Patched = (native: Work, self: unknown, args: unknown[]) => unknown;
 
 function patch(holder: Record<string, unknown> | undefined, name: string, call: Patched): Work | undefined {
