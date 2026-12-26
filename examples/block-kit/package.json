@@ -8,15 +8,22 @@
       "types": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./editor": "./dist/editor.js",
     "./stato-library.json": "./dist/stato-library.json"
   },
   "scripts": {
     "check": "stato check",
     "build": "stato build",
     "watch": "stato build --watch",
-    "publish-pages": "node publish.ts"
+    "publish-pages": "node publish.ts",
+    "build-editor": "node editor/build.js"
   },
   "dependencies": {
     "statosphere": "file:../.."
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

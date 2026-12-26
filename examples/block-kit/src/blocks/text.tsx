@@ -1,1 +1,1 @@
-export const Text = ({ text }: { text: string }) => <p>{text}</p>;
+export const Text = ({ text }: { text: JSX.Element | string }) => <p>{text}</p>;

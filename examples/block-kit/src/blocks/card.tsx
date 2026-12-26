@@ -2,7 +2,7 @@ import { Theme } from "../theme";
 import "./card.css";
 
 interface Props {
-  title: string;
+  title: JSX.Element | string;
   children?: JSX.Element;
 }
 

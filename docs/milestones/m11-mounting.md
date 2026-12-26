@@ -38,7 +38,7 @@ Kind **B**: behaviour, recorded in `SPEC.md`. Kind **S**: structure, recorded in
 | E3 | B | The content of a mount is in place when its promise settles. A live component attaches when its chunk has arrived, by its load strategy, as on a page; the eager ones of one insertion attach together, in document order | Wait for the chunks: 17.10 promises to settle before the paint, and no network can |
 | E4 | B | A mount on an element that holds one replaces it, and the older one is disposed at once | Refuse it: an effect that React runs twice in development mounts again before the first promise has settled |
 | E5 | B | An update that a later one overtook is dropped and its promise resolves. When the later one fails, the earlier one still applies | Reject it: every fast typist would fill the console |
-| E6 | B | `update` after `dispose` rejects. `dispose` may be called twice | Ignore it: an editor that updates a removed block has a bug |
+| E6 | B | `update` after `dispose` does nothing. `dispose` may be called twice | Reject it, as first built: with E4 a mount can be replaced behind the back of an effect, and the editor of the example got an error for each block |
 | E7 | B | A hole that the update moves keeps its element and what is in it. Its focus and caret stay only where the browser has `moveBefore` | Promise the caret always: no other way of moving an element keeps it |
 | E8 | B | `onHoles` gets a new `Map` of the names to their elements. What it throws is reported and does not reject | A plain object: a hole may be called `__proto__` |
 | E9 | B | An update that changes the HTML of a live root resets it, as 17.10 was written | Keep the state: that is question 2 of 28.1 |
