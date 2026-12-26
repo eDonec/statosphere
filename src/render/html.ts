@@ -13,16 +13,17 @@ export type Text = string | Promise<string>;
 export type Writer = (ctx: RenderContext, out: Output) => void;
 export type Part = Text | Writer | readonly Part[];
 
-const special = /[&<>\uE000]/;
+const special = /[&<>]/;
 
 export function escapeText(text: string): string {
-  return special.test(text) ? inert(text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"), "&#xE000;") : text;
+  const escaped = special.test(text) ? text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;") : text;
+  return inert(escaped, "&#xE000;");
 }
 
-const specialInAttribute = /[&<>"\uE000]/;
+const specialInAttribute = /[&<>"]/;
 
 export function escapeAttribute(text: string): string {
-  return specialInAttribute.test(text) ? escapeText(text).replaceAll('"', "&quot;") : text;
+  return specialInAttribute.test(text) ? escapeText(text).replaceAll('"', "&quot;") : inert(text, "&#xE000;");
 }
 
 // A promise that nothing awaits, because its place is never written or another part failed first, must not stop the worker.

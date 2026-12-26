@@ -146,7 +146,7 @@ describe("a spread in the compiler", () => {
   test("a written `value`, and the place of the head's entries, go with the children of the object", () => {
     assert.match(emitter.emit("held.tsx").server.code, /\$w\("select", \{ \.\.\.rest \}, .*, \{ value: value \}\)/);
     assert.match(emitter.emit("live-held.tsx").server.code, /\$w\("select", \{ \.\.\.rest, value: undefined, onChange: undefined \}, .*, \{ value: picked \}, \$c\(/);
-    assert.match(emitter.emit("head.tsx", { rootLayout: true }).server.code, /\$w\("head", .*, \{ before: "\\uE000head\\uE001" \}\)/);
+    assert.match(emitter.emit("head.tsx", { rootLayout: true }).server.code, /\$w\("head", .*, \{ before: "<!--stato-head-->" \}\)/);
   });
 
   test("a name written after it in another case still replaces it", () => {

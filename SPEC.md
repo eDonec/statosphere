@@ -468,7 +468,7 @@ The same rules apply at build time and to bindings in the browser.
 - The HTML parser ignores a newline right after `<pre>`, `<textarea>` and `<listing>`. When the first child of one is an expression or a component whose text starts with a newline, the build writes one more, so the text arrives whole.
 - `true`, `false`, `null` and `undefined` render nothing.
 - Arrays render each item in order. Promises are awaited; siblings render concurrently and are written in source order.
-- The build keeps places in a page, such as that of the head content, as text that starts with the private-use character U+E000, and no value can write one. In text and attributes that character is written `&#xE000;`, which a browser reads as the same character. In `<style>`, `<script>` and `raw()`, where nothing is escaped, a value that spells such a place has U+FFFD there instead.
+- The build keeps places in a page, such as that of the head content, as text until the page is finished: the comment `<!--stato-head-->`, and short names between the private-use characters U+E000 and U+E001. No value can write one. In text and attributes U+E000 is written `&#xE000;`, which a browser reads as the same character. In `<style>`, `<script>` and `raw()`, where nothing is escaped, a value that spells such a place has U+FFFD there instead.
 - `raw(html)` from `statosphere` inserts a string without escaping. It is build-time only; client code cannot call it (`SS1031`).
 - Void elements are written without a closing tag. Children on a void element are `SS1011`.
 
@@ -2253,7 +2253,7 @@ Two targets are for programs that use a library, the second from Milestone 11:
 | `renderPage`, to the bytes of the page                                   | not slower than React 19's `renderToStaticMarkup`, to bytes, on the same page |
 | `update` of one mounted component to the changed DOM, 95th percentile    | under 16 ms, one frame                              |
 
-The first is measured by hand on a page of all the blocks of litetile ([26](#26-milestones)), both sides in production mode. In Milestone 9 that page took 3.4 to 3.5 ms against 4.1 to 4.2 ms, through the test helper and without a document head (2026-12-25). Milestone 10 measured `renderPage` itself on another page, because that copy of the blocks was gone: 100 generated components in ten shapes, 60 KB of HTML, the whole document with its head. It took 0.43 ms against 0.44 ms for React 19.3.1 at the median, over three runs of 1,000 pages for each side, and both wrote the same DOM (2026-12-26). Milestone 12 measures it on the blocks of litetile.
+The first is measured by hand on a page of all the blocks of litetile ([26](#26-milestones)), both sides in production mode. In Milestone 9 that page took 3.4 to 3.5 ms against 4.1 to 4.2 ms, through the test helper and without a document head (2026-12-25). Milestone 10 measured `renderPage` itself on another page, because that copy of the blocks was gone: 100 generated components in ten shapes, 60 KB of HTML, the whole document with its head. It took 0.43 ms against 0.44 ms for React 19.3.1 at the median, over four runs of 1,000 pages for each side, and both wrote the same DOM (2026-12-26). Milestone 12 measures it on the blocks of litetile.
 
 ### 25.4 Speed in the browser
 
