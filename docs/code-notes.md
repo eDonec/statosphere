@@ -949,4 +949,6 @@ Terms are defined in `SPEC.md` section 3.
 - `utilities.ts` knows every class name of the templates, and an unknown one is an error, so a class added to a template needs its utilities there. The templates write one class name in each `class`.
 - `pnpm-workspace.yaml` names the permission to run the install script of esbuild twice: `allowBuilds` for pnpm 11 and later, `onlyBuiltDependencies` for pnpm 10. pnpm 9 refuses the file without `packages`.
 - The empty `yarn.lock` keeps Yarn 2 and later from taking the site for a part of a project in a folder above it.
+- The palette is that of www.statosphere.dev, dark for every visitor, and stands twice: in `templates/css/plain/src/styles.css` and in the theme of `templates/css/tailwind/src/styles.css`. A test holds the two equal. Yellow is only for a value a live component changes and for the focus ring.
+- Every animation of the starters is CSS and runs only under `prefers-reduced-motion: no-preference`. The one tied to scrolling moves a card and never fades it, because a page can come to rest with a card half in view, and its text must stay readable there.
 - `scripts/starters.ts` puts the packed `statosphere` in the place of the range, because the version it names is not on npm before the release. So it cannot see whether npm serves that version.

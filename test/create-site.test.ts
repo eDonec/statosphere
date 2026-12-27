@@ -40,6 +40,12 @@ describe("the files of a new site", () => {
     for (const [index, paths] of sources.entries()) assert.deepEqual((sources[index - 1] ?? []).filter((path) => !paths.includes(path)), []);
   });
 
+  test("plain CSS and Tailwind CSS have the same colours", () => {
+    const [plain, tailwind] = styles.map((style) => [...(siteFiles(choices({ style })).get("src/styles.css") ?? "").matchAll(/^ +--(?:color-)?([\w-]+): (#\w+);$/gm)].map(([, name, value]) => `${name} ${value}`));
+    assert.ok(plain?.includes("live #ffd21f"));
+    assert.deepEqual(tailwind, plain);
+  });
+
   test("every component has a test that renders it", () => {
     const files = siteFiles(choices({}));
     const tests = [...files].filter(([path]) => path.endsWith(".test.tsx")).map(([, text]) => text).join("\n");

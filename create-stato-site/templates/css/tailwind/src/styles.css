@@ -1,38 +1,107 @@
 @import "tailwindcss" source("./");
 
 @theme {
-  --color-ground: #fff;
-  --color-raised: #f3f4fc;
-  --color-ink: #0d0e24;
-  --color-quiet: #4b4f88;
-  --color-line: #d3d6ec;
+  --color-ground: #020207;
+  --color-raised: #080917;
+  --color-lifted: #1c1e3c;
+  --color-ink: #f3f4fc;
+  --color-quiet: #9da3ce;
+  --color-edge: #7d83bb;
+  --color-line: #282a4e;
   --color-live: #ffd21f;
   --color-on-live: #0d0e24;
-}
-
-@layer theme {
-  :root {
-    color-scheme: light dark;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --color-ground: #0d0e24;
-      --color-raised: #151631;
-      --color-ink: #f3f4fc;
-      --color-quiet: #9da3ce;
-      --color-line: #383b69;
-    }
-  }
+  --default-transition-duration: 200ms;
+  --default-transition-timing-function: ease-out;
 }
 
 @layer base {
+  :root {
+    color-scheme: dark;
+  }
+
   :focus-visible {
-    outline: 3px solid var(--color-quiet);
+    outline: 3px solid var(--color-live);
     outline-offset: 3px;
   }
 }
 
-@utility dots {
-  background: linear-gradient(90deg, var(--color-ground) 45%, transparent), radial-gradient(circle, var(--color-line) 2px, transparent 2px) right top / 1.5rem 1.5rem;
+@utility squares {
+  background: conic-gradient(at calc(100% - 6px) 6px, var(--color-line) 25%, transparent 0) right top / 1.5rem 1.5rem;
+  mask: linear-gradient(to left, #000, transparent);
+}
+
+@utility hero-squares {
+  @apply relative isolate;
+
+  &::before,
+  &::after {
+    @apply squares absolute inset-x-0 top-0 -z-1 h-18 md:left-156 md:h-full;
+    content: "";
+  }
+
+  &::after {
+    background: conic-gradient(at calc(100% - 6px) 6px, var(--color-edge) 25%, transparent 0) right top / 10.5rem 7.5rem, conic-gradient(at calc(100% - 6px) 6px, var(--color-edge) 25%, transparent 0) right 3rem top 3rem / 7.5rem 13.5rem;
+    @variant motion-safe {
+      animation: twinkle 5s ease-in-out infinite alternate;
+    }
+  }
+}
+
+@utility card-squares {
+  &::before {
+    @apply squares absolute top-3 right-3 h-11 w-23 opacity-0 motion-safe:transition;
+    content: "";
+  }
+
+  &:hover::before,
+  &:focus-within::before {
+    @apply opacity-100;
+  }
+}
+
+@utility rise-children {
+  > * {
+    animation: rise 700ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  > :nth-child(2) {
+    animation-delay: 80ms;
+  }
+
+  > :nth-child(3) {
+    animation-delay: 160ms;
+  }
+}
+
+@utility settle {
+  @supports (animation-timeline: view()) {
+    animation: settle linear backwards;
+    animation-timeline: view();
+    animation-range: entry;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+}
+
+@keyframes twinkle {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes settle {
+  from {
+    transform: translateY(2rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
 }

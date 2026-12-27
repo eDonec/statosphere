@@ -5,3 +5,9 @@
   padding-top: 1rem;
   margin: auto 0 0;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .stepper:has(.button:active) .live {
+    scale: 1.15;
+  }
+}
