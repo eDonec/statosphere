@@ -1944,7 +1944,8 @@ the place where they are written.
 | `tsconfig.check.json`      | M0 | Type-checks `test/` and `scripts/` with no output                                                                               |
 | `.gitignore`               | M0 | Ignores `dist/`, `node_modules/`, `.tmp/`, `test-results/` and `playwright-report/`; also the working files an EGM review writes to the repository root, `/*_report.md` and `/design_draft.md`                                                                                |
 | `Architecture.md`          | M0 | The map of what is built: parts, processes, build graphs, entry points and dependencies. Kept by the `keep-architecture-updated` skill |
-| `README.md`                | M0 | What the project is, its status, and how to run the build and the tests                                                         |
+| `README.md` | M0 | What the project is and a small getting started, without a status since 0.1.0 |
+| `CONTRIBUTING.md` | M13 | How to run the build and the tests |
 | `.github/workflows/ci.yml` | M0 | Runs on `ubuntu-latest` with Node 22.18.0 and Node 24, on each push. Steps in order: check out; set up Node; `sudo apt-get install -y busybox`; `npm ci`; `npx playwright install --with-deps`; `npm run build`; `npm install` in `examples/site`, once that folder exists; `npm run verify`. M1 adds the size test and M2 the parity test    |
 | `SPEC.md` (Modify)         | M0 | Applies every row of "Changes this plan makes to SPEC.md". The edits are made on top of the uncommitted changes `SPEC.md` has today                                                                             |
 

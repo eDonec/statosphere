@@ -62,10 +62,10 @@ describe("the published guides", () => {
     assert.ok("report.txt" in (guides.get("tutorial") ?? {}));
   });
 
-  test("the readme links to each guide on the site of the package", () => {
-    const links = linksOf(read("README.md"), manifest.homepage);
-    assert.equal(links.get("Tutorial"), "https://www.statosphere.dev/docs/tutorial");
-    assert.ok([...guideFiles().keys()].every((name) => [...links.values()].includes(`${manifest.homepage}/docs/${name}`)));
+  test("the readme shows the tested code of getting started and links to the docs", () => {
+    const { "site/src/components/counter.tsx": counter = "", "site/src/pages/index.tsx": page = "" } = guideFiles().get("getting-started") ?? {};
+    assert.deepEqual(missingFrom(read("README.md"), { counter, page }), []);
+    assert.ok([...linksOf(read("README.md"), manifest.homepage).values()].includes(`${manifest.homepage}/docs`));
   });
 });
 

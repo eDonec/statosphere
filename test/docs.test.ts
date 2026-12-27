@@ -67,7 +67,7 @@ test("the first example of the guide testing passes on the component of getting 
 });
 
 test("every link to a file from the readme, the changelog and the release guide names one that exists", () => {
-  for (const page of ["README.md", "CHANGELOG.md", "docs/releasing.md"]) {
+  for (const page of ["README.md", "CONTRIBUTING.md", "CHANGELOG.md", "docs/releasing.md"]) {
     for (const [, link = ""] of read(join(repoRoot, page)).matchAll(/\]\((?!https?:)([^)\s#]+)[^)]*\)/g)) assert.ok(existsSync(join(repoRoot, page, "..", link)), `${page} links to ${link}`);
   }
 });

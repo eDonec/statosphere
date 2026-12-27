@@ -11,8 +11,9 @@ Three documents describe the package and each has one job:
   of the whole 1.0 release, including what is not built yet. It binds.
 - `Architecture.md` is the **map**: two pages on what exists today. It binds
   nothing, and it never describes a part before the code is there.
-- `README.md` is for someone arriving: what the project is, its status, how to
-  run the build and the tests.
+- `README.md` is for someone arriving: what the project is and a small getting
+  started. It holds no status. How to run the build and the tests is in
+  `CONTRIBUTING.md`, and the guides are on www.statosphere.dev.
 
 Behaviour lives in `SPEC.md` and rules and gotchas in `docs/code-notes.md`, never
 in any of the three.
@@ -45,8 +46,7 @@ nothing speculative in them:
 | A change to how a build, a dev rebuild or a deploy flows | `Architecture.md`, Data flows |
 | A new binary, CLI command, export or public type | `Architecture.md`, Public surface, and `README.md` if a user runs it |
 | A new dependency or a version range that moved | `Architecture.md`, Overview. The owner decided it and the design doc says so first |
-| A new CI leg, script or gate command | `Architecture.md`, Build, test and CI, and `README.md` |
-| A milestone finished | `README.md`, status |
+| A new CI leg, script or gate command | `Architecture.md`, Build, test and CI, and `CONTRIBUTING.md` |
 | A new file inside an existing part, a new fixture, a new diagnostic, a bug fix that moves no file | nothing |
 | The built code differs from the design doc | the design doc, or the code. Never paper over it in `Architecture.md` |
 

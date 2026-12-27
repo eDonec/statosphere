@@ -242,7 +242,8 @@ Update, where the change makes it untrue, the documents read in Phase 0:
   part, process, build graph, public entry point or data flow.
 - **`docs/code-notes.md`**: any new rule, gotcha or invariant. A new enforced
   invariant runs **`/add-invariant`**.
-- **`README.md`**: status, setup or commands.
+- **`CONTRIBUTING.md`**: setup or commands. `README.md` only when the pitch or
+  its getting started changes.
 
 Only touch a doc the change affects. State which docs you updated and which you
 deliberately left.
