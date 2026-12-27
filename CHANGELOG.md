@@ -6,6 +6,10 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 - A component takes handlers: `<Button onClick={() => count++}>`. It may call one, attach it to an element or pass it on. `SS1201` is retired.
 - `{...rest}` and `{...props}` may hold props that follow state, on an element and on a component.
+- A live component may return another component: `<IconButton>` that returns `<Button {...props} />`. Each keeps its own state and handlers.
+- A branch may hold live components and behaviours: `{data && <Results data={data} />}`. A component starts when its branch is first shown and keeps its state while the branch is hidden.
+- `stato dev` keeps the state of a component you edit, unless the edit changes the names, types or first values of its state.
+- `data-b` and names that start with `data-p-` are reserved for the compiler. A site that writes one by hand gets `SS1012`.
 - A budget that is exceeded is a warning (`SS2060`) and no longer fails the build. A script that relied on the failure must read the diagnostics.
 
 ## 0.2.1 (2026-12-27)

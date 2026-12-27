@@ -123,9 +123,6 @@ Each goal has a test that decides whether it is met.
     out of scope. A client framework fits those better.
 *   **Live components inside lists built in the browser.** A row created in the
     browser cannot contain a component with its own state.
-*   **Live components inside conditional branches.** A branch that can leave the
-    document cannot contain a component with its own state. This is a limit of
-    1.0, recorded as an open question.
 *   **Hydrating components from another framework.**
 *   **A state library** with selectors, middleware or time travel.
 *   **Markdown and MDX.** Not supported and not planned. `raw()` is an escape
@@ -143,9 +140,10 @@ Each goal has a test that decides whether it is met.
 
 ## Open Questions
 
-These are unresolved. The first three can change the plan; "Risks and
-mitigations" says what is done about each. The last ten are feature questions
-carried over from SPEC.md section 28.1. Three earlier questions (the dev
+These can change the plan; "Risks and mitigations" says what is done about
+each. The feature questions once listed here are answered in SPEC.md section
+28.2.
+Three earlier questions (the dev
 worker's cost, how the worker loads the server code, and the lint rule) were closed
 by spikes run for this plan.
 
@@ -159,21 +157,6 @@ by spikes run for this plan.
 *   **The estimate is rough.** About 31 weeks for one person for M0 to M6
     (SPEC.md section 26), with no allowance for the design being revisited
     after Milestone 1.
-*   **The text wrapper.** Mixed text and state adds a `<span>`. Whether to offer
-    comment anchors as an opt-in.
-*   **State across hot reload.** Whether to keep component state when its client
-    code changes.
-*   **Replay for `load="interact"`.** The event that triggers a lazy load is not
-    replayed.
-*   **Handlers across components.** Passing a callback to a child is refused.
-*   **Per-row state in client lists.** Workable but verbose.
-*   **CSS strategy default.** Whether to merge small stylesheets.
-*   **Images.** The most likely first request from real sites.
-*   **Internationalisation.** Whether routing needs to know about languages.
-*   **Reserved attribute prefix.** Whether `data-c`, `data-r` and the others
-    need a configurable prefix.
-*   **Live components in conditional branches.** What it would take to lift the
-    limit listed under Non-Goals.
 
 ## Critical User Journeys (CUJs)
 
@@ -698,6 +681,7 @@ SPEC.md is edited to match in M0.
 | M11 (after 1.0) | `mount`: the patching, disposing and recording of the dev client, shared with an editor; removable client chunks |
 | M12 (after 1.0) | What the port of litetile showed to be missing, in files that exist: the attributes that take the words `true` and `false` (`src/compiler/html-tables.ts` and the four writers of attributes), and the file of a `.js` import found without esbuild (`src/compiler/plugin.ts`) |
 | M13 (after 1.0) | TypeScript 7.1.2, the release process and the pages of the diagnostics |
+| M14 (after 1.0) | A component as the root of a live component, live components in branches, state kept across hot reload |
 
 1.0 ends with M6. Until M8, the only documentation is `README.md` and the
 diagnostic messages.
@@ -774,8 +758,9 @@ unless an entry says it is open.
     empty. TypeScript's narrowing tells the author the code is safe.
 *   **Reason for Rejection**: It throws on `{x && <p>{x.field}</p>}` whenever
     `x` is empty. The owner chose that inactive branches ship in a `<template>`
-    and move in and out. The trade-off accepted is that a branch cannot contain
-    a live component (`SS1320`).
+    and move in and out. The trade-off accepted was that a branch cannot
+    contain a live component. Milestone 14 lifted it: the page entry of a page
+    with such a branch watches the document and attaches a root when it arrives.
 
 ### Alternative G: Refuse state passed to a child component
 
@@ -1201,10 +1186,6 @@ every order, and holds that rule by leaving out the rows that would cross it.
 *   **Finer content file tracking**: let a route declare the files or folders
     its `paths` function reads, so a content edit refreshes that route only
     and not every route.
-*   **Live components in branches**: refused in 1.0 and listed under Open
-    Questions.
-*   **Handlers passed to children**: refused in 1.0 and listed under Open
-    Questions.
 
 --------------------------------------------------------------------------------
 
@@ -2027,6 +2008,7 @@ the place where they are written.
 | `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
 | `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component, the state a parent passes to them (`SS1141`) and the handlers it takes, by name, as `props.name` or in a rest |
 | `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state or a handler, over all the modules the pages reach, from syntax alone |
+| `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, over all the modules the pages reach |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
 | `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
@@ -2286,11 +2268,13 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/contexts.test.ts` | M6 | Contexts by name: the render from the top down, both kinds of context, their refusals and `SS2030` and `SS2050` |
 | `test/live-props.test.ts` | M6 | Live props by name: which values make a prop live, how they are read, every refusal with its place, leaves and passive components |
 | `test/handler-props.test.ts` | after 0.2.1 | Handlers given to components and live props in a spread: what is written on both sides, and every refusal |
+| `test/composition.test.ts` | M14 | Components that share a root and live components in branches: what is written on both sides, and every refusal |
 | `test/stores.test.ts` | M6 | Stores by name: options and their refusals, the emitted calls, and the `reflect` script against stored text of every kind |
 | `test/shared-edges.test.ts` | M6 | The refusals and emitted code the reviews of M6 asked for |
 | `test/browser/row-components.spec.ts` | M6 | Components with state in the rows of a client list: state by key, new and removed rows, new props, a list that never changes, and one in a branch |
 | `test/browser/live-props.spec.ts` | M6 | State followed through several components, and a page that passes only build values, which has no script |
 | `test/browser/handler-props.spec.ts` | after 0.2.1 | Handlers and spreads through several components in three browsers, and a page that gives none, which has no script |
+| `test/browser/component-root.spec.ts`, `test/browser/branch-roots.spec.ts` | M14 | Two instances on one root, and components that start when their branch is shown, on a built page and in dev |
 | `test/browser/row-lifecycle.spec.ts` | M6 | Effects, resources, live contexts and stores of components in the rows of a client list: start, stop, props, hidden lists, rows that remove themselves |
 | `test/browser/shared-edges.spec.ts` | M6 | A small site built for real: one page for each fault the reviews of M6 found |
 | `test/browser/configure.spec.ts` | M6 | The configurator of the example site on both hosts: live props, a live context, and no script |
@@ -2327,6 +2311,7 @@ A diagnostics folder has one of three shapes:
 | after M6  | `client-list-parts`, `client-list-state`, `client-list-started`, `kept-this`, `first-newline`, `row-root`, `style-shorthand` |
 | M7        | none: neither inline scripts nor source packages change what the emitters write, which is what a fixture holds |
 | M8        | none                                                                                                        |
+| M14       | `component-root`, `branch-live`                                                                             |
 | All       | `diagnostics/ss<code>/`, one folder per code, created with that code's file                                 |
 
 #### 16. `examples/`: the reference site and its source package
