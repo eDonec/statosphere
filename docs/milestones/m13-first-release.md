@@ -35,7 +35,7 @@ The first release: package, version policy, changelog, release from a tag, and a
 | R7 | Proposal | The guides stay in `docs/`, read on GitHub | Copies on the site: the tests build the sites of the guides and could not see a copy |
 | R8 | Proposal | The workflow publishes by trusted publishing, and by the secret `NPM_TOKEN` until npm is told to trust it | The token alone: it expires, and a stored token can leak |
 | R9 | Proposal | A release stops when a diagnostic has no published page | A warning: every error of that version would link to nothing |
-| R10 | Proposal | CI installs the packed package on Linux, Windows and macOS on every push | On a release only: a break would show when the version is already public |
+| R10 | Proposal | CI installs the packed package on Linux, Windows and macOS on every push | On a release only: a break would show at the tag, when the release waits for it |
 | R11 | Proposal | `LICENSE` names eDonec, which the owner named as the holder on 2026-12-24 | Leave the name of the author |
 
 ## Target files
@@ -69,12 +69,12 @@ None added. Each of the 60 codes gets a page on the site.
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| `npm run verify` on TypeScript 7.1.2 | green | |
-| The tutorial site from the packed package, on Linux, Windows and macOS | builds | |
-| `statosphere@0.0.1` from npm | installs, and is deprecated | |
-| Pages of the diagnostics | 60, each equal to the text it was made from | |
-| `node scripts/release-check.ts` | prints the notes | |
-| Exit test: on Windows, macOS and Linux, a new user installs the package from npm and builds the tutorial site from the published docs | passes in the job `smoke` of the release | after the tag |
+| `npm run verify` on TypeScript 7.1.2 | green | green on Windows at 9e64ad99e: 1903 unit tests passed and 2 skipped, 1379 browser tests passed and 239 skipped for want of a local host |
+| The tutorial site from the packed package, on Linux, Windows and macOS | builds | builds on all three, CI run 52121250253 |
+| `statosphere@0.0.1` from npm | installs, and is deprecated | both; it builds the tutorial site on Windows |
+| Pages of the diagnostics | 60, each equal to the text it was made from | 59 made and equal, compared by script; `SS1102` is the owner's own page. All 60 are drafts |
+| `node scripts/release-check.ts` | prints the notes | not yet: it fails until the changelog has the date of the release and the 60 pages are published |
+| Exit test: on Windows, macOS and Linux, a new user installs the package from npm and builds the tutorial site from the published docs | walked by hand (SPEC.md 26), after the job `smoke` of the release has built the site on all three | after the tag |
 
 ## Walked
 

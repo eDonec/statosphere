@@ -18,6 +18,7 @@ jobs:
   publish:
     needs: verify
     runs-on: ubuntu-latest
+    environment: npm
     permissions:
       contents: read
       id-token: write
@@ -36,7 +37,8 @@ jobs:
       - run: npm run build
       - run: node scripts/release-check.ts "$GITHUB_REF_NAME"
       # npm tries trusted publishing first and falls back to the token.
-      - run: npm publish --provenance --access public
+      # A rerun finds the version on npm and goes on to the smoke test.
+      - run: npm view "statosphere@${GITHUB_REF_NAME#v}" version --prefer-online || npm publish --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -59,7 +61,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - run: npm ci
       # A new version can take minutes to appear (docs/releasing.md).
       - run: for try in $(seq 60); do npm view "statosphere@${GITHUB_REF_NAME#v}" version --prefer-online | grep . && exit 0; sleep 10; done; exit 1
       - run: npm run smoke -- "statosphere@${GITHUB_REF_NAME#v}"

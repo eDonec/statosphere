@@ -16,6 +16,12 @@ export function notesOf(changelog: string, version: string): string {
   return notes;
 }
 
+export function dateOf(changelog: string, version: string): string {
+  const date = changelog.split("\n").find((line) => line.startsWith(`## ${version} (`))?.match(/\((\d{4}-\d{2}-\d{2})\)$/)?.[1];
+  if (date === undefined) throw new Error(`The section of ${version} in CHANGELOG.md has no date, as in "## ${version} (2027-01-31)".`);
+  return date;
+}
+
 export async function unpublished(links: ReadonlyMap<string, string>): Promise<string[]> {
   const found = await Promise.all(
     [...links].map(async ([code, link]) => {
@@ -31,7 +37,9 @@ export async function unpublished(links: ReadonlyMap<string, string>): Promise<s
 if (import.meta.main) {
   const read = (path: string): string => readFileSync(join(repoRoot, path), "utf8").replaceAll("\r\n", "\n");
   const { version } = JSON.parse(read("package.json")) as { version: string };
-  const notes = notesOf(read("CHANGELOG.md"), versionOf(process.argv[2] ?? `v${version}`, version));
+  const changelog = read("CHANGELOG.md");
+  const notes = notesOf(changelog, versionOf(process.argv[2] ?? `v${version}`, version));
+  dateOf(changelog, version);
   const missing = await unpublished(new Map([...definitions.keys()].map((code) => [code, docsLink(code)])));
   if (missing.length > 0) throw new Error(`${missing.length} of ${definitions.size} diagnostics link to a page that is not published:\n${missing.join("\n")}`);
   process.stdout.write(`${notes}\n`);

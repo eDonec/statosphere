@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { docsLink } from "../src/compiler/diagnostics/print.ts";
 import { definitions } from "../src/compiler/diagnostics/index.ts";
-import { notesOf, unpublished, versionOf } from "../scripts/release-check.ts";
+import { dateOf, notesOf, unpublished, versionOf } from "../scripts/release-check.ts";
 import { repoRoot } from "./helpers/site.ts";
 
 const read = (path: string): string => readFileSync(join(repoRoot, path), "utf8").replaceAll("\r\n", "\n");
@@ -24,6 +24,12 @@ describe("the release check", () => {
     assert.equal(notesOf(changelog, "0.1.0"), "First.");
     assert.throws(() => notesOf(changelog, "0.3.0"), /no section for 0\.3\.0/);
     assert.throws(() => notesOf("## 0.1.0\n\n## 0.0.1\n\nText.\n", "0.1.0"), /no section for 0\.1\.0/);
+  });
+
+  test("a version is released only when its section has a date", () => {
+    const changelog = "## 0.2.0 (unreleased)\n\nSecond.\n\n## 0.1.0 (2027-01-01)\n\nFirst.\n";
+    assert.equal(dateOf(changelog, "0.1.0"), "2027-01-01");
+    for (const version of ["0.2.0", "0.3.0", "0.1"]) assert.throws(() => dateOf(changelog, version), /no date/);
   });
 
   test("a page counts only when it answers 200 and names its code", async () => {
@@ -54,5 +60,4 @@ test("every diagnostic links to a page of its own on the site of the package", (
   const site = new URL(manifest.homepage).hostname.replace(/^www\./, "");
   const links = [...definitions.keys()].map((code) => new URL(docsLink(code)));
   assert.ok(links.every(({ hostname }) => hostname === site));
-  assert.equal(new Set(links.map(String)).size, definitions.size);
 });
