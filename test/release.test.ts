@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { docsLink } from "../src/compiler/diagnostics/print.ts";
+import { definitions } from "../src/compiler/diagnostics/index.ts";
+import { notesOf, unpublished, versionOf } from "../scripts/release-check.ts";
+import { repoRoot } from "./helpers/site.ts";
+
+const read = (path: string): string => readFileSync(join(repoRoot, path), "utf8").replaceAll("\r\n", "\n");
+const manifest = JSON.parse(read("package.json")) as { version: string; repository: { url: string }; homepage: string };
+
+describe("the release check", () => {
+  test("a tag names the version of package.json, and any other tag is refused", () => {
+    assert.equal(versionOf("v1.2.3", "1.2.3"), "1.2.3");
+    for (const tag of ["1.2.3", "v1.2.4", "v1.2.3-rc.1", ""]) assert.throws(() => versionOf(tag, "1.2.3"), /package\.json has 1\.2\.3/);
+  });
+
+  test("the notes of a version are its section of the changelog, without the ones around it", () => {
+    const changelog = "# Changelog\n\n## 0.2.0 (2027-02-01)\n\nSecond.\n\n### Fixed\n\n- One.\n\n## 0.1.0 (2027-01-01)\n\nFirst.\n";
+    assert.equal(notesOf(changelog, "0.2.0"), "Second.\n\n### Fixed\n\n- One.");
+    assert.equal(notesOf(changelog, "0.1.0"), "First.");
+    assert.throws(() => notesOf(changelog, "0.3.0"), /no section for 0\.3\.0/);
+    assert.throws(() => notesOf("## 0.1.0\n\n## 0.0.1\n\nText.\n", "0.1.0"), /no section for 0\.1\.0/);
+  });
+
+  test("a page counts only when it answers 200 and names its code", async () => {
+    const server = createServer((request, response) => {
+      response.statusCode = request.url === "/gone" ? 404 : 200;
+      response.end(request.url === "/ss1001" ? "<h1>SS1001: a title</h1>" : "<h1>Home</h1>");
+    }).listen(0, "127.0.0.1");
+    await new Promise((resolve) => server.once("listening", resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const links = new Map([["SS1001", `${base}/ss1001`], ["SS1002", `${base}/gone`], ["SS1003", `${base}/ss1003`]]);
+      assert.deepEqual(await unpublished(links), [`SS1002  ${base}/gone  404`, `SS1003  ${base}/ss1003  does not name SS1003`]);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+test("the changelog has notes for the version of package.json", () => {
+  assert.notEqual(notesOf(read("CHANGELOG.md"), manifest.version), "");
+});
+
+test("the package names the repository its provenance is checked against", () => {
+  assert.equal(manifest.repository.url, "git+https://github.com/eDonec/statosphere.git");
+});
+
+test("every diagnostic links to a page of its own on the site of the package", () => {
+  const site = new URL(manifest.homepage).hostname.replace(/^www\./, "");
+  const links = [...definitions.keys()].map((code) => new URL(docsLink(code)));
+  assert.ok(links.every(({ hostname }) => hostname === site));
+  assert.equal(new Set(links.map(String)).size, definitions.size);
+});

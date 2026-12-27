@@ -1,7 +1,14 @@
 {
   "name": "statosphere",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Compiles JSX and TypeScript into plain HTML plus one small script per interactive component.",
+  "keywords": ["jsx", "typescript", "compiler", "static-site-generator", "html", "no-hydration"],
+  "homepage": "https://www.statosphere.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eDonec/statosphere.git"
+  },
+  "bugs": "https://github.com/eDonec/statosphere/issues",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -43,6 +50,7 @@
     "test": "node --test \"test/*.test.ts\"",
     "test:browser": "playwright test",
     "bench": "node scripts/gen-bench-site.ts && node --test test/bench.test.ts",
+    "smoke": "node scripts/smoke.ts",
     "upstream": "node scripts/upstream-suites.ts",
     "verify": "npm run build && npm run check && npm run lint && npm test && npm run test:browser"
   },

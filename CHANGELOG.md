@@ -1,0 +1,22 @@
+# Changelog
+
+What each version of `statosphere` changed, newest first. [Versions](docs/versions.md) says what a version may change.
+
+## 0.1.0 (unreleased)
+
+The first release.
+
+- `stato build` compiles pages and components written in JSX and TypeScript into plain HTML, one stylesheet or several, and one small script per component that needs one. A page with no such component gets no script.
+- `stato dev` serves the site, applies each edit to the open page and keeps the state of the components it did not change.
+- `stato check`, `stato explain` and `stato preview` report errors, show what a component compiles to and serve the output.
+- Components hold `$state`, `$derived`, `$effect`, `$ref`, `$client` and `$resource`, share state through props, contexts and stores, and choose when their script loads with `load`.
+- Lists filter, sort and paginate rows the build wrote, or make their rows in the browser.
+- The build writes a content security policy, checks internal links, holds sizes to a budget and lists headers and redirects for the host in a manifest.
+- `statosphere/library` renders pages of prebuilt components from a program, and `statosphere/mount` shows them in an editor.
+- `statosphere/test` renders and attaches components in tests.
+- What the compiler cannot compile well is an error with a code, a reason and a fix. Each code has a page on [www.statosphere.dev](https://www.statosphere.dev/diagnostics).
+- Node 22.18 or later. TypeScript 7.1.2 or later comes with the package.
+
+## 0.0.1 (2026-12-27)
+
+An early preview that holds the name on npm. Use 0.1.0 or later.

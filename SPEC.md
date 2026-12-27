@@ -2365,7 +2365,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 - **M10** comes first because M11 and M12 both stand on a built library. `examples/block-kit` has what the trial met: blocks chosen by data from a map, blocks inside blocks, spreads, helper functions that return JSX, a live component and a behaviour. The Vitest check runs with the suites of `npm run upstream`, because Vitest is not a dependency of this repository.
 - **M11** holds the largest risk, so it starts with a prototype on a real Puck canvas: one block with a text edited in place and one with a drop zone. The prototype answered two open questions ([28.2](#282-decided)) and stays as a suite of `npm run upstream`, because Puck is not a dependency of this repository.
 - **M12** is work in both repositories. In litetile: port the blocks and the renderer, make rendering asynchronous, host mounts in its canvas, and write the preload links for images that React added by itself. The switch is one pull request. The old and the new render are compared from two checkouts, on every block, option and site part and on whole pages, and must parse to the same DOM except for differences the milestone file lists. Its behaviours may stay as they are. Publisher, previews and canvas switch together, because they share the blocks. Here: only what the port shows to be missing, each decided in this document first. A switched page loads no more script than before.
-- **M13** publishes. Every error of the compiler links to a page of the documentation site, so the site is live before the package is.
+- **M13** publishes. Every error of the compiler links to a page of its own on www.statosphere.dev, so those pages are live before a version is released: the release stops when one does not answer. The guides are the files of `docs/`, read on GitHub. `docs/versions.md` holds the version policy, and `docs/releasing.md` the release.
 
 M10 to M12 refuse by position what they do not build, like the milestones before them.
 
@@ -2402,7 +2402,6 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 7. **Internationalisation.** Whether the `[locale]` pattern is enough or routing needs to know about languages (alternate links, per-locale 404s).
 8. **Reserved attribute prefix.** `data-c`, `data-r` and the others are short but could collide with a site's own attributes. `SS1012` reports the collision; a configurable prefix would avoid it.
 9. **Live components in conditional branches.** A branch cannot contain a live root (`SS1320`), so `{data && <Results data={data} />}` with a live `Results` is refused and the markup must be host elements or sit under a `hidden` binding. Supporting it needs the page entry to attach roots inside templates, and a child that tolerates being rendered before its live props have a value.
-10. **The first release.** Its version number, given that this document calls M0 to M6 "1.0"; the npm account that owns the package; and whether the documentation site is built with StatoSphere. Needed before M13.
 
 ### 28.2 Decided
 
@@ -2693,3 +2692,14 @@ The answers below were chosen by Milestone 12 with the owner away. Each is a pro
 
 - **`false` on an attribute that takes the word.** `draggable`, `contenteditable`, `spellcheck` and `writingsuggestions` are written `"true"` and `"false"`, like `aria-*`. Before, `draggable={false}` left the attribute out and `draggable={true}` wrote it empty, and HTML reads both as its default ([7.3](#73-attribute-values)).
 - **Comparing the old and the new render of litetile.** From two checkouts, one before the switch and one after it. Milestone 12 first asked for a publisher that renders both ways, which would have kept every block twice in one tree ([26](#26-milestones)).
+
+The answers below belong to Milestone 13. The first four are the owner's (2026-12-27). Each of the others was chosen with the owner away and is a proposal until the owner merges its pull request; `docs/milestones/m13-first-release.md` gives the other option of each.
+
+- **TypeScript.** `^7.1.2`: the beta is left behind, and the range admits stable releases only ([26](#26-milestones)).
+- **The name on npm.** `statosphere`, with no scope. Packages that come later are published as `@statosphere/<name>`.
+- **`0.0.1`.** An early preview that holds the name on npm, to be marked deprecated.
+- **The documentation site.** www.statosphere.dev, made in litetile, not with StatoSphere. Each diagnostic has a page there ([26](#26-milestones)).
+- **The number of the first release.** `0.1.0`. "1.0" in this document names a scope, M0 to M6, and not a version ([26](#26-milestones)).
+- **What a version may change before 1.0.** A minor version may change behaviour and output, a patch version only corrects. A diagnostic code keeps its meaning in both ([26](#26-milestones)).
+- **Where the guides are.** In `docs/`, with the code they describe, because the tests build their sites ([26](#26-milestones)).
+- **What a release waits for.** The whole gate, a page for each diagnostic, and notes in `CHANGELOG.md` ([26](#26-milestones)).

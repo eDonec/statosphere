@@ -13,23 +13,13 @@ You write TypeScript, but you do not have to know it well: most of it is JavaScr
 
 ## Install
 
-StatoSphere is not on npm yet. Do not run `npm install statosphere` until it is. For now you make the package yourself from a copy of its repository. You need access to that repository.
-
-In the checkout of the repository, run:
+In the folder of your project, run:
 
 ```sh
-npm ci
-npm run build
-npm pack
+npm install statosphere
 ```
 
-`npm pack` writes `statosphere-0.0.0.tgz`. Then, in the folder of your own project, install that file. Use the path where it is on your computer:
-
-```sh
-npm install ../statosphere/statosphere-0.0.0.tgz
-```
-
-`package.json` then points at the file, so keep the file where it is. To update, make a new file from a newer checkout and install it again.
+Versions before 1.0 may change how things work from one minor version to the next. [Versions](versions.md) says what a new version can change.
 
 Newer versions of npm may print a warning that the install script of `esbuild` was not run. StatoSphere works without it.
 

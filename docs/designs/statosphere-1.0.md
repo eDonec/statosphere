@@ -697,7 +697,7 @@ SPEC.md is edited to match in M0.
 | M10 (after 1.0) | The library build and its manifest, `renderPage`, JSX outside a component, the test hook under Vitest |
 | M11 (after 1.0) | `mount`: the patching, disposing and recording of the dev client, shared with an editor; removable client chunks |
 | M12 (after 1.0) | What the port of litetile showed to be missing, in files that exist: the attributes that take the words `true` and `false` (`src/compiler/html-tables.ts` and the four writers of attributes), and the file of a `.js` import found without esbuild (`src/compiler/plugin.ts`) |
-| M13 (after 1.0) | The release process and the documentation site |
+| M13 (after 1.0) | TypeScript 7.1.2, the release process and the pages of the diagnostics |
 
 1.0 ends with M6. Until M8, the only documentation is `README.md` and the
 diagnostic messages.
@@ -1442,7 +1442,7 @@ export interface DiagnosticDefinition<Args extends readonly unknown[] = readonly
   message(...args: Args): string;
   fix?(...args: Args): string;
 }
-/** The docs link is `https://statosphere.dev/diagnostics/ss<code>` until the docs have a home. */
+/** The docs link is `https://statosphere.dev/diagnostics/ss<code>`, a page of the site made in litetile. */
 export function format(diagnostic: Diagnostic, sourceText: string): string;
 
 // src/compiler/plugin.ts: virtual modules, all in the esbuild namespace "stato"
@@ -2254,6 +2254,10 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/block-kit.test.ts`, `test/browser/block-kit.spec.ts` | M10 | Build and publish `examples/block-kit`: the same bytes twice, and the pages on both reference hosts |
 | `test/library-mount.test.ts`, `test/helpers/mount-page.ts`, `test/browser/mount.spec.ts` | M11 | The chunks for a mount and the manifest; every rule of `mount` and `hole` in three browsers, under a policy |
 | `test/browser/editor.spec.ts` | M11 | Drives `examples/block-kit/editor/` and compares its canvas with the published page |
+| `.github/workflows/release.yml` | M13 | Releases a tag: calls `ci.yml`, runs the release check, publishes with provenance, runs the smoke test on three systems and makes the GitHub release |
+| `scripts/release-check.ts`, `test/release.test.ts` | M13 | What a release waits for: the tag, the notes and a published page for each diagnostic |
+| `scripts/smoke.ts`, `test/helpers/doc-files.ts` | M13 | Installs the package in an empty folder and builds the site of the tutorial there, from the packed checkout or from npm |
+| `CHANGELOG.md`, `docs/versions.md`, `docs/releasing.md` | M13 | What each version changed, what one may change, and how one is released |
 | `test/puck/` | M11 | The Puck editor the suite `puck` of `scripts/upstream-suites.ts` bundles and drives |
 | `test/vitest/`                     | M10 | The project the suite `vitest` of `scripts/upstream-suites.ts` installs and runs |
 | `test/browser/todomvc.spec.ts`, `test/browser/js-framework-benchmark.spec.ts` | after M6 | Drive the two examples in three browsers, offline, with what the upstream suites ask |
