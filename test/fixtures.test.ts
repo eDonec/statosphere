@@ -404,7 +404,7 @@ describe("feature fixtures", () => {
       const entryPath = join(folder, "entry.js");
       if (existsSync(entryPath)) {
         const chunks = new Map(done.usage.components.map(({ id }) => [id, `/_stato/${id}.js`]));
-        expectFile(entryPath, `${pageEntry(done.usage.components, chunks, defaults().load)}\n`);
+        expectFile(entryPath, `${pageEntry(done.usage.components, chunks, defaults().load, { branches: done.usage.branches })}\n`);
       }
       assert.deepEqual(unmatchedMarkers(html, page.client?.code ?? ""), [], "every data-r of page.html, or its template, is looked up in client.ts");
     });

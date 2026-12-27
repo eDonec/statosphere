@@ -1,11 +1,11 @@
 import { Results } from "./results.tsx";
 
 export function Search() {
-  let open = $state(false);
+  let term = $state("");
   return (
-    <section>
-      <button onClick={() => (open = !open)}>Search</button>
-      {open && <div><Results /></div>}
-    </section>
+    <form>
+      <input name="term" onInput={({ currentTarget }) => (term = currentTarget.value)} />
+      <Results><b>{term}</b></Results>
+    </form>
   );
 }

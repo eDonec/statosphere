@@ -295,12 +295,20 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
   const { used, listed } = lookups(component, flush, refs);
   const named = refs.filter((ref) => refLocal(component, ref).startsWith("$r_"));
   const owned = component.nested && (used.size > 0 || named.length > 0 || component.handlers.some((handler) => handler.delegated));
-  if (owned) out.insert(`${indent}const $own = ($el) => $el.${passesDown(component) || component.projections.some((list) => list.component) ? "parentElement." : ""}closest("[data-c=${component.id}]${component.inner ? `,[data-b~=${component.id}]` : ""}") === $root;\n`);
+  if (owned) {
+    const above = passesDown(component) || component.projections.some((list) => list.component) || component.conditionals.some(({ sides }) => sides.some((side) => side.component !== undefined));
+    const closest = `closest("[data-c=${component.id}]${component.inner ? `,[data-b~=${component.id}]` : ""}")`;
+    const found = `$el.${above ? `parentElement${component.mixed ? "?" : ""}.` : ""}${closest}`;
+    out.insert(`${indent}const $own = ($el) => ${component.mixed ? `(${found} ?? $root)` : found} === $root;\n`);
+  }
   if (sharesLookup(component, used)) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);
   for (const marker of [...listed].sort((a, b) => a - b)) out.insert(`${indent}const $l${marker} = [];\n`);
   writeLookupsIn({ out, component, source, used, listed }, undefined, indent);
   writeRefs(out, component, named);
 }
+
+// What the build wrote for a prop with no value is not what the binding gives for it, so the first delivery writes them all.
+const keptProps = ({ receives }: ComponentModel): number => receives.reduce((all, { state }) => (state?.capture === undefined ? all : all | (1 << state.bit)), 0);
 
 const coreName = ({ name, core }: ComponentModel, file: string): string => (core?.file === file ? `$${core.name}` : `$core_${name}`);
 
@@ -322,7 +330,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeChannels(out, component);
   if (component.dev) writeFreeze(out, component, indent);
   const flush = needsFlush(component);
-  if (hasDirty(component)) out.insert(`${indent}let $dirty = 0;\n`);
+  if (hasDirty(component)) out.insert(`${indent}let $dirty = ${component.late ? keptProps(component) : 0};\n`);
   const locals = [...lifecycleLocals(component), ...(usesOld(component) ? ["$old"] : []), ...sharedLocals(component)];
   if (locals.length > 0) out.insert(`${indent}let ${locals.join(", ")};\n`);
   writeDerived(out, component, source);

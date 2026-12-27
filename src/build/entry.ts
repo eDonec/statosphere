@@ -37,7 +37,7 @@ export function pageEntry(
   components: readonly { id: string; load: string }[],
   chunks: ReadonlyMap<string, string>,
   load: LoadConfig,
-  whole = false,
+  { whole = false, branches = false }: { whole?: boolean; branches?: boolean } = {},
 ): string | undefined {
   if (components.length === 0) return undefined;
   const chunkOf = (id: string): string => {
@@ -52,6 +52,11 @@ export function pageEntry(
   const named = whole ? idsOf(() => true) : eager;
   const imports = named.map((id, index) => `import ${importName(index)} from${chunkOf(id)};`).join("");
   const map = `M={${named.map((id, index) => `${id}:${importName(index)}`).join(",")}}`;
+  // A root in a side that is not shown stands in a template, so these pages look again when their elements change.
+  const watch = "new MutationObserver(G).observe(document,{childList:true,subtree:true});G()";
+  if (branches && lazy.length === 0) {
+    return `${imports}const ${map},S=new WeakSet,G=()=>{for(const r of document.querySelectorAll("[data-c]"))if(r.isConnected&&!S.has(r)){S.add(r);try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}}};${watch}`;
+  }
   if (lazy.length === 0) {
     return `${imports}const ${map};for(const r of document.querySelectorAll("[data-c]"))try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}`;
   }
@@ -64,8 +69,11 @@ export function pageEntry(
     named.length === 0 ? "" : `${map},`,
     urls.length === 0 ? "" : `L={${urls.join(",")}},`,
     'A=(f,r)=>{try{f(r);r.dataset.enhanced=""}catch(e){reportError(e)}},',
-    `F=async r=>A(${fetched},r),Q=(s,f)=>document.querySelectorAll(s).forEach(f);`,
+    branches
+      ? `S=new WeakSet,F=async r=>{const f=${fetched};r.isConnected?A(f,r):S.delete(r)},Q=(s,f)=>document.querySelectorAll(s).forEach(r=>r.isConnected&&!S.has(r)&&(S.add(r),f(r))),G=()=>{`
+      : `F=async r=>A(${fetched},r),Q=(s,f)=>document.querySelectorAll(s).forEach(f);`,
     eager.length === 0 ? "" : 'Q("[data-c]:not([data-l])",r=>A(M[r.dataset.c],r));',
     ...strategies.filter(({ name }) => components.some((component) => component.load === name)).map(({ code }) => code(load)),
+    branches ? `};${watch}` : "",
   ].join("");
 }

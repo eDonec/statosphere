@@ -4,6 +4,8 @@ import type { Followed, ModulePasses, Target } from "./passes.ts";
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
 export interface Place {
   inner: boolean;
+  // It is static itself, and stands between a live component and the one it returns.
+  linked: boolean;
   late: boolean;
 }
 
@@ -57,7 +59,7 @@ export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: F
   const byFile = new Map<string, Map<string, Place>>();
   for (const key of new Set([...inner, ...late])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), late: late.has(key) }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key) }));
   }
   return byFile;
 }

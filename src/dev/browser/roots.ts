@@ -14,12 +14,17 @@ export interface RootsOptions<Instance extends Running> {
   isReady(id: string): boolean;
   fetch(id: string): Promise<void>;
   start(root: Element): Instance | undefined;
+  // Where a branch can show a root later, and whether a root is there now.
+  within(): Element | Document;
+  holds(root: Element): boolean;
 }
 
 export interface Roots<Instance extends Running> {
   readonly running: ReadonlyMap<Element, Instance>;
   readonly waiting: ReadonlyMap<Element, AbortController>;
   attach(roots: readonly Element[], resumed?: ReadonlySet<Node | undefined>): void;
+  // The nearest root around one when it started, which still tells once a branch has taken it out of the page.
+  above(root: Element): Element | undefined;
   // Without a node, every root, also one that a script took out of the document.
   dispose(within?: Node): void;
 }
@@ -33,12 +38,26 @@ export function rootsIn(node: Node): Element[] {
 
 const idOf = (root: Element): string => root.getAttribute("data-c") ?? "";
 
-export function createRoots<Instance extends Running>({ view, strategies, isReady, fetch, start }: RootsOptions<Instance>): Roots<Instance> {
+export function createRoots<Instance extends Running>({ view, strategies, isReady, fetch, start, within: container, holds }: RootsOptions<Instance>): Roots<Instance> {
   const running = new Map<Element, Instance>();
   const waiting = new Map<Element, AbortController>();
+  const parents = new WeakMap<Element, Element>();
+  let seen = new WeakSet<Element>();
+  let observer: MutationObserver | undefined;
   let eagerDone: Promise<unknown> = Promise.resolve();
 
+  const isInside = (root: Element, node: Node): boolean => {
+    for (let at: Element | undefined = root; at !== undefined; at = parents.get(at)) if (node.contains(at)) return true;
+    return false;
+  };
+
   const attachNow = (root: Element): void => {
+    if (!holds(root)) {
+      seen.delete(root);
+      return;
+    }
+    const parent = root.parentElement?.closest("[data-c]");
+    if (parent) parents.set(root, parent);
     const instance = start(root);
     if (instance !== undefined) running.set(root, instance);
   };
@@ -106,10 +125,8 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     }
   };
 
-  return {
-    running,
-    waiting,
-    attach(roots, resumed = new Set()) {
+  const attach = (roots: readonly Element[], resumed: ReadonlySet<Node | undefined> = new Set()): void => {
+      for (const root of roots) seen.add(root);
       const eager = roots.filter((root) => !root.hasAttribute("data-l") || resumed.has(root));
       const ready = eager.every((root) => isReady(idOf(root)));
       if (!ready) eagerDone = Promise.all([eagerDone, attachTogether(eager)]);
@@ -117,11 +134,34 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
         if (!eager.includes(root)) attachLater(root, root.getAttribute("data-l") as string);
         else if (ready) attachNow(root);
       }
+  };
+
+  const watch = (): void => {
+    if (observer !== undefined) return;
+    observer = new (view().MutationObserver)(() => {
+      const shown = [...container().querySelectorAll("[data-c]")].filter((root) => !seen.has(root) && holds(root));
+      if (shown.length > 0) attach(shown);
+    });
+    observer.observe(container(), { childList: true, subtree: true });
+  };
+
+  return {
+    running,
+    waiting,
+    above: (root) => parents.get(root),
+    attach(roots, resumed) {
+      watch();
+      attach(roots, resumed);
     },
     dispose(within) {
+      if (within === undefined) {
+        observer?.disconnect();
+        observer = undefined;
+        seen = new WeakSet();
+      }
       const errors: unknown[] = [];
       for (const [root, instance] of running) {
-        if (within?.contains(root) === false) continue;
+        if (within !== undefined && !isInside(root, within)) continue;
         running.delete(root);
         try {
           instance.dispose();
@@ -130,7 +170,7 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
         }
       }
       for (const [root, stop] of waiting) {
-        if (within?.contains(root) === false) continue;
+        if (within !== undefined && !isInside(root, within)) continue;
         stop.abort();
         waiting.delete(root);
       }

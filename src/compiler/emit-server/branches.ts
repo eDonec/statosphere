@@ -3,16 +3,17 @@ import { holdsAwait } from "../analyse/captures.ts";
 import type { Conditional } from "../analyse/model.ts";
 import { writeIndex } from "../splice.ts";
 import { isJsxElement, jsxTagName, type Node } from "../ts/nodes.ts";
-import { emitJsx, literal, positionOf, type ServerEmit, type SideState, writePieces } from "./jsx.ts";
+import { emitJsx, guardOf, literal, positionOf, type ServerEmit, type SideState, writePieces } from "./jsx.ts";
 
-function writeActive(e: ServerEmit, conditional: Conditional, test: Test): void {
+function writeActive(e: ServerEmit, expression: Node, conditional: Conditional, test: Test): void {
   if (e.side === "off" || conditional.constant === -1) {
     e.out.insert("-1");
     return;
   }
-  if (e.side === "either") e.out.insert("$on ? ");
+  const guard = guardOf(e, expression);
+  if (guard !== undefined) e.out.insert(`${guard} ? `);
   writeIndex(e.out, conditional.constant ?? test, e.emitNode);
-  if (e.side === "either") e.out.insert(" : -1");
+  if (guard !== undefined) e.out.insert(" : -1");
 }
 
 function stateOfSide(outer: SideState, conditional: Conditional, index: number): SideState {
@@ -25,9 +26,10 @@ function writeSide(e: ServerEmit, side: SideElement, marker: number, component: 
   const live = e.live as NonNullable<ServerEmit["live"]>;
   const name = jsxTagName(isJsxElement(side) ? side.openingElement : side);
   e.out.insert(`{ marker: ${literal(live.markerOf(marker, side))}, last: ${live.last(side)}, name: ${literal(name)}, start: ${side.getStart()}, end: ${side.end}, `);
-  if (component !== undefined) {
+  const mark = component === undefined ? undefined : live.mark(marker, side);
+  if (mark !== undefined) {
     e.out.insert("mark: [");
-    writePieces(e, live.mark(marker, side));
+    writePieces(e, mark);
     e.out.insert("], ");
   }
   e.out.insert(`html: ${holdsAwait(side) ? "async " : ""}(${e.side === "either" ? "$on" : ""}) => `);
@@ -40,7 +42,7 @@ export function writeBranch(e: ServerEmit, expression: Node, conditional: Condit
   if (form === undefined) throw new Error("Analyse recorded a branch where the expression has no form of one.");
   e.helpers.add("$b");
   e.out.insert(`$b($ctx, $file, ${positionOf(expression)}, `);
-  writeActive(e, conditional, form.test);
+  writeActive(e, expression, conditional, form.test);
   e.out.insert(", [");
   const outer = e.side;
   form.sides.forEach((side, index) => {

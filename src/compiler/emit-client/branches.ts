@@ -2,7 +2,7 @@ import { conditionalOf, conditionsOf, initialSide, sideIndex, sideOf } from "../
 import type { ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
 import { type Splice, writeIndex } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, lookupOf, readsLoop, selectorText, shareLoop, templateSelector, writeLoopLocals } from "./attach.ts";
-import { writeBlocks, writeCheck } from "./flush.ts";
+import { isCheckable, writeBlocks, writeCheck } from "./flush.ts";
 
 export interface Lookups {
   out: Splice;
@@ -28,8 +28,8 @@ export function listName(component: ComponentModel, marker: number): string {
 }
 
 export function search(component: ComponentModel, scope: number | undefined, selector: string, many: boolean): string {
-  if (scope !== undefined || !component.nested) return `${lookupName(scope ?? -1)}.${many ? "querySelectorAll" : "querySelector"}(${selector})`;
-  return `[...$root.querySelectorAll(${selector})].${many ? "filter" : "find"}($own)`;
+  if (!component.nested || (scope !== undefined && !component.mixed)) return `${lookupName(scope ?? -1)}.${many ? "querySelectorAll" : "querySelector"}(${selector})`;
+  return `[...${lookupName(scope ?? -1)}.querySelectorAll(${selector})].${many ? "filter" : "find"}($own)`;
 }
 
 const firstMarker = (conditional: Conditional): number => conditional.sides[0]?.marker ?? -1;
@@ -131,7 +131,7 @@ function writeCopies(look: Lookups, conditional: Conditional, depth: string): vo
   const marker = firstMarker(conditional);
   writeLoopLocals(out, component, source, marker, `$e${marker}`, sharedLoop(component, marker, false) ?? [], inner);
   if (component.dev) {
-    for (const binding of component.bindings) if (copiesAround(component, binding.element) === conditional) writeCheck(out, component, source, binding, inner);
+    for (const binding of component.bindings) if (copiesAround(component, binding.element) === conditional && isCheckable(component, binding)) writeCheck(out, component, source, binding, inner);
   }
   const block = blockOf(component.flush.blocks, component.conditionals.indexOf(conditional));
   if (block !== undefined) {

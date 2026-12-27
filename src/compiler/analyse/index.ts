@@ -250,6 +250,9 @@ export interface ComponentWork {
   core: Core | undefined;
   inner: boolean;
   late: boolean;
+  starts: { name: string; prop: string; range: Range }[];
+  fed: number[];
+  mixed: boolean;
   inRows: boolean;
   row: boolean;
   reflects: readonly string[];

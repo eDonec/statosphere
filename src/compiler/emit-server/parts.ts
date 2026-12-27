@@ -27,7 +27,9 @@ const nothing: LiveParts = {
   isInRow: () => false,
   urlsOf: () => [],
   isBinding: (expression) => isFilled(expression) && !isStyle(expression),
-  mark: () => [],
+  mark: () => undefined,
+  late: () => false,
+  fed: () => undefined,
   last: () => -1,
   markerOf: () => "",
 };

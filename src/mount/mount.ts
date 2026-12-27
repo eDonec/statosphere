@@ -17,6 +17,12 @@ export interface Mount<Props extends object> {
   dispose(): void;
 }
 
+// What fills a hole is the application's own, also another mount.
+function isInHole(element: Element, root: Element): boolean {
+  const hole = root.closest("[data-h]");
+  return hole !== null && hole !== element && element.contains(hole);
+}
+
 const mounted = new WeakMap<Element, () => void>();
 let count = 0;
 
@@ -63,6 +69,8 @@ export async function mount<Props extends object>(
     strategies: () => library.load,
     isReady: chunks.isReady,
     fetch: chunks.fetch,
+    within: () => element,
+    holds: (root) => element.contains(root) && !isInHole(element, root),
     start(root) {
       const stop = chunks.start(root.getAttribute("data-c") ?? "", root);
       if (stop === undefined) return undefined;

@@ -6,7 +6,10 @@ import {
   isConditionalExpression,
   isIdentifier,
   isJsxElement,
+  isJsxAttribute,
   isJsxElementLike,
+  isJsxExpression,
+  isJsxOpeningElement,
   isJsxSelfClosingElement,
   isLiteralInitialiser,
   isMapCallback,
@@ -201,6 +204,17 @@ export function initialSide(component: Pick<ComponentModel, "conditionals">, con
   return initial === sideIndex(outer, scope) ? constant : -1;
 }
 
+function holdsOthers(work: Work, component: ComponentWork, side: SideElement): boolean {
+  let found = false;
+  walk(side, (node) => {
+    if (found) return false;
+    if ((isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) && !isHostElement(work.tags, node)) found = true;
+    if (isJsxExpression(node) && !isJsxAttribute(node.parent) && !component.syntax.bindings.some(({ expression }) => expression === node)) found = true;
+    return undefined;
+  });
+  return found;
+}
+
 export function setConditionals(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
@@ -231,6 +245,8 @@ export function setConditionals(work: Work, names: Names): void {
         constant: known(branch.test),
       });
     }
+    const sides = syntax.bindings.flatMap(({ branch, inRow }) => (inRow === undefined ? (branch?.sides ?? []) : []));
+    component.mixed = component.nested && sides.some((side) => holdsOthers(work, component, side));
     component.conditionals.sort((a, b) => a.site.start - b.site.start);
   }
 }

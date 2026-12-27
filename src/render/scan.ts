@@ -6,6 +6,7 @@ export interface Tag {
   // Where an attribute can be added: before the `>` or `/>` that ends the tag.
   end: number;
   inert: boolean;
+  within: readonly Tag[];
 }
 
 export interface Scan {
@@ -32,7 +33,7 @@ function attributesOf(text: string): Map<string, string> {
 export function scan(html: string): Scan {
   const top: Tag[] = [];
   const tags: Tag[] = [];
-  const open: string[] = [];
+  const open: Tag[] = [];
   let loose = false;
   let at = 0;
   while (at < html.length) {
@@ -57,18 +58,18 @@ export function scan(html: string): Scan {
     const [, slash, written = "", text = "", self = ""] = match;
     const name = written.toLowerCase();
     if (slash === "/") {
-      const opened = open.lastIndexOf(name);
+      const opened = open.findLastIndex((outer) => outer.name === name);
       if (opened === -1) loose ||= open.length === 0;
       else open.length = opened;
       continue;
     }
     const closing = self !== "" && !/=\s*[^\s"']+$/.test(text);
-    const tag: Tag = { name, attributes: attributesOf(closing ? text : text + self), end: at - (closing ? 2 : 1), inert: open.includes("template") };
+    const tag: Tag = { name, attributes: attributesOf(closing ? text : text + self), end: at - (closing ? 2 : 1), inert: open.some((outer) => outer.name === "template"), within: [...open] };
     tags.push(tag);
     if (open.length === 0) top.push(tag);
-    const inForeign = foreign.has(name) || open.some((outer) => foreign.has(outer));
+    const inForeign = foreign.has(name) || open.some((outer) => foreign.has(outer.name));
     if (voidElements.has(name) || (closing && inForeign)) continue;
-    open.push(name);
+    open.push(tag);
     if (textElements.has(name)) {
       const close = new RegExp(`</${name}`, "gi");
       close.lastIndex = at;

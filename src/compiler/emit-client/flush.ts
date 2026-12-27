@@ -114,7 +114,7 @@ export function writeCheck(out: Splice, component: ComponentModel, source: strin
   if (side !== undefined) out.insert(`${depth}}\n`);
 }
 
-const isCheckable = (component: ComponentModel, { mask, target }: Binding): boolean =>
+export const isCheckable = (component: ComponentModel, { mask, target }: Binding): boolean =>
   target.kind !== "pass" && component.states.every(({ origin, bit }) => origin === undefined || (mask & (1 << bit)) === 0);
 
 export function writeChecks(out: Splice, component: ComponentModel, source: string): void {

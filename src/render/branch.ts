@@ -1,8 +1,8 @@
 import ss1120 from "../compiler/diagnostics/ss1120.ts";
 import ss1320 from "../compiler/diagnostics/ss1320.ts";
-import { type RenderContext, RenderProblem, reportOnce } from "./context.ts";
+import { type RenderContext, RenderProblem, reportOnce, stateOf } from "./context.ts";
 import { $t, add, type Html, join, map, type Part, write } from "./html.ts";
-import { type Scan, scan } from "./scan.ts";
+import { type Scan, scan, type Tag } from "./scan.ts";
 
 export interface Side {
   marker: string;
@@ -23,16 +23,22 @@ function shapeOf({ top, loose, closed }: Scan): string | undefined {
   return closed ? undefined : "an element that is never closed";
 }
 
-function foreignPart({ tags }: Scan, side: Side): "root" | "marker" | undefined {
+const isRootOf = (id: string) => ({ attributes }: Tag): boolean => attributes.get("data-c") === id || attributes.get("data-b")?.split(" ").includes(id) === true;
+
+function foreignPart({ tags }: Scan, side: Side, standing: boolean): "root" | "marker" | undefined {
   const owner = side.marker.replace(/[0-9]+$/, "");
   const first = Number(side.marker.slice(owner.length));
   const isOwn = (value: string): boolean => {
     const number = value.slice(owner.length);
     return value.startsWith(owner) && /^[0-9]+$/.test(number) && first <= Number(number) && Number(number) <= side.last;
   };
-  if (tags.some(({ attributes }) => attributes.has("data-c"))) return "root";
-  const markers = tags.flatMap(({ attributes }) => [attributes.get("data-r"), attributes.get("data-t")]);
-  return markers.every((marker) => marker === undefined || isOwn(marker)) ? undefined : "marker";
+  if (standing && tags.some(({ attributes }) => attributes.has("data-c"))) return "root";
+  const isFound = ({ attributes, within }: Tag): boolean =>
+    ["data-r", "data-t", "data-o"].every((name) => {
+      const marker = attributes.get(name);
+      return marker === undefined || isOwn(marker) || within.some(isRootOf(marker.replace(/\.?[0-9]+$/, "")));
+    });
+  return tags.every(isFound) ? undefined : "marker";
 }
 
 function report(ctx: RenderContext, file: string, side: Side, code: typeof ss1120.code | typeof ss1320.code, message: string, fix: string): void {
@@ -42,9 +48,10 @@ function report(ctx: RenderContext, file: string, side: Side, code: typeof ss112
 function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on: boolean, standing: boolean, html: string): string {
   const found = scan(html);
   const shape = shapeOf(found);
-  const part = foreignPart(found, side);
+  const part = foreignPart(found, side, standing);
   if (shape !== undefined) report(ctx, file, side, ss1120.code, ss1120.message(side.name, shape), ss1120.fix(side.name, shape));
   if (part !== undefined) report(ctx, file, side, ss1320.code, ss1320.message(side.name, part), ss1320.fix(side.name, part));
+  if (found.tags.some(({ attributes }) => attributes.has("data-c") && (!on || attributes.has("data-l")))) stateOf(ctx).branches = true;
   let text = html;
   const root = found.top[0];
   if (side.mark !== undefined && root !== undefined && shape === undefined && part === undefined) {
@@ -55,6 +62,12 @@ function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on:
   }
   if (on && !standing) return text;
   return `${on ? text : ""}<template data-t="${side.marker}">${on ? "" : text}</template>`;
+}
+
+// A first value that comes from a live prop would be missing for good, since only what is bound follows the prop.
+export function $late(_ctx: RenderContext, got: boolean, file: string, start: number, end: number, name: string, prop: string): void {
+  if (got) return;
+  throw new RenderProblem({ code: ss1320.code, severity: "error", file, start, end, message: ss1320.message(name, "start", prop), fix: ss1320.fix(name, "start", prop) });
 }
 
 class HiddenSideError extends Error {}

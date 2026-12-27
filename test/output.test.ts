@@ -957,6 +957,19 @@ describe("the page entry, preloads and script bytes", () => {
     assert.ok(mixed.includes("A(M[r.dataset.c]||(await import(L[r.dataset.c])).default,r)"));
   });
 
+  test("pageEntry looks for roots again only on a page whose branches hold one", () => {
+    const eager = [{ id: "aaa0", load: "eager" }];
+    const lazy = ["eager", "visible", "idle", "interact", "media"].map((name, index) => ({ id: `aaa${index}`, load: name }));
+    for (const uses of [eager, lazy]) {
+      const plain = pageEntry(uses, chunks, load) ?? "";
+      const watching = pageEntry(uses, chunks, load, { branches: true }) ?? "";
+      transformSync(watching, { format: "esm" });
+      assert.equal(pageEntry(uses, chunks, load, { branches: false }), plain);
+      assert.ok(!plain.includes("MutationObserver"));
+      assert.ok(watching.endsWith("new MutationObserver(G).observe(document,{childList:true,subtree:true});G()"), watching);
+    }
+  });
+
   test("pageEntry keeps its own names apart from those of many imports, and escapes every URL and the margin", () => {
     const many = Array.from({ length: 60 }, (_, index) => `b${String(index).padStart(3, "0")}`);
     const urls = new Map(many.map((id) => [id, `/a</script>/${id}.js`]));

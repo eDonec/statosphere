@@ -26,7 +26,6 @@ import {
   namespaceImports,
   type Node,
   ownExports,
-  rootTagOf,
   runeOf,
   scopesOf,
   type SourceFile,
@@ -55,8 +54,6 @@ export interface ComponentFact {
   leaf: boolean;
   shared: boolean;
   built: boolean;
-  // Its result is another component, so it has no element of its own.
-  wraps: boolean;
   late: boolean;
 }
 
@@ -209,7 +206,7 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
   for (const [name, fn] of exportedComponents(tree)) {
     const used = usedAsShared(fn, candidates);
     const shared = [...used].some((name) => makesLive(sharedAs(name)));
-    facts.set(name, { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), wraps: rootTagOf(fn) !== undefined, uses: [...used].flatMap(importOf), ...givesOf(fn) });
+    facts.set(name, { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf), ...givesOf(fn) });
   }
   const uses = [...facts.values()].flatMap((fact) => [...(fact.kind === "component" ? fact.uses : []), ...("from" in fact ? fact.from : [])].map(({ specifier }) => specifier));
   return { ...exportEdges(tree), facts, uses: [...new Set(uses)] };
@@ -258,7 +255,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf }: Links): (from: string,
     if (fact?.kind === "context") return { ...fact, file: from };
     if (fact?.kind === "giving") return mayGive(from, fact) ? { kind: "giving" } : undefined;
     if (fact?.kind !== "component") return fact;
-    const { kind, uses, name: declared, wraps } = fact;
+    const { kind, uses, name: declared } = fact;
     const place = placeOf?.(from, declared);
     const { live, handlers } = splitFollowed(followedOf(from, declared));
     const reads = (matches: (fact: Fact | undefined) => boolean) => ({ specifier, name: imported }: NamedImport): boolean => {
@@ -266,7 +263,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf }: Links): (from: string,
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact);
     };
     const shared = fact.shared || uses.some(reads(makesLive));
-    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, wraps, late: place?.late === true, liveness: shared || live.length + handlers.length > 0 || (wraps && place?.inner === true) ? "live" : fact.liveness };
+    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, liveness: shared || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);
