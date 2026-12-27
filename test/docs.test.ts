@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { listFiles } from "../src/build/write.ts";
 import { definitions } from "../src/compiler/diagnostics/index.ts";
+import { filesOf } from "./helpers/doc-files.ts";
 import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
 describe("docs/reference/diagnostics.md", () => {
@@ -23,14 +24,6 @@ describe("docs/reference/diagnostics.md", () => {
     assert.deepEqual([...page.matchAll(/^### (SS\d{4})$/gm)].map(([, code]) => code), [...definitions.keys()].sort());
   });
 });
-
-const pathLine = /^\*\*`([^`]+)`\*\*$/;
-
-function filesOf(page: string): Record<string, string> {
-  const files: Record<string, string> = {};
-  for (const [, title = "", text = ""] of page.matchAll(/^(\*\*`.+`\*\*)\n\n```\w*\n([\s\S]*?)^```$/gm)) files[pathLine.exec(title)?.[1] ?? title] = text;
-  return files;
-}
 
 const blocksOf = (page: string): string[] => [...page.matchAll(/^```text\n([\s\S]*?)^```$/gm)].map(([, text = ""]) => text);
 
@@ -98,7 +91,7 @@ test("the first example of docs/testing.md passes on the component of docs/getti
 
 test("every link between the docs names a page and a heading that exist", () => {
   const folder = join(repoRoot, "docs");
-  const pages = ["getting-started.md", "tutorial.md", "concepts.md", "hosting.md", "testing.md", "libraries.md", "tailwind.md", ...["runes", "config", "cli", "diagnostics"].map((name) => `reference/${name}.md`)];
+  const pages = ["getting-started.md", "tutorial.md", "concepts.md", "hosting.md", "testing.md", "libraries.md", "tailwind.md", "versions.md", "releasing.md", ...["runes", "config", "cli", "diagnostics"].map((name) => `reference/${name}.md`)];
   const anchors = (file: string): Set<string> =>
     new Set([...readFileSync(file, "utf8").matchAll(/^#+ (.+)$/gm)].map(([, heading = ""]) => heading.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "").replaceAll(" ", "-")));
   for (const page of pages) {

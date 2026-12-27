@@ -48,10 +48,10 @@ Make an empty folder called `fern-lane` and open a terminal in it. Add these two
 }
 ```
 
-Now install StatoSphere. It is not on npm yet, so you install it from a file you make yourself. If you have not made that file, follow [Install](getting-started.md#install) first. Then run this in `fern-lane`, with the path of your file:
+Now install StatoSphere. Run this in `fern-lane`:
 
 ```sh
-npm install ../statosphere/statosphere-0.0.0.tgz
+npm install statosphere
 ```
 
 Next comes the config. `site` is the address the site will have. It is the only setting you must give. Put your own address here if you have one.
