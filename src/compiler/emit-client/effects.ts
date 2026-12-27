@@ -139,7 +139,7 @@ export function writeDispose(out: Splice, component: ComponentModel): void {
   const cleanups = results(component);
   const rows = component.lists.filter(hasStarted);
   if (cleanups.length === 0 && component.resources.length === 0 && leaves(component).length === 0 && rows.length === 0) {
-    out.insert(`${indent}return () => $stop.abort();\n`);
+    out.insert(component.core?.live === true ? `${indent}return () => {\n${indent.repeat(2)}$stop.abort();\n${indent.repeat(2)}$end();\n${indent}};\n` : `${indent}return () => $stop.abort();\n`);
     return;
   }
   const depth = indent.repeat(2);
@@ -147,5 +147,6 @@ export function writeDispose(out: Splice, component: ComponentModel): void {
   if (isReentrant(component)) out.insert(`${depth}$busy = 1;\n`);
   writeStops(out, component, depth);
   for (const { marker } of rows) out.insert(`${depth}$kept${marker}.forEach(($r) => $safe($r));\n`);
+  if (component.core?.live === true) out.insert(`${depth}$end();\n`);
   out.insert(`${indent}};\n`);
 }

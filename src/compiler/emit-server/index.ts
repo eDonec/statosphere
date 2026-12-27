@@ -17,6 +17,7 @@ import {
   isIdentifier,
   isImportDeclaration,
   isJsxElementLike,
+  isJsxOpeningElement,
   isShorthandPropertyAssignment,
   type JsxTagged,
   type Node,
@@ -30,7 +31,7 @@ import {
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { markerParts, ownTest, rootPart } from "./markers.ts";
+import { markerParts, ownTest, rootPart, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -135,6 +136,10 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       if (root !== undefined) return rootPart(out, helpers, root, source);
       const found = marked.get(at);
       return found === undefined ? [] : markerParts(out, helpers, found[0], found[1], source);
+    },
+    core(opening: JsxTagged) {
+      const root = roots.get(isJsxOpeningElement(opening) ? opening.parent.getStart() : opening.getStart());
+      return root?.core === undefined ? undefined : () => writeOuter(out, helpers, root, source);
     },
     skipsHandlers(opening: JsxTagged): boolean {
       const at = opening.getStart();
@@ -285,7 +290,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     treeOf: (path) => (path === file ? tree : input.treeOf(path)),
     emitNode: (node) => emitNode(node),
   };
-  if (live !== undefined) e.helpers.add("$c");
+  if (input.model?.components.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
   if (input.model?.components.some(({ reflects }) => reflects.length > 0)) e.helpers.add("$reflects");
   if (input.model?.components.some(({ island }) => island !== "never")) e.helpers.add("$island");

@@ -463,7 +463,7 @@ const noScript: ReadonlySet<string> = new Set(["textarea", "title", "option", "c
 
 export function holdsIsland(work: Work, component: ComponentWork): boolean {
   const root = component.syntax.rootElement as SideElement;
-  if (isJsxSelfClosingElement(root) || !component.rootHtml) return false;
+  if (component.core !== undefined || isJsxSelfClosingElement(root) || !component.rootHtml) return false;
   const names = hostNames(work.tags, openingOf(root)) ?? [];
   return !names.some((name) => noScript.has(name) || voidElements.has(name)) && !component.bindings.some(({ element, target }) => element === -1 && target.kind === "text");
 }

@@ -71,6 +71,8 @@ export type Piece = string | (() => void);
 
 export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
+  // Writes the attributes of the live component that returns this tag as its root.
+  core(opening: JsxTagged): (() => void) | undefined;
   skipsHandlers(opening: JsxTagged): boolean;
   island(opening: JsxTagged): boolean;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
@@ -600,6 +602,11 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     writeLoad(e, load);
   }
   if (inRow) e.out.insert(', undefined, ""');
+  const core = e.live?.core(opening);
+  if (core !== undefined) {
+    e.out.insert(", $load, ");
+    core();
+  }
   const own = e.live?.own(opening);
   if (own !== undefined) e.out.insert(`${load === undefined ? ", undefined, " : ", "}${own.test}`);
   own?.pieces.forEach((piece, index) => {

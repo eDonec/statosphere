@@ -1,5 +1,5 @@
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
-import { enter, type RenderContext, stateOf } from "./context.ts";
+import { enter, type Outer, type RenderContext, stateOf } from "./context.ts";
 import { inert, withoutHeads } from "./tokens.ts";
 
 export class Html {
@@ -120,13 +120,16 @@ export function $y(helper: Helper, ...args: readonly unknown[]): Part {
   return (ctx, out) => add(helper(...(args.map((arg) => (arg === $at ? ctx : arg)) as never[])), ctx, out);
 }
 
-type Component = (props: object, ctx: RenderContext, load?: string, own?: string) => unknown;
+type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean) => unknown;
 
-export function $k(tag: unknown, props: object, load?: string, own?: string): Part {
+export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean): Part {
   if (typeof tag !== "function") throw new Error(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
   return (at, out) => {
-    const ctx = enter(at, tag.name, load);
-    add($t((tag as Component)(props, ctx, load, own)), ctx, out);
+    const outer = typeof own === "object" ? own : undefined;
+    const ctx = enter(at, tag.name, load, outer);
+    // A component with nothing live in this usage tells by `own` that a parent needs it, so the space stands for one.
+    const part = $t((tag as Component)(props, ctx, load, typeof own === "object" ? " " : own, fed));
+    add(outer === undefined ? part : map(part, (html) => outer.place(html, tag.name)), ctx, out);
   };
 }
 

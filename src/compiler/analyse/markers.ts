@@ -61,6 +61,7 @@ export function placeOf(work: Work, component: ComponentWork, element: Node): Pl
     if (sites.has(current)) inner ??= { scope: current, each: hostElementOf(work, current) === undefined ? "many" : count };
     if (hostElementOf(work, current) === undefined) count = "many";
   }
+  if (hostElementOf(work, root) === undefined) count = "many";
   return { count, scope: inner?.scope, each: inner?.each ?? count };
 }
 
@@ -84,7 +85,7 @@ export function numberMarkers(work: Work): void {
     for (const { site } of lists) if (site !== undefined) elements.add(site);
     for (const found of syntax.bindingFor.values()) if (found.element !== root) elements.add(found.element);
     for (const found of syntax.handlerFor.values()) if (found.element !== root) elements.add(found.element);
-    for (const element of syntax.givenFor.values()) elements.add(element);
+    for (const element of syntax.givenFor.values()) if (element !== root) elements.add(element);
     for (const ref of component.refs) {
       if (ref.reads.length > 0) for (const { element } of ref.placed) if (element !== root) elements.add(element);
     }

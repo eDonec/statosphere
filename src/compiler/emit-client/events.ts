@@ -34,7 +34,7 @@ function writeCall(out: Splice, component: ComponentModel, source: string, handl
   } else if (from.kind === "refresh") {
     out.insert(`${depth}$rf_${from.resource}();\n`);
   } else if (from.kind === "given") {
-    out.insert(`${depth}${givenRead(from.prop)}?.($ev);\n`);
+    out.insert(`${depth}${givenRead(component, from.prop)}?.($ev);\n`);
   } else if (!from.spliced) {
     out.insert(`${depth}(`);
     copyCode(out, component, source, from.fn, extra);
@@ -205,7 +205,7 @@ export function writeGiven(out: Splice, component: ComponentModel, source: strin
   const elements = [...new Set(component.gives.map(({ element }) => element))].sort((a, b) => a - b);
   for (const element of elements) {
     const group = component.gives.filter((given) => given.element === element);
-    const target = listName(component, element);
+    const target = element === -1 ? "$core" : listName(component, element);
     const many = elementOf(component, element)?.count === "many";
     const depth = many ? indent.repeat(2) : indent;
     const el = many ? "$el" : target;
@@ -222,7 +222,7 @@ export function writeGiven(out: Splice, component: ComponentModel, source: strin
         continue;
       }
       out.insert(from.kind === "function" ? `${inside}${propertyName(given.prop)}: ` : `${inside}get ${propertyName(given.prop)}() { return `);
-      if (from.kind === "given") out.insert(givenRead(from.prop));
+      if (from.kind === "given") out.insert(givenRead(component, from.prop));
       else copyCode(out, component, source, given.value);
       out.insert(from.kind === "function" ? ",\n" : "; },\n");
     }

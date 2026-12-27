@@ -11,6 +11,7 @@ import {
   isHostTag,
   isIdentifier,
   type JsxTagged,
+  rootTagOf,
   jsxOpenings,
   jsxTagName,
   runeOf,
@@ -43,11 +44,14 @@ export function readsFacts(tree: SourceFile, follows: boolean): boolean {
   });
   if (reads) return true;
   if (components.length === 0) return false;
-  if (holdsState(tree) || follows) return true;
+  if (holdsState(tree) || follows || /\$(store|context)\b/.test(tree.text)) return true;
   const givesOf = givingOf(tree);
   const tags = new Set(components.map(jsxTagName));
   const local = componentFunctions(tree);
-  return [...local].some(([name, fn]) => (tags.has(name) || livenessOf(fn, local) === "live") && givesOf(fn).from.length > 0);
+  return [...local].some(([name, fn]) => {
+    const isLive = livenessOf(fn, local) !== "static";
+    return (isLive && rootTagOf(fn) !== undefined) || ((tags.has(name) || isLive) && givesOf(fn).from.length > 0);
+  });
 }
 
 export function mayGive(work: Work, fn: ComponentFunction): boolean {
@@ -68,7 +72,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   }
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
-  return { kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenTo(work, component.fn)), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn) };
+  return { kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenTo(work, component.fn)), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), wraps: rootTagOf(component.fn) !== undefined, late: component.late };
 }
 
 export function checkLoad(work: Work): void {

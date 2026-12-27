@@ -9,4 +9,4 @@ export { $at, $e, $h, $j, $k, $m, $n, $nl, $r, $t, $y, Html, type Part, write } 
 export { $list, $row, $rows } from "./list.ts";
 export { $s, $w } from "./spread.ts";
 export { $reflects, $store } from "./store.ts";
-export { $c, $d, $island, $l, $pick, $v, serialise } from "./serialize.ts";
+export { $c, $d, $island, $l, $pick, $q, $v, serialise } from "./serialize.ts";

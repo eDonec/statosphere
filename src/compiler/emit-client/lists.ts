@@ -1,6 +1,7 @@
 import { sideOf } from "../analyse/branches.ts";
 import { isWithin } from "../analyse/index.ts";
 import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, FlushBlock, Handler, ListBlock, Projection, ProjectionBlock, Range, RowPart } from "../analyse/model.ts";
+import { innerCaptures } from "../html-tables.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector, writeClientFunctions, writeDerived } from "./attach.ts";
 import { bindingStatement, mediaFlag, rowUrlLines } from "./bindings.ts";
@@ -9,9 +10,10 @@ import { hasStarted, pulls } from "./shared.ts";
 import { needsFlush, writeStatement, writeValue } from "./flush.ts";
 
 export function islandText(component: ComponentModel): string {
+  const attribute = component.inner ? `($link === $root ? $root.dataset.p : $root.getAttribute("${innerCaptures(component.id)}"))` : "$root.dataset.p";
   const found = component.hosts ? '[...$root.querySelectorAll("[data-d]")].at(-1)' : '$root.querySelector("[data-d]")';
   if (component.island === "always") return `${found}.textContent`;
-  return component.island === "auto" ? `$root.dataset.p ?? ${found}.textContent` : "$root.dataset.p";
+  return component.island === "auto" ? `${attribute} ?? ${found}.textContent` : attribute;
 }
 
 export function orderNames(component: ComponentModel): string[] {

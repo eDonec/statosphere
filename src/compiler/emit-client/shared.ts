@@ -1,7 +1,7 @@
 import type { Channel, ClientList, ComponentModel, FlushBlock, StateVariable } from "../analyse/model.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
-import { indent, type Rewrite } from "./attach.ts";
+import { indent, linkOf, type Rewrite } from "./attach.ts";
 import { hasControls } from "./controls.ts";
 import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
@@ -185,7 +185,7 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
   const inPlace = receivesInPlace(component);
   const two = indent.repeat(2);
   const last = receives.reduce((found, { state }, slot) => (state === undefined ? found : slot), 0);
-  out.insert(`${indent}$receive($root, ([`);
+  out.insert(`${indent}$receive(${linkOf(component)}, ([`);
   receives.slice(0, last + 1).forEach(({ state, fallback }, slot) => {
     if (slot > 0) out.insert(", ");
     if (state === undefined) return;

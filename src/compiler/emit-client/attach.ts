@@ -15,6 +15,7 @@ import { liveRewrites, passesDown, receivesInPlace, sharedLocals, sharedRewrites
 import { keptStates, memberLocal, writeResources } from "./resource.ts";
 
 export const indent = "  ";
+export const corePrefix = "stato:core/";
 
 export interface Rewrite {
   start: number;
@@ -63,7 +64,7 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
     }
   }
   rewrites.push(...sharedRewrites(component), ...liveRewrites(component));
-  for (const { prop, reads } of component.takes) for (const { range, shorthand } of reads) rewrites.push(replace(range, `${shorthand ? `${source.slice(range.start, range.end)}: ` : ""}${givenRead(prop)}`));
+  for (const { prop, reads } of component.takes) for (const { range, shorthand } of reads) rewrites.push(replace(range, `${shorthand ? `${source.slice(range.start, range.end)}: ` : ""}${givenRead(component, prop)}`));
   for (const derived of component.derived) rewrites.push(...derivedRewrites(derived, source));
   for (const resource of component.resources) {
     for (const call of resource.calls) {
@@ -81,7 +82,10 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
   return rewrites;
 }
 
-export const givenRead = (prop: string): string => `$root.$given?.${/^[\w$]+$/.test(prop) ? prop : `[${JSON.stringify(prop)}]`}`;
+// What stands for the instance between it and the component around it: its root, or an object where the two share that root.
+export const linkOf = ({ inner, row }: ComponentModel): string => (inner && !row ? "$link" : "$root");
+
+export const givenRead = (component: ComponentModel, prop: string): string => `${linkOf(component)}.$given?.${/^[\w$]+$/.test(prop) ? prop : `[${JSON.stringify(prop)}]`}`;
 
 export function copyCode(out: Splice, component: ComponentModel, source: string, range: Range, extra: readonly Rewrite[] = []): void {
   const all = [...componentRewrites(component, source), ...extra];
@@ -291,16 +295,26 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
   const { used, listed } = lookups(component, flush, refs);
   const named = refs.filter((ref) => refLocal(component, ref).startsWith("$r_"));
   const owned = component.nested && (used.size > 0 || named.length > 0 || component.handlers.some((handler) => handler.delegated));
-  if (owned) out.insert(`${indent}const $own = ($el) => $el.${passesDown(component) || component.projections.some((list) => list.component) ? "parentElement." : ""}closest("[data-c=${component.id}]") === $root;\n`);
+  if (owned) out.insert(`${indent}const $own = ($el) => $el.${passesDown(component) || component.projections.some((list) => list.component) ? "parentElement." : ""}closest("[data-c=${component.id}]${component.inner ? `,[data-b~=${component.id}]` : ""}") === $root;\n`);
   if (sharesLookup(component, used)) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);
   for (const marker of [...listed].sort((a, b) => a - b)) out.insert(`${indent}const $l${marker} = [];\n`);
   writeLookupsIn({ out, component, source, used, listed }, undefined, indent);
   writeRefs(out, component, named);
 }
 
-export function writeAttach(out: Splice, component: ComponentModel, source: string): void {
+const coreName = ({ name, core }: ComponentModel, file: string): string => (core?.file === file ? `$${core.name}` : `$core_${name}`);
+
+export function coreImports(components: readonly ComponentModel[], file: string): string {
+  return components
+    .filter(({ core }) => core?.live === true && core.file !== file)
+    .map((component) => `import { $${component.core?.name} as ${coreName(component, file)} } from ${JSON.stringify(`${corePrefix}${component.core?.file}`)};\n`)
+    .join("");
+}
+
+export function writeAttach(out: Splice, component: ComponentModel, source: string, file: string): void {
   out.glue(component.fn.start);
-  out.insert(`export function $${component.name}($root) {\n`);
+  out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}) {\n`);
+  if (component.core?.live === true) out.insert(`${indent}const $core = {};\n`);
   if (component.removable) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);
   writeState(out, component);
@@ -329,6 +343,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeListeners(out, component, source, flush);
   writeClients(out, component, source);
   writeFirstEffects(out, component, source);
+  if (component.core?.live === true) out.insert(`${indent}${component.removable ? "const $end = " : ""}${coreName(component, file)}($root, $core);\n`);
   if (component.removable) writeDispose(out, component);
   out.insert("}\n");
   out.glue(undefined);
