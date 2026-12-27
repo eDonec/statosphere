@@ -9,7 +9,7 @@ import { build } from "../src/build/index.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { copySite, removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
-const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, stepper: 300, badge: 150, props: 150, context: 150, store: 250, persist: 500, table: 1200, entry: 200, lazyEntry: 900, reconcile: 1400, text: 120, safeUrl: 150, resource: 350 };
+const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, stepper: 300, badge: 150, props: 150, context: 150, store: 250, persist: 500, table: 1200, entry: 200, lazyEntry: 900, branchEntry: 200, reconcile: 1400, text: 120, safeUrl: 150, resource: 350 };
 
 function staticImports(source: string): string[] {
   return [...source.matchAll(/(?:\bfrom|\bimport)\s*"([^"]+)"/g)].map((match) => match[1] as string);
@@ -128,6 +128,16 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
     const entry = pageEntry(uses, new Map(uses.map(({ id }, index) => [id, chunks[index] as string])), defaults().load) ?? "";
     for (const chunk of chunks) assert.ok(entry.includes(chunk));
     assert.ok(Buffer.byteLength(entry) <= ceilings.lazyEntry, `the entry is ${Buffer.byteLength(entry)} bytes`);
+  });
+
+  test(`a page with a live component in a branch adds at most ${ceilings.branchEntry} bytes to its entry`, () => {
+    const uses = ["eager", "visible", "idle", "interact", "media"].map((load, index) => ({ id: `aaa${index}`, load }));
+    const chunks = new Map(uses.map(({ id }) => [id, `/_stato/${id}.js`]));
+    for (const found of [uses.slice(0, 1), uses]) {
+      const [plain, watching] = [false, true].map((branches) => Buffer.byteLength(pageEntry(found, chunks, defaults().load, { branches }) ?? ""));
+      const added = (watching ?? 0) - (plain ?? 0);
+      assert.ok(added <= ceilings.branchEntry, `the entry grows by ${added} bytes`);
+    }
   });
 
   test(`the entry of the media page, three components under all five strategies, is at most ${ceilings.lazyEntry} bytes`, () => {

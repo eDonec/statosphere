@@ -1,6 +1,6 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
-import { isPassed, markerOf } from "../analyse/ids.ts";
+import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
 import { initialOf } from "../analyse/resource.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
@@ -19,6 +19,7 @@ import {
   isJsxElementLike,
   isJsxOpeningElement,
   isShorthandPropertyAssignment,
+  isVariableDeclaration,
   type JsxTagged,
   type Node,
   runeOf,
@@ -30,7 +31,7 @@ import {
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
-import { emitJsx, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
+import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
 import { markerParts, ownTest, rootPart, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
@@ -148,7 +149,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     own(opening: JsxTagged) {
       const found = marked.get(opening.getStart());
       const passed = found !== undefined && isPassed(found[0], found[1].marker);
-      return found === undefined || !passed ? undefined : { test: ownTest(found[0]), pieces: markerParts(out, helpers, found[0], found[1], source, "data-o") };
+      return found === undefined || !passed ? undefined : { test: ownTest(found[0]), pieces: markerParts(out, helpers, found[0], found[1], source, isSideComponent(found[0], found[1].marker) ? "data-r" : "data-o") };
     },
     inRow(opening: JsxTagged) {
       const at = opening.getStart();
@@ -194,6 +195,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     isBinding: (expression: Node) => bound.some((range) => isAt(expression, range)),
     mark: (marker: number, side: Node) => {
       const component = ownerOf(side);
+      if (isPassed(component, marker)) return undefined;
       return markerParts(out, helpers, component, component.elements.find((element) => element.marker === marker) as MarkedElement, source);
     },
     last: (side: Node) =>
@@ -201,6 +203,21 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
         ...elementsOf(ownerOf(side)).filter(({ opening }) => side.getStart() <= opening.start && opening.start < side.end).map(({ marker }) => marker),
         ...ownerOf(side).lists.filter(({ site }) => side.getStart() <= site.start && site.start < side.end).map(({ marker }) => marker),
       ),
+    late(node: Node): boolean {
+      const component = ownerAt(node);
+      if (component?.late !== true) return false;
+      const reads = component.receives.reduce((all, { state }) => (state === undefined ? all : all | (1 << state.bit)), 0);
+      const found = [
+        ...component.bindings.map(({ expression, mask }) => ({ range: expression, mask })),
+        ...[...component.conditionals, ...component.projections, ...component.lists].map(({ site, mask }) => ({ range: site, mask })),
+      ];
+      return found.some(({ range, mask }) => (mask & reads) !== 0 && isAt(node, range));
+    },
+    fed(opening: JsxTagged) {
+      const at = opening.getStart();
+      const component = live.find(({ fed }) => fed.includes(at));
+      return component === undefined ? undefined : component.late ? "late" : "known";
+    },
     markerOf: (marker: number, side: Node) => markerOf(ownerOf(side), marker),
   };
 }
@@ -229,16 +246,16 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
   const takenOf = (fn: Node): [string, string][] => (isComponentFunction(fn, { pageModule: true }) ? [...handlerProps(fn)] : []);
   const usedText = (fn: Node): string => {
-    const reflects = liveStarts.get(fn.getStart())?.reflects ?? [];
+    const { reflects = [], starts = [] } = liveStarts.get(fn.getStart()) ?? {};
     const taken = takenOf(fn);
     const takes = taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ");
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
-    return `$ctx.used($file)${taken.length === 0 || at === undefined ? "" : `, $takes({ ${takes} }, $file, ${positionOf(at)})`}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
+    return `$ctx.used($file)${taken.length === 0 || at === undefined ? "" : `, $takes({ ${takes} }, $file, ${positionOf(at)})`}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}${starts.map(({ name, prop, range }) => `, $late($ctx, $got, $file, ${range.start}, ${range.end}, ${literal(name)}, ${literal(prop)})`).join("")}`;
   };
   for (const fn of components) {
     const component = liveStarts.get(fn.getStart());
     const island = component?.island;
-    const own = component !== undefined && (component.receives.length + component.takes.length > 0 || component.inRows) ? ", $own?: string" : "";
+    const own = component !== undefined && (component.receives.length + component.takes.length > 0 || component.inRows) ? `, $own?: string${component.late ? ", $got = true" : ""}` : "";
     const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(island)}`;
     const params = fn.parameters;
     const first = params[0];
@@ -293,6 +310,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   if (input.model?.components.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
   if (input.model?.components.some(({ reflects }) => reflects.length > 0)) e.helpers.add("$reflects");
+  if (input.model?.components.some(({ live, starts }) => live && starts.length > 0)) e.helpers.add("$late");
   if (input.model?.components.some(({ island }) => island !== "never")) e.helpers.add("$island");
   const clientOnly = new Set((input.model?.clientOnlyImports ?? []).map((range) => range.start));
 
@@ -306,6 +324,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     }
     out.insert(")");
   };
+
+  const isLateDerived = (argument: Node): boolean =>
+    input.model?.components.some((component) => {
+      const reads = component.receives.reduce((all, { state }) => (state === undefined ? all : all | (1 << state.bit)), 0);
+      return component.live && component.late && component.derived.some(({ expression, mask }) => (mask & reads) !== 0 && isAt(argument, expression));
+    }) === true;
 
   const plain = (node: Node): (() => void) | undefined => {
     if (isJsxElementLike(node)) {
@@ -321,6 +345,14 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (rune === "$id") return () => out.insert("$ctx.id()");
     if ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression)) {
       const argument = node.arguments[0];
+      if (argument !== undefined && rune === "$derived" && isLateDerived(argument)) {
+        const empty = isVariableDeclaration(node.parent) && isIdentifier(node.parent.name) ? "null" : "[]";
+        return () => {
+          out.insert("$got ? ");
+          emitNode(argument);
+          out.insert(` : ${empty}`);
+        };
+      }
       return () => (argument === undefined ? out.insert("undefined") : emitNode(argument));
     }
     if (rune === "$resource" && isCallExpression(node)) {
@@ -362,11 +394,13 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
 
   const bindingInBranch = (node: Node): (() => void) | undefined => {
-    if (e.side === "on" || live?.isBinding(node) !== true) return undefined;
+    if (live?.isBinding(node) !== true) return undefined;
+    const guard = guardOf(e, node);
+    if (e.side !== "off" && guard === undefined) return undefined;
     const label = isShorthandPropertyAssignment(node) ? `${node.name.getText()}: ` : "";
     if (e.side === "off") return () => out.insert(`${label}null`);
     return () => {
-      out.insert(`${label}$on ? `);
+      out.insert(`${label}${guard} ? `);
       emitPlain(node);
       out.insert(" : null");
     };

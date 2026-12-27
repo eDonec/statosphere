@@ -89,7 +89,10 @@ export interface LiveParts {
   isBinding(expression: Node): boolean;
   urlsOf(spread: Node): readonly { prop: string; text: string }[];
   // The marker of a side that is a component, and the highest marker inside a side.
-  mark(marker: number, side: Node): readonly Piece[];
+  mark(marker: number, side: Node): readonly Piece[] | undefined;
+  // Whether this binding, branch or list reads a live prop that may have no value in this build.
+  late(node: Node): boolean;
+  fed(opening: JsxTagged): "late" | "known" | undefined;
   last(side: Node): number;
   markerOf(marker: number, side: Node): string;
 }
@@ -130,6 +133,20 @@ function openCall(e: ServerEmit, name: string): void {
   e.helpers.add(name);
   if (e.outside === true) e.helpers.add("$y").add("$at");
   e.out.insert(e.outside === true ? `$y(${name}, ` : `${name}(`);
+}
+
+// The condition under which the value of a binding exists while the page is rendered, or undefined when it always does.
+export function guardOf(e: ServerEmit, node: Node): string | undefined {
+  const guards = [...(e.side === "either" ? ["$on"] : []), ...(e.live?.late(node) === true ? ["$got"] : [])];
+  return guards.length === 0 ? undefined : guards.join(" && ");
+}
+
+function fedText(e: ServerEmit, opening: JsxTagged): string | undefined {
+  const fed = e.live?.fed(opening);
+  if (fed === undefined) return undefined;
+  if (e.side === "off") return "false";
+  const guards = [...(fed === "late" ? ["$got"] : []), ...(e.side === "either" ? ["$on"] : [])];
+  return guards.length === 0 ? undefined : guards.join(" && ");
 }
 
 const contextOf = (e: ServerEmit): string => (e.outside === true ? "$at" : "$ctx");
@@ -614,6 +631,11 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     if (typeof piece === "string") e.out.insert(literal(piece));
     else piece();
   });
+  const fed = fedText(e, opening);
+  if (fed !== undefined) {
+    const given = own !== undefined || core !== undefined ? 2 : load !== undefined ? 1 : 0;
+    e.out.insert(`${", undefined".repeat(2 - given)}, ${fed}`);
+  }
   e.out.insert(")");
 }
 

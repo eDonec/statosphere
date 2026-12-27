@@ -1,0 +1,1 @@
+import a from"/_stato/rtlw.js";import b from"/_stato/sljv.js";import c from"/_stato/ucmu.js";const M={rtlw:a,sljv:b,ucmu:c},S=new WeakSet,G=()=>{for(const r of document.querySelectorAll("[data-c]"))if(r.isConnected&&!S.has(r)){S.add(r);try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}}};new MutationObserver(G).observe(document,{childList:true,subtree:true});G()

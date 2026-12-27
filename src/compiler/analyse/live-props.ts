@@ -287,8 +287,10 @@ export function checkBefore(work: Work, component: ComponentWork, attribute: Jsx
 export function keepLiveProps(work: Work, names: Names): void {
   if (work.input.part !== undefined) return;
   for (const component of liveComponents(work)) {
+    for (const opening of jsxOpenings(component.fn)) if (!isHostElement(work.tags, opening) && factOf(work, opening)?.late === true) component.fed.push(opening.getStart());
     const live = component.states.filter(isLive);
     if (live.length === 0) continue;
+    if (component.late) findStarts(component, names);
     const others = ~live.reduce((all, { bit }) => all | (1 << bit), 0);
     const isInBranch = (from: Node): boolean => {
       for (let outer: Node = from.parent; outer !== component.fn; outer = outer.parent) {
@@ -324,6 +326,20 @@ export function keepLiveProps(work: Work, names: Names): void {
       component.syntax.initials.set(state, at);
     }
   }
+}
+
+function findStarts(component: ComponentWork, names: Names): void {
+  const live = component.receives.flatMap(({ prop, state }) => (prop === undefined || state === undefined ? [] : [{ prop, bit: 1 << state.bit }]));
+  ownNodes(component.fn, (node) => {
+    const own = names.get(node)?.own;
+    if (own === undefined || own.kind === "given") return undefined;
+    const reads = own.kind === "state" ? 1 << own.state.bit : own.kind === "derived" ? own.derived.mask : own.kind === "function" ? own.fn.reads : 0;
+    const found = live.find(({ bit }) => (reads & bit) !== 0);
+    if (found === undefined) return undefined;
+    const region = regionOf(component, node);
+    if (region.kind === "state" && !component.starts.some(({ name }) => name === region.state.name)) component.starts.push({ name: region.state.name, prop: found.prop, range: rangeOf(node) });
+    return undefined;
+  });
 }
 
 function nameOf(component: ComponentWork, names: Names, state: StateVariable): Node | undefined {

@@ -46,6 +46,8 @@ const roots = createRoots<Instance>({
   strategies: () => strategies,
   isReady: (id) => attachers.get(id)?.attach !== undefined,
   fetch: fetchAttacher,
+  within: () => document,
+  holds: (root) => root.isConnected,
   start(root) {
     const id = root.getAttribute("data-c") ?? "";
     const { attach, code = "" } = attachers.get(id) ?? {};
@@ -112,10 +114,25 @@ function ownersReach(root: Element): Element {
 
 function restoreStale(): void {
   const stale = new Set<Element>();
+  const isOld = (instance: Instance): boolean => {
+    const component = attachers.get(instance.id);
+    return component !== undefined && instance.code !== component.code;
+  };
+  const known = new Map<Element, Element>();
+  for (const root of server.querySelectorAll("[data-c]")) if (runningOf(root) !== undefined) known.set(liveOf(root) as Element, root);
   for (const root of server.querySelectorAll("[data-c]")) {
-    const component = attachers.get(root.getAttribute("data-c") ?? "");
     const instance = runningOf(root);
-    if (component !== undefined && instance !== undefined && instance.code !== component.code) stale.add(ownersReach(root));
+    if (instance !== undefined && isOld(instance)) stale.add(ownersReach(root));
+  }
+  // A root of a branch that was hidden when the page was built has no place in that page, so the one around it restarts.
+  for (const [root, instance] of roots.running) {
+    if (!isOld(instance)) continue;
+    for (let around: Element | undefined = root; around !== undefined; around = roots.above(around)) {
+      const found = known.get(around);
+      if (found === undefined) continue;
+      stale.add(ownersReach(found));
+      break;
+    }
   }
   for (const root of stale) {
     if ([...stale].some((other) => other !== root && other.contains(root))) continue;

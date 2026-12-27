@@ -24,6 +24,8 @@ import {
   type Node,
   type ReturnStatement,
   rootTagOf,
+  providedContext,
+  headImportNames,
   significant,
   unwrap,
   walk,
@@ -52,7 +54,7 @@ export function ownNodes(fn: ComponentFunction, visit: (node: Node) => boolean |
 export const placeOf = (work: Work, fn: ComponentFunction): Place | undefined => work.input.places?.get(functionNameOf(fn) ?? "default");
 
 function isLive(work: Work, fn: ComponentFunction): boolean {
-  let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn) || (placeOf(work, fn)?.inner === true && rootTagOf(fn) !== undefined);
+  let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn) || placeOf(work, fn)?.linked === true;
   ownNodes(fn, (node) => {
     if (live) return false;
     if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening))) live = true;
@@ -123,7 +125,7 @@ function checkRoot(work: Work, component: ComponentWork): void {
     return;
   }
   const opening = work.input.part === undefined ? rootTagOf(fn) : undefined;
-  if (opening !== undefined) {
+  if (opening !== undefined && providedContext(opening) === undefined && !headImportNames(work.input.tree).has(jsxTagName(opening))) {
     checkCore(work, component, opening);
     return;
   }
@@ -189,6 +191,9 @@ export function findComponents(work: Work): void {
       core: undefined,
       inner: part === undefined && placeOf(work, node)?.inner === true,
       late: part === undefined && placeOf(work, node)?.late === true,
+      starts: [],
+      fed: [],
+      mixed: false,
       inRows: false,
       row: part !== undefined,
       reflects: reflectedBy(work, node),

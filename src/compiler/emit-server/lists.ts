@@ -1,14 +1,15 @@
 import { resultOf } from "../analyse/lists.ts";
 import type { ClientList, Projection } from "../analyse/model.ts";
 import { type ArrowFunction, type CallExpression, type FunctionExpression, type Node, type PropertyAccessExpression, unwrapAll } from "../ts/nodes.ts";
-import { emitJsx, literal, type JsxNode, type ServerEmit, type SideState } from "./jsx.ts";
+import { emitJsx, guardOf, literal, type JsxNode, type ServerEmit, type SideState } from "./jsx.ts";
 
 function writeShown(e: ServerEmit, site: CallExpression): void {
   if (e.side === "off") e.out.insert("null");
   else {
-    if (e.side === "either") e.out.insert("$on ? ");
+    const guard = guardOf(e, site);
+    if (guard !== undefined) e.out.insert(`${guard} ? `);
     e.emitNode((site.expression as PropertyAccessExpression).expression);
-    if (e.side === "either") e.out.insert(" : null");
+    if (guard !== undefined) e.out.insert(" : null");
   }
 }
 

@@ -74,5 +74,9 @@ export function fiveLetterIds(components: readonly Registered[], dev = false): M
   return ids;
 }
 
+// A side that is a component has the marker of a side, also where it is passed something.
+export const isSideComponent = (component: ComponentModel, marker: number): boolean =>
+  component.conditionals.some(({ sides }) => sides.some((side) => side.marker === marker && side.component !== undefined));
+
 export const isPassed = (component: ComponentModel, marker: number): boolean =>
   component.gives.some(({ element }) => element === marker) || component.bindings.some(({ element, target }) => element === marker && target.kind === "pass");

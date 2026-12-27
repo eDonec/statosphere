@@ -40,6 +40,7 @@ export interface Link {
 
 export interface Usage {
   components: readonly { id: string; load: string }[];
+  branches: boolean;
   stylesheets: readonly string[];
   head: string;
   reflected: readonly string[];
