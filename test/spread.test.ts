@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import type { SiteInfo } from "../src/build/protocol.ts";
-import { $c, $h, $island, $s, $t, $w, createContext, write } from "../src/render/index.ts";
+import { $c, $given, $h, $island, $s, $t, $w, createContext, write } from "../src/render/index.ts";
 import { stateOf } from "../src/render/context.ts";
 import { openEmitter } from "./helpers/emit.ts";
 
@@ -22,6 +22,7 @@ describe("the attributes of a spread", () => {
     ["pass safeUrl whatever the case of the name", "a", { HREF: "javascript:alert(1)" }, ' href="#"'],
     ["take the base", "a", { href: "/x/" }, ' href="/docs/x/"'],
     ["leave key and children out", "div", { key: 1, children: "x", id: "a" }, ' id="a"'],
+    ["leave out a handler that the browser is given", "button", { onClick: $given, type: "button" }, ' type="button"'],
     ["leave a handler that is not given out", "button", { onClick: undefined, onFocus: false, type: "button" }, ' type="button"'],
   ] as const) {
     test(name, () => assert.equal(spread(tag, given), expected));
@@ -35,7 +36,7 @@ describe("the attributes of a spread", () => {
 
   for (const [name, tag, given, expected] of [
     ["a React name", "div", { className: "a" }, "The spread on this `<div>` holds the attribute `className`. The name in HTML is `class`."],
-    ["a handler", "div", { onClick: () => {} }, "holds the attribute `onClick`. A handler is written on the element itself, where the compiler can see it."],
+    ["a handler", "div", { onClick: () => {} }, "The prop `onClick` holds a function the build cannot send to the browser. Write the handler in the component that passes it, such as `onClick={() => …}`."],
     ["a handler as text", "div", { onclick: "go()" }, "holds the attribute `onclick`. A handler"],
     ["a ref", "div", { ref: {} }, "holds the attribute `ref`. It is read by the compiler"],
     ["a name of the compiler", "div", { "data-C": "x" }, "holds the attribute `data-C`. The compiler owns this name."],

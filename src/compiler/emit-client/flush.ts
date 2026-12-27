@@ -28,6 +28,10 @@ export function passesValue(component: ComponentModel): boolean {
 
 export function writeValue(out: Splice, component: ComponentModel, source: string, binding: Binding): void {
   const { target } = binding;
+  if (binding.held !== undefined) {
+    out.insert(binding.held.local);
+    return;
+  }
   if (target.kind !== "class" || target.form !== "literal") {
     copyCode(out, component, source, binding.expression);
     return;
@@ -54,6 +58,7 @@ function writePush(out: Splice, component: ComponentModel, source: string, group
     const given = slots.get(slot);
     if (given === undefined) out.insert("void 0");
     else if (given.text !== undefined) out.insert(given.text);
+    else if (given.binding.held !== undefined) out.insert(given.binding.held.local);
     else copyCode(out, component, source, given.binding.expression);
   }
   out.insert("]);\n");

@@ -34,6 +34,12 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { ownNodes } from "./components.ts";
+import type { Follow } from "./passes.ts";
+
+export function splitFollowed(followed: ReadonlyMap<string, Follow> | undefined): { live: string[]; handlers: string[] } {
+  const named = (wanted: boolean): string[] => [...(followed ?? [])].flatMap(([prop, { handler }]) => (handler === wanted ? [prop] : []));
+  return { live: named(false), handlers: named(true) };
+}
 
 export type Liveness = "live" | "static" | "unknown";
 
@@ -41,6 +47,7 @@ export interface ComponentFact {
   kind: "component";
   liveness: Liveness;
   live: readonly string[];
+  handlers: readonly string[];
   file: string;
   name: string;
   leaf: boolean;
@@ -63,7 +70,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type Own = (Omit<ComponentFact, "file" | "live"> & Gives & { uses: readonly NamedImport[] }) | ({ kind: "giving" } & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
+type Own = (Omit<ComponentFact, "file" | "live" | "handlers"> & Gives & { uses: readonly NamedImport[] }) | ({ kind: "giving" } & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -206,12 +213,12 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
 export interface Links {
   factsOf(file: string): ModuleFacts;
   fileOf(specifier: string, importer: string): string | undefined;
-  liveOf(file: string, component: string): readonly string[];
+  followedOf(file: string, component: string): ReadonlyMap<string, Follow> | undefined;
 }
 
 const keyOf = ({ from, name }: { from: string; name: string }): string => `${from}\n${name}`;
 
-function finder({ factsOf, fileOf, liveOf }: Links): (from: string, name: string, seen: Set<string>) => Found | undefined {
+function finder({ factsOf, fileOf, followedOf }: Links): (from: string, name: string, seen: Set<string>) => Found | undefined {
   const locate = (from: string, name: string, seen: Set<string>): Located | undefined => {
     const key = keyOf({ from, name });
     if (seen.has(key)) return undefined;
@@ -246,13 +253,13 @@ function finder({ factsOf, fileOf, liveOf }: Links): (from: string, name: string
     if (fact?.kind === "giving") return mayGive(from, fact) ? { kind: "giving" } : undefined;
     if (fact?.kind !== "component") return fact;
     const { kind, uses, name: declared } = fact;
-    const live = liveOf(from, declared);
+    const { live, handlers } = splitFollowed(followedOf(from, declared));
     const reads = (matches: (fact: Fact | undefined) => boolean) => ({ specifier, name: imported }: NamedImport): boolean => {
       const target = fileOf(specifier, from);
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact);
     };
     const shared = fact.shared || uses.some(reads(makesLive));
-    return { kind, live, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, liveness: shared || live.length > 0 ? "live" : fact.liveness };
+    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, liveness: shared || live.length + handlers.length > 0 ? "live" : fact.liveness };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);

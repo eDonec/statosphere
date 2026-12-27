@@ -1,6 +1,6 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { sideOf } from "../analyse/branches.ts";
-import { markerOf } from "../analyse/ids.ts";
+import { isPassed, markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range, Ref } from "../analyse/model.ts";
 import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
@@ -9,7 +9,7 @@ import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./
 import { writeSync } from "./controls.ts";
 import { islandText, orderNames, writeListFunctions } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
-import { writeListeners } from "./events.ts";
+import { writeGiven, writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
 import { liveRewrites, passesDown, receivesInPlace, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
 import { keptStates, memberLocal, writeResources } from "./resource.ts";
@@ -63,6 +63,7 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
     }
   }
   rewrites.push(...sharedRewrites(component), ...liveRewrites(component));
+  for (const { prop, reads } of component.takes) for (const { range, shorthand } of reads) rewrites.push(replace(range, `${shorthand ? `${source.slice(range.start, range.end)}: ` : ""}${givenRead(prop)}`));
   for (const derived of component.derived) rewrites.push(...derivedRewrites(derived, source));
   for (const resource of component.resources) {
     for (const call of resource.calls) {
@@ -79,6 +80,8 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
   }
   return rewrites;
 }
+
+export const givenRead = (prop: string): string => `$root.$given?.${/^[\w$]+$/.test(prop) ? prop : `[${JSON.stringify(prop)}]`}`;
 
 export function copyCode(out: Splice, component: ComponentModel, source: string, range: Range, extra: readonly Rewrite[] = []): void {
   const all = [...componentRewrites(component, source), ...extra];
@@ -204,9 +207,6 @@ export function selectorText(component: ComponentModel, marker: number): string 
 }
 
 
-const isPassed = (component: ComponentModel, marker: number): boolean =>
-  component.bindings.some(({ element, target }) => element === marker && target.kind === "pass");
-
 const isPlainLookup = (component: ComponentModel, { marker, scope, each }: MarkedElement): boolean =>
   scope === undefined && each === "one" && !component.nested && !isPassed(component, marker) && sideOf(component, marker) !== marker;
 
@@ -269,7 +269,7 @@ function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]
     for (const { element } of component.projections) used.add(element);
     for (const { marker } of component.lists) used.add(marker);
   }
-  const outside = new Set(component.handlers.filter((handler) => !handler.delegated).map((handler) => handler.element));
+  const outside = new Set([...component.gives, ...component.handlers.filter((handler) => !handler.delegated)].map(({ element }) => element));
   const inside: number[] = [];
   for (const ref of refs) {
     const marker = ref.elements[0] ?? -1;
@@ -325,6 +325,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeJoin(out, component);
   writeSync(out, component);
   writeFirstRows(out, component);
+  writeGiven(out, component, source, flush);
   writeListeners(out, component, source, flush);
   writeClients(out, component, source);
   writeFirstEffects(out, component, source);

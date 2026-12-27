@@ -18,7 +18,11 @@ import type { Splice } from "../splice.ts";
 import {
   type Child,
   type Expression,
+  attributeValue,
   findJsxAttribute,
+  handlerAt,
+  handlerIn,
+  isHandlerName,
   isHostTag,
   isJsxAttribute,
   isJsxElement,
@@ -81,6 +85,8 @@ export interface LiveParts {
   branch(expression: Node): Conditional | undefined;
   isInRow(conditional: Conditional): boolean;
   isBinding(expression: Node): boolean;
+  // The URL attributes that follow state and stand in a spread of the props.
+  urlsOf(spread: Node): readonly { prop: string; text: string }[];
   // The marker of a side that is a component, and the highest marker inside a side.
   mark(marker: number, side: Node): readonly Piece[];
   last(side: Node): number;
@@ -319,7 +325,7 @@ function contentPieces(
   const held = valueElements.has(tag) ? heldValue(opening) : undefined;
   const isWritten = (attribute: JsxAttribute): boolean => {
     const name = jsxAttributeName(attribute);
-    return !(name === "key" || name === "ref" || name === "use" || name === "load" || attribute === held || (skipsHandlers && /^on/i.test(name)));
+    return !(name === "key" || name === "ref" || name === "use" || name === "load" || attribute === held || (isHandlerName(name) && (skipsHandlers || handlerAt(attributeValue(attribute)) !== undefined)));
   };
   const { properties } = opening.attributes;
   const spread = properties.find(isJsxSpreadAttribute);
@@ -328,7 +334,8 @@ function contentPieces(
   const written: Piece[] = takesChildren ? [] : pieces;
   if (spread !== undefined) {
     const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || isWritten(property));
-    const writeGiven = (): void => writeSpread(e, tag, spread, given, own);
+    const urls = given.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []));
+    const writeGiven = (): void => writeSpread(e, tag, spread, given, [...own.map(jsxAttributeName), ...urls.map(({ prop }) => prop)]);
     if (takesChildren) written.push(writeGiven, () => writeOwn(e, e.live?.island(opening) === true, held, e.headTargets.some(({ element }) => element === node)));
     else {
       written.push(() => {
@@ -337,6 +344,12 @@ function contentPieces(
         e.out.insert(")");
       });
     }
+  }
+  for (const { prop, text } of spread === undefined ? [] : properties.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []))) {
+    written.push(() => {
+      e.helpers.add("$url");
+      e.out.insert(`$url(${literal(prop.toLowerCase())}, ${text}, ${literal(tag)})`);
+    });
   }
   for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, written);
   written.push(...(e.live?.after(opening) ?? []));
@@ -429,7 +442,7 @@ function constantAttribute(name: string, value: string | true): string {
 }
 
 // Attributes before the last spread go into its object, where a later one wins; the names written after it are taken out.
-function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (JsxAttribute | JsxSpreadAttribute)[], own: readonly JsxAttribute[]): void {
+function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (JsxAttribute | JsxSpreadAttribute)[], names: readonly string[]): void {
   e.out.insert(`${literal(tag)}, { `);
   given.forEach((property, index) => {
     if (index > 0) e.out.insert(", ");
@@ -442,7 +455,6 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
       writeValue(e, property);
     }
   });
-  const names = own.map(jsxAttributeName);
   for (const name of new Set(names.flatMap((name) => (/^on/i.test(name) ? [name] : [name, name.toLowerCase()])))) e.out.insert(`, ${propertyKey(name)}: undefined`);
   e.out.insert(` }, ${contextOf(e)}, $file, ${spread.getStart()}, ${positionOf(spread)}`);
 }
@@ -534,7 +546,7 @@ function writeValue(e: ServerEmit, attribute: JsxAttribute): void {
   } else emitJsx(e, value);
 }
 
-function propertyKey(name: string): string {
+export function propertyKey(name: string): string {
   return /^[A-Za-z_$][\w$]*$/.test(name) ? name : literal(name);
 }
 
@@ -570,7 +582,10 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
       e.emitNode(attribute.expression);
     } else {
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
-      writeValue(e, attribute);
+      if (handlerIn(attribute).written) {
+        e.helpers.add("$given");
+        e.out.insert("$given");
+      } else writeValue(e, attribute);
     }
   }
   if (children.length > 0) {

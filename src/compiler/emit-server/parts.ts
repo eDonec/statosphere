@@ -24,6 +24,7 @@ const nothing: LiveParts = {
   wrapper: () => undefined,
   branch: () => undefined,
   isInRow: () => false,
+  urlsOf: () => [],
   isBinding: (expression) => isFilled(expression) && !isStyle(expression),
   mark: () => [],
   last: () => -1,

@@ -1,5 +1,6 @@
 import ss1031 from "../diagnostics/ss1031.ts";
 import {
+  attributeValue,
   type ComponentFunction,
   type Identifier,
   identifiersIn,
@@ -31,6 +32,7 @@ import {
   type JsxAttribute,
   type JsxExpression,
   type JsxTagged,
+  jsxOpenings,
   jsxAttributeName,
   importedName,
   type Node,
@@ -51,6 +53,7 @@ import {
   type BodyFunction,
   type ComponentWork,
   contains,
+  type GivenSyntax,
   type HandlerSyntax,
   type HostElement,
   isWithin,
@@ -63,7 +66,7 @@ import {
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
 import { partForm } from "./parts.ts";
-import { passOf, valueOfAttribute } from "./live-props.ts";
+import { heldBy, isGiven, isState, passOf } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
 import { isProviderValue } from "./shared.ts";
 import { accessOf } from "./state.ts";
@@ -72,6 +75,7 @@ import { isHostElement } from "./tags.ts";
 export type Region =
   | { kind: "handler"; handler: HandlerSyntax; node: Node; nested: boolean }
   | { kind: "handler-value"; handler: HandlerSyntax }
+  | { kind: "given"; given: GivenSyntax; nested: boolean }
   | { kind: "lifecycle"; entry: LifecycleSyntax; nested: boolean }
   | { kind: "function"; fn: BodyFunction; nested: boolean }
   | { kind: "jsx"; expression: JsxExpression; nested: boolean }
@@ -184,12 +188,27 @@ function findHandlerSyntax(work: Work, component: ComponentWork): HandlerSyntax[
   return found;
 }
 
+function findGivenSyntax(work: Work, component: ComponentWork): GivenSyntax[] {
+  if (work.input.part !== undefined) return [];
+  const found: GivenSyntax[] = [];
+  const { returned } = component.syntax;
+  ownNodes(component.fn, (node) => {
+    if (!isJsxAttribute(node) || !isGiven(work, component, node)) return undefined;
+    if (returned === undefined || !contains(returned, node)) refuse(work, node, "A handler or binding on JSX outside the `return` of a live component");
+    const opening = node.parent.parent as JsxTagged;
+    found.push({ attribute: node, element: isJsxSelfClosingElement(opening) ? opening : opening.parent, value: attributeValue(node) as Node });
+    return undefined;
+  });
+  return found;
+}
+
 export function candidates(work: Work): readonly Node[] {
   for (const component of liveComponents(work)) {
     const syntax = component.syntax;
     syntax.bodyFunctions = bodyFunctions(component.fn);
     for (const fn of syntax.bodyFunctions) syntax.own.set(fn.declaration.getStart(), { kind: "function", fn });
     syntax.handlers = findHandlerSyntax(work, component);
+    syntax.gives = findGivenSyntax(work, component);
   }
   return identifiersIn(work.input.tree);
 }
@@ -204,6 +223,8 @@ export function regionOf(component: ComponentWork, node: Node): Region {
   for (let current: Node = node; current !== fn; current = current.parent) {
     const handler = syntax.handlers.find((h) => h.value !== undefined && unwrap(h.value) === current);
     if (handler !== undefined && isFunctionLike(current)) return { kind: "handler", handler, node: current, nested };
+    const given = syntax.gives.find(({ value }) => value === current);
+    if (given !== undefined) return { kind: "given", given, nested };
     const entry = syntax.lifecycle.find((l) => l.fn === current);
     if (entry !== undefined) return { kind: "lifecycle", entry, nested };
     const own = functionsOf(component).find((f) => f.fn === current);
@@ -228,7 +249,7 @@ export function regionOf(component: ComponentWork, node: Node): Region {
 // Code that runs in the browser only: a binding and a derived constant also run in the build.
 export function isClientCode(region: Region): boolean {
   if (region.kind === "function") return region.fn.client;
-  return region.kind === "handler" || region.kind === "handler-value" || region.kind === "lifecycle";
+  return region.kind === "handler" || region.kind === "handler-value" || region.kind === "given" || region.kind === "lifecycle";
 }
 
 // The binding or branch of a JSX expression whose client code holds this node.
@@ -427,6 +448,7 @@ function markClientCode(work: Work, component: ComponentWork, names: Names, inRo
     if (own?.kind === "function") markFunction(own.fn);
     else queue.push(value);
   }
+  for (const { value } of syntax.gives) queue.push(value);
   for (const entry of syntax.lifecycle) queue.push(entry.fn);
   for (const { fn } of component.resources) queue.push(fn.fn);
   if (inRow) queue.push(...syntax.initials.values());
@@ -556,18 +578,27 @@ export function classify(work: Work, names: Names): void {
       }
       syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });
     }
+    if (work.input.part === undefined) {
+      for (const opening of jsxOpenings(component.fn)) {
+        if (isHostElement(work.tags, opening) || rows.some(({ row }) => contains(row, opening))) continue;
+        if (opening.attributes.properties.some((spread) => (heldBy(component, spread)?.states.size ?? 0) > 0)) passes.add(opening);
+      }
+    }
     for (const opening of passes) {
       const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
       const maskIn = (attribute: JsxAttribute): number => {
-        const value = valueOfAttribute(attribute);
+        const value = attributeValue(attribute);
         const inner = value === undefined ? undefined : unwrap(value);
-        return value === undefined || (inner !== undefined && names.get(inner)?.own?.kind === "function") ? 0 : readMask(component, names, value);
+        return value === undefined || isGiven(work, component, attribute) || (inner !== undefined && names.get(inner)?.own?.kind === "function") ? 0 : readMask(component, names, value);
       };
-      const pass = passOf(work, opening, (attribute) => maskIn(attribute) !== 0);
+      const pass = passOf(work, component, opening, (attribute) => maskIn(attribute) !== 0);
       if (pass === undefined) continue;
-      const given = pass.attributes.filter((attribute) => attribute !== undefined);
-      const reads = given.reduce((mask, attribute) => mask | maskIn(attribute), 0);
+      const given = pass.attributes.filter((entry) => entry !== undefined);
+      const reads = given.reduce((mask, entry) => mask | (isState(entry) ? 1 << entry.bit : maskIn(entry)), 0);
+      const held = opening.attributes.properties.map((spread) => heldBy(component, spread)).find((found) => found !== undefined);
+      if (held !== undefined) syntax.passes.push({ element, reads, pass, held });
       for (const attribute of given) {
+        if (isState(attribute)) continue;
         const expression = attribute.initializer;
         if (expression === undefined || !isJsxExpression(expression)) continue;
         syntax.bindings.push({ expression, element, reads, pass });

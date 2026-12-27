@@ -1,9 +1,10 @@
 import ss1200 from "../diagnostics/ss1200.ts";
-import ss1201 from "../diagnostics/ss1201.ts";
 import { firedEvents, nonBubblingEvents, passiveEvents } from "../html-tables.ts";
 import {
   type ArrowFunction,
+  attributeValue,
   type FunctionExpression,
+  handlerIn,
   identifiersIn,
   isArrowFunction,
   isBlock,
@@ -12,11 +13,13 @@ import {
   isFunctionLikeDeclaration,
   isIdentifier,
   isJsxAttribute,
-  isJsxExpression,
+  isJsxSelfClosingElement,
+  isJsxSpreadAttribute,
   isPropertyAccessExpression,
   isReturnStatement,
   isVariableStatement,
-  type JsxAttribute,
+  jsxOpenings,
+  unwrapAll,
   type JsxTagged,
   jsxAttributeName,
   jsxTagName,
@@ -30,8 +33,10 @@ import {
 import type { Names } from "./captures.ts";
 import { assignmentOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
-import { type ComponentWork, contains, type HandlerSyntax, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
-import type { Handler, Range } from "./model.ts";
+import { type ComponentWork, contains, type HandlerOrigin, type HostElement, liveComponents, rangeOf, refuse, reportAt, type TakenWork, type Work } from "./index.ts";
+import { checkBefore, heldBy, isGiven } from "./live-props.ts";
+import { factOf } from "./load.ts";
+import type { Given, Handler, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
 import { namedRun, ownRun } from "./runs.ts";
 import { isHostElement, oneAnswer } from "./tags.ts";
@@ -95,31 +100,57 @@ function mayPreventDefault(fn: Node): boolean {
   });
 }
 
-function passedHandler(work: Work, attribute: JsxAttribute): void {
-  reportAt(work, ss1201, attribute, jsxTagName(attribute.parent.parent as JsxTagged), jsxAttributeName(attribute));
-}
-
-function componentAttributes(work: Work, component: ComponentWork): { attribute: JsxAttribute; value: Node }[] {
-  const found: { attribute: JsxAttribute; value: Node }[] = [];
+// A function under another name could be one the build calls, so only an `on*` prop takes a handler.
+function refuseOtherNames(work: Work, component: ComponentWork, names: Names): void {
   ownNodes(component.fn, (node) => {
-    if (!isJsxAttribute(node) || isHostElement(work.tags, node.parent.parent as JsxTagged)) return undefined;
-    const initialiser = node.initializer;
-    if (initialiser === undefined || !isJsxExpression(initialiser) || initialiser.expression === undefined) return undefined;
-    found.push({ attribute: node, value: unwrap(initialiser.expression) });
+    if (!isJsxAttribute(node) || isHostElement(work.tags, node.parent.parent as JsxTagged) || isGiven(work, component, node)) return undefined;
+    const given = attributeValue(node);
+    const value = given === undefined ? undefined : unwrap(given);
+    const own = value !== undefined && isIdentifier(value) ? names.get(value)?.own : undefined;
+    if (own?.kind === "function" && own.fn.client) refuse(work, node, `A client function passed as \`${jsxAttributeName(node)}\`, a prop whose name does not start with \`on\`,`);
     return undefined;
   });
-  return found;
 }
 
-export function handlerProps(work: Work): void {
-  for (const component of work.components) {
-    for (const { attribute, value } of componentAttributes(work, component)) {
-      if (/^on/i.test(jsxAttributeName(attribute)) && (isArrowFunction(value) || isFunctionExpression(value))) {
-        passedHandler(work, attribute);
+export function findGiven(work: Work, names: Names): void {
+  for (const component of liveComponents(work)) {
+    const { gives, syntax } = component;
+    const rows = syntax.bindings.flatMap(({ clientList }) => (clientList === undefined ? [] : [clientList.row]));
+    const add = (at: Node, opening: JsxTagged, given: Given): void => {
+      const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
+      if (rows.some((row) => contains(row, element))) refuse(work, at, `A handler passed to \`<${jsxTagName(opening)}>\` in a client-list row`);
+      gives.push(given);
+      syntax.givenFor.set(given, element);
+    };
+    refuseOtherNames(work, component, names);
+    for (const { attribute, value } of syntax.gives) {
+      const opening = attribute.parent.parent as JsxTagged;
+      const prop = jsxAttributeName(attribute);
+      const fact = factOf(work, opening);
+      if (fact?.handlers.includes(prop) !== true) {
+        if (!handlerIn(attribute).written) continue;
+        refuse(work, attribute, fact === undefined ? `A handler passed to \`<${jsxTagName(opening)}>\`, a tag whose component the compiler cannot find,` : `A handler passed as \`${prop}\` to \`<${jsxTagName(opening)}>\`, whose use of it the compiler cannot follow,`);
+      }
+      checkBefore(work, attribute, opening.attributes.properties.filter(isJsxSpreadAttribute).filter((spread) => heldBy(component, spread)?.handlers.includes(prop) === true));
+      const inner = unwrap(value);
+      const resource = refreshOf(names, inner);
+      const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && names.get(inner)?.own?.kind === "function");
+      const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : { kind: isFunction ? "function" : "expression" };
+      add(attribute, opening, { element: -1, prop, value: rangeOf(value), source });
+    }
+    if (component.takes.length === 0) continue;
+    for (const opening of jsxOpenings(component.fn)) {
+      if (isHostElement(work.tags, opening)) continue;
+      const written = opening.attributes.properties.filter(isJsxAttribute).map(jsxAttributeName);
+      for (const spread of opening.attributes.properties) {
+        const taken = heldBy(component, spread)?.handlers.filter((prop) => !written.includes(prop) && factOf(work, opening)?.handlers.includes(prop) === true) ?? [];
+        for (const prop of taken) add(spread, opening, { element: -1, prop, value: rangeOf(spread), source: { kind: "given", prop } });
       }
     }
   }
 }
+
+const givenHandler = (attribute: string, prop: string): Handler => ({ ...handlerOf(eventOf(attribute)), source: { kind: "given", prop }, assignsMask: 0, guarded: false, passive: false });
 
 const handlerOf = ({ event, capture }: { event: string; capture: boolean }): Omit<Handler, "source" | "assignsMask" | "guarded" | "passive"> => ({
   element: -1,
@@ -154,13 +185,42 @@ function inlineHandler(
   return handler;
 }
 
+function takenAt(names: Names, value: Node): TakenWork | undefined {
+  const inner = unwrapAll(value);
+  const own = names.get(isPropertyAccessExpression(inner) ? inner.expression : inner)?.own;
+  return own?.kind === "given" ? own.taken : undefined;
+}
+
+// A spread of the props attaches each handler that a parent gives and the element does not write itself.
+function spreadHandlers(work: Work, component: ComponentWork): void {
+  if (component.takes.length === 0) return;
+  const { handlers, syntax } = component;
+  for (const opening of jsxOpenings(component.fn)) {
+    if (!isHostElement(work.tags, opening)) continue;
+    const written = opening.attributes.properties.filter(isJsxAttribute);
+    for (const spread of opening.attributes.properties) {
+      const held = heldBy(component, spread);
+      if (held === undefined) continue;
+      for (const prop of held.handlers) {
+        const same = written.find((attribute) => jsxAttributeName(attribute).toLowerCase() === prop.toLowerCase());
+        if (same !== undefined) {
+          checkBefore(work, same, [held.spread]);
+          continue;
+        }
+        const handler = givenHandler(prop, prop);
+        const fired = oneAnswer(work, opening, (tag) => firedTest(handler.event, tag), `a \`${handler.event}\` handler`);
+        if (fired !== undefined && fired !== false) handler.fired = fired;
+        handlers.push(handler);
+        syntax.direct.add(handler);
+        syntax.handlerFor.set(handler, { attribute: held.spread, element: (isJsxSelfClosingElement(opening) ? opening : opening.parent) as HostElement });
+      }
+    }
+  }
+}
+
 export function findHandlers(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
-    for (const { attribute, value } of componentAttributes(work, component)) {
-      const own = isIdentifier(value) ? names.get(value)?.own : undefined;
-      if ((own?.kind === "function" && own.fn.client) || refreshOf(names, value) !== undefined) passedHandler(work, attribute);
-    }
     for (const found of syntax.handlers) {
       const attribute = jsxAttributeName(found.attribute);
       const event = eventOf(attribute);
@@ -196,6 +256,11 @@ export function findHandlers(work: Work, names: Names): void {
         };
         syntax.direct.add(handler);
       }
+      const taken = value === undefined ? undefined : takenAt(names, value);
+      if (taken !== undefined) {
+        handler = givenHandler(attribute, taken.prop);
+        syntax.direct.add(handler);
+      }
       if (handler === undefined) {
         reportAt(work, ss1200, found.value ?? found.attribute, attribute);
         continue;
@@ -205,16 +270,17 @@ export function findHandlers(work: Work, names: Names): void {
       component.handlers.push(handler);
       syntax.handlerFor.set(handler, found);
     }
+    spreadHandlers(work, component);
     for (const handler of component.handlers) {
-      const mine = syntax.handlerFor.get(handler) as HandlerSyntax;
+      const mine = syntax.handlerFor.get(handler) as HandlerOrigin;
       const others = component.handlers.filter((other) => other !== handler && other.event === handler.event);
       for (const other of others) {
-        const theirs = syntax.handlerFor.get(other) as HandlerSyntax;
+        const theirs = syntax.handlerFor.get(other) as HandlerOrigin;
         if (contains(mine.element, theirs.element) || contains(theirs.element, mine.element)) syntax.direct.add(handler);
       }
       const inRow = syntax.bindings.some(({ clientList }) => clientList !== undefined && contains(clientList.row, mine.element));
       if (inRow && syntax.direct.has(handler)) {
-        refuse(work, mine.attribute, `An \`${jsxAttributeName(mine.attribute)}\` handler in a client-list row that is attached to its element and not delegated on the root`);
+        refuse(work, mine.attribute, `An \`${isJsxAttribute(mine.attribute) ? jsxAttributeName(mine.attribute) : handler.event}\` handler in a client-list row that is attached to its element and not delegated on the root`);
       }
       handler.delegated = inRow || (!syntax.direct.has(handler) && others.length > 0);
     }

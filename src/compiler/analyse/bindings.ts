@@ -40,7 +40,9 @@ import { type BindingSyntax, type ComponentWork, type HostElement, liveComponent
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
+import { isState } from "./live-props.ts";
 import { stateOf } from "./resource.ts";
+import { holdBindings } from "./spreads.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
 
 const reserved: ReadonlySet<string> = new Set(compilerAttributes);
@@ -103,7 +105,7 @@ function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, targ
 
 function addPass(component: ComponentWork, nodes: Node[], found: BindingSyntax, attribute: JsxAttribute, value: Node): void {
   const attributes = found.pass?.attributes ?? [];
-  const given = attributes.flatMap((entry, slot) => (entry === undefined ? [] : [{ entry, slot }]));
+  const given = attributes.flatMap((entry, slot) => (entry === undefined || isState(entry) ? [] : [{ entry, slot }]));
   const isExpression = (entry: JsxAttribute): boolean => entry.initializer !== undefined && isJsxExpression(entry.initializer);
   const isFirst = given.find(({ entry }) => isExpression(entry))?.entry === attribute;
   for (const { entry, slot } of given) {
@@ -228,6 +230,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
       }
       add(component, nodes, found, { kind: "text" }, value, found.reads);
     }
+    nodes.push(...holdBindings(work, component));
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);
     for (const { bindings } of component.lists) bindings.sort((a, b) => placeInFlush(component, a) - placeInFlush(component, b));
   }
@@ -251,7 +254,9 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
     const root = component.syntax.rootElement as HostElement;
     for (const [binding, found] of component.syntax.bindingFor) {
       const node = found.value ?? (found.expression.expression as Node);
-      const type = types.get(node);
+      const { held } = binding;
+      const given = types.get(node);
+      const type = held === undefined || binding.target.kind === "pass" || given === undefined ? given : work.input.queries.member(given, held.prop);
       binding.shape = type === undefined ? "general" : work.input.queries.shape(type);
       const { target, shape } = binding;
       if (target.kind === "text" && found.inRow !== undefined && !isRowText(work, node, type)) continue;
@@ -261,7 +266,9 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
       if (target.kind === "class" && target.form === "string" && shape !== "string") refuseClass(work, node);
       if (target.kind === "style" && target.form === "string" && shape !== "string") refuseStyle(work, node);
       if (target.kind === "attribute") {
-        const opening = (found.expression.parent as JsxAttribute).parent.parent as JsxTagged;
+        const { parent } = found.expression;
+        const opening = (held === undefined ? parent.parent.parent : parent.parent) as JsxTagged;
+        if (held !== undefined && /^(class|style)$/i.test(held.prop) && (type === undefined || !work.input.queries.plain(type))) refuse(work, node, `A spread that holds the live prop \`${held.prop}\`, whose type is not a string,`);
         binding.target = attributeTarget(target.name, hostNames(work.tags, opening) ?? [], isHtml(work, found.element, root), shape);
       }
     }

@@ -15,9 +15,9 @@ export function isControl(tag: string, attribute: string): boolean {
 
 export function checkControls(work: Work, types: ReadonlyMap<Node, Type>): void {
   for (const component of liveComponents(work)) {
-    for (const [{ target }, { value, control }] of component.syntax.bindingFor) {
+    for (const [{ target, held }, { value, control }] of component.syntax.bindingFor) {
       const type = value === undefined ? undefined : types.get(value);
-      if (control !== true || type === undefined || target.kind !== "property") continue;
+      if (control !== true || type === undefined || held !== undefined || target.kind !== "property") continue;
       const shape = work.input.queries.shape(type);
       if (target.name === "checked" ? shape === "boolean" : shape === "string" || shape === "number") continue;
       reportAt(work, ss1142, value as Node, target.name, work.input.session.typeToString(type));

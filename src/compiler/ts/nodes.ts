@@ -11,6 +11,11 @@ import {
   isFunctionExpression,
   isIdentifier,
   isJsxAttribute as isTsJsxAttribute,
+  type BindingElement,
+  isBinaryExpression,
+  isBlock,
+  isConditionalExpression,
+  type ParameterDeclaration,
   isJsxElement,
   isJsxFragment,
   isJsxNamespacedName,
@@ -86,6 +91,7 @@ import {
 
 export type {
   ArrowFunction,
+  BindingElement,
   CallExpression,
   Expression,
   Identifier,
@@ -290,7 +296,129 @@ export function runeOf(node: Node): Rune | undefined {
 export function isLiveSyntax(node: Node, onHost: (opening: JsxTagged) => boolean): boolean {
   const rune = runeOf(node);
   if (rune === "$state" || rune === "$effect" || rune === "$client" || rune === "$resource") return true;
-  return isTsJsxAttribute(node) && /^on/i.test(jsxAttributeName(node)) && onHost(node.parent.parent as JsxTagged);
+  if (!isTsJsxAttribute(node) || !isHandlerName(jsxAttributeName(node))) return false;
+  return onHost(node.parent.parent as JsxTagged) ? handlerAt(attributeValue(node)) === undefined : handlerIn(node).written;
+}
+
+export const isHandlerName = (name: string): boolean => /^on/i.test(name);
+
+export const isHandlerProp = (name: string): boolean => /^on[A-Z]/.test(name);
+
+export function attributeValue({ initializer }: JsxAttribute): Node | undefined {
+  return initializer !== undefined && isJsxExpression(initializer) ? initializer.expression : initializer;
+}
+
+const isFunctionValue = (node: Node | undefined): boolean => node !== undefined && (isArrowFunction(unwrapAll(node)) || isFunctionExpression(unwrapAll(node)));
+
+// What declares a name inside the outermost function around it, by the nearest scope: a statement, a declaration or a parameter.
+function declarationAround(id: Identifier): Node | undefined {
+  const declares = (name: Node | undefined): boolean => name !== undefined && declaredNames(name).some((found) => found.text === id.text);
+  for (let current: Node = id; current.parent !== undefined; current = current.parent) {
+    const { parent } = current;
+    if (isFunctionLikeDeclaration(parent)) {
+      const parameter = parent.parameters.find(({ name }) => declares(name));
+      if (parameter !== undefined && parameter !== current) return parameter;
+    }
+    if (!isBlock(parent)) continue;
+    for (const statement of parent.statements) {
+      if (isFunctionDeclaration(statement) && statement.name?.text === id.text) return statement;
+      const declaration = isVariableStatement(statement) ? statement.declarationList.declarations.find(({ name }) => declares(name)) : undefined;
+      if (declaration !== undefined) return declaration;
+    }
+  }
+  return undefined;
+}
+
+function propsParameter(id: Identifier): ParameterDeclaration | undefined {
+  const found = declarationAround(id);
+  return found !== undefined && isParameterDeclaration(found) && isComponentFunction(found.parent, { pageModule: true }) && found.parent.parameters[0] === found ? found : undefined;
+}
+
+const keyOfElement = ({ propertyName, name }: BindingElement): string | undefined => {
+  const key = propertyName ?? name;
+  return key !== undefined && (isIdentifier(key) || isStringLiteral(key)) ? key.text : undefined;
+};
+
+// The object a name stands for that holds props: all of them, or with a rest element all but `except`.
+export function propsBase(node: Node): { name: string; except: readonly string[] } | undefined {
+  if (!isIdentifier(node)) return undefined;
+  const parameter = propsParameter(node);
+  if (parameter === undefined) return undefined;
+  if (isIdentifier(parameter.name)) return { name: node.text, except: [] };
+  if (!isObjectBindingPattern(parameter.name)) return undefined;
+  const rest = parameter.name.elements.find(({ dotDotDotToken }) => dotDotDotToken !== undefined);
+  if (rest?.name === undefined || !isIdentifier(rest.name) || rest.name.text !== node.text) return undefined;
+  return { name: node.text, except: parameter.name.elements.flatMap((element) => (element === rest ? [] : (keyOfElement(element) ?? []))) };
+}
+
+// The name of the prop that an expression reads, and nothing else.
+export function propAt(given: Node | undefined): string | undefined {
+  if (given === undefined) return undefined;
+  const node = unwrapAll(given);
+  if (isPropertyAccessExpression(node)) {
+    const base = propsBase(node.expression);
+    return base === undefined || base.except.includes(node.name.text) ? undefined : node.name.text;
+  }
+  const pattern = isIdentifier(node) ? propsParameter(node)?.name : undefined;
+  if (pattern === undefined || !isIdentifier(node) || !isObjectBindingPattern(pattern)) return undefined;
+  const element = pattern.elements.find(({ name, dotDotDotToken }) => dotDotDotToken === undefined && name !== undefined && isIdentifier(name) && name.text === node.text);
+  return element === undefined ? undefined : keyOfElement(element);
+}
+
+export function handlerAt(given: Node | undefined): string | undefined {
+  const prop = propAt(given);
+  return prop !== undefined && isHandlerName(prop) ? prop : undefined;
+}
+
+// The handlers an `on*` attribute of a component may give: functions written in the component, and props of its own.
+export function handlerIn(attribute: JsxAttribute): { written: boolean; props: readonly string[] } {
+  const props: string[] = [];
+  let written = false;
+  const visit = (given: Node): void => {
+    const node = unwrapAll(given);
+    if (isConditionalExpression(node)) [node.whenTrue, node.whenFalse].forEach(visit);
+    else if (isBinaryExpression(node) && [SyntaxKind.AmpersandAmpersandToken, SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken].includes(node.operatorToken.kind)) [node.left, node.right].forEach(visit);
+    else if (isFunctionValue(node)) written = true;
+    else {
+      const owner = isPropertyAccessExpression(node) && node.name.text === "refresh" ? node.expression : node;
+      const declaration = isIdentifier(owner) ? declarationAround(owner) : undefined;
+      const value = declaration !== undefined && isVariableDeclaration(declaration) ? declaration.initializer : undefined;
+      if (owner === node ? (declaration !== undefined && isFunctionDeclaration(declaration)) || isFunctionValue(value) : value !== undefined && runeOf(unwrap(value)) === "$resource") written = true;
+      const prop = propAt(node);
+      if (prop !== undefined) props.push(prop);
+    }
+  };
+  const value = isHandlerName(jsxAttributeName(attribute)) ? attributeValue(attribute) : undefined;
+  if (value !== undefined) visit(value);
+  return { written, props };
+}
+
+// The `on*` props that the client code of a component calls, or that are the handler of a host element, with how each is read.
+export function handlerProps(fn: ComponentFunction): ReadonlyMap<string, string> {
+  const found = new Map<string, string>();
+  if (fn.parameters[0] === undefined) return found;
+  const roots = new Set<Node>();
+  walk(fn, (node) => {
+    if (isTsJsxAttribute(node) && isHandlerName(jsxAttributeName(node))) {
+      const value = attributeValue(node);
+      const prop = isHostTag(node.parent.parent as JsxTagged) ? handlerAt(value) : undefined;
+      if (value !== undefined && prop !== undefined) found.set(prop, unwrapAll(value).getText());
+      else if (value !== undefined) roots.add(value);
+    }
+    if (["$effect", "$client", "$resource"].includes(runeOf(node) ?? "")) roots.add(node);
+    return undefined;
+  });
+  for (const root of roots) {
+    for (const id of identifiersIn(root)) {
+      const declaration = declarationAround(id);
+      if (declaration === undefined) continue;
+      if (isFunctionDeclaration(declaration) || (isVariableDeclaration(declaration) && isFunctionValue(declaration.initializer))) roots.add(declaration);
+      const read = isPropertyAccessExpression(id.parent) && id.parent.expression === id ? id.parent : id;
+      const prop = isCallExpression(read.parent) && read.parent.expression === read ? handlerAt(read) : undefined;
+      if (prop !== undefined) found.set(prop, read.getText());
+    }
+  }
+  return new Map([...found].sort(([one], [other]) => (one < other ? -1 : 1)));
 }
 
 export function isRuneCall(node: Node): node is CallExpression {
