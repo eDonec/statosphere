@@ -1,0 +1,26 @@
+.finder-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+}
+
+.finder ul {
+  padding: 0;
+  list-style: none;
+}
+
+.finder li {
+  display: flex;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #d5ddd2;
+}
+
+.finder li a {
+  flex: 1;
+}
+
+.finder:not([data-enhanced]) .finder-controls {
+  visibility: hidden;
+}

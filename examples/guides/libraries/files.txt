@@ -1,0 +1,4 @@
+dist/_stato/counter-HASH.js
+dist/_stato/page-HASH.css
+dist/index.js
+dist/stato-library.json

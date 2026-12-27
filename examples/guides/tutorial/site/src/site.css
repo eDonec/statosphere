@@ -1,0 +1,57 @@
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: #1d2b22;
+  background: #fbfcf8;
+}
+
+a {
+  color: #1b6b3a;
+}
+
+main,
+.site-header,
+.site-footer {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: baseline;
+}
+
+.site-name {
+  margin-right: auto;
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.site-footer {
+  margin-top: 2rem;
+  font-size: 0.875rem;
+}
+
+button {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  color: #1b6b3a;
+  background: #fff;
+  border: 1px solid currentcolor;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+button[aria-pressed="true"] {
+  color: #fff;
+  background: #1b6b3a;
+}

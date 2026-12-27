@@ -1,0 +1,11 @@
+{
+  "name": "fern-lane",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "stato dev",
+    "check": "stato check",
+    "build": "stato build",
+    "preview": "stato preview"
+  }
+}

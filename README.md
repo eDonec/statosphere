@@ -2,13 +2,13 @@
 
 StatoSphere is a compiler and build tool that turns JSX and TypeScript into plain HTML plus one small script per interactive component. There is no hydration, no virtual DOM and no runtime library in the browser.
 
-New here? Start with [`docs/getting-started.md`](docs/getting-started.md) and then [`docs/tutorial.md`](docs/tutorial.md).
+New here? Start with the [docs](https://www.statosphere.dev/docs).
 
 `SPEC.md` is the specification. `docs/designs/statosphere-1.0.md` is the plan for 1.0, `Architecture.md` maps what is built, and `docs/code-notes.md` holds the rules the code follows.
 
 ## Status
 
-The package is on npm as `statosphere`. It is young: versions before 1.0 may change how things work, and [`docs/versions.md`](docs/versions.md) says how. `CHANGELOG.md` lists what each version changed.
+The package is on npm as `statosphere`. It is young: versions before 1.0 may change how things work, and [Versions](https://www.statosphere.dev/docs/versions) says how. `CHANGELOG.md` lists what each version changed.
 
 Milestones 0 to 12 are built, except, of Milestone 8B, its target for speed, and that no newcomer has walked the tutorial yet: the static build, the compiler core, the dev server, what completes a self-contained interactive component, projections (a list that filters, sorts and paginates rows the build rendered) with form controls bound to state, and client lists (a list whose rows the browser makes from state or from a response) with `$resource`, shared state (live props, contexts and stores that persist), and hosting: a content security policy with hashes, a manifest, redirects, budgets and pages with one inline script, test helpers and the docs, and libraries: components built once, whose pages a program renders with `renderPage` and an editor shows with `mount`. A client list writes and moves only what changed, and its speed is measured against vanilla JavaScript: the operations of js-framework-benchmark take up to 7% longer, where the target of Milestone 8B, which is still open, is 5%. A multi-page site builds with `stato build`, is served with `stato preview` and is developed with `stato dev`, which applies an edit to the open page and keeps the state of the components it did not change.
 
@@ -41,16 +41,15 @@ Inside package scripts the binary is `stato`. In dev, `?nojs` on any page shows 
 
 | Page | Holds |
 | ---- | ----- |
-| [Getting started](docs/getting-started.md) | Install, a first page, and the three commands |
-| [Tutorial](docs/tutorial.md) | A small site from an empty folder to an upload |
-| [Concepts](docs/concepts.md) | Build time and browser time, live and static, what ships |
-| [Testing](docs/testing.md) | `render`, `attach` and the hook that lets Node import `.tsx` |
-| [Libraries](docs/libraries.md) | Build components once, render pages of them in a program and show them in an editor |
-| [Hosting](docs/hosting.md) | What a host needs, headers, caching and the order to upload in |
-| [Versions](docs/versions.md) | What a new version can change |
-| Reference | [Runes](docs/reference/runes.md), [config](docs/reference/config.md), [CLI](docs/reference/cli.md), [diagnostics](docs/reference/diagnostics.md) |
-
-[`docs/tailwind.md`](docs/tailwind.md) is a recipe for Tailwind CSS through `esbuildPlugins`.
+| [Getting started](https://www.statosphere.dev/docs/getting-started) | Install, a first page, and the three commands |
+| [Tutorial](https://www.statosphere.dev/docs/tutorial) | A small site from an empty folder to an upload |
+| [Concepts](https://www.statosphere.dev/docs/concepts) | Build time and browser time, live and static, what ships |
+| [Testing](https://www.statosphere.dev/docs/testing) | `render`, `attach` and the hook that lets Node import `.tsx` |
+| [Libraries](https://www.statosphere.dev/docs/libraries) | Build components once, render pages of them in a program and show them in an editor |
+| [Hosting](https://www.statosphere.dev/docs/hosting) | What a host needs, headers, caching and the order to upload in |
+| [Versions](https://www.statosphere.dev/docs/versions) | What a new version can change |
+| [Tailwind CSS](https://www.statosphere.dev/docs/tailwind) | Tailwind CSS through `esbuildPlugins` |
+| Reference | [Runes](https://www.statosphere.dev/docs/reference/runes), [config](https://www.statosphere.dev/docs/reference/config), [CLI](https://www.statosphere.dev/docs/reference/cli), [error codes](https://www.statosphere.dev/diagnostics) |
 
 ## Working on the repository
 
@@ -76,7 +75,7 @@ npm run verify            # build, check, lint, test and test:browser, in that o
 
 `UPDATE_FIXTURES=1 npm test` (in PowerShell, `$env:UPDATE_FIXTURES=1; npm test`) rewrites the expected fixture files. Run it only on purpose and read the whole diff before keeping it.
 
-`node scripts/gen-diagnostics-doc.ts` regenerates `docs/reference/diagnostics.md` when a message or a diagnostics fixture changes; a test fails until it is run. `node scripts/gen-jsx-types.ts` regenerates `src/types/jsx.d.ts` when the TypeScript version changes. `node scripts/gen-bench-site.ts` writes the generated site of 200 components and 500 pages to `.tmp/bench-site`.
+`node scripts/gen-jsx-types.ts` regenerates `src/types/jsx.d.ts` when the TypeScript version changes. `node scripts/gen-bench-site.ts` writes the generated site of 200 components and 500 pages to `.tmp/bench-site`.
 
 [`docs/releasing.md`](docs/releasing.md) says how a version is released.
 
