@@ -1,6 +1,6 @@
 {
   "name": "statosphere",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Compiles JSX and TypeScript into plain HTML plus one small script per interactive component.",
   "keywords": ["jsx", "typescript", "compiler", "static-site-generator", "html", "no-hydration"],
   "homepage": "https://www.statosphere.dev",
@@ -12,8 +12,8 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "stato": "./dist/cli/main.js",
-    "statosphere": "./dist/cli/main.js"
+    "stato": "dist/cli/main.js",
+    "statosphere": "dist/cli/main.js"
   },
   "files": ["dist", "!dist/**/*.tsbuildinfo", "src/types"],
   "exports": {
@@ -44,13 +44,14 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "tsc --build tsconfig.json src/mount",
+    "build": "tsc --build tsconfig.json src/mount create-stato-site",
     "check": "tsc -p tsconfig.check.json",
     "lint": "biome lint .",
     "test": "node --test \"test/*.test.ts\"",
     "test:browser": "playwright test",
     "bench": "node scripts/gen-bench-site.ts && node --test test/bench.test.ts",
     "smoke": "node scripts/smoke.ts",
+    "starters": "node scripts/starters.ts",
     "upstream": "node scripts/upstream-suites.ts",
     "verify": "npm run build && npm run check && npm run lint && npm test && npm run test:browser"
   },

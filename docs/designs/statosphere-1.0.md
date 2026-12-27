@@ -1946,7 +1946,7 @@ the place where they are written.
 | `Architecture.md`          | M0 | The map of what is built: parts, processes, build graphs, entry points and dependencies. Kept by the `keep-architecture-updated` skill |
 | `README.md` | M0 | What the project is and a small getting started, without a status since 0.1.0 |
 | `CONTRIBUTING.md` | M13 | How to run the build and the tests |
-| `.github/workflows/ci.yml` | M0 | Runs on `ubuntu-latest` with Node 22.18.0 and Node 24, on each push. The legs of `npm run verify` run side by side: one job builds, checks, lints and runs `npm test`, and the browser tests have a job for Chromium and two each for Firefox and WebKit. Other jobs run `npm run upstream`, and `npm run smoke` on Linux and Windows. M1 adds the size test and M2 the parity test |
+| `.github/workflows/ci.yml` | M0 | Runs on `ubuntu-latest` with Node 22.18.0 and Node 24, on each push. The legs of `npm run verify` run side by side: one job builds, checks, lints and runs `npm test`, and the browser tests have a job for Chromium and two each for Firefox and WebKit. Other jobs run `npm run upstream`, `npm run starters`, and `npm run smoke` on Linux and Windows. M1 adds the size test and M2 the parity test |
 | `SPEC.md` (Modify)         | M0 | Applies every row of "Changes this plan makes to SPEC.md". The edits are made on top of the uncommitted changes `SPEC.md` has today                                                                             |
 
 #### 2. `src/` top level, `src/types/` and its generator
@@ -2378,6 +2378,7 @@ A diagnostics folder has one of three shapes:
 | File                             | M  | Purpose                                                                   |
 | -------------------------------- | -- | ------------------------------------------------------------------------- |
 | `docs/code-notes.md` (Modify)    | M0 | Gains a bullet for each rule and gotcha a milestone adds, from M0 on      |
+| `create-stato-site/` | after M13 | The package that makes a new site: `src/` and `templates/`. Its tests are `test/create-site.test.ts` and `scripts/starters.ts` |
 | `examples/guides/` | M13 | The files and the build reports that the guides show. The guides are pages of www.statosphere.dev under `/docs`; until M13 they were files of `docs/`, with a generated page of the diagnostics |
 
 ### Verification Plan

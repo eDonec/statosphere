@@ -2,7 +2,7 @@
 
 Binding rules for every task in the `statosphere` repository. Read this before any code task and build within it. Treat it as binding, not advisory.
 
-StatoSphere is one npm package (`statosphere`, binaries `stato` and `statosphere`): a compiler and build tool that turns JSX and TypeScript into plain HTML plus one small script per interactive component, with no hydration, no virtual DOM and no runtime library.
+StatoSphere is the npm package `statosphere` (binaries `stato` and `statosphere`), beside which `create-stato-site` starts a new site: a compiler and build tool that turns JSX and TypeScript into plain HTML plus one small script per interactive component, with no hydration, no virtual DOM and no runtime library.
 
 Authority, highest first:
 

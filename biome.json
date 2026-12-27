@@ -4,7 +4,7 @@
     "enabled": false
   },
   "files": {
-    "includes": ["**", "!**/node_modules", "!**/dist", "!**/fixtures", "!**/examples", "!test/vitest", "!test/puck/src", "!**/.tmp", "!.claude/worktrees"]
+    "includes": ["**", "!**/node_modules", "!**/dist", "!**/fixtures", "!**/examples", "!create-stato-site/templates", "!test/vitest", "!test/puck/src", "!**/.tmp", "!.claude/worktrees"]
   },
   "formatter": {
     "enabled": false

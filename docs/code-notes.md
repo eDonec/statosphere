@@ -942,3 +942,11 @@ Terms are defined in `SPEC.md` section 3.
 - The main thread sleeps in `Atomics.wait` while the compiler works, so it hears no `error` or `exit` event of the worker. The worker therefore answers for its own death (`dead: true`), and the next request opens a new one.
 - `placeInSource` (`src/compiler/plugin.ts`) moves an esbuild error from the emitted line to the author's by its text, taking the nearest equal line. A line that is only in the emitted module gives the file alone. When every such error is in a module the compiler refused, the server graph reports the refusals and drops the errors.
 
+
+## Starting a site (`create-stato-site/`)
+
+- A template never carries the names `.gitignore` or `package.json`: npm leaves the first out of a package, and `site.ts` writes the second. `_gitignore` is renamed on the way out.
+- `utilities.ts` knows every class name of the templates, and an unknown one is an error, so a class added to a template needs its utilities there. The templates write one class name in each `class`.
+- `pnpm-workspace.yaml` names the permission to run the install script of esbuild twice: `allowBuilds` for pnpm 11 and later, `onlyBuiltDependencies` for pnpm 10. pnpm 9 refuses the file without `packages`.
+- The empty `yarn.lock` keeps Yarn 2 and later from taking the site for a part of a project in a folder above it.
+- `scripts/starters.ts` puts the packed `statosphere` in the place of the range, because the version it names is not on npm before the release. So it cannot see whether npm serves that version.

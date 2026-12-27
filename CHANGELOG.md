@@ -2,6 +2,10 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## 0.2.0 (2026-12-27)
+
+- `npx create-stato-site` makes a new site. It asks for one of four starters, plain CSS or Tailwind CSS, tests or none, and npm, pnpm, yarn or bun.
+
 ## 0.1.0 (2026-12-27)
 
 The first release.

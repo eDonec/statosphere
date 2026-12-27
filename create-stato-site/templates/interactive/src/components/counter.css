@@ -1,0 +1,7 @@
+.stepper {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding-top: 1rem;
+  margin: auto 0 0;
+}

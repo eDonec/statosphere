@@ -22,8 +22,10 @@
 ## Getting started
 
 ```sh
-npm install statosphere
+npx create-stato-site
 ```
+
+It asks where to start, how to style the site and whether to set up tests. pnpm, yarn and bun work too, as in `pnpm create stato-site`.
 
 A component is a function, and its state is a variable:
 
@@ -58,7 +60,7 @@ export default function Home() {
 }
 ```
 
-[Getting started](https://www.statosphere.dev/docs/getting-started) has the config and layout files a new project needs. Then:
+In the folder of the site:
 
 ```sh
 npx statosphere dev      # develop, with each edit applied to the open page

@@ -1,0 +1,20 @@
+{
+  "name": "create-stato-site",
+  "version": "0.2.0",
+  "description": "Creates a site with StatoSphere: plain HTML from JSX and TypeScript.",
+  "keywords": ["statosphere", "create", "static-site-generator", "starter"],
+  "homepage": "https://www.statosphere.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eDonec/statosphere.git",
+    "directory": "create-stato-site"
+  },
+  "bugs": "https://github.com/eDonec/statosphere/issues",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "create-stato-site": "dist/main.js" },
+  "files": ["dist", "!dist/**/*.tsbuildinfo", "templates"],
+  "engines": {
+    "node": ">=22.18"
+  }
+}

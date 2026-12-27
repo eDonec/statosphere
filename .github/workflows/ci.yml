@@ -96,3 +96,33 @@ jobs:
       # Ubuntu refuses the user namespaces that the sandbox of Chrome needs, and the benchmark starts Chrome with its sandbox.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run upstream
+
+  starters:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: windows-latest
+            style: css
+          - os: windows-latest
+            style: tailwind
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run starters -- ${{ matrix.style }}
+      - if: matrix.os == 'ubuntu-latest'
+        run: npm install --global --force pnpm@12 bun@1 yarn@1 && npm run starters -- pnpm bun yarn
+      # Yarn 4 has the same command name as Yarn 1, and on CI it refuses to write a new lockfile.
+      - if: matrix.os == 'ubuntu-latest'
+        run: npm uninstall --global yarn && npm install --global --force @yarnpkg/cli-dist@4 && npm run starters -- yarn
+        env:
+          YARN_ENABLE_IMMUTABLE_INSTALLS: "false"
