@@ -80,7 +80,7 @@ written. By range:
 
 | Code range | Checked in | Notes |
 | ---------- | ---------- | ----- |
-| `SS1xxx` | the analyse stage that owns the feature (`src/compiler/analyse/*.ts`), with the exceptions the table lists | `SS1120` and `SS1320` are reported at build render, because they depend on what a component outputs |
+| `SS1xxx` | the analyse stage that owns the feature (`src/compiler/analyse/*.ts`), with the exceptions the table lists | `SS1120` is reported at build render, because it depends on what a component outputs |
 | `SS2xxx` | the build step that finds it (`src/router/`, `src/build/`, `src/render/serialize.ts`, `src/deploy/plan.ts`) | Found while rendering or finishing a page |
 | `SS3xxx` | the stage or build step that measures it | A warning never fails the build |
 | `SS4xxx` | `src/dev/browser/checks.ts`, called by emitted code in dev only | Nothing of it reaches a build |

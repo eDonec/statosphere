@@ -422,7 +422,8 @@ A live component may return another component. The element that component writes
 - The root carries the id of the outermost component as `data-c`, and those of the inner ones as `data-b`, the nearest first. The captures of an inner component are in `data-p-<id>`, with its id in lower case.
 - `load` belongs to a usage of the outermost component and starts all of them together. `load` on the tag a live component returns is refused.
 - The compiler must find the component that is returned: a tag it cannot follow is `SS1001`. A context provider, whose element is its children's, and `<Head>`, which has none, are `SS1001` too.
-- What the returned component writes is known only at build render. More or less than one host element, an element with a behaviour of its own ([14](#14-behaviours-the-escape-hatch)), and two components that both provide a live context on the one element are build errors that name both components. They have no `SS` code.
+- What the returned component writes is known only at build render. More or less than one host element, an element that is already the root of another live component or of a behaviour ([14](#14-behaviours-the-escape-hatch)), an element that the outer component binds itself and the returned one gives back, and two components that both provide a live context on the one element are build errors that name both components. They have no `SS` code.
+- A live context that the outer component provides is for what stands inside its `<Provider>`. The inner component is on the same element, not inside it, so its `$use` of that context is `SS2050`; pass the value as a prop.
 
 **Tags held in a variable.** A JSX tag may be a name whose value is a host element's name:
 
@@ -690,9 +691,9 @@ Text bindings set text only. There is no way to set HTML from client code. A tex
 - Each branch must be one host element, or one component whose output is one host element (`SS1120`, reported at build render with the component name). The compiler adds the marker to that element as `data-r`, in the document and inside the template alike, and writes the same marker on the `<template>` as `data-t`. Without `data-r`, a delegated handler on the element would never match once the branch moved in.
 - The compiler's lookups reach into the template, so markers and refs inside a branch resolve at attach whether or not the branch is active. A ref to such an element is a real element that is outside the document while the branch is inactive.
 - **A side may contain live components and behaviours**, at any depth, or be one. Such an instance starts when its side is first shown: a side shown at build starts with the page, and one hidden at build starts when the flush first moves it in. From then on it is like any other instance. It keeps running, with its state, while the side is hidden, and it is never started twice. An eager one attaches in a microtask after the flush that shows the side, and a lazy one waits for its `load` strategy from that moment. A page that has one gets an entry with a `MutationObserver`; other pages do not change.
-- **A live prop may have no value yet.** In `{data && <Results data={data} />}` there is no `data` at build. A component that is given live props inside a side is therefore rendered with its bindings on those props left out while the side is hidden at build, and its parent passes the values in the flush that shows the side, before the instance attaches. The author writes nothing for it, and the types stay those of the shown side. What cannot wait is refused: a `$state` or `$resource` whose first value reads such a prop would keep the missing value for good, and is `SS1320` where the build renders it hidden. Use `$derived`, or give the prop a value.
-- A side must not contain an element that a component outside it binds, received through `children` or a JSX-valued prop, because that component looks its elements up once, when it attaches, and cannot reach into a template. This is `SS1320`, reported at build render. Both sides are rendered at build time, the inactive one into its template, so `SS1120` and `SS1320` are found whichever is active. A side contains such an element when its HTML holds a `data-r`, `data-t` or `data-o` of a component whose root is not in the side too.
-- In a row of a client list a side must not contain a live root (`SS1320`): the row is made from a template, which has no instance to start.
+- **A live prop may have no value yet.** In `{data && <Results data={data} />}` there is no `data` at build. A component that is given live props inside a side is therefore rendered with its bindings on those props left out while the side is hidden at build, and its parent passes the values in the flush that shows the side, before the instance attaches. The author writes nothing for it, and the types stay those of the shown side. A `$state` or `$resource` whose first value reads such a prop takes that value in the browser, once, from the first values its parent passes; what the initialiser reads is then code of the browser, under the rules of any client code, and an `await` in it is refused ([section 26](#26-milestones)). Where the build has a value, the first value is that of the build, as everywhere.
+- **A side may contain elements that a component outside it binds**, received through `children` or a JSX-valued prop. That component looks for its elements in the templates of sides that are not shown too, and a side that may hold such elements goes back into its template when it is hidden, so a component that attaches later still finds them. The compiler follows JSX from component to component through the whole site, so only the components that need it carry the code. JSX that reaches a side by a way the compiler cannot follow is a build error at render that names the branch; it has no `SS` code. Both sides are rendered at build time, the inactive one into its template, so `SS1120` is found whichever is active.
+- In a row of a client list a side may hold live components inside its element, compiled into the row as those outside a branch are ([11.2](#112-client-lists)). A component as the side itself is refused there ([section 26](#26-milestones)).
 - A side that is a component whose one element already carries a marker of this component, because it was passed in as `children`, is a build error at render that names the usage. It has no `SS` code.
 - Conditions nest. Bindings in an inner branch run only while every enclosing condition holds.
 - **In a client-list row** ([11.2](#112-client-lists)) each side keeps its `<template data-t>` in the row at all times: while the side is active its element stands right before the template, and while it is not the element is inside the template. When a row is made, the fill function reads which is the case from the row itself. A side moves only when its condition changed, and its bindings run in the fill only while the condition holds.
@@ -879,7 +880,7 @@ In the child:
 - It is read by its name in a destructured parameter, renamed or with a default, as `props.name`, or as `rest.name` where a rest element holds it. In a component with a live prop any other use of the props object or of that rest element is refused ([section 26](#26-milestones)), because a copy of it would not follow the parent, except a spread in JSX.
 - `{...props}` or `{...rest}` on a host element binds each live prop it holds and the element does not write after it, by the table of [7.3](#73-attribute-values), and a live URL is checked as ever ([21](#21-security)). On an `<input>`, `value` and `checked` are bound as properties, and `null` or `undefined` leaves the control alone. On a component it passes them on. The compiler knows the names from the parents, so it refuses at compile time a name the build would refuse in a spread. A live `class` or `style` in a spread must be a string.
 - It is read-only. Assigning it is `SS1141`.
-- Top-level statements must not read it (`SS1104`), and a plain constant made from it is `SS1105`; `$derived` follows it. A `$state` initialiser that reads it takes the build-time value and does not follow later changes, so a prop such as `start` gives a first value only; the same holds for a field of a store or of a live context.
+- Top-level statements must not read it (`SS1104`), and a plain constant made from it is `SS1105`; `$derived` follows it. A `$state` initialiser that reads it takes the build-time value and does not follow later changes, so a prop such as `start` gives a first value only, taken in the browser where the build has none ([8.7](#87-conditional-rendering)); the same holds for a field of a store or of a live context.
 - A component with a live prop is live, so it returns one host root. Each live prop takes one of the 31 bits ([8.2](#82-state)).
 - The type of a live prop must be JSON-serialisable (`SS1131`), because the initial value may be captured. It is captured only when client code can read the prop before a push arrives: in a handler, an effect, `$client`, a client function, a client list, a binding that also reads other state, or a side of a branch whose condition does. `children` and a prop given JSX are never live: state inside that JSX is bound by the component that wrote it.
 
@@ -1649,7 +1650,7 @@ For each component module:
 
 - JSX compiles to string concatenation with escaping calls. There is no JSX runtime function per element.
 - A value that is already HTML is a branded object, so strings are escaped exactly once.
-- Each component takes a hidden second parameter, the render context. It carries context values, the id counter, and what the page has used: live components and their load strategies, CSS modules, and `<Head>` content. It also carries the parent's marker to write on a child's root as `data-o`. The load strategy of each usage reaches that instance's root, which carries it as `data-l`. Both sides of a branch are rendered, and `SS1320` is found in the HTML of each: a marker of a component whose root is outside the side ([8.7](#87-conditional-rendering)).
+- Each component takes a hidden second parameter, the render context. It carries context values, the id counter, and what the page has used: live components and their load strategies, CSS modules, and `<Head>` content. It also carries the parent's marker to write on a child's root as `data-o`. The load strategy of each usage reaches that instance's root, which carries it as `data-l`. Both sides of a branch are rendered, and a side may hold a marker of a component whose root is outside it ([8.7](#87-conditional-rendering)).
 - A live component takes up to two more hidden parameters: the load strategy of its usage and, when it may have a data island, the object that carries the data of the instance to the end of its root.
 - `$state(x)` and `$derived(x)` become `x`. Handlers, `$client` and `$effect` are removed. `$ref(…)` becomes `undefined`.
 - Bindings evaluate once with initial state. Those inside an inactive branch are left out ([8.7](#87-conditional-rendering)).
@@ -1679,7 +1680,7 @@ For each component module:
 - A behaviour's id is made the same way, with the export name `default`. In dev it starts with the file's base name up to the first dot (`carousel_abcd`).
 - In a library the hash is taken from the package name and the path inside the package, as for a source package, so two libraries give different ids to files of the same path ([17.8](#178-libraries)).
 - An element has at most one marker. All of its bindings, handlers and refs share it. The root has no marker: its bindings and handlers use the attach function's parameter.
-- The compiler's attributes follow the author's: `data-c`, `data-p`, `data-l`, `data-x` with its ids separated by spaces, then `data-o` on a root, with `data-i` and `data-v` after `data-o` when the child is in a loop of its parent; `data-r`, `data-i`, `data-v` on a marked element. On a root that several components share, `data-p-<id>` of each inner one and `data-b` follow those of the outermost.
+- The compiler's attributes follow the author's: `data-c`, `data-p`, `data-l`, `data-x` with its ids separated by spaces, then `data-o` on a root, with `data-i` and `data-v` after `data-o` when the child is in a loop of its parent; `data-r`, `data-i`, `data-v` on a marked element. On a root that several components share, `data-p-<id>` of each inner one comes before `data-c`, and `data-b` after `data-p` and `data-l` of the outermost.
 - Marker numbers follow source order.
 
 ### 16.6 Determinism
@@ -1984,7 +1985,7 @@ While there are errors, pages come from the last good build with the overlay ove
 - Every value is plain data: a primitive, or an array or object of plain data without a cycle. An element, a function or an instance of a class belongs to the instance that made it, and one of them resets all the state of that component.
 - The page has as many instances of the component as before. They are paired in document order.
 
-The values are put back when attach has finished: bindings, branches, lists and live props follow in one flush, and effects that read the state run again. Otherwise the state is reset, silently, as on a new page. A `$resource` fetches again. The state of a component in a client-list row is reset, though the row stays. State a component holds outside runes, in a `let` of its module or in a behaviour, is not kept. A mount in an editor ([17.10](#1710-mounting-in-an-editor)) does not keep state across a change of its HTML.
+The values are put back when attach has finished: bindings, branches, lists and live props follow in one flush, and effects that read the state run again. Otherwise the state is reset, silently, as on a new page. A `$resource` fetches again. The state of a component in a client-list row is reset, though the row stays, and so is that of a component in a side that was hidden at build, which has no place in the page the dev client compares with. State a component holds outside runes, in a `let` of its module or in a behaviour, is not kept. A mount in an editor ([17.10](#1710-mounting-in-an-editor)) does not keep state across a change of its HTML.
 
 ### 18.4 Dev checks
 
@@ -2074,7 +2075,7 @@ StatoSphere does not upload the output. Any tool that does should follow this or
 
 ## 20. Diagnostics
 
-Every diagnostic has a code, a one-line message, the source location and a suggested fix. Codes are stable. `1xxx` are compile errors, `2xxx` build errors found while rendering, `3xxx` warnings and `4xxx` dev run-time checks ([18.4](#184-dev-checks)). `SS2060` keeps its number and is a warning, because a site may accept a size over its budget ([25.2](#252-site-budgets)). Two `1xxx` codes, `SS1120` and `SS1320`, are reported at build render, because they depend on what a component outputs. A syntax error is TypeScript's own: it stops the build with TypeScript's message at its place in the source, and has no `SS` code.
+Every diagnostic has a code, a one-line message, the source location and a suggested fix. Codes are stable. `1xxx` are compile errors, `2xxx` build errors found while rendering, `3xxx` warnings and `4xxx` dev run-time checks ([18.4](#184-dev-checks)). `SS2060` keeps its number and is a warning, because a site may accept a size over its budget ([25.2](#252-site-budgets)). One `1xxx` code, `SS1120`, is reported at build render, because it depends on what a component outputs. A syntax error is TypeScript's own: it stops the build with TypeScript's message at its place in the source, and has no `SS` code.
 
 | Code     | Meaning                                                                                           |
 | -------- | ------------------------------------------------------------------------------------------------- |
@@ -2114,7 +2115,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1310` | A client-list row uses something that cannot run in the browser                                   |
 | `SS1311` | A component in a client-list row calls `$client`, whose body has no cleanup                        |
 | `SS1312` | A client list inside a client-list row                                                            |
-| `SS1320` | A conditional branch contains an element that a component outside it binds, a live root in a client-list row, or a first value read from a live prop that has none yet |
+| `SS1320` | Retired, never reused: a side may hold what other components bind, and first values that wait ([8.7](#87-conditional-rendering)) |
 | `SS1400` | A live context value is not an object literal of the provider's state                             |
 | `SS1410` | `use` on the root of a live component                                                             |
 | `SS1420` | A persisted store without a `key`                                                                 |
@@ -2232,7 +2233,7 @@ src/
   library/         renderPage, and what it shares with mount
   mount/           mount and hole, and the script that runs in the document of a mount
   dev/             HTTP server, events, dev client, overlay
-  client/          the internal helpers: reconcile, safe-url, context, props, store
+  client/          the internal helpers: reconcile, safe-url, context, deep, props, store
   test/            the public test helpers
   types/           runes.d.ts, jsx.d.ts
 test/              the framework's own tests
@@ -2284,6 +2285,7 @@ Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 by
 | `text` helper, which writes a text of a row                   | 120 bytes      |
 | `safeUrl` helper                                              | 150 bytes      |
 | Live props helper                                             | 150 bytes      |
+| `deep` helper, which looks for elements in hidden sides      | 150 bytes      |
 | Live context helper                                           | 150 bytes      |
 | Store helper, without and with `persist`                      | 250, 500 bytes |
 | `$resource`, inline cost per use                              | 350 bytes      |
@@ -2605,7 +2607,7 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Branch positions.** Anywhere a marked element may sit, `.map()` callbacks and the children of a component included, with one independent copy per place the build rendered. Refused inside `<svg>` and `<math>`, and as a child of `<textarea>` or `<title>` ([8.7](#87-conditional-rendering)).
 - **Markers of a branch.** Its element carries `data-r` in the document and in the template alike, and its `<template>` carries the same marker as `data-t` ([7.5](#75-reserved-attributes), [8.7](#87-conditional-rendering)).
 - **When a branch's initial case is known.** When its condition is constant at build time; any other condition looks in the document first ([8.7](#87-conditional-rendering)).
-- **Checking both sides of a branch.** Both are rendered at build time, so `SS1120` and `SS1320` are found whichever is active ([8.7](#87-conditional-rendering), [16.3](#163-server-variant)).
+- **Checking both sides of a branch.** Both are rendered at build time, so `SS1120` is found whichever is active ([8.7](#87-conditional-rendering), [16.3](#163-server-variant)).
 - **A branch that moves in.** Every binding inside it runs, whatever state changed ([8.7](#87-conditional-rendering)).
 - **The value of `data-l`.** `visible`, `idle`, `interact`, or `media:` and the query, which the page entry reads from the attribute ([7.5](#75-reserved-attributes)).
 - **`load` values and tags.** An unknown value is a build error at render with no `SS` code. The compiler must be able to find the component `load` is written on; a host element without `use` is `SS1210` ([10.3](#103-load-strategies)).
@@ -2800,6 +2802,8 @@ The owner left the rules of those two to the builder on 2026-12-27. The rows bel
 - **Two instances on one root.** The inner component is not compiled away into the outer one, as 28.1 had supposed: it keeps its own attach function, which the outer one calls. Merging would need the source of both in one module, would share the 31 bits of state between them, and would ship the inner component twice when a page also uses it alone. So every component can be returned that can be used, with the few exceptions of [7.1](#a-component-as-the-root).
 - **A hidden instance keeps running.** An instance in a branch starts when it is first shown and is not stopped when it is hidden. The element of a branch is the same node each time and a control in it keeps its value ([8.7](#87-conditional-rendering)), so state that was lost would be the odd one out, and stopping would need the cleanups that a build leaves out. The cost is that a timer goes on while its branch is hidden.
 - **A prop with no value yet.** What binds it waits, and nothing is rendered in its place. Rendering `undefined` would throw in `data.length`, and asking the author for a fallback would make every component aware of where it is used.
+- **A first value that waits.** The owner asked on 2026-12-27 for a way around `SS1320`, which refused a `$state` whose first value reads such a prop. The browser computes it once, from the first values the parent passes. `SS1320` is retired.
+- **An element of another component in a side.** By the same request it is allowed, whether or not the side is shown at build. The component that binds it looks into templates, with a helper of at most 150 bytes that only such components import ([25.1](#251-framework-ceilings)). The other way was to keep such a side in the document under `hidden`, which an author's `display` rule can defeat.
 - **Behaviours in a branch** are lifted with components, by the same rules.
 - **The entry of such a page** grows by up to 200 bytes, a ceiling chosen by Milestone 14 ([25.1](#251-framework-ceilings)). The other way was an import in each component that has a branch, which costs every page that uses the component.
 - **What keeps state across an edit.** The text of the declarations and of the module's own types, not the resolved types, which would need the compiler to compare two versions of a program at each edit ([18.3](#183-hot-reload)).
