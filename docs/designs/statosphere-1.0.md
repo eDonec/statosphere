@@ -149,12 +149,10 @@ carried over from SPEC.md section 28.1. Three earlier questions (the dev
 worker's cost, how the worker loads the server code, and the lint rule) were closed
 by spikes run for this plan.
 
-*   **TypeScript 7.1 is a beta.** The compiler depends on a programmatic API
-    that first ships in 7.1. The dependency is a range that admits betas and
-    not nightly builds, and the owner follows each beta release. If the API changes before the
-    stable release, the TypeScript layer changes with it. There is no fallback
-    to the TypeScript 6 API, because the two APIs are unrelated (Alternative
-    D). If 7.1 is withdrawn, the work waits.
+*   **TypeScript 7.1 was a beta.** Closed in Milestone 13. The compiler depends
+    on a programmatic API that first shipped in 7.1. The range is `^7.1.2`,
+    stable releases only. There is no fallback to the TypeScript 6 API, because
+    the two APIs are unrelated (Alternative D).
 *   **The byte ceilings are unmeasured.** The example chunks in SPEC.md were
     written by hand. Compiled output may be larger. Milestone 1 is the first
     point where this is known.
@@ -906,6 +904,7 @@ unless an entry says it is open.
     betas, release candidates and stable releases and no nightly. The
     trade-off accepted is that a later beta which changes the API can break a
     fresh install until StatoSphere is updated.
+*   **Since Milestone 13**: 7.1 is stable, and the range is `^7.1.2`.
 
 ### Alternative O: Built-in Markdown, or a contract for source loaders
 
@@ -1108,7 +1107,7 @@ every order, and holds that rule by leaving out the rows that would cross it.
 | Risk | What is done about it |
 | ---- | --------------------- |
 | Compiled chunks miss the byte ceilings | Decided at the end of M1 on `Counter` and `Tabs`. At or under the ceiling: continue. Up to 25 percent over: the ceiling in SPEC.md 25.1 is raised to the measured size with the cause recorded, and work continues. More than 25 percent over: work stops and the emitted code's design is revisited before M2. The 25 percent line is the owner's to change |
-| The TypeScript 7.1 API changes in a later beta | Only `src/compiler/ts/` imports `typescript`, and a lint rule enforces that. The version range admits no nightly build. A fresh install can break until StatoSphere is updated; the owner accepts this |
+| The TypeScript API changes in a later 7.x release | Only `src/compiler/ts/` imports `typescript`, and a lint rule enforces that. The version range, `^7.1.2`, admits stable releases only. A fresh install can break until StatoSphere is updated; the owner accepts this |
 | The edit loop misses 300 ms | The worker's share is measured: 50 ms on a light site, 56 ms on one with heavy module-scope work. The whole loop was measured at M2 (see the milestone file): under the target with and without plugins, after the module files were written in parallel and the worker imported them early |
 | The dev worker's memory grows | One file per module keeps growth to the edited modules: 175 MB after 50 edits in the heaviest case measured. Recycled after 50 rebuilds or 512 MB. Each recycle is logged with the heap size |
 | A slow `paths` reruns when a component on its page is edited | The dev server reports any `paths` call over 100 ms and points to the module-scope pattern of SPEC.md 12.1 |
@@ -1172,11 +1171,9 @@ every order, and holds that rule by leaving out the rows that would cross it.
 
 *   Nothing is published before Milestone 3. Versions before 1.0 may change any
     behaviour; diagnostic codes are kept stable from their first release.
-*   The `typescript` dependency is a range that admits betas, release
-    candidates and stable releases from 7.1.0, and no nightly build. While
-    7.1 is a beta, a newer beta that changes the API can break a fresh install
-    with no change on StatoSphere's side. The owner accepts this risk and
-    follows each beta release.
+*   The `typescript` dependency is `^7.1.2`: stable releases of 7.x. A newer
+    one that changes the API can break a fresh install with no change on
+    StatoSphere's side. The smoke test of a release installs the newest one.
 *   A site rolls back by uploading an earlier build. This works as long as the
     upload never deletes hashed files.
 
@@ -1935,7 +1932,7 @@ the place where they are written.
 
 | File                       | M  | Purpose                                                                                                                         |
 | -------------------------- | -- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `package.json`             | M0 | Package name `statosphere`; binaries `stato` and `statosphere`; exports `.`, `./test`, `./register`, `./jsx-runtime`, `./render`; `esbuild` (`^0.28.2`) and `typescript` (`>=7.1.0-beta <7.1.0-c || >=7.1.0-rc <7.1.0-s || >=7.1.0`, which admits betas, release candidates and stable releases and no nightly build) as dependencies; `@playwright/test`, `@biomejs/biome` (`^2.6.8`) and `@types/node` (`^22`) as dev dependencies; `sideEffects: false`; `engines.node` `>=22.18`; scripts `build` (`tsc --build`), `check` (`tsc -p tsconfig.check.json`), `lint` (`biome lint .`), `test` (`node --test "test/*.test.ts"`), `test:browser` (`playwright test`, with `--pass-with-no-tests` until the first browser test exists), `verify` (`build`, `check`, `lint`, `test` and `test:browser` in that order, stopping at the first failure) |
+| `package.json`             | M0 | Package name `statosphere`; binaries `stato` and `statosphere`; exports `.`, `./test`, `./register`, `./jsx-runtime`, `./render`; `esbuild` (`^0.28.2`) and `typescript` (`^7.1.2` since M13, a range that admitted betas before) as dependencies; `@playwright/test`, `@biomejs/biome` (`^2.6.8`) and `@types/node` (`^22`) as dev dependencies; `sideEffects: false`; `engines.node` `>=22.18`; scripts `build` (`tsc --build`), `check` (`tsc -p tsconfig.check.json`), `lint` (`biome lint .`), `test` (`node --test "test/*.test.ts"`), `test:browser` (`playwright test`, with `--pass-with-no-tests` until the first browser test exists), `verify` (`build`, `check`, `lint`, `test` and `test:browser` in that order, stopping at the first failure) |
 | `package-lock.json`        | M0 | Written by `npm install` and committed, because CI runs `npm ci`                                                                |
 | `biome.json`               | M0 | Lint setup for the repository; ignores `dist/`, `fixtures/`, `examples/` and `.tmp/`; the restricted-imports rule refuses `typescript` and every `typescript/*` path, type-only imports included, outside `src/compiler/ts/`; M5 adds the custom rule for `src/client/` |
 | `lint-rules/no-client-side-effects.grit` | M5 | The custom rule, as a Biome plugin: no top-level side effect and no module-level state in `src/client/` beyond the one `WeakMap` each in `props.ts` and `context.ts` |
