@@ -19,6 +19,7 @@ npm run verify            # build, check, lint, test and test:browser, in that o
 | `npm test` | The `node:test` files under `test/`. Needs `npm run build` first |
 | `npm run bench` | Generates the bench site and measures the dev server and a full build against `SPEC.md` 25.3 |
 | `npm run smoke` | Packs the checkout, installs it in an empty folder and builds the site of the tutorial there. `npm run smoke -- statosphere@0.1.0` does it with a version from npm |
+| `npm run starters` | Packs `statosphere` and `create-stato-site`, makes a site of each starter and style, installs it and runs its tests. `npm run starters -- pnpm yarn bun` does it for the largest starter with those package managers |
 | `npm run upstream` | The test suites of TodoMVC and js-framework-benchmark, on `examples/todomvc` and `examples/js-framework-benchmark`, and stato under Vitest and in a Puck editor. Needs the network and `npm run build` first. `npm run upstream -- time` times the second against vanilla JavaScript instead, on an idle machine |
 | `npm run test:browser` | Playwright, over the other examples and over `examples/site` on `python3 -m http.server`, `busybox httpd` and `stato preview` at levels 0 and 2, with and without script, and over `stato dev`. A missing host program is skipped locally and is an error on CI |
 

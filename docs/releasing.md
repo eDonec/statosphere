@@ -1,10 +1,10 @@
 # Releasing
 
-For the people who publish `statosphere`. A version is released from a tag, by `.github/workflows/release.yml`. Nobody publishes from their own machine.
+For the people who publish `statosphere` and `create-stato-site`, which have one version. A version is released from a tag, by `.github/workflows/release.yml`. Nobody publishes from their own machine.
 
 ## Release a version
 
-1. In a pull request, set `version` in `package.json` with `npm version <version> --no-git-tag-version`, and write its section in `CHANGELOG.md`, with the date. [Versions](https://www.statosphere.dev/docs/versions) says which number to raise.
+1. In a pull request, set `version` in `package.json` with `npm version <version> --no-git-tag-version`, set the same version in `create-stato-site/package.json` and in the range of `statosphere` in `create-stato-site/src/site.ts`, and write its section in `CHANGELOG.md`, with the date. [Versions](https://www.statosphere.dev/docs/versions) says which number to raise.
 2. When the version adds a diagnostic or changes what a guide shows, publish the page on www.statosphere.dev first.
 3. Run `node scripts/release-check.ts`. It prints the notes of the release, or says what is missing.
 4. Merge the pull request, then tag the merge commit:
@@ -20,7 +20,7 @@ The workflow then does the following, and stops at the first step that fails:
 | Job | Does |
 | --- | ---- |
 | `verify` | Everything CI runs on a push, on the tagged commit |
-| `publish` | Stops for a commit that is not on `master`, which catches a mistake and not an attack, runs the release check, and publishes to npm with provenance; a version npm already has is not published again |
+| `publish` | Stops for a commit that is not on `master`, which catches a mistake and not an attack, runs the release check, and publishes both packages to npm with provenance; a version npm already has is not published again |
 | `smoke` | Installs the version from npm on Linux and Windows and builds the site of the tutorial. Nothing tests macOS: with a Mac at hand, run `npm run smoke -- statosphere@<version>` there |
 | `announce` | Makes the GitHub release from the section of the changelog |
 
@@ -43,7 +43,7 @@ npm stage list statosphere
 npm stage approve <stage-id>
 ```
 
-Once npm trusts the workflow, delete the secret and the token.
+npm can trust a workflow only for a package that exists. So `create-stato-site` is first published with the token, and then needs the same command with its own name. Once npm trusts the workflow for both packages, delete the secret and the token.
 
 ## The guides
 

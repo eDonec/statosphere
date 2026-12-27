@@ -274,6 +274,25 @@ Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` 
 
 The binary is `stato`. An unrelated npm package already owns the name `stato`, so `npx stato` would run that package. The `statosphere` package therefore also exposes a `statosphere` binary, and docs write `npx statosphere` for one-off runs and `stato` inside package scripts.
 
+### 5.5 Starting a site
+
+`npx create-stato-site [folder]` makes a new site. It is a package of its own, in `create-stato-site/`, with no dependencies, and has the version of `statosphere`. `npm create stato-site`, `pnpm create stato-site`, `yarn create stato-site` and `bun create stato-site` run the same program.
+
+It asks five questions, and a flag answers each: the folder; `--starter`; `--style`, plain CSS files or Tailwind CSS 4; `--tests` or `--no-tests`; and `--pm`, npm, pnpm, yarn or bun, where the first choice is the one that started it. `--yes` takes the first choice of each. It writes nothing before the last answer, and refuses a folder that holds anything but `.git`. Then it installs, unless `--no-install` is given. Without a terminal to ask in, a missing answer is an error.
+
+| Starter | Holds |
+| ------- | ----- |
+| `static` | A home page and a 404 page, with no script |
+| `interactive` | A counter, a converter and a list to search on the home page |
+| `routes` | Also an about page, a list of notes and a page for each note |
+| `store` | Also notes the visitor saves, in a store that persists |
+
+Each starter builds on the one before it. The name of the package and the title come from the folder. A failed install leaves the files, says so and exits with 1, as does every refusal.
+
+A site gets the settings its package manager needs: for pnpm, a `pnpm-workspace.yaml` that lets esbuild run its install script; for yarn, `nodeLinker: node-modules` and an empty `yarn.lock`, which keeps the site a project of its own when a folder above it is one. Nothing weakens a check of the package manager: Yarn 4 refuses a package younger than a day, also a new version of `statosphere`. Yarn 4.14 and older versions of Yarn 4 cannot install TypeScript 7, which they patch in a way that fails, so a site needs Yarn 1 or a later Yarn 4: 4.19 works.
+
+With tests, the site has a test for every component and for every page of its build, run by Node's test runner, with `jsdom` for what happens in the browser. Node runs the site and its tests under every package manager.
+
 ## 6. Pages and routing
 
 ### 6.1 Files to routes
@@ -2143,6 +2162,7 @@ const { html, live, captures } = await render(<Counter start={5} />);
 ## 24. The framework's own repository
 
 ```
+create-stato-site/ the package that makes a new site, with its templates
 src/
   cli/             command parsing, one file per command
   config/          defineConfig, defaults, validation
@@ -2705,3 +2725,10 @@ The answers below belong to Milestone 13. The first four are the owner's (2026-1
 - **What a release waits for.** The whole gate, a page for each diagnostic, guides that show the code the tests build, and dated notes in `CHANGELOG.md` ([26](#26-milestones)).
 - **The release.** A tag is published by trusted publishing, and by a token until npm trusts the workflow. CI installs the packed package on Linux and Windows on every push. It does not on macOS, the owner's decision of 2026-12-27: GitHub often had no macOS machine, which held up every pull request and the release of `0.1.0`. The package passed there each time the test ran, last on `0.1.0`.
 - **The licence.** `LICENSE` names eDonec as the holder.
+
+The owner asked for the answers below on 2026-12-27, except where one is marked as a proposal, which stands until the owner merges its pull request.
+
+- **How a site is started.** `npx create-stato-site`, with npm, pnpm, yarn or bun, questions, plain CSS or Tailwind CSS, tests or none, and four starters of growing complexity ([5.5](#55-starting-a-site)).
+- **Its name on npm.** `create-stato-site`, with no scope, because `npx create-stato-site` and `npm create stato-site` need that name. Other packages keep the scope `@statosphere`.
+- **Its version.** Proposal: that of `statosphere`, published from the same tag, so that a site starts with the version its starter was tested with. The other option is a version and a tag of its own.
+- **The DOM of its tests.** Proposal: `jsdom`. In `happy-dom` 21.0.4 `textContent = 0` gives an empty text and `ariaPressed` sets no attribute, so correct components fail their tests.

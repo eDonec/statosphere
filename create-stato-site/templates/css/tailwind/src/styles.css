@@ -1,0 +1,38 @@
+@import "tailwindcss" source("./");
+
+@theme {
+  --color-ground: #fff;
+  --color-raised: #f3f4fc;
+  --color-ink: #0d0e24;
+  --color-quiet: #4b4f88;
+  --color-line: #d3d6ec;
+  --color-live: #ffd21f;
+  --color-on-live: #0d0e24;
+}
+
+@layer theme {
+  :root {
+    color-scheme: light dark;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-ground: #0d0e24;
+      --color-raised: #151631;
+      --color-ink: #f3f4fc;
+      --color-quiet: #9da3ce;
+      --color-line: #383b69;
+    }
+  }
+}
+
+@layer base {
+  :focus-visible {
+    outline: 3px solid var(--color-quiet);
+    outline-offset: 3px;
+  }
+}
+
+@utility dots {
+  background: linear-gradient(90deg, var(--color-ground) 45%, transparent), radial-gradient(circle, var(--color-line) 2px, transparent 2px) right top / 1.5rem 1.5rem;
+}
