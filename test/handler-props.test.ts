@@ -18,6 +18,8 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["the same attribute before the spread", child(rest, '<p title="own" {...rest} />', "title={text}"), /`title`, which follows state here or in a parent, before a spread that could replace it,/],
   ["the same handler before the spread", child(rest, "<p onClick={() => {}} {...rest} />", "onClick={() => {}}"), /`onClick`, which follows state here or in a parent, before a spread/],
   ["a second spread after it", child(rest, "<p {...rest} {...{ id: \"a\" }} />", "title={text}"), /A spread after one that holds a live prop, which it could replace,/],
+  ["the source of a script in a spread", child("{ ...rest }: { src?: string }", "<p><script {...rest} /></p>", "src={text}"), /A spread that gives a `<script>` element the live prop `src`/],
+  ["the value of a file input in a spread", child(rest, '<input type="file" {...rest} />', "value={text}"), /`value` bound to state on a file input/],
   ["`srcdoc` in a spread", child(rest, "<iframe {...rest} />", "srcdoc={text}"), /A spread that holds the live prop `srcdoc`/],
   ["the value of a `<select>` in a spread", child(rest, "<select {...rest} />", "value={text}"), /A spread that holds the live prop `value` \(The `value` of a `<select>` is no attribute in HTML/],
   ["text under the name of a handler", child("{ ...rest }: { onclick?: string }", "<p {...rest} />", "onclick={text}"), /A spread that holds the live prop `onclick` \(A handler is written on the element itself/],

@@ -1,8 +1,8 @@
-import { isMediaUrl, isUrlAttribute, spreadProblem } from "../html-tables.ts";
+import { isMediaUrl, isUrlAttribute, scriptUrls, spreadProblem } from "../html-tables.ts";
 import { isJsxAttribute, isJsxExpression, isJsxSelfClosingElement, isJsxSpreadAttribute, type JsxAttribute, type JsxSpreadAttribute, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, walk } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
 import { readMask } from "./classify.ts";
-import { isControl } from "./controls.ts";
+import { inputType, isControl } from "./controls.ts";
 import { type ComponentWork, contains, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
 import { checkBefore, heldBy, type HeldProps, isState } from "./live-props.ts";
 import type { Binding, BindingTarget, StateVariable } from "./model.ts";
@@ -26,7 +26,9 @@ function targetOf(work: Work, opening: JsxTagged, spread: JsxSpreadAttribute, pr
   if (control === undefined) return undefined;
   const tags = hostNames(work.tags, opening) ?? [];
   if (control && !tags.every((tag) => tag === "input")) refuse(work, spread, `A spread that gives \`<${jsxTagName(opening)}>\` a \`${lower}\` that follows state, which has to be written on the element,`);
+  if (lower === "value" && inputType(opening) === "file") refuse(work, spread, "`value` bound to state on a file input, which a page may not set,");
   if (control) return { kind: "property", name: lower, optional: true };
+  if (scriptUrls.has(lower) && tags.includes("script")) refuse(work, spread, `A spread that gives a \`<script>\` element the live prop \`${prop}\``);
   if (lower === "srcdoc" || lower === "children") refuse(work, spread, `A spread that holds the live prop \`${prop}\``);
   if (tags.some((tag) => isUrlAttribute(lower, tag))) return { kind: "url", name: lower, media: tags.every((tag) => isMediaUrl(lower, tag)) };
   return { kind: "attribute", name: prop };
