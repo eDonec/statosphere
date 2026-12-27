@@ -1,4 +1,4 @@
-import { compilerAttributes, isUrlAttribute, newlineEaters, rawTextElements, reactAttributeNames, valueElements, voidElements, writesFalse } from "../compiler/html-tables.ts";
+import { isUrlAttribute, newlineEaters, rawTextElements, spreadProblem, valueElements, voidElements, writesFalse } from "../compiler/html-tables.ts";
 import { $a, $u } from "./attributes.ts";
 import type { RenderContext } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
@@ -7,20 +7,6 @@ import { $nl, $t, join, type Part } from "./html.ts";
 import { $d, type Island } from "./serialize.ts";
 
 type Given = Readonly<Record<string, unknown>>;
-
-const reserved: ReadonlySet<string> = new Set(compilerAttributes);
-const compiled: ReadonlySet<string> = new Set(["ref", "use", "load"]);
-const nameForm = /^[^\s"'<>/=\p{Cc}]+$/u;
-
-function problemOf(tag: string, name: string): string | undefined {
-  const html = reactAttributeNames.get(name);
-  if (html !== undefined) return `The name in HTML is \`${html}\``;
-  if (/^on/i.test(name)) return "A handler is written on the element itself, where the compiler can see it";
-  if (compiled.has(name)) return "It is read by the compiler, so it is written on the element itself";
-  if (reserved.has(name.toLowerCase())) return "The compiler owns this name. Use another one";
-  if (name === "value" && valueElements.has(tag)) return `The \`value\` of a \`<${tag}>\` is no attribute in HTML, so it is written on the element itself`;
-  return nameForm.test(name) ? undefined : "No attribute can have this name";
-}
 
 function refuse(tag: string, name: string, reason: string, file: string, position: string): never {
   throw new Error(`${file}:${position}: The spread on this \`<${tag}>\` holds ${name === "children" ? "" : "the attribute "}\`${name}\`. ${reason}.`);
@@ -35,7 +21,7 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     if (value === false && !writesFalse(name)) continue;
     if (value === $given) continue;
     if (/^on/i.test(name) && typeof value === "function") refuseFunction(name, file, position);
-    const reason = problemOf(tag, name);
+    const reason = spreadProblem(tag, name);
     if (reason !== undefined) refuse(tag, name, reason, file, position);
     const lower = name.toLowerCase();
     if (lower !== name) {

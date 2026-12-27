@@ -2005,13 +2005,13 @@ the place where they are written.
 | `src/compiler/analyse/index.ts`        | M1 | Runs the stages below in order for one module and returns its model and diagnostics, and its facts once `facts.ts` exists; throws the refusals by position of SPEC.md 26 |
 | `src/compiler/analyse/cache.ts`        | M2 | Holds compiled modules by file; recomputes one when its text changes, when a module whose tree analyse or emit-server read for it does or, when it holds a live component or writes `load` on a component, when any module in its transitive imports changes in a way its importers can see (M9); drops everything when `tsconfig.json` or an ambient declaration file changes                 |
 | `src/compiler/analyse/surface.ts`      | M9 | What the importers of a module can see of it, read from its syntax, and whether two versions show the same |
-| `src/compiler/analyse/spreads.ts`      | M9 | Where a spread attribute on a host element is refused: when it reads state, after a bound attribute, and on an entry of `<Head>` |
+| `src/compiler/analyse/spreads.ts`      | M9 | The bindings of a spread of the props, and where a spread attribute on a host element is refused: when it reads other state, after a bound attribute, and on an entry of `<Head>` |
 | `src/compiler/analyse/facts.ts`        | M3 | Builds a module's facts from its syntax tree alone: which exports are components, which are live, stores and contexts |
 | `src/compiler/analyse/components.ts`   | M1 | Finds components, decides live or static, checks the single-root rule                                   |
 | `src/compiler/analyse/classify.ts`     | M1 | Marks each statement and expression of a component body as server or client code                        |
 | `src/compiler/analyse/state.ts`        | M1 | `$state` and `$derived` declarations and their rules (`SS1100` to `SS1105`)                             |
 | `src/compiler/analyse/bindings.ts`     | M1 | Finds bindings in JSX, decides what each one writes, applies the attribute and text rules               |
-| `src/compiler/analyse/events.ts`       | M1 | Handlers: direct or delegated, capture phase, non-bubbling events (SPEC.md 9.2); from M3 passive and already-fired checks |
+| `src/compiler/analyse/events.ts`       | M1 | Handlers: direct or delegated, capture phase, non-bubbling events (SPEC.md 9.2); from M3 passive and already-fired checks; after 0.2.1 the handlers given to components |
 | `src/compiler/analyse/captures.ts`     | M1 | Which build-time values client code reads, which fields, and where each is written; type narrowing arrives in M4 |
 | `src/compiler/analyse/markers.ts`      | M1 | Gives each marked element its number in source order                                                    |
 | `src/compiler/analyse/flush.ts`        | M1 | The flush plan: bits, dependency masks, merged groups, read-time recomputation of derived values        |
@@ -2025,8 +2025,8 @@ the place where they are written.
 | `src/compiler/analyse/lists.ts`        | M4 | Recognises projections and client lists, their keys and row rules                                       |
 | `src/compiler/analyse/controls.ts`     | M4 | Control bindings on form elements and the `SS1142` type rule                                            |
 | `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
-| `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component and the state a parent passes to them (`SS1141`)                          |
-| `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state, over all the modules the pages reach, from syntax alone |
+| `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component, the state a parent passes to them (`SS1141`) and the handlers it takes, by name, as `props.name` or in a rest |
+| `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state or a handler, over all the modules the pages reach, from syntax alone |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
 | `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
@@ -2066,7 +2066,7 @@ milestone that implements the rule.
 | Milestone | Files (`src/compiler/diagnostics/ss<code>.ts`)                                                           |
 | --------- | -------------------------------------------------------------------------------------------------------- |
 | M0        | 1010, 1011, 2001, 2002, 2003, 2004, 2010                                                                 |
-| M1        | 1001, 1002, 1003, 1012, 1030, 1031, 1100, 1101, 1102, 1103, 1104, 1105, 1131, 1132, 1133, 1134, 1200, 1201, 2020 |
+| M1        | 1001, 1002, 1003, 1012, 1030, 1031, 1100, 1101, 1102, 1103, 1104, 1105, 1131, 1132, 1133, 1134, 1200, 1201 (retired after 0.2.1), 2020 |
 | M2        | 4001, 4003, 4004                                                                                         |
 | M3        | 1013, 1110, 1111, 1112, 1120, 1150, 1210, 1320, 1410, 4002                                                     |
 | M4        | 1130, 1142, 1300, 1301, 2040, 3020, 3030                                                                 |
@@ -2086,7 +2086,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/state.ts`                       | 1100 to 1105                               |
 | `analyse/refs.ts`                        | 1110, 1111, 1112                           |
 | `analyse/effects.ts`                     | 1150                                       |
-| `analyse/events.ts`                      | 1200, 1201                                 |
+| `analyse/events.ts`                      | 1200                                       |
 | `analyse/load.ts`                        | 1210, 1410                                 |
 | `analyse/tags.ts`                        | 1013                                       |
 | `analyse/lists.ts`                       | 1300, 1301, 1310, 1312                     |
@@ -2123,6 +2123,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/render/list.ts` | M4 | `$list`, which writes the rows of a projection in projected order and the rest with `hidden`, and gives the island the place of each row, and `$row`, a row with its key. Kept apart from `keys.ts`, which holds the key checks only. From M5 also `$rows`, which writes the rows of a client list with `data-k` and then the row template |
 | `src/render/controls.ts` | M4 | `value` on `<select>` and `<textarea>` at build time, which HTML has no attribute for |
 | `src/render/spread.ts` | M9 | `$s` and `$w`: the attributes of a spread on a host element, and the element's children when the object holds them |
+| `src/render/handlers.ts` | after 0.2.1 | `$given`, what a handler from a parent is in the build, and `$takes`, which refuses any other function there |
 | `src/render/serialize.ts`  | M1 | Checks a captured value is JSON-serialisable (`SS2020`) and writes it for an attribute or a data island; holds `$c` and `$v`, the helpers that write a root's and a marked element's capture attributes |
 | `src/render/branch.ts`     | M3 | `$b`: renders both sides of a branch, wraps the inactive one in its template, marks a component branch's element, reports `SS1120` and `SS1320`. From M5 it also writes the standing template of a branch in a client-list row |
 | `src/render/scan.ts`       | M3 | A small scanner over the tags of rendered HTML, for `branch.ts`                                           |
@@ -2284,10 +2285,12 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/resource.spec.ts` | M5 | A small site built for real: the first request, `loading` and `error`, an aborted request, `when: "manual"`, a fetcher that reads state. Added in M5 because the requests need a served site |
 | `test/contexts.test.ts` | M6 | Contexts by name: the render from the top down, both kinds of context, their refusals and `SS2030` and `SS2050` |
 | `test/live-props.test.ts` | M6 | Live props by name: which values make a prop live, how they are read, every refusal with its place, leaves and passive components |
+| `test/handler-props.test.ts` | after 0.2.1 | Handlers given to components and live props in a spread: what is written on both sides, and every refusal |
 | `test/stores.test.ts` | M6 | Stores by name: options and their refusals, the emitted calls, and the `reflect` script against stored text of every kind |
 | `test/shared-edges.test.ts` | M6 | The refusals and emitted code the reviews of M6 asked for |
 | `test/browser/row-components.spec.ts` | M6 | Components with state in the rows of a client list: state by key, new and removed rows, new props, a list that never changes, and one in a branch |
 | `test/browser/live-props.spec.ts` | M6 | State followed through several components, and a page that passes only build values, which has no script |
+| `test/browser/handler-props.spec.ts` | after 0.2.1 | Handlers and spreads through several components in three browsers, and a page that gives none, which has no script |
 | `test/browser/row-lifecycle.spec.ts` | M6 | Effects, resources, live contexts and stores of components in the rows of a client list: start, stop, props, hidden lists, rows that remove themselves |
 | `test/browser/shared-edges.spec.ts` | M6 | A small site built for real: one page for each fault the reviews of M6 found |
 | `test/browser/configure.spec.ts` | M6 | The configurator of the example site on both hosts: live props, a live context, and no script |

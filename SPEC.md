@@ -396,7 +396,7 @@ Version 1 has no built-in internationalisation. The supported pattern is a `[loc
 
 A component is a function from props to JSX. It may be `async`. Components are used only through JSX; calling one as a plain function is unsupported, because the compiler threads a hidden render context through JSX calls.
 
-A component is **live** when its body declares `$state`, calls `$effect` or `$client`, or uses another rune that produces client code, or writes an `on*` handler on a host element, or when it has a live prop ([8.12](#812-live-props)), reads or assigns a store ([13.3](#133-stores)), or uses a live context ([13.2](#132-live-context)). `$derived` alone does not make a component live: a derived constant that no client code reads compiles to nothing ([8.3](#83-derived-constants)). `$ref` alone does not either, and a ref that no client code reads compiles to nothing ([8.5](#85-refs)). `use` does not make a component live: the element it is written on becomes a root of its own ([section 14](#14-behaviours-the-escape-hatch)). Otherwise it is **static** and leaves no trace in the browser.
+A component is **live** when its body declares `$state`, calls `$effect` or `$client`, or uses another rune that produces client code, or writes an `on*` handler on a host element or for a component, or when it is given a handler ([9.1](#91-handlers)) or has a live prop ([8.12](#812-live-props)), reads or assigns a store ([13.3](#133-stores)), or uses a live context ([13.2](#132-live-context)). `$derived` alone does not make a component live: a derived constant that no client code reads compiles to nothing ([8.3](#83-derived-constants)). `$ref` alone does not either, and a ref that no client code reads compiles to nothing ([8.5](#85-refs)). `use` does not make a component live: the element it is written on becomes a root of its own ([section 14](#14-behaviours-the-escape-hatch)). Otherwise it is **static** and leaves no trace in the browser.
 
 A live component:
 
@@ -479,7 +479,8 @@ The same rules apply at build time and to bindings in the browser.
 - `children` of the object are the children of the element when none are written between its tags. A `value` written on a `<select>` marks the option among them, and one written on a `<textarea>` cannot stand beside them. A void element, `<style>` and `<script>` take no children from an object: that is a build error.
 - `key` is left out. A URL attribute is checked and rewritten like a written one ([21](#21-security)), and an internal link is reported at the spread.
 - These are build errors with no `SS` code, at the place of the spread, because the names are known only at render: a React name of [7.2](#72-attribute-names), an `on*` handler, `ref`, `use` or `load`, a name of [7.5](#75-reserved-attributes), `value` on a `<select>` or `<textarea>`, a name given twice in different cases, and a name HTML does not allow. An entry that is `null`, `undefined` or `false` is no error.
-- The browser never reads the object, so a spread that reads state is refused, and so is an attribute bound to state before a spread, which could replace it. Written after the spread it is bound as ever ([section 26](#26-milestones)).
+- A handler that a parent gives ([9.1](#91-handlers)) is no such error where the object is the component's own props: the browser attaches it.
+- The browser never reads the object. A spread of the props, `{...props}`, or of a rest element of them, `{...rest}`, is bound name by name for the live props it holds ([8.12](#812-live-props)). Any other spread that reads state is refused, and so is an attribute bound to state before a spread, which could replace it. Written after the spread it is bound as ever ([section 26](#26-milestones)).
 
 ### 7.4 Children and escaping
 
@@ -503,7 +504,7 @@ The compiler owns these names. Writing one by hand is `SS1012`.
 | `data-p`        | root                 | Instance captures, or a behaviour's props, as JSON     |
 | `data-l`        | root                 | Load strategy, when not eager                          |
 | `data-x`        | root                 | Ids of the live contexts this root provides            |
-| `data-o`        | root                 | Marker of the parent that passes this root a live prop |
+| `data-o`        | root                 | Marker of the parent that passes this root a live prop or a handler |
 | `data-r`        | any element          | Marker: component id plus a number                     |
 | `data-i`        | marked element       | Loop index                                             |
 | `data-v`        | marked element       | Per-iteration captures                                 |
@@ -851,7 +852,8 @@ In the child:
 - A parameter that shadows a state variable is not state, and what stands in a row of a client list does not count, because components there are inlined ([11.2](#112-client-lists)).
 - An error that a component has only because a parent passes it state names that parent and its place, which may be in another file.
 - A live prop is read like state. Bindings, derived constants, effects and client functions that read it follow it.
-- It is read by its name in a destructured parameter, renamed or with a default, or as `props.name`. In a component with a live prop any other use of the props object, and a rest element that would hold a live prop, is refused ([section 26](#26-milestones)): a copy of it would not follow the parent.
+- It is read by its name in a destructured parameter, renamed or with a default, as `props.name`, or as `rest.name` where a rest element holds it. In a component with a live prop any other use of the props object or of that rest element is refused ([section 26](#26-milestones)), because a copy of it would not follow the parent, except a spread in JSX.
+- `{...props}` or `{...rest}` on a host element binds each live prop it holds and the element does not write after it, by the table of [7.3](#73-attribute-values), and a live URL is checked as ever ([21](#21-security)). On an `<input>`, `value` and `checked` are bound as properties, and `null` or `undefined` leaves the control alone. On a component it passes them on. The compiler knows the names from the parents, so it refuses at compile time a name the build would refuse in a spread. A live `class` or `style` in a spread must be a string.
 - It is read-only. Assigning it is `SS1141`.
 - Top-level statements must not read it (`SS1104`), and a plain constant made from it is `SS1105`; `$derived` follows it. A `$state` initialiser that reads it takes the build-time value and does not follow later changes, so a prop such as `start` gives a first value only; the same holds for a field of a store or of a live context.
 - A component with a live prop is live, so it returns one host root. Each live prop takes one of the 31 bits ([8.2](#82-state)).
@@ -861,7 +863,7 @@ In the parent:
 
 - Any prop of a component may be passed an expression that reads state, a derived constant, a live prop, a live context, a store or a resource. State the compiler finds in such an expression and cannot follow to the component is refused ([section 26](#26-milestones)). A function of another module that reads a store is not looked into, here as in every binding: read the store in the component.
 - A build-time value passed to a live prop is fine and costs nothing extra.
-- A live value passed to a tag the compiler cannot follow ([10.3](#103-load-strategies)), or beside a spread, is refused ([section 26](#26-milestones)).
+- A live value passed to a tag the compiler cannot follow ([10.3](#103-load-strategies)), or beside a spread of anything but the component's own props, is refused ([section 26](#26-milestones)).
 - The pass is a binding of the parent. The build writes the parent's marker on the child's root as `data-o`, with `data-i` and `data-v` when the child is inside a loop, and the parent's flush has one statement per child.
 
 In the browser:
@@ -875,7 +877,7 @@ In the browser:
 
 An instance attaches only when it has to. If a component's only client code is bindings and branches on its live props and passing them on, and a usage passes build-time values to all of them, that instance is written without `data-c`, with no marker and with only the side of a branch that is shown, and the page does not load the chunk for it. A `load` on that usage is dropped with the root. The components it passes them to are then written in the same way. The wrapper `<span>` of a text binding stays, so the elements are the same in both forms. Such an instance is no live root, so it may stand in a branch. A component with a client list or a projection always attaches.
 
-Live props go one way. A child reaches its parent through a live context or a store ([section 13](#13-shared-state)); passing a handler down is still `SS1201`.
+Live props go one way. A child reaches its parent through a handler the parent gives it ([9.1](#91-handlers)), or through a live context or a store ([section 13](#13-shared-state)).
 
 #### Worked example
 
@@ -936,7 +938,25 @@ Used elsewhere as `<Badge count={3} label="New" />`, the same component builds t
 <input onKeyDown={onKey} />
 ```
 
-A handler is an inline function, the name of a client function, or a resource's `refresh` ([12.4](#124-resource)). Any other expression is `SS1200`. Handlers exist only on host elements; passing one to a component is passing a prop, and the receiving component decides where it goes. A handler passed across a component boundary is `SS1201` in version 1, since the two components compile separately. Use a live context or a store.
+A handler is an inline function, the name of a client function, or a resource's `refresh` ([12.4](#124-resource)). Any other expression is `SS1200`. On a host element it is attached.
+
+**Handlers given to a component.** An `on*` prop of a component takes a handler too, and that component decides where it goes:
+
+```tsx
+function Choice({ value, onPick }: { value: string; onPick?: (value: string) => void }) {
+  return <button onClick={() => onPick?.(value)}>{value}</button>;
+}
+
+<Choice value="red" onPick={(value) => (picked = value)} />
+```
+
+- The handler runs in the parent, reads and assigns the parent's state, and flushes the parent. It may take any arguments and return a value.
+- It may be written in the parent, be the name of one of its client functions or a `refresh`, be chosen by a condition (`busy ? undefined : save`), which is read at each call, or be a handler the parent was itself given.
+- The child may call it in client code, attach it to a host element (`onClick={onClick}`), pass it on to another component, or let `{...props}` or `{...rest}` do either. It is read-only and takes no default.
+- In the build the prop holds a function that does nothing, so `{onRemove && <button onClick={onRemove}>…</button>}` renders by whether the parent gives one. The build has no state to run a handler on. A function of another kind that reaches such a prop, such as one of the module, is a build error with no `SS` code.
+- The parent leaves its handlers on the child's root when it attaches, and the child reads them at each call. Until the parent has attached, a call does nothing. Roots attach in document order ([10.2](#102-attach-order)), so with the same `load` an effect of the child already finds them.
+- A child whose only client code attaches given handlers or passes them on attaches only where a parent gives it something, like one with live props ([8.12](#812-live-props)). A child that never uses the prop leaves it alone.
+- `Capture`, delegation and `passive` are as for a named function: the listener is direct.
 
 `onClickCapture` (any event name plus `Capture`) listens in the capture phase.
 
@@ -2053,7 +2073,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1142` | State bound to `value` or `checked` has a type the control cannot hold                            |
 | `SS1150` | A `$client` body returns a value                                                                  |
 | `SS1200` | A handler that is neither an inline function nor a client function                                |
-| `SS1201` | A handler passed as a prop to another component                                                   |
+| `SS1201` | Retired, never reused: a component takes handlers ([9.1](#91-handlers))                            |
 | `SS1210` | `load` on a static component, or on a host element without `use`                                  |
 | `SS1300` | A projection or client-list row is neither one host element nor a component that returns one      |
 | `SS1301` | A projection or client-list row has no `key`                                                      |
@@ -2368,15 +2388,18 @@ A use in any other position is refused, with the `SS` code that covers it where 
 
 **From Milestone 6.** The rows built by M6 are built. Milestone 6 still refuses these by position, and no milestone is assigned to them:
 
-- In a component with a live prop, a use of the props object other than `props.name` and a rest element that would hold a live prop. State passed to a component by a way the compiler does not follow.
-- A live value passed to a tag the compiler cannot follow or beside a spread.
+- In a component with a live prop, a use of the props object, or of a rest element that holds the live prop, other than `props.name` and `{...props}` in JSX. State passed to a component by a way the compiler does not follow.
+- A live value or a handler passed to a tag the compiler cannot follow, and a live value beside a spread of anything but the component's own props.
+- A handler given to a component in a client-list row, one given outside a component function, a default of a handler or an assignment to it, and a client function under a prop whose name does not start with `on`.
+- A spread that holds a live prop: before another spread, after an attribute of the same name, in a client-list row, on a tag held in a variable whose elements treat the name differently, or where the prop is `children`, `srcdoc`, the `value` of a `<select>` or `<textarea>`, or a `class` or `style` that is not a string.
+- A live prop or a handler given to a component whose root is another component is `SS1001`, as before: an instance needs an element of its own.
 - `$context`, `$context.live`, `$use` and `$store` outside the forms of [section 13](#13-shared-state), a live context read through a pattern, and a use of a store or of a live context in a component other than `name.field`, one read through `import * as` included. A `const` at module scope that only gives a store or a context another name, and an `export { cart }` of an imported one, stand for it. A store held in an object at module scope is not seen: a component that reads it there gets its build-time value.
 - On a component in a client-list row: children, JSX in a prop, a spread, `load`, a build-time context, and a component that has a branch (a `hidden` attribute does the same), another component, a `ref`, a `use` or another statement before its `return`, a rest element in the props of one that starts work, a derived constant read in the initialiser of a `$state`, that does not return one host element, or that has a `<tr>`, `<td>`, `<th>` or `<col>` without the parent the HTML parser would add, and a store of its own module that its code reaches. An `export default` function with no name is not a component outside a page, so a row cannot use it.
 - A default of a live prop that is not a literal.
 
 **From Milestone 9.** A spread attribute on a host element is built ([7.3](#73-attribute-values)). These are still refused by position, and no milestone is assigned to them:
 
-- A spread that reads state, and an attribute bound to state before a spread.
+- A spread that reads state, other than one of the component's own props, and an attribute bound to state before a spread.
 - A spread anywhere in a client-list row, or on the row of a projection.
 - A spread on an entry of `<Head>`, whose name decides what it replaces. An entry inside an expression replaces nothing, so it may have one.
 
@@ -2416,7 +2439,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 1. **The text wrapper.** [8.6](#86-text-bindings) adds a `<span>` for mixed text. It can affect `:first-child` and flex layouts. Whether to offer comment anchors as an opt-in for hosts known not to strip them.
 2. **State across hot reload.** The compiler knows each state variable's name and type, so keeping state when a component's client code changes is possible. Not in M2.
 3. **Replay for `load="interact"`.** Replaying the first click risks double activation of native behaviour (links, form submits, checkboxes). Left out until there is a safe rule.
-4. **Handlers across components** (`SS1201`). Passing a callback to a child is natural in JSX. Supporting it needs either cross-module compilation or a tiny event contract between roots. Live props ([8.12](#812-live-props)) already give the parent-to-child direction; this would be the reverse.
+4. **A live component whose root is another component** (`SS1001`). `<IconButton>` that returns `<Button {...props} />` cannot take a live prop or a handler. Supporting it needs two instances on one element, or a component that is compiled away.
 5. **CSS strategy default.** `split` can mean many small stylesheet requests on a component-heavy page. Whether to merge files under a size threshold.
 6. **Images.** No resizing or format conversion in version 1. This is the most likely first request from real sites.
 7. **Internationalisation.** Whether the `[locale]` pattern is enough or routing needs to know about languages (alternate links, per-locale 404s).
@@ -2732,3 +2755,6 @@ The owner asked for the answers below on 2026-12-27, except where one is marked 
 - **Its name on npm.** `create-stato-site`, with no scope, because `npx create-stato-site` and `npm create stato-site` need that name. Other packages keep the scope `@statosphere`.
 - **Its version.** Proposal: that of `statosphere`, published from the same tag, so that a site starts with the version its starter was tested with. The other option is a version and a tag of its own.
 - **The DOM of its tests.** Proposal: `jsdom`. In `happy-dom` 21.0.4 `textContent = 0` gives an empty text and `ariaPressed` sets no attribute, so correct components fail their tests.
+- **Handlers given to a component.** By the owner's decision of 2026-12-27 a component takes handlers and `SS1201` is retired. The parent leaves them on the child's root as a property, which costs no helper, no bit and nothing in the HTML, and the child reads them at each call, so a handler is never out of date ([9.1](#91-handlers)).
+- **Live props in a rest and in a spread.** By the same decision `{...rest}` and `{...props}` follow state. The parents say which names are live, so each becomes a binding of its own and the browser still never reads an object of attributes ([8.12](#812-live-props)).
+- **Budgets warn.** By the same decision `SS2060` is a warning, and a site accepts a size by raising its budget ([25.2](#252-site-budgets)).

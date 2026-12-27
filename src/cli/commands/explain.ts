@@ -23,6 +23,7 @@ function usesOf(component: ComponentModel, marker: number): string[] {
   const uses: [string, boolean][] = [
     ["binding", [...component.bindings, ...component.lists.flatMap(({ bindings }) => bindings)].some(({ element }) => element === marker)],
     ["handler", component.handlers.some(({ element }) => element === marker)],
+    ["given a handler", component.gives.some(({ element }) => element === marker)],
     ["ref", component.refs.some(({ elements }) => elements.includes(marker))],
     ["row", component.projections.some(({ element }) => element === marker) || component.lists.some(({ root }) => root === marker)],
     ["branch", [...component.conditionals, ...component.lists.flatMap(({ conditionals }) => conditionals)].some(({ sides }) => sides.some((side) => side.marker === marker))],

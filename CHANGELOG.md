@@ -2,6 +2,12 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A component takes handlers: `<Button onClick={() => count++}>`. It may call one, attach it to an element or pass it on. `SS1201` is retired.
+- `{...rest}` and `{...props}` may hold props that follow state, on an element and on a component.
+- A budget that is exceeded is a warning (`SS2060`) and no longer fails the build. A script that relied on the failure must read the diagnostics.
+
 ## 0.2.1 (2026-12-27)
 
 - The first version of `create-stato-site` on npm. 0.2.0 published `statosphere` alone, so `npx create-stato-site` works from this version. Nothing in `statosphere` itself changed.

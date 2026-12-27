@@ -1,4 +1,4 @@
-import { isMediaUrl, isUrlAttribute } from "../html-tables.ts";
+import { isMediaUrl, isUrlAttribute, spreadProblem } from "../html-tables.ts";
 import { isJsxAttribute, isJsxExpression, isJsxSelfClosingElement, isJsxSpreadAttribute, type JsxAttribute, type JsxSpreadAttribute, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, walk } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
 import { readMask } from "./classify.ts";
@@ -20,6 +20,8 @@ export function refuseHeadSpreads(work: Work): void {
 
 function targetOf(work: Work, opening: JsxTagged, spread: JsxSpreadAttribute, prop: string): BindingTarget | undefined {
   const lower = prop.toLowerCase();
+  const problem = (hostNames(work.tags, opening) ?? []).map((tag) => spreadProblem(tag, prop)).find((found) => found !== undefined);
+  if (problem !== undefined) refuse(work, spread, `A spread that holds the live prop \`${prop}\` (${problem})`);
   const control = oneAnswer(work, opening, (tag) => isControl(tag, lower), `\`${lower}\` bound to state`);
   if (control === undefined) return undefined;
   const tags = hostNames(work.tags, opening) ?? [];

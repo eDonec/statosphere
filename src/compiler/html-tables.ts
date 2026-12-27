@@ -536,3 +536,18 @@ export function decodeReferences(raw: string): string {
     return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
   });
 }
+
+const reservedNames: ReadonlySet<string> = new Set(compilerAttributes);
+const compiledNames: ReadonlySet<string> = new Set(["ref", "use", "load"]);
+const nameForm = /^[^\s"'<>/=\p{Cc}]+$/u;
+
+// Why a spread cannot hold an attribute of this name, on either side.
+export function spreadProblem(tag: string, name: string): string | undefined {
+  const html = reactAttributeNames.get(name);
+  if (html !== undefined) return `The name in HTML is \`${html}\``;
+  if (/^on/i.test(name)) return "A handler is written on the element itself, where the compiler can see it";
+  if (compiledNames.has(name)) return "It is read by the compiler, so it is written on the element itself";
+  if (reservedNames.has(name.toLowerCase())) return "The compiler owns this name. Use another one";
+  if (name === "value" && valueElements.has(tag)) return `The \`value\` of a \`<${tag}>\` is no attribute in HTML, so it is written on the element itself`;
+  return nameForm.test(name) ? undefined : "No attribute can have this name";
+}
