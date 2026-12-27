@@ -15,7 +15,7 @@ export interface Patcher<Instance extends Running> {
   runningOf(root: Element): Instance | undefined;
   pair(from: Node, to: Node): void;
   patch(from: Node, to: Node): void;
-  replace(from: Node, to: Node, resumed?: readonly Node[]): void;
+  replace(from: Node, to: Node, resumed?: ReadonlyMap<Node, Instance | undefined>): void;
   fill(live: Element, from: Node, to: Node): void;
 }
 
@@ -57,7 +57,7 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
   let before = new Map<string, Node>();
   let leaving: (() => Node | undefined)[] = [];
   let arrived: Element[] = [];
-  let again = new Set<Node | undefined>();
+  let again = new Map<Node | undefined, Instance | undefined>();
 
   const runningOf = (root: Element): Instance | undefined => roots.running.get(pairs.get(root) as Element);
 
@@ -115,14 +115,14 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     });
   };
 
-  const place = (node: Node, parent: Node, next: Node | null, resumed: readonly Node[]): void => {
+  const place = (node: Node, parent: Node, next: Node | null, resumed: ReadonlyMap<Node, Instance | undefined>): void => {
     if (refusesScripts && runs(node)) throw new Lost();
     const live = (parent.ownerDocument ?? (parent as Document)).importNode(node, true);
     const found = rootsIn(live);
     const places = holesIn(live);
     parent.insertBefore(live, next);
     pair(node, live);
-    for (const root of resumed) again.add(pairs.get(root));
+    for (const [root, old] of resumed) again.set(pairs.get(root), old);
     keepHoles(holesIn(node), places);
     arrived.push(...found);
   };
@@ -134,7 +134,7 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     else leaving.push(() => pairs.get(node));
   };
 
-  const replace = (from: Node, to: Node, resumed: readonly Node[] = []): void => {
+  const replace = (from: Node, to: Node, resumed: ReadonlyMap<Node, Instance | undefined> = new Map()): void => {
     const live = liveOf(from);
     const parent = live.parentNode;
     if (parent === null || (refusesScripts && runs(from))) throw new Lost();
@@ -150,12 +150,21 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     leaving.push(() => (from === to ? live : pairs.get(from)));
   };
 
-  const attachedIn = (from: Node, to: Node): Element[] => {
+  // A new root follows the old one with the same place among those of its component, when an edit left their number the same.
+  const attachedIn = (from: Node, to: Node): Map<Node, Instance | undefined> => {
     const old = rootsIn(from);
-    return rootsIn(to).filter((root, index) => {
-      const was = old[index];
-      return was !== undefined && was.getAttribute("data-c") === root.getAttribute("data-c") && runningOf(was) !== undefined;
+    const next = rootsIn(to);
+    const idOf = (root: Element): string | null => root.getAttribute("data-c");
+    const found = new Map<Node, Instance | undefined>();
+    next.forEach((root, index) => {
+      const like = (all: readonly Element[]): Element[] => all.filter((other) => idOf(other) === idOf(root));
+      const [before, after] = [like(old), like(next)];
+      const was = before.length === after.length ? before[after.indexOf(root)] : undefined;
+      const instance = was === undefined ? undefined : runningOf(was);
+      const same = old[index];
+      if (instance !== undefined || (same !== undefined && idOf(same) === idOf(root) && runningOf(same) !== undefined)) found.set(root, instance);
     });
+    return found;
   };
 
   const patchNode = (from: Node, to: Node): void => {
@@ -191,14 +200,14 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     if (next.length === shared) return;
     const after = end === undefined ? null : liveOf(end);
     if (after !== null && after.parentNode !== live) throw new Lost();
-    for (const extra of next.slice(shared)) place(extra, live, after, []);
+    for (const extra of next.slice(shared)) place(extra, live, after, new Map());
   };
 
   const starting = (from: Node): void => {
     before = new Map(holesIn(from).map((hole) => [hole.getAttribute("data-h") as string, hole]));
     leaving = [];
     arrived = [];
-    again = new Set();
+    again = new Map();
   };
 
   const finish = (): void => {
@@ -224,7 +233,7 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     fill(live, from, to) {
       starting(from);
       const mark = live.appendChild(live.ownerDocument.createComment(""));
-      for (const child of [...to.childNodes]) place(child, live, null, []);
+      for (const child of [...to.childNodes]) place(child, live, null, new Map());
       pairs.set(to, live);
       while (live.firstChild !== null && live.firstChild !== mark) live.firstChild.remove();
       mark.remove();

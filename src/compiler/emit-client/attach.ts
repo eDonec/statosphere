@@ -1,7 +1,7 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { sideOf } from "../analyse/branches.ts";
 import { isPassed, markerOf } from "../analyse/ids.ts";
-import type { Capture, ComponentModel, DerivedConstant, MarkedElement, Range, Ref } from "../analyse/model.ts";
+import type { Capture, ComponentModel, DerivedConstant, MarkedElement, ModuleModel, Range, Ref } from "../analyse/model.ts";
 import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
 import type { Splice } from "../splice.ts";
@@ -11,7 +11,7 @@ import { islandText, orderNames, writeListFunctions } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeGiven, writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
-import { liveRewrites, passesDown, receivesInPlace, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
+import { keepsSends, liveRewrites, passesDown, receivesInPlace, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
 import { keptStates, memberLocal, writeResources } from "./resource.ts";
 
 export const indent = "  ";
@@ -310,6 +310,22 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
 // What the build wrote for a prop with no value is not what the binding gives for it, so the first delivery writes them all.
 const keptProps = ({ receives }: ComponentModel): number => receives.reduce((all, { state }) => (state?.capture === undefined ? all : all | (1 << state.bit)), 0);
 
+// What an edit has to leave as it was for the next instance to take over the state of this one.
+function writeKept(out: Splice, component: ComponentModel, source: string, types: readonly Range[]): void {
+  const states = keptStates(component).filter((state) => memberOf(component, state) === undefined);
+  if (states.length === 0) return;
+  const text = ({ start, end }: Range): string => source.slice(start, end).replace(/\s+/g, " ");
+  const key = JSON.stringify([component.id, ...states.map(({ declaration }) => text(declaration)), ...types.map(text)]);
+  const names = states.map(({ local, name }) => local ?? name).join(", ");
+  const two = indent.repeat(2);
+  const mask = states.reduce((all, { bit }) => all | (1 << bit), 0);
+  out.insert(`${indent}$me.keep(${JSON.stringify(key)}, [${names}], () => [${names}], ($kept) => {\n${two}[${names}] = $kept;\n`);
+  if (hasDirty(component)) out.insert(`${two}$dirty |= ${mask};\n`);
+  if (keepsSends(component)) out.insert(`${two}$out |= ${(1 << component.channels.length) - 1};\n`);
+  if (needsFlush(component)) out.insert(`${two}$flush();\n`);
+  out.insert(`${indent}});\n`);
+}
+
 const coreName = ({ name, core }: ComponentModel, file: string): string => (core?.file === file ? `$${core.name}` : `$core_${name}`);
 
 export function coreImports(components: readonly ComponentModel[], file: string): string {
@@ -319,7 +335,7 @@ export function coreImports(components: readonly ComponentModel[], file: string)
     .join("");
 }
 
-export function writeAttach(out: Splice, component: ComponentModel, source: string, file: string): void {
+export function writeAttach(out: Splice, component: ComponentModel, source: string, { file, types }: ModuleModel): void {
   out.glue(component.fn.start);
   out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}) {\n`);
   if (component.core?.live === true) out.insert(`${indent}const $core = {};\n`);
@@ -329,6 +345,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeLiveState(out, component);
   writeChannels(out, component);
   if (component.dev) writeFreeze(out, component, indent);
+  if (component.dev) writeKept(out, component, source, types);
   const flush = needsFlush(component);
   if (hasDirty(component)) out.insert(`${indent}let $dirty = ${component.late ? keptProps(component) : 0};\n`);
   const locals = [...lifecycleLocals(component), ...(usesOld(component) ? ["$old"] : []), ...sharedLocals(component)];

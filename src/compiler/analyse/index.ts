@@ -1,5 +1,7 @@
 import { type Diagnostic, type DiagnosticDefinition, location } from "../diagnostics/index.ts";
 import {
+  isInterfaceDeclaration,
+  isTypeAliasDeclaration,
   type CallExpression,
   type ComponentFunction,
   declaredNames,
@@ -262,6 +264,7 @@ export interface ComponentWork {
 
 export interface ModuleWork {
   clientImports: Range[];
+  types: Range[];
   clientScope: Range[];
   clientExports: Range[][];
   clientOnlyImports: Range[];
@@ -411,7 +414,7 @@ export function analyse(input: AnalyseInput): Analysis {
     shared: new Map(),
     refAttributes: [],
     diagnostics: [],
-    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [] },
+    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
   };
   const finish = (): Analysis => ({
     source: input.tree.text,

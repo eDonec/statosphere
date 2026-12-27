@@ -27,6 +27,15 @@ const isKept = (page: Page): Promise<unknown> => page.evaluate("globalThis.kept 
 const add = (page: Page): Promise<void> => page.locator("#first button").click();
 const count = (page: Page) => page.locator("#first output");
 
+// Runs an edit and waits until it has put a new element in the place of this root.
+async function replaced(page: Page, selector: string, edit: () => void): Promise<void> {
+  const root = page.locator(selector).first();
+  await root.evaluate((element) => Object.assign(element, { old: true }));
+  edit();
+  await expect.poll(() => root.evaluate((element) => "old" in element)).toBe(false);
+  await expect(root).toHaveAttribute("data-enhanced", "");
+}
+
 test.beforeEach(async ({ page }, info) => {
   test.setTimeout(30_000);
   const files = info.title.includes("rule together") ? { ...hotFiles, ...utilityFiles } : info.title.endsWith("(shared)") ? sharedFiles : hotFiles;
@@ -63,13 +72,13 @@ test("a markup edit patches the page and keeps what it did not change", async ({
   expect(problems).toEqual([]);
 });
 
-test("a handler edit restarts that component only, with one listener", async ({ page }) => {
+test("a handler edit restarts that component only, with its state and one listener", async ({ page }) => {
   await add(page);
   await page.locator(".total").click();
-  project.edit("src/components/counter.tsx", "n += 1", "n += 10");
-  await expect(count(page)).toHaveText("0");
+  await replaced(page, "#first", () => project.edit("src/components/counter.tsx", "n += 1", "n += 10"));
+  await expect(count(page)).toHaveText("1");
   await add(page);
-  await expect(count(page)).toHaveText("10");
+  await expect(count(page)).toHaveText("11");
   await expect(page.locator(".outer b")).toHaveText("1");
   expect(await isKept(page)).toBe(true);
   expect(problems).toEqual([]);
@@ -96,13 +105,50 @@ test("moving a component down in its file keeps its state", async ({ page }) => 
 test("a component that holds elements of an enclosing component restarts both", async ({ page }) => {
   await page.locator(".total").click();
   await add(page);
-  project.edit("src/components/box.tsx", "shut = !shut", "shut = true");
-  await expect(page.locator(".outer b")).toHaveText("0");
-  await page.locator(".total").click();
+  await replaced(page, ".outer", () => project.edit("src/components/box.tsx", "shut = !shut", "shut = true"));
   await expect(page.locator(".outer b")).toHaveText("1");
+  await page.locator(".total").click();
+  await expect(page.locator(".outer b")).toHaveText("2");
   await page.locator(".shut").click();
   await expect(page.locator(".box i")).toHaveText("shut");
   await expect(count(page)).toHaveText("1");
+  expect(await isKept(page)).toBe(true);
+});
+
+test("an edit to the name, the type or the first value of the state resets it, and one to anything else keeps it", async ({ page }) => {
+  const edits: readonly (readonly [string, string, boolean])[] = [
+    ["<output>{n}</output>", "<output>{n}</output><i>new</i>", true],
+    ["let n = $state(0)", "let n = $state<number>(0)", false],
+    ["let n = $state<number>(0)", "let n = $state<number>(7)", false],
+    ["(n += 1)", "(n += 2)", true],
+    ["export function Counter", "export interface Kept { a: string }\nexport function Counter", false],
+  ];
+  for (const [from, to, kept] of edits) {
+    await add(page);
+    const before = await count(page).textContent();
+    await replaced(page, "#first", () => project.edit("src/components/counter.tsx", from, to));
+    if (kept) await expect(count(page)).toHaveText(before ?? "");
+    else await expect(count(page)).toHaveText(to.includes("(7)") || from === "export function Counter" ? "7" : "0");
+  }
+  expect(await isKept(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("state that holds an element is reset, and two instances never take each other's", async ({ page }) => {
+  project.edit("src/pages/index.tsx", '<Counter name="first" />', '<Counter name="first" /><Counter name="second" />');
+  await expect(page.locator("#second")).toHaveAttribute("data-enhanced", "");
+  await add(page);
+  await page.locator("#second button").click();
+  await page.locator("#second button").click();
+  await replaced(page, "#first", () => project.edit("src/components/counter.tsx", "n += 1", "n += 10"));
+  await expect(count(page)).toHaveText("1");
+  await expect(page.locator("#second output")).toHaveText("2");
+  await replaced(page, ".outer", () => project.edit("src/components/box.tsx", "let shut = $state(false)", "let shut = $state<unknown>(false)"));
+  await replaced(page, ".outer", () => project.edit("src/components/box.tsx", "(shut = !shut)", "(shut = document.body)"));
+  await page.locator(".outer .shut").click();
+  await expect(page.locator(".outer .box i")).toHaveText("shut");
+  await replaced(page, ".outer", () => project.edit("src/components/box.tsx", '"open"', '"wide"'));
+  await expect(page.locator(".outer .box i")).toHaveText("wide");
   expect(await isKept(page)).toBe(true);
 });
 
@@ -252,12 +298,11 @@ test("an edit restarts a lazy root that has attached at once, and only that one"
   await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
   await add(page);
   await page.mouse.move(0, 0);
-  project.edit("src/components/counter.tsx", "n += 1", "n += 10");
-  await expect(count(page)).toHaveText("0");
-  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  await replaced(page, "#first", () => project.edit("src/components/counter.tsx", "n += 1", "n += 10"));
+  await expect(count(page)).toHaveText("1");
   await expect(page.locator("#second")).not.toHaveAttribute("data-enhanced");
   await page.locator("#first button").dispatchEvent("click");
-  await expect(count(page)).toHaveText("10");
+  await expect(count(page)).toHaveText("11");
   expect(await isKept(page)).toBe(true);
   expect(problems).toEqual([]);
 });
@@ -267,7 +312,7 @@ test("an attached lazy root whose markup changes, alone or with its handler, is 
   await page.locator("#first").hover();
   await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
   await page.mouse.move(0, 0);
-  const steps = [["<output>", '<i class="mark">x</i><output>', "1"], ["<button onClick={() => (n += 1)}>Add</button>", '<button class="more" onClick={() => (n += 5)}>Add</button>', "5"]] as const;
+  const steps = [["<output>", '<i class="mark">x</i><output>', "1"], ["<button onClick={() => (n += 1)}>Add</button>", '<button class="more" onClick={() => (n += 5)}>Add</button>', "6"]] as const;
   for (const [from, to, total] of steps) {
     project.edit("src/components/counter.tsx", from, to);
     await expect(page.locator(total === "1" ? "#first .mark" : "#first .more")).toHaveCount(1);
@@ -330,9 +375,8 @@ test("an edit to AmbientVideo on the example site's media page swaps the attache
   await expect(eager.getByRole("button")).toHaveAttribute("aria-pressed", "true");
   await page.evaluate("globalThis.kept = true");
   await waiting.evaluate((root) => Object.assign(root, { same: true }));
-  project.edit("src/components/ambient-video.tsx", "(paused = !paused)", "(paused = true)");
-  await expect(eager.getByRole("button")).toHaveAttribute("aria-pressed", "false");
-  await expect(eager).toHaveAttribute("data-enhanced", "");
+  await replaced(page, "#eager figure", () => project.edit("src/components/ambient-video.tsx", "(paused = !paused)", "(paused = true)"));
+  await expect(eager.getByRole("button")).toHaveAttribute("aria-pressed", "true");
   await expect(waiting).not.toHaveAttribute("data-enhanced");
   expect(await waiting.evaluate((root) => "same" in root)).toBe(true);
   await waiting.scrollIntoViewIfNeeded();
@@ -353,9 +397,8 @@ test("an edit to the error text of Signup on the example site's media page resta
   await page.evaluate("globalThis.kept = true");
   await eager.locator("input").press("Enter");
   await expect(eager.getByRole("alert")).toHaveText('"" is not an email address');
-  project.edit("src/components/signup.tsx", "is not an email address", "has no @ sign");
-  await expect(page.locator("p.error")).toHaveCount(0);
-  await expect(eager).toHaveAttribute("data-enhanced", "");
+  await replaced(page, "#eager form", () => project.edit("src/components/signup.tsx", "is not an email address", "has no @ sign"));
+  await expect(page.locator("p.error")).toHaveText('"" is not an email address');
   await expect(waiting).not.toHaveAttribute("data-enhanced");
   await waiting.scrollIntoViewIfNeeded();
   await expect(waiting).toHaveAttribute("data-enhanced", "");
@@ -383,6 +426,9 @@ test("an edit to the people table of the example site puts its rows back and swa
   await page.getByRole("button", { name: "name" }).click();
   await expect(names.first()).toHaveText("Tony Hoare");
   project.edit("src/components/people-table.tsx", "const size = 5;", "const size = 3;");
+  await expect(names).toHaveCount(3);
+  await expect(names.first()).toHaveText("Tony Hoare");
+  await page.getByRole("button", { name: "name" }).click();
   await expect(names).toHaveText(["Ada Lovelace", "Alan Turing", "Annie Easley"]);
   await expect(table).toHaveAttribute("data-enhanced", "");
   project.edit("src/pages/people.tsx", "Ada Lovelace", "Ada King");
@@ -404,11 +450,11 @@ test("a component that holds a branch of an enclosing component restarts both", 
   await expect(tips).toHaveAttribute("data-enhanced", "");
   await tips.locator(".tip").click();
   await expect(tips.locator("em")).toHaveText("Hint");
-  project.edit("src/components/box.tsx", "shut = !shut", "shut = true");
-  await expect(tips.locator("em")).toHaveCount(0);
-  await tips.locator(".tip").click();
+  await replaced(page, ".tips", () => project.edit("src/components/box.tsx", "shut = !shut", "shut = true"));
   await expect(tips.locator("em")).toHaveText("Hint");
-  project.edit("src/components/tips.tsx", "<em>Hint</em>", "<em>Better</em>");
+  await tips.locator(".tip").click();
+  await expect(tips.locator("em")).toHaveCount(0);
+  await replaced(page, ".tips", () => project.edit("src/components/tips.tsx", "<em>Hint</em>", "<em>Better</em>"));
   await expect(tips.locator("em")).toHaveCount(0);
   await tips.locator(".tip").click();
   await expect(tips.locator("em")).toHaveText("Better");
@@ -517,7 +563,7 @@ test("three edits leave one of each thing a `$client` body set up, and a page's 
   expect(problems).toEqual([]);
 });
 
-test("an edit undoes what a handler, the code after an `await` and an effect started", async ({ page }) => {
+test("an edit undoes what a handler and the code after an `await` started, and an effect starts again from the kept state", async ({ page }) => {
   await page.route("**/late", (route) => route.fulfill({ body: "" }));
   await openProbe(page);
   const started = ["click", "effect", "failed", "late"];
@@ -525,7 +571,7 @@ test("an edit undoes what a handler, the code after an `await` and an effect sta
   await expect(page.locator(".one output")).toHaveText("1");
   await expect.poll(() => working(page)).toEqual([...each("one", "v1", started), ...each("two", "v1"), ...others()].sort());
   await toVersion(page, 1);
-  expect(await working(page)).toEqual([...each("one", "v2"), ...each("two", "v2"), ...others()].sort());
+  expect(await working(page)).toEqual([...each("one", "v2", ["effect"]), ...each("two", "v2"), ...others()].sort());
   expect(await isKept(page)).toBe(true);
 });
 
@@ -663,8 +709,9 @@ test("components that share a value still do after an edit to one of them, and t
 
   await page.locator(".choose").click();
   await expect(page.locator(".shown")).toHaveText("b");
-  project.edit("src/components/pick.tsx", 'pick.at = "b"', 'pick.at = "c"');
-  await expect(page.locator(".shown")).toHaveText("a");
+  await replaced(page, ".picker", () => project.edit("src/components/pick.tsx", 'pick.at = "b"', 'pick.at = "c"'));
+  await expect(page.locator(".shown")).toHaveText("b");
+  await expect(page.locator(".choose")).toHaveText("b");
   await page.locator(".choose").click();
   await expect(page.locator(".shown")).toHaveText("c");
 
@@ -683,8 +730,7 @@ test("an edit to a component that a list's rows hold reaches each row once (shar
   await likes.nth(1).click();
   await expect(likes).toHaveText(["a 0", "b 1"]);
   project.edit("src/components/like.tsx", "n += 1", "n += 10");
-  await expect(likes).toHaveText(["a 0"]);
-  await page.locator(".more").click();
+  await expect(likes).toHaveText(["a 0", "b 0"]);
   await likes.nth(0).click();
   await likes.nth(1).click();
   await likes.nth(1).click();
@@ -723,10 +769,10 @@ test("an edit stops what the rows of a list had started, and starts it again onc
   await page.evaluate("globalThis.heard = new Set(); document.addEventListener('beat', (event) => globalThis.heard.add(event.detail))");
   await expect.poll(() => page.evaluate("[...globalThis.heard].sort().join()")).toBe("x1,y1");
   project.edit("src/components/beat.tsx", "name + 1", "name + 2");
-  await expect(beats).toHaveText(["x1a"]);
-  await page.evaluate("globalThis.heard.clear()");
   await expect.poll(() => page.evaluate("globalThis.heard.has('x2')")).toBe(true);
-  expect(await page.evaluate("[...globalThis.heard].join()")).toBe("x2");
+  await expect(beats).toHaveText(["x1a", "y1a"]);
+  await page.evaluate("globalThis.heard.clear()");
+  await expect.poll(() => page.evaluate("[...globalThis.heard].sort().join()")).toBe("x2,y2");
   expect(problems).toEqual([]);
 });
 

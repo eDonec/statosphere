@@ -13,16 +13,20 @@ export interface RootsOptions<Instance extends Running> {
   // Whether the attach function of a component is here, so that a root can start at once.
   isReady(id: string): boolean;
   fetch(id: string): Promise<void>;
-  start(root: Element): Instance | undefined;
+  // `old` is the instance whose place this one takes after an edit.
+  start(root: Element, old?: Instance): Instance | undefined;
   // Where a branch can show a root later, and whether a root is there now.
   within(): Element | Document;
   holds(root: Element): boolean;
 }
 
+// The roots to start at once, whatever their strategy, each with the instance it follows.
+export type Resumed<Instance> = ReadonlyMap<Node | undefined, Instance | undefined>;
+
 export interface Roots<Instance extends Running> {
   readonly running: ReadonlyMap<Element, Instance>;
   readonly waiting: ReadonlyMap<Element, AbortController>;
-  attach(roots: readonly Element[], resumed?: ReadonlySet<Node | undefined>): void;
+  attach(roots: readonly Element[], resumed?: Resumed<Instance>): void;
   // The nearest root around one when it started, which still tells once a branch has taken it out of the page.
   above(root: Element): Element | undefined;
   // Without a node, every root, also one that a script took out of the document.
@@ -51,14 +55,14 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     return false;
   };
 
-  const attachNow = (root: Element): void => {
+  const attachNow = (root: Element, old?: Instance): void => {
     if (!holds(root)) {
       seen.delete(root);
       return;
     }
     const parent = root.parentElement?.closest("[data-c]");
     if (parent) parents.set(root, parent);
-    const instance = start(root);
+    const instance = start(root, old);
     if (instance !== undefined) running.set(root, instance);
   };
 
@@ -68,19 +72,19 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     return stop;
   };
 
-  const attachWaiting = (root: Element, stop: AbortController): void => {
+  const attachWaiting = (root: Element, stop: AbortController, old?: Instance): void => {
     if (stop.signal.aborted) return;
     waiting.delete(root);
     stop.abort();
-    attachNow(root);
+    attachNow(root, old);
   };
 
   // A context is read from the root around, which must have attached first, so these keep the order of the document.
-  const attachTogether = async (roots: readonly Element[]): Promise<void> => {
+  const attachTogether = async (roots: readonly Element[], resumed: Resumed<Instance>): Promise<void> => {
     const stops = roots.map(wait);
     await Promise.all([...new Set(roots.map(idOf))].map((id) => fetch(id).catch(reportError)));
     roots.forEach((root, index) => {
-      attachWaiting(root, stops[index] as AbortController);
+      attachWaiting(root, stops[index] as AbortController, resumed.get(root));
     });
   };
 
@@ -125,14 +129,14 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     }
   };
 
-  const attach = (roots: readonly Element[], resumed: ReadonlySet<Node | undefined> = new Set()): void => {
+  const attach = (roots: readonly Element[], resumed: Resumed<Instance> = new Map()): void => {
       for (const root of roots) seen.add(root);
       const eager = roots.filter((root) => !root.hasAttribute("data-l") || resumed.has(root));
       const ready = eager.every((root) => isReady(idOf(root)));
-      if (!ready) eagerDone = Promise.all([eagerDone, attachTogether(eager)]);
+      if (!ready) eagerDone = Promise.all([eagerDone, attachTogether(eager, resumed)]);
       for (const root of roots) {
         if (!eager.includes(root)) attachLater(root, root.getAttribute("data-l") as string);
-        else if (ready) attachNow(root);
+        else if (ready) attachNow(root, resumed.get(root));
       }
   };
 

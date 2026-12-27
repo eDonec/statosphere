@@ -71,7 +71,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
     .filter((component) => component.live)
     .forEach((component, index) => {
       if (index > 0 || before > 0) out.insert("\n");
-      writeAttach(out, component, source, model.file);
+      writeAttach(out, component, source, model);
     });
   const { text, ranges } = out.finish();
   return { code: text, ranges };
