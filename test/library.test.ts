@@ -190,6 +190,12 @@ describe("what the options of a library change", () => {
   });
 });
 
+test("a component over its budget is a warning, and the library is written", async () => {
+  const result = await build({ root: site("library-budget", libraryFiles(blocks, "budgets: { component: 40 }")) });
+  assert.deepEqual([...new Set(result.diagnostics.map(({ code, severity }) => `${code} ${severity}`))], ["SS2060 warning"]);
+  assert.equal(result.ok, true);
+});
+
 describe("what a library build refuses", () => {
   test("a stylesheet that only a module without components imports, with css: split", async () => {
     const files = libraryFiles({ ...blocks, "src/index.ts": `import "./all.css";\nexport { Page } from "./page";\n`, "src/all.css": "p { margin: 0 }\n" });
@@ -209,12 +215,6 @@ describe("what a library build refuses", () => {
     const result = await build({ root });
     assert.deepEqual([result.ok, result.diagnostics.map(({ code }) => code)], [false, ["SS1001"]]);
     assert.ok(existsSync(join(root, "dist", "kept.txt")));
-  });
-
-  test("a component over its budget", async () => {
-    const result = await build({ root: site("library-budget", libraryFiles(blocks, "budgets: { component: 40 }")) });
-    assert.deepEqual([...new Set(result.diagnostics.map(({ code }) => code))], ["SS2060"]);
-    assert.equal(result.ok, false);
   });
 
   test("an output folder that holds an entry", async () => {

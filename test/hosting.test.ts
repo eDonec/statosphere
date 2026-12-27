@@ -374,14 +374,15 @@ describe('scripts: "inline"', () => {
   });
 });
 
-test("each budget is reported once for a page file, for its largest page", async () => {
+test("each budget is a warning, reported once for a page file, for its largest page", async () => {
   const root = site("hosting-budgets", "budgets: { component: 10, pageJs: 10, pageHtml: 10, captures: 10 }", {
     "src/pages/items/[id].tsx": 'export const paths = () => ["a", "b", "c"].map((id) => ({ params: { id } }));\n\nexport default function Item({ params }: { params: { id: string } }) {\n  return <p>{params.id.repeat(3)}</p>;\n}\n',
   });
   writeFileSync(join(root, "src/pages/index.tsx"), (pages["src/pages/index.tsx"] ?? "").replace("start={3}", "start={123456789012345}"));
   const { diagnostics, ok } = await build({ root, workers: 2 });
-  assert.equal(ok, false);
-  assert.ok(diagnostics.every(({ code }) => code === "SS2060"));
+  assert.equal(ok, true);
+  assert.ok(existsSync(join(root, "dist", "index.html")));
+  assert.ok(diagnostics.every(({ code, severity }) => code === "SS2060" && severity === "warning"));
   const found = diagnostics.map(({ message, file }) => `${/`(component|pageJs|pageHtml|captures)` of/.exec(message)?.[1]} ${file}`);
   assert.deepEqual(found.sort(), [
     "captures src/pages/index.tsx",

@@ -235,7 +235,7 @@ export default defineConfig({
 | `css`            | `"split"`     | `"split"` or `"site"` ([section 15.1](#151-css))                                                         |
 | `target`         | `"es2022"`    | Passed to esbuild                                                                                        |
 | `csp`            | see 17.6      | Content Security Policy directives, each a string or `false` to remove it, or `false` for no policy      |
-| `budgets`        | see 25        | Byte limits that fail the build. A key left out keeps its default                                        |
+| `budgets`        | see 25        | Byte limits the build warns about. A key left out keeps its default                                      |
 | `redirects`      | `{}`          | Map of old path to new path or URL                                                                       |
 | `links`          | `"error"`     | What to do about a broken internal link: `"error"`, `"warn"`, `"off"`                                    |
 | `load`           | see 10.3      | `{ visibleMargin, idleTimeout }`: a margin in the syntax of `IntersectionObserver`'s `rootMargin` (lengths in `px` or `%`), and a whole number of milliseconds of at least 0 |
@@ -251,7 +251,7 @@ The config file is bundled with esbuild on its own, before the site's builds, so
 | Command                | Does                                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------------------------- |
 | `stato dev`            | Starts the dev server ([section 18](#18-dev-server))                                              |
-| `stato build`          | Writes `outDir`. Prints a size report per page. Exits non-zero on any error or exceeded budget    |
+| `stato build`          | Writes `outDir`. Prints a size report per page. Exits non-zero on any error                       |
 | `stato preview`        | Serves `outDir`. `--level 0`, `1` or `2` emulates a host level ([section 19.1](#191-host-levels)) |
 | `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output                 |
 | `stato explain <name>` | Prints one component's server module, client module, markers and captures. Answers "what ships?"  |
@@ -1876,7 +1876,7 @@ The transform is the same. These are the only differences:
 | Entry is a served file that includes the dev client | Inline or hashed entry  |
 | No CSP hashes; a permissive dev policy              | Hashed policy           |
 | No speculation rules                                | Written with `speculation: true` |
-| Budgets are reported by `?explain`, not enforced    | Budgets fail the build  |
+| Budgets are reported by `?explain`                  | Budgets warn (`SS2060`) |
 
 `stato preview` serves a real build, for checking anything on the right-hand side.
 
@@ -2020,7 +2020,7 @@ StatoSphere does not upload the output. Any tool that does should follow this or
 
 ## 20. Diagnostics
 
-Every diagnostic has a code, a one-line message, the source location and a suggested fix. Codes are stable. `1xxx` are compile errors, `2xxx` build errors found while rendering, `3xxx` warnings and `4xxx` dev run-time checks ([18.4](#184-dev-checks)). Two `1xxx` codes, `SS1120` and `SS1320`, are reported at build render, because they depend on what a component outputs. A syntax error is TypeScript's own: it stops the build with TypeScript's message at its place in the source, and has no `SS` code.
+Every diagnostic has a code, a one-line message, the source location and a suggested fix. Codes are stable. `1xxx` are compile errors, `2xxx` build errors found while rendering, `3xxx` warnings and `4xxx` dev run-time checks ([18.4](#184-dev-checks)). `SS2060` keeps its number and is a warning, because a site may accept a size over its budget ([25.2](#252-site-budgets)). Two `1xxx` codes, `SS1120` and `SS1320`, are reported at build render, because they depend on what a component outputs. A syntax error is TypeScript's own: it stops the build with TypeScript's message at its place in the source, and has no `SS` code.
 
 | Code     | Meaning                                                                                           |
 | -------- | ------------------------------------------------------------------------------------------------- |
@@ -2249,7 +2249,7 @@ Measured in Milestone 6 (2026-12-23, esbuild 0.28.2): 251 bytes for `Stepper` an
 
 ### 25.2 Site budgets
 
-`budgets` in config fails the build with `SS2060` when exceeded. Sizes are gzip. A budget that several pages of one page file exceed is reported once, for the largest.
+A value over its key in `budgets` is the warning `SS2060`. The build succeeds. A site accepts a size by raising the key in its config, and the warning goes. Sizes are gzip. A budget that several pages of one page file exceed is reported once, for the largest.
 
 | Key         | Default | Applies to                                |
 | ----------- | ------- | ----------------------------------------- |
