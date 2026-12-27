@@ -14,10 +14,10 @@ const parent = (inside: string, before = ""): string =>
 
 const refused: readonly (readonly [string, string, string])[] = [
   ["a default of the whole props", child("{ n }: { n: number } = { n: 1 }"), "A default for the whole props of a component with a live prop"],
-  ["the rest of the props used whole", child("{ ...all }: { n: number }", "<b>{Object.keys(all).length + all.n}</b>"), "A use of `all` other than `all.name` and `{...all}` in a component with a live prop"],
+  ["the rest of the props used whole", child("{ ...all }: { n: number }", "<b>{Object.keys(all).length + all.n}</b>"), "A use of `all` other than `all.name` and `{...all}` in a component with a live prop or a handler"],
   ["a pattern under a live prop", child("{ n: { a } }: { n: { a: string } }", "<b>{a}</b>", "n={count}", "{ a: string }", '{ a: "" }'), "A pattern in place of the name of the live prop `n`"],
   ["a computed default", child("{ n = Date.now() }: { n?: number }"), "A default of the live prop `n` that is not a literal"],
-  ["the props object used whole", child("props: { n: number }", "<b>{Object.keys(props).length + props.n}</b>"), "A use of `props` other than `props.name` and `{...props}` in a component with a live prop"],
+  ["the props object used whole", child("props: { n: number }", "<b>{Object.keys(props).length + props.n}</b>"), "A use of `props` other than `props.name` and `{...props}` in a component with a live prop or a handler"],
   ["two returns", child("{ n }: { n: number }", "<b>{n}</b>;\n  return <i>{n}</i>"), "A live component with more than one `return`"],
   ["state in a `key` of a component", parent("<Child key={count} n={1} />"), "State read in the `key` attribute, which only the build evaluates,"],
   ["a tag in a variable", parent("<Any n={count} />", "const Any = Child;"), "State passed to `<Any>`, a tag whose component the compiler cannot find,"],

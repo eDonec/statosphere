@@ -5,7 +5,6 @@ import {
   declaredNames,
   functionNameOf,
   handlerIn,
-  isHandlerProp,
   type Identifier,
   identifiersIn,
   importedAs,
@@ -212,7 +211,7 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       const inner = unwrap(given);
       const place = placeOf(tree, file, opening, `${prop}={…}`);
       const { written, props } = handlerIn(attribute);
-      if (written || (isHandlerProp(prop) && props.length > 0)) {
+      if (written || props.length > 0) {
         found.push({ ...on, prop, place, value: props.map((name) => ({ kind: "prop", name })), row: rowOf(), ...(written && { handler: true }) });
         continue;
       }

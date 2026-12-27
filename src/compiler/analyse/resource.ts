@@ -107,7 +107,7 @@ function memberOwn(work: Work, component: ComponentWork, resource: ResourceWork,
     const state = component.states.find((found) => found.name === `${resource.name}.${member}`);
     return state && { kind: "state", state };
   }
-  if (!isCallee(access) && !isHandlerValue(access)) refuse(work, access, "The `refresh` of a resource named as a value outside an `on*` attribute");
+  if (!isCallee(access) && !isHandlerValue(access)) refuse(work, access, "The `refresh` of a resource named as a value that is not the whole of an `on*` attribute");
   return { kind: "refresh", resource };
 }
 

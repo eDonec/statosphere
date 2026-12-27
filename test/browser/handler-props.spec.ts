@@ -75,6 +75,23 @@ export function Fields() {
   );
 }
 `,
+  "src/components/echo.tsx": `import { Button } from "./button.tsx";
+export function Leaf({ tone = "plain", ...rest }: { tone?: string; hidden?: boolean }) {
+  return <i class="leaf" {...rest} title={tone}>leaf</i>;
+}
+export function Card({ ...rest }: { tone?: string }) {
+  let count = $state(0);
+  return <div class="tones"><button type="button" onClick={() => count++}>{count}</button><Leaf {...rest} hidden={count > 9} /></div>;
+}
+export function Fallback({ onSave }: { onSave?: () => void }) {
+  return <div class="fallback"><Button onClick={onSave ?? (() => (document.title = "fallback"))}>Save</Button></div>;
+}
+export function Echo() {
+  let tone = $state("a");
+  return <div><button type="button" class="tone" onClick={() => (tone += "b")}>{tone}</button><Card tone={tone} /></div>;
+}
+`,
+  "src/pages/echo.tsx": 'import { Card, Echo, Fallback } from "../components/echo.tsx";\nexport default function Page() {\n  return <main><Card /><Echo /><Fallback /></main>;\n}\n',
   "src/pages/index.tsx": page("Buttons"),
   "src/pages/fields.tsx": page("Fields"),
   "src/pages/still.tsx": 'import { Button, Card, Relay } from "../components/button.tsx";\nexport default function Page() {\n  return <main><Button title="x">Still</Button><Card heading="Card" /><Relay /></main>;\n}\n',
@@ -185,6 +202,19 @@ test("a field given its value and its handler is controlled, spread or not", asy
   await spread.fill("/next/");
   await expect(tab.locator("main a")).toHaveAttribute("href", "/next/");
   await expect(tab.locator(".size")).toHaveText("12");
+  expect(errors).toEqual([]);
+});
+
+test("what a parent leaves out keeps its default, and a handler of the child's own answers", async ({ page: tab }) => {
+  const errors = await open(tab, "echo/");
+  const leaf = tab.locator(".leaf");
+  await tab.locator(".tones button").first().click();
+  await expect(tab.locator(".tones button").first()).toHaveText("1");
+  await expect(leaf.first()).toHaveAttribute("title", "plain");
+  await tab.locator(".tone").click();
+  await expect(leaf.nth(1)).toHaveAttribute("title", "ab");
+  await tab.locator(".fallback button").click();
+  await expect(tab).toHaveTitle("fallback");
   expect(errors).toEqual([]);
 });
 

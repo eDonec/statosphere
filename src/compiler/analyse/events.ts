@@ -4,6 +4,7 @@ import {
   type ArrowFunction,
   attributeValue,
   type FunctionExpression,
+  handlerAt,
   handlerIn,
   identifiersIn,
   isArrowFunction,
@@ -34,7 +35,7 @@ import type { Names } from "./captures.ts";
 import { assignmentOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { type ComponentWork, contains, type HandlerOrigin, type HostElement, liveComponents, rangeOf, refuse, reportAt, type TakenWork, type Work } from "./index.ts";
-import { checkBefore, heldBy, isGiven } from "./live-props.ts";
+import { checkBefore, givenTo, heldBy, isGiven } from "./live-props.ts";
 import { factOf } from "./load.ts";
 import type { Given, Handler, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
@@ -116,9 +117,14 @@ export function findGiven(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { gives, syntax } = component;
     const rows = syntax.bindings.flatMap(({ clientList }) => (clientList === undefined ? [] : [clientList.row]));
+    const followed = givenTo(work, component.fn);
+    const isFollowed = (prop: string): boolean => followed?.get(prop)?.handler === true;
+    const refuseInRow = (at: Node, opening: JsxTagged): void => {
+      if (rows.some((row) => contains(row, opening))) refuse(work, at, `A handler passed to \`<${jsxTagName(opening)}>\` in a client-list row`);
+    };
     const add = (at: Node, opening: JsxTagged, given: Given): void => {
       const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
-      if (rows.some((row) => contains(row, element))) refuse(work, at, `A handler passed to \`<${jsxTagName(opening)}>\` in a client-list row`);
+      refuseInRow(at, opening);
       gives.push(given);
       syntax.givenFor.set(given, element);
     };
@@ -127,11 +133,12 @@ export function findGiven(work: Work, names: Names): void {
       const opening = attribute.parent.parent as JsxTagged;
       const prop = jsxAttributeName(attribute);
       const fact = factOf(work, opening);
+      refuseInRow(attribute, opening);
       if (fact?.handlers.includes(prop) !== true) {
-        if (!handlerIn(attribute).written) continue;
+        if (!handlerIn(attribute).written && (fact !== undefined || !handlerIn(attribute).props.some(isFollowed))) continue;
         refuse(work, attribute, fact === undefined ? `A handler passed to \`<${jsxTagName(opening)}>\`, a tag whose component the compiler cannot find,` : `A handler passed as \`${prop}\` to \`<${jsxTagName(opening)}>\`, whose use of it the compiler cannot follow,`);
       }
-      checkBefore(work, attribute, opening.attributes.properties.filter(isJsxSpreadAttribute).filter((spread) => heldBy(component, spread)?.handlers.includes(prop) === true));
+      checkBefore(work, component, attribute, opening.attributes.properties.filter(isJsxSpreadAttribute).filter((spread) => heldBy(component, spread)?.handlers.includes(prop) === true));
       const inner = unwrap(value);
       const resource = refreshOf(names, inner);
       const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && names.get(inner)?.own?.kind === "function");
@@ -143,7 +150,10 @@ export function findGiven(work: Work, names: Names): void {
       if (isHostElement(work.tags, opening)) continue;
       const written = opening.attributes.properties.filter(isJsxAttribute).map(jsxAttributeName);
       for (const spread of opening.attributes.properties) {
-        const taken = heldBy(component, spread)?.handlers.filter((prop) => !written.includes(prop) && factOf(work, opening)?.handlers.includes(prop) === true) ?? [];
+        const fact = factOf(work, opening);
+        const held = heldBy(component, spread)?.handlers.filter((prop) => !written.includes(prop)) ?? [];
+        if (fact === undefined && held.some(isFollowed)) refuse(work, spread, `A handler passed to \`<${jsxTagName(opening)}>\`, a tag whose component the compiler cannot find,`);
+        const taken = held.filter((prop) => fact?.handlers.includes(prop) === true);
         for (const prop of taken) add(spread, opening, { element: -1, prop, value: rangeOf(spread), source: { kind: "given", prop } });
       }
     }
@@ -191,7 +201,6 @@ function takenAt(names: Names, value: Node): TakenWork | undefined {
   return own?.kind === "given" ? own.taken : undefined;
 }
 
-// A spread of the props attaches each handler that a parent gives and the element does not write itself.
 function spreadHandlers(work: Work, component: ComponentWork): void {
   if (component.takes.length === 0) return;
   const { handlers, syntax } = component;
@@ -204,7 +213,7 @@ function spreadHandlers(work: Work, component: ComponentWork): void {
       for (const prop of held.handlers) {
         const same = written.find((attribute) => jsxAttributeName(attribute).toLowerCase() === prop.toLowerCase());
         if (same !== undefined) {
-          checkBefore(work, same, [held.spread]);
+          checkBefore(work, component, same, [held.spread]);
           continue;
         }
         const handler = givenHandler(prop, prop);
@@ -261,6 +270,8 @@ export function findHandlers(work: Work, names: Names): void {
         handler = givenHandler(attribute, taken.prop);
         syntax.direct.add(handler);
       }
+      // A row gives its components no handler, so this one is absent there.
+      if (handler === undefined && work.input.part !== undefined && handlerAt(value) !== undefined) continue;
       if (handler === undefined) {
         reportAt(work, ss1200, found.value ?? found.attribute, attribute);
         continue;

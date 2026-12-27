@@ -2,12 +2,14 @@ import { readsBuiltContext } from "./shared.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1141 from "../diagnostics/ss1141.ts";
 import {
+  attributeValue,
   type BindingElement,
   type ComponentFunction,
   functionNameOf,
   handlerIn,
   handlerProps,
-  isHandlerProp,
+  handlerAt,
+  isHandlerName,
   isBindingElement,
   isIdentifier,
   isJsxAttribute,
@@ -20,6 +22,7 @@ import {
   type JsxAttribute,
   type JsxSpreadAttribute,
   jsxOpenings,
+  propAt,
   propsBase,
   type JsxTagged,
   jsxAttributeName,
@@ -83,19 +86,30 @@ function propsRead(work: Work, fn: ComponentFunction): string[] {
 
 function readTaken(work: Work, component: ComponentWork): void {
   const { fn, syntax } = component;
-  const texts = new Map(handlerProps(fn));
-  const passed = [...jsxOpenings(fn)].flatMap(({ attributes }) => attributes.properties.filter(isJsxAttribute)).filter((attribute) => isGiven(work, component, attribute));
-  for (const prop of passed.flatMap((attribute) => handlerIn(attribute).props)) if (!texts.has(prop)) texts.set(prop, "");
-  const pattern = fn.parameters[0]?.name;
-  for (const prop of splitFollowed(givenTo(work, fn)).handlers) if (!texts.has(prop)) texts.set(prop, "");
-  for (const [prop, text] of [...texts].sort(([one], [other]) => (one < other ? -1 : 1))) {
-    const taken: TakenWork = { prop, text, reads: [] };
+  const props = new Set([...handlerProps(fn).keys(), ...splitFollowed(givenTo(work, fn)).handlers]);
+  for (const attribute of jsxOpenings(fn).flatMap(({ attributes }) => attributes.properties.filter(isJsxAttribute))) {
+    const attached = isHostElement(work.tags, attribute.parent.parent as JsxTagged) && isHandlerName(jsxAttributeName(attribute)) ? handlerAt(attributeValue(attribute)) : undefined;
+    if (attached !== undefined) props.add(attached);
+    else if (isGiven(work, component, attribute)) for (const prop of handlerIn(attribute).props) props.add(prop);
+  }
+  for (const prop of [...props].sort()) {
+    const taken: TakenWork = { prop, reads: [] };
     component.takes.push(taken);
-    const element = pattern !== undefined && isObjectBindingPattern(pattern) ? pattern.elements.find((entry) => keyOf(entry) === prop) : undefined;
+    const element = elementFor(fn, prop);
     if (element === undefined) continue;
-    if (element.initializer !== undefined) refuse(work, element.initializer, `A default of the handler \`${prop}\`${passedTo(work, fn, prop)}`);
+    refuseDefault(work, fn, prop);
     syntax.own.set(element.getStart(), { kind: "given", taken });
   }
+}
+
+function elementFor(fn: ComponentFunction, prop: string): BindingElement | undefined {
+  const pattern = fn.parameters[0]?.name;
+  return pattern !== undefined && isObjectBindingPattern(pattern) ? pattern.elements.find((entry) => keyOf(entry) === prop) : undefined;
+}
+
+function refuseDefault(work: Work, fn: ComponentFunction, prop: string): void {
+  const value = elementFor(fn, prop)?.initializer;
+  if (value !== undefined) refuse(work, value, `A default of the handler \`${prop}\`${passedTo(work, fn, prop)}`);
 }
 
 const keyOf = ({ propertyName, name, dotDotDotToken }: BindingElement): string | undefined => {
@@ -103,16 +117,18 @@ const keyOf = ({ propertyName, name, dotDotDotToken }: BindingElement): string |
   return dotDotDotToken === undefined && key !== undefined && (isIdentifier(key) || isStringLiteral(key)) ? key.text : undefined;
 };
 
-// Whether an attribute of a component gives it a handler, which client code of the parent then holds.
 export function isGiven(work: Work, component: ComponentWork, attribute: JsxAttribute): boolean {
   if (isHostElement(work.tags, attribute.parent.parent as JsxTagged)) return false;
   const { written, props } = handlerIn(attribute);
   const followed = givenTo(work, component.fn);
-  return written || props.some((prop) => followed?.get(prop)?.handler === true) || (props.length > 0 && isHandlerProp(jsxAttributeName(attribute)) && props.every((prop) => followed?.get(prop) === undefined));
+  return written || props.some((prop) => followed?.get(prop)?.handler === true) || (props.length > 0 && propAt(attributeValue(attribute)) === undefined && props.every((prop) => followed?.get(prop) === undefined));
 }
 
 export function readLiveProps(work: Work): void {
-  if (work.input.part === undefined) for (const component of liveComponents(work)) readTaken(work, component);
+  if (work.input.part === undefined) {
+    for (const { fn } of work.components) for (const prop of handlerProps(fn).keys()) refuseDefault(work, fn, prop);
+    for (const component of liveComponents(work)) readTaken(work, component);
+  }
   const inRow = work.input.part !== undefined;
   for (const component of inRow ? liveComponents(work).filter(({ fn }) => isStarted(work, fn)) : work.components) {
     const [what, whole] = inRow ? ["prop", "a component that a client-list row starts"] : ["live prop", "a component with a live prop"];
@@ -165,7 +181,8 @@ export function resolveProps(work: Work, names: Map<Node, NameInfo>): void {
     const object = rest ?? parameter;
     const name = object.name;
     const base = name !== undefined && isIdentifier(name) ? name.text : undefined;
-    const isHeld = component.receives.some(({ state }) => state?.local !== undefined);
+    const followed = givenTo(work, component.fn);
+    const isHeld = component.receives.some(({ state }) => state?.local !== undefined) || component.takes.some(({ prop }) => followed?.get(prop)?.handler === true && elementFor(component.fn, prop) === undefined);
     ownNodes(component.fn, (node) => {
       const info = names.get(node);
       if (info?.own?.kind === "given") {
@@ -177,7 +194,7 @@ export function resolveProps(work: Work, names: Map<Node, NameInfo>): void {
       if (work.input.part === undefined && isJsxSpreadAttribute(parent)) return undefined;
       if (!isPropertyAccessExpression(parent) || parent.expression !== node) {
         if (!isHeld) return undefined;
-        refuse(work, node, `A use of \`${base}\` other than \`${base}.name\`${work.input.part === undefined ? ` and \`{...${base}}\` in a component with a live prop` : " in a component that a client-list row starts"}${passedTo(work, component.fn)}`);
+        refuse(work, node, `A use of \`${base}\` other than \`${base}.name\`${work.input.part === undefined ? ` and \`{...${base}}\` in a component with a live prop or a handler` : " in a component that a client-list row starts"}${passedTo(work, component.fn)}`);
       }
       const taken = component.takes.find(({ prop }) => prop === parent.name.text);
       if (taken !== undefined) {
@@ -226,7 +243,6 @@ export interface HeldProps {
   handlers: readonly string[];
 }
 
-// What a spread of the props of this component holds that follows state or is a handler.
 export function heldBy(component: ComponentWork, spread: Node): HeldProps | undefined {
   const base = isJsxSpreadAttribute(spread) ? propsBase(spread.expression) : undefined;
   if (base === undefined || !isJsxSpreadAttribute(spread)) return undefined;
@@ -256,18 +272,17 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
   return {
     attributes: fact.live.map((name) => {
       const written = attributes.find((attribute) => jsxAttributeName(attribute) === name);
-      if (written !== undefined) checkBefore(work, written, spreads);
+      if (written !== undefined) checkBefore(work, component, written, spreads);
       return written ?? held?.states.get(name);
     }),
   };
 }
 
 // A spread of the props wins over what is written before it, and only the build knows what it holds.
-export function checkBefore(work: Work, attribute: JsxAttribute, spreads: readonly JsxSpreadAttribute[]): void {
+export function checkBefore(work: Work, component: ComponentWork, attribute: JsxAttribute, spreads: readonly JsxSpreadAttribute[]): void {
   const later = spreads.find((spread) => spread.getStart() > attribute.getStart() && propsBase(spread.expression)?.except.includes(jsxAttributeName(attribute)) !== true);
-  if (later !== undefined) refuse(work, attribute, `\`${jsxAttributeName(attribute)}\`, which follows state here or in a parent, before a spread that could replace it,`);
+  if (later !== undefined) refuse(work, attribute, `\`${jsxAttributeName(attribute)}\`, written before a spread that could replace it${passedTo(work, component.fn, jsxAttributeName(attribute)) || ","}`);
 }
-
 
 export function keepLiveProps(work: Work, names: Names): void {
   if (work.input.part !== undefined) return;
@@ -333,7 +348,7 @@ function nameOf(component: ComponentWork, names: Names, state: StateVariable): N
 export function setPassive(work: Work): void {
   for (const component of liveComponents(work)) {
     component.inRows = (keepsInstance(component.fn) || component.channels.length > 0) && !("what" in rowRoot(component.fn)) && !readsBuiltContext(work, component.fn);
-    const { receives, takes, gives, states, handlers, effects, clients, projections, lists, refs, resources, channels } = component;
-    component.passive = receives.length + takes.length > 0 && states.every(isLive) && handlers.every(({ source }) => source.kind === "given") && gives.every(({ source }) => source.kind === "given" || source.kind === "expression") && [effects, clients, projections, lists, resources, channels].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0);
+    const { receives, takes, states, handlers, effects, clients, projections, lists, refs, resources, channels } = component;
+    component.passive = receives.length + takes.length > 0 && states.every(isLive) && handlers.every(({ source }) => source.kind === "given") && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute).written) && [effects, clients, projections, lists, resources, channels].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0);
   }
 }

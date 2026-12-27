@@ -310,7 +310,6 @@ export function attributeValue({ initializer }: JsxAttribute): Node | undefined 
 
 const isFunctionValue = (node: Node | undefined): boolean => node !== undefined && (isArrowFunction(unwrapAll(node)) || isFunctionExpression(unwrapAll(node)));
 
-// What declares a name inside the outermost function around it, by the nearest scope: a statement, a declaration or a parameter.
 function declarationAround(id: Identifier): Node | undefined {
   const declares = (name: Node | undefined): boolean => name !== undefined && declaredNames(name).some((found) => found.text === id.text);
   for (let current: Node = id; current.parent !== undefined; current = current.parent) {
@@ -351,7 +350,6 @@ export function propsBase(node: Node): { name: string; except: readonly string[]
   return { name: node.text, except: parameter.name.elements.flatMap((element) => (element === rest ? [] : (keyOfElement(element) ?? []))) };
 }
 
-// The name of the prop that an expression reads, and nothing else.
 export function propAt(given: Node | undefined): string | undefined {
   if (given === undefined) return undefined;
   const node = unwrapAll(given);
@@ -367,7 +365,7 @@ export function propAt(given: Node | undefined): string | undefined {
 
 export function handlerAt(given: Node | undefined): string | undefined {
   const prop = propAt(given);
-  return prop !== undefined && isHandlerName(prop) ? prop : undefined;
+  return prop !== undefined && isHandlerProp(prop) ? prop : undefined;
 }
 
 // The handlers an `on*` attribute of a component may give: functions written in the component, and props of its own.
@@ -388,7 +386,7 @@ export function handlerIn(attribute: JsxAttribute): { written: boolean; props: r
       if (prop !== undefined) props.push(prop);
     }
   };
-  const value = isHandlerName(jsxAttributeName(attribute)) ? attributeValue(attribute) : undefined;
+  const value = isHandlerProp(jsxAttributeName(attribute)) ? attributeValue(attribute) : undefined;
   if (value !== undefined) visit(value);
   return { written, props };
 }

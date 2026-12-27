@@ -167,11 +167,14 @@ export function receivesInPlace(component: ComponentModel): boolean {
   return component.passive && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
 }
 
+// JSON has no `undefined`, which the default of a prop needs.
+const isPassedOn = (component: ComponentModel, { local }: StateVariable): boolean => local !== undefined && component.bindings.some(({ held, target }) => held?.local === local && target.kind === "pass");
+
 export function writeLiveState(out: Splice, component: ComponentModel): void {
   if (receivesInPlace(component)) return;
   for (const { state } of component.receives) {
     if (state === undefined) continue;
-    const start = state.capture === undefined ? (hasDirty(component) ? " = $root" : "") : ` = $p${state.capture}`;
+    const start = state.capture === undefined ? (hasDirty(component) ? " = $root" : "") : ` = $p${state.capture}${isPassedOn(component, state) ? " ?? void 0" : ""}`;
     out.insert(`${indent}let ${localOf(state)}${start};\n`, state.declaration.start);
   }
 }

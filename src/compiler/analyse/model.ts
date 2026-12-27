@@ -86,15 +86,11 @@ export interface Received {
   reads: Range[];
 }
 
-// A handler that a parent leaves on the root of this component.
 export interface Taken {
   prop: string;
-  // How the build reads it.
-  text: string;
   reads: readonly { range: Range; shorthand: boolean }[];
 }
 
-// A handler left on the root of a component this one renders.
 export interface Given {
   element: number;
   prop: string;
@@ -352,7 +348,6 @@ export interface Binding {
   expression: Range;
   shape: Shape;
   mask: number;
-  // What a spread of the props holds: the prop, how the build reads it and how client code does.
   held?: { prop: string; text: string; local: string };
 }
 

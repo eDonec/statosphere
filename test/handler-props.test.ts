@@ -11,12 +11,18 @@ const rest = "{ ...rest }: { title?: string; href?: string; srcdoc?: string; val
 
 const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a tag the compiler cannot follow", box("<Any onClick={() => count++} />", "const Any = Button;"), /A handler passed to `<Any>`, a tag whose component the compiler cannot find,/],
-  ["a row of a client list", box("<ul>{rows.map((row) => <li key={row.id}><Button onClick={() => count++} /></li>)}</ul>"), /./],
+  ["a row of a client list", `${box("<ul>{rows.map((row) => <li key={row.id}><Plain onClick={() => count++} /></li>)}</ul>")}function Plain({ onClick }: { onClick?: () => void }) {\n  return <b onClick={onClick}>x</b>;\n}\n`, /A handler passed to `<Plain>` in a client-list row/],
   ["a prop of another name", child("{ pick }: { pick: () => void }", "<p>{String(pick)}</p>", "pick={go}").replace("return <div>", "const go = () => { text = \"c\"; };\n  return <div><i onClick={go} />"), /A client function passed as `pick`, a prop whose name does not start with `on`,/],
   ["a default", child("{ onPick = () => {} }: { onPick?: () => void }", "<p onClick={onPick}>x</p>", "onPick={() => {}}"), /A default of the handler `onPick`/],
+  ["a default that no parent replaces", 'export function Child({ onPick = () => {} }: { onPick?: () => void }) {\n  return <p onClick={onPick}>x</p>;\n}\n', /A default of the handler `onPick` is not supported/],
+  ["one passed on to a tag the compiler cannot follow", child("{ onPick }: { onPick?: () => void }", "<div><Any onClick={onPick} /></div>", "onPick={() => {}}", "const Any = Button;") + button, /A handler passed to `<Any>`, a tag whose component the compiler cannot find,/],
+  ["one held by a spread on such a tag", child(rest, "<div><Any {...rest} /></div>", "onClick={() => {}}", "const Any = Button;") + button, /A handler passed to `<Any>`, a tag whose component/],
+  ["a rest that holds one, used as a value", child(rest, "<p>{Object.keys(rest).length}</p>", "onClick={() => {}}"), /A use of `rest` other than `rest.name` and `{...rest}`/],
+  ["a call by the build", child("{ onPick }: { onPick?: () => void }", "<p>x</p>", "onPick={() => {}}", "onPick?.();"), /A use of the handler `onPick` in a call that the build makes/],
+  ["a call by the build that hands it on", child("props: { onPick: (n: number) => boolean }", "<p>{[1].filter(props.onPick).length}</p>", "onPick={() => true}"), /A use of the handler `onPick` in a call that the build makes/],
   ["an assignment", child("{ onPick }: { onPick?: () => void }", "<p onClick={() => { onPick = undefined; onPick?.(); }}>x</p>", "onPick={() => {}}"), /An assignment to the handler `onPick`/],
-  ["the same attribute before the spread", child(rest, '<p title="own" {...rest} />', "title={text}"), /`title`, which follows state here or in a parent, before a spread that could replace it,/],
-  ["the same handler before the spread", child(rest, "<p onClick={() => {}} {...rest} />", "onClick={() => {}}"), /`onClick`, which follows state here or in a parent, before a spread/],
+  ["the same attribute before the spread", child(rest, '<p title="own" {...rest} />', "title={text}"), /`title`, written before a spread that could replace it, to which `<Child title={…}>` in .* passes state,/],
+  ["the same handler before the spread", child(rest, "<p onClick={() => {}} {...rest} />", "onClick={() => {}}"), /`onClick`, written before a spread that could replace it, to which .* passes a handler,/],
   ["a second spread after it", child(rest, "<p {...rest} {...{ id: \"a\" }} />", "title={text}"), /A spread after one that holds a live prop, which it could replace,/],
   ["the source of a script in a spread", child("{ ...rest }: { src?: string }", "<p><script {...rest} /></p>", "src={text}"), /A spread that gives a `<script>` element the live prop `src`/],
   ["the value of a file input in a spread", child(rest, '<input type="file" {...rest} />', "value={text}"), /`value` bound to state on a file input/],
@@ -24,7 +30,7 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["the value of a `<select>` in a spread", child(rest, "<select {...rest} />", "value={text}"), /A spread that holds the live prop `value` \(The `value` of a `<select>` is no attribute in HTML/],
   ["text under the name of a handler", child("{ ...rest }: { onclick?: string }", "<p {...rest} />", "onclick={text}"), /A spread that holds the live prop `onclick` \(A handler is written on the element itself/],
   ["a React name in a spread", child("{ ...rest }: { className?: string }", "<p {...rest} />", "className={text}"), /A spread that holds the live prop `className` \(The name in HTML is `class`\)/],
-  ["a name of the compiler in a spread", child('{ ...rest }: { "data-c"?: string }', "<p {...rest} />", "data-c={text}"), /./],
+  ["a name of the compiler in a spread", child('{ ...rest }: { "data-c"?: string }', "<p {...rest} />", "data-c={text}"), /A spread that holds the live prop `data-c` \(The compiler owns this name/],
   ["a class list in a spread", child(rest, "<p {...rest} />", "class={[text]}"), /A spread that holds the live prop `class`, whose type is not a string,/],
 ];
 
@@ -35,6 +41,13 @@ const emitter = openEmitter("handler-props-unit", {
   "unused.tsx": child("props: { onPick?: () => void; n?: number }", "<p>{props.n}</p>", "onPick={() => {}}"),
   "two.tsx": child(rest, "<input {...rest} />", "title={text} value={text}"),
   "names.tsx": child('{ onPick: pick, "on-x": x }: { onPick?: (at: { pick: unknown }) => void; "on-x"?: () => void }', "<p onClick={() => pick?.({ pick })}>x</p>", "onPick={() => {}}"),
+  "fallback.tsx": `${button}export function Bar({ onSave }: { onSave?: () => void }) {\n  return <div><Button onClick={onSave ?? (() => history.back())} /></div>;\n}\nexport default function Page() {\n  return <main><Bar /></main>;\n}\n`,
+  "default.tsx": `export function Leaf({ tone = "plain", ...rest }: { tone?: string; hidden?: boolean }) {\n  return <b {...rest} title={tone}>x</b>;\n}\nexport function Card({ head, ...rest }: { head: string; tone?: string }) {\n  let n = $state(0);\n  return <div><i onClick={() => n++}>{head}</i><Leaf {...rest} hidden={n > 2} /></div>;\n}\nexport function Box() {\n  let text = $state("a");\n  return <div><b onClick={() => (text = "b")}>{text}</b><Card head="a" tone={text} /></div>;\n}\n`,
+  "number.tsx": "export function Num(props: { value?: number }) {\n  return <input type=\"number\" {...props} />;\n}\nexport function Box() {\n  let n = $state(0);\n  return <div><b onClick={() => n++}>{n}</b><Num value={n} /></div>;\n}\n",
+  "sale.tsx": 'function Badge({ onSale }: { onSale: boolean }) {\n  return <i>{onSale ? "sale" : ""}</i>;\n}\nexport function Product({ onSale }: { onSale: boolean }) {\n  let open = $state(false);\n  return <div><b onClick={() => { open = !open; if (onSale) console.log(1); }}>x</b><Badge onSale={onSale} /><p hidden={!open}>y</p></div>;\n}\n',
+  "only.tsx": "function Few({ only }: { only: (n: number) => boolean }) {\n  return <i>{[1, 2].filter(only).length}</i>;\n}\nexport default function Page() {\n  return <main><Few only={(n) => n > 1} /></main>;\n}\n",
+  "tag.tsx": 'const Tag = "button";\nexport function Child({ onClick }: { onClick?: () => void }) {\n  let n = $state(0);\n  return <div><Tag onClick={onClick}>x</Tag><b onClick={() => n++}>{n}</b></div>;\n}\n',
+  "row.tsx": 'function Item({ text, onClick }: { text: string; onClick?: () => void }) {\n  return <button type="button" onClick={onClick}>{text}</button>;\n}\nexport function List() {\n  let rows = $state(["a"]);\n  return <div><b onClick={() => (rows = [...rows, "b"])}>+</b><ul>{rows.map((row) => <li key={row}><Item text={row} /></li>)}</ul></div>;\n}\n',
   "refresh.tsx": child("{ onClick }: { onClick?: () => void }", "<p onClick={onClick}>x</p>", "onClick={r.refresh}").replace("return <div>", 'const r = $resource(async () => text, { initial: "" });\n  return <div>{r.value}'),
   "plain.tsx": `${button}export default function Page() {\n  return <Button title="a">x</Button>;\n}\n`,
 });
@@ -60,7 +73,31 @@ describe("a handler given to a component", () => {
   });
 
   test("may be one the child leaves alone", () => {
-    assert.match(codeOf("unused.tsx").server, /\$takes|onPick: \$given/);
+    const { client, server } = codeOf("unused.tsx");
+    assert.doesNotMatch(server, /\$takes/);
+    assert.match(client, /\$given = \{\n\s+onPick: \(\) => \{\}/);
+  });
+
+  test("keeps a component live that writes one in a condition, though no parent gives it any", () => {
+    assert.doesNotMatch(codeOf("fallback.tsx").server, /function Bar[\s\S]*\$own === undefined \? "" : \$c/);
+  });
+
+  test("may be attached to a tag held in a variable", () => {
+    assert.match(codeOf("tag.tsx").client, /\$given\?\.onClick\?\.\(\$ev\)/);
+  });
+
+  test("is absent in a client-list row, so a component that takes one can stand there", () => {
+    codeOf("row.tsx");
+    const { code, diagnostics } = emitter.part("row.tsx", "Item");
+    assert.deepEqual(diagnostics, []);
+    assert.doesNotMatch(code, /addEventListener|\$given/);
+  });
+
+  test("is not what a value of the build under such a name is, nor a function under another name", () => {
+    assert.doesNotMatch(codeOf("sale.tsx").client, /\$given/);
+    const only = codeOf("only.tsx");
+    assert.equal(only.client, "");
+    assert.match(only.server, /only: \(n\) => n > 1/);
   });
 
   test("may be the `refresh` of a resource, which runs the flush", () => {
@@ -79,8 +116,16 @@ describe("a handler given to a component", () => {
 
   test("a control in a spread starts from what the page holds, and an absent value leaves it alone", () => {
     const { client, server } = codeOf("two.tsx");
-    assert.match(client, /== null \|\| \(\$root\.value = /);
+    assert.match(client, /== null \|\| .*\(\$root\.value = /);
     assert.match(server, /rest\.value \?\? null/);
+  });
+
+  test("a number in a spread is written only when it differs from what the control holds", () => {
+    assert.match(codeOf("number.tsx").client, /== null \|\| Object\.is\(\+\$root\.value, \$l_value\) \|\| \(\$root\.value = /);
+  });
+
+  test("a prop that is not given goes on as `undefined`, so its default applies", () => {
+    assert.match(codeOf("default.tsx").client, /let \$l_tone = \$p\d \?\? void 0;/);
   });
 
   test("a live URL in a spread is checked on both sides", () => {

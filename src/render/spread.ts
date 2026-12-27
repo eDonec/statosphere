@@ -1,4 +1,4 @@
-import { isUrlAttribute, newlineEaters, rawTextElements, spreadProblem, valueElements, voidElements, writesFalse } from "../compiler/html-tables.ts";
+import { isUrlAttribute, newlineEaters, rawTextElements, spreadProblem, voidElements, writesFalse } from "../compiler/html-tables.ts";
 import { $a, $u } from "./attributes.ts";
 import type { RenderContext } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
