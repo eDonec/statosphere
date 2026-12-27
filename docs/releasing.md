@@ -47,7 +47,7 @@ Once npm trusts the workflow, delete the secret and the token.
 
 ## The guides
 
-The guides are pages of www.statosphere.dev under `/docs`, written in litetile. The code four of them show is also in `examples/guides/`, where the tests build it: change it there and on the page. The release check reads the Markdown copy of each of those pages, at its address with `.md`, and names every file and report the page does not show. It also asks that each page the readme links to exists. It does not read the text of a guide.
+The guides are pages of www.statosphere.dev under `/docs`, written in litetile. The code four of them show is also in `examples/guides/`, where the tests build it: change it there and on the page. The release check reads the Markdown copy of each of those pages, at its address with `.md`, and names every file and report the page does not show. It also asks that each page of the site the readme links to exists. It does not read the text of a guide.
 
 ## The pages of the diagnostics
 
