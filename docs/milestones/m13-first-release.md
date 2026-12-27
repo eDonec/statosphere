@@ -17,7 +17,7 @@ The first release: package, version policy, changelog, release from a tag, and a
 - In: the fields npm shows, the licence holder, the changelog, the version policy.
 - In: the workflow that releases a tag, the check it runs and the smoke test on three systems.
 - In: a page for each of the 60 diagnostics on www.statosphere.dev.
-- In: the guides, which now install from npm.
+- In: the guides, which now install from npm and move from `docs/` to www.statosphere.dev.
 - In: the notice of `npm deprecate` on `0.0.1`, which names it an early preview.
 - Out: the tag `v0.1.0` and the publish it starts. Both follow the merge, and the pages have to be published first.
 - Out: the packages `@statosphere/*`.
@@ -32,7 +32,7 @@ The first release: package, version policy, changelog, release from a tag, and a
 | R4 | Owner | The site is made in litetile, and the diagnostics have their pages there | A site built with StatoSphere |
 | R5 | Proposal | The first release is `0.1.0` | `1.0.0`: it would promise not to break a language that no outside site has used |
 | R6 | Proposal | Before 1.0, a minor version may change anything and a patch only corrects | Any version may change anything: `^0.1.0` would then break sites by itself |
-| R7 | Proposal | The guides stay in `docs/`, read on GitHub | Copies on the site: the tests build the sites of the guides and could not see a copy |
+| R7 | Owner | The guides are on the site, under `/docs`, and leave `docs/`. The code they show is in `examples/guides/`, and a release compares the two | The guides stay in `docs/`, read on GitHub, as first proposed |
 | R8 | Proposal | The workflow publishes by trusted publishing, and by the secret `NPM_TOKEN` until npm is told to trust it | The token alone: it expires, and a stored token can leak |
 | R9 | Proposal | A release stops when a diagnostic has no published page | A warning: every error of that version would link to nothing |
 | R10 | Proposal | CI installs the packed package on Linux, Windows and macOS on every push | On a release only: a break would show at the tag, when the release waits for it |
@@ -46,10 +46,12 @@ The first release: package, version policy, changelog, release from a tag, and a
 | `.github/workflows/release.yml` | Create | The release |
 | `.github/workflows/ci.yml` | Modify | The smoke test; the release calls it |
 | `scripts/release-check.ts`, `scripts/smoke.ts` | Create | What a release waits for; a new user's install |
-| `test/release.test.ts`, `test/helpers/doc-files.ts` | Create | Their tests; reads the files a guide shows, moved from `test/docs.test.ts` |
+| `test/release.test.ts` | Create | Their tests |
+| `examples/guides/`, `test/docs.test.ts` | Create, modify | The code the guides show, and the tests that build it |
+| The guides and the reference in `docs/`, `scripts/gen-diagnostics-doc.ts` | Delete | They are pages of the site |
 | `src/compiler/diagnostics/print.ts` | Modify | Exports `docsLink` |
-| `CHANGELOG.md`, `docs/versions.md`, `docs/releasing.md` | Create | |
-| `docs/getting-started.md`, `docs/tutorial.md`, `README.md`, `LICENSE`, `SPEC.md`, `Architecture.md`, `docs/designs/statosphere-1.0.md`, `docs/code-notes.md` | Modify | |
+| `CHANGELOG.md`, `docs/releasing.md` | Create | |
+| `README.md`, `LICENSE`, `SPEC.md`, `Architecture.md`, `docs/designs/statosphere-1.0.md`, `docs/code-notes.md` | Modify | |
 
 ## Diagnostics and fixtures
 
@@ -72,8 +74,8 @@ None added. Each of the 60 codes gets a page on the site.
 | `npm run verify` on TypeScript 7.1.2 | green | green on Windows at 9e64ad99e: 1903 unit tests passed and 2 skipped, 1379 browser tests passed and 239 skipped for want of a local host |
 | The tutorial site from the packed package, on Linux, Windows and macOS | builds | builds on all three, CI run 52121250253 |
 | `statosphere@0.0.1` from npm | installs, and is deprecated | both; it builds the tutorial site on Windows |
-| Pages of the diagnostics | 60, each equal to the text it was made from | 59 made and equal, compared by script; `SS1102` is the owner's own page. All 60 are drafts |
-| `node scripts/release-check.ts` | prints the notes | not yet: it fails until the changelog has the date of the release and the 60 pages are published |
+| Pages of the diagnostics | 60, each equal to the text it was made from | 59 made and equal, compared by script; `SS1102` is the owner's own page. All 60 are published |
+| `node scripts/release-check.ts` | prints the notes | not yet: it fails until the changelog has the date of the release and the guides are published |
 | Exit test: on Windows, macOS and Linux, a new user installs the package from npm and builds the tutorial site from the published docs | walked by hand (SPEC.md 26), after the job `smoke` of the release has built the site on all three | after the tag |
 
 ## Walked

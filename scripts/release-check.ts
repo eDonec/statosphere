@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { listFiles } from "../src/build/write.ts";
 import { definitions } from "../src/compiler/diagnostics/index.ts";
 import { docsLink } from "../src/compiler/diagnostics/print.ts";
 import { repoRoot } from "../test/helpers/site.ts";
@@ -28,19 +29,48 @@ export async function unpublished(links: ReadonlyMap<string, string>): Promise<s
       const response = await fetch(link, { signal: AbortSignal.timeout(30_000) });
       const page = await response.text();
       if (!response.ok) return `${code}  ${link}  ${response.status}`;
-      return page.includes(code) ? undefined : `${code}  ${link}  does not name ${code}`;
+      return page.toLowerCase().includes(code.toLowerCase()) ? undefined : `${code}  ${link}  does not name ${code}`;
     }),
   );
   return found.filter((line) => line !== undefined);
 }
 
+const read = (path: string): string => readFileSync(join(repoRoot, path), "utf8").replaceAll("\r\n", "\n");
+
+export function guideFiles(): Map<string, Record<string, string>> {
+  const folder = "examples/guides";
+  const filesOf = (name: string) => listFiles(join(repoRoot, folder, name)).map((path) => path.replaceAll("\\", "/"));
+  return new Map(readdirSync(join(repoRoot, folder)).map((name) => [name, Object.fromEntries(filesOf(name).map((path) => [path, read(`${folder}/${name}/${path}`)]))]));
+}
+
+export function missingFrom(page: string, files: Readonly<Record<string, string>>): string[] {
+  const shown = new Set([...page.matchAll(/^(`{3,})\w*\n([\s\S]*?)\n\1$/gm)].map(([, , code = ""]) => code.trimEnd()));
+  return Object.keys(files).filter((path) => !shown.has((files[path] ?? "").trimEnd()));
+}
+
+export function linksOf(readme: string, site: string): Map<string, string> {
+  return new Map([...readme.matchAll(/\[([^\]]+)\]\((https:[^)\s]+)\)/g)].map(([, text = "", link = ""]): [string, string] => [text, link]).filter(([, link]) => link.startsWith(`${site}/`)));
+}
+
+async function staleGuides(site: string): Promise<string[]> {
+  const found = await Promise.all(
+    [...guideFiles()].map(async ([name, files]) => {
+      const link = `${site}/docs/${name}`;
+      const response = await fetch(`${link}.md`, { signal: AbortSignal.timeout(30_000) });
+      if (!response.ok) return [`${link}  ${response.status}`];
+      return missingFrom(await response.text(), files).map((path) => `${link}  does not show examples/guides/${name}/${path}`);
+    }),
+  );
+  return found.flat();
+}
+
 if (import.meta.main) {
-  const read = (path: string): string => readFileSync(join(repoRoot, path), "utf8").replaceAll("\r\n", "\n");
-  const { version } = JSON.parse(read("package.json")) as { version: string };
+  const { version, homepage } = JSON.parse(read("package.json")) as { version: string; homepage: string };
   const changelog = read("CHANGELOG.md");
   const notes = notesOf(changelog, versionOf(process.argv[2] ?? `v${version}`, version));
   dateOf(changelog, version);
-  const missing = await unpublished(new Map([...definitions.keys()].map((code) => [code, docsLink(code)])));
-  if (missing.length > 0) throw new Error(`${missing.length} of ${definitions.size} diagnostics link to a page that is not published:\n${missing.join("\n")}`);
+  const pages = new Map([...[...definitions.keys()].map((code): [string, string] => [code, docsLink(code)]), ...linksOf(read("README.md"), homepage)]);
+  const missing = [...(await unpublished(pages)), ...(await staleGuides(homepage))];
+  if (missing.length > 0) throw new Error(`The site is not ready for ${version}:\n${missing.join("\n")}`);
   process.stdout.write(`${notes}\n`);
 }

@@ -4,8 +4,8 @@ For the people who publish `statosphere`. A version is released from a tag, by `
 
 ## Release a version
 
-1. In a pull request, set `version` in `package.json` with `npm version <version> --no-git-tag-version`, and write its section in `CHANGELOG.md`, with the date. [Versions](versions.md) says which number to raise.
-2. When the version adds a diagnostic, publish its page on www.statosphere.dev first.
+1. In a pull request, set `version` in `package.json` with `npm version <version> --no-git-tag-version`, and write its section in `CHANGELOG.md`, with the date. [Versions](https://www.statosphere.dev/docs/versions) says which number to raise.
+2. When the version adds a diagnostic or changes what a guide shows, publish the page on www.statosphere.dev first.
 3. Run `node scripts/release-check.ts`. It prints the notes of the release, or says what is missing.
 4. Merge the pull request, then tag the merge commit:
 
@@ -44,6 +44,10 @@ npm stage approve <stage-id>
 ```
 
 Once npm trusts the workflow, delete the secret and the token.
+
+## The guides
+
+The guides are pages of www.statosphere.dev under `/docs`, written in litetile. The code four of them show is also in `examples/guides/`, where the tests build it: change it there and on the page. The release check reads the Markdown copy of each of those pages, at its address with `.md`, and names every file and report the page does not show. It also asks that each page the readme links to exists. It does not read the text of a guide.
 
 ## The pages of the diagnostics
 

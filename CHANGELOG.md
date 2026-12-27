@@ -1,8 +1,8 @@
 # Changelog
 
-What each version of `statosphere` changed, newest first. [Versions](docs/versions.md) says what a version may change.
+What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-27)
 
 The first release.
 

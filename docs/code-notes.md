@@ -921,7 +921,7 @@ Terms are defined in `SPEC.md` section 3.
   Exceptions: one `const` holding a `new WeakMap()` in each of `src/client/props.ts` and `src/client/context.ts`, which the rule accepts by path; a second one in either file is reported. A `const` holding an array or object literal with no call in it is not reported.
   In the rule, a declaration's `kind` cannot be matched, so `let` and `var` are found by the declaration's text not starting with `const`; and two bound nodes compare correctly only inside an `if`, so keep that shape when editing it.
   Source: SPEC 24; design, "Alternative M".
-- A version is released only from a tag on `master` that names the version of `package.json`, with notes in `CHANGELOG.md` and a published page for each diagnostic.
+- A version is released only from a tag on `master` that names the version of `package.json`, with dated notes in `CHANGELOG.md`, a published page for each diagnostic, and guides on the site that show the files of `examples/guides/`.
   Why: every error the compiler prints links to its page, and a version on npm cannot be replaced.
   Enforced by `scripts/release-check.ts`, run in `release.yml` before `npm publish`; guarded by `test/release.test.ts`.
   Source: SPEC 26.

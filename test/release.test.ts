@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { docsLink } from "../src/compiler/diagnostics/print.ts";
 import { definitions } from "../src/compiler/diagnostics/index.ts";
-import { dateOf, notesOf, unpublished, versionOf } from "../scripts/release-check.ts";
+import { dateOf, guideFiles, linksOf, missingFrom, notesOf, unpublished, versionOf } from "../scripts/release-check.ts";
 import { repoRoot } from "./helpers/site.ts";
 
 const read = (path: string): string => readFileSync(join(repoRoot, path), "utf8").replaceAll("\r\n", "\n");
@@ -45,6 +45,27 @@ describe("the release check", () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe("the published guides", () => {
+  test("a guide is stale when a block of code differs from the file the tests build", () => {
+    const page = "# Tutorial\n\n```ts\nconst a = 1;\n\nexport { a };\n```\n\nThen:\n\n```text\ndist/index.html\n```\n";
+    const files = { "a.ts": "const a = 1;\n\nexport { a };\n", "b.ts": "const a = 1;\n", "files.txt": "dist/index.html\n" };
+    assert.deepEqual(missingFrom(page, files), ["b.ts"]);
+  });
+
+  test("each guide with code has its files, by path", () => {
+    const guides = guideFiles();
+    assert.deepEqual([...guides.keys()].sort(), ["getting-started", "libraries", "testing", "tutorial"]);
+    assert.ok("site/src/pages/index.tsx" in (guides.get("tutorial") ?? {}));
+    assert.ok("report.txt" in (guides.get("tutorial") ?? {}));
+  });
+
+  test("the readme links to each guide on the site of the package", () => {
+    const links = linksOf(read("README.md"), manifest.homepage);
+    assert.equal(links.get("Tutorial"), "https://www.statosphere.dev/docs/tutorial");
+    assert.ok([...guideFiles().keys()].every((name) => [...links.values()].includes(`${manifest.homepage}/docs/${name}`)));
   });
 });
 

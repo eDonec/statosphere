@@ -1,0 +1,4 @@
+index.html  829 B HTML  391 B script (284 B gzip)
+  chunks    _stato/counter-RYQAJH2T.js
+  captures  Counter 3 B: start
+budgets, largest with gzip: component 174 of 2048 B (Counter), pageJs 284 of 15360 B (/), pageHtml 533 of 153600 B (/), captures 23 of 20480 B (/)

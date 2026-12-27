@@ -1170,7 +1170,7 @@ every order, and holds that rule by leaving out the rows that would cross it.
 ### Release and rollback
 
 *   The first release is `0.1.0`, of Milestone 13. Before 1.0 a minor version may
-    change any behaviour and a patch only corrects (`docs/versions.md`);
+    change any behaviour and a patch only corrects (the page Versions of the site);
     diagnostic codes are kept stable from their first release.
 *   A tag is published through npm's trusted publishing, with a token until npm
     trusts the workflow. The job runs in the environment `npm`, whose settings
@@ -2235,11 +2235,10 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/behaviour.test.ts`           | M3 | The behaviour stub, `$use`, its props and its client entry                                             |
 | `test/helpers/dev.ts`              | M2 | Starts `stato dev` on a test site and waits for its address                                            |
 | `test/helpers/dev-site.ts`, `edit-time.ts`, `utility-css.ts` | M2 | The sites the dev tests use, the edit timer, and a stand-in for a utility CSS plugin |
-| `docs/tailwind.md`                 | M2 | A recipe for Tailwind CSS through `esbuildPlugins`                                                     |
 | `test/browser/hot-reload.spec.ts`  | M2 | Each row of SPEC.md 18.3 in a browser: what changes, and which state survives                          |
 | `test/browser/edit-time.spec.ts`   | M2 | The time from a saved file to an updated browser on the reference site, run alone after the others     |
 | `test/test-helpers.test.ts` | M8 | `render`, `attach` and the hook of `statosphere/register`, in a site of their own |
-| `test/docs.test.ts` | M8 | The diagnostics page is what its generator writes; the sites of getting started and the tutorial build from their code blocks; the links between the docs |
+| `test/docs.test.ts` | M8 | The sites, the library and the test that the guides show, from `examples/guides/`; the links to files in the readme, the changelog and the release guide |
 | `test/dev.test.ts`                 | M2 | The change classifier; `paths` results reused while the page module is unchanged and rerun when it or one of its imports changes; a class instance in a stored result passes `instanceof` after an edit elsewhere; a content file change recycles the worker |
 | `test/surface.test.ts`             | M9 | What importers see of an edit and what they do not; a warm dev site gives what a new one gives after each kind of edit |
 | `test/module-resolve.test.ts`      | M9 | The resolve hook of the render worker |
@@ -2260,8 +2259,8 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/editor.spec.ts` | M11 | Drives `examples/block-kit/editor/` and compares its canvas with the published page |
 | `.github/workflows/release.yml` | M13 | Releases a tag: calls `ci.yml`, runs the release check, publishes with provenance, runs the smoke test on three systems and makes the GitHub release |
 | `scripts/release-check.ts`, `test/release.test.ts` | M13 | What a release waits for: the tag, the notes and a published page for each diagnostic |
-| `scripts/smoke.ts`, `test/helpers/doc-files.ts` | M13 | Installs the package in an empty folder and builds the site of the tutorial there, from the packed checkout or from npm |
-| `CHANGELOG.md`, `docs/versions.md`, `docs/releasing.md` | M13 | What each version changed, what one may change, and how one is released |
+| `scripts/smoke.ts` | M13 | Installs the package in an empty folder and builds the site of the tutorial there, from the packed checkout or from npm |
+| `CHANGELOG.md`, `docs/releasing.md` | M13 | What each version changed, and how one is released |
 | `test/puck/` | M11 | The Puck editor the suite `puck` of `scripts/upstream-suites.ts` bundles and drives |
 | `test/vitest/`                     | M10 | The project the suite `vitest` of `scripts/upstream-suites.ts` installs and runs |
 | `test/browser/todomvc.spec.ts`, `test/browser/js-framework-benchmark.spec.ts` | after M6 | Drive the two examples in three browsers, offline, with what the upstream suites ask |
@@ -2373,22 +2372,12 @@ A diagnostics folder has one of three shapes:
 | `examples/block-kit/editor/`, `examples/block-kit/src/editor.tsx` | M11 | A small editor in React: its canvas in a frame, texts and drop zones in holes, props, moves, removal and undo |
 | `examples/block-kit/`                            | M10 | A library of blocks chosen by data, its content as JSON, and `publish.ts`, which writes its pages with `renderPage` |
 
-#### 17. `docs/` and its generator
+#### 17. `docs/` and the guides
 
 | File                             | M  | Purpose                                                                   |
 | -------------------------------- | -- | ------------------------------------------------------------------------- |
 | `docs/code-notes.md` (Modify)    | M0 | Gains a bullet for each rule and gotcha a milestone adds, from M0 on      |
-| `docs/getting-started.md`        | M8 | Install, create a page, run dev and build                                 |
-| `docs/tutorial.md`               | M8 | Builds a small site and uploads it by hand; the exit test of M8 uses only this file |
-| `docs/concepts.md`               | M8 | Build time and browser time, live and static, what ships                  |
-| `docs/reference/runes.md`        | M8 | Every rune                                                                |
-| `docs/reference/config.md`       | M8 | Every config option                                                       |
-| `docs/reference/cli.md`          | M8 | Every command and flag                                                    |
-| `docs/reference/diagnostics.md`  | M8 | Generated from the diagnostics files, one section per code                |
-| `docs/testing.md`                | M8 | `statosphere/test` and `statosphere/register`                             |
-| `docs/libraries.md`              | M10 | Build components once and render pages of them in a program              |
-| `docs/hosting.md`                | M8 | Host levels, buckets, cache headers                                       |
-| `scripts/gen-diagnostics-doc.ts` | M8 | Writes `docs/reference/diagnostics.md` from the fixture of each code, run through the compiler, and from sample values for `SS2060` and the dev checks; the output is checked in, and CI fails if it differs from a fresh run                  |
+| `examples/guides/` | M13 | The files and the build reports that the guides show. The guides are pages of www.statosphere.dev under `/docs`; until M13 they were files of `docs/`, with a generated page of the diagnostics |
 
 ### Verification Plan
 

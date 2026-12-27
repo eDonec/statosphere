@@ -1,0 +1,3 @@
+.want-button:not([data-enhanced]) {
+  visibility: hidden;
+}
