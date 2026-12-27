@@ -1,6 +1,6 @@
 export { $a, $u, $url } from "./attributes.ts";
 export { $use, BehaviourReference } from "./behaviour.ts";
-export { $b, $late } from "./branch.ts";
+export { $b } from "./branch.ts";
 export { $f, $get, $o, $p, $x, createContext, finish, type RenderContext } from "./context.ts";
 export { $select, $textarea } from "./controls.ts";
 export { $given, $takes } from "./handlers.ts";

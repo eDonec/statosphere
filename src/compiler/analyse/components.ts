@@ -191,6 +191,8 @@ export function findComponents(work: Work): void {
       core: undefined,
       inner: part === undefined && placeOf(work, node)?.inner === true,
       late: part === undefined && placeOf(work, node)?.late === true,
+      deep: part === undefined && placeOf(work, node)?.deep === true,
+      holds: part === undefined && placeOf(work, node)?.holds === true,
       starts: [],
       fed: [],
       mixed: false,
@@ -238,6 +240,6 @@ export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>, r
     const type = props.get(component);
     const given = takesChildren || (type !== undefined && work.input.queries.holdsHtml(type)) || rendered.get(component)?.some((found) => work.input.queries.rendersHtml(found)) === true;
     component.hosts = given || others.length > 0;
-    component.nested = given || others.some((opening) => factOf(work, opening)?.leaf !== true) || (others.length > 0 && mayGive(work, component.fn));
+    component.nested = component.deep || given || others.some((opening) => factOf(work, opening)?.leaf !== true) || (others.length > 0 && mayGive(work, component.fn));
   }
 }

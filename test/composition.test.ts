@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
 import { openEmitter } from "./helpers/emit.ts";
 import { devFiles } from "./helpers/dev-site.ts";
-import { removeSite, writeSite } from "./helpers/site.ts";
+import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
 const names: string[] = [];
 after(() => names.forEach(removeSite));
@@ -16,6 +17,8 @@ async function built(name: string, app: string, body = "<App />") {
   const root = writeSite(site, { ...devFiles, "src/app.tsx": app, "src/pages/index.tsx": page(body) });
   return build({ root });
 }
+
+const htmlOf = (name: string): string => readFileSync(`${repoRoot}/.tmp/composition-${name}/dist/index.html`, "utf8");
 
 const leaf = "function Leaf({ n }: { n: number }) {\n  return <b>{n}</b>;\n}\n";
 const app = (root: string, before = "", more = ""): string => `import type { Children } from "statosphere";\n${leaf}${more}export function App() {\n  let n = $state(0);\n  $effect(() => { document.title = String(n); });\n  ${before}\n  return ${root};\n}\n`;
@@ -62,13 +65,36 @@ describe("a live component in a branch", () => {
   const child = (body: string): string => `function Child({ n }: { n: number }) {\n  ${body}\n}\n`;
   const branch = (inner: string, more: string): string => `import type { Children } from "statosphere";\n${more}export function App() {\n  let n = $state(0);\n  return <p><button onClick={() => (n += 1)}>+</button>${inner}</p>;\n}\n`;
 
-  test("a first value of `$state` that comes from a live prop is SS1320 where the branch is hidden at build", async () => {
-    const body = child("let own = $state(n);\n  return <b onClick={() => (own += 1)}>{own}</b>;");
+  test("a first value of `$state` that comes from a live prop is left to the browser where the branch is hidden at build", async () => {
+    const body = child("let own = $state(n * 2);\n  return <b onClick={() => (own += 1)}>{own}</b>;");
     const hidden = await built("start", branch("{n > 0 && <Child n={n} />}", body));
-    assert.deepEqual(hidden.diagnostics.map(({ code }) => code), ["SS1320"]);
-    assert.match(hidden.diagnostics[0]?.message ?? "", /The first value of `own` is read from the prop `n`/);
+    assert.deepEqual(hidden.diagnostics, []);
+    assert.match(htmlOf("start"), /<template data-t="[^"]+"><b [^>]*data-p="\[null\]"[^>]*><\/b><\/template>/);
     const shown = await built("start-shown", branch("{n < 1 && <Child n={n} />}", body));
     assert.deepEqual(shown.diagnostics, []);
+    assert.match(htmlOf("start-shown"), /<b [^>]*data-p="\[\[0\]\]"[^>]*>0<\/b>/);
+  });
+
+  test("an `await` in such a first value is refused", async () => {
+    const body = "async function Child({ n }: { n: number }) {\n  let own = $state(await Promise.resolve(n));\n  return <b onClick={() => (own += 1)}>{own}</b>;\n}\n";
+    await assert.rejects(built("start-await", branch("{n > 0 && <Child n={n} />}", body)), /An `await` in a first value that reads a live prop/);
+  });
+
+  test("a value of the build is written whatever else waits", async () => {
+    const badge = "function Badge({ value, kind }: { value: number; kind: string }) {\n  return <b class={kind}>{value}</b>;\n}\n";
+    const card = `${badge}function Card({ n }: { n: number }) {\n  let own = $state(7);\n  return <div><i>{n}</i><Badge value={own} kind="own" /><Badge value={3} kind="const" /><button onClick={() => (own += 1)}>x</button></div>;\n}\n`;
+    const result = await built("known", branch("{n > 0 && <Card n={n} />}{n > 1 && <Badge value={4} kind=\"off\" />}{n > 2 && <Badge value={n} kind=\"live\" />}", card));
+    assert.deepEqual(result.diagnostics, []);
+    const html = htmlOf("known");
+    assert.match(html, /<b class="own"[^>]*>7<\/b>/);
+    assert.match(html, /<b class="const"[^>]*>3<\/b>/);
+    assert.match(html, /<b class="off"[^>]*>4<\/b>/);
+    assert.match(html, /<b class="live"[^>]*><\/b>/);
+  });
+
+  test("a component that gives back a bound element as the root is refused", async () => {
+    const scope = "function Scope({ children }: { children: Children }) {\n  return <>{children}</>;\n}\n";
+    await assert.rejects(built("given-back", app('<Scope><div onClick={() => (n += 1)}>{n}</div></Scope>', "", scope)), /which gives back an element that a component on it already binds/);
   });
 
   test("a method called on a prop with no value yet does not fail the build", async () => {
@@ -76,10 +102,10 @@ describe("a live component in a branch", () => {
     assert.deepEqual(result.diagnostics, []);
   });
 
-  test("an element of another component, given as children, is SS1320", async () => {
+  test("an element of another component, given as children, is found in the template", async () => {
     const fold = "function Fold({ children }: { children: Children }) {\n  let open = $state(false);\n  return <div><button onClick={() => (open = !open)}>x</button>{open && <div>{children}</div>}</div>;\n}\n";
     const result = await built("children", branch("<Fold><b>{n}</b></Fold>", fold));
-    assert.deepEqual(result.diagnostics.map(({ code }) => code), ["SS1320"]);
+    assert.deepEqual(result.diagnostics, []);
     const whole = await built("children-live", branch("<Fold><Own /></Fold>", `${fold}function Own() {\n  let m = $state(0);\n  return <b onClick={() => (m += 1)}>{m}</b>;\n}\n`));
     assert.deepEqual(whole.diagnostics, []);
   });

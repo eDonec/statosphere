@@ -29,6 +29,7 @@ const nothing: LiveParts = {
   isBinding: (expression) => isFilled(expression) && !isStyle(expression),
   mark: () => undefined,
   late: () => false,
+  holds: () => false,
   fed: () => undefined,
   last: () => -1,
   markerOf: () => "",

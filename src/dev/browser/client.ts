@@ -106,7 +106,7 @@ function ownersReach(root: Element): Element {
       const marker = element.getAttribute(name);
       if (marker === null) continue;
       const id = marker.slice(0, marker.lastIndexOf("."));
-      const owner = (name === "data-o" ? element.parentElement : element)?.closest(`[data-c="${id}"]`) ?? null;
+      const owner = (name === "data-o" ? element.parentElement : element)?.closest(`[data-c="${id}"],[data-b~="${id}"]`) ?? null;
       if (owner !== null && owner !== root && owner.contains(root) && runningOf(owner) !== undefined) return ownersReach(owner);
     }
   }

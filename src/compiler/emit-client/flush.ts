@@ -15,7 +15,7 @@ const valueSlot = "\u0000";
 
 export function needsFlush(component: ComponentModel): boolean {
   const updates = component.dev || component.bindings.length > 0 || component.conditionals.length > 0 || component.projections.length > 0 || component.lists.length > 0 || component.effects.some((effect) => effect.mask !== 0);
-  return sends(component) || (updates && (component.assignments.length > 0 || component.resources.length > 0 || hasControls(component) || liveReads(component) || sharedReads(component).length > 0 || holdsInstances(component) || component.channels.some(({ kind }) => kind === "provider")));
+  return sends(component) || (updates && (component.assignments.length > 0 || component.starts.length > 0 || component.resources.length > 0 || hasControls(component) || liveReads(component) || sharedReads(component).length > 0 || holdsInstances(component) || component.channels.some(({ kind }) => kind === "provider")));
 }
 
 export function hasDirty(component: ComponentModel): boolean {

@@ -1,7 +1,8 @@
 import type { Channel, ClientList, ComponentModel, FlushBlock, StateVariable } from "../analyse/model.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
-import { indent, linkOf, type Rewrite } from "./attach.ts";
+import { copyCode, indent, linkOf, type Rewrite } from "./attach.ts";
+import { keptStates } from "./resource.ts";
 import { hasControls } from "./controls.ts";
 import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
@@ -179,6 +180,23 @@ export function writeLiveState(out: Splice, component: ComponentModel): void {
   }
 }
 
+// The first values that the build could not compute, taken once, from the first delivery.
+export const waits = (component: ComponentModel): boolean => component.starts.length > 0;
+
+function writeStarts(out: Splice, component: ComponentModel, source: string, depth: string): void {
+  if (!waits(component)) return;
+  const kept = keptStates(component).filter((state) => component.starts.includes(state));
+  const inner = depth + indent;
+  out.insert(`${depth}if ($wait) {\n${inner}$wait = false;\n`);
+  for (const state of kept) {
+    out.insert(`${inner}${localOf(state)} = `);
+    copyCode(out, component, source, state.initialiser);
+    out.insert(";\n");
+  }
+  if (hasDirty(component)) out.insert(`${inner}$dirty |= ${kept.reduce((all, { bit }) => all | (1 << bit), 0)};\n`);
+  out.insert(`${depth}}\n`);
+}
+
 export function writeReceive(out: Splice, component: ComponentModel, source: string): void {
   const { receives } = component;
   if (receives.every(({ state }) => state === undefined)) return;
@@ -202,7 +220,8 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
       const local = localOf(state);
       out.insert(hasDirty(component) ? `${two}Object.is(${local}, ${local} = $n${slot}) || ($dirty |= ${1 << state.bit});\n` : `${two}${local} = $n${slot};\n`);
     });
-    if (component.dev || liveReads(component)) out.insert(`${two}$flush();\n`);
+    writeStarts(out, component, source, two);
+    if (component.dev || liveReads(component) || (waits(component) && needsFlush(component))) out.insert(`${two}$flush();\n`);
   }
   out.insert(`${indent}});\n`);
 }

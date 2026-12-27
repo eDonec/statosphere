@@ -58,7 +58,24 @@ export function Theme() {
   return <Shell><Tone.Provider value={{ name }}><Toned /></Tone.Provider></Shell>;
 }
 `,
-  "src/pages/index.tsx": page('import { Drawer } from "../components/drawer.tsx";\nimport { Outer, Theme, Twice } from "../components/deep.tsx";', '<div id="one"><Drawer start={false} label="More" /></div><div id="two"><Outer label="Deep" /></div><Twice start={2} /><Theme />'),
+  "src/components/press.tsx": `export function Press({ onClick, label }: { onClick: () => void; label: string }) {
+  let own = $state(0);
+  return <button type="button" class="press" title={String(own)} onClick={() => { own += 1; onClick(); }}>{label}</button>;
+}
+`,
+  "src/components/pressed.tsx": `import { Press } from "./press.tsx";
+function Box({ size }: { size: number }) {
+  let n = $state(0);
+  return <div class="box" title={String(size)}><Press label={"n" + n} onClick={() => (n += 1)} /></div>;
+}
+export function Boxed() {
+  let size = $state(1);
+  $client(() => { addEventListener("bump", () => { size += 1; }); });
+  return <Box size={size} />;
+}
+`,
+  "src/pages/bare.tsx": 'import { Panel } from "../components/panel.tsx";\nexport default function () {\n  let open = $state(false);\n  return <Panel open={open} label="Bare" onToggle={() => (open = !open)}><em>{open ? "in" : "out"}</em></Panel>;\n}\n',
+  "src/pages/index.tsx": page('import { Drawer } from "../components/drawer.tsx";\nimport { Outer, Theme, Twice } from "../components/deep.tsx";\nimport { Boxed } from "../components/pressed.tsx";', '<div id="one"><Drawer start={false} label="More" /></div><div id="two"><Outer label="Deep" /></div><Twice start={2} /><Theme /><Boxed />'),
 };
 
 const site = `component-root-${process.pid}`;
@@ -114,9 +131,18 @@ test("a live component whose root is another one shares its element, and both wo
   await drive(on);
 });
 
+test("a page with no name may return a live component too", async ({ page: on }) => {
+  await on.goto(`${server.url.replace(/\/$/, "")}/bare/`);
+  const panel = on.locator("section.panel");
+  await panel.getByRole("button").click();
+  await expect(panel).toHaveAttribute("aria-expanded", "true");
+  await expect(panel.locator("em")).toHaveText("in");
+  expect(problems).toEqual([]);
+});
+
 test("the page has one root for each such pair, and no added element", () => {
   const html = readFileSync(`${root}/dist/index.html`, "utf8");
-  expect(html.match(/ data-b="/g)?.length).toBe(4);
+  expect(html.match(/ data-b="/g)?.length).toBe(5);
   expect(html).toMatch(/<div id="one"><section class="panel" aria-expanded="false" data-c="[a-z]+" data-p="\[false\]" data-b="[a-z]+">/);
 });
 
@@ -135,6 +161,12 @@ test("the dev server runs the same pair, and an edit of the inner one restarts b
       expect(Number(await one.locator("output").textContent()) - before).toBe(10);
     }).toPass();
     await expect(one.locator("em")).toHaveText((await one.getAttribute("aria-expanded")) === "true" ? "in" : "out");
+    project.edit("src/components/press.tsx", "{label}", "{label}!");
+    const press = on.locator(".press");
+    await expect(press).toHaveText(/!$/);
+    const shown = Number((await press.textContent())?.slice(1, -1));
+    await press.click();
+    await expect(press).toHaveText(`n${shown + 1}!`);
     expect(problems).toEqual([]);
   } finally {
     await project.close();

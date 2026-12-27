@@ -20,7 +20,7 @@ export function Meter(props: { value: number; unit: string }, $ctx: RenderContex
   let open = false;
   
   return (
-    $h("<div", $c($ctx, "dxjp", $file, [props.value, props?.unit ?? null], [605, 619], $load, $data), $own ?? "", ">", $d($data, "<button type=\"button\" data-r=\"dxjp0\">", $t(props.value), "</button>", $b($ctx, $file, "31:8", -1, [{ marker: "dxjp1", last: 1, name: "b", start: 772, end: 796, html: () => $h("<b data-r=\"dxjp1\"></b>") }])), "</div>")
+    $h("<div", $c($ctx, "dxjp", $file, [props.value, props?.unit ?? null], [605, 619], $load, $data), $own ?? "", ">", $d($data, "<button type=\"button\" data-r=\"dxjp0\">", $t(props.value), "</button>", $b($ctx, $file, "31:8", -1, [{ marker: "dxjp1", last: 1, name: "b", start: 772, end: 796, html: () => $h("<b data-r=\"dxjp1\"></b>") }], false, false, true)), "</div>")
   );
 }
 

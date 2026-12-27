@@ -9,7 +9,7 @@ import { build } from "../src/build/index.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { copySite, removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
-const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, stepper: 300, badge: 150, props: 150, context: 150, store: 250, persist: 500, table: 1200, entry: 200, lazyEntry: 900, branchEntry: 200, reconcile: 1400, text: 120, safeUrl: 150, resource: 350 };
+const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, stepper: 300, badge: 150, props: 150, context: 150, deep: 150, store: 250, persist: 500, table: 1200, entry: 200, lazyEntry: 900, branchEntry: 200, reconcile: 1400, text: 120, safeUrl: 150, resource: 350 };
 
 function staticImports(source: string): string[] {
   return [...source.matchAll(/(?:\bfrom|\bimport)\s*"([^"]+)"/g)].map((match) => match[1] as string);
@@ -169,6 +169,7 @@ describe("the ceilings of SPEC 25.1 on the browser helpers", () => {
     ["text", "reconcile", ceilings.text],
     ["safeUrl", "safe-url", ceilings.safeUrl],
     ["push, receive", "props", ceilings.props],
+    ["deep", "deep", ceilings.deep],
     ["provide, consume", "context", ceilings.context],
     ["store", "store", ceilings.store],
     ["persist", "store", ceilings.persist],

@@ -40,6 +40,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   const channels = live.flatMap((component) => component.channels);
   const provides = channels.some(({ kind }) => kind === "provider");
   out.insert(helperImport("props", { push: bindings.some(({ target }) => target.kind === "pass"), receive: live.some(({ receives }) => receives.some(({ state }) => state !== undefined)) }));
+  out.insert(helperImport("deep", { deep: live.some(({ deep }) => deep) }));
   out.insert(helperImport("context", { consume: channels.some(({ kind }) => kind === "context"), provide: provides }));
   out.insert(storeHelpers(model.stores, provides));
   if (live.length === 0 && model.clientScope.length === 0) {

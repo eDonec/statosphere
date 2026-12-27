@@ -246,7 +246,7 @@ export function setConditionals(work: Work, names: Names): void {
       });
     }
     const sides = syntax.bindings.flatMap(({ branch, inRow }) => (inRow === undefined ? (branch?.sides ?? []) : []));
-    component.mixed = component.nested && sides.some((side) => holdsOthers(work, component, side));
+    component.mixed = component.deep || component.nested && sides.some((side) => holdsOthers(work, component, side));
     component.conditionals.sort((a, b) => a.site.start - b.site.start);
   }
 }

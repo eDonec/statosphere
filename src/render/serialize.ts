@@ -162,7 +162,10 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
         throw new Error(`${file}: \`${component}\` is a live component and returns \`<${name}>\`, ${reason}`);
       };
       if (tag === undefined || top.length > 1 || loose || !closed) return fail("which gives something other than one HTML element. The element is where the instance lives, so write one around it.");
-      if (tag.attributes.has("data-c")) return fail("whose element has a behaviour of its own. An element is the root of one instance, so write one around it.");
+      if (tag.attributes.has("data-c")) return fail("whose element is already the root of another live component or of a behaviour. An element is the root of one instance, so write one around it.");
+      if ([...inner, outer?.id ?? id].some((own) => ["data-r", "data-t"].some((attribute) => tag.attributes.get(attribute)?.replace(/\.?[0-9]+$/, "") === own))) {
+        return fail("which gives back an element that a component on it already binds. The element a component binds stands inside its root, so return that element itself, or write one around it.");
+      }
       if (provides !== "" && tag.attributes.has("data-x")) return fail("and both provide a live context. An element holds the contexts of one component, so write one around it.");
       const shared = outer === undefined && inner.length > 0 ? ` data-b="${inner.join(" ")}"` : "";
       return `${html.slice(0, tag.end).trimEnd()}${attributes}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own}${html.slice(tag.end)}`;
