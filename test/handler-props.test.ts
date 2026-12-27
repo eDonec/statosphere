@@ -19,7 +19,10 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["the same handler before the spread", child(rest, "<p onClick={() => {}} {...rest} />", "onClick={() => {}}"), /`onClick`, which follows state here or in a parent, before a spread/],
   ["a second spread after it", child(rest, "<p {...rest} {...{ id: \"a\" }} />", "title={text}"), /A spread after one that holds a live prop, which it could replace,/],
   ["`srcdoc` in a spread", child(rest, "<iframe {...rest} />", "srcdoc={text}"), /A spread that holds the live prop `srcdoc`/],
-  ["the value of a `<select>` in a spread", child(rest, "<select {...rest} />", "value={text}"), /A spread that gives `<select>` a `value` that follows state, which has to be written on the element,/],
+  ["the value of a `<select>` in a spread", child(rest, "<select {...rest} />", "value={text}"), /A spread that holds the live prop `value` \(The `value` of a `<select>` is no attribute in HTML/],
+  ["text under the name of a handler", child("{ ...rest }: { onclick?: string }", "<p {...rest} />", "onclick={text}"), /A spread that holds the live prop `onclick` \(A handler is written on the element itself/],
+  ["a React name in a spread", child("{ ...rest }: { className?: string }", "<p {...rest} />", "className={text}"), /A spread that holds the live prop `className` \(The name in HTML is `class`\)/],
+  ["a name of the compiler in a spread", child('{ ...rest }: { "data-c"?: string }', "<p {...rest} />", "data-c={text}"), /./],
   ["a class list in a spread", child(rest, "<p {...rest} />", "class={[text]}"), /A spread that holds the live prop `class`, whose type is not a string,/],
 ];
 
