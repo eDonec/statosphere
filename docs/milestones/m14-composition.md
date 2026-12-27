@@ -15,7 +15,8 @@ Components compose without the author thinking about roots and branches: a live 
 - In: a component as the root of a live component (7.1).
 - In: live components and behaviours in conditional branches (8.7), and live props that have no value yet (8.7, 8.12).
 - In: state kept across hot reload (18.3).
-- Out: a live component in a branch of a client-list row. It stays `SS1320`.
+- In, added while the pull request was open, at the owner's request: what `SS1320` refused. An element that another component binds, and a first value that has to wait.
+- Out: a component as the side itself in a branch of a client-list row. It stays refused, with no code.
 - Out: stopping an instance when its branch is hidden.
 - Out: keeping the state of rows of a client list, of behaviours, and in a mount.
 
@@ -34,7 +35,8 @@ Components compose without the author thinking about roots and branches: a live 
 | C1 | Proposal | Two instances share one root, and the outer attach function calls the inner one | Compile the inner component away, as 28.1 supposed: it needs both sources in one module, shares 31 bits between them and ships the inner one twice |
 | C2 | Proposal | The attributes of the inner instances are `data-b` and `data-p-<id>` | A wrapper element: the compiler never changes the author's markup |
 | C3 | Proposal | An instance in a branch starts when it is first shown and keeps running while it is hidden | Stop it: state would be lost while the element and its controls keep theirs, and a build has no cleanups to run |
-| C4 | Proposal | Bindings on a live prop wait until the prop has a value; a first value that needs one is `SS1320` | Render `undefined`: it throws in `data.length` |
+| C4 | Proposal | Bindings on a live prop wait until the prop has a value; a first value that needs one is computed in the browser, once | Render `undefined`: it throws in `data.length` |
+| C4b | Owner, the way a proposal | `SS1320` is retired. An element of another component in a side is found by a lookup that enters templates | Keep the side in the document under `hidden`: an author's `display` rule defeats it |
 | C5 | Proposal | Behaviours are lifted too | Leave them: the same entry starts both |
 | C6 | Proposal | The entry of a page with such a branch watches the document, for at most 200 bytes more | An import in each component with a branch: it costs every page that uses the component |
 | C7 | Proposal | "The same types" is the same text, in the declaration and in the module's own types | Compare resolved types: it needs two versions of a program at each edit |
@@ -43,9 +45,11 @@ Components compose without the author thinking about roots and branches: a live 
 
 | Path | Create, modify or delete | Why |
 | ---- | ------------------------ | --- |
-| `src/compiler/analyse/places.ts` | Create | Which components are a root of another, or late |
+| `src/compiler/analyse/places.ts` | Create | Which components are a root of another, late, or place JSX in a side |
 | `src/compiler/analyse/`, `src/compiler/emit-server/`, `src/compiler/emit-client/`, `src/compiler/plugin.ts` | Modify | Both features, and `$me.keep` |
 | `src/render/branch.ts`, `src/render/serialize.ts`, `src/render/scan.ts` | Modify | What a side may hold; the attributes of a shared root |
+| `src/client/deep.ts` | Create | The lookup that enters templates |
+| `src/compiler/diagnostics/ss1320.ts`, `fixtures/diagnostics/ss1320/` | Delete | Retired |
 | `src/build/entry.ts` | Modify | The entry that watches |
 | `src/dev/browser/`, `src/mount/` | Modify | Roots in branches; kept state |
 | `test/composition.test.ts`, `test/browser/component-root.spec.ts`, `test/browser/branch-roots.spec.ts` | Create | |
@@ -54,7 +58,8 @@ Components compose without the author thinking about roots and branches: a live 
 
 | Code or fixture folder | SPEC section | Notes |
 | ---------------------- | ------------ | ----- |
-| `SS1001`, `SS1320` | 20 | Narrower than before, with new texts. No code is added |
+| `SS1001` | 20 | Narrower than before, with a new text. No code is added |
+| `SS1320` | 20 | Retired, with its fixture folder |
 | `SS1012` | 7.5 | Two more reserved names |
 | `component-root`, `branch-live` | 7.1, 8.7 | |
 
@@ -69,12 +74,14 @@ Components compose without the author thinking about roots and branches: a live 
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| `npm run verify` | green | |
+| `npm run verify` | green | Every step green, run one after the other: 1999 unit tests, 1439 browser tests passed and 239 skipped, with four Playwright workers |
 | Added to the entry of a page with a live component in a branch | at most 200 bytes | 137 with eager components only, 179 with lazy ones |
-| Every other ceiling of 25.1 | unchanged and met | |
-| `test/browser/component-root.spec.ts`, `branch-roots.spec.ts`, `hot-reload.spec.ts` in Chromium, Firefox and WebKit | pass | |
+| `deep` helper | at most 150 bytes | 129 |
+| Every other ceiling of 25.1 | unchanged and met | Met |
+| `test/browser/component-root.spec.ts`, `branch-roots.spec.ts`, `hot-reload.spec.ts` in Chromium, Firefox and WebKit | pass | Pass |
 
 ## Walked
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
+| 2026-12-28 | 8f2c36c6f | The builder | On Windows. CI has not run yet |

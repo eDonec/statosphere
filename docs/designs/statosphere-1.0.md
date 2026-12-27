@@ -298,8 +298,8 @@ component it records:
 SPEC.md rules numbered `SS1xxx` are checked here, with four exceptions.
 `SS1010` and `SS1011` need only the syntax tree, or from M3 the model for a
 tag held in a variable, and are reported by emit-server, which exists a
-milestone before analyse. `SS1120` and `SS1320`
-depend on what a component outputs and are reported during render, as SPEC.md
+milestone before analyse. `SS1120`
+depends on what a component outputs and is reported during render, as SPEC.md
 section 20 says. The code ranges are: `1xxx` compile errors, `2xxx` errors
 found while rendering, `3xxx` warnings, `4xxx` dev run-time checks.
 
@@ -453,8 +453,8 @@ depends on a value or on a component's output:
 
 *   `$b` in `src/render/branch.ts` renders a branch. It receives both
     renderings as functions of a branch context, wraps the inactive one in its
-    template, marks a component branch's element, and reports `SS1120` and
-    `SS1320`. It reads tags with a small scanner in `src/render/scan.ts`, not
+    template, marks a component branch's element, and reports
+    `SS1120`. It reads tags with a small scanner in `src/render/scan.ts`, not
     with an HTML parser.
 *   `$use` in `src/render/behaviour.ts` writes the attributes of a behaviour's
     root. The same file holds the reference type.
@@ -2008,7 +2008,7 @@ the place where they are written.
 | `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
 | `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component, the state a parent passes to them (`SS1141`) and the handlers it takes, by name, as `props.name` or in a rest |
 | `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state or a handler, over all the modules the pages reach, from syntax alone |
-| `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, over all the modules the pages reach |
+| `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, or with elements in a side of another one, over all the modules the pages reach |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
 | `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
@@ -2050,7 +2050,7 @@ milestone that implements the rule.
 | M0        | 1010, 1011, 2001, 2002, 2003, 2004, 2010                                                                 |
 | M1        | 1001, 1002, 1003, 1012, 1030, 1031, 1100, 1101, 1102, 1103, 1104, 1105, 1131, 1132, 1133, 1134, 1200, 1201 (retired after 0.2.1), 2020 |
 | M2        | 4001, 4003, 4004                                                                                         |
-| M3        | 1013, 1110, 1111, 1112, 1120, 1150, 1210, 1320, 1410, 4002                                                     |
+| M3        | 1013, 1110, 1111, 1112, 1120, 1150, 1210, 1410, 4002                                                           |
 | M4        | 1130, 1142, 1300, 1301, 2040, 3020, 3030                                                                 |
 | M5        | 1310, 1311, 1312, 4005, 4006                                                                             |
 | M6        | 1141, 1400, 1420, 2030, 2050                                                                       |
@@ -2077,7 +2077,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/live-props.ts`                  | 1141                                       |
 | `analyse/context.ts`                     | 1400                                       |
 | `analyse/stores.ts`                      | 1420                                       |
-| `render/branch.ts` (at render)           | 1120, 1320                                 |
+| `render/branch.ts` (at render)           | 1120                                       |
 | `render/context.ts` (at render)          | 2030, 2050                                 |
 | `render/serialize.ts` (at render)        | 2020, 3020                                 |
 | `router/discover.ts`                     | 2001                                       |
@@ -2107,7 +2107,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/render/spread.ts` | M9 | `$s` and `$w`: the attributes of a spread on a host element, and the element's children when the object holds them |
 | `src/render/handlers.ts` | after 0.2.1 | `$given`, what a handler from a parent is in the build, and `$takes`, which refuses any other function there |
 | `src/render/serialize.ts`  | M1 | Checks a captured value is JSON-serialisable (`SS2020`) and writes it for an attribute or a data island; holds `$c` and `$v`, the helpers that write a root's and a marked element's capture attributes |
-| `src/render/branch.ts`     | M3 | `$b`: renders both sides of a branch, wraps the inactive one in its template, marks a component branch's element, reports `SS1120` and `SS1320`. From M5 it also writes the standing template of a branch in a client-list row |
+| `src/render/branch.ts`     | M3 | `$b`: renders both sides of a branch, wraps the inactive one in its template, marks a component branch's element, reports `SS1120`. From M5 it also writes the standing template of a branch in a client-list row |
 | `src/render/scan.ts`       | M3 | A small scanner over the tags of rendered HTML, for `branch.ts`                                           |
 | `src/render/behaviour.ts`  | M3 | The behaviour reference type and `$use`, which writes the attributes of a behaviour's root                |
 
@@ -2183,6 +2183,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/client/reconcile.ts`  | M5 | Keyed list update: reuse, clone, remove, the fewest moves; since M8B it keeps its rows between passes and holds `text`, which writes the text of a row |
 | `src/client/safe-url.ts`   | M0 | The URL allow-list. Uses no DOM and no Node API, so `src/render/attributes.ts` imports it at build time and the browser helpers import it from M5 |
 | `src/client/props.ts`      | M6 | `push` and `receive` for live props, with one `WeakMap`                                          |
+| `src/client/deep.ts`       | M14 | The lookup of a component whose elements may stand in a hidden side of another: it enters templates |
 | `src/client/context.ts`    | M6 | Provider registry and consumer lookup for live contexts, with one `WeakMap`                      |
 | `src/client/store.ts`      | M6 | Store subscription, persistence, versions and migration, storage events                          |
 
@@ -2294,7 +2295,7 @@ A diagnostics folder has one of three shapes:
 *   **Single file** (the compile-time codes): `trigger.tsx` and
     `near-miss.tsx`.
 *   **Project** (codes that need several files or config: `SS2001`, `SS2002`,
-    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, from M3 `SS1120` and `SS1320`, from M4 `SS2040`, `SS3020` and `SS3030`, and from M7 `SS2060` and `SS3010`): `trigger/` and
+    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, from M3 `SS1120`, from M4 `SS2040`, `SS3020` and `SS3030`, and from M7 `SS2060` and `SS3010`): `trigger/` and
     `near-miss/`, each a small site with its own `stato.config.ts`.
 *   **Browser** (`SS4001` to `SS4006`): `trigger.tsx` and `near-miss.tsx`, run
     by `test/browser/dev-checks.spec.ts` against `stato dev`.
