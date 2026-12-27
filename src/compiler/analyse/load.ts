@@ -17,9 +17,9 @@ import {
   type SourceFile,
   walk,
 } from "../ts/nodes.ts";
-import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, usedAsShared } from "./facts.ts";
+import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, splitFollowed, usedAsShared } from "./facts.ts";
 import { liveComponents, refuse, reportAt, type Work } from "./index.ts";
-import { livePropsOf } from "./live-props.ts";
+import { givenTo } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
 
 function holdsState(tree: SourceFile): boolean {
@@ -68,7 +68,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   }
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
-  return { kind: "component", liveness: component.live ? "live" : "static", live: livePropsOf(work, component.fn), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn) };
+  return { kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenTo(work, component.fn)), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn) };
 }
 
 export function checkLoad(work: Work): void {

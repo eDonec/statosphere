@@ -270,6 +270,7 @@ function clientRoots(component: ComponentWork): Node[] {
   const { syntax } = component;
   return [
     ...syntax.handlers.flatMap((handler) => (handler.value === undefined ? [] : [unwrap(handler.value)])),
+    ...syntax.gives.map(({ value }) => value.parent),
     ...syntax.lifecycle.map((entry) => entry.fn),
     ...functionsOf(component).filter((fn) => fn.client).map((fn) => fn.fn),
   ];

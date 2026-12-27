@@ -37,6 +37,7 @@ export function bindingStatement(
       if (shape === "string" || shape === "number") return `${element}.textContent = ${value}`;
       return unsupported(target, shape);
     case "property":
+      if (target.optional === true) return `${value} == null || (${element}.${target.name} = ${value})`;
       if (target.name === "value" && shape === "number") return `Object.is(+${element}.value, ${value}) || (${element}.value = ${value})`;
       return `${element}.${target.name} = ${value}`;
     case "aria":

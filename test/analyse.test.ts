@@ -170,7 +170,6 @@ const compiled: readonly (readonly [string, string])[] = [
 ];
 
 const coded: readonly (readonly [string, string, string, string])[] = [
-  ["prop-handler", box(["let n = $state(0);", "return <div><Card onPick={() => (n += 1)} /></div>;"], "", card), "SS1201", "onPick={"],
   ["process", box(["let n = $state(0);", "return <button onClick={() => (n = process.pid)}>{n}</button>;"]), "SS1134", "process"],
   ["raw", box(["let n = $state(\"\");", 'return <button onClick={() => (n = String(raw("x")))}>{n}</button>;'], "", ['import { raw } from "statosphere";', ""]), "SS1031", "raw("],
   ["await-scope", box(["let n = $state(0);", "return <button onClick={() => (n = data)}>{n}</button>;"], "", ["const data = await Promise.resolve(1);", ""]), "SS1134", "data)"],
@@ -932,10 +931,10 @@ describe("component discovery", () => {
     assert.deepEqual(found("found/derived.tsx"), [{ name: "Double", exportName: "Twice", live: false }]);
   });
 
-  test("an onClick passed to a component does not make the caller live", () => {
+  test("a handler written for a component makes the caller live", () => {
     assert.deepEqual(found("found/prop-handler.tsx"), [
       { name: "Inner", exportName: undefined, live: false },
-      { name: "Outer", exportName: "Outer", live: false },
+      { name: "Outer", exportName: "Outer", live: true },
     ]);
   });
 
@@ -1596,8 +1595,8 @@ describe("the final review of Milestone 1", () => {
     assert.deepEqual(modelOf("serverFunctionValue").diagnostics, []);
   });
 
-  test("a client function passed to a component attribute stays SS1201", () => {
-    assert.deepEqual(modelOf("componentValue").diagnostics.map((d) => d.code), ["SS1201"]);
+  test("a client function passed to a component whose props are not followed is refused", () => {
+    assert.throws(() => modelOf("componentValue"), /A handler passed as `onPick` to `<Card>`, whose use of it the compiler cannot follow, is not supported\.$/);
   });
 
   test("only the style entries that became bindings are client code, so only their reads are captured", () => {
@@ -1607,10 +1606,8 @@ describe("the final review of Milestone 1", () => {
     assert.deepEqual(box?.captures, []);
   });
 
-  test("a function passed to an on* attribute of a component in a static module is SS1201", () => {
-    const { diagnostics, model } = modelOf("staticPassed", true);
-    assert.equal(model.components.some((c) => c.live), false);
-    assert.deepEqual(diagnostics.map((d) => d.code), ["SS1201"]);
+  test("a handler is refused the same way in a module with no other client code", () => {
+    assert.throws(() => modelOf("staticPassed", true), /A handler passed as `onClick` to `<Button>`, whose use of it the compiler cannot follow/);
   });
 });
 

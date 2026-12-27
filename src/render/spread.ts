@@ -2,6 +2,7 @@ import { compilerAttributes, isUrlAttribute, newlineEaters, rawTextElements, rea
 import { $a, $u } from "./attributes.ts";
 import type { RenderContext } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
+import { $given, refuseFunction } from "./handlers.ts";
 import { $nl, $t, join, type Part } from "./html.ts";
 import { $d, type Island } from "./serialize.ts";
 
@@ -32,6 +33,8 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     const value = given[name];
     if (value === null || value === undefined || name === "children" || name === "key") continue;
     if (value === false && !writesFalse(name)) continue;
+    if (value === $given) continue;
+    if (/^on/i.test(name) && typeof value === "function") refuseFunction(name, file, position);
     const reason = problemOf(tag, name);
     if (reason !== undefined) refuse(tag, name, reason, file, position);
     const lower = name.toLowerCase();

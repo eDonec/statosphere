@@ -4,6 +4,8 @@ import {
   type ComponentFunction,
   declaredNames,
   type Expression,
+  handlerIn,
+  isHandlerName,
   isExportAssignment,
   isFunctionDeclaration,
   isJsxAttribute,
@@ -13,6 +15,7 @@ import {
   type JsxElement,
   type JsxExpression,
   type JsxSelfClosingElement,
+  type JsxSpreadAttribute,
   type JsxTagged,
   jsxAttributeName,
   type Node,
@@ -32,11 +35,11 @@ import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
 import type { Facts, SharedFact } from "./facts.ts";
-import { delegateLoops, findHandlers, handlerProps } from "./events.ts";
+import { delegateLoops, findGiven, findHandlers } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
-import { checkLiveProps, explainFollowed, keepLiveProps, passedTo, type PassSyntax, readLiveProps, resolveProps, setPassive } from "./live-props.ts";
+import { checkLiveProps, explainFollowed, type HeldProps, keepLiveProps, passedTo, type PassSyntax, readLiveProps, resolveProps, setPassive } from "./live-props.ts";
 import { type ChannelWork, readConsumers, resolveShared, sharedNames } from "./shared.ts";
 import { readStores } from "./stores.ts";
 import { setIds } from "./ids.ts";
@@ -56,6 +59,7 @@ import type {
   DerivedConstant,
   Effect,
   FlushPlan,
+  Given,
   Handler,
   Island,
   MarkedElement,
@@ -70,6 +74,7 @@ import type {
   StateVariable,
   StoreModel,
   TagUse,
+  Taken,
 } from "./model.ts";
 import type { Followed } from "./passes.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
@@ -130,7 +135,23 @@ export type Own =
   | { kind: "derived"; derived: DerivedConstant; initialiser: Node }
   | { kind: "ref"; ref: RefWork }
   | { kind: "function"; fn: BodyFunction }
+  | { kind: "given"; taken: TakenWork }
   | { kind: "resource" | "refresh"; resource: ResourceWork };
+
+export type TakenWork = Taken & { reads: { range: Range; shorthand: boolean }[] };
+
+export interface PassedSyntax {
+  element: Node;
+  reads: number;
+  pass: PassSyntax;
+  held: HeldProps;
+}
+
+export interface GivenSyntax {
+  attribute: JsxAttribute;
+  element: Node;
+  value: Node;
+}
 
 export interface HandlerSyntax {
   attribute: JsxAttribute;
@@ -155,6 +176,10 @@ export interface BindingSyntax {
   pass?: PassSyntax;
 }
 
+// What a handler or a binding of the model was written as: a spread of the props stands for one of each name it holds.
+export type HandlerOrigin = Pick<HandlerSyntax, "element"> & { attribute: JsxAttribute | JsxSpreadAttribute };
+export type BindingOrigin = Omit<BindingSyntax, "expression"> & { expression: JsxExpression | JsxSpreadAttribute };
+
 export type PartWork = { -readonly [Key in keyof RowPart]: RowPart[Key] };
 
 export interface ComponentSyntax {
@@ -166,10 +191,13 @@ export interface ComponentSyntax {
   own: Map<number, Own>;
   bodyFunctions: BodyFunction[];
   handlers: HandlerSyntax[];
+  gives: GivenSyntax[];
+  givenFor: Map<Given, Node>;
   lifecycle: LifecycleSyntax[];
   bindings: BindingSyntax[];
-  handlerFor: Map<Handler, HandlerSyntax>;
-  bindingFor: Map<Binding, BindingSyntax>;
+  passes: PassedSyntax[];
+  handlerFor: Map<Handler, HandlerOrigin>;
+  bindingFor: Map<Binding, BindingOrigin>;
   captureNodes: Map<Capture, Node>;
   captureElements: Map<Capture, Node>;
   captureFields: Map<Capture, CapturedFields>;
@@ -213,6 +241,8 @@ export interface ComponentWork {
   controls: Controls;
   flush: FlushPlan;
   receives: Received[];
+  takes: TakenWork[];
+  gives: Given[];
   passive: boolean;
   inRows: boolean;
   row: boolean;
@@ -281,9 +311,9 @@ export function liveComponents(work: Work): ComponentWork[] {
 
 function refuseOutsideHandlers(work: Work): void {
   walk(work.input.tree, (node) => {
-    if (!isJsxAttribute(node) || !isHostElement(work.tags, node.parent.parent as JsxTagged)) return undefined;
+    if (!isJsxAttribute(node) || !(isHostElement(work.tags, node.parent.parent as JsxTagged) || handlerIn(node).written)) return undefined;
     const name = jsxAttributeName(node);
-    if (!/^on/i.test(name) || work.components.some((component) => contains(component.fn, node))) return undefined;
+    if (!isHandlerName(name) || work.components.some((component) => contains(component.fn, node))) return undefined;
     return refuse(work, node, `An \`${name}\` handler outside a component function`);
   });
 }
@@ -397,7 +427,6 @@ export function analyse(input: AnalyseInput): Analysis {
   readLifecycle(work);
   readRefs(work);
   checkReserved(work);
-  handlerProps(work);
   if (hasErrors(work)) return finish();
   if (liveComponents(work).length === 0) {
     placeStaticRefs(work);
@@ -428,6 +457,7 @@ export function analyse(input: AnalyseInput): Analysis {
   findLifecycle(work, names);
   const bindingNodes = findBindings(work, names);
   findHandlers(work, names);
+  findGiven(work, names);
   if (hasErrors(work)) return finish();
   keepLiveProps(work, names);
   const captureNodes = buildCaptures(work, names);

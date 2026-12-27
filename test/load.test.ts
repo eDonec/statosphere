@@ -27,7 +27,7 @@ const files: Record<string, string> = {
     "export type Card2 = string;",
     "export default Card;",
   ].join("\n"),
-  "parts/held.tsx": 'const Tag = "button";\nexport function Held() { return <Tag onClick={() => {}}>Go</Tag>; }\nexport function Both() { return <div onClick={() => {}}><Tag onClick={() => {}} /></div>; }\n',
+  "parts/held.tsx": 'const Tag = "button";\nexport function Held({ to }: { to: { go(): void } }) { return <Tag onClick={to.go}>Go</Tag>; }\nexport function Both() { return <div onClick={() => {}}><Tag onClick={() => {}} /></div>; }\n',
   "parts/arrow.tsx": `const Arrow = () => { ${live} };\nexport default Arrow;\n`,
   "parts/names.ts": 'export { Handler as First, default as Main, default } from "./live.tsx";\nexport { type Card2 } from "./static.tsx";\n',
   "parts/stars.ts": 'export * from "./live.tsx";\nexport * from "./static.tsx";\nexport * from "./stars.ts";\n',
@@ -46,7 +46,7 @@ const files: Record<string, string> = {
   "static-star.tsx": page('import { Card } from "./parts/stars.ts";', '<Card load="idle" />'),
   "host.tsx": page("", '<p load="idle">x</p>'),
   "host-variable.tsx": page('const Tag = "p";', '<Tag load="idle">x</Tag>'),
-  "held.tsx": page('import { Held } from "./parts/held.tsx";', '<Held load="idle" />'),
+  "held.tsx": page('import { Held } from "./parts/held.tsx";', '<Held to={{ go() {} }} load="idle" />'),
   "member.tsx": page('import * as parts from "./parts/live.tsx";', '<parts.Handler load="idle" />'),
   "alias.tsx": page('import { Handler } from "./parts/live.tsx";\nconst Go = Handler;', '<Go load="idle" />'),
   "package.tsx": page('import { Head } from "statosphere";', '<Head load="idle"><title>x</title></Head>'),
@@ -73,13 +73,13 @@ after(() => emitter.close());
 const root = join(repoRoot, ".tmp", "load-analyse");
 const facts = (file: string): Record<string, Liveness | undefined> =>
   Object.fromEntries(
-    [...linkFacts(join(root, file), { factsOf: (path) => moduleFacts(emitter.session.tree(path)), fileOf: (specifier, from) => join(from, "..", specifier), liveOf: () => [] })].map(([name, fact]) => [name, fact.kind === "component" ? fact.liveness : undefined] as const).sort(),
+    [...linkFacts(join(root, file), { factsOf: (path) => moduleFacts(emitter.session.tree(path)), fileOf: (specifier, from) => join(from, "..", specifier), followedOf: () => new Map() })].map(([name, fact]) => [name, fact.kind === "component" ? fact.liveness : undefined] as const).sort(),
   );
 
 describe("the facts of a module", () => {
   test("a component is live by $state, $effect, $client or a handler on a lower-case tag, and only components are listed", () => {
     assert.deepEqual(facts("parts/live.tsx"), { Client: "live", Effect: "live", Handler: "live", Renamed: "live", State: "live", default: "live" });
-    assert.deepEqual(facts("parts/static.tsx"), { Card: "static", Derived: "static", Outer: "static", default: "static" });
+    assert.deepEqual(facts("parts/static.tsx"), { Card: "static", Derived: "static", Outer: "live", default: "static" });
   });
 
   test("a handler on a tag held in a variable leaves the component unknown, unless something else makes it live", () => {

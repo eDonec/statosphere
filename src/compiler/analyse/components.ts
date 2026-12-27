@@ -29,7 +29,7 @@ import type { Type } from "../ts/queries.ts";
 import { holdsJsx } from "./classify.ts";
 import { type ComponentSyntax, type ComponentWork, type HostElement, rangeOf, reportAt, type Work } from "./index.ts";
 import { factOf, mayGive } from "./load.ts";
-import { livePropsOf } from "./live-props.ts";
+import { givenTo } from "./live-props.ts";
 import { reflectedBy, usesShared } from "./shared.ts";
 import { hostNames, isHostElement } from "./tags.ts";
 
@@ -45,7 +45,7 @@ export function ownNodes(fn: ComponentFunction, visit: (node: Node) => boolean |
 }
 
 function isLive(work: Work, fn: ComponentFunction): boolean {
-  let live = livePropsOf(work, fn).length > 0 || usesShared(work, fn);
+  let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn);
   ownNodes(fn, (node) => {
     if (live) return false;
     if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening))) live = true;
@@ -82,8 +82,11 @@ function emptySyntax(): ComponentSyntax {
     own: new Map(),
     bodyFunctions: [],
     handlers: [],
+    gives: [],
+    givenFor: new Map(),
     lifecycle: [],
     bindings: [],
+    passes: [],
     handlerFor: new Map(),
     bindingFor: new Map(),
     captureNodes: new Map(),
@@ -153,6 +156,8 @@ export function findComponents(work: Work): void {
       controls: { reads: [], written: 0 },
       flush: { blocks: [], reentrant: false },
       receives: [],
+      takes: [],
+      gives: [],
       passive: false,
       inRows: false,
       row: part !== undefined,

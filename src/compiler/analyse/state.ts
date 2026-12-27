@@ -302,7 +302,7 @@ export function checkState(work: Work, names: Names): void {
     ownNodes(component.fn, (node) => {
       if (!isIdentifier(node)) return undefined;
       const own = names.get(node)?.own;
-      if (own === undefined || own.kind === "ref") return undefined;
+      if (own === undefined || own.kind === "ref" || own.kind === "given") return undefined;
       const region = regionOf(component, node);
       if (own.kind === "function") {
         if (isCallee(node) && isServer(region) && own.fn.assigns !== 0) {

@@ -1,6 +1,6 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
-import { markerOf } from "../analyse/ids.ts";
+import { isPassed, markerOf } from "../analyse/ids.ts";
 import { initialOf } from "../analyse/resource.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
@@ -13,6 +13,7 @@ import {
   isComponentFunction,
   isExpressionStatement,
   isFunctionLikeDeclaration,
+  handlerProps,
   isIdentifier,
   isImportDeclaration,
   isJsxElementLike,
@@ -28,7 +29,7 @@ import {
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
-import { emitJsx, emitTop, type LiveParts, literal, type Piece, positionOf, type ServerEmit, type SideState } from "./jsx.ts";
+import { emitJsx, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
 import { markerParts, ownTest, rootPart } from "./markers.ts";
 
 export interface EmitServerInput {
@@ -119,7 +120,8 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       ),
     ),
   );
-  const bound = live.flatMap((component) => [...component.bindings, ...component.lists.flatMap(({ bindings }) => bindings)]).map(({ expression }) => expression);
+  const bindings = live.flatMap((component) => [...component.bindings, ...component.lists.flatMap((list) => list.bindings)]);
+  const bound = bindings.filter(({ held }) => held === undefined).map(({ expression }) => expression);
   const inRows = live.flatMap(({ lists }) => lists).flatMap(({ conditionals }) => conditionals);
   const ownerAt = (node: Node): ComponentModel | undefined => {
     const at = node.getStart();
@@ -140,8 +142,8 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     },
     own(opening: JsxTagged) {
       const found = marked.get(opening.getStart());
-      const passed = found?.[0].bindings.some(({ element, target }) => element === found[1].marker && target.kind === "pass");
-      return found === undefined || passed !== true ? undefined : { test: ownTest(found[0]), pieces: markerParts(out, helpers, found[0], found[1], source, "data-o") };
+      const passed = found !== undefined && isPassed(found[0], found[1].marker);
+      return found === undefined || !passed ? undefined : { test: ownTest(found[0]), pieces: markerParts(out, helpers, found[0], found[1], source, "data-o") };
     },
     inRow(opening: JsxTagged) {
       const at = opening.getStart();
@@ -157,7 +159,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     rowMark(opening: JsxTagged) {
       const [component, element] = marked.get(opening.getStart()) ?? [];
       if (component === undefined || element === undefined || !component.projections.some((list) => list.component && list.element === element.marker)) return undefined;
-      if (component.bindings.some((binding) => binding.element === element.marker && binding.target.kind === "pass")) return undefined;
+      if (isPassed(component, element.marker)) return undefined;
       return markerParts(out, helpers, component, element, source).slice(0, 1);
     },
     passive: (node: Node) => ownerAt(node)?.passive === true,
@@ -183,6 +185,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     },
     branch: (expression: Node) => [...live.flatMap((component) => component.conditionals), ...inRows].find(({ site }) => isAt(expression, site)),
     isInRow: (conditional) => inRows.includes(conditional),
+    urlsOf: (spread: Node) => bindings.flatMap(({ held, target, expression }) => (held !== undefined && target.kind === "url" && isAt(spread, expression) ? [held] : [])),
     isBinding: (expression: Node) => bound.some((range) => isAt(expression, range)),
     mark: (marker: number, side: Node) => {
       const component = ownerOf(side);
@@ -219,14 +222,18 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const { inTests, outside, outermost } = jsxOutsideComponents(tree, source, file, new Set(components));
   const notesOutside = input.library === true || (components.length > 0 && imports.length > 0);
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
+  const takenOf = (fn: Node): [string, string][] => (isComponentFunction(fn, { pageModule: true }) ? [...handlerProps(fn)] : []);
   const usedText = (fn: Node): string => {
     const reflects = liveStarts.get(fn.getStart())?.reflects ?? [];
-    return `$ctx.used($file)${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
+    const taken = takenOf(fn);
+    const takes = taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ");
+    const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
+    return `$ctx.used($file)${taken.length === 0 || at === undefined ? "" : `, $takes({ ${takes} }, $file, ${positionOf(at)})`}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
   for (const fn of components) {
     const component = liveStarts.get(fn.getStart());
     const island = component?.island;
-    const own = component !== undefined && (component.receives.length > 0 || component.inRows) ? ", $own?: string" : "";
+    const own = component !== undefined && (component.receives.length + component.takes.length > 0 || component.inRows) ? ", $own?: string" : "";
     const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(island)}`;
     const params = fn.parameters;
     const first = params[0];
@@ -279,6 +286,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     emitNode: (node) => emitNode(node),
   };
   if (live !== undefined) e.helpers.add("$c");
+  if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
   if (input.model?.components.some(({ reflects }) => reflects.length > 0)) e.helpers.add("$reflects");
   if (input.model?.components.some(({ island }) => island !== "never")) e.helpers.add("$island");
   const clientOnly = new Set((input.model?.clientOnlyImports ?? []).map((range) => range.start));

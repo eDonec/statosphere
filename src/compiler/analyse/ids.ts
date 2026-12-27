@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
 import { modulePath } from "../source-packages.ts";
 import type { AnalyseInput, Work } from "./index.ts";
+import type { ComponentModel } from "./model.ts";
 
 export function idKey(
   input: Pick<AnalyseInput, "file" | "root" | "srcDir">,
@@ -72,3 +73,7 @@ export function fiveLetterIds(components: readonly Registered[], dev = false): M
   }
   return ids;
 }
+
+// Whether an element is the root of a component that this one gives a live prop or a handler.
+export const isPassed = (component: ComponentModel, marker: number): boolean =>
+  component.gives.some(({ element }) => element === marker) || component.bindings.some(({ element, target }) => element === marker && target.kind === "pass");

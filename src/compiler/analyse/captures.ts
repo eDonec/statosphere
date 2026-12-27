@@ -19,7 +19,9 @@ import {
   isImportDeclaration,
   isObjectBindingPattern,
   isLiteralInitialiser,
+  handlerIn,
   isPropertyAccessExpression,
+  isJsxSpreadAttribute,
   isStringLiteral,
   isVariableDeclaration,
   isMapCallback,
@@ -52,7 +54,7 @@ import {
 import { fieldsOfItems, holdsIsland, namesOfSource } from "./lists.ts";
 import { declaresStore } from "./stores.ts";
 import { innerLoop } from "./markers.ts";
-import type { Capture, ComponentModel, Range, Shape } from "./model.ts";
+import type { Capture, ComponentModel, Range, Shape, StateVariable } from "./model.ts";
 
 export function iterationCaptures(component: ComponentModel, marker: number): Capture[] {
   return component.captures.filter((c) => c.scope === "iteration" && c.element === marker).sort((a, b) => a.slot - b.slot);
@@ -337,8 +339,9 @@ function initialOf(component: ComponentWork, start: number | undefined): string 
 interface Found {
   first: number;
   capture: Omit<Capture, "slot">;
-  node: Node;
+  node: Node | undefined;
   fields?: CapturedFields | undefined;
+  state?: StateVariable;
 }
 
 function fieldsRead(reads: readonly Read[], depth: number): CapturedFields | undefined {
@@ -358,6 +361,7 @@ function fieldsRead(reads: readonly Read[], depth: number): CapturedFields | und
 function elementOfRead(component: ComponentWork, node: Node): Node | undefined {
   const region = regionOf(component, node);
   if (region.kind === "handler") return region.handler.element;
+  if (region.kind === "given") return region.given.element;
   if (region.kind === "jsx") return bindingAt(component, region.expression, node)?.element;
   return undefined;
 }
@@ -529,23 +533,25 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       continue;
     }
     if (work.input.part !== undefined) continue;
+    const isHeld = isJsxSpreadAttribute(argument.parent);
     found.push({
       first: argument.getStart(),
       capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, built: false },
-      node: argument,
+      node: isHeld ? undefined : argument,
+      state,
     });
+    if (isHeld) syntax.unbounded = true;
   }
   const keep = (entries: Found[], element: Node | undefined): void => {
     entries.sort((a, b) => a.first - b.first);
     entries.forEach((entry, slot) => {
       const capture: Capture = { ...entry.capture, slot };
       component.captures.push(capture);
-      syntax.captureNodes.set(capture, entry.node);
+      if (entry.node !== undefined) syntax.captureNodes.set(capture, entry.node);
       if (entry.fields !== undefined) syntax.captureFields.set(capture, entry.fields);
       if (element !== undefined) syntax.captureElements.set(capture, element);
       if (element !== undefined) return;
-      const state = component.states.find((s) => s.initialiser.start === capture.expression.start && capture.reads.length === 0);
-      if (state !== undefined) state.capture = slot;
+      if (entry.state !== undefined) entry.state.capture = slot;
     });
   };
   keep(found, undefined);
@@ -677,7 +683,8 @@ function clientOnlyImports(work: Work): void {
   const handlers = liveComponents(work).flatMap((component) => component.syntax.handlers.map((h) => h.attribute));
   const bodies = liveComponents(work).flatMap((component) => component.syntax.lifecycle.map((entry) => entry.statement));
   const fetchers = liveComponents(work).flatMap((component) => component.resources.map(({ fn }) => fn.fn));
-  const removed: readonly Node[] = [...handlers, ...bodies, ...fetchers];
+  const given = liveComponents(work).flatMap(({ syntax }) => syntax.gives.flatMap(({ attribute, value }) => (handlerIn(attribute).written ? [value] : [])));
+  const removed: readonly Node[] = [...given, ...handlers, ...bodies, ...fetchers];
   const inClientCode = (node: Node): boolean => removed.some((outer) => contains(outer, node));
   const uses = new Map<string, { inside: number; outside: number }>();
   walk(work.input.tree, (node) => {

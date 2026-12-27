@@ -320,7 +320,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   };
 
   const fileOf = (specifier: string, importer: string): string | undefined => files.get(`${importer}\n${specifier}`);
-  const linksTo = (live: ReadonlyMap<string, Followed>): Links => ({ factsOf, fileOf, liveOf: (file, name) => [...(live.get(file)?.get(name)?.keys() ?? [])] });
+  const linksTo = (live: ReadonlyMap<string, Followed>): Links => ({ factsOf, fileOf, followedOf: (file, name) => live.get(file)?.get(name) });
 
   const passesOf = async (path: string, isRead: (file: string) => boolean) => {
     const tree = session.tree(path);
@@ -392,7 +392,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const reached = new Set([file, ...imports]);
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...props.keys()])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...[...props].map(([prop, { handler }]) => (handler ? [prop] : prop))])])] : [];
       });
       return found.sort().join("\n");
     };

@@ -1,6 +1,7 @@
 import ss1400 from "../diagnostics/ss1400.ts";
 import {
   aliasedName,
+  attributeValue,
   type ComponentFunction,
   exportNameOfDeclaration,
   type Identifier,
@@ -30,7 +31,6 @@ import { ownNodes } from "./components.ts";
 import { type Fact, type SharedFact, sharedOf, usedAsShared } from "./facts.ts";
 import { contextId } from "./ids.ts";
 import { type ComponentWork, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
-import { valueOfAttribute } from "./live-props.ts";
 import type { Channel, Range, StateVariable } from "./model.ts";
 import { assignmentOf } from "./classify.ts";
 import { accessOf } from "./state.ts";
@@ -113,7 +113,7 @@ function readProvider(work: Work, component: ComponentWork, names: Names, name: 
   const fact = work.shared.get(name) as SharedFact & { kind: "context" };
   if (component.channels.some((channel) => channel.kind === "provider" && channel.name === name)) refuse(work, opening, `A second provider of \`${name}\` in one component`);
   const attribute = findJsxAttribute(opening, "value");
-  const value = attribute === undefined ? undefined : valueOfAttribute(attribute);
+  const value = attribute === undefined ? undefined : attributeValue(attribute);
   const literal = value === undefined ? undefined : unwrap(value);
   if (literal === undefined || !isObjectLiteralExpression(literal)) {
     reportAt(work, ss1400, literal ?? opening.tagName, name, undefined);

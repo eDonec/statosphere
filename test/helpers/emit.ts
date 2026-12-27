@@ -49,7 +49,7 @@ function fileOf(specifier: string, importer: string): string | undefined {
 const linksOf = (session: Session) => (live: ReadonlyMap<string, Followed>): Links => ({
   factsOf: (from) => moduleFacts(session.tree(from)),
   fileOf,
-  liveOf: (file, component) => [...(live.get(file)?.get(component)?.keys() ?? [])],
+  followedOf: (file, component) => live.get(file)?.get(component),
 });
 
 export function followedIn(session: Session, root: string, files: readonly string[]): ReadonlyMap<string, Followed> {

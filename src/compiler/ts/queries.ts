@@ -18,6 +18,10 @@ export interface Queries {
   bounded(type: Type): boolean;
   literals(type: Type): readonly string[] | undefined;
   shape(type: Type): Shape;
+  // The type of a property, which may then be asked about like a primed one.
+  member(type: Type, name: string): Type | undefined;
+  // Whether every value is a string, a number, a boolean, `null` or `undefined`.
+  plain(type: Type): boolean;
   holdsHtml(type: Type): boolean;
   rendersHtml(type: Type): boolean;
 }
@@ -131,6 +135,9 @@ export function createQueries(session: Session): Queries {
     return object !== undefined && depth < maxDepth && object.members.every((member) => boundedType(member.type, depth + 1));
   };
 
+  const plainType = (type: Type): boolean =>
+    (type.flags & TypeFlags.Union) !== 0 ? (about(type).members ?? []).every(plainType) : (type.flags & (accepted | TypeFlags.Undefined)) !== 0;
+
   return {
     prime(types) {
       current();
@@ -170,6 +177,15 @@ export function createQueries(session: Session): Queries {
     shape(type) {
       current();
       return shapeOf(type);
+    },
+    member(type, name) {
+      const found = session.properties(type).members.find((member) => member.name === name)?.type;
+      if (found !== undefined) this.prime([found]);
+      return found;
+    },
+    plain(type) {
+      current();
+      return plainType(type);
     },
     holdsHtml(type) {
       current();

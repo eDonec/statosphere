@@ -70,6 +70,8 @@ export interface ComponentModel {
   controls: Controls;
   flush: FlushPlan;
   receives: readonly Received[];
+  takes: readonly Taken[];
+  gives: readonly Given[];
   passive: boolean;
   inRows: boolean;
   row: boolean;
@@ -82,6 +84,22 @@ export interface Received {
   prop?: string;
   fallback: Range | undefined;
   reads: Range[];
+}
+
+// A handler that a parent leaves on the root of this component.
+export interface Taken {
+  prop: string;
+  // How the build reads it.
+  text: string;
+  reads: readonly { range: Range; shorthand: boolean }[];
+}
+
+// A handler left on the root of a component this one renders.
+export interface Given {
+  element: number;
+  prop: string;
+  value: Range;
+  source: { kind: "function" } | { kind: "refresh"; resource: string } | { kind: "expression" } | { kind: "given"; prop: string };
 }
 
 export interface Channel {
@@ -308,7 +326,7 @@ export interface RowParameter {
 }
 
 export type BindingTarget =
-  | { kind: "property"; name: string }
+  | { kind: "property"; name: string; optional?: true }
   | { kind: "aria"; property: string }
   | { kind: "boolean"; name: string }
   | { kind: "attribute"; name: string }
@@ -334,6 +352,8 @@ export interface Binding {
   expression: Range;
   shape: Shape;
   mask: number;
+  // What a spread of the props holds: the prop, how the build reads it and how client code does.
+  held?: { prop: string; text: string; local: string };
 }
 
 export interface Handler {
@@ -345,7 +365,8 @@ export interface Handler {
   source:
     | { kind: "inline"; fn: Range; body: Range; parameter: string | undefined; spliced: boolean; functionExpression: boolean; takesEvent: boolean }
     | { kind: "named"; name: string; readsThis: boolean }
-    | { kind: "refresh"; resource: string };
+    | { kind: "refresh"; resource: string }
+    | { kind: "given"; prop: string };
   currentTargets: readonly Range[];
   assignsMask: number;
   guarded: boolean;

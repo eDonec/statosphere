@@ -84,6 +84,7 @@ export function numberMarkers(work: Work): void {
     for (const { site } of lists) if (site !== undefined) elements.add(site);
     for (const found of syntax.bindingFor.values()) if (found.element !== root) elements.add(found.element);
     for (const found of syntax.handlerFor.values()) if (found.element !== root) elements.add(found.element);
+    for (const element of syntax.givenFor.values()) elements.add(element);
     for (const ref of component.refs) {
       if (ref.reads.length > 0) for (const { element } of ref.placed) if (element !== root) elements.add(element);
     }
@@ -116,6 +117,7 @@ export function numberMarkers(work: Work): void {
     });
     for (const { part, element } of syntax.bindings) if (part !== undefined) part.marker = syntax.marked.get(element) ?? -1;
     for (const [binding, found] of syntax.bindingFor) binding.element = syntax.marked.get(found.element) ?? -1;
+    for (const [given, element] of syntax.givenFor) given.element = syntax.marked.get(element) ?? -1;
     for (const [handler, found] of syntax.handlerFor) {
       handler.element = syntax.marked.get(found.element) ?? -1;
       handler.list = lists.find(({ row }) => contains(row, found.element))?.model.marker;

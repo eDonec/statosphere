@@ -1,10 +1,12 @@
 import type { ClientList, ComponentModel, Handler, Range } from "../analyse/model.ts";
 import { passiveEvents } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
-import { anyMarker, copyCode, elementOf, indent, lookupName, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
+import { anyMarker, copyCode, elementOf, givenRead, indent, lookupName, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
 import { listName } from "./branches.ts";
 import { writeRun } from "./flush.ts";
 import { listOfHandler, writeItem } from "./lists.ts";
+
+const propertyName = (name: string): string => (/^[\w$]+$/.test(name) ? name : JSON.stringify(name));
 
 function bodyRanges(handler: Handler): readonly Range[] {
   return handler.source.kind === "inline" ? [handler.source.fn] : [];
@@ -31,6 +33,8 @@ function writeCall(out: Splice, component: ComponentModel, source: string, handl
     out.insert(from.readsThis ? `${depth}${from.name}.call(${el}, $ev);\n` : `${depth}${from.name}($ev);\n`);
   } else if (from.kind === "refresh") {
     out.insert(`${depth}$rf_${from.resource}();\n`);
+  } else if (from.kind === "given") {
+    out.insert(`${depth}${givenRead(from.prop)}?.($ev);\n`);
   } else if (!from.spliced) {
     out.insert(`${depth}(`);
     copyCode(out, component, source, from.fn, extra);
@@ -160,7 +164,7 @@ function writeListener(out: Splice, component: ComponentModel, source: string, h
 }
 
 function takesEvent({ source }: Handler): boolean {
-  return source.kind === "named" || (source.kind === "inline" && source.takesEvent);
+  return source.kind === "named" || source.kind === "given" || (source.kind === "inline" && source.takesEvent);
 }
 
 function firedCall(component: ComponentModel, handler: Handler, flush: boolean, target: string, name: string): string {
@@ -194,6 +198,37 @@ function writeDirect(out: Splice, component: ComponentModel, source: string, han
   out.insert(many ? `${indent}${target}.forEach(($el) => ` : indent);
   writeListener(out, component, source, handler, flush, many ? "$el" : target, indent);
   out.insert(many ? ");\n" : ";\n");
+}
+
+// Leaves on the root of each component the handlers this one gives it, before that component attaches when both load at once.
+export function writeGiven(out: Splice, component: ComponentModel, source: string, flush: boolean): void {
+  const elements = [...new Set(component.gives.map(({ element }) => element))].sort((a, b) => a - b);
+  for (const element of elements) {
+    const group = component.gives.filter((given) => given.element === element);
+    const target = listName(component, element);
+    const many = elementOf(component, element)?.count === "many";
+    const depth = many ? indent.repeat(2) : indent;
+    const el = many ? "$el" : target;
+    if (many) out.insert(`${indent}${target}.forEach(($el) => {\n`);
+    writeLoopLocals(out, component, source, element, el, group.map(({ value }) => value), depth);
+    out.insert(`${depth}${el}.$given = {\n`);
+    for (const given of group) {
+      const inside = depth + indent;
+      const from = given.source;
+      if (from.kind === "refresh") {
+        out.insert(`${inside}${propertyName(given.prop)}: () => {\n`);
+        writeRun(out, inside + indent, flush, false, false, (inner) => out.insert(`${inner}$rf_${from.resource}();\n`));
+        out.insert(`${inside}},\n`);
+        continue;
+      }
+      out.insert(from.kind === "function" ? `${inside}${propertyName(given.prop)}: ` : `${inside}get ${propertyName(given.prop)}() { return `);
+      if (from.kind === "given") out.insert(givenRead(from.prop));
+      else copyCode(out, component, source, given.value);
+      out.insert(from.kind === "function" ? ",\n" : "; },\n");
+    }
+    out.insert(`${depth}};\n`);
+    if (many) out.insert(`${indent}});\n`);
+  }
 }
 
 function writeFire(out: Splice): void {

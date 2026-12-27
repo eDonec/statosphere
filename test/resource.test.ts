@@ -80,7 +80,6 @@ const reported: readonly (readonly [string, string, string, string, string])[] =
   ["`refresh()` through a function the build calls", box(`${basic}\nconst go = () => { r.refresh(); return q; };`, "<p>{go()}</p>"), "SS1101", "go()}", "State `r.loading` is assigned in code that runs at build time."],
   ["a member read in a plain declaration", box(`${basic}\nconst first = r.value[0];`), "SS1105", "first = ", ""],
   ["a member read in a statement", box(`${basic}\nif (r.loading) console.log(1);`), "SS1104", "if (r", ""],
-  ["`refresh` passed to a component as a handler", box(basic, "<Card onPick={r.refresh} />"), "SS1201", "onPick=", ""],
   ["`initial` that JSON cannot hold", box("const r = $resource(async () => new Map([[1, 2]]), { initial: new Map([[1, 2]]) });", "{r.value.size}"), "SS1131", "new Map([[1, 2]]) }", ""],
   ["a 32nd state variable", box(`${Array.from({ length: 28 }, (_, i) => `let s${i} = $state(0);`).join("\n")}\n${basic}`), "SS1103", "r = $resource", ""],
 ];

@@ -3,6 +3,7 @@ export { $use, BehaviourReference } from "./behaviour.ts";
 export { $b } from "./branch.ts";
 export { $f, $get, $o, $p, $x, createContext, finish, type RenderContext } from "./context.ts";
 export { $select, $textarea } from "./controls.ts";
+export { $given, $takes } from "./handlers.ts";
 export { $head } from "./head.ts";
 export { $at, $e, $h, $j, $k, $m, $n, $nl, $r, $t, $y, Html, type Part, write } from "./html.ts";
 export { $list, $row, $rows } from "./list.ts";
