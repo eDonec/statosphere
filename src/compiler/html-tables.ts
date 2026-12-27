@@ -551,3 +551,5 @@ export function spreadProblem(tag: string, name: string): string | undefined {
   if (name === "value" && valueElements.has(tag)) return `The \`value\` of a \`<${tag}>\` is no attribute in HTML, so it is written on the element itself`;
   return nameForm.test(name) ? undefined : "No attribute can have this name";
 }
+
+export const scriptUrls: ReadonlySet<string> = new Set(["src", "href", "xlink:href"]);

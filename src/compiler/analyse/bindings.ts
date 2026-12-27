@@ -1,7 +1,7 @@
 import { literalText } from "./parts.ts";
 import ss1012 from "../diagnostics/ss1012.ts";
 import ss1030 from "../diagnostics/ss1030.ts";
-import { ariaProperties, booleanAttributes, compilerAttributes, isMediaUrl, isUrlAttribute, reflectedProperties } from "../html-tables.ts";
+import { ariaProperties, booleanAttributes, compilerAttributes, isMediaUrl, isUrlAttribute, reflectedProperties, scriptUrls } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import {
   type Expression,
@@ -46,7 +46,6 @@ import { holdBindings } from "./spreads.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
 
 const reserved: ReadonlySet<string> = new Set(compilerAttributes);
-const scriptUrls: ReadonlySet<string> = new Set(["src", "href", "xlink:href"]);
 const unwrappable: ReadonlySet<string> = new Set(["option", "textarea", "title"]);
 
 export function checkReserved(work: Work): void {
