@@ -21,7 +21,7 @@ The workflow then does the following, and stops at the first step that fails:
 | --- | ---- |
 | `verify` | Everything CI runs on a push, on the tagged commit |
 | `publish` | Stops for a commit that is not on `master`, which catches a mistake and not an attack, runs the release check, and publishes to npm with provenance; a version npm already has is not published again |
-| `smoke` | Installs the version from npm on Linux, Windows and macOS and builds the site of the tutorial |
+| `smoke` | Installs the version from npm on Linux and Windows and builds the site of the tutorial. Nothing tests macOS: with a Mac at hand, run `npm run smoke -- statosphere@<version>` there |
 | `announce` | Makes the GitHub release from the section of the changelog |
 
 A version on npm cannot be replaced. When `smoke` fails, deprecate the version with `npm deprecate statosphere@<version> "<reason>"` and release a patch.
