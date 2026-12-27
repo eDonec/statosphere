@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { type Facts, findFact, type Links, linkFacts, moduleFacts } from "../../src/compiler/analyse/facts.ts";
 import { analyse } from "../../src/compiler/analyse/index.ts";
 import { type Followed, followPasses, modulePasses } from "../../src/compiler/analyse/passes.ts";
+import { followPlaces, type Places } from "../../src/compiler/analyse/places.ts";
 import type { ModuleModel } from "../../src/compiler/analyse/model.ts";
 import type { Diagnostic } from "../../src/compiler/diagnostics/index.ts";
 import { type EmitClientResult, emitClient } from "../../src/compiler/emit-client/index.ts";
@@ -46,19 +47,22 @@ function fileOf(specifier: string, importer: string): string | undefined {
   return specifier.startsWith(".") && existsSync(path) ? path : undefined;
 }
 
-const linksOf = (session: Session) => (live: ReadonlyMap<string, Followed>): Links => ({
+const linksOf = (session: Session) => (live: ReadonlyMap<string, Followed>, places: ReadonlyMap<string, Places> = new Map()): Links => ({
   factsOf: (from) => moduleFacts(session.tree(from)),
   fileOf,
   followedOf: (file, component) => live.get(file)?.get(component),
+  placeOf: (file, component) => places.get(file)?.get(component),
 });
 
-export function followedIn(session: Session, root: string, files: readonly string[]): ReadonlyMap<string, Followed> {
+export function siteIn(session: Session, root: string, files: readonly string[]): { live: ReadonlyMap<string, Followed>; places: ReadonlyMap<string, Places> } {
   const links = linksOf(session)(new Map());
   const modules = new Map(files.filter((file) => /\.tsx?$/.test(file)).sort().map((file) => [join(root, file), modulePasses(session.tree(join(root, file)), file)]));
-  return followPasses(modules, (specifier, name, importer) => {
+  const find = (specifier: string, name: string, importer: string) => {
     const file = fileOf(specifier, importer);
     return file === undefined ? undefined : findFact(file, name, links);
-  });
+  };
+  const live = followPasses(modules, find);
+  return { live, places: followPlaces(modules, find, live) };
 }
 
 export function openEmitter(name: string, files: Readonly<Record<string, string>>): Emitter {
@@ -66,12 +70,12 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
   const session = openSession(join(root, "tsconfig.json"));
   const queries = createQueries(session);
   const linksTo = linksOf(session);
-  const followed = followedIn(session, root, Object.keys(files));
+  const { live: followed, places } = siteIn(session, root, Object.keys(files));
   const factsOf = (path: string): ReadonlyMap<string, Facts> =>
     new Map(
       runtimeImports(session.tree(path)).flatMap((specifier): [string, Facts][] => {
         const file = fileOf(specifier, path);
-        return file === undefined || !/\.tsx?$/.test(file) ? [] : [[specifier, linkFacts(file, linksTo(followed))]];
+        return file === undefined || !/\.tsx?$/.test(file) ? [] : [[specifier, linkFacts(file, linksTo(followed, places))]];
       }),
     );
   return {
@@ -80,7 +84,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       const tree = session.tree(join(root, path));
       const file = options?.file ?? path;
       const pageModule = options?.pageModule ?? true;
-      const analysis = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule, dev: options?.dev ?? false, rootLayout: options?.rootLayout ?? false, facts: factsOf(join(root, path)), followed: followed.get(join(root, path)) });
+      const analysis = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule, dev: options?.dev ?? false, rootLayout: options?.rootLayout ?? false, facts: factsOf(join(root, path)), followed: followed.get(join(root, path)), places: places.get(join(root, path)) });
       const failed = analysis.diagnostics.some((d) => d.severity === "error");
       const model = failed ? undefined : analysis.model;
       const server = emitServer({

@@ -73,10 +73,23 @@ export interface ComponentModel {
   takes: readonly Taken[];
   gives: readonly Given[];
   passive: boolean;
+  // The component this one returns in place of an element of its own.
+  core: Core | undefined;
+  // A live component returns this one, so its attach function also takes the object that links it to that one.
+  inner: boolean;
+  // The build may render it before its live props have a value.
+  late: boolean;
   inRows: boolean;
   row: boolean;
   reflects: readonly string[];
   channels: readonly Channel[];
+}
+
+export interface Core {
+  tag: string;
+  file: string;
+  name: string;
+  live: boolean;
 }
 
 export interface Received {

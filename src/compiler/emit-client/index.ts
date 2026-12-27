@@ -1,6 +1,6 @@
 import type { ModuleModel } from "../analyse/model.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
-import { writeAttach } from "./attach.ts";
+import { coreImports, writeAttach } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
 import { needsFlush } from "./flush.ts";
 import { partImports } from "./parts.ts";
@@ -8,6 +8,7 @@ import { copyWithStores, helperImport, storeHelpers } from "./stores.ts";
 import { fillsText } from "./lists.ts";
 
 export const devModule = "stato:dev";
+export { corePrefix } from "./attach.ts";
 
 export interface EmitClientInput {
   sourceText: string;
@@ -35,6 +36,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   }
   out.insert(partImports(model.components.filter((component) => component.live && needsFlush(component))));
   const live = model.components.filter((component) => component.live);
+  out.insert(coreImports(live, model.file));
   const channels = live.flatMap((component) => component.channels);
   const provides = channels.some(({ kind }) => kind === "provider");
   out.insert(helperImport("props", { push: bindings.some(({ target }) => target.kind === "pass"), receive: live.some(({ receives }) => receives.some(({ state }) => state !== undefined)) }));
@@ -69,7 +71,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
     .filter((component) => component.live)
     .forEach((component, index) => {
       if (index > 0 || before > 0) out.insert("\n");
-      writeAttach(out, component, source);
+      writeAttach(out, component, source, model.file);
     });
   const { text, ranges } = out.finish();
   return { code: text, ranges };

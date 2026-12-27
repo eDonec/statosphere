@@ -8,13 +8,14 @@ import { assetToken } from "./asset-token.ts";
 import type { Route } from "../router/routes.ts";
 import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
-import { type Facts, findFact, type Links, linkFacts, type ModuleFacts, moduleFacts } from "./analyse/facts.ts";
+import { type Fact, type Facts, findFact, type Links, linkFacts, type ModuleFacts, moduleFacts } from "./analyse/facts.ts";
 import { behaviourOf } from "./analyse/ids.ts";
 import { type Analysis, analyse, refuseAt } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
 import { type Followed, followPasses, type ModulePasses, modulePasses } from "./analyse/passes.ts";
+import { followPlaces, type Places } from "./analyse/places.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
-import { devModule, emitClient } from "./emit-client/index.ts";
+import { corePrefix, devModule, emitClient } from "./emit-client/index.ts";
 import { emitPart, partPrefix } from "./emit-client/parts.ts";
 import { emitServer } from "./emit-server/index.ts";
 import type { SiteResolve } from "./site-resolve.ts";
@@ -297,6 +298,11 @@ async function loadAsset(
   return { contents, loader: "js" };
 }
 
+interface Site {
+  live: ReadonlyMap<string, Followed>;
+  places: ReadonlyMap<string, Places>;
+}
+
 function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const { root, srcDir, record, session, queries } = options;
   const pages = new Set(options.pages ?? options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
@@ -308,7 +314,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const passes = new Map<string, { text: string; found: ModulePasses; files: readonly (readonly [string, string])[] }>();
   const resolved = new Map<string, Promise<string | undefined>>();
   const packages = new Map<string, Promise<string | undefined>>();
-  let followed: Promise<ReadonlyMap<string, Followed>> | undefined;
+  let followed: Promise<Site> | undefined;
 
   const factsOf = (path: string): ModuleFacts => {
     const tree = session.tree(path);
@@ -320,7 +326,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   };
 
   const fileOf = (specifier: string, importer: string): string | undefined => files.get(`${importer}\n${specifier}`);
-  const linksTo = (live: ReadonlyMap<string, Followed>): Links => ({ factsOf, fileOf, followedOf: (file, name) => live.get(file)?.get(name) });
+  const linksTo = ({ live, places }: Site): Links => ({ factsOf, fileOf, followedOf: (file, name) => live.get(file)?.get(name), placeOf: (file, name) => places.get(file)?.get(name) });
 
   const passesOf = async (path: string, isRead: (file: string) => boolean) => {
     const tree = session.tree(path);
@@ -337,7 +343,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     return read;
   };
 
-  const findFollowed = async (): Promise<ReadonlyMap<string, Followed>> => {
+  const findFollowed = async (): Promise<Site> => {
     const modules = new Map<string, ModulePasses>();
     let scripts: ReadonlySet<string> | undefined;
     const isRead = (file: string): boolean => {
@@ -355,14 +361,16 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
         reached.add(file);
       }
     }
-    const links = linksTo(new Map());
-    return followPasses(modules, (specifier, name, importer) => {
+    const links = linksTo({ live: new Map(), places: new Map() });
+    const find = (specifier: string, name: string, importer: string): Fact | undefined => {
       const file = fileOf(specifier, importer);
       return file === undefined ? undefined : findFact(file, name, links);
-    });
+    };
+    const live = followPasses(modules, find);
+    return { live, places: followPlaces(modules, find, live) };
   };
 
-  const importedFacts = async (path: string, specifiers: readonly string[], live: ReadonlyMap<string, Followed>): Promise<Map<string, Facts>> => {
+  const importedFacts = async (path: string, specifiers: readonly string[], site: Site): Promise<Map<string, Facts>> => {
     const follow = async (importer: string, asked: readonly string[]): Promise<void> => {
       for (const specifier of asked) {
         if (fileOf(specifier, importer) !== undefined) continue;
@@ -377,7 +385,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const linked = new Map<string, Facts>();
     for (const specifier of specifiers) {
       const file = fileOf(specifier, path);
-      if (file !== undefined) linked.set(specifier, linkFacts(file, linksTo(live)));
+      if (file !== undefined) linked.set(specifier, linkFacts(file, linksTo(site)));
     }
     return linked;
   };
@@ -386,15 +394,21 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const file = toRootPath(root, path);
     const ids = idsFor(options.ids, srcDir, path);
     followed ??= findFollowed();
-    const live = await followed;
+    const site = await followed;
+    const { live, places } = site;
     const own = live.get(path);
+    const used = places.get(path);
     const followedBy = (imports: readonly string[]): string => {
       const reached = new Set([file, ...imports]);
+      const placed = [...places].flatMap(([other, components]) => {
+        const name = toRootPath(root, other);
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { inner, late }]) => [component, inner, late])])] : [];
+      });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
         return reached.has(name) ? [JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...[...props].map(([prop, { handler }]) => (handler ? [prop] : prop))])])] : [];
       });
-      return found.sort().join("\n");
+      return [...found.sort(), "", ...placed.sort()].join("\n");
     };
     const previous = cache.get(file);
     const fresh = previous?.ids === ids && previous.followed === followedBy(previous.imports) && (own === undefined || previous.diagnostics.length === 0) && (options.cache !== undefined || previous.analysis.source === session.tree(path).text);
@@ -404,8 +418,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (errors.length > 0) return errors.map(({ start, message }) => syntaxMessage(file, tree.text, start, message));
     const pageModule = pages.has(file);
     const rootLayout = options.library === true || file === options.rootLayout;
-    const usesFacts = readsFacts(tree, own !== undefined || (passes.get(path)?.found.components.size ?? 0) > 0);
-    const facts = usesFacts ? await importedFacts(path, runtimeImports(tree).filter((specifier) => !cssFilter.test(specifier)), live) : new Map<string, Facts>();
+    const usesFacts = readsFacts(tree, own !== undefined || used !== undefined || (passes.get(path)?.found.components.size ?? 0) > 0);
+    const facts = usesFacts ? await importedFacts(path, runtimeImports(tree).filter((specifier) => !cssFilter.test(specifier)), site) : new Map<string, Facts>();
     const trees = new Set<string>();
     const noting: Session = {
       ...session,
@@ -414,7 +428,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
         return session.tree(other);
       },
     };
-    const analysis = analyse({ file, root, srcDir, tree, session: noting, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own });
+    const analysis = analyse({ file, root, srcDir, tree, session: noting, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own, ...(used === undefined ? {} : { places: used }) });
     const emitted = emitServer({
       file,
       sourceText: tree.text,
@@ -680,6 +694,8 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const [file = "", name = ""] = args.path.slice(partPrefix.length).split("#");
     return { path: resolve(root, file), suffix: `${partSuffix}${name}` };
   });
+
+  build.onResolve({ filter: /^stato:core\// }, (args) => ({ path: resolve(root, args.path.slice(corePrefix.length)) }));
 
   const analyseStores = (file: string, path: string): Analysis | undefined => {
     const tree = session.tree(path);

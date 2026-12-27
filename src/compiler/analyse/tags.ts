@@ -67,8 +67,8 @@ function variableTags(work: Work): JsxTagged[] {
   return jsxOpenings(work.input.tree).filter((opening) => !isHostTag(opening));
 }
 
-function mayBeLive({ input: { tree, followed }, shared }: Work): boolean {
-  let found = (followed?.size ?? 0) > 0 || [...shared.values()].some((fact) => fact.kind === "store" || fact.live);
+function mayBeLive({ input: { tree, followed, places }, shared }: Work): boolean {
+  let found = (followed?.size ?? 0) > 0 || (places?.size ?? 0) > 0 || [...shared.values()].some((fact) => fact.kind === "store" || fact.live);
   walk(tree, (node) => {
     if (found) return false;
     if (isLiveSyntax(node, () => true)) found = true;

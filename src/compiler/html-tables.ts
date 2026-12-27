@@ -512,6 +512,7 @@ export const ariaProperties: ReadonlyMap<string, string> = new Map([
 // SPEC.md section 7.5, reserved attributes.
 export const compilerAttributes: readonly string[] = [
   "data-c",
+  "data-b",
   "data-p",
   "data-l",
   "data-x",
@@ -526,6 +527,13 @@ export const compilerAttributes: readonly string[] = [
   "data-enhanced",
 ];
 
+// The name an inner component of a root has its captures under, since `data-p` holds those of the outer one.
+export const innerCaptures = (id: string): string => `data-p-${id.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`;
+
+const reservedNames: ReadonlySet<string> = new Set(compilerAttributes);
+
+export const isReserved = (name: string): boolean => reservedNames.has(name.toLowerCase()) || /^data-p-/i.test(name);
+
 const reference = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g;
 
 export function decodeReferences(raw: string): string {
@@ -537,7 +545,6 @@ export function decodeReferences(raw: string): string {
   });
 }
 
-const reservedNames: ReadonlySet<string> = new Set(compilerAttributes);
 const compiledNames: ReadonlySet<string> = new Set(["ref", "use", "load"]);
 const nameForm = /^[^\s"'<>/=\p{Cc}]+$/u;
 
@@ -547,7 +554,7 @@ export function spreadProblem(tag: string, name: string): string | undefined {
   if (html !== undefined) return `The name in HTML is \`${html}\``;
   if (/^on/i.test(name)) return "A handler is written on the element itself, where the compiler can see it";
   if (compiledNames.has(name)) return "It is read by the compiler, so it is written on the element itself";
-  if (reservedNames.has(name.toLowerCase())) return "The compiler owns this name. Use another one";
+  if (isReserved(name)) return "The compiler owns this name. Use another one";
   if (name === "value" && valueElements.has(tag)) return `The \`value\` of a \`<${tag}>\` is no attribute in HTML, so it is written on the element itself`;
   return nameForm.test(name) ? undefined : "No attribute can have this name";
 }

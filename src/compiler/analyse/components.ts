@@ -1,3 +1,4 @@
+import { relative, resolve, sep } from "node:path";
 import ss1001 from "../diagnostics/ss1001.ts";
 import {
   type ComponentFunction,
@@ -16,10 +17,13 @@ import {
   isJsxSpreadAttribute,
   isLiteralInitialiser,
   isLiveSyntax,
+  findJsxAttribute,
+  jsxTagName,
   isReturnStatement,
   type JsxTagged,
   type Node,
   type ReturnStatement,
+  rootTagOf,
   significant,
   unwrap,
   walk,
@@ -27,9 +31,10 @@ import {
 import { foreignElements, rawTextElements, voidElements } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import { holdsJsx } from "./classify.ts";
-import { type ComponentSyntax, type ComponentWork, type HostElement, rangeOf, reportAt, type Work } from "./index.ts";
+import { type ComponentSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import { factOf, mayGive } from "./load.ts";
 import { givenTo } from "./live-props.ts";
+import type { Place } from "./places.ts";
 import { reflectedBy, usesShared } from "./shared.ts";
 import { hostNames, isHostElement } from "./tags.ts";
 
@@ -44,8 +49,10 @@ export function ownNodes(fn: ComponentFunction, visit: (node: Node) => boolean |
   });
 }
 
+export const placeOf = (work: Work, fn: ComponentFunction): Place | undefined => work.input.places?.get(functionNameOf(fn) ?? "default");
+
 function isLive(work: Work, fn: ComponentFunction): boolean {
-  let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn);
+  let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn) || (placeOf(work, fn)?.inner === true && rootTagOf(fn) !== undefined);
   ownNodes(fn, (node) => {
     if (live) return false;
     if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening))) live = true;
@@ -115,8 +122,28 @@ function checkRoot(work: Work, component: ComponentWork): void {
     component.rootHtml = !foreignElements.has(tag ?? "");
     return;
   }
+  const opening = work.input.part === undefined ? rootTagOf(fn) : undefined;
+  if (opening !== undefined) {
+    checkCore(work, component, opening);
+    return;
+  }
   const at = syntax.returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn);
   reportAt(work, ss1001, at, component.name);
+}
+
+// The component keeps the element of the one it returns as its root, which holds for the rules on what stands inside it.
+function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): void {
+  const fact = factOf(work, opening);
+  const tag = jsxTagName(opening);
+  if (fact === undefined || fact.liveness === "unknown") {
+    reportAt(work, ss1001, opening, component.name, tag);
+    return;
+  }
+  const load = findJsxAttribute(opening, "load");
+  if (load !== undefined) refuse(work, load, `The \`load\` attribute on \`<${tag}>\`, which starts with the live component that returns it,`);
+  component.syntax.rootElement = (isJsxSelfClosingElement(opening) ? opening : opening.parent) as HostElement;
+  component.root = rangeOf(component.syntax.rootElement);
+  component.core = { tag, file: relative(work.input.root, resolve(work.input.root, fact.file)).split(sep).join("/"), name: fact.name, live: fact.liveness === "live" };
 }
 
 export function findComponents(work: Work): void {
@@ -159,6 +186,9 @@ export function findComponents(work: Work): void {
       takes: [],
       gives: [],
       passive: false,
+      core: undefined,
+      inner: part === undefined && placeOf(work, node)?.inner === true,
+      late: part === undefined && placeOf(work, node)?.late === true,
       inRows: false,
       row: part !== undefined,
       reflects: reflectedBy(work, node),
@@ -166,9 +196,9 @@ export function findComponents(work: Work): void {
       syntax: emptySyntax(),
     };
     work.components.push(component);
-    if (component.live) checkRoot(work, component);
     return undefined;
   });
+  for (const component of liveComponents(work)) checkRoot(work, component);
 }
 
 export function renderedNodes(work: Work, component: ComponentWork): Node[] {

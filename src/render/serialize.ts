@@ -1,7 +1,9 @@
 import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
-import { nameIn, type RenderContext, reportOnce, stateOf } from "./context.ts";
+import { innerCaptures } from "../compiler/html-tables.ts";
+import { nameIn, type Outer, outerOf, type RenderContext, reportOnce, stateOf } from "./context.ts";
 import { escapeAttribute, join, map, type Part } from "./html.ts";
+import { scan } from "./scan.ts";
 import { byteLength, inert } from "./tokens.ts";
 
 type Refused = { bad: string; found: string };
@@ -134,6 +136,40 @@ export function rootAttributes(ctx: RenderContext, id: string, json: string | un
   return ` data-c="${escapeAttribute(id)}"${data}${strategy}`;
 }
 
+function innerAttributes(ctx: RenderContext, { id: root, inner }: Outer, id: string, json: string | undefined, file: string, at: number): string {
+  inner.push(id);
+  if (json === undefined) return "";
+  const written = ` ${innerCaptures(id)}="${escapeAttribute(json)}"`;
+  stateOf(ctx).captured(id, json, written, root);
+  measure(ctx, file, at, json);
+  return written;
+}
+
+export function $q(ctx: RenderContext, id: string, file: string, values: readonly unknown[], offsets: readonly number[], load?: string, provides = "", own = ""): Outer {
+  const json = values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets);
+  const at = offsets[0] ?? 0;
+  const outer = outerOf(ctx);
+  const component = nameIn(ctx);
+  const inner = outer?.inner ?? [];
+  const attributes = outer === undefined ? rootAttributes(ctx, id, json, load, file, at) : innerAttributes(ctx, outer, id, json, file, at);
+  return {
+    id: outer?.id ?? id,
+    inner,
+    place(html, name) {
+      const { top, loose, closed } = scan(html);
+      const [tag] = top;
+      const fail = (reason: string): never => {
+        throw new Error(`${file}: \`${component}\` is a live component and returns \`<${name}>\`, ${reason}`);
+      };
+      if (tag === undefined || top.length > 1 || loose || !closed) return fail("which gives something other than one HTML element. The element is where the instance lives, so write one around it.");
+      if (tag.attributes.has("data-c")) return fail("whose element has a behaviour of its own. An element is the root of one instance, so write one around it.");
+      if (provides !== "" && tag.attributes.has("data-x")) return fail("and both provide a live context. An element holds the contexts of one component, so write one around it.");
+      const shared = outer === undefined && inner.length > 0 ? ` data-b="${inner.join(" ")}"` : "";
+      return `${html.slice(0, tag.end).trimEnd()}${attributes}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own}${html.slice(tag.end)}`;
+    },
+  };
+}
+
 export function $c(
   ctx: RenderContext,
   id: string,
@@ -145,17 +181,19 @@ export function $c(
 ): string {
   const json = values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets);
   const at = offsets[0] ?? 0;
+  const outer = outerOf(ctx);
+  const write = (written: string | undefined): string => (outer === undefined ? rootAttributes(ctx, id, written, load, file, at) : innerAttributes(ctx, outer, id, written, file, at));
   if (data === undefined || json === undefined || (data.mode === "auto" && byteLength(json) <= islandFrom)) {
-    return rootAttributes(ctx, id, json, load, file, at);
+    return write(json);
   }
   measure(ctx, file, at, json);
   data.write = (html) => {
     const text = `${[json.slice(0, -1), ...data.positions.map((places) => JSON.stringify(places))].join(",")}]`;
     const written = `<script type="application/json" data-d>${inert(text.replaceAll("<", "\\u003c"), "\\ue000")}</script>`;
-    stateOf(ctx).captured(id, text, written);
+    stateOf(ctx).captured(id, text, written, outer?.id);
     return html + written;
   };
-  return rootAttributes(ctx, id, undefined, load, file, at);
+  return write(undefined);
 }
 
 export function $v(

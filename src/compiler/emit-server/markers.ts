@@ -81,7 +81,10 @@ function unless(out: Splice, test: string, part: Piece): Piece {
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   const unmarked = unmarkedTest(component);
-  const root = (): void => writeRoot(out, helpers, component, source);
+  const root = (): void => {
+    writeRoot(out, helpers, component, source, "$c");
+    out.insert(")");
+  };
   return [
     unmarked === undefined ? root : unless(out, unmarked, root),
     ids.length === 0 ? "" : ` data-x="${ids.join(" ")}"`,
@@ -89,9 +92,20 @@ export function rootPart(out: Splice, helpers: Set<string>, component: Component
   ];
 }
 
-function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): void {
+// The attributes of a component that returns another one: `$k` writes them on the element of that one.
+export function writeOuter(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): void {
+  helpers.add("$q");
+  const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
+  writeRoot(out, helpers, component, source, "$q");
+  const owned = component.receives.length + component.takes.length > 0;
+  if (ids.length > 0 || owned) out.insert(`, ${literal(ids.join(" "))}`);
+  if (owned) out.insert(", $own");
+  out.insert(")");
+}
+
+function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel, source: string, helper: "$c" | "$q"): void {
   const captures = component.captures.filter((capture) => capture.scope === "instance").sort((a, b) => a.slot - b.slot);
-  out.insert(`$c($ctx, ${literal(component.id)}, $file, [`);
+  out.insert(`${helper}($ctx, ${literal(component.id)}, $file, [`);
   captures.forEach((capture, index) => {
     if (index > 0) out.insert(", ");
     const state = component.states.find((s) => s.capture === capture.slot);
@@ -100,5 +114,5 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
     else if (state !== undefined) out.insert(state.name, capture.expression.start);
     else writeCapture(out, helpers, source, capture);
   });
-  out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" ? "" : ", $data"})`);
+  out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" ? "" : ", $data"}`);
 }

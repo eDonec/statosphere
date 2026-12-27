@@ -156,7 +156,7 @@ function writeBlock(out: Splice, component: ComponentModel, source: string, indi
   for (const group of groups(component, indices)) {
     onElement(out, component, source, group, depth, true, (el, inner) => {
       if (group[0]?.target.kind === "pass") {
-        writePush(out, component, source, group, el, inner);
+        writePush(out, component, source, group, group[0].element === -1 ? "$core" : el, inner);
         return;
       }
       for (const binding of group) {

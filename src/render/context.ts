@@ -50,17 +50,26 @@ export class RenderProblem extends Error {
   }
 }
 
+// What a live component writes on the element of the component it returns, and the ids of the components that share it.
+export interface Outer {
+  readonly id: string;
+  readonly inner: string[];
+  place(html: string, name: string): string;
+}
+
 class Frame implements RenderContext {
   readonly page: PageContext;
   readonly names: Names | undefined;
   readonly load: string | undefined;
   readonly provided: Provided | undefined;
+  readonly outer: Outer | undefined;
 
-  constructor(page: PageContext, names?: Names, load?: string, provided?: Provided) {
+  constructor(page: PageContext, names?: Names, load?: string, provided?: Provided, outer?: Outer) {
     this.page = page;
     this.names = names;
     this.load = load;
     this.provided = provided;
+    this.outer = outer;
   }
 
   get site(): SiteInfo {
@@ -119,10 +128,11 @@ class PageContext {
     this.components.set(id, component);
   }
 
-  captured(id: string, json: string, written: string): void {
+  // `root` is the component whose id the element has.
+  captured(id: string, json: string, written: string, root = id): void {
     this.captures.push(json);
     this.instances.push({ component: id, json, written });
-    const component = this.components.get(id);
+    const component = this.components.get(root);
     if (component !== undefined) component.bytes += byteLength(json);
   }
 }
@@ -168,9 +178,11 @@ export function stateOf(ctx: RenderContext): PageContext {
 
 export const nameIn = (ctx: RenderContext): string => frameOf(ctx).names?.name ?? "";
 
-export function enter(ctx: RenderContext, name: string, load: string | undefined): RenderContext {
+export const outerOf = (ctx: RenderContext): Outer | undefined => frameOf(ctx).outer;
+
+export function enter(ctx: RenderContext, name: string, load: string | undefined, outer?: Outer): RenderContext {
   const { page, names, provided } = frameOf(ctx);
-  return new Frame(page, { name, above: names }, load, provided);
+  return new Frame(page, { name, above: names }, load, provided, outer);
 }
 
 function provide(ctx: RenderContext, given: Omit<Provided, "above">): RenderContext {

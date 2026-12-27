@@ -2,6 +2,7 @@ import {
   aliasedName,
   attributeValue,
   type ComponentFunction,
+  componentFunctions,
   declaredNames,
   functionNameOf,
   handlerIn,
@@ -9,9 +10,11 @@ import {
   identifiersIn,
   importedAs,
   isArrowFunction,
+  isBinaryExpression,
   isBindingElement,
   isCallExpression,
   isComponentFunction,
+  isConditionalExpression,
   isFunctionDeclaration,
   isFunctionExpression,
   isHostTag,
@@ -35,6 +38,7 @@ import {
   namespaceImports,
   type Node,
   propsBase,
+  rootTagOf,
   runeOf,
   runtimeImports,
   scopeOf,
@@ -45,14 +49,14 @@ import {
   valueImports,
   walk,
 } from "../ts/nodes.ts";
-import { type Fact, type SharedFact, sharedOf } from "./facts.ts";
+import { type Fact, livenessOf, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
 
 // Where a value may come from: state of the component, one of its props, or a name another module exports.
 type Origin = { kind: "state" } | { kind: "prop"; name: string } | { kind: "import"; specifier: string; name: string };
 
-type Target = { local: string } | { specifier: string; name: string };
+export type Target = { local: string } | { specifier: string; name: string };
 
-interface Pass {
+export interface Pass {
   target: Target;
   prop: string;
   place: string;
@@ -61,13 +65,23 @@ interface Pass {
   // Which tag of the module it stands on, and the names written on that tag.
   opening: number;
   given: readonly string[];
+  // It stands in a side of a condition, which the build may render with no value for what it is passed.
+  hidden: boolean;
   // `value` is a handler that the component wrote.
   handler?: true;
   // A spread of the props, which passes on every name but these.
   except?: readonly string[];
 }
 
+// A component that is the whole result of another, and what tells whether that other one is live.
+interface RootUse {
+  target: Target;
+  live: boolean;
+  uses: readonly { specifier: string; name: string }[];
+}
+
 export interface ModulePasses {
+  roots: ReadonlyMap<string, RootUse>;
   components: ReadonlyMap<string, readonly Pass[]>;
   // The props each component can read, or undefined for all of them.
   takes: ReadonlyMap<string, readonly string[] | undefined>;
@@ -180,6 +194,43 @@ function originsIn(tree: SourceFile, fn: ComponentFunction): { of(node: Node): O
   };
 }
 
+function isInSide(fn: ComponentFunction, opening: Node): boolean {
+  for (let inner: Node = opening; inner !== fn; inner = inner.parent) {
+    const { parent } = inner;
+    if (isConditionalExpression(parent) && parent.condition !== inner) return true;
+    if (isBinaryExpression(parent) && parent.right === inner && parent.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken) return true;
+  }
+  return false;
+}
+
+function rootsOf(tree: SourceFile): Map<string, RootUse> {
+  const found = new Map<string, RootUse>();
+  const local = componentFunctions(tree);
+  let shared: { own: Set<string>; candidates: Set<string> } | undefined;
+  for (const [name, fn] of local) {
+    const opening = rootTagOf(fn);
+    if (opening === undefined || !isIdentifier(opening.tagName)) continue;
+    const tag = jsxTagName(opening);
+    shared ??= sharedIn(tree);
+    const used = usedAsShared(fn, shared.candidates);
+    found.set(name === "" ? "default" : name, {
+      target: importedAs(tree, tag) ?? { local: tag },
+      live: livenessOf(fn, local) !== "static" || [...used].some((read) => shared?.own.has(aliasedName(tree, read))),
+      uses: [...used].flatMap((read) => {
+        const [space = "", member] = read.split(".");
+        if (member === undefined) return valueImports(tree).filter((entry) => entry.local === aliasedName(tree, read));
+        return namespaceImports(tree).filter((entry) => entry.local === space).map(({ specifier }) => ({ specifier, name: member }));
+      }),
+    });
+  }
+  return found;
+}
+
+function sharedIn(tree: SourceFile): { own: Set<string>; candidates: Set<string> } {
+  const own = new Set(moduleConstants(tree).filter(({ value }) => isLiveShared(sharedOf(value) as SharedFact | undefined)).map(({ name }) => name));
+  return { own, candidates: new Set([...shareable(tree), ...own]) };
+}
+
 function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, openings: readonly JsxTagged[]): Pass[] {
   const found: Pass[] = [];
   let origins: ReturnType<typeof originsIn> | undefined;
@@ -197,7 +248,7 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       }
       return row;
     };
-    const on = { target, opening: opening.getStart(), given: opening.attributes.properties.filter(isJsxAttribute).map(jsxAttributeName) };
+    const on = { target, hidden: isInSide(fn, opening), opening: opening.getStart(), given: opening.attributes.properties.filter(isJsxAttribute).map(jsxAttributeName) };
     for (const attribute of opening.attributes.properties) {
       if (isJsxSpreadAttribute(attribute)) {
         const base = propsBase(attribute.expression);
@@ -262,7 +313,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { components, takes, imports: [...imports] };
+  return { roots: rootsOf(tree), components, takes, imports: [...imports] };
 }
 
 export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: (specifier: string, name: string, importer: string) => Fact | undefined): ReadonlyMap<string, Followed> {

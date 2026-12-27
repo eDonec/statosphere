@@ -84,8 +84,12 @@ function markerProblems(html: string): string[] {
   const all = elements(html);
   for (const element of all) {
     const has = (name: string): boolean => element.attributes.has(name);
-    for (const name of ["data-p", "data-l", "data-enhanced"]) {
+    for (const name of ["data-b", "data-p", "data-l", "data-enhanced"]) {
       if (has(name) && !has("data-c")) problems.push(`<${element.tag} ${name}> without data-c`);
+    }
+    const inner = (element.attributes.get("data-b") ?? "").split(" ");
+    for (const name of element.attributes.keys()) {
+      if (name.startsWith("data-p-") && !inner.some((id) => id.toLowerCase() === name.slice(7))) problems.push(`<${element.tag} ${name}> names no component of its data-b`);
     }
     for (const name of ["data-i", "data-v"]) {
       if (has(name) && !has("data-r") && !has("data-o")) problems.push(`<${element.tag} ${name}> without data-r`);
@@ -106,7 +110,7 @@ function markerProblems(html: string): string[] {
     for (const name of ["data-r", "data-t"]) {
       const marker = element.attributes.get(name);
       if (marker === undefined) continue;
-      const roots = element.ancestors.flatMap((ancestor) => ancestor.attributes.get("data-c") ?? []).reverse();
+      const roots = element.ancestors.flatMap((ancestor) => [ancestor.attributes.get("data-c") ?? [], (ancestor.attributes.get("data-b") ?? "").split(" ").filter(Boolean)].flat()).reverse();
       const id = roots[0];
       if (!roots.some((root) => new RegExp(`^${root}[0-9]+$`).test(marker))) {
         const of = id === undefined ? "any root" : `"${id}"`;
@@ -459,7 +463,7 @@ describe("the output of examples/site", () => {
     }
     assert.deepEqual(misplacedShared('<i data-c="p" data-x="k l"><b data-c="q" data-o="p1">x</b></i>'), []);
     assert.deepEqual(misplacedShared('<b data-c="q" data-o="p1">x</b>'), ["<b data-o> names no root around it"]);
-    assert.deepEqual(["data-x", "data-o", "data-c", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
+    assert.deepEqual(["data-x", "data-o", "data-c", "data-b", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
   });
 });
 

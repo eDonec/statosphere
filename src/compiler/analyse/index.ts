@@ -55,6 +55,7 @@ import type {
   ComponentModel,
   Controls,
   Conditional,
+  Core,
   ContextModel,
   DerivedConstant,
   Effect,
@@ -77,6 +78,7 @@ import type {
   Taken,
 } from "./model.ts";
 import type { Followed } from "./passes.ts";
+import type { Places } from "./places.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
 import { resolveMembers, type ResourceWork } from "./resource.ts";
 import { findRuns } from "./runs.ts";
@@ -98,6 +100,7 @@ export interface AnalyseInput {
   facts?: ReadonlyMap<string, Facts>;
   part?: string;
   followed?: Followed;
+  places?: Places;
 }
 
 export interface Analysis {
@@ -244,6 +247,9 @@ export interface ComponentWork {
   takes: TakenWork[];
   gives: Given[];
   passive: boolean;
+  core: Core | undefined;
+  inner: boolean;
+  late: boolean;
   inRows: boolean;
   row: boolean;
   reflects: readonly string[];

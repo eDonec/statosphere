@@ -637,6 +637,27 @@ export function ownExports(tree: SourceFile): Map<string, string | Node> {
   return found;
 }
 
+// The tag of a component that another one returns as the whole of its result.
+export function rootTagOf(fn: ComponentFunction): JsxTagged | undefined {
+  const { body } = fn;
+  if (body === undefined) return undefined;
+  let returned: Node | undefined = isBlock(body) ? undefined : body;
+  let count = 0;
+  if (isBlock(body)) {
+    walk(body, (node) => {
+      if (isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node)) return false;
+      if (isReturnStatement(node)) {
+        count += 1;
+        returned = node.expression;
+      }
+      return undefined;
+    });
+  }
+  const root = returned === undefined || count > 1 ? undefined : unwrap(returned);
+  const opening = root === undefined ? undefined : isJsxElement(root) ? root.openingElement : isJsxSelfClosingElement(root) ? root : undefined;
+  return opening === undefined || isHostTag(opening) ? undefined : opening;
+}
+
 export function componentFunctions(tree: SourceFile): Map<string, ComponentFunction> {
   const local = new Map<string, ComponentFunction>();
   for (const statement of tree.statements) {
