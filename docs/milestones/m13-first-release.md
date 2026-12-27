@@ -18,7 +18,7 @@ The first release: package, version policy, changelog, release from a tag, and a
 - In: the workflow that releases a tag, the check it runs and the smoke test on three systems.
 - In: a page for each of the 60 diagnostics on www.statosphere.dev.
 - In: the guides, which now install from npm.
-- Out: the approval of `0.0.1`. npm staged it, and a maintainer has to approve it with two-factor authentication.
+- In: the notice of `npm deprecate` on `0.0.1`, which names it an early preview.
 - Out: the tag `v0.1.0` and the publish it starts. Both follow the merge, and the pages have to be published first.
 - Out: the packages `@statosphere/*`.
 
