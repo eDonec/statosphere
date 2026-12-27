@@ -2697,9 +2697,11 @@ The answers below belong to Milestone 13. The first four are the owner's (2026-1
 
 - **TypeScript.** `^7.1.2`: the beta is left behind, and the range admits stable releases only ([26](#26-milestones)).
 - **The name on npm.** `statosphere`, with no scope. Packages that come later are published as `@statosphere/<name>`.
-- **`0.0.1`.** An early preview that holds the name on npm, to be marked deprecated.
+- **`0.0.1`.** An early preview that holds the name on npm, marked deprecated.
 - **The documentation site.** www.statosphere.dev, made in litetile, not with StatoSphere. Each diagnostic has a page there ([26](#26-milestones)).
 - **The number of the first release.** `0.1.0`. "1.0" in this document names a scope, M0 to M6, and not a version ([26](#26-milestones)).
 - **What a version may change before 1.0.** A minor version may change behaviour and output, a patch version only corrects. A diagnostic code keeps its meaning in both ([26](#26-milestones)).
 - **Where the guides are.** In `docs/`, with the code they describe, because the tests build their sites ([26](#26-milestones)).
 - **What a release waits for.** The whole gate, a page for each diagnostic, and notes in `CHANGELOG.md` ([26](#26-milestones)).
+- **The release.** A tag is published by trusted publishing, and by a token until npm trusts the workflow. CI installs the packed package on Linux, Windows and macOS on every push.
+- **The licence.** `LICENSE` names eDonec as the holder.

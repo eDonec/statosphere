@@ -20,7 +20,7 @@ The workflow then does the following, and stops at the first step that fails:
 | Job | Does |
 | --- | ---- |
 | `verify` | Everything CI runs on a push, on the tagged commit |
-| `publish` | Refuses a commit that is not on `master`, runs the release check, and publishes to npm with provenance |
+| `publish` | Stops for a commit that is not on `master`, which catches a mistake and not an attack, runs the release check, and publishes to npm with provenance; a version npm already has is not published again |
 | `smoke` | Installs the version from npm on Linux, Windows and macOS and builds the site of the tutorial |
 | `announce` | Makes the GitHub release from the section of the changelog |
 
@@ -31,8 +31,10 @@ A version on npm cannot be replaced. When `smoke` fails, deprecate the version w
 Through trusted publishing: npm trusts the workflow `release.yml` of `eDonec/statosphere`, and no token is stored. Set it up once, on npmjs.com under the settings of the package, "Trusted publisher", or with an account that has two-factor authentication:
 
 ```sh
-npm trust github statosphere --file release.yml --repo eDonec/statosphere --allow-publish
+npm trust github statosphere --file release.yml --repo eDonec/statosphere --env npm --allow-publish
 ```
+
+`npm` is the environment of the job `publish`. Everyone who can push to the repository can push a changed workflow, so who may publish is decided by the settings of that environment, on GitHub under Settings, Environments: a required reviewer, and deployment from tags `v*` only. GitHub makes the environment without either when the job first runs, so set them before the first tag. A secret of the repository can be read from any branch: keep `NPM_TOKEN` in the environment, or delete it.
 
 Do this before the first tag. Until it is done, the workflow uses the secret `NPM_TOKEN` of the repository, a granular token that expires, and npm may hold what a token publishes. The version `0.0.1` took three minutes to appear. When `smoke` fails after ten minutes because the version is not on npm, see whether it waits for a maintainer, approve it with two-factor authentication and run the failed jobs again:
 
@@ -45,4 +47,4 @@ Once npm trusts the workflow, delete the secret and the token.
 
 ## The pages of the diagnostics
 
-Each code has a page at `https://www.statosphere.dev/diagnostics/ss<code>`, made in litetile from its template "Error code page". The site is edited by hand: a message that changes in `src/compiler/diagnostics/` has to be changed there too. The release check asks only that each page exists and names its code.
+Each code has a page at `https://www.statosphere.dev/diagnostics/ss<code>`, made in litetile from its template "Error code page". An error prints the address without `www`, which has to redirect. The site is edited by hand: a message that changes in `src/compiler/diagnostics/` has to be changed there too. The release check asks only that each page exists and names its code.
