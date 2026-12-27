@@ -54,6 +54,25 @@ export function Counter({ label, start = 0 }: { label: string; start?: number })
   let n = $state(start);
   return <button class="counter" aria-label={label} title={n > 2 ? logo : "low"} onClick={() => n++}>{n}</button>;
 }
+export function Reveal({ name }: { name: string }) {
+  let open = $state(false);
+  let last = $state(name);
+  return <section class="fold"><button class="fold-open" onClick={() => { open = !open; last += "!"; }}>{last}</button>{open && <div><Ticker name="folded" /><Note text={last} /></div>}</section>;
+}
+function Note({ text }: { text: string }) {
+  let seen = $state(0);
+  return <i class="note" onClick={() => (seen += 1)}>{text.toUpperCase()} {seen}</i>;
+}
+export function Titled({ text }: { text: string }) {
+  let more = $state(text);
+  $effect(() => () => log("end titled"));
+  return <Pressed text={more} onPress={() => (more += "+")} />;
+}
+function Pressed({ text, onPress }: { text: string; onPress: () => void }) {
+  let times = $state(0);
+  $effect(() => () => log("end pressed"));
+  return <button class="titled" title={String(times)} onClick={() => { times += 1; onPress(); }}>{text}</button>;
+}
 export function Ticker({ name }: { name: string }) {
   let n = $state(0);
   let wide = $state(false);

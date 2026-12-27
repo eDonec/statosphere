@@ -97,6 +97,36 @@ test.describe("what a mount shows", () => {
     expect(await run(page, "await null; return globalThis.old.textContent")).toBe("1");
   });
 
+  test("a component in a branch starts when it is shown and stops with the mount, also while it is hidden", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Reveal", { name: "a" }))');
+    await attached(page, 1);
+    const open = page.locator(".fold-open");
+    await open.click();
+    await attached(page, 3);
+    await expect(page.locator(".note")).toHaveText("A! 0");
+    await page.locator(".note").click();
+    await open.click();
+    await expect(page.locator(".note")).toHaveCount(0);
+    await open.click();
+    await expect(page.locator(".note")).toHaveText("A!!! 1");
+    await open.click();
+    await run(page, "globalThis.log.length = 0; mounts[0].dispose()");
+    await page.waitForTimeout(60);
+    expect(await run(page, "return [...new Set(globalThis.log)]")).toEqual(["end folded"]);
+  });
+
+  test("a component whose root is another one starts and stops with it", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Titled", { text: "a" }))');
+    await attached(page, 1);
+    const titled = page.locator(".titled");
+    await titled.click();
+    await titled.click();
+    await expect(titled).toHaveText("a++");
+    await expect(titled).toHaveAttribute("title", "2");
+    await run(page, "globalThis.log = []; mounts[0].dispose()");
+    expect(await run<string[]>(page, "return globalThis.log.sort()")).toEqual(["end pressed", "end titled"]);
+  });
+
   test("a component waits for its load strategy", async ({ page }) => {
     await run(page, 'await show("Lazy", { label: "far" })');
     await page.waitForTimeout(100);
