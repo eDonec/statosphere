@@ -2373,7 +2373,7 @@ M10 to M12 refuse by position what they do not build, like the milestones before
 
 The order is chosen so each milestone tests the riskiest unproven idea next. The TypeScript 7 layer comes first because every later milestone stands on it; the spike in [section 28](#28-open-questions) covers its feasibility, and M0 turns it into code. M1 answers whether the compiler approach holds at all: if `Counter` and `Tabs` cannot meet their ceilings with readable diagnostics, the design is revisited before anything else is built. M3 does the same for branches, the one mechanism that moves nodes.
 
-M0 depends on TypeScript 7.1. If 7.1 is not stable when M0 starts, the dependency range admits its betas and release candidates but no nightly build, and the owner follows each beta.
+M0 depends on TypeScript 7.1. It was a beta until M13, which moved the range to `^7.1.2`: stable releases only.
 
 ## 27. Prior art
 
@@ -2419,7 +2419,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 - **Repository tree.** The repository has `test/`, `scripts/`, `lint-rules/` and `src/compiler/ts/` ([24](#24-the-frameworks-own-repository)).
 - **Loading the config.** The config file is bundled on its own, before the site's builds ([5.3](#53-statoconfigts)).
 - **Diagnostics by milestone.** Each diagnostic code is built in the milestone that builds its feature ([26](#26-milestones)).
-- **TypeScript before 7.1 is stable.** The dependency range admits betas and release candidates but no nightly build, and the owner follows each beta ([26](#26-milestones)).
+- **TypeScript before 7.1 is stable.** The dependency range admitted betas and release candidates but no nightly build. Since 7.1.2 it is `^7.1.2`, stable releases only (owner, 2026-12-27, [26](#26-milestones)).
 - **Dev output.** The server modules are written to a cache folder, one file per module; client chunks and stylesheets stay in memory ([18.1](#181-architecture)).
 - **Hashes in file names.** The hash is esbuild's own: eight characters, upper-case letters and digits ([17.2](#172-directory)).
 - **Edit to fresh types.** About 12 ms at the 95th percentile, of which 2 to 3 ms is the type query (the TypeScript 7 API entry above).
