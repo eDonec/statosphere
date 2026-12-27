@@ -887,7 +887,7 @@ function workOf(file: string, pageModule = false): Work {
     shared: new Map(),
     refAttributes: [],
     diagnostics: [],
-    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], contexts: [], stores: [] },
+    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
   };
 }
 

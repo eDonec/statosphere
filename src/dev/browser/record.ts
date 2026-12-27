@@ -18,8 +18,33 @@ interface Suspension {
 
 let current: Recorder | undefined;
 
+interface Kept {
+  key: string;
+  first: string | undefined;
+  read(): readonly unknown[];
+  write(values: readonly unknown[]): void;
+}
+
+const textOf = (values: readonly unknown[]): string | undefined => {
+  try {
+    return JSON.stringify(values);
+  } catch {
+    return undefined;
+  }
+};
+
+// An element, a socket or a function belongs to the instance that made it, so only plain data goes to the next one.
+function isPlain(value: unknown, inside: readonly unknown[] = []): boolean {
+  if (typeof value !== "object" || value === null) return typeof value !== "function" && typeof value !== "symbol";
+  const prototype = Object.getPrototypeOf(value);
+  if (inside.includes(value) || !(Array.isArray(value) || prototype === Object.prototype || prototype === null)) return false;
+  return Object.values(value).every((entry) => isPlain(entry, [...inside, value]));
+}
+
 export class Recorder {
   readonly #undos = new Set<Undo>();
+  readonly #kept: Kept[] = [];
+  readonly #left = new Map<string, { first: string | undefined; values: readonly unknown[] }>();
   #disposed = false;
 
   get disposed(): boolean {
@@ -67,6 +92,17 @@ export class Recorder {
     return { leave, back };
   }
 
+  keep(key: string, first: readonly unknown[], read: Kept["read"], write: Kept["write"]): void {
+    this.#kept.push({ key, first: textOf(first), read, write });
+  }
+
+  resume(from: Recorder): void {
+    for (const { key, first, write } of this.#kept) {
+      const left = from.#left.get(key);
+      if (left !== undefined && first !== undefined && left.first === first && left.values.every((value) => isPlain(value))) this.run(() => write(left.values));
+    }
+  }
+
   add(undo: Undo): void {
     if (this.#disposed) undo();
     else this.#undos.add(undo);
@@ -77,6 +113,7 @@ export class Recorder {
   }
 
   dispose(cleanup?: unknown): void {
+    for (const { key, first, read } of this.#kept) this.#left.set(key, { first, values: read() });
     const errors: unknown[] = [];
     const attempt = (work: () => void): void => {
       try {
@@ -97,16 +134,19 @@ export function $instance(): Recorder {
   return current ?? new Recorder();
 }
 
-export function attachRecorded(attach: (root: Element) => unknown, root: Element): Undo {
+export const attachRecorded = (attach: (root: Element) => unknown, root: Element): Undo => startRecorded(attach, root).dispose;
+
+export function startRecorded(attach: (root: Element) => unknown, root: Element, old?: Recorder): { record: Recorder; dispose: Undo } {
   const record = new Recorder();
   let cleanup: unknown;
   try {
     cleanup = record.run(() => attach(root));
+    if (old !== undefined) record.resume(old);
     root.setAttribute("data-enhanced", "");
   } catch (error) {
     reportError(error);
   }
-  return () => record.dispose(cleanup);
+  return { record, dispose: () => record.dispose(cleanup) };
 }
 
 type Patched = (native: Work, self: unknown, args: unknown[]) => unknown;

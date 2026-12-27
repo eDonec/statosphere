@@ -1,7 +1,7 @@
 import { forgetReports } from "./checks.ts";
 import { type ShownError, showErrors, showLabels } from "./overlay.ts";
 import { createPatcher, Lost } from "./patch.ts";
-import { attachRecorded, install } from "./record.ts";
+import { install, type Recorder, startRecorded } from "./record.ts";
 import { createRoots, rootsIn, type Running } from "./roots.ts";
 
 export { $find, $freeze, $keys, $loop, $same, $shown, $signal } from "./checks.ts";
@@ -22,6 +22,7 @@ interface PageInfo {
 interface Instance extends Running {
   id: string;
   code: string;
+  record: Recorder;
 }
 
 interface Attacher {
@@ -48,11 +49,11 @@ const roots = createRoots<Instance>({
   fetch: fetchAttacher,
   within: () => document,
   holds: (root) => root.isConnected,
-  start(root) {
+  start(root, old) {
     const id = root.getAttribute("data-c") ?? "";
     const { attach, code = "" } = attachers.get(id) ?? {};
     if (attach === undefined) return undefined;
-    return { id, code, dispose: attachRecorded(attach, root) };
+    return { id, code, ...startRecorded(attach, root, old?.record) };
   },
 });
 const { liveOf, runningOf, pair, patch, replace } = createPatcher({ roots, holds: (live) => live.isConnected, refusesScripts: true });
@@ -136,7 +137,7 @@ function restoreStale(): void {
   }
   for (const root of stale) {
     if ([...stale].some((other) => other !== root && other.contains(root))) continue;
-    replace(root, root, rootsIn(root).filter((inside) => runningOf(inside) !== undefined));
+    replace(root, root, new Map(rootsIn(root).flatMap((inside) => (runningOf(inside) === undefined ? [] : [[inside, runningOf(inside)] as const]))));
   }
 }
 

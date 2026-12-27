@@ -18,6 +18,8 @@ export interface ModuleModel {
   clientOnlyImports: readonly Range[];
   stores: readonly StoreModel[];
   contexts: readonly ContextModel[];
+  // The types this module declares, which tell the dev client whether a value from before an edit still fits.
+  types: readonly Range[];
 }
 
 export interface StoreModel {
