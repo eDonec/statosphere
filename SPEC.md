@@ -950,13 +950,15 @@ function Choice({ value, onPick }: { value: string; onPick?: (value: string) => 
 <Choice value="red" onPick={(value) => (picked = value)} />
 ```
 
+- The prop's name starts with `on` and a capital letter. A function under another name, such as `only`, is a value of the build.
 - The handler runs in the parent, reads and assigns the parent's state, and flushes the parent. It may take any arguments and return a value.
-- It may be written in the parent, be the name of one of its client functions or a `refresh`, be chosen by a condition (`busy ? undefined : save`), which is read at each call, or be a handler the parent was itself given.
-- The child may call it in client code, attach it to a host element (`onClick={onClick}`), pass it on to another component, or let `{...props}` or `{...rest}` do either. It is read-only and takes no default.
+- It may be written in the parent, be the name of one of its client functions, be a `refresh` alone, be a handler the parent was itself given, or be chosen among these but a `refresh` by a condition (`busy ? undefined : save`), which is read at each call.
+- The child may call it in client code, attach it to a host element (`onClick={onClick}`), pass it on to another component, or let `{...props}` or `{...rest}` do either. It is read-only and takes no default. Code that the build runs may test it, not call it or hand it to a function.
 - In the build the prop holds a function that does nothing, so `{onRemove && <button onClick={onRemove}>…</button>}` renders by whether the parent gives one. The build has no state to run a handler on. A function of another kind that reaches such a prop, such as one of the module, is a build error with no `SS` code.
 - The parent leaves its handlers on the child's root when it attaches, and the child reads them at each call. Until the parent has attached, a call does nothing. Roots attach in document order ([10.2](#102-attach-order)), so with the same `load` an effect of the child already finds them.
-- A child whose only client code attaches given handlers or passes them on attaches only where a parent gives it something, like one with live props ([8.12](#812-live-props)). A child that never uses the prop leaves it alone.
-- `Capture`, delegation and `passive` are as for a named function: the listener is direct.
+- A child whose only client code attaches given handlers or passes them on attaches only where a parent gives it something, like one with live props ([8.12](#812-live-props)). One that writes a handler of its own in a condition, `onSave ?? (() => …)`, always attaches. A child may leave a handler it is given unused.
+- The listener of a given handler is direct and never passive, because the child cannot see what the handler does.
+- A client-list row gives its components no handler. One that takes handlers may stand there without them.
 
 `onClickCapture` (any event name plus `Capture`) listens in the capture phase.
 
@@ -2388,9 +2390,9 @@ A use in any other position is refused, with the `SS` code that covers it where 
 
 **From Milestone 6.** The rows built by M6 are built. Milestone 6 still refuses these by position, and no milestone is assigned to them:
 
-- In a component with a live prop, a use of the props object, or of a rest element that holds the live prop, other than `props.name` and `{...props}` in JSX. State passed to a component by a way the compiler does not follow.
+- In a component with a live prop or a handler, a use of the props object, or of a rest element that holds it, other than `props.name` and `{...props}` in JSX. State passed to a component by a way the compiler does not follow.
 - A live value or a handler passed to a tag the compiler cannot follow, and a live value beside a spread of anything but the component's own props.
-- A handler given to a component in a client-list row, one given outside a component function, a default of a handler or an assignment to it, and a client function under a prop whose name does not start with `on`.
+- A handler given to a component in a client-list row, one given outside a component function, a default of a handler or an assignment to it, a call of it by the build, a `refresh` inside a condition, and a client function under a prop whose name does not start with `on`.
 - A spread that holds a live prop: before another spread, after an attribute of the same name, in a client-list row, on a tag held in a variable whose elements treat the name differently, or where the prop is `children`, `srcdoc`, the source of a `<script>`, the `value` of a `<select>`, `<textarea>` or file input, or a `class` or `style` that is not a string.
 - A live prop or a handler given to a component whose root is another component is `SS1001`, as before: an instance needs an element of its own.
 - `$context`, `$context.live`, `$use` and `$store` outside the forms of [section 13](#13-shared-state), a live context read through a pattern, and a use of a store or of a live context in a component other than `name.field`, one read through `import * as` included. A `const` at module scope that only gives a store or a context another name, and an `export { cart }` of an imported one, stand for it. A store held in an object at module scope is not seen: a component that reads it there gets its build-time value.

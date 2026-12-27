@@ -284,6 +284,10 @@ function memberFix(work: Work, changed: Node, resource: string | undefined): str
   return `Keep what the component changes in a \`$state\` of its own${resource === undefined ? "" : `, or call \`${resource}.refresh()\` for new data`}.`;
 }
 
+function isInCall(read: Node): boolean {
+  return isCallExpression(read.parent) && (read.parent.expression === read || read.parent.arguments.some((argument) => argument === read));
+}
+
 function isServer(region: Region): boolean {
   return !isClientCode(region);
 }
@@ -302,8 +306,13 @@ export function checkState(work: Work, names: Names): void {
     ownNodes(component.fn, (node) => {
       if (!isIdentifier(node)) return undefined;
       const own = names.get(node)?.own;
-      if (own === undefined || own.kind === "ref" || own.kind === "given") return undefined;
+      if (own === undefined || own.kind === "ref") return undefined;
       const region = regionOf(component, node);
+      if (own.kind === "given") {
+        const read = isPropertyAccessExpression(node.parent) && node.parent.expression === node ? node.parent : node;
+        if (isServer(region) && isInCall(read)) refuse(work, read, `A use of the handler \`${own.taken.prop}\` in a call that the build makes`);
+        return undefined;
+      }
       if (own.kind === "function") {
         if (isCallee(node) && isServer(region) && own.fn.assigns !== 0) {
           const state = component.states.find((s) => (own.fn.assigns & (1 << s.bit)) !== 0);

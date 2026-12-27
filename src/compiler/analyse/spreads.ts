@@ -4,7 +4,7 @@ import type { Names } from "./captures.ts";
 import { readMask } from "./classify.ts";
 import { inputType, isControl } from "./controls.ts";
 import { type ComponentWork, contains, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
-import { checkBefore, heldBy, type HeldProps, isState } from "./live-props.ts";
+import { checkBefore, heldBy, type HeldProps, isState, passedTo } from "./live-props.ts";
 import type { Binding, BindingTarget, StateVariable } from "./model.ts";
 import { literalText } from "./parts.ts";
 import { hostNames, insideHead, isHostElement, oneAnswer } from "./tags.ts";
@@ -18,18 +18,19 @@ export function refuseHeadSpreads(work: Work): void {
   });
 }
 
-function targetOf(work: Work, opening: JsxTagged, spread: JsxSpreadAttribute, prop: string): BindingTarget | undefined {
+function targetOf(work: Work, component: ComponentWork, opening: JsxTagged, spread: JsxSpreadAttribute, prop: string): BindingTarget | undefined {
   const lower = prop.toLowerCase();
+  const why = passedTo(work, component.fn, prop);
   const problem = (hostNames(work.tags, opening) ?? []).map((tag) => spreadProblem(tag, prop)).find((found) => found !== undefined);
-  if (problem !== undefined) refuse(work, spread, `A spread that holds the live prop \`${prop}\` (${problem})`);
+  if (problem !== undefined) refuse(work, spread, `A spread that holds the live prop \`${prop}\` (${problem})${why}`);
   const control = oneAnswer(work, opening, (tag) => isControl(tag, lower), `\`${lower}\` bound to state`);
   if (control === undefined) return undefined;
   const tags = hostNames(work.tags, opening) ?? [];
-  if (control && !tags.every((tag) => tag === "input")) refuse(work, spread, `A spread that gives \`<${jsxTagName(opening)}>\` a \`${lower}\` that follows state, which has to be written on the element,`);
+  if (control && !tags.every((tag) => tag === "input")) refuse(work, spread, `A spread that gives \`<${jsxTagName(opening)}>\` a \`${lower}\` that follows state, which has to be written on the element${why || ","}`);
   if (lower === "value" && inputType(opening) === "file") refuse(work, spread, "`value` bound to state on a file input, which a page may not set,");
   if (control) return { kind: "property", name: lower, optional: true };
-  if (scriptUrls.has(lower) && tags.includes("script")) refuse(work, spread, `A spread that gives a \`<script>\` element the live prop \`${prop}\``);
-  if (lower === "srcdoc" || lower === "children") refuse(work, spread, `A spread that holds the live prop \`${prop}\``);
+  if (scriptUrls.has(lower) && tags.includes("script")) refuse(work, spread, `A spread that gives a \`<script>\` element the live prop \`${prop}\`${why}`);
+  if (lower === "srcdoc" || lower === "children") refuse(work, spread, `A spread that holds the live prop \`${prop}\`${why}`);
   if (tags.some((tag) => isUrlAttribute(lower, tag))) return { kind: "url", name: lower, media: tags.every((tag) => isMediaUrl(lower, tag)) };
   return { kind: "attribute", name: prop };
 }
@@ -66,13 +67,13 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
       const held = heldBy(component, spread);
       if (held === undefined || held.states.size === 0) continue;
       if (syntax.returned === undefined || !contains(syntax.returned, spread)) refuse(work, spread, "A handler or binding on JSX outside the `return` of a live component");
-      if (syntax.bindings.some(({ clientList }) => clientList !== undefined && contains(clientList.row, spread))) refuse(work, spread, "A spread that holds a live prop in a client-list row");
+      if (syntax.bindings.some(({ clientList }) => clientList !== undefined && contains(clientList.row, spread))) refuse(work, spread, `A spread that holds a live prop in a client-list row${passedTo(work, component.fn)}`);
       const later = properties.find((other) => isJsxSpreadAttribute(other) && other.getStart() > spread.getStart());
-      if (later !== undefined) refuse(work, later, "A spread after one that holds a live prop, which it could replace,");
+      if (later !== undefined) refuse(work, later, `A spread after one that holds a live prop, which it could replace${passedTo(work, component.fn) || ","}`);
       for (const [prop, state] of held.states) {
         const same = properties.filter(isJsxAttribute).find((attribute) => jsxAttributeName(attribute).toLowerCase() === prop.toLowerCase());
-        if (same !== undefined) checkBefore(work, same, [held.spread]);
-        const target = same === undefined ? targetOf(work, opening, held.spread, prop) : undefined;
+        if (same !== undefined) checkBefore(work, component, same, [held.spread]);
+        const target = same === undefined ? targetOf(work, component, opening, held.spread, prop) : undefined;
         if (target !== undefined) hold(component, held, element, target, state, prop, 1 << state.bit);
       }
       nodes.push(held.spread.expression);

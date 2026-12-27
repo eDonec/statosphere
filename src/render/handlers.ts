@@ -1,4 +1,3 @@
-// Stands in the build for a handler that a parent gives in the browser.
 export const $given = (): void => {};
 
 export function refuseFunction(prop: string, file: string, position: string): never {

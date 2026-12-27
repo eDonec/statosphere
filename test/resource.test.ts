@@ -29,7 +29,7 @@ const none = "is not supported.";
 const form = "A `$resource` that is not `const name = $resource(fetcher, { initial, when })` at the top level of a component body, with an inline fetcher and literal options,";
 const use = "A use of a resource other than `.value`, `.loading`, `.error` and `.refresh`";
 const member = "An assignment to a member of a resource";
-const named = "The `refresh` of a resource named as a value outside an `on*` attribute";
+const named = "The `refresh` of a resource named as a value that is not the whole of an `on*` attribute";
 
 const offChain = "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`";
 

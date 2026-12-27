@@ -40,7 +40,7 @@ import { type BindingSyntax, type ComponentWork, type HostElement, liveComponent
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
-import { isState } from "./live-props.ts";
+import { isState, passedTo } from "./live-props.ts";
 import { stateOf } from "./resource.ts";
 import { holdBindings } from "./spreads.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
@@ -267,7 +267,7 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
       if (target.kind === "attribute") {
         const { parent } = found.expression;
         const opening = (held === undefined ? parent.parent.parent : parent.parent) as JsxTagged;
-        if (held !== undefined && /^(class|style)$/i.test(held.prop) && (type === undefined || !work.input.queries.plain(type))) refuse(work, node, `A spread that holds the live prop \`${held.prop}\`, whose type is not a string,`);
+        if (held !== undefined && /^(class|style)$/i.test(held.prop) && (type === undefined || !work.input.queries.plain(type))) refuse(work, node, `A spread that holds the live prop \`${held.prop}\`, whose type is not a string${passedTo(work, component.fn, held.prop) || ","}`);
         binding.target = attributeTarget(target.name, hostNames(work.tags, opening) ?? [], isHtml(work, found.element, root), shape);
       }
     }
