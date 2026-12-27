@@ -252,7 +252,9 @@ export interface ComponentWork {
   core: Core | undefined;
   inner: boolean;
   late: boolean;
-  starts: { name: string; prop: string; range: Range }[];
+  deep: boolean;
+  holds: boolean;
+  starts: StateVariable[];
   fed: number[];
   mixed: boolean;
   inRows: boolean;

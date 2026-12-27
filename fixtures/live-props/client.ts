@@ -40,7 +40,7 @@ export function $Meter($root) {
     if ($mask & 2) {
       if (!!(open) !== $on1) {
         $m1 = -1;
-        ($on1 = !$on1) ? $t1.replaceWith($e1) : $e1.replaceWith($t1);
+        ($on1 = !$on1) ? $t1.replaceWith($e1) : ($e1.replaceWith($t1), $t1.content.append($e1));
       }
     }
     if ($on1) {

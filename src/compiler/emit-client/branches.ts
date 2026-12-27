@@ -28,6 +28,7 @@ export function listName(component: ComponentModel, marker: number): string {
 }
 
 export function search(component: ComponentModel, scope: number | undefined, selector: string, many: boolean): string {
+  if (component.deep) return `$deep(${lookupName(scope ?? -1)}, ${selector}, $own)${many ? "" : "[0]"}`;
   if (!component.nested || (scope !== undefined && !component.mixed)) return `${lookupName(scope ?? -1)}.${many ? "querySelectorAll" : "querySelector"}(${selector})`;
   return `[...${lookupName(scope ?? -1)}.querySelectorAll(${selector})].${many ? "filter" : "find"}($own)`;
 }
@@ -202,7 +203,8 @@ function writeMove(out: Splice, component: ComponentModel, source: string, condi
   if (conditional.sides.length === 1) {
     out.insert(`${depth}if (`);
     writeShows(out, copy, conditional.test);
-    const move = `($on${first} = !$on${first}) ? $t${first}.replaceWith($e${first}) : $e${first}.replaceWith($t${first});`;
+    const away = `$e${first}.replaceWith($t${first})`;
+    const move = `($on${first} = !$on${first}) ? $t${first}.replaceWith($e${first}) : ${component.holds ? `(${away}, $t${first}.content.append($e${first}))` : away};`;
     out.insert(fresh === "" ? ` !== $on${first}) ${move}\n` : ` !== $on${first}) {\n${depth}${indent}${fresh}\n${depth}${indent}${move}\n${depth}}\n`);
     return;
   }
@@ -211,7 +213,7 @@ function writeMove(out: Splice, component: ComponentModel, source: string, condi
   writeIndex(out, conditional.test, copy);
   out.insert(`;\n${depth}if (${next} !== ${now}) {\n`);
   if (fresh !== "") out.insert(`${inner}${fresh}\n`);
-  out.insert(`${inner}${sides}[${now}]?.[0].replaceWith(${sides}[${now}][1]);\n${inner}${now} = ${next};\n`);
+  out.insert(`${inner}${sides}[${now}]?.[0].replaceWith(${sides}[${now}][1]);\n${component.holds ? `${inner}${sides}[${now}]?.[1].content.append(${sides}[${now}][0]);\n` : ""}${inner}${now} = ${next};\n`);
   out.insert(`${inner}${sides}[${now}]?.[1].replaceWith(${sides}[${now}][0]);\n${depth}}\n`);
 }
 

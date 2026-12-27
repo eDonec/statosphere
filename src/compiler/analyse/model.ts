@@ -81,8 +81,12 @@ export interface ComponentModel {
   inner: boolean;
   // The build may render it before its live props have a value.
   late: boolean;
-  // The state whose first value is read from a live prop, which such a build does not have.
-  starts: readonly { name: string; prop: string; range: Range }[];
+  // Its elements may stand in a side of another component, in a template, so its lookups go into those.
+  deep: boolean;
+  // Its sides may hold elements of another component, so one that is not shown is kept in its template.
+  holds: boolean;
+  // The state whose first value is read from a live prop, so the browser computes it where the build had none.
+  starts: readonly StateVariable[];
   // The tags of components of that kind.
   fed: readonly number[];
   // A side holds a component or children, in which an element can have a marker of this component and belong to another instance.

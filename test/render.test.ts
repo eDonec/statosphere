@@ -820,26 +820,35 @@ describe("$b", () => {
     }
   });
 
-  test("SS1320 is a marker that neither this side nor a root inside it finds, and a live root in a row of a client list", () => {
+  test("a marker that neither this side nor a root inside it finds is an error, unless the compiler followed it there", () => {
     const codes = (html: string, more?: Parameters<typeof side>[1]) => run(-1, side(html, more)).found.map(([code]) => code);
+    const foreign = /box\.tsx:[^`]+`<Card>` is a branch of a condition on state and holds an element that another component changes/;
     assert.deepEqual(codes('<p data-r="abcd1"><b data-r="abcd2">x</b></p>'), []);
     assert.deepEqual(codes('<p data-r="abcd1"><template data-t="abcd2"><b data-r="abcd2"></b></template></p>'), []);
     assert.deepEqual(codes('<div><p data-c="wxyz"></p></div>'), []);
     assert.deepEqual(codes('<div><p data-c="wxyz"><b data-r="wxyz1"></b><template data-t="wxyz2"><i data-r="wxyz2"></i></template></p></div>'), []);
     assert.deepEqual(codes('<div><p data-c="wxyz" data-b="mnop"><b data-r="mnop1"></b></p></div>'), []);
     assert.deepEqual(codes('<div data-c="wxyz"><p data-c="mnop" data-o="wxyz3"></p></div>'), []);
-    assert.deepEqual(codes('<div><p data-c="mnop" data-o="wxyz3"></p></div>'), ["SS1320"]);
-    assert.deepEqual(codes('<div><p data-c="wxyz"></p><b data-r="wxyz1"></b></div>'), ["SS1320"]);
     assert.deepEqual(codes('<div><p data-c="Fold_wxyz"><b data-r="Fold_wxyz.4"></b></p></div>'), []);
-    const row = createContext(site);
-    void write($b(row, "box.tsx", "3:7", -1, [side('<div><p data-c="wxyz"></p></div>')], true), row);
-    assert.deepEqual(finish(row, "").usage.diagnostics.map(({ code }) => code), ["SS1320"]);
-    assert.deepEqual(codes('<div><p data-r="wxyz1"></p></div>'), ["SS1320"]);
-    assert.deepEqual(codes('<div><template data-t="wxyz1"></template></div>'), ["SS1320"]);
-    assert.deepEqual(codes('<div><p data-r="abcd3"></p></div>'), ["SS1320"]);
-    assert.deepEqual(codes(`<div><textarea>${"\u0130".repeat(20)}</textarea><p data-r="wxyz1"></p></div>`), ["SS1320"]);
+    for (const html of [
+      '<div><p data-c="mnop" data-o="wxyz3"></p></div>',
+      '<div><p data-c="wxyz"></p><b data-r="wxyz1"></b></div>',
+      '<div><p data-r="wxyz1"></p></div>',
+      '<div><template data-t="wxyz1"></template></div>',
+      '<div><p data-r="abcd3"></p></div>',
+      `<div><textarea>${"\u0130".repeat(20)}</textarea><p data-r="wxyz1"></p></div>`,
+    ]) {
+      assert.throws(() => codes(html), foreign, html);
+      const followed = createContext(site);
+      assert.equal(write($b(followed, "box.tsx", "3:7", -1, [side(html)], false, false, true), followed), `<template data-t="abcd1">${html}</template>`);
+    }
     assert.deepEqual(codes('<div title="data-c=1"><!-- <p data-c="x"> -->data-c</div>'), []);
     assert.deepEqual(codes('<p data-r="Box_abcd.1"><b data-r="Box_abcd.2"></b></p>', { marker: "Box_abcd.1" }), []);
+  });
+
+  test("a live root in a branch of a row of a client list is an error", () => {
+    const row = createContext(site);
+    assert.throws(() => write($b(row, "box.tsx", "3:7", -1, [side('<div><p data-c="wxyz"></p></div>')], true), row), /is a branch in a row of a client list and holds a live component/);
   });
 });
 

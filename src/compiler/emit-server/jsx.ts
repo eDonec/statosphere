@@ -92,6 +92,7 @@ export interface LiveParts {
   mark(marker: number, side: Node): readonly Piece[] | undefined;
   // Whether this binding, branch or list reads a live prop that may have no value in this build.
   late(node: Node): boolean;
+  holds(node: Node): boolean;
   fed(opening: JsxTagged): "late" | "known" | undefined;
   last(side: Node): number;
   markerOf(marker: number, side: Node): string;

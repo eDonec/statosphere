@@ -64,6 +64,62 @@ export function Account() {
   </Tone.Provider></section>;
 }
 `,
+  "src/components/held.tsx": `import type { Children } from "statosphere";
+import { Counter } from "./card.tsx";
+export function Fold({ name, start, children }: { name: string; start: boolean; children: Children }) {
+  let open = $state(start);
+  return <section class={name}><button type="button" class={"flip-" + name} onClick={() => (open = !open)}>flip</button>{open ? <div class="in">{children}</div> : <i>shut</i>}</section>;
+}
+function Frame({ children }: { children: Children }) {
+  return <div class="frame"><Fold name="inner" start={false}>{children}</Fold></div>;
+}
+function Sum({ n }: { n: number }) {
+  return <b class="sum">{n * 2}</b>;
+}
+export function Owner({ start }: { start: number }) {
+  let n = $state(start);
+  const field = $ref<HTMLInputElement>();
+  return <div class="owner">
+    <button type="button" class="add" onClick={() => (n += 1)}>{n}</button>
+    <button type="button" class="read" onClick={() => (n = Number(field.value))}>read</button>
+    <Fold name="shut" start={false}><em>{n}</em><Sum n={n} />{n % 2 === 0 ? <u>even</u> : <s>odd</s>}<input ref={field} value="40" /><button type="button" class="deep" onClick={() => (n += 10)}>ten</button></Fold>
+    <Frame>{[1, 2].map((by) => <q>{n * by}</q>)}<Counter step={3} /></Frame>
+  </div>;
+}
+export function Late() {
+  let n = $state(1);
+  return <div class="late"><Fold name="lazy" start><em>{n}</em></Fold><button type="button" class="more" onClick={() => (n += 1)}>{n}</button></div>;
+}
+const worst = (names: string[]) => names.at(-1) ?? "";
+function Results({ names, from }: { names: string[]; from: number }) {
+  let picked = $state(names[0]);
+  let shown = $state(true);
+  let last = $state(worst(names));
+  let text = $state(names.join("+") + from);
+  const found = $resource(async () => "fetched", { initial: names[0], when: "manual" });
+  return <div class="results">
+    <button type="button" class="pick" onClick={() => (picked = "nobody")}>{picked}</button>
+    <output>{last}</output><input value={text} onInput={(e) => (text = e.currentTarget.value)} /><kbd>{text}</kbd><var>{found.value}</var>
+    {(shown || names.length > 5) && <strong onClick={() => (shown = false)}>on</strong>}
+    {picked === "Ada" && <small>{picked.length}</small>}
+  </div>;
+}
+function Share({ whole }: { whole: { half: number } }) {
+  let part = $state(whole.half + 1);
+  return <samp onClick={() => (part += 1)}>{part}</samp>;
+}
+
+function Half({ names }: { names: string[] }) {
+  let whole = $state({ half: names.length / 2 });
+  return <p><Share whole={whole} /></p>;
+}
+
+export function Search() {
+  let names = $state<string[] | null>(null);
+  return <div class="search"><button type="button" class="find" onClick={() => (names = [...(names ?? ["Ada"]), "Alan"])}>find</button>{names && <Results names={names} from={7} />}{names && <Half names={names} />}</div>;
+}
+`,
+  "src/pages/held.tsx": page('import { Late, Owner, Search } from "../components/held.tsx";', '<Owner start={1} /><Owner start={2} /><Search /><Late load={{ media: "(min-width: 2000px)" }} />'),
   "src/pages/index.tsx": page('import { Account } from "../components/account.tsx";\nimport { Tree } from "../components/card.tsx";', '<Account /><Tree depth={1} />'),
   "src/pages/plain.tsx": page('import { Counter } from "../components/card.tsx";', "<Counter step={1} />"),
 };
@@ -143,6 +199,68 @@ test("a live component in a branch starts when it is first shown, and keeps its 
   await drive(on);
 });
 
+async function driveHeld(on: Page): Promise<void> {
+  const owner = on.locator(".owner").first();
+  const other = on.locator(".owner").nth(1);
+  await expect(owner).toHaveAttribute("data-enhanced", "");
+  await owner.locator(".add").click();
+  await owner.locator(".flip-shut").click();
+  await expect(owner.locator("em")).toHaveText("2");
+  await expect(owner.locator(".sum")).toHaveText("4");
+  await expect(owner.locator("u")).toHaveText("even");
+  await owner.locator(".deep").click();
+  await expect(owner.locator("em")).toHaveText("12");
+  await owner.locator(".flip-shut").click();
+  await expect(owner.locator("em")).toHaveCount(0);
+  await owner.locator(".add").click();
+  await owner.locator(".flip-shut").click();
+  await expect(owner.locator("em")).toHaveText("13");
+  await expect(owner.locator("s")).toHaveText("odd");
+  await owner.locator(".read").click();
+  await expect(owner.locator(".sum")).toHaveText("80");
+  await owner.locator(".flip-inner").click();
+  await expect(owner.locator("q")).toHaveText(["40", "80"]);
+  await owner.locator(".counter").click();
+  await expect(owner.locator(".counter")).toHaveText("3");
+  await other.locator(".flip-shut").click();
+  await expect(other.locator("em")).toHaveText("2");
+
+  const search = on.locator(".search");
+  await search.locator(".find").click();
+  const results = search.locator(".results");
+  await expect(results.locator(".pick")).toHaveText("Ada");
+  await expect(results.locator("output")).toHaveText("Alan");
+  await expect(results.locator("input")).toHaveValue("Ada+Alan7");
+  await expect(results.locator("kbd")).toHaveText("Ada+Alan7");
+  await expect(results.locator("var")).toHaveText("Ada");
+  await expect(results.locator("small")).toHaveText("3");
+  await expect(search.locator("samp")).toHaveText("2");
+  await search.locator("samp").click();
+  await results.locator("strong").click();
+  await expect(results.locator("strong")).toHaveCount(0);
+  await results.locator(".pick").click();
+  await expect(results.locator("small")).toHaveCount(0);
+  await search.locator(".find").click();
+  await expect(results.locator(".pick")).toHaveText("nobody");
+  await expect(search.locator("samp")).toHaveText("3");
+  await expect(results.locator("kbd")).toHaveText("Ada+Alan7");
+
+  const late = on.locator(".late");
+  await late.locator(".flip-lazy").click();
+  await expect(late.locator("em")).toHaveCount(0);
+  await on.setViewportSize({ width: 2100, height: 900 });
+  await expect(late).toHaveAttribute("data-enhanced", "");
+  await late.locator(".more").click();
+  await late.locator(".flip-lazy").click();
+  await expect(late.locator("em")).toHaveText("2");
+  expect(problems).toEqual([]);
+}
+
+test("an element or a first value that a hidden side keeps waiting is there once the side is shown", async ({ page: on }) => {
+  await on.goto(`${server.url.replace(/\/$/, "")}/held/`);
+  await driveHeld(on);
+});
+
 test("only a page that needs it looks again for roots", () => {
   expect(readFileSync(`${root}/dist/index.html`, "utf8")).toContain("MutationObserver");
   expect(readFileSync(`${root}/dist/plain/index.html`, "utf8")).not.toContain("MutationObserver");
@@ -155,6 +273,9 @@ test("the dev server does the same, and an edit restarts a component that a bran
   try {
     await on.goto(project.url);
     await drive(on);
+    await on.goto(`${project.url.replace(/\/$/, "")}/held/`);
+    await driveHeld(on);
+    await on.goto(project.url);
     await on.evaluate("globalThis.kept = true");
     project.edit("src/components/card.tsx", 'open ? "Less" : "More"', 'open ? "Fewer" : "Others"');
     const account = on.locator("#account");

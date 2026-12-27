@@ -52,6 +52,9 @@ export interface EmitServerResult {
   diagnostics: readonly Diagnostic[];
 }
 
+// The state that has no value yet where the build renders the component before its live props have one.
+const lateMask = ({ receives, starts }: ComponentModel): number => [...receives.map(({ state }) => state), ...starts].reduce((all, state) => (state === undefined ? all : all | (1 << state.bit)), 0);
+
 const data = (island: string | undefined): string => (island === undefined || island === "never" ? "" : `, $data = $island(${literal(island)})`);
 
 const lifecycleRunes: ReadonlySet<string | undefined> = new Set(["$effect", "$client"]);
@@ -206,17 +209,21 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     late(node: Node): boolean {
       const component = ownerAt(node);
       if (component?.late !== true) return false;
-      const reads = component.receives.reduce((all, { state }) => (state === undefined ? all : all | (1 << state.bit)), 0);
+      const reads = lateMask(component);
       const found = [
         ...component.bindings.map(({ expression, mask }) => ({ range: expression, mask })),
         ...[...component.conditionals, ...component.projections, ...component.lists].map(({ site, mask }) => ({ range: site, mask })),
       ];
       return found.some(({ range, mask }) => (mask & reads) !== 0 && isAt(node, range));
     },
+    holds: (node: Node) => ownerAt(node)?.holds === true,
+    // Only a value that a flush delivers can wait for one.
     fed(opening: JsxTagged) {
       const at = opening.getStart();
       const component = live.find(({ fed }) => fed.includes(at));
-      return component === undefined ? undefined : component.late ? "late" : "known";
+      const passed = component?.bindings.filter(({ element, target }) => target.kind === "pass" && component.elements.find(({ marker }) => marker === element)?.opening.start === at) ?? [];
+      if (component === undefined || passed.length === 0) return undefined;
+      return component.late && passed.some(({ mask }) => (mask & lateMask(component)) !== 0) ? "late" : "known";
     },
     markerOf: (marker: number, side: Node) => markerOf(ownerOf(side), marker),
   };
@@ -246,11 +253,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
   const takenOf = (fn: Node): [string, string][] => (isComponentFunction(fn, { pageModule: true }) ? [...handlerProps(fn)] : []);
   const usedText = (fn: Node): string => {
-    const { reflects = [], starts = [] } = liveStarts.get(fn.getStart()) ?? {};
+    const { reflects = [] } = liveStarts.get(fn.getStart()) ?? {};
     const taken = takenOf(fn);
     const takes = taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ");
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
-    return `$ctx.used($file)${taken.length === 0 || at === undefined ? "" : `, $takes({ ${takes} }, $file, ${positionOf(at)})`}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}${starts.map(({ name, prop, range }) => `, $late($ctx, $got, $file, ${range.start}, ${range.end}, ${literal(name)}, ${literal(prop)})`).join("")}`;
+    return `$ctx.used($file)${taken.length === 0 || at === undefined ? "" : `, $takes({ ${takes} }, $file, ${positionOf(at)})`}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
   for (const fn of components) {
     const component = liveStarts.get(fn.getStart());
@@ -310,7 +317,6 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   if (input.model?.components.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
   if (input.model?.components.some(({ reflects }) => reflects.length > 0)) e.helpers.add("$reflects");
-  if (input.model?.components.some(({ live, starts }) => live && starts.length > 0)) e.helpers.add("$late");
   if (input.model?.components.some(({ island }) => island !== "never")) e.helpers.add("$island");
   const clientOnly = new Set((input.model?.clientOnlyImports ?? []).map((range) => range.start));
 
@@ -327,9 +333,16 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
 
   const isLateDerived = (argument: Node): boolean =>
     input.model?.components.some((component) => {
-      const reads = component.receives.reduce((all, { state }) => (state === undefined ? all : all | (1 << state.bit)), 0);
+      const reads = lateMask(component);
       return component.live && component.late && component.derived.some(({ expression, mask }) => (mask & reads) !== 0 && isAt(argument, expression));
     }) === true;
+
+  const emitFirst = (argument: Node): void => {
+    const waits = input.model?.components.some(({ starts }) => starts.some(({ initialiser }) => isAt(argument, initialiser))) === true;
+    if (waits) out.insert("$got ? ");
+    emitNode(argument);
+    if (waits) out.insert(" : undefined");
+  };
 
   const plain = (node: Node): (() => void) | undefined => {
     if (isJsxElementLike(node)) {
@@ -353,14 +366,14 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
           out.insert(` : ${empty}`);
         };
       }
-      return () => (argument === undefined ? out.insert("undefined") : emitNode(argument));
+      return () => (argument === undefined ? out.insert("undefined") : emitFirst(argument));
     }
     if (rune === "$resource" && isCallExpression(node)) {
       const initial = initialOf(node);
       return () => {
         out.insert("{ value: ");
         if (initial === undefined) out.insert("undefined");
-        else emitNode(initial);
+        else emitFirst(initial);
         out.insert(", loading: false, error: undefined, refresh() {} }");
       };
     }

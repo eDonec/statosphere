@@ -1,5 +1,5 @@
 import type { Fact } from "./facts.ts";
-import type { Followed, ModulePasses, Target } from "./passes.ts";
+import type { Followed, ModulePasses, Slot, Target, Tuck } from "./passes.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
 export interface Place {
@@ -7,6 +7,10 @@ export interface Place {
   // It is static itself, and stands between a live component and the one it returns.
   linked: boolean;
   late: boolean;
+  // Elements it marks may stand in a side of another component, which can be in a template.
+  deep: boolean;
+  // Its sides may hold such elements.
+  holds: boolean;
 }
 
 export type Places = ReadonlyMap<string, Place>;
@@ -14,6 +18,44 @@ export type Places = ReadonlyMap<string, Place>;
 type Find = (specifier: string, name: string, importer: string) => Fact | undefined;
 
 const keyOf = (file: string, name: string): string => `${file}\n${name}`;
+
+const covers = (prop: string, given: string): boolean => prop === "*" || given === "*" || prop === given;
+
+function followSlots(
+  modules: ReadonlyMap<string, ModulePasses>,
+  targetOf: (file: string, target: Target) => string | undefined,
+  isMoving: (file: string, name: string, tuck: Tuck) => boolean,
+): { deep: Set<string>; holds: Set<string> } {
+  const tucks = new Map<string, readonly string[]>();
+  const slots = new Map<string, { to: string | undefined; slot: Slot }[]>();
+  for (const [file, module] of modules) {
+    for (const [name, found] of module.tucks) {
+      const props = found.filter((tuck) => isMoving(file, name, tuck)).map(({ prop }) => prop);
+      if (props.length > 0) tucks.set(keyOf(file, name), props);
+    }
+    for (const [name, found] of module.slots) slots.set(keyOf(file, name), found.map((slot) => ({ to: slot.target && targetOf(file, slot.target), slot })));
+  }
+  const deep = new Set<string>();
+  const holds = new Set<string>();
+  const known = new Set([...modules].flatMap(([file, { takes }]) => [...takes.keys()].map((name) => keyOf(file, name))));
+  if (tucks.size === 0) return { deep, holds };
+  const reach = (to: string | undefined, given: string, seen: Set<string>): boolean => {
+    if (to === undefined || !known.has(to)) {
+      for (const key of tucks.keys()) holds.add(key);
+      return true;
+    }
+    if (seen.has(`${to}\n${given}`)) return false;
+    seen.add(`${to}\n${given}`);
+    let found = tucks.get(to)?.some((prop) => covers(prop, given)) === true;
+    if (found) holds.add(to);
+    for (const { to: next, slot } of slots.get(to) ?? []) {
+      if (slot.from.some((prop) => covers(prop, given)) && reach(next, slot.prop === "*" ? given : slot.prop, seen)) found = true;
+    }
+    return found;
+  };
+  for (const [key, found] of slots) for (const { to, slot } of found) if (slot.jsx && reach(to, slot.prop, new Set())) deep.add(key);
+  return { deep, holds };
+}
 
 export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: Find, followed: ReadonlyMap<string, Followed>): ReadonlyMap<string, Places> {
   const targetOf = (file: string, target: Target): string | undefined => {
@@ -56,10 +98,13 @@ export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: F
     if (to !== undefined) inner.add(to);
   }
   for (const key of late) for (const { to } of passes.get(key) ?? []) late.add(to);
+  const { deep, holds } = followSlots(modules, targetOf, (file, name, { when }) =>
+    when.some((origin) => origin.kind === "state" || (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false : isShared(file, origin))),
+  );
   const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...inner, ...late])) {
+  for (const key of new Set([...inner, ...late, ...deep, ...holds])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key) }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key) }));
   }
   return byFile;
 }

@@ -45,7 +45,7 @@ import {
 } from "../ts/nodes.ts";
 import type { DeclarationSite } from "../ts/session.ts";
 import { type BranchForm, branchForms, conditionsOf } from "./branches.ts";
-import type { Names } from "./captures.ts";
+import { awaitIn, type Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import type { LifecycleSyntax } from "./effects.ts";
 import {
@@ -259,6 +259,7 @@ export function bindingAt(component: ComponentWork, expression: JsxExpression, n
 
 export function isClientRegion(component: ComponentWork, region: Region, node: Node): boolean {
   if (isClientCode(region)) return true;
+  if (region.kind === "state") return component.starts.includes(region.state);
   if (region.kind === "derived") return region.derived.reads.length > 0;
   if (region.kind !== "jsx") return false;
   return bindingAt(component, region.expression, node) !== undefined;
@@ -432,6 +433,28 @@ function checkPositions(work: Work, component: ComponentWork, names: Names, read
   }
 }
 
+function readsLive(component: ComponentWork, names: Names, node: Node, seen: Set<Node>): boolean {
+  if (seen.has(node)) return false;
+  seen.add(node);
+  return identifiersIn(node).some((id) => {
+    const own = names.get(id)?.own;
+    if (own === undefined || !contains(component.fn, id)) return false;
+    if (own.kind === "state") return own.state.origin === "live";
+    if (own.kind === "function") return readsLive(component, names, own.fn.fn, seen);
+    const argument = own.kind === "derived" ? component.syntax.derivedCalls.get(own.derived)?.arguments[0] : undefined;
+    return argument !== undefined && readsLive(component, names, argument, seen);
+  });
+}
+
+function findStarts(work: Work, component: ComponentWork, names: Names): void {
+  for (const [state, initial] of component.syntax.initials) {
+    if (state.origin !== undefined || !readsLive(component, names, initial, new Set())) continue;
+    const wait = awaitIn(initial);
+    if (wait !== undefined) refuse(work, wait, "An `await` in a first value that reads a live prop, in a component that may be shown before the prop has a value,");
+    component.starts.push(state);
+  }
+}
+
 function markClientCode(work: Work, component: ComponentWork, names: Names, inRow: boolean): Node[] {
   const { syntax } = component;
   const queue: Node[] = [];
@@ -452,6 +475,7 @@ function markClientCode(work: Work, component: ComponentWork, names: Names, inRo
   for (const entry of syntax.lifecycle) queue.push(entry.fn);
   for (const { fn } of component.resources) queue.push(fn.fn);
   if (inRow) queue.push(...syntax.initials.values());
+  for (const [state, initial] of syntax.initials) if (component.starts.includes(state)) queue.push(initial);
   for (const binding of syntax.bindings) queue.push(...(binding.parts ?? [binding.expression]));
   const sources = syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [list.source]));
   const seen = new Set<Node>();
@@ -604,6 +628,7 @@ export function classify(work: Work, names: Names): void {
         syntax.bindings.push({ expression, element, reads, pass });
       }
     }
+    if (component.late) findStarts(work, component, names);
     const roots = markClientCode(work, component, names, work.input.part !== undefined);
     checkPositions(work, component, names, reads);
     reportRaw(work, names, roots);

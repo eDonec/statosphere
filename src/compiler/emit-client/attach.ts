@@ -11,7 +11,7 @@ import { islandText, orderNames, writeListFunctions } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
 import { writeGiven, writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
-import { keepsSends, liveRewrites, passesDown, receivesInPlace, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
+import { keepsSends, liveRewrites, passesDown, receivesInPlace, waits, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
 import { keptStates, memberLocal, writeResources } from "./resource.ts";
 
 export const indent = "  ";
@@ -175,7 +175,7 @@ export function writeState(out: Splice, component: ComponentModel, copy = (range
     out.insert(`${indent}let ${state.local ?? state.name}`, state.declaration.start);
     if (memberOf(component, state)?.member === "loading") out.insert(" = false");
     if (state.capture !== undefined) {
-      out.insert(` = $p${state.capture}`);
+      out.insert(` = $p${state.capture}${component.starts.includes(state) ? "?.[0]" : ""}`);
     } else if (state.initialiser.start !== state.initialiser.end) {
       out.insert(" = ");
       copy(state.initialiser);
@@ -320,6 +320,7 @@ function writeKept(out: Splice, component: ComponentModel, source: string, types
   const two = indent.repeat(2);
   const mask = states.reduce((all, { bit }) => all | (1 << bit), 0);
   out.insert(`${indent}$me.keep(${JSON.stringify(key)}, [${names}], () => [${names}], ($kept) => {\n${two}[${names}] = $kept;\n`);
+  if (waits(component)) out.insert(`${two}$wait = false;\n`);
   if (hasDirty(component)) out.insert(`${two}$dirty |= ${mask};\n`);
   if (keepsSends(component)) out.insert(`${two}$out |= ${(1 << component.channels.length) - 1};\n`);
   if (needsFlush(component)) out.insert(`${two}$flush();\n`);
@@ -343,6 +344,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeCaptures(out, component, source);
   writeState(out, component);
   writeLiveState(out, component);
+  if (waits(component)) out.insert(`${indent}let $wait = !$p${component.starts[0]?.capture};\n`);
   writeChannels(out, component);
   if (component.dev) writeFreeze(out, component, indent);
   if (component.dev) writeKept(out, component, source, types);

@@ -25,7 +25,7 @@ export function $Card($root) {
     if ($mask & 4) {
       if (!!(open) !== $on2) {
         $m2 = -1;
-        ($on2 = !$on2) ? $t2.replaceWith($e2) : $e2.replaceWith($t2);
+        ($on2 = !$on2) ? $t2.replaceWith($e2) : ($e2.replaceWith($t2), $t2.content.append($e2));
       }
     }
     if ($on2) {

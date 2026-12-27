@@ -1,5 +1,4 @@
 import ss1120 from "../compiler/diagnostics/ss1120.ts";
-import ss1320 from "../compiler/diagnostics/ss1320.ts";
 import { type RenderContext, RenderProblem, reportOnce, stateOf } from "./context.ts";
 import { $t, add, type Html, join, map, type Part, write } from "./html.ts";
 import { type Scan, scan, type Tag } from "./scan.ts";
@@ -41,20 +40,19 @@ function foreignPart({ tags }: Scan, side: Side, standing: boolean): "root" | "m
   return tags.every(isFound) ? undefined : "marker";
 }
 
-function report(ctx: RenderContext, file: string, side: Side, code: typeof ss1120.code | typeof ss1320.code, message: string, fix: string): void {
-  reportOnce(ctx, { code, severity: "error", file, start: side.start, end: side.end, message, fix });
-}
-
-function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on: boolean, standing: boolean, html: string): string {
+function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on: boolean, standing: boolean, holds: boolean, html: string): string {
   const found = scan(html);
   const shape = shapeOf(found);
   const part = foreignPart(found, side, standing);
-  if (shape !== undefined) report(ctx, file, side, ss1120.code, ss1120.message(side.name, shape), ss1120.fix(side.name, shape));
-  if (part !== undefined) report(ctx, file, side, ss1320.code, ss1320.message(side.name, part), ss1320.fix(side.name, part));
+  if (shape !== undefined) reportOnce(ctx, { code: ss1120.code, severity: "error", file, start: side.start, end: side.end, message: ss1120.message(side.name, shape), fix: ss1120.fix(side.name, shape) });
+  if (part === "root") throw new Error(`${file}:${at}: \`<${side.name}>\` is a branch in a row of a client list and holds a live component that the row was not made with. Write the component in the row itself.`);
+  if (part === "marker" && !holds) {
+    throw new Error(`${file}:${at}: \`<${side.name}>\` is a branch of a condition on state and holds an element that another component changes, given in a way the compiler does not follow. Give it as JSX in the children or an attribute of this component.`);
+  }
   if (found.tags.some(({ attributes }) => attributes.has("data-c") && (!on || attributes.has("data-l")))) stateOf(ctx).branches = true;
   let text = html;
   const root = found.top[0];
-  if (side.mark !== undefined && root !== undefined && shape === undefined && part === undefined) {
+  if (side.mark !== undefined && root !== undefined && shape === undefined && (part === undefined || holds)) {
     if (root.attributes.has("data-r")) {
       throw new Error(`${file}:${at}: \`<${side.name}>\` is a branch and returns an element that this component already binds, and an element has one marker. Write that element as the branch itself.`);
     }
@@ -62,12 +60,6 @@ function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on:
   }
   if (on && !standing) return text;
   return `${on ? text : ""}<template data-t="${side.marker}">${on ? "" : text}</template>`;
-}
-
-// A first value that comes from a live prop would be missing for good, since only what is bound follows the prop.
-export function $late(_ctx: RenderContext, got: boolean, file: string, start: number, end: number, name: string, prop: string): void {
-  if (got) return;
-  throw new RenderProblem({ code: ss1320.code, severity: "error", file, start, end, message: ss1320.message(name, "start", prop), fix: ss1320.fix(name, "start", prop) });
 }
 
 class HiddenSideError extends Error {}
@@ -100,7 +92,7 @@ function guarded(make: () => Part, fail: (error: unknown) => never): Part {
   };
 }
 
-export function $b(ctx: RenderContext, file: string, at: string, active: number, sides: readonly Side[], standing = false, bare = false): Part {
+export function $b(ctx: RenderContext, file: string, at: string, active: number, sides: readonly Side[], standing = false, bare = false, holds = false): Part {
   if (bare) return $t(sides[active]?.html(true));
   return join(
     sides.map((side, index) => {
@@ -108,7 +100,7 @@ export function $b(ctx: RenderContext, file: string, at: string, active: number,
       const fail = (error: unknown): never => {
         throw on ? error : hiddenError(error, file, at, side);
       };
-      return map(guarded(() => $t(side.html(on)), fail), (html) => writeSide(ctx, file, at, side, on, standing, html));
+      return map(guarded(() => $t(side.html(on)), fail), (html) => writeSide(ctx, file, at, side, on, standing, holds, html));
     }),
   );
 }
