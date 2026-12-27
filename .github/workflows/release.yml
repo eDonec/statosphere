@@ -41,7 +41,7 @@ jobs:
       - run: npm view "statosphere@${GITHUB_REF_NAME#v}" version --prefer-online || npm publish --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - run: npm view "create-stato-site@${GITHUB_REF_NAME#v}" version --prefer-online || npm publish ./create-stato-site --provenance
+      - run: npm view "create-stato-site@${GITHUB_REF_NAME#v}" version --prefer-online || npm publish ./create-stato-site --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
