@@ -34,7 +34,7 @@ Through trusted publishing: npm trusts the workflow `release.yml` of `eDonec/sta
 npm trust github statosphere --file release.yml --repo eDonec/statosphere --allow-publish
 ```
 
-Do this before the first tag. Until it is done, the workflow uses the secret `NPM_TOKEN` of the repository, a granular token that expires, and npm may hold what a token publishes until a maintainer approves it. The job `publish` is then green while the version is not on npm, and `smoke` fails after ten minutes. Approve it with two-factor authentication, then run the failed jobs again:
+Do this before the first tag. Until it is done, the workflow uses the secret `NPM_TOKEN` of the repository, a granular token that expires, and npm may hold what a token publishes. The version `0.0.1` took three minutes to appear. When `smoke` fails after ten minutes because the version is not on npm, see whether it waits for a maintainer, approve it with two-factor authentication and run the failed jobs again:
 
 ```sh
 npm stage list statosphere
