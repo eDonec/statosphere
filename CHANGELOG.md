@@ -2,7 +2,7 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
-## Unreleased
+## 0.6.0 (2026-12-29)
 
 - A row of a list held in state may hold what a component holds elsewhere: components with children, spreads and handlers, components in components, conditions, `$ref`, `$id` and `$client`, and a row may be such a component. `SS1311` is retired.
 - A row may hold a list, at any depth, and each outer row keeps the inner rows by their keys. `SS1312` is retired.
