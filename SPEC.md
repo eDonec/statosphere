@@ -1712,6 +1712,10 @@ Packages are external to the server graph and are not compiled, except their ass
 A module may be written by a plugin of `esbuildPlugins`: one its `onResolve` puts in a namespace, or a file of any ending but `.ts`, `.tsx`, CSS and the assets of [15.2](#152-assets), for which its `onLoad` gives JavaScript or TypeScript. The compiler follows such a module as it follows a file: what a site compiles to does not depend on whether an import goes through one. Rules:
 
 - The text comes from the plugin's `onLoad`. A build may ask for it several times, so the plugin gives the same text for the same files. The imports in it are resolved as esbuild does, from the `resolveDir` the plugin gives.
+- A module that holds JSX or a rune is compiled as a file of the site is, whichever of `js`, `jsx`, `ts` and `tsx` its loader is. Any other is left as the plugin gives it.
+- While it compiles, TypeScript has the module as a file beside the site's own, so its types and those of its importers are the real ones. The author's `declare module` is what `stato check` and the editor check types against. A type error in the module itself is not reported, because the author did not write it; where a rule needs a type and the text has none, the rule's code refuses it.
+- A diagnostic, a syntax error, an unresolved import and a stack trace name the module: a file by its path, any other as `namespace:path`, with a frame of the text the plugin gave. A diagnostic adds which plugin that is.
+- Its id comes from that name ([16.5](#165-component-ids-and-markers)).
 - The CSS it imports, and the CSS of what it imports, is linked as if the module were a file ([15.1](#151-css)).
 - In dev, a file in the plugin's `watchFiles`, or one that comes or goes in its `watchDirs`, builds the modules again when it changes, and reloads the page.
 - `stato check`, the build, dev and the test helpers follow it alike.
@@ -2684,7 +2688,7 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Files a plugin scans.** On a site with `esbuildPlugins`, an edit to a watched file no build reads rebuilds the CSS before the page reloads ([15.1](#151-css), [18.3](#183-hot-reload)).
 - **Imports on a site with plugins.** Each import is offered to the plugins' own `onResolve` callbacks, and one that no plugin claims is found on disk, so the targets of [25.3](#253-speed-targets) hold with plugins too. A callback may therefore run more than once for one import.
 - **Assets of a package.** An import with the ending of an asset goes through both builds, wherever the file is (decided 2026-12-28). The server build left it to Node, which cannot load one ([15.2](#152-assets)).
-- **Modules a plugin writes.** They are part of the module graph the compiler follows (decided 2026-12-28 for the port of a component library, whose examples are reached through one). Before, a component that only such a module imports was refused as soon as a prop of it held a handler or state, though `stato check` accepted it ([16.1](#161-shape)).
+- **Modules a plugin writes.** They are part of the module graph the compiler follows (decided 2026-12-28 for the port of a component library, whose examples are reached through one). Before, a component that only such a module imports was refused as soon as a prop of it held a handler or state, though `stato check` accepted it ([16.1](#161-shape)). One with JSX or runes is compiled, because an `.mdx` file otherwise stopped with "React is not defined".
 - **Render workers.** The number grows with the work; `workers` in the config sets the most ([5.3](#53-statoconfigts), [17.1](#171-steps)).
 - **Errors in dev.** Pages come from the last good build, under the overlay ([18.3](#183-hot-reload)).
 - **Syntax errors.** TypeScript's message, at its place in the source, in a build and in dev; the parser's recovered tree is never compiled ([20](#20-diagnostics)).

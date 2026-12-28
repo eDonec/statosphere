@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, posix, resolve } from "node:path";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import { markWritten } from "../compiler/plugin-modules.ts";
 import { publicPath, toRootPath } from "../compiler/plugin.ts";
 import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session } from "../compiler/ts/session.ts";
@@ -156,7 +157,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const linked = new Set<string>();
     const pages: { url: string; file: string; source: string; html: string; policy: string | undefined; links: readonly Link[]; report: PageReport }[] = [];
     const finaliseDiagnostics: Diagnostic[] = [];
-    const renderDiagnostics = rendered.flatMap((page) => page.usage.diagnostics);
+    const renderDiagnostics = markWritten(rendered.flatMap((page) => page.usage.diagnostics), server.models);
     for (const page of rendered) {
       if (page.html === "" && hasError(page.usage.diagnostics)) continue;
       const linkedHere = css.stylesheets(page.route, page.usage.stylesheets);

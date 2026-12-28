@@ -12,6 +12,8 @@ import {
   statoPlugin,
   toRootPath,
 } from "../compiler/plugin.ts";
+import { markWritten } from "../compiler/plugin-modules.ts";
+import { createSiteResolve } from "../compiler/site-resolve.ts";
 import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
@@ -119,8 +121,9 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   const mount = options.mount === true;
   const queries = createQueries(options.session);
 
-  const open = (components: readonly LiveComponent[]): Promise<ClientContext> =>
-    context({
+  const open = (components: readonly LiveComponent[]): Promise<ClientContext> => {
+    const siteResolve = createSiteResolve(config.esbuildPlugins);
+    return context({
       absWorkingDir: root,
       entryPoints: [
         ...components.map((component) => ({
@@ -151,6 +154,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           assetsDir: config.assetsDir,
           components,
           models: () => models,
+          siteResolve,
           sourceMaps: options.sourceMaps ?? false,
           ...(options.devUrl === undefined ? {} : { devUrl: options.devUrl }),
           session: options.session,
@@ -163,9 +167,10 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           assets,
           assetsBySource,
         }),
-        ...config.esbuildPlugins,
+        ...siteResolve.plugins,
       ],
     });
+  };
 
   const close = async (): Promise<void> => {
     const open = current;
@@ -214,7 +219,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       imports,
       later,
       files,
-      diagnostics: [...diagnostics].sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.message, b.message)),
+      diagnostics: markWritten(diagnostics, models).sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.message, b.message)),
     };
   };
 

@@ -83,6 +83,14 @@ export default defineConfig({
 });
 ```
 
+- The text may hold JSX, `$state` and the other runes. This `onLoad` makes a component of each `.mdx` file, with a `toComponent` of your own that returns `export default function Doc() { return <article>…</article>; }`:
+
+  ```ts
+  build.onLoad({ filter: /\.mdx$/ }, async ({ path }) => ({ contents: toComponent(await readFile(path, "utf8")), loader: "tsx" }));
+  ```
+
+- Write elements by their names, `<h1>`. The JSX of `@mdx-js/mdx` writes `<_components.h1>`, whose element the compiler cannot know, and is refused with `SS1013`.
+- An error in such a text names the module and the plugin, and shows the line the plugin wrote.
 - Tell TypeScript what the module exports, in a `.d.ts` file: `declare module "site:examples" { export const count: () => JSX.Element; }`.
 - `resolveDir` is the folder that relative imports in the text start from.
 - Name the files the text is made of in `watchFiles`, and folders in `watchDirs`, and dev writes the module again when they change.

@@ -1,3 +1,4 @@
+import type { Written } from "../plugin-modules.ts";
 import type { Diagnostic, DiagnosticDefinition } from "../diagnostics/index.ts";
 import ss1900 from "../diagnostics/ss1900.ts";
 import {
@@ -117,6 +118,7 @@ export interface Analysis {
   model: ModuleModel;
   diagnostics: readonly Diagnostic[];
   facts?: AnalyseInput["facts"];
+  written?: Written;
 }
 
 export type HostElement = JsxElement | JsxSelfClosingElement;
