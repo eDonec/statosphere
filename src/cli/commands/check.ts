@@ -8,7 +8,7 @@ import { cacheDir, createServerGraph, graphRoutes, type ServerBuild, type Server
 import { type Diagnostic, format, location, position } from "../../compiler/diagnostics/index.ts";
 import { docsLink, guideCommand } from "../../compiler/diagnostics/print.ts";
 import { isBehaviour, isSiteModule, toRootPath } from "../../compiler/plugin.ts";
-import { importSpecifiers, ownExports } from "../../compiler/ts/nodes.ts";
+import { ownExports } from "../../compiler/ts/nodes.ts";
 import { openSession, type Session } from "../../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../../config/define.ts";
 import { configFileName, loadConfig } from "../../config/load.ts";
@@ -75,31 +75,17 @@ function plainError(error: unknown, file: string | null = null): Found {
   return { text: located.length > 0 ? located.join("\n\n") : message, problems: problems.length > 0 ? problems : [{ ...uncoded, file, message }] };
 }
 
-function testOnly(session: Session): Set<string> {
-  const files = session.files();
-  const known = new Map(files.flatMap((file) => [[file.toLowerCase(), file], [file, file]] as const));
-  const reached = new Set(files.filter((file) => isSiteModule(file) && /\.test\.tsx?$/.test(file)));
-  for (const file of reached) {
-    for (const [declaration] of session.declarations(importSpecifiers(session.tree(file)), file)) {
-      const path = declaration === undefined ? undefined : (known.get(declaration.file) ?? known.get(declaration.file.toLowerCase()));
-      if (path !== undefined && isSiteModule(path)) reached.add(path);
-    }
-  }
-  return reached;
-}
-
 function modulesBeside(config: ResolvedConfig, root: string, session: Session): string[] {
   const folders =
     config.library === undefined
       ? [toRootPath(root, resolve(root, config.srcDir))]
       : Object.values(config.library.entries).map((path) => toRootPath(root, resolve(root, path)).split("/").slice(0, -1)[0] ?? "");
-  const tested = testOnly(session);
   return session
     .files()
     .filter((path) => {
       const file = toRootPath(root, resolve(path));
       const inside = folders.some((folder) => folder === "" || file.startsWith(`${folder}/`)) && !file.startsWith("../") && !file.split("/").includes("node_modules");
-      if (!inside || tested.has(path) || !isSiteModule(path) || !/\.tsx?$/.test(path)) return false;
+      if (!inside || /\.test\.tsx?$/.test(path) || !isSiteModule(path) || !/\.tsx?$/.test(path)) return false;
       return !isBehaviour(path) || ownExports(session.tree(path)).has("default");
     })
     .map((path) => toRootPath(root, resolve(path)));

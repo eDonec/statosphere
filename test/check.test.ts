@@ -110,19 +110,24 @@ describe("stato check", { concurrency: false }, () => {
       assert.deepEqual(await run(root), { code: 0, out: "", err: "" });
     });
 
-    test("is left to TypeScript when it is a test, a declaration, outside the project or imported by tests only", async () => {
+    test("is left to TypeScript when it is a test, a declaration or outside the project", async () => {
       const root = site("check-unused-tests", {
-        "tsconfig.json": JSON.stringify({ ...JSON.parse(tsconfig), exclude: ["src/old"] }).replace('"strict":true', '"strict":true,"paths":{"@/*":["./src/*"]}'),
-        "src/components/box.test.tsx": `import { Fixture } from "@/testing/fixture";\nexport const used = Fixture;\n${mutating}`,
-        "src/testing/fixture.tsx": `export { Inner as Fixture } from "./inner";\n${mutating}`,
-        "src/testing/inner/index.tsx": mutating.replace("Cart", "Inner"),
+        "tsconfig.json": JSON.stringify({ ...JSON.parse(tsconfig), exclude: ["src/old"] }),
+        "src/components/box.test.tsx": mutating,
         "src/old/cart.tsx": mutating,
         "src/env.d.ts": "declare const release: string;\n",
       });
       assert.deepEqual(await run(root), { code: 0, out: "", err: "" });
-      writeFileSync(join(root, "src", "components", "other.tsx"), 'export { Inner } from "../testing/inner";\n');
+    });
+
+    test("is found when only its test imports it", async () => {
+      const root = site("check-unused-tested", {
+        "src/components/cart.tsx": mutating,
+        "src/components/cart.test.tsx": 'import { Cart } from "./cart";\nexport const used = Cart;\n',
+        "src/test/env.ts": 'import { readFileSync } from "node:fs";\nexport const read = () => readFileSync(process.argv[1] ?? "", "utf8");\n',
+      });
       const { err } = await run(root);
-      assert.deepEqual(err.match(/^SS.*$/gm), ["SS1102  src/testing/inner/index.tsx:3:33"]);
+      assert.deepEqual(err.match(/^SS.*$/gm), ["SS1102  src/components/cart.tsx:3:33"]);
     });
 
     test("is found beside the entries of a library", async () => {

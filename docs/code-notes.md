@@ -38,8 +38,6 @@ Terms are defined in `SPEC.md` section 3.
 - `stato check` gives the server graph every module of `modulesBeside` as a further entry: the `.ts` and `.tsx` files of the TypeScript project under `srcDir`, so a file `tsconfig.json` leaves out is not read.
   For a library the folder is the top one of each entry's path, such as `src`, and the whole package for an entry at its root.
   A `.client.ts` file with no default export is left out, because it is a module that behaviours share and not a behaviour.
-- `testOnly` follows the imports of the test files with TypeScript's own resolution, for the sake of `paths`. It need not ask who else imports a module: one that a page or another entry reaches is loaded from there.
-  A component that only its own test imports is left out too, as SPEC 5.4 says of every module that only tests import.
 - `requireInstall` says nothing when there is no config file, because that is the wrong folder, and the config loader says so.
 - In `--report json` the end of a range is the place after its last character. A config that cannot be bundled keeps esbuild's error as its `cause`, which gives the line; any other error of the config names the file alone.
 - `stato explain` prints the parts on standard output and everything else on standard error.
