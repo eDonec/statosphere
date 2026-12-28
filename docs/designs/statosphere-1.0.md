@@ -427,18 +427,21 @@ them and answers three requests:
 
 | Request             | Returns                                                                |
 | ------------------- | ---------------------------------------------------------------------- |
-| `paths(route)`      | The route's list of `{ params, props }`                                |
+| `paths(route)`      | The params of each entry; the worker keeps the `props`                 |
 | `render(page)`      | The page's HTML and a usage record                                     |
-| `renderFile(route)` | The text or bytes of a non-HTML route such as a sitemap                |
+| `renderFile(file)`  | The text or bytes of one file of a non-HTML route such as a sitemap    |
 
 A worker holds no site-wide knowledge of its own, so two things reach it in
 messages. The `load` request carries the site's `site`, `base` and `urls`
 values, which the URL helper needs during render. The `renderFile` request
 carries the list of every built page, which SPEC.md 6.5 passes to the route's
-function as `routes`. The main process builds that list from the `paths`
-answers of all workers, in route order and then in `paths` order, and sends
-`renderFile` requests only after every `paths` request has been answered. A
-non-HTML route can therefore render in any worker.
+function as `routes`, with the first file each worker renders. The main process
+builds that list from the `paths` answers of all workers, in route order and
+then in `paths` order, and sends `renderFile` requests only after every `paths`
+request has been answered. A non-HTML route with no param can therefore render
+in any worker. One with params renders its files in the worker that ran its
+`paths`, as a dynamic page does, because the `props` stay there and are passed
+by reference.
 
 The **usage record** is everything the main process needs to finish the page:
 which live components rendered and with which load strategy, which stylesheet
@@ -646,7 +649,7 @@ SPEC.md is edited to match in M0.
 | 7.6: `$id()` gives `s1`, `s2`, … "in document order"                 | Document order is the order in which the ids first appear in the page's HTML. An id that is never written into the page is numbered after those that are, in call order |
 | 6.1: the output column covers `urls: "directory"` only               | Gains a column for `urls: "file"`: `index.html`, `about.html`, `blog/index.html`, `blog/<slug>.html`, `docs/<a>/<b>.html`, `404.html`, and non-HTML routes unchanged. A page link is rewritten to `/` plus that file name, so `/` becomes `/index.html` and `/blog/` becomes `/blog/index.html`. A query string and a fragment are kept |
 | 6.2: the build percent-encodes a param "in file names and links"     | A file name holds the param as written; only links are percent-encoded. A file server decodes the request path before it looks the file up, so an encoded file name would never be found |
-| 6.2, 20: `SS2003` is two `paths` entries with the same params        | `SS2003` also covers a page of a dynamic route whose output file is the output file of another page          |
+| 6.2, 20: `SS2003` is two `paths` entries with the same params        | `SS2003` also covers a page or a file whose output file is the output file of another route. Paths that differ only in case are one output file |
 | 6.1, 20: `SS2001`, "the same route"                                  | Two files have the same route when their route patterns are equal once every param name is replaced by one placeholder: `about.tsx` and `about/index.tsx`, or `[slug].tsx` and `[id].tsx` in one folder |
 | 6.3, 20: `SS2004`, a root layout that "renders no" `<html>`, `<head>` or `<body>` | The three elements must be written in the root layout file itself, with `<html>` as the outermost element. A `<head>` rendered by a component the layout calls is `SS2004` |
 | 6.6: an internal link must match a "route, public file or redirect"  | It must match a page, any other file the build writes (a non-HTML route, a file under `assetsDir`, `404.html`), a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked |
@@ -1442,7 +1445,7 @@ export type Request =
   | { id: number; kind: "load"; url: string; site: SiteInfo }
   | { id: number; kind: "paths"; route: string }
   | { id: number; kind: "render"; route: string; index: number }
-  | { id: number; kind: "renderFile"; route: string; pages: readonly BuiltPage[] };
+  | { id: number; kind: "renderFile"; route: string; index: number; pages?: readonly BuiltPage[] };
 /** The config values render needs inside a worker. */
 export interface SiteInfo { site: string; base: string; urls: "directory" | "file"; assetsDir: string; routes: readonly Route[]; }
 /** One entry of the `routes` list a non-HTML route receives (SPEC.md 6.5). */
@@ -1460,7 +1463,7 @@ export type Response =
   | { id: number; ok: true; kind: "render"; html: string; usage: Usage }
   | { id: number; ok: true; kind: "renderFile"; body: string | Uint8Array }
   | { id: number; ok: false; error: WorkerError };
-/** `import` imports a render entry ahead of its `load` and changes nothing else. `load` gives the file URL of the newest render entry and the site values; later requests use both. `index` in a render request is the position of the page in its route's `paths` result. `pages` lists every built page in route order, then `paths` order; the worker passes it to the route's function as `routes`, with `site` from the `load` request. */
+/** `import` imports a render entry ahead of its `load` and changes nothing else. `load` gives the file URL of the newest render entry and the site values; later requests use both. `index` in a `render` or `renderFile` request is the position of the page or file in its route's `paths` result. `pages` lists every built page in route order, then `paths` order; it comes with the first `renderFile` of each worker, which keeps it and passes it to the route's function as `routes`, with `site` from the `load` request. */
 export interface Usage {
   components: readonly { id: string; load: string }[];
   stylesheets: readonly string[];
@@ -1681,7 +1684,7 @@ export interface Route {
 export function pageUrl(route: Route, params: Readonly<Record<string, string>>, urls: "directory" | "file"): string;
 /** The output file of that page, relative to `outDir`. */
 export function outputFile(route: Route, params: Readonly<Record<string, string>>, urls: "directory" | "file"): string;
-/** The page route and params a URL path (no `base`, no query, no fragment) belongs to, or `undefined`. Static segments match exactly, `[name]` one segment, `[...name]` one or more. Used by `$u` for the `.html` rewrite. */
+/** The page route and params a URL path (no `base`, no query, no fragment) belongs to, or `undefined`. Static segments match exactly, `[name]` one segment, `[...name]` one or more, at any place of the pattern. Used by `$u` for the `.html` rewrite. */
 export function matchRoute(routes: readonly Route[], path: string): { route: Route; params: Record<string, string> } | undefined;
 
 // src/router/discover.ts
