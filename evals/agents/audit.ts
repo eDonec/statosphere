@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { join } from "node:path";
 
 interface Call {
   name: string;
@@ -70,6 +70,6 @@ export function audit(transcript: string, repository: string): Audit {
 
 if (import.meta.main) {
   const [transcript = ""] = process.argv.slice(2);
-  const { turns, cost, guide, breaches } = audit(transcript, basename(process.cwd()));
+  const { turns, cost, guide, breaches } = audit(transcript, join(import.meta.dirname, "..", ".."));
   console.log(`${turns} turns, $${cost.toFixed(2)}\nguide: ${guide.join(", ")}\n${breaches.join("\n")}`);
 }

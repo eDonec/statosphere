@@ -1,11 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, createWriteStream, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
+import { findBrowser } from "../../src/cli/browser.ts";
 import { repoRoot } from "../../test/helpers/site.ts";
 import { audit } from "./audit.ts";
 
@@ -73,6 +74,18 @@ async function registry(folders: readonly string[], stage: string): Promise<{ se
   return { server, url };
 }
 
+// As root on Linux an agent gets a /tmp and processes of its own, and does not see this repository or the browsers its tests installed.
+function apart(home: string, command: string, args: readonly string[]): [command: string, args: readonly string[]] {
+  if (process.platform !== "linux" || process.getuid?.() !== 0) return [command, args];
+  const [tmp, empty] = [join(home, "tmp"), join(home, "empty")];
+  mkdirSync(tmp);
+  chmodSync(tmp, 0o1777);
+  mkdirSync(empty);
+  const hidden = [repoRoot, join(homedir(), ".cache", "ms-playwright")].filter((folder) => existsSync(folder));
+  const mounts = [`mount --bind "${tmp}" /tmp`, ...hidden.map((folder) => `mount --bind "${empty}" "${folder}"`)];
+  return ["unshare", ["--mount", "--pid", "--fork", "--mount-proc", "sh", "-c", `${mounts.join(" && ")} && exec "$0" "$@"`, command, ...args]];
+}
+
 function agent(home: string, registryUrl: string): Promise<number> {
   const work = join(home, "lanterna");
   cpSync(join(import.meta.dirname, "given"), work, { recursive: true });
@@ -87,7 +100,7 @@ function agent(home: string, registryUrl: string): Promise<number> {
     NO_PROXY: "127.0.0.1,localhost,.anthropic.com,.claude.ai,.claude.com",
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
   };
-  for (const name of Object.keys(env)) if (/^CLAUDE(CODE$|_CODE_(SESSION|ENTRYPOINT|CHILD)|_PROJECT_DIR$)/.test(name)) delete (env as NodeJS.ProcessEnv)[name];
+  for (const name of Object.keys(env)) if (/^PLAYWRIGHT_|^CLAUDE(CODE$|_CODE_(SESSION|ENTRYPOINT|CHILD)|_PROJECT_DIR$)/.test(name)) delete (env as NodeJS.ProcessEnv)[name];
   const tools = ["Bash", "Read", "Write", "Edit", "Glob", "Grep"];
   const args = [
     "--print",
@@ -101,13 +114,14 @@ function agent(home: string, registryUrl: string): Promise<number> {
     "--no-session-persistence",
     ...(values.model === undefined ? [] : ["--model", values.model]),
   ];
-  const child = spawn("claude", args, { cwd: work, env, stdio: ["pipe", "pipe", "pipe"], shell: process.platform === "win32" });
+  const child = spawn(...apart(home, "claude", args), { cwd: work, env, stdio: ["pipe", "pipe", "pipe"], shell: process.platform === "win32" });
   child.stdin.end(readFileSync(join(import.meta.dirname, "task.md")));
   child.stdout.pipe(createWriteStream(join(home, "transcript.jsonl")));
   child.stderr.pipe(createWriteStream(join(home, "stderr.txt")));
   return new Promise((done) => child.on("close", (code) => done(code ?? 1)));
 }
 
+console.log(`Agents have the browser ${findBrowser()}`);
 const out = values.out ?? mkdtempSync(join(tmpdir(), "lanterna-"));
 mkdirSync(join(out, "stage"), { recursive: true });
 run(repoRoot, "npm run build");
