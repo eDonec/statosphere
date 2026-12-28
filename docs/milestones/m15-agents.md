@@ -54,6 +54,7 @@ None in `SPEC.md` 28.1.
 | A5 | Proposal | An error in an unused component fails `stato check` | A warning: a check that passes is taken as proof |
 | A8 | Owner | `stato look` opens built pages in the browser of the computer and reports (5.4) | Leave it to each agent: the first trial spent about 16 of 34 minutes on a harness of its own |
 | A9 | Proposal | `stato look <file>` runs visits: exported functions that open pages, click, type and take pictures (5.4) | Flags for a theme, a width and no script: they cover pictures but no click, and the harness stays. Playwright: a dependency of about 10 MB and a browser of its own |
+| A11 | Proposal | A `$derived` that computes an array from state in any way is a source of a client list (11.2) | Refuse it, as before: all ten trial agents wrote it, the fix named what they had written, and the way out was to pass the array to a child component, which compiles to the same |
 | A7 | Proposal | Client code may import `statosphere/mount`, so an editor is a page of a site (17.10) | Behaviours only, as before: the refusal said nothing of the package is in the browser, which is not true of `mount` |
 | A6 | Proposal | `AGENTS.md` of three lines in a new site | A table of rules: it goes out of date in the site |
 

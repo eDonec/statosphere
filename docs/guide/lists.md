@@ -8,7 +8,7 @@ Every list is a `.map()` in JSX. What it starts from decides what the browser ge
 | --- | --- | --- |
 | Data of the build, no state in the chain | Plain HTML, no script | None |
 | Data of the build, then `.filter()`, `.toSorted()`, `.toReversed()`, `.slice()` that read state | Every row is in the HTML. The browser hides, shows and moves rows | One element or component per row, a `key` |
-| State, a prop that follows state, a store field, a resource | The browser makes and removes rows | The same, and the row must run in the browser |
+| State, a prop that follows state, a store field, a resource, or a `$derived` that computes an array from them in any way | The browser makes and removes rows | The same, and the row must run in the browser |
 
 `key` is a string or a number that is unique in the list: `key={item.id}`. Not the index when rows move.
 
@@ -56,7 +56,7 @@ export function Films({ films }: { films: Film[] }) {
 }
 ```
 
-- Write the chain inline or in a `$derived`, from the array to `.map()`. `.sort()` and `.reverse()` change the array and are `SS1102`. `.flatMap()`, `Object.entries(…)` or a function that returns an array cannot start from state here: prepare the data in a plain `const` first.
+- Write the chain inline or in a `$derived`, from the array to `.map()`. `.sort()` and `.reverse()` change the array and are `SS1102`. With anything else in it, such as `.map()`, `.flatMap()` or a function of yours, name the list and the browser makes the rows, by the rules of the next section: `const rows = $derived(search(films, query));` and `{rows.map(…)}`.
 - What a row shows comes from the build, so it may be anything, such as a static component. A row may also have handlers and read state.
 - The row must not set `hidden`.
 - Good for hundreds of rows. Past 2000 the build warns.

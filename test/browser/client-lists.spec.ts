@@ -124,6 +124,33 @@ export function Sides() {
   );
 }
 `,
+  "src/components/ranks.tsx": `interface Film { id: string; name: string; score: number }
+
+function ranked(films: Film[], query: string, extra: number) {
+  const found = films.filter((film) => film.name.includes(query)).sort((a, b) => b.score - a.score);
+  return found.map((film, at) => ({ id: film.id, text: \`\${at + 1}. \${film.name}\`, score: film.score + extra }));
+}
+
+export function Ranks({ films }: { films: Film[] }) {
+  let query = $state("");
+  let extra = $state(0);
+  let picked = $state("");
+  const rows = $derived(ranked(films, query, extra));
+  return (
+    <section id="ranks">
+      <input aria-label="Find" value={query} onInput={(event) => (query = event.currentTarget.value)} />
+      <button onClick={() => (extra += 10)}>Raise</button>
+      <ul>{rows.map((row) => <li key={row.id}><button onClick={() => (picked = \`\${row.text} \${row.score}\`)}>{row.text}</button></li>)}</ul>
+      <output>{picked}</output>
+    </section>
+  );
+}
+`,
+  "src/pages/ranks.tsx": `import { Ranks } from "../components/ranks.tsx";
+export default function Page() {
+  return <main><Ranks films={[{ id: "a", name: "Dune", score: 1 }, { id: "b", name: "Solaris", score: 3 }, { id: "c", name: "Dusk", score: 2 }]} /></main>;
+}
+`,
   "src/pages/index.tsx": `import { Later, Marks, Tasks } from "../components/tasks.tsx";
 export default function Home() {
   return <main><Tasks prefix="> " /><Later /><Marks /></main>;
@@ -167,6 +194,23 @@ const press = (page: Page | Locator, name: string | RegExp): Promise<void> => pa
 const links = (page: Page): Promise<string[]> => page.locator("#tasks a").allTextContents();
 const row = (page: Page, name: string): Locator => page.locator("#tasks li", { hasText: name });
 const ends = (page: Page): Promise<string[]> => page.locator("#tasks li").evaluateAll((all) => [all[0], all.at(-1)].map((one) => one?.textContent ?? ""));
+
+test("rows that a function makes from state are in the page and follow it", async ({ page }) => {
+  await page.goto(`${server.url}/ranks/`);
+  const ranks = page.locator("#ranks");
+  await expect(ranks).toHaveAttribute("data-enhanced", "");
+  const texts = (): Promise<string[]> => ranks.locator("li").allTextContents();
+  expect(await texts()).toEqual(["1. Solaris", "2. Dusk", "3. Dune"]);
+  const dune = await ranks.locator("li").last().elementHandle();
+  await ranks.getByLabel("Find").fill("Du");
+  expect(await texts()).toEqual(["1. Dusk", "2. Dune"]);
+  expect(await dune?.evaluate((row) => row.textContent)).toBe("2. Dune");
+  await press(ranks, "Raise");
+  await press(ranks, "2. Dune");
+  await expect(ranks.locator("output")).toHaveText("2. Dune 11");
+  await ranks.getByLabel("Find").fill("");
+  expect(await texts()).toEqual(["1. Solaris", "2. Dusk", "3. Dune"]);
+});
 
 test("rows are added, reversed, refilled and removed between their static siblings", async ({ page }) => {
   expect(await links(page)).toEqual(["> First", "> Second", "> Third"]);

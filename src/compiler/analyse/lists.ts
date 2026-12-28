@@ -99,7 +99,8 @@ function chainRoot(component: ComponentWork, names: Names, node: Node, work?: Wo
     if (derived.mask === 0) return { kind: "source", node };
     const argument = component.syntax.derivedCalls.get(derived)?.arguments[0];
     const root = argument === undefined ? undefined : rootOf(component, names, argument, work);
-    return (base === node && derived.accessors[0] === "") || root?.kind !== "source" ? root : undefined;
+    if (root?.kind === "reported" || (root?.kind === "source" && base === node && derived.accessors[0] === "")) return root;
+    return { kind: "state" };
   }
   return name?.class === "instance" || name?.class === "bundled" ? { kind: "source", node } : undefined;
 }
@@ -122,8 +123,8 @@ function rootOf(component: ComponentWork, names: Names, node: Node, work?: Work)
     return links.has(callee.name.text) || reported ? root : undefined;
   }
   if (root?.kind !== "source") return root;
-  if (work !== undefined && mutating.has(callee.name.text)) {
-    reportMutating(work, inner, callee);
+  if (mutating.has(callee.name.text)) {
+    if (work !== undefined) reportMutating(work, inner, callee);
     return { kind: "reported" };
   }
   if (!links.has(callee.name.text)) return undefined;

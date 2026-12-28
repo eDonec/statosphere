@@ -68,7 +68,6 @@ const refused: readonly (readonly [string, string, string, string])[] = [
   ["`checked` bound to a member alone", box(basic, '<input type="checkbox" checked={r.loading} />'), "checked={r.loading}", "`checked` bound to a member of a resource alone"],
   ["a list that starts at `error`", box(basic, "<ul>{(r.error as string[]).filter((x) => x !== q).map((x) => <li key={x}>{x}</li>)}</ul>"), "(r.error", offChain],
   ["a list that starts at `loading`", box(basic, "<ul>{(r.loading as unknown as string[]).map((x) => <li key={x}>{x}</li>)}</ul>"), "(r.loading", offChain],
-  ["a list whose `$derived` source starts at `error`", box(`${basic}\nconst all = $derived(r.error as string[]);`, "<ul>{all.map((x) => <li key={x}>{x}</li>)}</ul>"), "all.map", offChain],
   ["`refresh` as a handler in a client-list row", box(basic, "<ul>{r.value.map((x) => <li key={x} onClick={r.refresh}>{x}</li>)}</ul>"), "onClick={r.refresh}", "An `onClick` handler in a client-list row that is attached to its element and not delegated on the root"],
 ];
 

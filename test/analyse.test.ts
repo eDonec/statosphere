@@ -687,11 +687,11 @@ const prReviewRefusals: readonly (readonly [string, string, string, string, numb
     "A handler or binding on JSX outside the `return` of a live component",
     "none",
   ],
-  ["derived-map", box(["let n = $state(0);", "const d = $derived([n]);", "return <ul onClick={() => n++}>{d.map((x) => <li>{x}</li>)}</ul>;"]), "d.map", offChain, "none"],
   ["call-map", box(["let n = $state(0);", "const rows = () => [n];", "return <ul onClick={() => n++}>{rows().map((x) => <li>{x}</li>)}</ul>;"]), "rows().map", offChain, "none"],
   ["concat-map", box(['let one = $state("");', "return <ul onClick={() => (one = 'a')}>{list.concat(list).filter((x) => x === one).map((x) => <li>{x}</li>)}</ul>;"], "{ list }: { list: string[] }"), "list.concat", notChain, "none"],
 ];
 const prReviewCompiled: readonly (readonly [string, string])[] = [
+  ["a list of a derived array", box(["let n = $state(0);", "const d = $derived([n]);", "return <ul onClick={() => n++}>{d.map((x) => <li key={x}>{x}</li>)}</ul>;"])],
   ["a derived constant in the condition of a branch", box([...derivedBody, "return <div onClick={() => n++}>{d > 0 && <b>yes</b>}</div>;"])],
   ["a body function in the condition of a branch", box([...callBody, "return <div onClick={() => n++}>{total() > 0 && <b>yes</b>}</div>;"])],
   ["a derived constant in a host attribute", box([...derivedBody, "const total = () => n + 1;", "return <div onClick={() => n++}><b title={String(d)}>{total()}</b></div>;"])],
