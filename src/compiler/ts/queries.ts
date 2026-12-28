@@ -45,7 +45,7 @@ interface Known {
 }
 
 const nothing: Known = { members: undefined, parts: undefined, elements: undefined, object: undefined };
-const maxDepth = 3;
+const maxDepth = 6;
 const accepted =
   TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.EnumLike;
 const notComponent = TypeFlags.AnyOrUnknown | TypeFlags.StringLike | TypeFlags.Never | TypeFlags.Instantiable;

@@ -88,7 +88,7 @@ export function Picker() {
 
 - The child calls it in its own handler or effect, puts it on an element (`onClick={onClose}`) or passes it on. It takes no default value: write `onPick?.(value)`.
 - A function under another name, such as `format`, is a value of the build. Client code cannot call it (`SS1131`): import the function in the child instead.
-- A component in a row of a list held in state takes no handler. Put the handler on an element of the row, or change a store from the row: `npx statosphere guide lists`.
+- A row of a list held in state gives handlers to its components too, and they read the item of the row: `npx statosphere guide lists`.
 
 ## Events of your own
 

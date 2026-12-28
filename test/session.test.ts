@@ -298,7 +298,7 @@ describe("TypeScript session, names and type walks", () => {
     "const top = 1;",
     "enum Colour { Red, Green }",
     "class Box { x = 1 }",
-    "interface Deep { a: { b: { c: { d: string } } } }",
+    "interface Deep { a: { b: { c: { d: { e: { f: { g: string } } } } } } }",
     "interface Shapes {",
     "  user: { name: string } | null;",
     "  items: string[];",
@@ -531,6 +531,7 @@ interface Props {
   mixed: { id: string } & { day: Date };
   frozen: Readonly<Date>;
   cards: Omit<Card, "day">[];
+  decks: { cards: { sides: Omit<Card, "day">[] }[] }[];
 }
 export function f(p: Props, local: number, top: number, readFileSync: number, undeclared: number) {
   return [p, local, top, readFileSync, document, undeclared];
@@ -552,7 +553,8 @@ export function f(p: Props, local: number, top: number, readFileSync: number, un
         dates: "no",
         mixed: "no",
         frozen: "no",
-        cards: "no",
+        cards: "yes",
+        decks: "no",
       });
       assert.equal(queries.bounded(field(all, "joined")), false);
       const obstacle = (name: string): readonly [string | undefined, string | undefined] => {
@@ -561,7 +563,8 @@ export function f(p: Props, local: number, top: number, readFileSync: number, un
       };
       assert.deepEqual(obstacle("late"), [".day", "Date"]);
       assert.deepEqual(obstacle("dates"), ["[…]", "Date"]);
-      assert.deepEqual(obstacle("cards"), ["[].steps[]", undefined]);
+      assert.deepEqual(obstacle("cards"), [undefined, undefined]);
+      assert.deepEqual(obstacle("decks"), ["[].cards[].sides[].steps", undefined]);
       assert.deepEqual(obstacle("pick"), [undefined, undefined]);
     });
   });

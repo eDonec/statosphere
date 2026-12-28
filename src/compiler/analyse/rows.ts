@@ -1,0 +1,57 @@
+import { type ComponentFunction, handlerIn, isBinaryExpression, isConditionalExpression, isHostTag, isJsxAttribute, isJsxElement, isJsxFragment, isJsxSelfClosingElement, isJsxSpreadAttribute, isMapCallback, isObjectBindingPattern, attributeValue, type JsxTagged, type Node, runeOf, significant, walk } from "../ts/nodes.ts";
+
+const isJsx = (node: Node): boolean => isJsxElement(node) || isJsxSelfClosingElement(node) || isJsxFragment(node);
+
+function holds(root: Node, matches: (node: Node) => boolean): boolean {
+  let found = false;
+  walk(root, (node) => {
+    found ||= matches(node);
+    return found ? false : undefined;
+  });
+  return found;
+}
+
+const starting: ReadonlySet<string | undefined> = new Set(["$effect", "$resource", "$use"]);
+
+// A component that starts work and takes a rest of its props has no list of names that the row could pass it by.
+export function takesUnnamed(fn: ComponentFunction): boolean {
+  const pattern = fn.parameters[0]?.name;
+  return pattern !== undefined && isObjectBindingPattern(pattern) && pattern.elements.some(({ dotDotDotToken }) => dotDotDotToken !== undefined) && holds(fn, (node) => starting.has(runeOf(node)));
+}
+
+function isPlainlyGiven(opening: JsxTagged): boolean {
+  const { parent } = opening;
+  if (isJsxElement(parent) && parent.openingElement === opening && significant(parent.children).length > 0) return false;
+  return opening.attributes.properties.every((attribute) => {
+    if (isJsxSpreadAttribute(attribute) || !isJsxAttribute(attribute)) return false;
+    const value = attributeValue(attribute);
+    const { written, props, unknown } = handlerIn(attribute, undefined);
+    return !written && props.length === 0 && unknown.length === 0 && (value === undefined || !holds(value, isJsx));
+  });
+}
+
+// Whether what a row gives a component, or where it stands there, needs the component that has its own script. SPEC 11.2 has the rule.
+export function isWholeUse(opening: JsxTagged): boolean {
+  if (!isPlainlyGiven(opening)) return true;
+  const element: Node = isJsxElement(opening.parent) && opening.parent.openingElement === opening ? opening.parent : opening;
+  let inElement = false;
+  let isSide = false;
+  let node: Node = element;
+  for (; node.parent !== undefined && !isMapCallback(node); node = node.parent) {
+    const { parent } = node;
+    const outer = isJsxElement(parent) ? parent.openingElement : isJsxSelfClosingElement(parent) ? parent : undefined;
+    if (outer !== undefined && !isHostTag(outer)) return true;
+    inElement ||= outer !== undefined;
+    isSide ||= !inElement && (isConditionalExpression(parent) || isBinaryExpression(parent));
+  }
+  return isSide && inElement;
+}
+
+interface Lists<T> {
+  lists: readonly T[];
+}
+
+// Every list of a component: those in rows of others, and each of the elements that a row of one can be.
+export function listsIn<T extends Lists<T> & { shapes: readonly T[] }>({ lists }: Lists<T>): T[] {
+  return lists.flatMap((list) => [list, ...list.shapes]).flatMap((list) => [list, ...listsIn(list)]);
+}

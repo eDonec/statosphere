@@ -1,5 +1,6 @@
 import type { Analysis } from "../../compiler/analyse/index.ts";
 import type { ComponentModel, MarkedElement } from "../../compiler/analyse/model.ts";
+import { listsIn } from "../../compiler/analyse/rows.ts";
 import { fieldsOf } from "../../build/report.ts";
 import type { DiagnosticCode } from "../../compiler/diagnostics/index.ts";
 import { guideCommand } from "../../compiler/diagnostics/print.ts";
@@ -23,18 +24,20 @@ function tagOf(source: string, { wrapper, opening }: MarkedElement): string {
 
 function usesOf(component: ComponentModel, marker: number): string[] {
   const uses: [string, boolean][] = [
-    ["binding", [...component.bindings, ...component.lists.flatMap(({ bindings }) => bindings)].some(({ element }) => element === marker)],
+    ["binding", [...component.bindings, ...listsIn(component).flatMap(({ bindings }) => bindings)].some(({ element }) => element === marker)],
     ["handler", component.handlers.some(({ element }) => element === marker)],
     ["given a handler", component.gives.some(({ element }) => element === marker)],
     ["ref", component.refs.some(({ elements }) => elements.includes(marker))],
-    ["row", component.projections.some(({ element }) => element === marker) || component.lists.some(({ root }) => root === marker)],
-    ["branch", [...component.conditionals, ...component.lists.flatMap(({ conditionals }) => conditionals)].some(({ sides }) => sides.some((side) => side.marker === marker))],
+    ["row", component.projections.some(({ element }) => element === marker) || listsIn(component).some(({ root }) => root === marker)],
+    ["branch", [...component.conditionals, ...listsIn(component).flatMap(({ conditionals }) => conditionals)].some(({ sides }) => sides.some((side) => side.marker === marker))],
   ];
   return uses.flatMap(([use, used]) => (used ? [use] : []));
 }
 
-function markersOf({ elements, lists }: ComponentModel): { marker: number; element: MarkedElement | undefined }[] {
-  const inRows = lists.flatMap((list) => [{ marker: list.marker, element: undefined }, ...list.elements.map((element) => ({ marker: element.marker, element }))]);
+function markersOf(component: ComponentModel): { marker: number; element: MarkedElement | undefined }[] {
+  const { elements } = component;
+  const isShape = new Set(listsIn(component).flatMap(({ shapes }) => shapes));
+  const inRows = listsIn(component).flatMap((list) => [...(isShape.has(list) ? [] : [{ marker: list.marker, element: undefined }]), ...list.elements.map((element) => ({ marker: element.marker, element }))]);
   return [...elements.map((element) => ({ marker: element.marker, element })), ...inRows].sort((a, b) => a.marker - b.marker);
 }
 

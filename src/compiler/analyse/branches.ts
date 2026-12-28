@@ -226,16 +226,17 @@ function holdsOthers(work: Work, component: ComponentWork, side: SideElement): b
   return found;
 }
 
+export const testOf = ({ condition, yes, no }: Test): ConditionalTest => ({
+  condition: rangeOf(condition),
+  yes: typeof yes === "number" ? yes : testOf(yes),
+  no: typeof no === "number" ? no : testOf(no),
+});
+
 export function setConditionals(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
     for (const { branch, reads, inRow } of syntax.bindings) {
       if (branch === undefined || !syntax.marked.has(branch.sides[0] as Node)) continue;
-      const model = ({ condition, yes, no }: Test): ConditionalTest => ({
-        condition: rangeOf(condition),
-        yes: typeof yes === "number" ? yes : model(yes),
-        no: typeof no === "number" ? no : model(no),
-      });
       const known = (found: Case): number | undefined => {
         if (typeof found === "number") return found;
         const value = constantOf(component, names, found.condition);
@@ -245,7 +246,7 @@ export function setConditionals(work: Work, names: Names): void {
       const { scope, each } = inRow === undefined ? placeOf(work, component, element) : rowPlaceOf(work, component, inRow.row, element);
       (inRow?.model.conditionals ?? component.conditionals).push({
         site: rangeOf(branch.site),
-        test: model(branch.test),
+        test: testOf(branch.test),
         sides: branch.sides.map((element) => {
           const opening = isJsxElement(element) ? element.openingElement : element;
           return { marker: syntax.marked.get(element) as number, component: isHostElement(work.tags, opening) ? undefined : jsxTagName(opening) };

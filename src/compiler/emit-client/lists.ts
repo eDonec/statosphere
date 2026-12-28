@@ -1,13 +1,16 @@
-import { sideOf } from "../analyse/branches.ts";
+import { conditionsOf, sideOf } from "../analyse/branches.ts";
 import { isWithin } from "../analyse/index.ts";
-import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, FlushBlock, Handler, ListBlock, Projection, ProjectionBlock, Range, RowPart } from "../analyse/model.ts";
+import { isPassed } from "../analyse/ids.ts";
+import { listsIn } from "../analyse/rows.ts";
+import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, Given, Handler, Projection, ProjectionBlock, Range, RowParameter, RowPart } from "../analyse/model.ts";
 import { innerCaptures } from "../html-tables.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector, writeClientFunctions, writeDerived } from "./attach.ts";
+import { writeGivenTo, writeRowListener } from "./events.ts";
 import { bindingStatement, mediaFlag, rowUrlLines } from "./bindings.ts";
 import { writeShows } from "./branches.ts";
-import { hasStarted, pulls } from "./shared.ts";
-import { needsFlush, writeStatement, writeValue } from "./flush.ts";
+import { hasStarted, partsOf, pulls } from "./shared.ts";
+import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
 
 export function islandText(component: ComponentModel): string {
   const attribute = component.inner ? `($link === $root ? $root.dataset.p : $root.getAttribute("${innerCaptures(component.id)}"))` : "$root.dataset.p";
@@ -46,7 +49,7 @@ function readParameters(list: ClientList, handler: Handler): readonly boolean[] 
 }
 
 export function listOfHandler(component: ComponentModel, handler: Handler): ClientList | undefined {
-  const list = component.lists.find(({ marker }) => marker === handler.list);
+  const list = handler.delegated ? component.lists.find(({ marker }) => marker === handler.list) : undefined;
   return list !== undefined && readParameters(list, handler).includes(true) ? list : undefined;
 }
 
@@ -64,7 +67,7 @@ export function writeItem(out: Splice, source: string, list: ClientList, handler
 }
 
 function findsItem(component: ComponentModel, list: ClientList): boolean {
-  return component.handlers.some((handler) => listOfHandler(component, handler) === list);
+  return component.handlers.some((handler) => listOfHandler(component, handler)?.marker === list.marker);
 }
 
 function sharesSource(component: ComponentModel, source: string, list: ClientList): boolean {
@@ -87,36 +90,70 @@ function writeSource(out: Splice, component: ComponentModel, source: string, lis
   else copySource(out, component, source, list);
 }
 
-function writeKey(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
-  out.insert(`${indent}const $k${list.marker} = `);
+const reads = (list: ClientList, range: Range): boolean[] => list.parameters.map((parameter) => parameter.reads.some((read) => isWithin(range, read)));
+
+function writeKey(out: Splice, component: ComponentModel, source: string, list: ClientList, depth: string): void {
+  if (list.choice !== undefined) {
+    writeShapeKey(out, component, source, list, list.choice, depth);
+    return;
+  }
+  out.insert(`${depth}const $k${list.marker} = `);
   if (list.literalKey !== undefined) {
     out.insert(`() => ${JSON.stringify(list.literalKey)};\n`);
     return;
   }
   const simple = /^[\w$.]+$/.test(source.slice(list.key.start, list.key.end));
-  const read = list.parameters.map(({ reads }) => reads.some((range) => isWithin(list.key, range)));
-  const patterns = list.parameters.slice(0, read.lastIndexOf(true) + 1);
-  out.insert("(");
-  patterns.forEach(({ pattern }, at) => {
-    if (at > 0) out.insert(", ");
-    if (read[at]) out.copy(pattern.start, pattern.end);
-    else out.insert("$x");
-  });
-  out.insert(") => ");
+  writeKeyParameters(out, list, reads(list, list.key));
   if (!simple) out.insert("(");
   copyCode(out, component, source, list.key);
   out.insert(simple ? ";\n" : ");\n");
 }
 
+function writeKeyParameters(out: Splice, list: ClientList, read: readonly boolean[]): void {
+  out.insert("(");
+  list.parameters.slice(0, read.lastIndexOf(true) + 1).forEach(({ pattern }, at) => {
+    if (at > 0) out.insert(", ");
+    if (read[at]) out.copy(pattern.start, pattern.end);
+    else out.insert("$x");
+  });
+  out.insert(") => ");
+}
+
+// The key of a row names its element too, and the element comes first in the template, where a new row is copied from.
+function writeShapeKey(out: Splice, component: ComponentModel, source: string, list: ClientList, choice: ConditionalTest, depth: string): void {
+  const { marker } = list;
+  const forms = [list, ...list.shapes];
+  const read = [...forms.map(({ key }) => key), ...conditionsOf(choice)].map((range) => reads(list, range));
+  const inner = depth + indent;
+  out.insert(`${depth}const $c${marker} = [...$t${marker}.content.children];\n${depth}const $k${marker} = `);
+  writeKeyParameters(out, list, list.parameters.map((_, at) => read.some((found) => found[at] === true)));
+  out.insert(`{\n${inner}const $n = `);
+  const copy = (range: Range): void => copyCode(out, component, source, range);
+  writeIndex(out, choice, copy);
+  out.insert(`;\n${inner}$t${marker}.content.prepend($c${marker}[$n]);\n${inner}return \`\${$n}:\${`);
+  const texts = forms.map(({ key, literalKey }) => (literalKey === undefined ? source.slice(key.start, key.end) : JSON.stringify(literalKey)));
+  const same = texts.every((text) => text === texts[0]);
+  forms.forEach((form, at) => {
+    if (same && at > 0) return;
+    if (!same && at < forms.length - 1) out.insert(`$n === ${at} ? `);
+    out.insert("(");
+    if (form.literalKey === undefined) copy(form.key);
+    else out.insert(JSON.stringify(form.literalKey));
+    out.insert(!same && at < forms.length - 1 ? ") : " : ")");
+  });
+  out.insert(`}\`;\n${depth}};\n`);
+}
+
 export function writeRowState(out: Splice, component: ComponentModel, list: ClientList, base: string, depth: string): void {
   const gated = isGated(component, list);
   const inParts = list.elements.some(({ path }) => path !== undefined);
-  const wanted = new Set(list.bindings.map(({ element }) => element));
+  const wanted = new Set([...list.bindings, ...(inParts ? [] : [...givenIn(component, list), ...attachedIn(component, list)])].map(({ element }) => element));
   const sides = new Set(list.conditionals.flatMap((conditional) => conditional.sides.map(({ marker }) => marker)));
   const plain = [...wanted].filter((marker) => marker !== list.root && !sides.has(marker));
   const outside = plain.filter((marker) => sideOf(list, marker) === undefined);
-  const shared = !inParts && outside.length >= 3;
-  if (shared) out.insert(`${depth}const $q = ($n) => ${base}.querySelector(${anyMarker(component)});\n`);
+  const shared = !inParts && outside.length >= 3 && !outside.some((marker) => isPassed(component, marker));
+  const find = (from: string, selector: string): string => (component.deep ? `$deep(${from}, ${selector}, () => 1)[0]` : `${from}.querySelector(${selector})`);
+  if (shared) out.insert(`${depth}const $q = ($n) => ${find(base, anyMarker(component))};\n`);
   const from = (marker: number): string => {
     const side = sideOf(list, marker);
     return side === undefined ? base : lookupName(side);
@@ -125,9 +162,9 @@ export function writeRowState(out: Splice, component: ComponentModel, list: Clie
     for (const marker of [...plain, ...sides].sort((one, other) => one - other)) {
       if (sides.has(marker)) {
         const outer = list.conditionals.find((conditional) => conditional.sides.some((side) => side.marker === marker))?.scope;
-        out.insert(`${depth}const $t${marker} = ${outer === undefined ? base : lookupName(outer)}.querySelector(${templateSelector(component, marker)});\n`);
+        out.insert(`${depth}const $t${marker} = ${find(outer === undefined ? base : lookupName(outer), templateSelector(component, marker))};\n`);
         out.insert(`${depth}const $e${marker} = $t${marker}.content.firstChild || $t${marker}.previousSibling;\n`);
-      } else out.insert(`${depth}const ${lookupName(marker)} = ${shared && from(marker) === base ? `$q(${marker})` : `${from(marker)}.querySelector(${markerSelector(component, marker)})`};\n`);
+      } else out.insert(`${depth}const ${lookupName(marker)} = ${shared && from(marker) === base ? `$q(${marker})` : find(from(marker), markerSelector(component, marker))};\n`);
     }
   } else {
     const written: { marker: number; path: string }[] = [];
@@ -154,6 +191,49 @@ export function writeRowState(out: Splice, component: ComponentModel, list: Clie
   if (kept.length > 0) out.insert(`${depth}let ${kept.join(", ")};\n`);
 }
 
+const isIn = (list: ClientList) => (found: { element: number; list: number | undefined }): boolean => found.list === list.marker && list.elements.some(({ marker }) => marker === found.element);
+
+const givenIn = (component: ComponentModel, list: ClientList): Given[] => component.gives.filter(isIn(list));
+
+const attachedIn = (component: ComponentModel, list: ClientList): Handler[] => component.handlers.filter((handler) => !handler.delegated && isIn(list)(handler));
+
+// The parameters that a function made with the row reads later, so the row keeps them in variables.
+function keptParameters(component: ComponentModel, list: ClientList): RowParameter[] {
+  const later = [
+    ...givenIn(component, list).map(({ value }) => value),
+    ...attachedIn(component, list).flatMap(({ source }) => (source.kind === "inline" ? [source.fn] : [])),
+    ...list.lists.map(({ site }) => site),
+  ];
+  return list.parameters.filter(({ reads }) => reads.some((read) => later.some((range) => isWithin(range, read))));
+}
+
+// What a row of a list that keeps its parameters holds beside its bindings: handlers and lists of its own.
+function writeKept(out: Splice, component: ComponentModel, source: string, list: ClientList, depth: string): void {
+  if (!list.keeps) return;
+  const names = keptParameters(component, list).flatMap((parameter) => parameter.names);
+  if (names.length > 0) out.insert(`${depth}let ${names.join(", ")};\n`);
+  const nameOf = (marker: number): string => (marker === list.root ? "$row" : lookupName(marker));
+  for (const element of new Set(givenIn(component, list).map((given) => given.element))) {
+    writeGivenTo(out, component, source, component.gives.filter((given) => given.element === element), nameOf(element), depth, true);
+  }
+  const attached = attachedIn(component, list);
+  for (const [local, parts] of hearing(list)) {
+    const parents = parts.filter(({ marker }) => marker !== list.root).map(({ marker }) => `${lookupName(marker)}.parentNode`);
+    if (attached.length > 0 && parents.length > 0) out.insert(`${depth}new Set([${parents.join(", ")}]).forEach(${local});\n`);
+  }
+  for (const handler of attached) writeRowListener(out, component, source, handler, nameOf(handler.element), depth);
+  for (const inner of list.lists) {
+    out.insert(`${depth}const $t${inner.marker} = ${inner.scope === undefined ? "$row" : lookupName(inner.scope)}.querySelector(${templateSelector(component, inner.marker)});\n`);
+    writeListFunction(out, component, source, inner, true, depth);
+  }
+}
+
+function hearing(list: ClientList): Map<string, RowPart[]> {
+  const found = new Map<string, RowPart[]>();
+  for (const part of list.parts) if (part.hears) found.set(hearName(part), [...(found.get(hearName(part)) ?? []), part]);
+  return found;
+}
+
 function firstValue(list: ClientList, { element, target }: Binding, base: string): string {
   return target.kind === "class" && isHtml(list, element) ? `${element === list.root ? base : lookupName(element)}.className` : base;
 }
@@ -162,7 +242,7 @@ const isHtml = (list: ClientList, element: number): boolean => list.elements.fin
 
 // The visitor changes these in the element, so the last value written says nothing about them.
 const visitorSets = new Set(["property value", "property checked", "boolean open"]);
-const keepsValue = ({ target }: Binding): boolean => target.kind !== "part" && !("name" in target && visitorSets.has(`${target.kind} ${target.name.toLowerCase()}`));
+const keepsValue = ({ target }: Binding): boolean => target.kind !== "part" && target.kind !== "pass" && !("name" in target && visitorSets.has(`${target.kind} ${target.name.toLowerCase()}`));
 
 const follows = (list: ClientList, mask: number): boolean => (mask & ~list.given) !== 0;
 
@@ -170,10 +250,10 @@ const isMasked = (blocks: readonly FlushBlock[], at: number): boolean =>
   blocks.some((block) => ("list" in block ? block.list === at && block.mask !== undefined : "sides" in block && block.sides.some((side) => isMasked(side, at))));
 
 const isGated = (component: ComponentModel, list: ClientList): boolean =>
-  follows(list, list.mask) && !hasStarted(list) && isMasked(component.flush.blocks, component.lists.indexOf(list));
+  follows(list, list.mask) && !hasStarted(list) && isMasked(component.flush.blocks, component.lists.findIndex(({ marker }) => marker === list.marker));
 
-function writeParameters(out: Splice, list: ClientList, gated: boolean): void {
-  const names = list.parameters.map(({ pattern }) => () => out.copy(pattern.start, pattern.end));
+function writeParameters(out: Splice, list: ClientList, gated: boolean, kept: ReadonlySet<number>): void {
+  const names = list.parameters.map(({ pattern }, at) => () => (kept.has(at) ? out.insert(`$${at + 1}`) : out.copy(pattern.start, pattern.end)));
   if (gated) names.push(...["$x", "$n"].slice(names.length).map((name) => () => out.insert(name)), () => out.insert("$now"));
   names.forEach((write, at) => {
     if (at > 0) out.insert(", ");
@@ -181,16 +261,43 @@ function writeParameters(out: Splice, list: ClientList, gated: boolean): void {
   });
 }
 
-function writeFill(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
-  const two = indent.repeat(2);
-  const reads = holdsItems(component, list) || findsItem(component, list);
-  out.insert(`${indent}const $fill${list.marker} = ($row${reads ? ", $key" : ""}) => {\n${reads ? `${two}$row.setAttribute("data-k", $key);\n` : ""}`);
-  writeRowState(out, component, list, "$row", two);
-  out.insert(`${two}return (`);
-  writeParameters(out, list, isGated(component, list));
+function writeFill(out: Splice, component: ComponentModel, source: string, list: ClientList, depth: string): void {
+  const { marker, shapes } = list;
+  if (shapes.length === 0) {
+    writeShapeFill(out, component, source, list, `$fill${marker}`, depth);
+    return;
+  }
+  const forms = [list, ...shapes];
+  for (const [at, form] of forms.entries()) writeShapeFill(out, component, source, form, `$fill${marker}_${at}`, depth);
+  out.insert(`${depth}const $fill${marker} = ($row, $key) => [${forms.map((_, at) => `$fill${marker}_${at}`).join(", ")}][parseInt($key)]($row, $key);\n`);
+}
+
+function writeShapeFill(out: Splice, component: ComponentModel, source: string, list: ClientList, name: string, outer: string): void {
+  const depth = outer + indent;
+  const { marker } = list;
+  const [main = list] = component.lists.filter((other) => other.marker === marker);
+  const reads = holdsItems(component, main) || findsItem(component, list);
+  out.insert(`${outer}const ${name} = ($row${reads ? ", $key" : ""}) => {\n`);
+  if (list.ids) out.insert(`${depth}$row.dataset.k ?? $fresh($row, ++$n${marker});\n`);
+  if (reads) out.insert(`${depth}$row.setAttribute("data-k", $key);\n`);
+  if (list.ends) out.insert(`${depth}$w${marker}.add($row);\n`);
+  const gated = isGated(component, main);
+  writeRowState(out, component, list, "$row", depth);
+  writeKept(out, component, source, list, depth);
+  const kept = new Set(list.keeps ? keptParameters(component, list).map((parameter) => list.parameters.indexOf(parameter)) : []);
+  out.insert(`${depth}return (`);
+  writeParameters(out, list, gated, kept);
   out.insert(") => {\n");
-  writeRowValues(out, component, source, list, "$row", two + indent);
-  out.insert(`${two}};\n${indent}};\n`);
+  const inner = depth + indent;
+  for (const at of kept) {
+    const { pattern } = list.parameters[at] as RowParameter;
+    const isPattern = "{[".includes(source[pattern.start] as string);
+    out.insert(isPattern ? `${inner}(` : inner);
+    out.copy(pattern.start, pattern.end);
+    out.insert(` = $${at + 1}${isPattern ? ")" : ""};\n`);
+  }
+  writeRowBlocks({ out, component, source, list, base: "$row", gated }, list.fill, inner);
+  out.insert(`${depth}};\n${outer}};\n`);
 }
 
 export function writePartFill(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
@@ -198,7 +305,7 @@ export function writePartFill(out: Splice, component: ComponentModel, source: st
   out.insert(`export const $${component.name} = ($row, $props) => {\n`);
   writeRowState(out, component, list, "$row", indent);
   out.insert(`${indent}const $next = (`);
-  writeParameters(out, list, false);
+  writeParameters(out, list, false, new Set());
   out.insert(") => {\n");
   writeDerived(out, component, source);
   writeClientFunctions(out, component, source);
@@ -235,6 +342,10 @@ function writeRowBlocks(fill: Fill, blocks: readonly FlushBlock[], depth: string
       for (const index of group.bindings) writeRowBinding(fill, index, inner);
     });
     else if ("sides" in block) writeSides(fill, block, depth);
+    else if ("list" in block) {
+      const inner = fill.list.lists[block.list] as ClientList;
+      writeGated(fill, inner.mask, depth, (own) => writeClientList(fill.out, fill.component, fill.source, inner, undefined, "", own));
+    }
   }
 }
 
@@ -243,8 +354,9 @@ function sameMask(list: ClientList, indices: readonly number[]): { mask: number;
   for (const index of indices) {
     const { element, target } = list.bindings[index] as Binding;
     const props = list.bindings.filter((other) => other.element === element);
-    if (target.kind === "part" && props[0] !== list.bindings[index]) continue;
-    const mask = target.kind === "part" ? props.reduce((all, prop) => all | prop.mask, 0) : (list.bindings[index] as Binding).mask;
+    const isGroup = target.kind === "part" || target.kind === "pass";
+    if (isGroup && props[0] !== list.bindings[index]) continue;
+    const mask = isGroup ? props.reduce((all, prop) => all | prop.mask, 0) : (list.bindings[index] as Binding).mask;
     const last = groups.at(-1);
     if (last?.mask === mask) last.bindings.push(index);
     else groups.push({ mask, bindings: [index] });
@@ -290,6 +402,10 @@ function writeRowBinding(fill: Fill, index: number, depth: string): void {
   const el = marker === list.root ? base : lookupName(marker);
   if (target.kind === "part") {
     writePart(fill, binding, el, depth);
+    return;
+  }
+  if (target.kind === "pass") {
+    writePush(out, component, source, list.bindings.filter((other) => other.element === marker), el, depth);
     return;
   }
   const html = isHtml(list, marker);
@@ -352,8 +468,8 @@ export const hearName = ({ local }: RowPart): string => `$on_${local.replace(/^\
 
 export const fillsText = ({ bindings }: ClientList): boolean => bindings.some(({ target }) => target.kind === "text");
 
-function writeAt(out: Splice, component: ComponentModel, source: string, list: ClientList): void {
-  const [one, two] = [indent, indent.repeat(2)];
+function writeAt(out: Splice, component: ComponentModel, source: string, list: ClientList, one: string): void {
+  const two = one + indent;
   out.insert(`${one}const $at${list.marker} = ($el) => {\n${two}const $key = $el.closest("[data-k]").dataset.k;\n${two}let $it;\n${two}`);
   const wraps = list.optional && !sharesSource(component, source, list);
   if (wraps) out.insert("(");
@@ -364,8 +480,8 @@ function writeAt(out: Splice, component: ComponentModel, source: string, list: C
 
 const hasUrl = ({ target }: Binding): boolean => target.kind === "url";
 
-function sharesUrl({ lists }: ComponentModel): boolean {
-  return lists.some(({ bindings }) => bindings.filter(hasUrl).length > 1);
+function sharesUrl(component: ComponentModel): boolean {
+  return listsIn(component).some(({ bindings }) => bindings.filter(hasUrl).length > 1);
 }
 
 export function writeUrlFunction(out: Splice, component: ComponentModel, outer: string): void {
@@ -381,65 +497,77 @@ export function writeListFunctions(out: Splice, component: ComponentModel, sourc
     out.insert(`${indent}const $safe = ($r, $on) => {\n${indent}${indent}try {\n${indent.repeat(3)}return $r[1]($on);\n${indent}${indent}} catch ($x) {\n`);
     out.insert(`${indent.repeat(3)}reportError($x);\n${indent.repeat(3)}return $on || $safe($r);\n${indent}${indent}}\n${indent}};\n`);
   }
-  for (const list of component.lists) {
-    const finds = findsItem(component, list);
-    if (sharesSource(component, source, list)) {
-      out.insert(`${indent}const $s${list.marker} = () => `);
-      copySource(out, component, source, list);
-      out.insert(";\n");
-    }
-    if (flush || finds) writeKey(out, component, source, list);
-    if (flush && hasStarted(list)) out.insert(`${indent}let $kept${list.marker} = [];\n`);
-    if (flush) {
-      writeFill(out, component, source, list);
-      const { marker } = list;
-      if (holdsItems(component, list)) out.insert(`${indent}let $items${marker};\n`);
-      out.insert(`${indent}const $list${marker} = $reconcile($t${marker}, `);
-      if (holdsItems(component, list)) out.insert(`() => $items${marker}`);
-      else if (sharesSource(component, source, list)) out.insert(`$s${marker}`);
-      else {
-        out.insert("() => ");
-        copySource(out, component, source, list);
-      }
-      out.insert(`, $k${marker}, $fill${marker}${list.still ? ", 1" : ""});\n`);
-      for (const local of new Set(list.parts.filter(({ hears }) => hears).map(hearName))) out.insert(`${indent}${local}($t${marker}.parentNode);\n`);
-    }
-    if (finds) writeAt(out, component, source, list);
+  for (const list of component.lists) writeListFunction(out, component, source, list, flush, indent);
+}
+
+function writeListFunction(out: Splice, component: ComponentModel, source: string, list: ClientList, flush: boolean, depth: string): void {
+  const finds = findsItem(component, list);
+  const { marker } = list;
+  if (sharesSource(component, source, list)) {
+    out.insert(`${depth}const $s${marker} = () => `);
+    copySource(out, component, source, list);
+    out.insert(";\n");
   }
+  if (flush || finds) writeKey(out, component, source, list, depth);
+  if (flush && hasStarted(list)) out.insert(`${depth}let $kept${marker} = [];\n`);
+  if (flush) {
+    const forms = [list, ...list.shapes];
+    if (forms.some(({ ids }) => ids)) out.insert(`${depth}let $n${marker} = 0;\n`);
+    if (forms.some(({ ends }) => ends)) out.insert(`${depth}const $w${marker} = new Set();\n`);
+    writeFill(out, component, source, list, depth);
+    if (holdsItems(component, list)) out.insert(`${depth}let $items${marker};\n`);
+    out.insert(`${depth}const $list${marker} = $reconcile($t${marker}, `);
+    if (holdsItems(component, list)) out.insert(`() => $items${marker}`);
+    else if (sharesSource(component, source, list)) out.insert(`$s${marker}`);
+    else {
+      out.insert("() => ");
+      copySource(out, component, source, list);
+    }
+    out.insert(`, $k${marker}, $fill${marker}${list.still ? ", 1" : ""});\n`);
+    const heard = forms.flatMap((form) => [...hearing(form)].filter(([, parts]) => attachedIn(component, form).length === 0 || parts.some((part) => part.marker === form.root)).map(([local]) => local));
+    for (const local of new Set(heard)) out.insert(`${depth}${local}($t${marker}.parentNode);\n`);
+  }
+  if (finds) writeAt(out, component, source, list, depth);
 }
 
 // What a row whose item is the same still has to look at, and whether the source changed. Nothing is said of a list that looks at every row in every pass.
 function passArguments(component: ComponentModel, list: ClientList, mask: string): string {
-  const { bindings, given, mask: all, parameters, parts } = list;
-  const every = list.again || hasStarted(list) || (parameters[1]?.reads.length ?? 0) > 0 || parts.some(({ controls }) => controls) || bindings.some((binding) => binding.target.kind !== "part" && !keepsValue(binding));
+  const { given, mask: all, parameters } = list;
+  const bindings = [list, ...list.shapes].flatMap((form) => form.bindings);
+  const parts = partsOf(list);
+  const every = list.again || hasStarted(list) || (parameters[1]?.reads.length ?? 0) > 0 || parts.some(({ controls }) => controls) || bindings.some((binding) => binding.target.kind !== "part" && binding.target.kind !== "pass" && !keepsValue(binding));
   const gated = isGated(component, list);
   if (every) return gated ? `${mask} & ${given} ? -1 : ${mask}, ${mask} & ${given}` : "";
   if (gated) return `${mask} & ${all & ~given}, ${mask} & ${given}`;
   return follows(list, all) ? "" : "0";
 }
 
-export function writeClientList(out: Splice, component: ComponentModel, source: string, block: ListBlock, mask: string, outer: string): void {
-  const list = component.lists[block.list] as ClientList;
+export function writeClientList(out: Splice, component: ComponentModel, source: string, list: ClientList, blockMask: number | undefined, mask: string, outer: string): void {
   const { marker } = list;
-  const test = block.mask === undefined ? "" : `if (${mask} & ${block.mask}) `;
+  const test = blockMask === undefined ? "" : `if (${mask} & ${blockMask}) `;
   const started = hasStarted(list);
-  const run = `$list${marker}(${passArguments(component, list, mask)});\n`;
-  if (!holdsItems(component, list)) {
+  const ends = [list, ...list.shapes].some((form) => form.ends);
+  const run = `$list${marker}(${component.lists.includes(list) ? passArguments(component, list, mask) : ""});\n`;
+  if (!holdsItems(component, list) && !ends) {
     out.insert(`${outer}${test}${run}`);
     return;
   }
   const depth = outer + indent;
-  out.insert(`${outer}${test}{\n${depth}$items${marker} = `);
-  writeSource(out, component, source, list);
-  out.insert(";\n");
-  if (component.dev) out.insert(`${depth}$keys(${JSON.stringify(component.id)}, ${block.list}, $items${marker}.map($k${marker}));\n`);
+  out.insert(`${outer}${test}{\n`);
+  if (holdsItems(component, list)) {
+    out.insert(`${depth}$items${marker} = `);
+    writeSource(out, component, source, list);
+    out.insert(";\n");
+  }
+  if (component.dev) out.insert(`${depth}$keys(${JSON.stringify(component.id)}, ${listsIn(component).indexOf(list)}, $items${marker}.map($k${marker}));\n`);
   if (started) {
     out.insert(`${depth}const $ids = new Set($items${marker}.map(($x, $n) => \`\${$k${marker}($x, $n)}\`));\n`);
     out.insert(`${depth}$kept${marker} = $kept${marker}.filter(($r) => $ids.has($r[0].dataset.k) || $safe($r));\n`);
-    const moved = `(${pulls(component) ? "$pull()" : "$dirty"} & ${block.mask})`;
+    const moved = `(${pulls(component) ? "$pull()" : "$dirty"} & ${blockMask})`;
     out.insert(`${depth}if (!${moved}) {\n${depth}${indent}${run}`);
     out.insert(`${depth}${indent}$kept${marker} = $kept${marker}.filter(($r) => $r[0].parentNode || $safe($r));\n`);
     out.insert(`${depth}${indent}$kept${marker}.every(($r) => $safe($r, 1) && !${moved});\n${depth}}\n`);
   } else out.insert(`${depth}${run}`);
+  if (ends) out.insert(`${depth}$w${marker}.forEach(($r) => $r.parentNode || ($w${marker}.delete($r), $drop($r)));\n`);
   out.insert(`${outer}}\n`);
 }

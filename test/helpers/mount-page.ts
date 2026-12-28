@@ -7,7 +7,7 @@ import { libraryFiles, buildOk } from "./library.ts";
 import { removeSite, writeSite } from "./site.ts";
 
 export const mountFiles: Readonly<Record<string, string>> = {
-  "src/index.ts": `export * from "./live";\nexport * from "./plain";\nexport * from "./shared";\n`,
+  "src/index.ts": `export * from "./live";\nexport * from "./plain";\nexport * from "./shared";\nexport * from "./rows";\n`,
   "src/plain.tsx": `
 import logo from "./logo.svg";
 import { Counter } from "./live";
@@ -95,6 +95,38 @@ export const Lazy = ({ label }: { label: string }) => <div><div style="height: 5
 export function Fold({ children, start = false }: { children?: JSX.Element | string; start?: boolean }) {
   let open = $state(start);
   return <section class="fold"><button class="unfold" onClick={() => (open = !open)}>{open ? "close" : "open"}</button>{open && <div class="inside">{children}</div>}</section>;
+}
+`,
+  "src/rows.tsx": `
+const log = (what: string) => ((window as never as { log?: string[] }).log ??= []).push(what);
+function Frame({ tone = "low", children, ...props }: { tone?: string; children?: JSX.Element | string } & JSX.IntrinsicElements["div"]) {
+  return <div class="frame" data-tone={tone} {...props}>{children}</div>;
+}
+function Line({ text, onDrop }: { text: string; onDrop: () => void }) {
+  const id = $id();
+  const root = $ref<HTMLElement>();
+  let open = $state(false);
+  $effect(() => {
+    root.dataset.text = text;
+    log("start " + text);
+    return () => log("end " + root.id);
+  });
+  return <section id={id} ref={root}><button class="open" onClick={() => (open = !open)}>{text}</button>{open ? <i>{text}</i> : <b>shut</b>}<button class="drop" onClick={onDrop}>Drop</button></section>;
+}
+export function Lines({ start }: { start: string[] }) {
+  let names = $state(start);
+  let tone = $state("low");
+  return (
+    <div class="lines">
+      <button class="more" onClick={() => { names = ["c", ...names, "d", "e"]; tone = "high"; }}>More</button>
+      {names.map((name) => (
+        <Frame key={name} tone={tone}>
+          <Line text={name} onDrop={() => (names = names.filter((other) => other !== name))} />
+          <aside>{[...name].map((letter, at) => <kbd key={at}><Frame tone={letter}>{letter}</Frame></kbd>)}</aside>
+        </Frame>
+      ))}
+    </div>
+  );
 }
 `,
   "src/mark.client.ts": `

@@ -1,5 +1,5 @@
 import { sideOf } from "../analyse/branches.ts";
-import type { Assignment, Binding, ComponentModel, FlushBlock, Range, Run, StateVariable, Wait } from "../analyse/model.ts";
+import type { Assignment, Binding, ClientList, ComponentModel, FlushBlock, Range, Run, StateVariable, Wait } from "../analyse/model.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
@@ -50,7 +50,7 @@ export function writeValue(out: Splice, component: ComponentModel, source: strin
   out.insert('].filter(Boolean).join(" ")');
 }
 
-function writePush(out: Splice, component: ComponentModel, source: string, group: readonly Binding[], el: string, depth: string): void {
+export function writePush(out: Splice, component: ComponentModel, source: string, group: readonly Binding[], el: string, depth: string): void {
   const slots = new Map(group.flatMap((binding) => (binding.target.kind === "pass" ? [[binding.target.slot, { binding, text: binding.target.text }] as const] : [])));
   out.insert(`${depth}$push(${el}, [`);
   for (let slot = 0; slot <= Math.max(...slots.keys()); slot += 1) {
@@ -174,7 +174,7 @@ export function writeBlocks(out: Splice, component: ComponentModel, source: stri
     } else if ("sides" in block) {
       writeConditionalBlock(out, component, source, block, mask, depth);
     } else if ("list" in block) {
-      writeClientList(out, component, source, block, mask, depth);
+      writeClientList(out, component, source, component.lists[block.list] as ClientList, block.mask, mask, depth);
     } else if (block.mask === undefined) {
       writeBlock(out, component, source, block.bindings, depth);
     } else {

@@ -3,6 +3,7 @@ import { isJsxElement, isJsxExpression, isJsxSelfClosingElement, isMapCallback, 
 import { hostElementOf, isFunctionLike } from "./components.ts";
 import { attempt, type ComponentWork, contains, type HostElement, rangeOf, refuse, rootedComponents, type Work } from "./index.ts";
 import { failedIn } from "./failed.ts";
+import type { ClientListForm } from "./lists.ts";
 import type { MarkedElement } from "./model.ts";
 import { numberPart } from "./parts.ts";
 import { hostNames } from "./tags.ts";
@@ -77,6 +78,10 @@ export function rowPlaceOf(work: Work, component: ComponentWork, row: Node, elem
   return { count: "one", scope: scope !== undefined && contains(row, scope) ? scope : undefined, each: "one" };
 }
 
+// The innermost row that holds an element.
+export const rowAround = (forms: readonly ClientListForm[], element: Node): ClientListForm | undefined =>
+  forms.filter(({ row }) => contains(row, element)).reduce<ClientListForm | undefined>((inner, form) => (inner === undefined || contains(inner.row, form.row) ? form : inner), undefined);
+
 export function numberMarkers(work: Work): void {
   for (const component of rootedComponents(work)) attempt(() => {
     const { syntax } = component;
@@ -99,14 +104,16 @@ export function numberMarkers(work: Work): void {
     const sorted = [...elements].filter((element) => !failedIn(component, element)).sort((a, b) => a.getStart() - b.getStart());
     sorted.forEach((element, marker) => {
       syntax.marked.set(element, marker);
-      const list = lists.find(({ site }) => site === element)?.model;
-      if (list !== undefined) {
-        const { scope } = placeOf(work, component, element);
-        list.marker = marker;
-        list.scope = scope === undefined ? undefined : syntax.marked.get(scope);
+      const row = rowAround(lists, element);
+      const forms = lists.filter(({ site }) => site === element);
+      if (forms.length > 0) {
+        const { scope } = row === undefined ? placeOf(work, component, element) : rowPlaceOf(work, component, row.row, element);
+        for (const { model } of forms) {
+          model.marker = marker;
+          model.scope = scope === undefined ? undefined : syntax.marked.get(scope);
+        }
         return;
       }
-      const row = lists.find((form) => contains(form.row, element));
       const { count, scope, each } = row === undefined ? placeOf(work, component, element) : rowPlaceOf(work, component, row.row, element);
       const index = row === undefined ? syntax.loopIndex.get(element) : undefined;
       const marked: MarkedElement = {
@@ -125,10 +132,13 @@ export function numberMarkers(work: Work): void {
     });
     for (const { part, element } of syntax.bindings) if (part !== undefined) part.marker = syntax.marked.get(element) ?? -1;
     for (const [binding, found] of syntax.bindingFor) binding.element = syntax.marked.get(found.element) ?? -1;
-    for (const [given, element] of syntax.givenFor) given.element = syntax.marked.get(element) ?? -1;
+    for (const [given, element] of syntax.givenFor) {
+      given.element = syntax.marked.get(element) ?? -1;
+      given.list = rowAround(lists, element)?.model.marker;
+    }
     for (const [handler, found] of syntax.handlerFor) {
       handler.element = syntax.marked.get(found.element) ?? -1;
-      handler.list = lists.find(({ row }) => contains(row, found.element))?.model.marker;
+      handler.list = rowAround(lists, found.element)?.model.marker;
     }
     for (const ref of component.refs) {
       if (ref.reads.length > 0) ref.elements = ref.placed.map(({ element }) => syntax.marked.get(element) ?? -1);
