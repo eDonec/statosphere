@@ -84,6 +84,8 @@ StatoSphere has a feature for each of these. Read its topic before you write you
 - A request with loading, errors and refresh: `data`
 - Search, sorting and pages of a list that is complete without script: `lists`
 - Code for an element that needs no component, and widgets of others: `effects`
+- An event that a widget or your own code dispatches, handled in JSX like `onClick`: `events`
+- A width, a position or a colour that follows state: `styles`
 - Many pages from one file, feeds, a sitemap, JSON files, redirects, fetching pages ahead: `pages`
 - A policy for what the page may load, files for the host, a limit on script size: `hosting`
 - Pages that a program writes from stored content, a live preview of them, components for several sites: `library`

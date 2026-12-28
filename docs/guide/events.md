@@ -92,7 +92,7 @@ export function Picker() {
 
 ## Events of your own
 
-Dispatch a `CustomEvent` whose name is in lower case, and declare its handler once in a `.d.ts` or a module of the site.
+A `CustomEvent` whose name is in lower case is handled in JSX like any other, whether your code dispatches it or a widget that others wrote. Declare its handler once, in a `.d.ts` or a module of the site: `cartadd` is `onCartAdd`.
 
 ```tsx
 declare global {
