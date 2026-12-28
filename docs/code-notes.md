@@ -96,22 +96,33 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Analyse
 
-- `refuseNamed` in `analyse/index.ts` makes one walk in source order and throws a plain `Error`, with no `SS` code, at the first refused node, so a module with several refused constructs reports the first one.
-  It takes the place of M0's `refuseLaterFeatures` and keeps its rune detection by `runeOf`.
-  `$id` and `$dev` are not refused, and neither is a spread attribute, except where `analyse/spreads.ts`, `lists.ts` and `parts.ts` say so.
-- Every named refusal goes through `refuse(work, node, what)` in `analyse/index.ts`, so the text has one form; refusal 9 alone throws its own text, "A declaration named `$x` is not compiled: names that start with `$` are reserved for the compiler in a module with a live component.", because no milestone lifts it.
-  `test/analyse.test.ts` holds one case for each, with the exact location.
-- `analyse` returns as soon as a step reports an error, so one mistake does not cascade into other codes; the plugin and `test/helpers/emit.ts` then pass `model: undefined` to `emitServer`, which compiles the module as M0 did and still reports `SS1010` and `SS1011`.
+- A form that is not compiled and has no code of its own is `SS1900`. `reportForm(work, node, what, why, fix)` in `analyse/index.ts` reports it; `refuse` does so and then leaves, by throwing the private `Refusal`.
+  Only `attempt` catches a `Refusal`, and it catches nothing else. A stage calls it for each component, node or list it handles, `guarded` wraps the visitor of a walk, and `stage` is the last net, so one refusal hides nothing beside it.
+  The fix names the form that compiles, with the author's own names where they are at hand. A state that cannot be reached is a plain `Error`.
+- `analyse` goes on after an error, and its later stages report what is independent of it. What follows from an error is kept quiet by marks that the place of the error leaves, all in `analyse/failed.ts`:
+  - a name whose declaration has an error is `Own` kind `failed` (`failNames`), and `spreadFailure` passes that on to every name computed from it; a stage that finds one says nothing of it;
+  - a node in `syntax.failed` makes `regionOf` answer `failed` for everything inside it;
+  - `work.failed` holds the names, tags, calls and refs of the module that came from React or from a tag with an error.
+  `add` also drops a second error with exactly the range of an earlier one.
+  When a new refusal shows a second code in its fixture, mark the failed place; never filter codes by name.
+- Two places of `analyse` still stop after an error. A component with more than 31 states stops the module, because two states would share a bit and every mask would be wrong. `setNested` and the stages from `findControls` to `setIds` are skipped after any error: they complete the model for the emitters, which do not run, and report nothing.
+- `stage` drops an exception that is not a `Refusal` only when the module already has an error and the TypeScript session has not restarted during the stage: a later stage then works on a model with holes. In a module with no error every exception passes, which `test/analyse.test.ts` holds ("an exception inside a stage").
+  The plugin and `test/helpers/emit.ts` pass `model: undefined` to `emitServer` after an error, which still reports `SS1010` and `SS1011`.
+- `SS1020` is found by `analyse/react.ts` before the components are read: the import of a known name, a member through a default or namespace import, or a call of a known hook that no declaration provides (asked in one `session.declarations` request, sent only when the module has such a call). One report for each name.
+  A function of the module that calls one is itself a failed name, so its callers are quiet too, and an export made with React is a `RefusedFact` in `facts.ts`, so the modules that import it are.
+  The table `known` holds what takes the place of each name, and builds the fix from the author's call when it has the usual form.
+- A function with a capitalised name, or the default export of a page, that calls `$state`, `$effect`, `$client` or `$resource` and holds no JSX is a component that returns no element, `SS1001` (`findHeadless` in `components.ts`). Under any other name the call is the `SS1900` of its rune.
+- JSX in a handler, a `$effect` or `$client` function or a client function is `SS1134` at the outermost JSX (`findClientJsx` in `captures.ts`), found from syntax and region, before the captures.
 - Request A (`session.declarations`) is one call over every identifier of the module that `identifiersIn` returns (types, property names and declaration names left out), not only the candidates the milestone lists, because module-scope reach needs the names inside reached module-scope statements and a second request per module is not allowed.
   A declaration is in the module's own file exactly when its `DeclarationSite.start` is defined; a declaration in a file under `/@types/node/` is the class `node`, and so is a name imported from a `node:` specifier (`isNodeModule` in `captures.ts`).
   A name imported from a bare built-in name such as `events` is `bundled`, because an installed package of that name may satisfy it (SPEC 8.8); the client build decides.
 - `regionOf` in `classify.ts` gives the part of a component a node sits in: an inline handler, the function of a `$effect` or `$client` call (`lifecycle`), a body function, a JSX expression, a `$derived` or `$state` argument, or a top-level statement of the body, and whether a function boundary lies between.
   A JSX expression is client code only when it is a binding, that is when it reads state or a derived constant, directly or through body functions it calls.
   A `style` object literal of plain entries is client code only in the entries that read state (`BindingSyntax.parts`, set by `styleParts` in `classify.ts`), because only those get a statement; `isClientRegion` takes the node so a read in another entry is server code and is not captured.
-- A use of state in a position the allow-list rule does not list, and that no `SS` code or named refusal covers (state read in a server-only body function, or in another state's initialiser), is refused with `refuse(...)`, "A read of `<name>` in this position", ending "is not supported." (D44).
-  The same ending covers a text binding whose parent is neither a host element nor a component (a fragment), and client code that reads a name imported from `statosphere` other than through `raw()`, which is `SS1031`.
+- A use of state in a position the allow-list rule does not list, and that no `SS` code or named refusal covers (state read in a server-only body function, or in another state's initialiser), is `SS1900`, "A read of `<name>` in this position" (D44).
+  `SS1900` also covers a text binding whose parent is neither a host element nor a component (a fragment), and client code that reads a name imported from `statosphere` other than through `raw()`, which is `SS1031`.
 - `SS1104` and `SS1105` also cover a derived constant read where state may not be read; `SS1100` also covers a `$state` declared with a destructuring pattern, whose fix names `value`, and a `$state` or `$derived` call inside no component function (module scope, or a function that is not a component, such as a lower-case one that returns JSX), found by `readState` in one walk of the module.
-- An `on*` attribute on a host element inside no component function is refused by `refuseOutsideHandlers` in `analyse/index.ts`, "An `<name>` handler outside a component function", ending "is not supported.", right after the components are found.
+- An `on*` attribute on a host element inside no component function is refused by `refuseOutsideHandlers` in `analyse/index.ts`, "An `<name>` handler outside a component function" (`SS1900`), right after the components are found.
 - `checkPositions` in `classify.ts` runs `checkBindingRegion` (outside the `return`, a `.map()` source, a JSX expression that holds JSX and is not a branch, a component attribute) on a read of state, on a read of a derived constant whose mask is not zero and on a call of a body function whose closed `reads` mask is not zero, whenever it sits in a JSX expression, so reading state through either is refused where reading it directly is.
 - A client function may be named as a value in client code, which also makes the named function client code; in code the build evaluates it is refused (`checkPositions` in `classify.ts`), except as the whole value of an `on*` attribute of a component, which gives it as a handler (`findGiven` in `events.ts`). A body function no client code reaches may still be passed as a value in server code.
 - A body function is a client function when a handler, a binding, a derived constant client code reads or another client function calls it by name; `markClientCode` in `classify.ts` walks outwards from the handlers and bindings, marks each function it reaches and records every read of a derived constant it meets, then walks that constant's initialiser in turn.
@@ -345,7 +356,7 @@ Terms are defined in `SPEC.md` section 3.
   The parameter list is parenthesised when the character before `parameters.pos` is `(`.
 - Every component function records its use, whether or not its module imports CSS, because CSS can reach a component module through a module with no component (`moduleCss` in `src/build/css-graph.ts`).
   `$ctx.used($file);` goes right after a block body's `{`, on its own line with the first statement's indentation when that statement starts a line; an expression body becomes `($ctx.used($file), <body>)`.
-- `emitServer` no longer refuses constructs of later milestones: `analyse` runs before it, in the plugin and in `test/helpers/emit.ts`, and throws those refusals (see "Analyse").
+- `emitServer` no longer refuses constructs of later milestones: `analyse` runs before it, in the plugin and in `test/helpers/emit.ts`, and reports them as `SS1900` (see "Analyse"). Three forms are found only here, and are `SS1900` as well: `$id()` outside a component, a rest parameter, and a `<textarea>` with both `value` and children.
   A spread attribute on a component is compiled as an object spread.
 - A spread on a host element is one object literal given to `$s`, or to `$w` when the element has no children of its own, since the object may hold them. Attributes before the last spread go into the literal, where a later one wins; those after it are written as ever, and their names are set to `undefined` in the literal, so no name is written twice: a parser keeps the first of two, and the last must win. `$w` also gets what goes with those children: the `$data` of a root with an island, the written `value` of a `<select>` or `<textarea>`, and the token of `<head>`. A component with such an element counts as one that holds others (`mayGiveChildren` in `components.ts`), whatever the type of the object, since the object may hold more than its type names.
 - JSX outside every component function has no `$ctx`, so a helper that takes it is called through `$y(helper, …, $at, …)`: the arguments are evaluated at once, and `$at` becomes the context when the HTML around it is written. Only `$id()` is still refused there. The outermost element also notes its module (`$f`), so that its stylesheet reaches the page. In a module that imports `statosphere/test` such JSX is wrapped in `$j(($ctx) => …)` instead, which `render` calls with its context; JSX inside a function nested in a component is inside it.
@@ -418,7 +429,7 @@ Terms are defined in `SPEC.md` section 3.
 - `SS2001` is about whole files, so it is reported at offset 0 of the later file, with an empty range.
 - `SS1010` is checked on host elements only, against `reactAttributeNames` in `html-tables.ts`, and its range is the attribute's name; its fix is the attribute as written with the HTML name in place of the React one.
   A name not in that table is left alone, upper-case letters or not.
-- `SS1013` is reported on the tag's name in the opening tag, once per tag; analyse stops there when the type is wrong, so other errors of the module show after it is fixed.
+- `SS1013` is reported on the tag's name in the opening tag, once per tag; the tag is then a failed one, so nothing that depends on which element it is gets reported.
   An import that does not resolve gives its component an error type, so `<Card>` from it is `SS1013` beside the resolver's own error.
 - `SS1011` covers the children that remain after JSX whitespace is removed, so `<br></br>` is not reported and `<br> </br>` is; its range runs from the first child to the last.
 - Emit goes on after `SS1010` or `SS1011`, so one run reports every such attribute and element in a module.
@@ -446,11 +457,16 @@ Terms are defined in `SPEC.md` section 3.
   A probe with no errors is never returned: for a dependency with `"browser": { "fs": false }` it holds the non-absolute path `fs`, which esbuild refuses from a plugin, so the hook returns `undefined` and esbuild resolves the import itself, bundling an installed package and giving a disabled module its empty module, as a plain browser build does.
   `nodeImport` passes a bare specifier as the second argument of `ss1134.fix`, whose fix then says to install a browser package of that name or remove the import; every other `SS1134` keeps the fix that says to read the value into a local.
   Because the client build finds it, `stato build` reports an unsatisfied bare built-in only for a live component some page renders; `stato check` passes every live component to `buildClient`, so it covers them all.
+- `SS1151` is found in `readLifecycle` too: `$effect` or `$client` with anything but one function written in place. A second argument that is an array has a message of its own, since it is what React takes.
+- The fix of `SS1301` is completed in the types step (`setKeyFixes` in `analyse/lists.ts`): the item itself when its type is a string or a number, else the first of its fields `id`, `key`, `slug` and `name` that is one. The items join the one batched type request, and `Queries.names` reads only what `prime` fetched.
+  With no such type or field the fix names none, because a guessed key would be wrong.
+- A control bound to a value of the wrong type is `SS1142` alone: `checkControls` returns the first values it covers, and `checkCaptureTypes` leaves them out of `SS1131`.
+- One module can be compiled for several builds and rows, so `record.diagnostics` in `plugin.ts` keeps one report for each file, code and start.
 - `SS1150` is found in `readLifecycle` from syntax alone, before anything needs a type: each `return` with a value at the body's own level, or the function an expression body is, with parentheses, `as`, `satisfies` and `!` around it removed (`unwrapAll`).
   A returned call must still run, so its fix keeps the expression as a statement; only a literal or a name is safe to delete.
   TypeScript does not report these: `$client` takes `(() => void) | (() => Promise<void>)`, and a function that returns something is assignable to one that returns `void`.
   `() => void | Promise<void>` would not do: `void` in a union loses that rule, so an expression body such as `() => items.push(1)`, which SPEC 10.1 allows, would be a type error.
-- A resource outside the forms of SPEC 12.4 is refused by position with no `SS` code; `SS1102` on `r.value` has a fix of its own (`memberFix` in `analyse/state.ts`), because a member cannot be assigned.
+- A resource outside the forms of SPEC 12.4 is `SS1900`, by position; `SS1102` on `r.value` has a fix of its own (`memberFix` in `analyse/state.ts`), because a member cannot be assigned.
 
 ## Render
 
