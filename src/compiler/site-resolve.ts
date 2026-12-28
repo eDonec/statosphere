@@ -47,6 +47,8 @@ export interface SiteResolve {
   loads(module: ModuleAddress): boolean;
   // What a plugin gives for a module, called once for this and for esbuild between two calls of `forget`.
   script(module: ModuleAddress): Promise<PluginScript | undefined>;
+  // Changes what a plugin gives esbuild for a module.
+  transform(change: (module: ModuleAddress, result: OnLoadResult) => Promise<OnLoadResult | undefined>): void;
   // The files and folders that plugins asked esbuild to watch since the last `forget`.
   watched(): { files: ReadonlySet<string>; folders: ReadonlySet<string> };
   forget(): void;
@@ -72,6 +74,7 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
   };
 
   const loaded = new Map<LoadCallback, Map<string, Loading>>();
+  let change: Parameters<SiteResolve["transform"]>[0] | undefined;
   const files = new Set<string>();
   const folders = new Set<string>();
   const watch = (result: OnLoadResult | OnResolveResult | null | undefined): void => {
@@ -109,7 +112,8 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
           build.onLoad(options, async (args) => {
             const result = await read(args);
             watch(result);
-            return result;
+            if (change === undefined || result?.contents === undefined || !isScript(result.loader ?? "js")) return result;
+            return (await change({ path: args.path, namespace: args.namespace || "file", suffix: args.suffix, pluginData: args.pluginData }, result)) ?? result;
           });
           own.readers.push({ ...options, plugin: plugin.name, read });
         },
@@ -167,6 +171,9 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
         return isScript(loader) ? { plugin, text: typeof contents === "string" ? contents : new TextDecoder().decode(contents), loader, resolveDir } : undefined;
       }
       return undefined;
+    },
+    transform(given) {
+      change = given;
     },
     watched: () => ({ files, folders }),
     forget() {

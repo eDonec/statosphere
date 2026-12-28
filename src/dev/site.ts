@@ -22,6 +22,7 @@ import ss4005 from "../compiler/diagnostics/ss4005.ts";
 import ss4006 from "../compiler/diagnostics/ss4006.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
 import { type Compiled, configErrorSource, createSiblingCache, isSiteModule, isTyped, locatedText, publicPath, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
+import { markWritten } from "../compiler/plugin-modules.ts";
 import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session, type SessionOptions } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
@@ -398,7 +399,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
           const rendered = await renderer.page(route, params);
           if (rendered === undefined) return undefined;
           const { usage } = rendered;
-          report(usage.diagnostics);
+          report(markWritten(usage.diagnostics, build.server.models));
           const layout = rootLayoutOf(build.config, root, build.routes);
           const finalise = (src?: string): string => {
             const result = finalisePage(rendered.html, usage, {
@@ -480,6 +481,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         end: range.end,
         message,
         fix,
+        ...(analysis.written === undefined ? {} : { written: { plugin: analysis.written.plugin, source: analysis.source } }),
       };
       const text = format(diagnostic, analysis.source);
       options.log(text);

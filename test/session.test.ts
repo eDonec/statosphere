@@ -100,6 +100,63 @@ describe("TypeScript session", () => {
     });
   });
 
+  test("a module no file holds has a tree, and types while it is included, also after an edit, a new file and a restart", async () => {
+    const p = project("provided");
+    const module = join(p.root, "site:kit");
+    const name = join(p.root, "kit.ts");
+    let compiler: ChildProcess | undefined;
+    const session = openSession(p.config, {
+      createApi: (cwd) => {
+        const api = startApi(cwd);
+        compiler = (api as unknown as { client: { channel: { child: ChildProcess } } }).client.channel.child;
+        return api;
+      },
+    });
+    const typeOf = (file: string, text: string): string => {
+      const [node] = nodesWithText(session.tree(file), new RegExp(`^${text}$`));
+      assert.ok(node);
+      return session.types([node]).map((type) => session.typeToString(type)).join();
+    };
+    const give = (text: string): boolean => session.provide(module, { text, loader: "ts" });
+    const text = 'import { answer } from "./src/a.ts";\nexport const given = answer();\n';
+    try {
+      assert.equal(give(text), true);
+      assert.equal(give(text), false);
+      assert.equal(session.tree(module).text, text);
+      const files = session.files();
+      session.include(new Map([[module, name]]));
+      assert.equal(typeOf(module, "given"), "number");
+      assert.equal(typeOf(p.b, "result"), "number");
+      assert.deepEqual([...session.files()].sort(), [...files].sort());
+
+      writeFileSync(p.a, 'export function answer() {\n  return "a";\n}\n');
+      session.changed([p.a]);
+      assert.equal(typeOf(module, "given"), "string");
+
+      const added = join(p.root, "src", "added.ts");
+      writeFileSync(added, "export const answer = (): boolean => true;\n");
+      session.changed([], [added]);
+      assert.equal(typeOf(added, "answer"), "() => boolean");
+      give(text.replace("a.ts", "added.ts"));
+      session.include(new Map([[module, name]]));
+      assert.equal(typeOf(module, "given"), "boolean");
+
+      assert.ok(compiler);
+      const ended = once(compiler, "exit");
+      compiler.kill("SIGKILL");
+      await ended;
+      assert.equal(typeOf(module, "given"), "boolean");
+
+      session.include(new Map([[module, undefined]]));
+      assert.match(session.tree(module).text, /added/);
+      assert.equal(typeOf(p.b, "result"), "string");
+      assert.equal(session.provide(module, undefined), true);
+      assert.throws(() => session.tree(module), /is not part of the project/);
+    } finally {
+      session.close();
+    }
+  });
+
   test("types returns one type per node, in order, for 50 nodes in one call", () => {
     const p = project("types");
     withSession(p.config, (session) => {

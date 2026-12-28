@@ -71,6 +71,8 @@ export interface Diagnostic {
   end: number;
   message: string;
   fix?: string;
+  // Where a plugin of the site wrote the module: its name, and the text the offsets are of.
+  written?: { plugin: string; source: string };
 }
 
 export interface DiagnosticDefinition<Args extends readonly unknown[] = readonly unknown[]> {
@@ -171,7 +173,8 @@ export function location(sourceText: string, file: string, offset: number): stri
   return `${file}:${line}:${column}`;
 }
 
-export function format(diagnostic: Diagnostic, sourceText: string): string {
+export function format(diagnostic: Diagnostic, fileText: string): string {
+  const sourceText = diagnostic.written?.source ?? fileText;
   const start = Math.min(Math.max(diagnostic.start, 0), sourceText.length);
   const line = lineAt(sourceText, start);
   const column = start - line.start + 1;

@@ -16,8 +16,8 @@ const indent = (text: string): string =>
     .map((line) => `  ${line}`)
     .join("\n");
 
-export function print({ code, file, message, fix }: Diagnostic, line: number, column: number, frame: readonly string[] = []): string {
-  const out = [`${code}  ${file}:${line}:${column}`, "", ...frame, indent(message), ""];
+export function print({ code, file, message, fix, written }: Diagnostic, line: number, column: number, frame: readonly string[] = []): string {
+  const out = [`${code}  ${file}:${line}:${column}${written === undefined ? "" : ` in what the plugin "${written.plugin}" writes`}`, "", ...frame, indent(message), ""];
   if (fix !== undefined) out.push(`  Fix:  ${fix.replaceAll("\n", "\n        ")}`, "");
   out.push(`  Docs: ${guideCommand(code)}`, `        ${docsLink(code)}`, "");
   return out.join("\n");

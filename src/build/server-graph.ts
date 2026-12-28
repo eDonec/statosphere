@@ -16,6 +16,7 @@ import {
   toRootPath,
   type SiblingCache,
 } from "../compiler/plugin.ts";
+import { isPlainFile } from "../compiler/plugin-modules.ts";
 import { createSiteResolve, type SiteResolve } from "../compiler/site-resolve.ts";
 import { withSourceMap } from "../compiler/sourcemap.ts";
 import { createQueries } from "../compiler/ts/queries.ts";
@@ -26,7 +27,7 @@ import type { SourceRoot } from "../compiler/source-packages.ts";
 import { discoverRoutes } from "../router/discover.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
 import { createModuleStore, type ModuleStore } from "./module-store.ts";
-import { createStackMap, type StackMap } from "./stack-map.ts";
+import { createStackMap, type StackMap, writtenPrefix } from "./stack-map.ts";
 
 export interface ServerBuild {
   inputs: ReadonlySet<string>;
@@ -184,8 +185,12 @@ export function createServerGraph(
     const codes = new Map(record.codes);
     const ranges = new Map(record.ranges);
     const sources = new Map([...models].map(([file, { source }]) => [file, source]));
+    const nameIn = (file: string): string => {
+      const address = models.get(file)?.written?.address;
+      return address === undefined || isPlainFile(address) ? basename(file) : writtenPrefix + file;
+    };
     return (sourceMaps: boolean): ReturnType<typeof statoPlugin> => {
-      const written = new Map([...codes].map(([file, code]) => [file, sourceMaps ? withSourceMap(basename(file), sources.get(file) ?? "", code, ranges.get(file) ?? []) : code]));
+      const written = new Map([...codes].map(([file, code]) => [file, sourceMaps ? withSourceMap(nameIn(file), sources.get(file) ?? "", code, ranges.get(file) ?? []) : code]));
       return statoPlugin({ ...pluginOptions, siteResolve: site, record: emptyRecord(), models: new Map(), written });
     };
   };
