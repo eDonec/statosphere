@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import { isVisitsFile, parseCommandLine } from "../src/cli/args.ts";
 import { main } from "../src/cli/main.ts";
 import { loadConfig } from "../src/config/load.ts";
@@ -260,6 +262,24 @@ test("a stato.config.ts written in TypeScript loads", async () => {
   const cache = join(root, "node_modules", ".cache", "statosphere");
   assert.deepEqual(existsSync(cache) ? readdirSync(cache) : [], []);
   await assert.rejects(loadConfig(root, "missing.config.ts"), /missing\.config\.ts/);
+});
+
+test("two threads of one process load a config from files of their own", async () => {
+  const root = join(repoRoot, ".tmp", "config-threads");
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, "stato.config.ts"), 'globalThis.loadedFrom = import.meta.url;\nexport default { site: "https://example.com" };\n');
+  const load = new URL("../src/config/load.ts", import.meta.url).href;
+  const code = `import(${JSON.stringify(load)}).then(({ loadConfig }) => loadConfig(${JSON.stringify(root)})).then(() => require("node:worker_threads").parentPort.postMessage(globalThis.loadedFrom));`;
+  const loadedFrom = async (): Promise<unknown> => {
+    const worker = new Worker(code, { eval: true });
+    const [file] = await once(worker, "message");
+    await worker.terminate();
+    return file;
+  };
+  const [first, second] = [await loadedFrom(), await loadedFrom()];
+  assert.match(String(first), /config-/);
+  assert.notEqual(first, second);
 });
 
 test("a config without a default export is refused", async () => {

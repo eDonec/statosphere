@@ -19,6 +19,10 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A command in a project where `statosphere` is not installed says so, instead of listing type errors.
 - A live component may import `statosphere/mount`, so an editor can be a page of a site.
 - `npx create-stato-site` writes an `AGENTS.md` for coding agents, and a `CLAUDE.md` that includes it.
+- Tests that load the config in several threads of one process, as Vitest does with the pool `threads`, no longer fail now and then with "has no default export" or `ENOENT`.
+
+## 0.3.0 (2026-12-28)
+
 - A component takes handlers: `<Button onClick={() => count++}>`. It may call one, attach it to an element or pass it on. `SS1201` is retired.
 - `{...rest}` and `{...props}` may hold props that follow state, on an element and on a component.
 - A live component may return another component: `<IconButton>` that returns `<Button {...props} />`. Each keeps its own state and handlers.
@@ -29,6 +33,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - The build report and `?explain` name every component that shares an element.
 - `data-b` and names that start with `data-p-` are reserved for the compiler. A site that writes one by hand gets `SS1012`.
 - A budget that is exceeded is a warning (`SS2060`) and no longer fails the build. A script that relied on the failure must read the diagnostics.
+- The starters of `create-stato-site` have new colours, those of www.statosphere.dev, and motion. A site made earlier does not change.
 
 ## 0.2.1 (2026-12-27)
 

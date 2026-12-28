@@ -2833,7 +2833,7 @@ The answers below belong to Milestone 13. The first four are the owner's (2026-1
 - **What a version may change before 1.0.** A minor version may change behaviour and output, a patch version only corrects. A diagnostic code keeps its meaning in both ([26](#26-milestones)).
 - **Where the guides are.** On www.statosphere.dev, under `/docs`, and not in `docs/`: the owner's decision of 2026-12-27. The files they show are in `examples/guides/` ([26](#26-milestones)).
 - **What a release waits for.** The whole gate, a page for each diagnostic, guides that show the code the tests build, and dated notes in `CHANGELOG.md` ([26](#26-milestones)).
-- **The release.** A tag is published by trusted publishing, and by a token until npm trusts the workflow. CI installs the packed package on Linux and Windows on every push. It does not on macOS, the owner's decision of 2026-12-27: GitHub often had no macOS machine, which held up every pull request and the release of `0.1.0`. The package passed there each time the test ran, last on `0.1.0`.
+- **The release.** A tag is published by trusted publishing, and no token is stored. CI installs the packed package on Linux and Windows on every push. It does not on macOS, the owner's decision of 2026-12-27: GitHub often had no macOS machine, which held up every pull request and the release of `0.1.0`. The package passed there each time the test ran, last on `0.1.0`.
 - **The licence.** `LICENSE` names eDonec as the holder.
 
 The owner gave the answers below on 2026-12-27.

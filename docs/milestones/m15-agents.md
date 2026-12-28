@@ -73,7 +73,7 @@ None in `SPEC.md` 28.1.
 | `.claude/CLAUDE.md` | Delete | Moved to `AGENTS.md` |
 | `.claude/hooks/session-context.sh` | Modify | It printed 111 KB, of which 2 KB arrived |
 | `evals/agents/scenarios/`, `run.ts`, `grade.ts`, `grading.ts`, `audit.ts`, `results.md` | Create | The exit test |
-| `test/guide.test.ts`, `test/check.test.ts` | Create | |
+| `test/guide.test.ts`, `test/check.test.ts`, `test/inspect.test.ts` | Create | |
 | `package.json` | Modify | `docs/guide` in the package, `npm run notes` |
 
 ## Diagnostics and fixtures

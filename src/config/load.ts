@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { threadId } from "node:worker_threads";
 import { build } from "esbuild";
 import type { ResolvedConfig } from "./define.ts";
 import { folderOf, packageOf } from "./library.ts";
@@ -45,7 +46,7 @@ export async function readConfig(root: string, configPath?: string): Promise<{ c
   const hash = createHash("sha256").update(code).digest("hex").slice(0, 16);
   loads += 1;
   const cache = join(resolve(root), "node_modules", ".cache", "statosphere");
-  const bundled = join(cache, `config-${hash}-${process.pid}-${loads}.mjs`);
+  const bundled = join(cache, `config-${hash}-${process.pid}-${threadId}-${loads}.mjs`);
   await mkdir(cache, { recursive: true });
   await writeFile(bundled, code);
   let module: { default?: unknown };
