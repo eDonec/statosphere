@@ -10,6 +10,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - `.md` files are served as `text/markdown`.
 - A build writes its files several at a time.
 - A component may pass on a value that depends on whether it was given a handler, `const chosen = $derived(onPick ? value : own)` and `<Part text={chosen} />`. It was refused as state that arrives "by a way the compiler does not follow".
+- What client code reads may be nested to any depth, such as `{ booked: [{ dayOfWeek: [0, 6] }] }`. A fourth level was `SS1131`.
 
 ## 0.4.0 (2026-12-28)
 

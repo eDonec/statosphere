@@ -501,7 +501,7 @@ describe("TypeScript session, names and type walks", () => {
         flag: "yes",
         maybe: "yes",
         big: "no",
-        deep: "no",
+        deep: "yes",
         missing: "no",
       });
       assert.equal(queries.shape(field(all, "literal")), "string");
@@ -531,7 +531,13 @@ interface Props {
   mixed: { id: string } & { day: Date };
   frozen: Readonly<Date>;
   cards: Omit<Card, "day">[];
+  rules: Record<string, { days: { of: number[] }[] }[]>;
+  tree: { top: Branch };
+  leaf: { on: Branch; date: any };
+  grows: Grows<string>;
 }
+interface Branch { name: string; inner: Branch[] }
+interface Grows<T> { value: T; next: Grows<T[]> | null; other: Grows<{ of: T }> | null }
 export function f(p: Props, local: number, top: number, readFileSync: number, undeclared: number) {
   return [p, local, top, readFileSync, document, undeclared];
 }
@@ -552,7 +558,11 @@ export function f(p: Props, local: number, top: number, readFileSync: number, un
         dates: "no",
         mixed: "no",
         frozen: "no",
-        cards: "no",
+        cards: "yes",
+        rules: "yes",
+        tree: "no",
+        leaf: "unknown",
+        grows: "no",
       });
       assert.equal(queries.bounded(field(all, "joined")), false);
       const obstacle = (name: string): readonly [string | undefined, string | undefined] => {
@@ -561,7 +571,8 @@ export function f(p: Props, local: number, top: number, readFileSync: number, un
       };
       assert.deepEqual(obstacle("late"), [".day", "Date"]);
       assert.deepEqual(obstacle("dates"), ["[…]", "Date"]);
-      assert.deepEqual(obstacle("cards"), ["[].steps[]", undefined]);
+      assert.deepEqual(obstacle("tree"), [".top.inner[]", undefined]);
+      assert.deepEqual(obstacle("grows"), ["", undefined]);
       assert.deepEqual(obstacle("pick"), [undefined, undefined]);
     });
   });
