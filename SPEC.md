@@ -1546,7 +1546,7 @@ export function Value() {
 
 - A context follows when some provider of it in the site has a value that reads state, a derived constant, a live prop, a handler a parent gives, a store, a resource, a live context or another context that follows, outside JSX. The compiler finds those providers, as it finds the parents of a live prop ([8.12](#812-live-props)). A context that no provider makes follow compiles as before.
 - It then has the forms and the browser code of a live context ([13.2](#132-live-context)): the value that follows is an object literal (`SS1400`), and a live consumer reads `const bar = $use(Bar)` and `bar.field`. A pattern and any other use of `bar` are refused ([section 26](#26-milestones)).
-- Its fields are read-only for consumers (`SS1401`), a `$state` of the provider included.
+- Its fields are read-only for consumers (an assignment is `SS1900`), a `$state` of the provider included.
 - A consumer whose nearest provider follows nothing, or that has none and reads the fallback, keeps those values. If its only client code is what [8.12](#812-live-props) allows for an instance with no script, it is written with no marker and no script; otherwise the fields it reads are captured. The same holds for a provider that is given build-time values: its use ships nothing.
 - `SS2030` holds for a provider that follows state and not for one that does not.
 - Such a context is a build-time context for a client-list row, where it is refused.
@@ -1586,7 +1586,7 @@ export function SizePicker() {
 
 - The context is declared live, so a consumer compiles without knowing its provider.
 - The provider's `value` must be an object literal, with a name for each field and no spread (`SS1400`). A component provides each live context once.
-- A field that is a `$state` variable of the provider, `{ size }` or `{ size: chosen }`, is read and assigned by consumers. A field that is any other expression, such as a live prop, a derived constant, a handler prop, a function of the component or a value of the build, is client code of the provider, with the captures of [8.8](#88-captures), and is read-only: an assignment to a field that some provider in the site gives this way is `SS1401`. This is how a component is controlled by its parent: `value={{ open, onOpenChange }}`, where the consumer calls `menu.onOpenChange?.(!menu.open)`.
+- A field that is a `$state` variable of the provider, `{ size }` or `{ size: chosen }`, is read and assigned by consumers. A field that is any other expression, such as a live prop, a derived constant, a handler prop, a function of the component or a value of the build, is client code of the provider, with the captures of [8.8](#88-captures), and is read-only: an assignment to a field that some provider in the site gives this way is `SS1900`. This is how a component is controlled by its parent: `value={{ open, onOpenChange }}`, where the consumer calls `menu.onOpenChange?.(!menu.open)`.
 - A read-only field is computed when a consumer reads it. Consumers are told when the state it reads has changed, after the provider's own flush. A handler is `undefined` in the browser where the parent gives none. A function in a field updates the page of its own component when it is called, as one given to a child does.
 - The consumer writes `const config = $use(Config)` and reads `config.field`. A pattern and any other use of `config` are refused ([section 26](#26-milestones)).
 - A component that uses a live context it also provides reads the outer provider. A component inside the provider's root but outside its `Provider` element has no provider (`SS2050`), even when an outer one exists, because the browser finds a provider with `closest`.
@@ -2209,7 +2209,6 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1312` | A client list inside a client-list row                                                            |
 | `SS1320` | Retired, never reused: a side may hold what other components bind, and first values that wait ([8.7](#87-conditional-rendering)) |
 | `SS1400` | The value of a context that holds or follows state is not an object literal                       |
-| `SS1401` | A read-only field of a context assigned by a consumer                                             |
 | `SS1410` | `use` on the root of a live component                                                             |
 | `SS1420` | A persisted store without a `key`                                                                 |
 | `SS1900` | Code that is valid but in a form this version does not compile. The message names the form and the fix names one that compiles. Every refusal "by position" of this document has this code |

@@ -1,5 +1,4 @@
 import ss1400 from "../diagnostics/ss1400.ts";
-import ss1401 from "../diagnostics/ss1401.ts";
 import {
   aliasedName,
   attributeValue,
@@ -284,8 +283,14 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       const assigned = given === undefined && place === undefined ? undefined : assignmentOf(parent);
       if (assigned !== undefined) {
         names.set(node, failName(info));
-        reportAt(work, ss1401, assigned, `${text}.${field}`, given ?? (place as string));
-        return undefined;
+        const on = `on${field.charAt(0).toUpperCase()}${field.slice(1)}Change`;
+        refuse(
+          work,
+          assigned,
+          `An assignment to \`${text}.${field}\`, a field that is read-only,`,
+          `Its value belongs to the provider: ${given ?? place} gives something other than a \`$state\` that readers may assign.`,
+          `Give a function in the value too, \`value={{ ${field}, ${on} }}\`, call it here with the new value, \`${text}.${on}(…)\`, and assign the state in the component that has it. In a \`$context.live\`, a field that is a \`$state\` of every provider can be assigned.`,
+        );
       }
       const channel = channelOf(component, store ? "store" : "context", text, fact === undefined ? undefined : contextId(work.input, fact), consumed, place);
       names.set(node, { ...info, class: store ? "bundled" : "own", own: { kind: "state", state: fieldState(component, channel, field, parent) } });

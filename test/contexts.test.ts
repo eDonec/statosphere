@@ -114,6 +114,8 @@ const refused: readonly (readonly [name: string, source: string, message: string
   ["provider-key", box('return <Site.Provider key="a" value={{ a: "" }} />;'), "4:25: The `key` attribute on `<Site.Provider>`, which takes `value` and children only,"],
   ["provider-spread", box('return <Site.Provider {...{ value: { a: "" } }} />;'), "4:25: A spread attribute on `<Site.Provider>`, which takes `value` and children only,"],
   ["provider-empty", box("return <Site.Provider>x</Site.Provider>;"), "4:11: `<Site.Provider>` with no `value`"],
+  ["read-only", 'const Menu = $context.live<{ open: boolean }>();\nexport const Root = ({ open }: { open: boolean }) => <div><Menu.Provider value={{ open }}><Trigger /></Menu.Provider></div>;\nfunction Trigger() {\n  const menu = $use(Menu);\n  return <button type="button" onClick={() => (menu.open = !menu.open)}>Menu</button>;\n}\n', "5:48: An assignment to `menu.open`, a field that is read-only,"],
+  ["read-only-built", 'const Bar = $context<{ value: number }>({ value: 0 });\nexport function Root() {\n  let value = $state(1);\n  return <div onClick={() => (value += 1)}><Bar.Provider value={{ value }}><Reset /></Bar.Provider></div>;\n}\nfunction Reset() {\n  const bar = $use(Bar);\n  return <button type="button" onClick={() => (bar.value = 0)}>Reset</button>;\n}\n', "8:48: An assignment to `bar.value`, a field that is read-only,"],
 ];
 
 describe("a context in the compiler", () => {

@@ -2021,7 +2021,7 @@ the place where they are written.
 | `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state or a handler, over all the modules the pages reach, from syntax alone |
 | `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, or with elements in a side of another one, over all the modules the pages reach |
 | `src/compiler/analyse/react.ts`        | M15 | Finds the names of React in a module: `SS1020` |
-| `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use`; the provider rules (`SS1400`, `SS1401`) are in `analyse/shared.ts` |
+| `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use`; the provider rule (`SS1400`) is in `analyse/shared.ts` |
 | `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
 | `src/compiler/analyse/shared.ts`       | M6 | The fields of stores and live contexts a component reads and assigns, as state variables, and its channels |
@@ -2090,7 +2090,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/parts.ts`                       | 1311                                       |
 | `analyse/controls.ts`                    | 1142                                       |
 | `analyse/live-props.ts`                  | 1141                                       |
-| `analyse/context.ts`                     | 1400                                       |
+| `analyse/shared.ts`                      | 1400                                       |
 | `analyse/stores.ts`                      | 1420                                       |
 | `render/branch.ts` (at render)           | 1120                                       |
 | `render/context.ts` (at render)          | 2030, 2050                                 |
