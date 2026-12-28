@@ -61,6 +61,7 @@ npx statosphere dev --port 5173 --host localhost
 npx statosphere check --report json
 npx statosphere build --report json --sourcemap --emit headers,redirects
 npx statosphere preview --level 1
+npx statosphere look / /films/ --width 390
 npx statosphere explain Counter
 npx statosphere guide lists
 ```
@@ -68,4 +69,5 @@ npx statosphere guide lists
 - In the scripts of `package.json` the program may be called `stato`. On the command line write `npx statosphere`: the npm package `stato` is another program.
 - `--config <path>` takes another config file. Its folder is the project folder.
 - On the dev server, `?nojs` after an address shows the page without scripts, and `?explain` what its components ship.
-- `dev` and `preview` run until they are stopped. `check`, `build` and `explain` end by themselves.
+- `dev` and `preview` run until they are stopped. `check`, `build`, `look` and `explain` end by themselves.
+- `preview` listens on port 4173, `dev` on 5173, and `--port` sets another. Both print the address.

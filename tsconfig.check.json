@@ -8,5 +8,6 @@
     "rewriteRelativeImportExtensions": false
   },
   "include": ["test", "scripts", "evals", "playwright.config.ts"],
-  "exclude": ["test/vitest"]
+  "exclude": ["test/vitest"],
+  "references": [{ "path": "./src/dev/browser" }]
 }

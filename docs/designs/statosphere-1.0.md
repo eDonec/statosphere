@@ -1952,7 +1952,7 @@ the place where they are written.
 | File                          | M  | Purpose                                                                                                |
 | ----------------------------- | -- | ------------------------------------------------------------------------------------------------------ |
 | `src/cli/main.ts`             | M0 | Entry for both binaries. Reads the command name and calls its command function. Exit code 0 on success and 1 on any error, an unknown command included. A command a later milestone builds prints one line naming that milestone and exits with code 1 |
-| `src/cli/args.ts`             | M0 | Parses flags (`--config`, `--port`, `--host`, `--report`, `--level`, from M2 `--sourcemap`, and from M7 `--emit`) with `parseArgs` from `node:util` |
+| `src/cli/args.ts`             | M0 | Parses flags (`--config`, `--port`, `--host`, `--report`, `--level`, from M2 `--sourcemap`, from M7 `--emit`, and from M15 `--width`) with `parseArgs` from `node:util` |
 | `src/cli/commands/build.ts`   | M0 | Runs the build and prints the report                                                                   |
 | `src/cli/commands/check.ts`   | M1 | Runs TypeScript's diagnostics and the server and client builds with no render, so it reports no render-time code; writes nothing to `outDir` |
 | `src/cli/commands/dev.ts`     | M2 | Starts the dev server                                                                                  |
@@ -2182,6 +2182,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/dev/browser/tsconfig.json` | M2 | Compiles this folder for the browser with the DOM library. The dev server bundles `client.ts` with esbuild at start and serves it at `/_stato/dev.js` (SPEC.md 18.1) |
 | `src/dev/browser/client.ts` | M2 | The dev client that runs in the browser: keeps the last server HTML, applies the `html` diff, swaps components and stylesheets |
 | `src/dev/browser/patch.ts`, `src/dev/browser/roots.ts` | M11 | The difference of two server HTMLs put on the live DOM, with holes, and the live roots that run or wait. Shared by the dev client and `mount` |
+| `src/dev/browser/look.ts` | M15 | What `stato look` runs in the page: the scroll, what has not started, what is too wide. Here because this folder compiles with the DOM library; the dev client does not import it |
 | `src/dev/browser/overlay.ts` | M2 | The error overlay and the `?explain` overlay, in the browser                                                |
 | `src/dev/browser/checks.ts` | M2 | The dev-only run-time checks that emitted code calls (`SS4001` to `SS4006`), and state freezing             |
 | `src/dev/browser/record.ts` | M3 | Records what an instance's client code sets up (listeners, timers, observers, sockets, workers) and undoes it on dispose (SPEC.md 18.3) |
@@ -2283,6 +2284,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/handler-props.test.ts` | after 0.2.1 | Handlers given to components and live props in a spread: what is written on both sides, and every refusal |
 | `test/composition.test.ts` | M14 | Components that share a root and live components in branches: what is written on both sides, and every refusal |
 | `test/guide.test.ts`       | M15 | The text of `stato guide`: its size, a page for every code, and that the code it shows compiles or is refused as it says |
+| `test/agent-audit.test.ts` | M15 | What `evals/agents/audit.ts` counts as a breach and as reading the guide |
 | `test/check.test.ts`       | M15 | `stato check`: unused modules, all errors at once, the JSON report and a missing install |
 | `test/stores.test.ts` | M6 | Stores by name: options and their refusals, the emitted calls, and the `reflect` script against stored text of every kind |
 | `test/shared-edges.test.ts` | M6 | The refusals and emitted code the reviews of M6 asked for |

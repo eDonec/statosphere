@@ -10,6 +10,7 @@ export interface Flags {
   sourcemap?: boolean;
   emit?: readonly HostFile[];
   watch?: boolean;
+  width?: number;
 }
 
 const emits: Readonly<Record<HostFile, true>> = { headers: true, redirects: true };
@@ -27,6 +28,12 @@ function hasCode(error: unknown, code: string): boolean {
 function port(value: string): number {
   const n = Number(value);
   if (!/^\d+$/.test(value) || n > 65535) throw new Error(`--port must be a whole number from 0 to 65535, got "${value}".`);
+  return n;
+}
+
+function width(value: string): number {
+  const n = Number(value);
+  if (!/^\d+$/.test(value) || n < 200 || n > 10_000) throw new Error(`--width must be a whole number of pixels from 200 to 10000, got "${value}".`);
   return n;
 }
 
@@ -49,7 +56,7 @@ export function parseCommandLine(argv: readonly string[]): CommandLine {
   } catch (error) {
     if (hasCode(error, "ERR_PARSE_ARGS_UNKNOWN_OPTION")) {
       const flag = error instanceof Error ? /'([^']+)'/.exec(error.message)?.[1] : undefined;
-      throw new Error(`Unknown flag "${flag ?? "?"}". Flags: --config, --port, --host, --report json, --level, --sourcemap, --emit, --watch.`);
+      throw new Error(`Unknown flag "${flag ?? "?"}". Flags: --config, --port, --host, --report json, --level, --sourcemap, --emit, --watch, --width.`);
     }
     if (hasCode(error, "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") && error instanceof Error) {
       const flag = /--[a-z]+/.exec(error.message)?.[0] ?? "A flag";
@@ -69,6 +76,7 @@ export function parseCommandLine(argv: readonly string[]): CommandLine {
   if (values.level !== undefined) flags.level = level(values.level);
   if (values.sourcemap !== undefined) flags.sourcemap = values.sourcemap;
   if (values.watch !== undefined) flags.watch = values.watch;
+  if (values.width !== undefined) flags.width = width(values.width);
   if (values.emit !== undefined) flags.emit = emitted(values.emit);
   const [command, ...rest] = positionals;
   return { command, positionals: rest, flags };
@@ -88,6 +96,7 @@ function parse(argv: readonly string[]) {
       sourcemap: { type: "boolean" },
       emit: { type: "string" },
       watch: { type: "boolean" },
+      width: { type: "string" },
     },
   });
 }

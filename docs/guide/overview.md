@@ -68,10 +68,10 @@ This guide and the types are all of the public interface; the compiled code of t
 ```sh
 npx statosphere check
 npx statosphere build
-npx statosphere preview
+npx statosphere look
 ```
 
-`check` reports type errors and compiler errors in every module, all at once. `build` also finds what only rendering shows, such as broken links. `npx statosphere explain Counter` prints what a component compiles to.
+`check` reports type errors and compiler errors in every module, all at once. `build` also finds what only rendering shows, such as broken links. `look` opens every built page in a browser and reports what goes wrong there: errors, blocked requests, components that did not start. `look /films/` also takes a picture. `npx statosphere explain Counter` prints what a component compiles to.
 
 ## Before you write it yourself
 
@@ -87,4 +87,4 @@ StatoSphere has a feature for each of these. Read its topic before you write you
 - Many pages from one file, feeds, a sitemap, JSON files, redirects, fetching pages ahead: `pages`
 - A policy for what the page may load, files for the host, a limit on script size: `hosting`
 - Pages that a program writes from stored content, a live preview of them, components for several sites: `library`
-- Tests of a component's HTML, its script and what it ships: `testing`
+- Tests of a component's HTML, its script and what it ships, and a check of the pages in a browser: `testing`

@@ -2,7 +2,7 @@
 
 Test the HTML and the script of a component, and the pages of the built site.
 
-`npm test` takes seconds and needs no browser, so test handlers, state, stores and pages here. Keep a browser for what only it can show: layout, focus, media and dialogs. One browser is enough for these, because StatoSphere tests its output in Chromium, Firefox and WebKit itself.
+`npm test` takes seconds and needs no browser, so test handlers, state, stores and pages here. What only a browser shows, `npx statosphere look` reports. StatoSphere tests its output in Chromium, Firefox and WebKit itself, so a site needs no tests in three browsers.
 
 `npx create-stato-site` sets this up. By hand: install `@types/node` and `jsdom`, add `"node"` to `types` in `tsconfig.json`, and add this script:
 
@@ -89,7 +89,7 @@ export function show(html: string): HTMLElement {
 - The page has its own copy of a store. Check what the page shows, or `localStorage`, not the store your test imports. Set `localStorage` before `attach` to test a stored value: `JSON.stringify([version, { field: value }])`.
 - `attach` does not wait for `load`, and does not set `data-enhanced`.
 - After an `async` handler, wait before you check: `await new Promise((done) => setTimeout(done))`.
-- `showModal`, layout and focus need a real browser. Build, run `npx statosphere preview` and use Playwright or another tool there.
+- jsdom has no `showModal`, layout or media. Test the rest of such a component here, and open its page with `look`.
 
 ## Pages
 
@@ -102,6 +102,23 @@ export const readPage = (path: string): string => readFileSync(new URL(`../../di
 ```
 
 Check that a page has its text, that a page without live components has no `<script`, and that the pages you expect are there.
+
+## In a browser
+
+```sh
+npx statosphere build
+npx statosphere look
+npx statosphere look /en/ /en/films/ --width 390
+```
+
+`look` opens built pages in the Chrome, Edge or Chromium of the computer, scrolls through each and ends by itself. Without a path it opens every page. With paths it also takes a picture of each page and prints where it is.
+
+It reports errors and `console.error`, requests that failed or that the policy blocked, components that did not start, and a page wider than the window, with the element that sticks out. `ok` means none of these. A component that waits for a hover, a click or another window size is named after `waiting for the visitor`.
+
+- It exits with 1 when a page has a problem. `--report json` prints the same as JSON.
+- After `build --sourcemap` an error names the line in your source. Build again without it before you publish.
+- `STATO_BROWSER=<path>` names the browser when none is found.
+- It does not click or type: `attach` tests that.
 
 ## Limits
 

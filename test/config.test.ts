@@ -280,6 +280,11 @@ test("flags are parsed", () => {
     positionals: [],
     flags: { report: "json" },
   });
+  assert.deepEqual(parseCommandLine(["look", "/", "/films/", "--width", "390"]), {
+    command: "look",
+    positionals: ["/", "/films/"],
+    flags: { width: 390 },
+  });
   assert.deepEqual(parseCommandLine(["explain", "Counter"]), {
     command: "explain",
     positionals: ["Counter"],
@@ -294,6 +299,7 @@ test("an unknown or malformed flag is refused", () => {
   assert.throws(() => parseCommandLine(["build", "--nope"]), /--nope/);
   assert.throws(() => parseCommandLine(["build", "--report", "text"]), /--report/);
   assert.throws(() => parseCommandLine(["preview", "--level", "3"]), /--level/);
+  for (const width of ["wide", "1", "390.5"]) assert.throws(() => parseCommandLine(["look", "--width", width]), /--width/);
   assert.throws(() => parseCommandLine(["preview", "--port", "http"]), /--port/);
   assert.throws(() => parseCommandLine(["preview", "--port"]), /--port/);
 });
@@ -316,6 +322,7 @@ for (const [argv, refused] of [
   [["build", "--port", "3"], "--port"],
   [["preview", "--emit", "headers"], "--emit"],
   [["explain", "Counter", "--level", "1"], "--level"],
+  [["look", "/", "--port", "3"], "--port"],
   [["build", "extra"], "extra"],
 ] as const) {
   test(`${argv.join(" ")} is refused`, async () => {

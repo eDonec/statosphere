@@ -46,6 +46,12 @@ Terms are defined in `SPEC.md` section 3.
   Two components of one name in one file have one `<file>#<name>`: it is listed once, and explaining it gives the first in source order with a note on standard error that the name is declared again.
 - Under `markers`, a text wrapper shows as `span`, a side of a branch that is a component shows that component's name, and what the root carries is not listed, because the root has no marker.
   Under `captures`, line breaks in an expression become one space, and the slots of `iteration` captures start at 0 for each marked element.
+- `src/cli/browser.ts` speaks the DevTools protocol over file descriptors 3 and 4: JSON messages that end with a zero byte. The browser ends when the pipe closes, so one is not left behind when the command is killed.
+  It never passes `--no-sandbox`. Chromium refuses to run as root and, on Ubuntu, where AppArmor gives user namespaces only to the browsers of their own packages, one from another folder; `whyNotStarted` turns what it prints then into what to do.
+- `stato look` sends the text of the functions of `src/dev/browser/look.ts` to the page, so none of them uses a name from outside itself. `tsconfig.check.json` refers to that project, because it has no DOM library.
+- `look` waits until no request is open for 100 ms, or for a second while a component that should start has not. A `Media` or `EventSource` request may never end and is not waited for.
+- The page holds ids, not names. `componentNames` in `look.ts` makes the id of every name declared in the modules of the site and its source packages, and picks the one that is equal. It reads the files only when a page has a component to name, and starts no compiler.
+- `startStaticServer` takes a `base` for `look`. `stato preview` does not pass one and serves the folder at the root.
 - `load` is the one option whose object is merged key by key with its default, because SPEC 10.3 gives each of the two keys a default of its own.
   A margin takes `px` and `%` only, and a bare `0` is refused, because Chromium 159 and Firefox 159 both throw on `0` and Firefox throws on `cm`, and a throw would stop the page entry.
 

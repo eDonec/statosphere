@@ -5,6 +5,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 ## Unreleased
 
 - `stato guide` prints documentation that is in the package, with no network: an overview, a page for each topic, and with `stato guide SS1102` what an error means, with refused and accepted code. An error names that command.
+- `stato look` opens built pages in the Chrome, Edge or Chromium of the computer and reports errors, failed and blocked requests, components that did not start and pages that are too wide. With paths it also takes pictures.
 - `stato check` reads every module, also a component no page uses yet, and reports all errors in one run instead of the first of each module. A project that passed may now show errors in code it does not use. `--report json` prints them as JSON.
 - Every refusal of the compiler has a code and a fix. Those that had none are `SS1900`.
 - `SS1020` answers `useState` and the other hooks of React with what to write in their place, and `SS1151` a list of dependencies given to `$effect`. The fix of `SS1301` is the key that fits the row.

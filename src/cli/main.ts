@@ -23,6 +23,7 @@ const commands = {
   dev: { does: "serve the site for development and apply each edit", flags: ["config", "port", "host"] },
   build: { does: "write the site or the library to its output folder", flags: ["config", "report", "sourcemap", "emit", "watch"] },
   preview: { does: "serve the output folder", flags: ["config", "port", "host", "level"] },
+  look: { does: "open built pages in a browser and report what goes wrong in them", flags: ["config", "report", "width"], takes: " [path...]" },
   check: { does: "report type errors and compiler errors, and write nothing", flags: ["config", "report"] },
   guide: { does: "print the documentation of this version, or of an error code", flags: [], takes: " [topic]" },
   explain: { does: "print what one component compiles to", flags: ["config"], takes: " <name>" },
@@ -38,7 +39,7 @@ const flagList = (flags: readonly string[]): string => {
 };
 
 function help(): string {
-  const lines = Object.entries<Command>(commands).map(([name, { does, flags, takes = "" }]) => `  ${`stato ${name}${takes}`.padEnd(22)}${does}${flags.length === 0 ? "" : ` (${flagList(flags)})`}`);
+  const lines = Object.entries<Command>(commands).map(([name, { does, flags, takes = "" }]) => `  ${`stato ${name}${takes}`.padEnd(23)}${does}${flags.length === 0 ? "" : ` (${flagList(flags)})`}`);
   return ["Usage: stato <command> [flags]", "", ...lines, "", "Run `stato guide` before you write a site: it prints how StatoSphere works, with no network."].join("\n");
 }
 
@@ -79,6 +80,7 @@ export async function main(argv: readonly string[], io: Io = processIo): Promise
     if (command === "build") return await (await import("./commands/build.ts")).build(process.cwd(), flags, io);
     if (command === "check") return await (await import("./commands/check.ts")).check(process.cwd(), flags, io);
     if (command === "preview") return await (await import("./commands/preview.ts")).preview(process.cwd(), flags, io);
+    if (command === "look") return await (await import("./commands/look.ts")).look(process.cwd(), positionals, flags, io);
     return await (await import("./commands/explain.ts")).explain(process.cwd(), positionals, flags, io);
   } catch (error) {
     io.err(error instanceof Error ? error.message : String(error));
