@@ -1,10 +1,10 @@
 dist/404.html
 dist/_stato/chunk-NCH4CGGB.js
 dist/_stato/plant-finder-OKSZU3YH.css
-dist/_stato/plant_finder-5WZ2MLAS.js
+dist/_stato/plant_finder-4QP53B6I.js
 dist/_stato/site-FKKYL7QS.css
 dist/_stato/want-button-P34X64FP.css
-dist/_stato/want_button-OFA3DY5J.js
+dist/_stato/want_button-ZHV273Z6.js
 dist/_stato/wanted_count-RV47QP3W.js
 dist/about/index.html
 dist/index.html
