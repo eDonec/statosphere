@@ -236,7 +236,7 @@ describe("what stops renderPage", () => {
       const error = await failure(rendered(name));
       assert.equal(error.code, "SS2004");
       assert.match(error.message, message);
-      assert.match(error.message, /Docs: https:\/\/statosphere\.dev\/diagnostics\/ss2004/);
+      assert.match(error.message, /Docs: npx statosphere guide SS2004\n {8}https:\/\/statosphere\.dev\/diagnostics\/ss2004/);
     });
   }
 

@@ -5,7 +5,7 @@ import { delimiter, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { after, before, describe, test } from "node:test";
 import { ask, Cancelled, choose, type Terminal } from "../create-stato-site/src/prompt.ts";
-import { type Choices, managers, packageName, siteFiles, starters, styles } from "../create-stato-site/src/site.ts";
+import { type Choices, managers, packageName, runs, siteFiles, starters, styles } from "../create-stato-site/src/site.ts";
 import { listFiles } from "../src/build/write.ts";
 import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
@@ -57,6 +57,28 @@ describe("the files of a new site", () => {
   test("the commands in the readme are those of the package manager", () => {
     const dev = managers.map((manager) => /`([^`]+ dev)`/.exec(siteFiles(choices({ manager })).get("README.md") ?? "")?.[1]);
     assert.deepEqual(dev, ["npm run dev", "pnpm dev", "yarn dev", "bun run dev"]);
+  });
+
+  test("AGENTS.md is three lines whose commands exist in the site, and CLAUDE.md includes it", () => {
+    const exec = { npm: "npx", pnpm: "pnpm exec", yarn: "yarn", bun: "bunx" };
+    for (const manager of managers) {
+      for (const tests of [true, false]) {
+        const files = siteFiles(choices({ manager, tests }));
+        const text = files.get("AGENTS.md") ?? "";
+        const { scripts } = manifestOf(files);
+        const named = [...text.matchAll(/`([^`]+)`/g)].map(([, command]) => command);
+        assert.equal(text.trimEnd().split("\n").length, 3);
+        assert.match(text, /not React/);
+        assert.deepEqual(named, [
+          `${exec[manager]} statosphere guide`,
+          `${exec[manager]} statosphere guide <topic or code>`,
+          runs(manager, "check"),
+          ...(tests ? [runs(manager, "test")] : []),
+        ]);
+        assert.ok("check" in scripts);
+        assert.equal(files.get("CLAUDE.md"), "@AGENTS.md\n");
+      }
+    }
   });
 
   test("a folder name becomes a name npm accepts", () => {

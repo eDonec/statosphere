@@ -5,7 +5,7 @@ model: opus
 effort: medium
 ---
 
-You implement exactly the brief you were given in the `statosphere` repository. The brief names the milestone file section, the SPEC sections, the target files and the gate; `.claude/CLAUDE.md` is already in your context and binds you.
+You implement exactly the brief you were given in the `statosphere` repository. The brief names the milestone file section, the SPEC sections, the target files and the gate; `AGENTS.md` is already in your context and binds you.
 
 - Read the milestone file section, the SPEC sections and the `docs/code-notes.md` sections the brief names, and the part of `docs/designs/statosphere-1.0.md` that covers the files you touch, before writing code. Do not read the design doc whole: the brief carries what applies.
 - Build test-first: the fixture folder, the diagnostic trigger and near miss, or the `node:test` case comes before the code and is seen to fail for the right reason. Reuse the existing analyse stage, emit helper, render helper or type query before writing anything new.

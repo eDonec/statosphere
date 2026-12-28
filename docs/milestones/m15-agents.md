@@ -44,7 +44,7 @@ None in `SPEC.md` 28.1.
 | # | By | Decision | Other option, and why it was not chosen |
 | - | -- | -------- | --------------------------------------- |
 | A0 | Owner | The documentation ships in the package and is read offline | The site only: an agent may have no network, and the site describes another version |
-| A1 | Owner | The exit test is ten fresh agents with no help | Ten small tasks with a pass rate, the first plan |
+| A1 | Owner | The exit test is ten fresh agents with no help, whose prompt does not tell them to use the framework's features | Ten small tasks with a pass rate, the first plan |
 | A2 | Proposal | Topics written for this repository, at most 6 KB, the site keeps the long guides | Copy the pages of the site: the runes page is 29 KB |
 | A3 | Proposal | One code, `SS1900`, with a message and a fix at each place | A code for each of about 125 forms |
 | A4 | Proposal | `SS1020` refuses names, not packages | Refuse `react`: a site may render React to a string at build time |
@@ -83,7 +83,7 @@ None in `SPEC.md` 28.1.
 2. **Command line.** `guide`; `check` over every module, `--report json`, the missing install; the `Docs:` line; `AGENTS.md` and `CLAUDE.md` in new sites.
 3. **Guide text.** The topics, a page per code, and `test/guide.test.ts`, which compiles what they show.
 4. **Repository.** `AGENTS.md`, the session start, `npm run notes`, the inner loop, `Architecture.md`, `CHANGELOG.md`.
-5. **Exit test.** The task, the runner, the grader; a trial with one agent, whose troubles are fixed in the guide or in the compiler and never in the prompt; then ten.
+5. **Exit test.** The task, the runner, the grader. The task says what the product does and nothing about how: it does not ask for the framework's features, forbid workarounds or name the documentation, because the test is of the documentation. The grader looks for them, and the runner reports what each agent read; a trial with one agent, whose troubles are fixed in the guide or in the compiler and never in the prompt; then ten.
 
 ### The format of the guide
 

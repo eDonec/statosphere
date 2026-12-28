@@ -71,18 +71,18 @@ like a one-liner.
 
 Always read:
 
-1. **`SPEC.md`**: only sections 1, 2, 3, 26 and 28 are loaded at session start.
-   Read in full the sections the task implements, the rows of section 20 for every diagnostic it touches, and
+1. **`SPEC.md`**: nothing of it is loaded at session start. Sections 1 to 3
+   frame every task. Read in full the sections the task implements, the rows of section 20 for every diagnostic it touches, and
    the ceilings of section 25 for every chunk it changes.
 2. **`docs/designs/statosphere-1.0.md`**: the Technical Plan section for the
    part you touch and its rows in "Target Files to Create/Modify". The design
    owns _where_ code lives and _which milestone_ creates it; don't invent or
    reorder.
 3. **The current milestone file** in `docs/milestones/`: the tasks and the gate.
-4. **`Architecture.md`** (repo root), once it exists: the map of the package as
-   built. Auto-loaded at session start.
+4. **`Architecture.md`** (repo root): the map of the package as built.
 5. **`docs/code-notes.md`**: every rule and gotcha that would otherwise be a
-   code comment. Read the sections for the area you touch.
+   code comment. `npm run notes -- <file>` prints those of a file you will
+   change.
 6. **`README.md`**, and `examples/site/` when the task changes what a site
    author writes or what a page ships.
 
@@ -111,7 +111,7 @@ When you parallelize, give **each agent its own git worktree** (Agent tool with
 `isolation: "worktree"`) on its own branch. Name branches `feat/<scope>/<piece>`;
 the integration branch is `feat/<scope>`.
 
-Pick the agent type by the work, from the Agents table in `.claude/CLAUDE.md`
+Pick the agent type by the work, from the Agents table in `AGENTS.md`
 section 5: `builder` for a piece of implementation, `scripter` for a mechanical
 or self-contained edit, `scout` for a lookup or a check run. Each pins its own
 model and effort; do not override them. Give every agent a brief that names the

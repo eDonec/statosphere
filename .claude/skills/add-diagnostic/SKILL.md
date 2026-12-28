@@ -14,7 +14,7 @@ and the PR; this one owns the diagnostic.
 
 Read first, every time:
 
-- `.claude/CLAUDE.md`, sections 0 and 2.
+- `AGENTS.md`, sections 0 and 2.
 - `SPEC.md` section 20, and the feature section that states the rule.
 - `docs/designs/statosphere-1.0.md`, "Target Files to Create/Modify", section 7
   (which milestone creates which code) and the analyse stage that owns the rule.

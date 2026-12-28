@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { type HostFile, hostFiles } from "../build/host-files.ts";
+import type { HostFile } from "../build/host-files.ts";
 
 export interface Flags {
   config?: string;
@@ -11,6 +11,8 @@ export interface Flags {
   emit?: readonly HostFile[];
   watch?: boolean;
 }
+
+const emits: Readonly<Record<HostFile, true>> = { headers: true, redirects: true };
 
 export interface CommandLine {
   command: string | undefined;
@@ -35,7 +37,7 @@ function level(value: string): 0 | 1 | 2 {
 
 function emitted(value: string): HostFile[] {
   const names = value.split(",").map((name) => name.trim());
-  const unknown = names.find((name) => !Object.hasOwn(hostFiles, name));
+  const unknown = names.find((name) => !Object.hasOwn(emits, name));
   if (unknown !== undefined) throw new Error(`--emit takes headers, redirects or both separated by a comma, got "${unknown}".`);
   return names as HostFile[];
 }

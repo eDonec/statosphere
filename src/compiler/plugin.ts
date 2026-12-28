@@ -83,6 +83,7 @@ export interface ServerPluginOptions {
   srcDir: SourceRoot;
   library?: boolean;
   routes: readonly Route[];
+  others?: readonly string[];
   pages?: readonly string[];
   rootLayout: string | undefined;
   session: Session;
@@ -351,7 +352,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       scripts ??= new Set(session.files().map((known) => resolve(known)));
       return scripts.has(file);
     };
-    const reached = new Set(options.routes.flatMap(({ file, layouts }) => [file, ...layouts]).map((file) => resolve(root, file)).filter(isSiteModule));
+    const reached = new Set([...options.routes.flatMap(({ file, layouts }) => [file, ...layouts]), ...(options.others ?? [])].map((file) => resolve(root, file)).filter(isSiteModule));
     for (const path of reached) {
       if (isBehaviour(path)) continue;
       const read = await passesOf(path, isRead);

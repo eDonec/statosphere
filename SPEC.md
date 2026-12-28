@@ -260,7 +260,7 @@ The config file is bundled with esbuild on its own, before the site's builds, so
 
 Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)). For a library it takes `--watch` too, and refuses `--emit` ([section 17.8](#178-libraries)). A command refuses a flag or a name that does nothing for it. `stato --help` lists the commands with their flags and `stato --version` prints the version.
 
-**`stato check`** reads every `.ts` and `.tsx` module under `srcDir`, also a component no page uses yet, because an author who writes the component first must not be told that it is right. Test files (`*.test.ts`, `*.test.tsx`), declaration files and modules that only tests import are left to TypeScript. A build compiles only what its pages reach. A module is not left at its first error: every error that does not follow from another is reported in one run. Errors that only the client build can find come after the others are fixed. When the package is not installed in the project, that is the one error printed.
+**`stato check`** reads every `.ts` and `.tsx` module under `srcDir`, also a component no page uses yet, because an author who writes the component first must not be told that it is right. Test files (`*.test.ts`, `*.test.tsx`) and declaration files are left to TypeScript. A module that only a test imports is read, because a component is often written with its test before a page uses it. A build compiles only what its pages reach. A module is not left at its first error: every error that does not follow from another is reported in one run. Errors that only the client build can find come after the others are fixed. When the package is not installed in the project, that is the one error printed.
 
 `stato check --report json` prints one object on standard output and nothing on standard error: `{ "ok": boolean, "diagnostics": [...] }`. Each entry has `code` (`"SS1102"`, `"TS2322"` or `null`), `severity`, `file`, `line`, `column`, `endLine`, `endColumn`, `message`, `fix`, `guide` (the command that explains the code) and `docs`; what does not apply is `null`. The exit code is the same with and without it.
 
@@ -2159,7 +2159,7 @@ SS1102  src/components/cart.tsx:14:5
 
   Fix:  items = [...items, item];
 
-  Docs: npx stato guide SS1102
+  Docs: npx statosphere guide SS1102
         https://statosphere.dev/diagnostics/ss1102
 ```
 

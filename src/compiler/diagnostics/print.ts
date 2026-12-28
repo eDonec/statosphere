@@ -4,6 +4,10 @@ export function docsLink(code: DiagnosticCode): string {
   return `https://statosphere.dev/diagnostics/${code.toLowerCase()}`;
 }
 
+export function guideCommand(code: DiagnosticCode): string {
+  return `npx statosphere guide ${code}`;
+}
+
 const indent = (text: string): string =>
   text
     .split("\n")
@@ -13,6 +17,6 @@ const indent = (text: string): string =>
 export function print({ code, file, message, fix }: Diagnostic, line: number, column: number, frame: readonly string[] = []): string {
   const out = [`${code}  ${file}:${line}:${column}`, "", ...frame, indent(message), ""];
   if (fix !== undefined) out.push(`  Fix:  ${fix.replaceAll("\n", "\n        ")}`, "");
-  out.push(`  Docs: ${docsLink(code)}`, "");
+  out.push(`  Docs: ${guideCommand(code)}`, `        ${docsLink(code)}`, "");
   return out.join("\n");
 }
