@@ -699,6 +699,8 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | `data-*` or any other name | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? "" : v)` |
 | Text | any | `string`, `number` | `el.textContent = v` |
 
+Where a statement reads `v` more than once and `v` is more than a name, the value is put in a local first, so the expression is evaluated once: `{ const u = v; (u ?? false) === false ? … : … }`.
+
 A property row applies only where assigning the property gives the attribute the table of [7.3](#73-attribute-values) gives: `el.tabIndex = undefined` sets `0`, and `div.disabled = true` sets no attribute, so neither is emitted. The `aria-*` property rows need a browser with ARIA reflection, a floor that `target` does not express.
 
 Refused until a milestone builds them ([section 26](#26-milestones)): a `class` binding that is neither a string nor an array or object literal of the entries above, and a `style` binding that is neither a string nor an object literal.

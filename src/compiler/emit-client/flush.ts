@@ -1,5 +1,6 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { Assignment, Binding, ComponentModel, FlushBlock, Range, Run, StateVariable, Wait } from "../analyse/model.ts";
+import { isWithin } from "../analyse/index.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
@@ -68,8 +69,12 @@ function isHtml(component: ComponentModel, { element }: Binding): boolean {
   return element === -1 ? component.rootHtml : (elementOf(component, element)?.html ?? true);
 }
 
+function isName(component: ComponentModel, source: string, { expression, held }: Binding): boolean {
+  return held !== undefined || (/^[\w$]+$/.test(source.slice(expression.start, expression.end)) && !component.derived.some(({ reads }) => reads.some(({ range }) => isWithin(expression, range))));
+}
+
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
-  const parts = bindingStatement(binding.target, binding.shape, html, el, valueSlot).split(valueSlot);
+  const parts = bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding)).split(valueSlot);
   out.insert(depth);
   parts.forEach((part, at) => {
     if (at > 0) writeValue(out, component, source, binding);
