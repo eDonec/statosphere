@@ -623,6 +623,7 @@ function helperFile(name: string): string {
 }
 
 const builtinProbe = Symbol("builtin probe");
+const siteCopy = Symbol("site copy");
 
 export const partSuffix = "?part=";
 
@@ -645,6 +646,12 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const file = toRootPath(root, args.importer);
     options.diagnostics.push(nodeImport(file, statement?.getStart() ?? 0, statement?.end ?? 0, args.path));
     return { path: args.path, external: true };
+  });
+
+  build.onResolve({ filter: /^statosphere(?:\/|$)/ }, async ({ path, kind, importer, pluginData }) => {
+    if (importer === "" || pluginData === siteCopy) return undefined;
+    const found = await build.resolve(path, { kind, importer, resolveDir: root, pluginData: siteCopy });
+    return found.errors.length === 0 ? found : undefined;
   });
 
   if (options.removable === true) {
