@@ -14,7 +14,7 @@ export interface Queries {
   tags(types: readonly Type[]): readonly TagKind[];
   // `property` accepts `undefined`, which JSON leaves out of an object.
   serialisable(type: Type, property?: boolean): Verdict;
-  // The first part of a type that JSON cannot hold: where it is, and its type, or none for an array or object below the third level.
+  // The first part of a type that JSON cannot hold: where it is, and its type, or none where a type holds itself.
   obstacle(type: Type, property?: boolean): Obstacle | undefined;
   // Of a serialisable type: whether every value has about the same size as JSON, with no `string` and no array in it.
   bounded(type: Type): boolean;
@@ -45,7 +45,7 @@ interface Known {
 }
 
 const nothing: Known = { members: undefined, parts: undefined, elements: undefined, object: undefined };
-const maxDepth = 6;
+const deepest = 100;
 const accepted =
   TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.EnumLike;
 const notComponent = TypeFlags.AnyOrUnknown | TypeFlags.StringLike | TypeFlags.Never | TypeFlags.Instantiable;
@@ -66,12 +66,10 @@ function isForeign(type: ObjectType, { signatures, declaredIn }: TypeProperties)
   return declaredIn !== undefined && isLibraryFile(declaredIn) && (type.objectFlags & ObjectFlags.Mapped) === 0;
 }
 
-function worst(verdicts: readonly Verdict[]): Verdict {
-  return rank.find((verdict) => verdicts.includes(verdict)) ?? "yes";
-}
-
 export function createQueries(session: Session): Queries {
   const known = new Map<number, Known>();
+  const verdicts = new Map<string, Verdict>();
+  const endless = new Set<number>();
   const tagKinds = new Map<number, TagKind>();
   let generation = session.generation();
   let fetching = false;
@@ -80,6 +78,8 @@ export function createQueries(session: Session): Queries {
     if (session.generation() === generation) return;
     generation = session.generation();
     known.clear();
+    verdicts.clear();
+    endless.clear();
     tagKinds.clear();
   };
 
@@ -97,44 +97,64 @@ export function createQueries(session: Session): Queries {
     return fetched;
   };
 
-  const verdict = (type: Type, depth: number, property: boolean): Verdict => {
-    if ((type.flags & TypeFlags.AnyOrUnknown) !== 0 || type.isErrorType()) return "unknown";
-    if ((type.flags & TypeFlags.Undefined) !== 0) return property ? "yes" : "no";
-    if ((type.flags & TypeFlags.Union) !== 0) {
-      return worst((about(type).members ?? []).map((member) => verdict(member, depth, property)));
-    }
-    if ((type.flags & accepted) !== 0) return "yes";
-    if ((type.flags & TypeFlags.Intersection) !== 0) return worst((about(type).parts ?? []).map((part) => verdict(part, depth, property)));
-    if (!type.isObjectType()) return "no";
-    const { elements, object } = about(type);
-    if (elements !== undefined) {
-      if (depth === maxDepth) return "no";
-      return worst(elements.map((element) => verdict(element, depth + 1, false)));
-    }
-    if (object === undefined) return "no";
-    const declaredIn = object.declaredIn === undefined ? undefined : pathKey(object.declaredIn);
-    if (declaredIn === pathKey(htmlFile)) return "html";
-    if (object.members.some((member) => member.name === "then")) return "promise";
-    if (isForeign(type, object)) return "no";
-    if (depth === maxDepth) return "no";
-    return worst([...object.members.map((member) => verdict(member.type, depth + 1, true)), ...object.indexed.map((value) => verdict(value, depth + 1, true))]);
+  const verdict = (type: Type, property: boolean): Verdict => {
+    const key = `${type.id}${property ? "?" : ""}`;
+    const kept = verdicts.get(key);
+    if (kept !== undefined) return kept;
+    const found = new Set<Verdict>();
+    const around = new Set<number>();
+    const seen = new Set<number>();
+    const visitObject = (object: ObjectType): void => {
+      const { elements, object: properties } = about(object);
+      if (elements !== undefined) {
+        for (const element of elements) visit(element, false);
+        return;
+      }
+      const declaredIn = properties?.declaredIn === undefined ? undefined : pathKey(properties.declaredIn);
+      if (properties !== undefined && declaredIn === pathKey(htmlFile)) found.add("html");
+      else if (properties?.members.some((member) => member.name === "then") === true) found.add("promise");
+      else if (properties === undefined || isForeign(object, properties)) found.add("no");
+      else for (const inner of [...properties.members.map((member) => member.type), ...properties.indexed]) visit(inner, true);
+    };
+    const visit = (inner: Type, optional: boolean): void => {
+      if ((inner.flags & TypeFlags.AnyOrUnknown) !== 0 || inner.isErrorType()) found.add("unknown");
+      else if ((inner.flags & TypeFlags.Undefined) !== 0) found.add(optional ? "yes" : "no");
+      else if ((inner.flags & TypeFlags.Union) !== 0) for (const member of about(inner).members ?? []) visit(member, optional);
+      else if ((inner.flags & accepted) !== 0) found.add("yes");
+      else if ((inner.flags & TypeFlags.Intersection) !== 0) for (const part of about(inner).parts ?? []) visit(part, optional);
+      else if (!inner.isObjectType()) found.add("no");
+      else if (around.has(inner.id) || around.size === deepest || endless.has(inner.id) || [...around].some((id) => endless.has(id))) {
+        found.add("no");
+        if (around.size === deepest) for (const id of around) endless.add(id);
+      } else if (!seen.has(inner.id)) {
+        seen.add(inner.id);
+        around.add(inner.id);
+        visitObject(inner);
+        around.delete(inner.id);
+      }
+    };
+    visit(type, property);
+    const answer = rank.find((one) => found.has(one)) ?? "yes";
+    verdicts.set(key, answer);
+    return answer;
   };
 
-  const obstacleIn = (type: Type, depth: number, property: boolean, path: string): Obstacle | undefined => {
-    if (verdict(type, depth, property) === "yes") return undefined;
-    const firstOf = (inner: readonly Type[], below: number, isProperty: boolean, pathOf: (index: number) => string): Obstacle | undefined => {
-      const index = inner.findIndex((one) => verdict(one, below, isProperty) !== "yes");
-      return index === -1 ? undefined : obstacleIn(inner[index] as Type, below, isProperty, pathOf(index));
+  const obstacleIn = (type: Type, property: boolean, path: string, around: readonly number[]): Obstacle | undefined => {
+    if (verdict(type, property) === "yes") return undefined;
+    if (around.includes(type.id) || endless.has(type.id)) return { path, type: undefined };
+    const above = type.isObjectType() ? [...around, type.id] : around;
+    const firstOf = (inner: readonly Type[], isProperty: boolean, pathOf: (index: number) => string): Obstacle | undefined => {
+      const index = inner.findIndex((one) => verdict(one, isProperty) !== "yes");
+      return index === -1 ? undefined : obstacleIn(inner[index] as Type, isProperty, pathOf(index), above);
     };
     const { members, parts, elements, object } = (type.flags & (TypeFlags.UnionOrIntersection | TypeFlags.Object)) === 0 ? nothing : about(type);
     const same = members ?? parts;
-    if (same !== undefined) return firstOf(same, depth, property, () => path);
+    if (same !== undefined) return firstOf(same, property, () => path);
     if (elements === undefined && (object === undefined || isForeign(type as ObjectType, object))) return { path, type };
-    if (depth === maxDepth) return { path, type: undefined };
     return (
-      firstOf(elements ?? [], depth + 1, false, () => `${path}[]`) ??
-      firstOf(object?.members.map((member) => member.type) ?? [], depth + 1, true, (index) => `${path}.${object?.members[index]?.name}`) ??
-      firstOf(object?.indexed ?? [], depth + 1, true, () => `${path}[…]`)
+      firstOf(elements ?? [], false, () => `${path}[]`) ??
+      firstOf(object?.members.map((member) => member.type) ?? [], true, (index) => `${path}.${object?.members[index]?.name}`) ??
+      firstOf(object?.indexed ?? [], true, () => `${path}[…]`)
     );
   };
 
@@ -174,12 +194,12 @@ export function createQueries(session: Session): Queries {
     return (type.flags & (TypeFlags.StringLike | TypeFlags.NumberLike)) !== 0;
   };
 
-  const boundedType = (type: Type, depth: number): boolean => {
-    if ((type.flags & TypeFlags.Union) !== 0) return (about(type).members ?? []).every((member) => boundedType(member, depth));
-    if ((type.flags & TypeFlags.Intersection) !== 0) return (about(type).parts ?? []).every((part) => boundedType(part, depth));
+  const boundedType = (type: Type): boolean => {
+    if ((type.flags & TypeFlags.Union) !== 0) return (about(type).members ?? []).every(boundedType);
+    if ((type.flags & TypeFlags.Intersection) !== 0) return (about(type).parts ?? []).every(boundedType);
     if (!type.isObjectType()) return (type.flags & TypeFlags.StringLike) === 0 || type.isStringLiteralType();
     const { object } = about(type);
-    return object !== undefined && depth < maxDepth && object.indexed.length === 0 && object.members.every((member) => boundedType(member.type, depth + 1));
+    return object !== undefined && object.indexed.length === 0 && object.members.every((member) => boundedType(member.type));
   };
 
   const plainType = (type: Type): boolean =>
@@ -190,7 +210,7 @@ export function createQueries(session: Session): Queries {
       current();
       fetching = true;
       try {
-        for (const type of types) verdict(type, 0, false);
+        for (const type of types) verdict(type, false);
       } finally {
         fetching = false;
       }
@@ -211,15 +231,15 @@ export function createQueries(session: Session): Queries {
     },
     serialisable(type, property = false) {
       current();
-      return verdict(type, 0, property);
+      return verdict(type, property);
     },
     obstacle(type, property = false) {
       current();
-      return obstacleIn(type, 0, property, "");
+      return obstacleIn(type, property, "", []);
     },
     bounded(type) {
       current();
-      return boundedType(type, 0);
+      return boundedType(type);
     },
     literals(type) {
       current();
@@ -250,11 +270,11 @@ export function createQueries(session: Session): Queries {
     },
     holdsHtml(type) {
       current();
-      return verdict(type, 0, false) !== "yes";
+      return verdict(type, false) !== "yes";
     },
     rendersHtml(type) {
       current();
-      return ["html", "unknown"].includes(verdict(type, 0, false));
+      return ["html", "unknown"].includes(verdict(type, false));
     },
   };
 }

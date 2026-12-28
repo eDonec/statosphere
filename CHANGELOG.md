@@ -10,7 +10,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A list may stand in the children of a component, `<Card>{items.map(…)}</Card>`, in a prop that holds JSX, and in a branch in either. It was `SS1900`. This holds for a list in state and for one the build renders, also where the component returns another component.
 - Handlers of the same event may stand around and inside each other in a row, with `stopPropagation`. A handler of a row may be `Capture`, a name or a `refresh`.
 - An attribute bound to state may stand before a spread, `<div data-align={align} {...props}>`. The build stops when the object holds the same attribute. A URL, a `value` or a `checked` still goes after the spread.
-- What client code reads may be six levels of arrays and objects deep. It was three, and `SS1131` for messages that hold parts.
+- What client code reads may be nested to any depth, such as `{ booked: [{ dayOfWeek: [0, 6] }] }`. A fourth level was `SS1131`.
 
 ## 0.5.1 (2026-12-29)
 
