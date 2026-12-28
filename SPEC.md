@@ -254,10 +254,17 @@ The config file is bundled with esbuild on its own, before the site's builds, so
 | `stato dev`            | Starts the dev server ([section 18](#18-dev-server))                                              |
 | `stato build`          | Writes `outDir`. Prints a size report per page. Exits non-zero on any error                       |
 | `stato preview`        | Serves `outDir`. `--level 0`, `1` or `2` emulates a host level ([section 19.1](#191-host-levels)) |
-| `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output                 |
+| `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output, over every module of the site, used or not |
+| `stato guide [topic]`  | Prints the documentation that ships with the package: a topic, or a diagnostic code such as `SS1102` |
 | `stato explain <name>` | Prints one component's server module, client module, markers and captures. Answers "what ships?"  |
 
 Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)). For a library it takes `--watch` too, and refuses `--emit` ([section 17.8](#178-libraries)). A command refuses a flag or a name that does nothing for it. `stato --help` lists the commands with their flags and `stato --version` prints the version.
+
+**`stato check`** reads every `.ts` and `.tsx` module under `srcDir`, also a component no page uses yet, because an author who writes the component first must not be told that it is right. Test files (`*.test.ts`, `*.test.tsx`), declaration files and modules that only tests import are left to TypeScript. A build compiles only what its pages reach. A module is not left at its first error: every error that does not follow from another is reported in one run. Errors that only the client build can find come after the others are fixed. When the package is not installed in the project, that is the one error printed.
+
+`stato check --report json` prints one object on standard output and nothing on standard error: `{ "ok": boolean, "diagnostics": [...] }`. Each entry has `code` (`"SS1102"`, `"TS2322"` or `null`), `severity`, `file`, `line`, `column`, `endLine`, `endColumn`, `message`, `fix`, `guide` (the command that explains the code) and `docs`; what does not apply is `null`. The exit code is the same with and without it.
+
+**`stato guide`** needs no project, no config and no network. With no argument it prints an overview and the list of topics. `stato guide <topic>` prints one topic, `stato guide <code>` what a diagnostic means, code that is refused and the same code accepted, and `stato guide errors` every code with its title. Upper and lower case are the same. A name it does not know is an error that lists the topics. The text is Markdown in `docs/guide/` of this repository and is in the package, so it always describes the version that is installed. A topic is at most 6 KB and a code at most 2 KB, so that a program that reads them can afford to. The tests compile the code they show. `stato explain` with a code says to use `stato guide`.
 
 `stato dev` defaults to `--port 5173` and `--host localhost`, and checks the `Host` header of every request by the rule below. A `--host` other than `localhost` prints a warning that source is exposed to the network. A port in use is an error.
 
@@ -291,6 +298,8 @@ It asks five questions, and a flag answers each: the folder; `--starter`; `--sty
 Each starter builds on the one before it. The name of the package and the title come from the folder. A failed install leaves the files, says so and exits with 1, as does every refusal.
 
 A site gets the settings its package manager needs: for pnpm, a `pnpm-workspace.yaml` that lets esbuild run its install script; for yarn, `nodeLinker: node-modules` and an empty `yarn.lock`, which keeps the site a project of its own when a folder above it is one. Nothing weakens a check of the package manager: Yarn 4 refuses a package younger than a day, also a new version of `statosphere`. Yarn 4.14 and older versions of Yarn 4 cannot install TypeScript 7, which they patch in a way that fails, so a site needs Yarn 1 or a later Yarn 4: 4.19 works.
+
+Every site has an `AGENTS.md` of three lines for coding agents, which names `stato guide`, `stato check` and the tests, and a `CLAUDE.md` that only includes it. They hold no knowledge of the framework, which would go out of date in the site; `stato guide` does.
 
 With tests, the site has a test for every component and for every page of its build, run by Node's test runner, with `jsdom` for what happens in the browser. Node runs the site and its tests under every package manager.
 
@@ -2086,6 +2095,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1011` | Children on a void element                                                                        |
 | `SS1012` | A reserved `data-*` attribute written by hand                                                     |
 | `SS1013` | A tag held in a variable whose type is not a union of host element names, or whose members a rule treats differently ([7.1](#71-components)) |
+| `SS1020` | A hook or another component function of React: a call of `useState` and the like that nothing in the site declares, or an import of one from `react`, `react-dom` or `preact`. Other imports of those packages, such as `react-dom/server` at build time, are allowed |
 | `SS1030` | A binding inside `<Head>`                                                                         |
 | `SS1031` | `raw()` called from client code                                                                   |
 | `SS1100` | `$state` not declared with `let`, or `$derived` not with `const`, at the top level of a component |
@@ -2107,6 +2117,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1141` | A live prop assigned in the component that receives it                                            |
 | `SS1142` | State bound to `value` or `checked` has a type the control cannot hold                            |
 | `SS1150` | A `$client` body returns a value                                                                  |
+| `SS1151` | `$effect` or `$client` given anything but one inline function, such as a list of dependencies ([8.10](#810-effect)) |
 | `SS1200` | A handler that is neither an inline function nor a client function                                |
 | `SS1201` | Retired, never reused: a component takes handlers ([9.1](#91-handlers))                            |
 | `SS1210` | `load` on a static component, or on a host element without `use`                                  |
@@ -2119,6 +2130,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1400` | A live context value is not an object literal of the provider's state                             |
 | `SS1410` | `use` on the root of a live component                                                             |
 | `SS1420` | A persisted store without a `key`                                                                 |
+| `SS1900` | Code that is valid but in a form this version does not compile. The message names the form and the fix names one that compiles. Every refusal "by position" of this document has this code |
 | `SS2001` | Two page files have the same route once param names are set aside ([6.1](#61-files-to-routes))    |
 | `SS2002` | A dynamic route without `paths`                                                                   |
 | `SS2003` | `paths` returned the same params twice, or a dynamic-route page writes another page's output file |
@@ -2146,7 +2158,12 @@ SS1102  src/components/cart.tsx:14:5
   so nothing would update.
 
   Fix:  items = [...items, item];
+
+  Docs: npx stato guide SS1102
+        https://statosphere.dev/diagnostics/ss1102
 ```
+
+A fix is code that compiles where it is pasted. Where the right code depends on a type, as the `key` of a row does, the fix follows the type.
 
 ## 21. Security
 
@@ -2247,6 +2264,9 @@ examples/
   edge-cases/      small components for the edge cases of lists, controls, events and escaping
   block-kit/       a library and a small publisher and editor that use it (M10, M11)
 docs/
+  guide/           what `stato guide` prints: a file per topic, and errors/ with a file per code
+evals/agents/      the task fresh agents build, and the program that grades it (M15)
+AGENTS.md          the rules for coding agents that work on this repository
 ```
 
 Rules:
@@ -2368,10 +2388,11 @@ Estimates are for one person and are rough. Each milestone ends with its exit te
 | M12 | litetile on StatoSphere: its blocks, publisher, previews and editor canvas, and what that shows to be missing here | open | litetile publishes, previews and edits its sites with no React in what it renders, with its own checks passing |
 | M13 | The first release: package, version policy, changelog, release from a tag, documentation site with a page for each diagnostic | 2 | On Windows, macOS and Linux, a new user installs the package from npm and builds the tutorial site from the published docs |
 | M14 | Composition: a component as the root of a live component ([7.1](#a-component-as-the-root)), live components in branches ([8.7](#87-conditional-rendering)), state kept across hot reload ([18.3](#183-hot-reload)) | 2 | In three browsers, two components that share a root keep their own state, a component in a branch starts when it is shown and keeps its state while it is hidden, and an edit to a handler keeps the count |
+| M15 | StatoSphere for coding agents: `stato guide`, `stato check` over every module with all its errors ([5.4](#54-cli)), a code and a fix for every refusal of the compiler ([20](#20-diagnostics)), `AGENTS.md` in new sites ([5.5](#55-starting-a-site)) and in this repository | 1 | Ten fresh agents each build the site of `evals/agents/task.md` from `npx create-stato-site`, with no network but the package registry, no help in the prompt and no sight of this repository; each result passes `evals/agents/grade.ts`: it checks, builds, passes its tests, uses every feature and works around none |
 
 Each diagnostic code is built in the milestone that builds its feature.
 
-**Refused before their milestones.** A construct the current milestone does not compile is refused with a plain error, with no `SS` code, that gives the location. Until Milestone 8 it also named the milestone that builds the construct; it now says that the construct is not supported. From Milestone 1 the refusal is by position, not by a list of constructs. State, derived constants and client functions may be used only here:
+**Refused before their milestones.** A construct the current milestone does not compile is refused at its location, since Milestone 15 with the code `SS1900`, before it with a plain error. Until Milestone 8 it also named the milestone that builds the construct; it now says that the construct is not supported. From Milestone 1 the refusal is by position, not by a list of constructs. State, derived constants and client functions may be used only here:
 
 | Name | Allowed position |
 | ---- | ---------------- |
@@ -2451,7 +2472,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 
 M10 to M12 refuse by position what they do not build, like the milestones before them.
 
-1.0 is M0 to M6, about 31 weeks. M7, M8, M8B and M9 to M14 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
+1.0 is M0 to M6, about 31 weeks. M7, M8, M8B and M9 to M15 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
 The order is chosen so each milestone tests the riskiest unproven idea next. The TypeScript 7 layer comes first because every later milestone stands on it; the spike in [section 28](#28-open-questions) covers its feasibility, and M0 turns it into code. M1 answers whether the compiler approach holds at all: if `Counter` and `Tabs` cannot meet their ceilings with readable diagnostics, the design is revisited before anything else is built. M3 does the same for branches, the one mechanism that moves nodes.
 
@@ -2532,7 +2553,7 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Route edge cases.** An empty catch-all value is refused. Only the top-level `404.tsx` is the not-found page; a nested one is an ordinary page. A non-HTML route has no params, and `404.html` is not in its `routes` ([6.1](#61-files-to-routes), [6.2](#62-page-modules), [6.5](#65-non-html-routes)).
 - **Character references.** A string that becomes a JavaScript value decodes numeric references and the XHTML table of 253 names, as TypeScript's JSX does; constant HTML text keeps them as written ([7.4](#74-children-and-escaping)).
 - **Before their milestones.** A custom element and the type of `use` arrive with the milestones that build them; until then a custom element is a type error and `use` is typed `unknown` ([26](#26-milestones)).
-- **Refusal by position.** From M1 a construct the milestone does not compile is a plain error with no `SS` code, found by position: state, derived constants and client functions are used only in the allowed positions of [section 26](#26-milestones), which also lists what M1 refuses by name.
+- **Refusal by position.** From M1 a construct the milestone does not compile is refused by position (since M15 as `SS1900`, before it as a plain error with no code): state, derived constants and client functions are used only in the allowed positions of [section 26](#26-milestones), which also lists what M1 refuses by name.
 - **Sections 9 and 8.11 across M1 and M3.** M1 builds handlers, delegation, non-bubbling events, the `Capture` suffix and the flush when a handler returns. M3 builds already-fired events, passive listeners and the other runs of 8.11 ([26](#26-milestones)).
 - **One delegated listener.** Two fixed elements that handle the same event share one listener on the root, and the chunk of section 4 is drawn that way: 260 bytes against 291 for two direct listeners ([4](#4-at-a-glance), [9.2](#92-what-the-compiler-does-for-you)).
 - **Named and nested handlers.** A handler that names a client function gets a direct listener. Elements that handle the same event and nest in the JSX all get direct listeners. An inline arrow with an expression body or a simple block is spliced into the listener ([9.1](#91-handlers), [9.2](#92-what-the-compiler-does-for-you)).
@@ -2808,3 +2829,12 @@ The owner left the rules of those two to the builder on 2026-12-27. The rows bel
 - **Behaviours in a branch** are lifted with components, by the same rules.
 - **The entry of such a page** grows by up to 200 bytes, a ceiling chosen by Milestone 14 ([25.1](#251-framework-ceilings)). The other way was an import in each component that has a branch, which costs every page that uses the component.
 - **What keeps state across an edit.** The text of the declarations and of the module's own types, not the resolved types, which would need the compiler to compare two versions of a program at each edit ([18.3](#183-hot-reload)).
+
+The owner asked for Milestone 15 on 2026-12-28, after a trial of the programming language Blood, whose compiler carries its own documentation: "Combine both plans from both answers into one milestone file and build all of them". The first two rows are the owner's. The others were chosen by the builder and are proposals until the owner merges the pull request.
+
+- **The documentation is in the package.** `stato guide` prints it with no network ([5.4](#54-cli)). It is written for this repository in short topics. The site keeps the longer guides: its page of runes alone is 29 KB, too much for a lookup.
+- **What proves it.** Ten fresh agents build a site that uses every feature, with no other help ([26](#26-milestones)).
+- **One code for a form that is not compiled.** `SS1900`, with a message and a fix of its own at each place. The other way was a code for each of about 125 forms, most of which exist only until a milestone builds them.
+- **React.** `SS1020` names the rune for each hook. It refuses names and not packages, so that a site may still render a React component to a string at build time.
+- **Unused components are errors in `stato check`**, and not warnings: a check that passes is taken to mean that the code is right. A build still ignores them.
+- **`AGENTS.md` in a new site is three lines.** A table of rules would stay in the site when the version changes.

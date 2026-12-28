@@ -682,6 +682,7 @@ SPEC.md is edited to match in M0.
 | M12 (after 1.0) | What the port of litetile showed to be missing, in files that exist: the attributes that take the words `true` and `false` (`src/compiler/html-tables.ts` and the four writers of attributes), and the file of a `.js` import found without esbuild (`src/compiler/plugin.ts`) |
 | M13 (after 1.0) | TypeScript 7.1.2, the release process and the pages of the diagnostics |
 | M14 (after 1.0) | A component as the root of a live component, live components in branches, state kept across hot reload |
+| M15 (after 1.0) | `stato guide` and its text, `stato check` over every module with all its errors, `SS1020`, `SS1151` and `SS1900`, `AGENTS.md` here and in new sites, the task that ten fresh agents build |
 
 1.0 ends with M6. Until M8, the only documentation is `README.md` and the
 diagnostic messages.
@@ -2009,6 +2010,7 @@ the place where they are written.
 | `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component, the state a parent passes to them (`SS1141`) and the handlers it takes, by name, as `props.name` or in a rest |
 | `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state or a handler, over all the modules the pages reach, from syntax alone |
 | `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, or with elements in a side of another one, over all the modules the pages reach |
+| `src/compiler/analyse/react.ts`        | M15 | Finds the names of React in a module: `SS1020` |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
 | `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
@@ -2271,6 +2273,8 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/live-props.test.ts` | M6 | Live props by name: which values make a prop live, how they are read, every refusal with its place, leaves and passive components |
 | `test/handler-props.test.ts` | after 0.2.1 | Handlers given to components and live props in a spread: what is written on both sides, and every refusal |
 | `test/composition.test.ts` | M14 | Components that share a root and live components in branches: what is written on both sides, and every refusal |
+| `test/guide.test.ts`       | M15 | The text of `stato guide`: its size, a page for every code, and that the code it shows compiles or is refused as it says |
+| `test/check.test.ts`       | M15 | `stato check`: unused modules, all errors at once, the JSON report and a missing install |
 | `test/stores.test.ts` | M6 | Stores by name: options and their refusals, the emitted calls, and the `reflect` script against stored text of every kind |
 | `test/shared-edges.test.ts` | M6 | The refusals and emitted code the reviews of M6 asked for |
 | `test/browser/row-components.spec.ts` | M6 | Components with state in the rows of a client list: state by key, new and removed rows, new props, a list that never changes, and one in a branch |
