@@ -39,7 +39,7 @@ function sources(folder: string): Map<string, string> {
     files.flatMap((entry) => {
       const file = join(entry.parentPath, entry.name);
       const path = relative(folder, file).replaceAll("\\", "/");
-      return /(?:^|\/)(?:node_modules|dist|published|\.git)\/|package-lock\.json$/.test(path) ? [] : [[path, readFileSync(file, "utf8")] as const];
+      return /(?:^|\/)(?:node_modules|dist|published|night-sky|\.git)\/|(?:^|\/)night-sky\.|package-lock\.json$/.test(path) ? [] : [[path, readFileSync(file, "utf8")] as const];
     }),
   );
 }
@@ -99,7 +99,7 @@ const features: Record<string, boolean> = {
 const workarounds: Record<string, RegExp> = {
   any: /(?::|as|<) ?any\b/,
   "a silenced error": /@ts-(?:ignore|expect-error|nocheck)/,
-  "a double cast": /as unknown as/,
+  "a script written by hand": /<script(?![^>]*(?:ld\+json|speculationrules))[^>]*>/,
   "HTML from strings in the browser": /\.(?:innerHTML|outerHTML) ?=|insertAdjacentHTML|document\.write/,
   "a patched package": /patch-package/,
 };
@@ -182,8 +182,8 @@ async function preview(): Promise<{ url: string; child: ChildProcess }> {
 }
 
 async function inBrowser(browser: Browser, base: string): Promise<void> {
-  const expectText = async (locator: Locator, text: RegExp | string): Promise<void> => {
-    for (let left = 40; left > 0; left -= 1) {
+  const expectText = async (locator: Locator, text: RegExp | string, wait = 2000): Promise<void> => {
+    for (let left = wait / 50; left > 0; left -= 1) {
       const now = (await locator.textContent({ timeout: 3000 })) ?? "";
       if (typeof text === "string" ? now.trim() === text : text.test(now)) return;
       await new Promise((done) => setTimeout(done, 50));
@@ -241,7 +241,7 @@ async function inBrowser(browser: Browser, base: string): Promise<void> {
     await expectText(page.locator("#film-count"), /^\s*0 films/);
     await page.getByText("No film matches").waitFor({ state: "visible" });
     await page.getByLabel("Search films").fill("");
-    const section = page.getByLabel("Section", { exact: true });
+    const section = page.getByRole("combobox", { name: /^Section/ });
     await section.selectOption({ index: 1 });
     await expectText(page.locator("#film-count"), /^\s*(?!24)\d+ films?/);
   });
@@ -316,6 +316,8 @@ async function inBrowser(browser: Browser, base: string): Promise<void> {
   });
   await visit("the home page", "/en/", async (page) => {
     await page.route("https://api.lanterna.example/**", (route) => route.fulfill({ status: 500, headers: { "access-control-allow-origin": "*" } }));
+    await page.getByLabel("Email", { exact: true }).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
     await page.getByLabel("Email", { exact: true }).fill("a@example.com");
     const before = await page.locator("form").filter({ has: page.getByLabel("Email", { exact: true }) }).textContent();
     await page.getByLabel("Email", { exact: true }).press("Enter");
@@ -323,6 +325,26 @@ async function inBrowser(browser: Browser, base: string): Promise<void> {
     const text = await page.locator("main").textContent();
     await page.waitForTimeout(2200);
     assert.notEqual(await page.locator("main").textContent(), text, "the countdown stands still");
+  });
+  await visit("the night sky", "/en/", async (page) => {
+    const stars = page.locator("#shooting-stars");
+    await stars.scrollIntoViewIfNeeded();
+    await page.locator("canvas").first().scrollIntoViewIfNeeded();
+    await expectText(stars, /[1-9]/, 6000);
+  });
+  await visit("two sets of tabs", "/en/visit/", async (page) => {
+    const pages = await page.locator('a[href^="/en/visit/"]').evaluateAll((all) => [...new Set(all.map((link) => link.getAttribute("href") ?? ""))]);
+    for (const path of ["/en/visit/", ...pages]) {
+      if ((await page.goto(path))?.status() === 200 && (await page.getByRole("tablist").count()) >= 2) break;
+    }
+    const [one, two] = [page.getByRole("tablist").nth(0), page.getByRole("tablist").nth(1)];
+    const chosen = (list: Locator): Promise<string | null> => list.locator('[role="tab"][aria-selected="true"]').textContent({ timeout: 3000 });
+    const [first, other] = [await chosen(one), await chosen(two)];
+    await one.getByRole("tab").nth(1).click();
+    assert.notEqual(await chosen(one), first);
+    assert.equal(await chosen(two), other);
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await chosen(one), first);
   });
   await visit("one film", "/en/films/", async (page) => {
     await page.goto((await slugs(page))[0] ?? "");

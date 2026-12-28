@@ -165,4 +165,4 @@ A package with `"statosphere": true` in its `package.json` ships `.tsx` files, n
 }
 ```
 
-The site imports `my-kit/notice`. Any other package is used as it is: only plain functions, no components.
+The site imports `my-kit/notice`. A package in a folder beside the site is installed with `npm install ../my-kit`, and shares the site's copy of `statosphere`. Any other package is used as it is: only plain functions, no components.

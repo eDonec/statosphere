@@ -31,6 +31,8 @@ export function Hello() {
 
 ## Live context
 
+For parts that a page puts together itself, such as `<Tabs>` with `<Tab>` and `<Panel>` inside, and for anything that may stand on a page twice: each provider has state of its own, while a store is one for the whole page.
+
 The value of the provider is an object of its `$state` variables. What is inside reads and assigns the fields.
 
 ```tsx src/components/configurator.tsx

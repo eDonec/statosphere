@@ -77,14 +77,14 @@ export function Player({ src }: { src: string }) {
 | none | With the page |
 | `load="visible"` | When it comes near the screen |
 | `load="idle"` | When the browser has nothing to do |
-| `load="interact"` | On the first hover, focus or touch. That first event is not replayed |
+| `load="interact"` | On the first hover, focus or touch. That first event is not replayed, so where a quick first tap must count take `visible` and write no script for it |
 | `load={{ media: "(min-width: 60rem)" }}` | When the query matches |
 
 `load` on a component with no script is `SS1210`. A component that provides a live context must not have it.
 
 ## Behaviours
 
-A `.client.ts` file is code for one element. It never runs at build time.
+A `.client.ts` file is code for one element. It never runs at build time. Choose it over a component when the code has no state that the page shows: copying a text, starting a script that others wrote on an element, a canvas, an analytics call. It ships less, and it may stand around any content.
 
 ```ts src/behaviours/copy.client.ts
 export default (root: HTMLElement, props: { text: string }) => {

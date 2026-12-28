@@ -2,6 +2,8 @@
 
 Test the HTML and the script of a component, and the pages of the built site.
 
+`npm test` takes seconds and needs no browser, so test handlers, state, stores and pages here. Keep a browser for what only it can show: layout, focus, media and dialogs. One browser is enough for these, because StatoSphere tests its output in Chromium, Firefox and WebKit itself.
+
 `npx create-stato-site` sets this up. By hand: install `@types/node` and `jsdom`, add `"node"` to `types` in `tsconfig.json`, and add this script:
 
 ```json

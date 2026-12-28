@@ -75,7 +75,7 @@ async function registry(folders: readonly string[], stage: string): Promise<{ se
 
 function agent(home: string, registryUrl: string): Promise<number> {
   const work = join(home, "lanterna");
-  mkdirSync(work, { recursive: true });
+  cpSync(join(import.meta.dirname, "given"), work, { recursive: true });
   const nowhere = "http://127.0.0.1:9";
   const env = {
     ...process.env,

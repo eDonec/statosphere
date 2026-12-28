@@ -63,6 +63,8 @@ export default function Root({ children }: LayoutProps) {
 
 ## Work loop
 
+This guide and the types are all of the public interface; the compiled code of the package has nothing more to rely on. Read the topics your site needs before you start, and the page of an error when you get that error, not ahead. Write many files, then check once: every error comes in one run.
+
 ```sh
 npx statosphere check
 npx statosphere build

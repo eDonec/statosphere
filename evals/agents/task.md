@@ -1,6 +1,6 @@
 # The site of Lanterna
 
-Build the website of Lanterna, an open-air film festival: four evenings (13 to 16 August 2027), three screens, 24 films. Use StatoSphere, starting with `npx create-stato-site`. This folder is empty.
+Build the website of Lanterna, an open-air film festival: four evenings (13 to 16 August 2027), three screens, 24 films. Use StatoSphere, starting with `npx create-stato-site`. This folder holds only `night-sky/`, a small script that a sponsor wrote; put it where you need it and leave its code as it is.
 
 Invent the texts and the films, and write real text in both languages. Make small pictures and videos yourself. Add no other library.
 
@@ -11,7 +11,7 @@ There is nobody to ask and no network but the package registry. You are done whe
 | Folder | Holds |
 | --- | --- |
 | `site/` | The website, made with `npx create-stato-site` |
-| `kit/` | A package named `lanterna-kit`: components that `site/` shares with the other Lanterna sites, which are built with StatoSphere too. At least a notice that a visitor can close and a button |
+| `kit/` | A package named `lanterna-kit`: components that `site/` shares with the other Lanterna sites, which are built with StatoSphere too. At least a button, a notice that a visitor can close, and tabs: a page writes the names of the tabs and what each shows between its tags, may have several sets of tabs, and in each the arrow keys move from tab to tab |
 | `blocks/` | A package named `lanterna-blocks`: the blocks of the pages that festival partners write. Their content is data, and a program turns it into pages |
 
 ## Commands
@@ -41,10 +41,10 @@ On every page:
 | `/en/films/<slug>/` | One film |
 | `/en/programme/` | The visitor's programme |
 | `/en/tickets/` | Tickets |
-| `/en/visit/…` | Visitor information, several pages at several depths, such as `/en/visit/getting-there/` and `/en/visit/getting-there/by-train/`, out of one page file, with a side navigation that only these pages have |
+| `/en/visit/…` | Visitor information, several pages at several depths, such as `/en/visit/getting-there/` and `/en/visit/getting-there/by-train/`, out of one page file, with a side navigation that only these pages have. One of them has two sets of tabs from `lanterna-kit` |
 | `/en/studio/` | A page for partners who prepare a page of blocks |
 
-**Home.** A silent trailer that plays only while it is on the screen, and whose script is not loaded before it comes near. A countdown in seconds to the opening, `2027-08-13T20:30:00+02:00`, that stops working when nobody can see it. A welcome text that an editor keeps as an HTML file in the project. A closable notice from `lanterna-kit`. A newsletter form with the field "Email" that posts to `https://api.lanterna.example/newsletter` and says what happened, also when it fails.
+**Home.** A silent trailer that plays only while it is on the screen, and whose script is not loaded before it comes near. A countdown in seconds to the opening, `2027-08-13T20:30:00+02:00`, that stops working when nobody can see it. A welcome text that an editor keeps as an HTML file in the project. A closable notice from `lanterna-kit`. The sponsor's night sky behind the title: `nightSky` draws stars on a canvas and dispatches the event `starfall` on it for each shooting star; the element with `id="shooting-stars"` counts them. A newsletter form with the field "Email" that posts to `https://api.lanterna.example/newsletter` and says what happened, also when it fails.
 
 **Films.** All 24 films as links. A field "Search films" filters by title while the visitor types, a list "Section" by section, the buttons "Sort by title" and "Sort by year" sort, and again in the other direction when pressed again. Ten films to a page, with the buttons "Previous" and "Next". The element with `id="film-count"` says how many films match, such as "24 films". When none does, "No film matches" is shown.
 

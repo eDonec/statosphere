@@ -80,8 +80,9 @@ export function Seats({ initial }: { initial: Seat[] }) {
 - `initial` is the value in the HTML. Without it `value` is `undefined` until the first answer: `{x.value && <ul>…</ul>}`.
 - An HTTP error is no error until the fetcher throws.
 - A failed request keeps the last `value`.
+- A lookup that waits for a button is a resource too: `{ when: "manual" }` and `onClick={x.refresh}`. It reads what is typed at that moment, and an older answer never replaces a newer one.
 
-For a one-off request, such as sending a form, use an `async` handler and state:
+To send something, such as a form, use an `async` handler and state:
 
 ```tsx
 export function Newsletter() {
