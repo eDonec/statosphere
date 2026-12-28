@@ -66,7 +66,7 @@ export function SizePicker({ sizes }: { sizes: string[] }) {
 ```
 
 - Write `const config = $use(Config)` and read `config.size`. No destructuring for a live context.
-- The provider is one element with `<Config.Provider>` inside it, and has no `load`.
+- The component that provides may return `<Config.Provider>` itself, with any children. It then adds no element to the page, only an empty `<template>` before the children, which `:first-child` and `+` in CSS count. It has no `load`, and as a side of a condition or a row of a list it needs an element around it.
 - A consumer must stand inside the provider in the page.
 
 ## Stores

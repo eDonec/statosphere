@@ -154,6 +154,12 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const root = roots.get(isJsxOpeningElement(opening) ? opening.parent.getStart() : opening.getStart());
       return root?.core === undefined ? undefined : () => writeOuter(out, helpers, root, source);
     },
+    anchor(node: Node) {
+      const root = roots.get(node.getStart());
+      if (root === undefined || !root.rootless || !isAt(node, root.root)) return undefined;
+      const ids = root.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
+      return { ids: [root.id, ...ids].join(" "), pieces: rootPart(out, helpers, root, source) };
+    },
     skipsHandlers(opening: JsxTagged): boolean {
       const at = opening.getStart();
       return live.some((component) => component.root.start <= at && at < component.root.end);
@@ -188,7 +194,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     island: (opening: JsxTagged) => (roots.get(opening.getStart())?.island ?? "never") !== "never",
     provided(node: Node): readonly string[] {
       const root = roots.get(node.getStart());
-      return root === undefined || !isAt(node, root.root) ? [] : root.channels.filter(({ kind }) => kind === "provider").map(({ name }) => name);
+      return root === undefined || !isAt(node, root.root) ? [] : root.channels.filter(({ kind, around }) => kind === "provider" && !around).map(({ name }) => name);
     },
     projection(expression: Node): [Projection, number] | undefined {
       const inner = unwrapAll(expression);

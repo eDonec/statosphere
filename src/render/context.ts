@@ -42,6 +42,12 @@ interface Provided {
   readonly above: Provided | undefined;
 }
 
+// The ids of the scopes that are open where something is written: those of the components with no element of their own.
+interface Scopes {
+  readonly ids: readonly string[];
+  readonly above: Scopes | undefined;
+}
+
 export class RenderProblem extends Error {
   readonly diagnostic: Diagnostic;
   constructor(diagnostic: Diagnostic) {
@@ -63,13 +69,15 @@ class Frame implements RenderContext {
   readonly load: string | undefined;
   readonly provided: Provided | undefined;
   readonly outer: Outer | undefined;
+  readonly scopes: Scopes | undefined;
 
-  constructor(page: PageContext, names?: Names, load?: string, provided?: Provided, outer?: Outer) {
+  constructor(page: PageContext, names?: Names, load?: string, provided?: Provided, outer?: Outer, scopes?: Scopes) {
     this.page = page;
     this.names = names;
     this.load = load;
     this.provided = provided;
     this.outer = outer;
+    this.scopes = scopes;
   }
 
   get site(): SiteInfo {
@@ -188,13 +196,13 @@ export const nameIn = (ctx: RenderContext): string => frameOf(ctx).names?.name ?
 export const outerOf = (ctx: RenderContext): Outer | undefined => frameOf(ctx).outer;
 
 export function enter(ctx: RenderContext, name: string, load: string | undefined, outer?: Outer): RenderContext {
-  const { page, names, provided } = frameOf(ctx);
-  return new Frame(page, { name, above: names }, load, provided, outer);
+  const { page, names, provided, scopes } = frameOf(ctx);
+  return new Frame(page, { name, above: names }, load, provided, outer, scopes);
 }
 
 function provide(ctx: RenderContext, given: Omit<Provided, "above">): RenderContext {
-  const { page, names, load, provided } = frameOf(ctx);
-  return new Frame(page, names, load, { ...given, above: provided });
+  const { page, names, load, provided, scopes } = frameOf(ctx);
+  return new Frame(page, names, load, { ...given, above: provided }, undefined, scopes);
 }
 
 function contextOf(value: unknown, what: string, file: string, position: string): Context {
@@ -217,6 +225,26 @@ export function $p(ctx: RenderContext, context: unknown, value: unknown, { html 
 export function $o(contexts: readonly Context[], { html }: Html): Html {
   if (typeof html === "string") return new Html(html);
   return new Html((at, out) => add(html, contexts.reduce((ctx, context) => provide(ctx, { context, value: undefined, load: undefined, outside: true }), at), out));
+}
+
+function isOpen({ scopes, provided }: Frame, id: string): boolean {
+  for (let at = scopes; at !== undefined; at = at.above) if (at.ids.includes(id)) return true;
+  let found = provided;
+  while (found !== undefined && found.context.id !== id) found = found.above;
+  return found?.outside === false;
+}
+
+// A component with no element of its own: its template, its children, and where the same scope is open around it, the template that ends it.
+export function $anchor(names: string, attributes: Html, { html }: Html): Html {
+  const ids = names.split(" ");
+  return new Html((at, out) => {
+    const frame = frameOf(at);
+    const { page, names, load, provided, scopes } = frame;
+    const again = ids.filter((id) => isOpen(frame, id));
+    add(["<template", attributes.html, "></template>"], at, out);
+    add(html, new Frame(page, names, load, provided, undefined, { ids, above: scopes }), out);
+    if (again.length > 0) add(`<template data-x="${again.map((id) => `/${id}`).join(" ")}"></template>`, at, out);
+  });
 }
 
 export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string): unknown {

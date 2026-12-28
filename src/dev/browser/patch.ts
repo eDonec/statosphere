@@ -1,4 +1,4 @@
-import { isRoot, type Roots, rootsIn, type Running } from "./roots.ts";
+import { isAnchor, isRoot, type Roots, rootsIn, type Running } from "./roots.ts";
 
 export class Lost extends Error {}
 
@@ -15,7 +15,8 @@ export interface Patcher<Instance extends Running> {
   runningOf(root: Element): Instance | undefined;
   pair(from: Node, to: Node): void;
   patch(from: Node, to: Node): void;
-  replace(from: Node, to: Node, resumed?: ReadonlyMap<Node, Instance | undefined>): void;
+  // Puts new copies of the nodes in their places, with the state of the instances that are resumed.
+  restart(nodes: readonly Node[], resumed: ReadonlyMap<Node, Instance | undefined>): void;
   fill(live: Element, from: Node, to: Node): void;
 }
 
@@ -151,9 +152,9 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
   };
 
   // A new root follows the old one with the same place among those of its component, when an edit left their number the same.
-  const attachedIn = (from: Node, to: Node): Map<Node, Instance | undefined> => {
-    const old = rootsIn(from);
-    const next = rootsIn(to);
+  const attachedIn = (from: readonly Node[], to: readonly Node[]): Map<Node, Instance | undefined> => {
+    const old = from.flatMap(rootsIn);
+    const next = to.flatMap(rootsIn);
     const idOf = (root: Element): string | null => root.getAttribute("data-c");
     const found = new Map<Node, Instance | undefined>();
     next.forEach((root, index) => {
@@ -176,7 +177,7 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     const a = elementOf(from);
     const b = elementOf(to);
     if (from.nodeName !== to.nodeName || holeOf(from) !== holeOf(to) || isRoot(from) || isRoot(to) || ["NOSCRIPT", "TEMPLATE", "SCRIPT"].includes(from.nodeName)) {
-      replace(from, to, attachedIn(from, to));
+      replace(from, to, attachedIn([from], [to]));
       return;
     }
     const live = liveOf(from);
@@ -188,6 +189,14 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     syncAttributes(a, b, live as Element);
     const old = [...from.childNodes];
     const next = [...to.childNodes];
+    // What follows the root of a component with no element of its own is all of its instance, so a change there restarts that.
+    const scope = Math.min(...[old, next].map((nodes) => nodes.findIndex(isAnchor)).filter((at) => at !== -1));
+    const [scoped, renewed] = [old.slice(scope), next.slice(scope)];
+    const restarts = scoped.length !== renewed.length || scoped.some((node, index) => !same(node, renewed[index] as Node));
+    if (restarts) {
+      old.length = Math.min(old.length, scope);
+      next.length = Math.min(next.length, scope);
+    }
     while (old.length > 0 && next.length > 0 && same(old[0] as Node, next[0] as Node)) carry(old.shift() as Node, next.shift() as Node);
     let end: Node | undefined;
     while (old.length > 0 && next.length > 0 && same(old.at(-1) as Node, next.at(-1) as Node)) {
@@ -197,14 +206,24 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     const shared = Math.min(old.length, next.length);
     for (let index = 0; index < shared; index += 1) patchNode(old[index] as Node, next[index] as Node);
     for (const extra of old.slice(shared)) remove(extra);
-    if (next.length === shared) return;
-    const after = end === undefined ? null : liveOf(end);
-    if (after !== null && after.parentNode !== live) throw new Lost();
-    for (const extra of next.slice(shared)) place(extra, live, after, new Map());
+    if (next.length > shared) {
+      const following = end ?? (restarts ? scoped[0] : undefined);
+      const after = following === undefined ? null : liveOf(following);
+      if (after !== null && after.parentNode !== live) throw new Lost();
+      for (const extra of next.slice(shared)) place(extra, live, after, new Map());
+    }
+    if (!restarts) return;
+    const resumed = attachedIn(scoped, renewed);
+    for (const [index, node] of scoped.entries()) {
+      const other = renewed[index];
+      if (other === undefined) remove(node);
+      else replace(node, other, resumed);
+    }
+    for (const extra of renewed.slice(scoped.length)) place(extra, live, null, resumed);
   };
 
-  const starting = (from: Node): void => {
-    before = new Map(holesIn(from).map((hole) => [hole.getAttribute("data-h") as string, hole]));
+  const starting = (nodes: readonly Node[]): void => {
+    before = new Map(nodes.flatMap(holesIn).map((hole) => [hole.getAttribute("data-h") as string, hole]));
     leaving = [];
     arrived = [];
     again = new Map();
@@ -220,18 +239,18 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     liveOf,
     runningOf,
     pair,
-    replace(from, to, resumed) {
-      starting(from);
-      replace(from, to, resumed);
+    restart(nodes, resumed) {
+      starting(nodes);
+      for (const node of nodes) replace(node, node, resumed);
       finish();
     },
     patch(from, to) {
-      starting(from);
+      starting([from]);
       patchNode(from, to);
       finish();
     },
     fill(live, from, to) {
-      starting(from);
+      starting([from]);
       const mark = live.appendChild(live.ownerDocument.createComment(""));
       for (const child of [...to.childNodes]) place(child, live, null, new Map());
       pairs.set(to, live);

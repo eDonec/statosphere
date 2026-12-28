@@ -835,7 +835,7 @@ export function setIslands(work: Work): void {
           work,
           component.syntax.rootElement as HostElement,
           "A component with a projection whose root cannot hold a `<script>`",
-          "The data of the list stands in a `<script>` of data inside the root, and this root is an element that takes none, a component or a text.",
+          "The data of the list stands in a `<script>` of data inside the root, and this root is an element that takes none, a component, a provider or a text.",
           `Put an element around what \`${component.name}\` returns: \`<div>…</div>\`.`,
         );
       }

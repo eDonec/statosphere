@@ -260,6 +260,7 @@ export interface ComponentWork {
   gives: Given[];
   passive: boolean;
   core: Core | undefined;
+  rootless: boolean;
   inner: boolean;
   late: boolean;
   deep: boolean;

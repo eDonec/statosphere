@@ -44,6 +44,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   out.insert(helperImport("deep", { deep: live.some(({ deep }) => deep) }));
   out.insert(helperImport("pause", { pause: live.some(pauses) }));
   out.insert(helperImport("context", { consume: channels.some(({ kind }) => kind === "context"), provide: provides }));
+  out.insert(helperImport("context-scopes", { scope: live.some(({ rootless }) => rootless) }));
   out.insert(storeHelpers(model.stores, provides));
   if (live.length === 0 && model.clientScope.length === 0) {
     let start = 0;

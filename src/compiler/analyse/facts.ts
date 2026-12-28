@@ -59,6 +59,7 @@ export interface ComponentFact {
   shared: boolean;
   built: boolean;
   late: boolean;
+  rootless: boolean;
 }
 
 export type SharedFact = { kind: "context"; live: boolean; file: string; name: string } | { kind: "store"; reflects: boolean };
@@ -86,7 +87,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type Own = RefusedFact | FunctionFact | (Omit<ComponentFact, "file" | "live" | "handlers" | "late"> & Gives & { uses: readonly NamedImport[]; handlers: readonly NamedImport[] }) | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
+type Own = RefusedFact | FunctionFact | (Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "rootless"> & Gives & { uses: readonly NamedImport[]; handlers: readonly NamedImport[] }) | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -293,7 +294,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf }: Links): (from: string,
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact);
     };
     const shared = fact.shared || uses.some(reads(makesLive));
-    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness };
+    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, rootless: place?.rootless === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);

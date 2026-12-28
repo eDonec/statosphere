@@ -59,7 +59,7 @@ Every design decision below follows from these. When two conflict, the lower num
 4. **No runtime.** There is no scheduler, no dependency tracker and no component tree in the browser. The compiler resolves dependencies at build time and writes direct DOM code. The few shared helpers (list reconciling, URL checking, live props, live context, stores) are each imported only by the components that use them.
 5. **One transform.** The dev server and the build run the same compiler. Dev adds tooling around the output and never changes what the output does.
 6. **The compiler refuses what it cannot compile well.** A clear build error is better than a silent fallback that ships a runtime. Error messages are part of the product.
-7. **The HTML you write is the HTML that ships.** The compiler adds attributes to your elements and never changes or wraps them, with one documented exception ([section 8.6](#86-text-bindings)). What it adds beside them is inert and listed: a `<template>` for a branch or a row, a JSON `<script>` for a data island, and the head tags of [section 6.3](#63-layouts).
+7. **The HTML you write is the HTML that ships.** The compiler adds attributes to your elements and never changes or wraps them, with one documented exception ([section 8.6](#86-text-bindings)). What it adds beside them is inert and listed: a `<template>` for a branch, a row or a component that has no element of its own ([7.1](#a-provider-as-the-root)), a JSON `<script>` for a data island, and the head tags of [section 6.3](#63-layouts).
 8. **Plain browser APIs.** Observers, timers, `fetch` and storage are used directly. The framework wraps a browser API only where authors reliably get it wrong.
 
 ## 2. Goals and non-goals
@@ -444,7 +444,7 @@ A component is **live** when its body declares `$state`, calls `$effect` or `$cl
 
 A live component:
 
-- **must** return exactly one host element as its root, or one component, on every return path (`SS1001`). Fragments, arrays and strings are refused, because the root is where the instance lives. What a returned component does is [below](#a-component-as-the-root).
+- **must** return exactly one host element as its root, one component, or one context provider, on every return path (`SS1001`). Fragments, arrays and strings are refused, because the root is where the instance lives. What a returned component and a returned provider do is below ([a component](#a-component-as-the-root), [a provider](#a-provider-as-the-root)).
 - **must** be declared at the top level of its module, have one `return`, and write its handlers and bindings in the JSX of that `return`. A live component declared inside another function, one with several `return` statements, and a handler or binding on JSX outside the `return` are refused until a milestone builds them ([section 26](#26-milestones)).
 - **must not** be `async` if client code reads a value computed after an `await` that the compiler cannot capture (`SS1002`). Awaiting and then capturing a plain value is fine. The rule is decided by type: `SS1002` is client code reading a build-time value whose static type has a `then` property.
 - may accept `children` and other JSX-valued props. These are rendered at build time and placed as opaque HTML. Client code cannot read them (`SS1003`). The rule is decided by type: `SS1003` is a capture whose type holds `Html`, the type of rendered JSX.
@@ -464,8 +464,28 @@ A live component may return another component. The element that component writes
 - Each instance keeps its own state, handlers and effects. Client code is not merged: the chunk of the outer component imports the attach function of the inner one and calls it last, on the same element. The inner instance therefore attaches after the outer one and its effects run first when the outer one passes it a value.
 - The root carries the id of the outermost component as `data-c`, and those of the inner ones as `data-b`, the nearest first. The captures of an inner component are in `data-p-<id>`, with its id in lower case.
 - `load` belongs to a usage of the outermost component and starts all of them together. `load` on the tag a live component returns is refused.
-- The compiler must find the component that is returned: a tag it cannot follow is `SS1001`. A context provider, whose element is its children's, and `<Head>`, which has none, are `SS1001` too.
+- The compiler must find the component that is returned: a tag it cannot follow is `SS1001`, and so is `<Head>`, which writes no element.
 - What the returned component writes is known only at build render. More or less than one host element, an element that is already the root of another live component or of a behaviour ([14](#14-behaviours-the-escape-hatch)), an element that the outer component binds itself and the returned one gives back, and two components that both provide a live context on the one element are build errors that name both components. They have no `SS` code.
+
+#### A provider as the root
+
+```tsx
+export function Root({ children }: { children: Children }) {
+  let open = $state(false);
+  return <Menu.Provider value={{ open }}>{children}</Menu.Provider>;
+}
+```
+
+A live component may return a context provider, of a live context or of one of the build. It then has no element of its own, and what it writes stands in the page as its children wrote it: no element is around them.
+
+- Where the provider holds one host element and nothing else, `<Tabs.Provider value={{ tab }}><div>…</div></Tabs.Provider>`, that element is the root and nothing is added. Providers directly inside each other count as one.
+- In every other case the build writes one empty `<template>` before the first child, and it is the root of the instance: it carries `data-c`, `data-p`, `data-o` and `data-x` as an element would. The **scope** of the instance is what follows it, up to the end of the element around it. An element is found by walking back from it, over its earlier siblings and then its parent, to the first such template of the component or context asked for.
+- A scope that opens inside another scope of the same component or context ends with a second `<template>`, whose `data-x` holds the ids that end, each after a `/`. The build writes it only there. So roots may nest, stand beside each other, twice on a page, and in the children of one another.
+- A live component that returns a component with no element of its own has none either: `<AlertRoot>` that returns `<Root>`. Each writes its template.
+- Its state, effects, handlers and bindings are those of any live component. An event it delegates ([9.2](#92-what-the-compiler-does-for-you)) is heard on the element around the scope.
+- `load` on it is refused: nothing of it can become visible or be touched, and a provider is eager ([10.3](#103-load-strategies)).
+- As a side of a branch it is `SS1120` unless it renders one element, which it never does: write an element around it. An element around it may be a side. It cannot be a row ([11](#11-lists)), for the same reason.
+- The template renders nothing, and structural selectors such as `:first-child` and `+` count it ([7.5](#75-reserved-attributes)). It comes first, so `:last-child`, `:not(:last-child)` and `~` see the children as they are. Where the first child matters, `:nth-child(1 of :not(template))` passes over it.
 
 **Tags held in a variable.** A JSX tag may be a name whose value is a host element's name:
 
@@ -562,12 +582,12 @@ The compiler owns these names. Writing one by hand is `SS1012`.
 
 | Attribute       | On                   | Holds                                                  |
 | --------------- | -------------------- | ------------------------------------------------------ |
-| `data-c`        | root                 | Component id                                           |
+| `data-c`        | root                 | Component id. A root is an element, or the `<template>` of a component that has none ([7.1](#a-provider-as-the-root)) |
 | `data-p`        | root                 | Instance captures, or a behaviour's props, as JSON     |
 | `data-b`        | root                 | Ids of the components this root's component returns, one inside the other ([7.1](#a-component-as-the-root)) |
 | `data-p-<id>`   | root                 | Captures of one of those components, as JSON           |
 | `data-l`        | root                 | Load strategy, when not eager                          |
-| `data-x`        | root                 | Ids of the live contexts this root provides            |
+| `data-x`        | root                 | Ids of the live contexts this root provides; on the `<template>` that ends a scope, the ids that end, each after a `/` ([7.1](#a-provider-as-the-root)) |
 | `data-o`        | root                 | Marker of the parent that passes this root a live prop or a handler |
 | `data-r`        | any element          | Marker: component id plus a number                     |
 | `data-i`        | marked element       | Loop index                                             |
@@ -1127,7 +1147,7 @@ A component that throws during attach is reported with `reportError` and skipped
 - A component used with two strategies on one page, one of them eager, is imported statically, once. Its lazy roots still wait for their trigger.
 - Only the strategies a page uses appear in its entry.
 - `"interact"` does not replay the event that triggered the import. A first tap on a touch device can arrive before the chunk does. Use it for hover and keyboard paths, not where the first tap must count.
-- A root that provides a live context to components on the page must be eager (`SS2030`).
+- A root that provides a live context to components on the page must be eager (`SS2030`). `load` on a component that has no element of its own ([7.1](#a-provider-as-the-root)) is refused.
 
 ### 10.4 Back/forward cache
 
@@ -1546,7 +1566,7 @@ export function SizePicker() {
 - A component that uses a live context it also provides reads the outer provider. A component inside the provider's root but outside its `Provider` element has no provider (`SS2050`), even when an outer one exists, because the browser finds a provider with `closest`.
 - Consumers read fields as bindings and may assign them. An assignment flushes the component that made it at the end of the run ([8.11](#811-flush-timing)), then the provider and every other consumer in the order they attached. A consumer writes its bindings, branches and client lists on the context once at attach, before its listeners and with no effect.
 - At build time, consumers see the initial values through the render context.
-- In the browser, the provider registers its fields on its root (marked with `data-x`, the ids of the contexts it provides: six letters of the hash of [16.5](#165-component-ids-and-markers), from the module path and the export name), and each consumer finds the nearest provider with `closest` and subscribes. Live contexts, live props and stores are the only places the browser holds a list of subscribers. This one is a shared module of about 120 bytes, imported only by components that use a live context.
+- In the browser, the provider registers its fields on its root (marked with `data-x`, the ids of the contexts it provides: six letters of the hash of [16.5](#165-component-ids-and-markers), from the module path and the export name), and each consumer finds the nearest provider with `closest` and subscribes. On a site with a component that has no element of its own ([7.1](#a-provider-as-the-root)) the helper looks among the earlier siblings of each ancestor too; on every other site it does not hold that code. Live contexts, live props and stores are the only places the browser holds a list of subscribers. This one is a shared module of about 120 bytes, imported only by components that use a live context.
 - Providers attach before consumers, because eager roots attach in document order and a provider must be eager.
 - A consumer with no provider at build time is `SS2050`.
 
@@ -1713,7 +1733,7 @@ For each component module:
 - A projection finds the row of an item by the item's place in its source ([11.1](#111-projections)). A `$derived` projection that several bindings of a flush read is held in one variable, cleared at the start of a pass and computed at the first read.
 - Three or more lookups by marker, on the root or in one delegated listener, share a local function. A run needs no `try` when nothing after its first assignment can throw.
 - Element lookups use `querySelector` on the root with the marker, and on the content of a branch template for elements inside an inactive branch ([8.7](#87-conditional-rendering)).
-- **Ownership.** A lookup must match only elements this instance rendered. When a component has `children` or JSX-valued props, or renders another component, a nested instance of the same component can sit inside its root. In that case the emitted lookup also checks that the element's nearest root of the same component, `closest("[data-c=<id>]")`, is this root. The test names the component's own id, because an element this instance rendered may sit inside the root of another live component it was passed to as children. The check is skipped when the component's props type holds no `Html` and every component in its own JSX is known to render host elements only, since no instance can then sit inside another. An element inside a branch template belongs to whichever instance owns the template. In a side that also holds an instance of the same component, the lookup checks the owner there as well. On a root that two components share, the test reads `data-b` too. The same test guards delegated listeners: a delegated handler ignores an event whose matched element belongs to a nested instance.
+- **Ownership.** A lookup must match only elements this instance rendered. When a component has `children` or JSX-valued props, or renders another component, a nested instance of the same component can sit inside its root. In that case the emitted lookup also checks that the element's nearest root of the same component, `closest("[data-c=<id>]")`, is this root. The test names the component's own id, because an element this instance rendered may sit inside the root of another live component it was passed to as children. The check is skipped when the component's props type holds no `Html` and every component in its own JSX is known to render host elements only, since no instance can then sit inside another. An element inside a branch template belongs to whichever instance owns the template. In a side that also holds an instance of the same component, the lookup checks the owner there as well. On a root that two components share, the test reads `data-b` too. A component that has no element of its own ([7.1](#a-provider-as-the-root)) searches the element around its scope, always with the test, which walks to the nearest template of the component. The same test guards delegated listeners: a delegated handler ignores an event whose matched element belongs to a nested instance.
 - Framework helpers are imported from internal modules only where used ([section 25](#25-size-and-speed-budgets)).
 
 ### 16.5 Component ids and markers
@@ -2123,7 +2143,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 
 | Code     | Meaning                                                                                           |
 | -------- | ------------------------------------------------------------------------------------------------- |
-| `SS1001` | A live component does not return exactly one host element, or one component the compiler can follow, on every path |
+| `SS1001` | A live component does not return exactly one host element, one context provider, or one component the compiler can follow, on every path |
 | `SS1002` | Client code reads a value computed after `await` that cannot be captured: its static type has a `then` property |
 | `SS1003` | Client code reads `children` or a JSX-valued prop: a capture whose type holds `Html`              |
 | `SS1010` | React attribute name (`className`, `htmlFor`, [7.2](#72-attribute-names)) on a host element; use the HTML name |
@@ -2343,6 +2363,7 @@ Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 by
 | `deep` helper, which looks for elements in hidden sides      | 150 bytes      |
 | `pause` helper, which pauses effects in a hidden side         | 200 bytes      |
 | Live context helper                                           | 150 bytes      |
+| Live context helper with scopes ([7.1](#a-provider-as-the-root)) | 350 bytes   |
 | Store helper, without and with `persist`                      | 250, 500 bytes |
 | `$resource`, inline cost per use                              | 350 bytes      |
 
@@ -2878,3 +2899,9 @@ The owner asked for Milestone 15 on 2026-12-28, after a trial of the programming
 - **Lists that a `$derived` computes.** It may compute the array in any way ([11.2](#112-client-lists)). All ten trial agents wrote it, and the way around the refusal compiled to the same.
 - **An editor as a page of a site.** Client code may import `statosphere/mount` ([17.10](#1710-mounting-in-an-editor)). The refusal said that nothing of the package is in the browser, which is not true of `mount`.
 - **A handler called by the build is an error.** It did nothing before, so a formatter given as `onFormat` left its text empty with no message ([9.1](#91-handlers)).
+
+The owner asked on 2026-12-28 for components in the shape of a library such as shadcn/ui, and left the details to the builder. The behaviours are the owner's; the rows say how each is built.
+
+- **A provider as the root.** The mark is an empty `<template>` before the children ([7.1](#a-provider-as-the-root)). A comment would escape `:first-child`, but a host may drop comments, which breaks principle 1, and every lookup of a root would need a second form. An attribute on the first child would leave the page with that child when a branch hides it.
+- **The end of a scope** is written only where the same scope is open around it, because only there can a lookup go wrong.
+- **One host element in a provider is the root**, since that element is already where an author expects the instance to be, and it costs nothing.

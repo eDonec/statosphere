@@ -1,5 +1,5 @@
 import { foreignElements } from "../html-tables.ts";
-import { isJsxElement, isJsxExpression, isJsxSelfClosingElement, isMapCallback, type Node } from "../ts/nodes.ts";
+import { isJsxElement, isJsxExpression, isJsxSelfClosingElement, isMapCallback, type Node, providedContext } from "../ts/nodes.ts";
 import { hostElementOf, isFunctionLike } from "./components.ts";
 import { attempt, type ComponentWork, contains, type HostElement, rangeOf, refuse, rootedComponents, type Work } from "./index.ts";
 import { failedIn } from "./failed.ts";
@@ -23,6 +23,7 @@ export function isHtml(work: Work, element: Node, root: HostElement): boolean {
 }
 
 export function innerLoop(element: Node, root: HostElement): Node | undefined {
+  if (element === root) return undefined;
   for (let current = element.parent; current !== root; current = current.parent) {
     if (isMapCallback(current)) return current;
   }
@@ -51,6 +52,9 @@ interface Place {
 
 export function placeOf(work: Work, component: ComponentWork, element: Node): Place {
   const root = component.syntax.rootElement as HostElement;
+  if (element === root) return { count: "one", scope: undefined, each: "one" };
+  // The provider that is the root writes its children once.
+  const isOnce = (node: Node): boolean => hostElementOf(work, node) !== undefined || (component.rootless && isJsxElement(node) && providedContext(node.openingElement) !== undefined);
   const sites = branchSites(component);
   const above = (node: Node): Node => (sites.get(node) ?? node).parent;
   let count: "one" | "many" = "one";
@@ -66,9 +70,9 @@ export function placeOf(work: Work, component: ComponentWork, element: Node): Pl
       );
     }
     if (sites.has(current)) inner ??= { scope: current, each: hostElementOf(work, current) === undefined ? "many" : count };
-    if (hostElementOf(work, current) === undefined) count = "many";
+    if (!isOnce(current)) count = "many";
   }
-  if (hostElementOf(work, root) === undefined) count = "many";
+  if (!isOnce(root)) count = "many";
   return { count, scope: inner?.scope, each: inner?.each ?? count };
 }
 
@@ -85,16 +89,17 @@ export function numberMarkers(work: Work): void {
       return;
     }
     const root = syntax.rootElement as HostElement;
+    const isMarked = (element: Node): boolean => element !== root || component.rootless;
     const elements = new Set<Node>();
     for (const side of branchSites(component).keys()) elements.add(side);
     for (const { list } of syntax.bindings) if (list !== undefined) elements.add(list.row);
     const lists = syntax.bindings.flatMap(({ clientList }) => clientList ?? []);
     for (const { site } of lists) if (site !== undefined) elements.add(site);
-    for (const found of syntax.bindingFor.values()) if (found.element !== root) elements.add(found.element);
-    for (const found of syntax.handlerFor.values()) if (found.element !== root) elements.add(found.element);
-    for (const element of syntax.givenFor.values()) if (element !== root) elements.add(element);
+    for (const found of syntax.bindingFor.values()) if (isMarked(found.element)) elements.add(found.element);
+    for (const found of syntax.handlerFor.values()) if (isMarked(found.element)) elements.add(found.element);
+    for (const element of syntax.givenFor.values()) if (isMarked(element)) elements.add(element);
     for (const ref of component.refs) {
-      if (ref.reads.length > 0) for (const { element } of ref.placed) if (element !== root) elements.add(element);
+      if (ref.reads.length > 0) for (const { element } of ref.placed) if (isMarked(element)) elements.add(element);
     }
     const sorted = [...elements].filter((element) => !failedIn(component, element)).sort((a, b) => a.getStart() - b.getStart());
     sorted.forEach((element, marker) => {

@@ -38,6 +38,8 @@ import {
   namespaceImports,
   type Node,
   propsBase,
+  providedContext,
+  providedElement,
   rootTagOf,
   runeOf,
   runtimeImports,
@@ -76,8 +78,11 @@ export interface Pass {
 }
 
 // A component that is the whole result of another, and what tells whether that other one is live.
-interface RootUse {
+interface RootUse extends LiveUse {
   target: Target;
+}
+
+export interface LiveUse {
   live: boolean;
   uses: readonly { specifier: string; name: string }[];
   handlers: readonly { specifier: string; name: string }[];
@@ -116,6 +121,8 @@ export interface ModulePasses {
   tucks: ReadonlyMap<string, readonly Tuck[]>;
   slots: ReadonlyMap<string, readonly Slot[]>;
   roots: ReadonlyMap<string, RootUse>;
+  // Those whose result is a provider that holds more than one host element.
+  rootless: ReadonlyMap<string, LiveUse>;
   components: ReadonlyMap<string, readonly Pass[]>;
   // The props each component can read, or undefined for all of them.
   takes: ReadonlyMap<string, readonly string[] | undefined>;
@@ -371,8 +378,9 @@ function slotsOf(tree: SourceFile, fn: ComponentFunction, openings: readonly Jsx
   return found;
 }
 
-function rootsOf(tree: SourceFile): Map<string, RootUse> {
+function rootsOf(tree: SourceFile): Pick<ModulePasses, "roots" | "rootless"> {
   const found = new Map<string, RootUse>();
+  const rootless = new Map<string, LiveUse>();
   const local = new Map(componentFunctions(tree));
   walk(tree, (node) => {
     if (isComponentFunction(node, { pageModule: true }) && ![...local.values()].includes(node)) local.set(functionNameOf(node) ?? "", node);
@@ -381,12 +389,13 @@ function rootsOf(tree: SourceFile): Map<string, RootUse> {
   let shared: { own: Set<string>; candidates: Set<string> } | undefined;
   for (const [name, fn] of local) {
     const opening = rootTagOf(fn);
-    if (opening === undefined || !isIdentifier(opening.tagName)) continue;
+    if (opening === undefined) continue;
+    const provides = providedContext(opening) !== undefined;
+    if (provides ? providedElement(opening) !== undefined : !isIdentifier(opening.tagName)) continue;
     const tag = jsxTagName(opening);
     shared ??= sharedIn(tree);
     const used = usedAsShared(fn, shared.candidates);
-    found.set(name === "" ? "default" : name, {
-      target: importedAs(tree, tag) ?? { local: tag },
+    const use: LiveUse = {
       live: livenessOf(fn, local) !== "static" || [...used].some((read) => shared?.own.has(aliasedName(tree, read))),
       handlers: handlerImports(tree, fn),
       uses: [...used].flatMap((read) => {
@@ -394,9 +403,12 @@ function rootsOf(tree: SourceFile): Map<string, RootUse> {
         if (member === undefined) return valueImports(tree).filter((entry) => entry.local === aliasedName(tree, read));
         return namespaceImports(tree).filter((entry) => entry.local === space).map(({ specifier }) => ({ specifier, name: member }));
       }),
-    });
+    };
+    const key = name === "" ? "default" : name;
+    if (provides) rootless.set(key, use);
+    else found.set(key, { target: importedAs(tree, tag) ?? { local: tag }, ...use });
   }
-  return found;
+  return { roots: found, rootless };
 }
 
 function sharedIn(tree: SourceFile): { own: Set<string>; candidates: Set<string> } {
@@ -522,7 +534,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { roots: rootsOf(tree), components, takes, tucks, slots, uses, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
+  return { ...rootsOf(tree), components, takes, tucks, slots, uses, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
 }
 
 export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: (specifier: string, name: string, importer: string) => Fact | undefined): ReadonlyMap<string, Followed> {

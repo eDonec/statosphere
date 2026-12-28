@@ -2,6 +2,10 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A live component may return a context provider: `return <Menu.Provider value={{ open }}>{children}</Menu.Provider>`. It adds no element to the page. Such roots nest, stand beside each other and in a branch. It was `SS1001`.
+
 ## 0.4.0 (2026-12-28)
 
 - `stato guide` prints documentation that is in the package, with no network: an overview, a page for each topic, and with `stato guide SS1102` what an error means, with refused and accepted code. An error names that command.

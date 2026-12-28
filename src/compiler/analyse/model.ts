@@ -79,6 +79,8 @@ export interface ComponentModel {
   passive: boolean;
   // The component this one returns in place of an element of its own.
   core: Core | undefined;
+  // It returns a provider, so an empty template before its children is its root.
+  rootless: boolean;
   // A live component returns this one, so its attach function also takes the object that links it to that one.
   inner: boolean;
   // The build may render it before its live props have a value.
@@ -132,6 +134,8 @@ export interface Channel {
   kind: "store" | "context" | "provider";
   name: string;
   id: string | undefined;
+  // It is a provider that stands around the root element.
+  around: boolean;
   fields: readonly { name: string; state: StateVariable }[];
   writes: readonly { range: Range; field: string }[];
 }

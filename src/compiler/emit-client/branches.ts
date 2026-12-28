@@ -1,7 +1,7 @@
 import { conditionalOf, conditionsOf, initialSide, sideIndex, sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
 import { type Splice, writeIndex } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, lookupOf, readsLoop, selectorText, shareLoop, templateSelector, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, lookupOf, readsLoop, searchedNode, selectorText, shareLoop, templateSelector, writeLoopLocals } from "./attach.ts";
 import { isCheckable, writeBlocks, writeCheck } from "./flush.ts";
 
 export interface Lookups {
@@ -28,9 +28,10 @@ export function listName(component: ComponentModel, marker: number): string {
 }
 
 export function search(component: ComponentModel, scope: number | undefined, selector: string, many: boolean): string {
-  if (component.deep) return `$deep(${lookupName(scope ?? -1)}, ${selector}, $own)${many ? "" : "[0]"}`;
-  if (!component.nested || (scope !== undefined && !component.mixed)) return `${lookupName(scope ?? -1)}.${many ? "querySelectorAll" : "querySelector"}(${selector})`;
-  return `[...${lookupName(scope ?? -1)}.querySelectorAll(${selector})].${many ? "filter" : "find"}($own)`;
+  const base = scope === undefined ? searchedNode(component) : lookupName(scope);
+  if (component.deep) return `$deep(${base}, ${selector}, $own)${many ? "" : "[0]"}`;
+  if (!component.nested || (scope !== undefined && !component.mixed)) return `${base}.${many ? "querySelectorAll" : "querySelector"}(${selector})`;
+  return `[...${base}.querySelectorAll(${selector})].${many ? "filter" : "find"}($own)`;
 }
 
 const firstMarker = (conditional: Conditional): number => conditional.sides[0]?.marker ?? -1;

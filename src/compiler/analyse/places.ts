@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { type Fact, isFunctionFact } from "./facts.ts";
-import type { Followed, ModulePasses, Slot, Target, Tuck } from "./passes.ts";
+import type { Followed, LiveUse, ModulePasses, Slot, Target, Tuck } from "./passes.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
 export interface Place {
@@ -14,6 +14,8 @@ export interface Place {
   holds: boolean;
   // It may stand in a side itself, at any depth, so its effects stop while that side is hidden.
   hideable: boolean;
+  // It writes no element that could be its root.
+  rootless: boolean;
 }
 
 export type Places = ReadonlyMap<string, Place>;
@@ -72,16 +74,25 @@ export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: F
     return fact?.kind === "store" || (fact?.kind === "context" && fact.live);
   };
   const inner = new Set<string>();
+  const isLive = (file: string, name: string, { live, uses, handlers }: LiveUse): boolean =>
+    live || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)));
+  // A static one passes its children on, and may well give the one element that its parent shares.
+  const rootless = new Set([...modules].flatMap(([file, module]) => [...module.rootless].flatMap(([name, use]) => (isLive(file, name, use) ? [keyOf(file, name)] : []))));
+  const returned = [...modules].flatMap(([file, module]) => [...module.roots].map(([name, { target }]) => ({ key: keyOf(file, name), to: targetOf(file, target) })));
+  for (let size = -1; size !== rootless.size; ) {
+    size = rootless.size;
+    for (const { key, to } of returned) if (to !== undefined && rootless.has(to)) rootless.add(key);
+  }
   const late = new Set<string>();
   const roots = new Map<string, string>();
   const passes = new Map<string, { to: string; hidden: boolean }[]>();
   for (const [file, module] of modules) {
-    for (const [name, { target, live, uses, handlers }] of module.roots) {
-      const to = targetOf(file, target);
-      if (to === undefined) continue;
+    for (const [name, use] of module.roots) {
+      const to = targetOf(file, use.target);
+      if (to === undefined || rootless.has(to)) continue;
       const key = keyOf(file, name);
       roots.set(key, to);
-      if (live || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)))) inner.add(to);
+      if (isLive(file, name, use)) inner.add(to);
     }
     for (const [name, found] of module.components) {
       for (const { target, prop, except, hidden } of found) {
@@ -121,9 +132,9 @@ export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: F
   }
   for (const key of hideable) for (const to of renders.get(key) ?? []) hide(to);
   const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...inner, ...late, ...deep, ...holds, ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
+  for (const key of new Set([...inner, ...late, ...deep, ...holds, ...rootless, ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key) }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key) }));
   }
   return byFile;
 }

@@ -415,7 +415,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const reached = new Set([file, ...imports]);
       const placed = [...places].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { inner, linked, late, deep, holds, hideable }]) => [component, inner, linked, late, deep, holds, hideable])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { inner, linked, late, deep, holds, hideable, rootless }]) => [component, inner, linked, late, deep, holds, hideable, rootless])])] : [];
       });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
@@ -689,7 +689,9 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     }));
   } else build.onResolve({ filter: /^stato:dev$/ }, () => ({ path: options.devUrl ?? devModule, external: true }));
 
-  build.onResolve({ filter: /^stato:helper\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato", sideEffects: false }));
+  const helperFor = (name: string): string =>
+    name === "context" && [...options.models().values()].some(({ model }) => model.components.some(({ live, rootless }) => live && rootless)) ? "context-scopes" : name;
+  build.onResolve({ filter: /^stato:helper\// }, ({ path }) => ({ path: `helper/${helperFor(path.slice("stato:helper/".length))}`, namespace: "stato", sideEffects: false }));
   build.onLoad({ filter: /^helper\//, namespace: "stato" }, (args) => ({
     contents: readFileSync(helperFile(args.path.slice("helper/".length)), "utf8"),
     loader: extname(ownFile) === ".ts" ? "ts" : "js",

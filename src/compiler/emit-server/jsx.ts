@@ -77,6 +77,8 @@ export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
   // Writes the attributes of the live component that returns this tag as its root.
   core(opening: JsxTagged): (() => void) | undefined;
+  // The ids and the attributes of the template that stands before what a component with no element of its own returns.
+  anchor(node: Node): { ids: string; pieces: readonly Piece[] } | undefined;
   skipsHandlers(opening: JsxTagged): boolean;
   island(opening: JsxTagged): boolean;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
@@ -198,6 +200,13 @@ function writeJsx(e: ServerEmit, node: JsxNode, first: readonly Piece[]): void {
     writeValue(e, key);
     e.out.insert(", ");
   }
+  const anchor = e.live?.anchor(node);
+  if (anchor !== undefined) {
+    e.helpers.add("$anchor");
+    e.out.insert(`$anchor(${literal(anchor.ids)}, `);
+    writeCall(e, "$h", anchor.pieces);
+    e.out.insert(", ");
+  }
   const provided = e.live?.provided(node) ?? [];
   if (provided.length > 0) {
     e.helpers.add("$o");
@@ -205,6 +214,7 @@ function writeJsx(e: ServerEmit, node: JsxNode, first: readonly Piece[]): void {
   }
   writeCall(e, "$h", pieces);
   if (provided.length > 0) e.out.insert(")");
+  if (anchor !== undefined) e.out.insert(")");
   if (key !== undefined) e.out.insert(")");
 }
 

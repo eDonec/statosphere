@@ -2,7 +2,7 @@ import { forgetReports } from "./checks.ts";
 import { type ShownError, showErrors, showLabels } from "./overlay.ts";
 import { createPatcher, Lost } from "./patch.ts";
 import { install, type Recorder, startRecorded } from "./record.ts";
-import { createRoots, rootsIn, type Running } from "./roots.ts";
+import { createRoots, reachOf, rootAround, rootsIn, type Running } from "./roots.ts";
 
 export { $find, $freeze, $keys, $loop, $same, $shown, $signal } from "./checks.ts";
 export { $instance } from "./record.ts";
@@ -56,7 +56,7 @@ const roots = createRoots<Instance>({
     return { id, code, ...startRecorded(attach, root, old?.record) };
   },
 });
-const { liveOf, runningOf, pair, patch, replace } = createPatcher({ roots, holds: (live) => live.isConnected, refusesScripts: true });
+const { liveOf, runningOf, pair, patch, restart } = createPatcher({ roots, holds: (live) => live.isConnected, refusesScripts: true });
 
 function enqueue(work: () => void | Promise<void>): Promise<void> {
   queue = queue.then(async () => {
@@ -100,14 +100,16 @@ async function load(components: PageInfo["components"]): Promise<void> {
   );
 }
 
+const covers = (owner: Element, root: Element): boolean => reachOf(owner).some((reached) => reached.contains(root));
+
 function ownersReach(root: Element): Element {
-  for (const element of [root, ...root.querySelectorAll("[data-r],[data-t],[data-o]")]) {
+  for (const element of reachOf(root).flatMap((reached) => [reached, ...reached.querySelectorAll("[data-r],[data-t],[data-o]")])) {
     for (const name of ["data-r", "data-t", "data-o"]) {
       const marker = element.getAttribute(name);
       if (marker === null) continue;
       const id = marker.slice(0, marker.lastIndexOf("."));
-      const owner = (name === "data-o" ? element.parentElement : element)?.closest(`[data-c="${id}"],[data-b~="${id}"]`) ?? null;
-      if (owner !== null && owner !== root && owner.contains(root) && runningOf(owner) !== undefined) return ownersReach(owner);
+      const owner = name !== "data-o" && element.matches(`[data-c="${id}"],[data-b~="${id}"]`) ? element : rootAround(element, id);
+      if (owner !== undefined && owner !== root && covers(owner, root) && runningOf(owner) !== undefined) return ownersReach(owner);
     }
   }
   return root;
@@ -136,8 +138,8 @@ function restoreStale(): void {
     }
   }
   for (const root of stale) {
-    if ([...stale].some((other) => other !== root && other.contains(root))) continue;
-    replace(root, root, new Map(rootsIn(root).flatMap((inside) => (runningOf(inside) === undefined ? [] : [[inside, runningOf(inside)] as const]))));
+    if ([...stale].some((other) => other !== root && covers(other, root))) continue;
+    restart(reachOf(root), new Map(reachOf(root).flatMap(rootsIn).flatMap((inside) => (runningOf(inside) === undefined ? [] : [[inside, runningOf(inside)] as const]))));
   }
 }
 

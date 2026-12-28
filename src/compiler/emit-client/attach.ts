@@ -290,6 +290,9 @@ function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]
   return { used, listed };
 }
 
+// What holds the elements of an instance: its root, or what stands around the template of one with no element of its own.
+export const searchedNode = ({ rootless }: ComponentModel): string => (rootless ? "$root.parentNode" : "$root");
+
 function writeLookups(out: Splice, component: ComponentModel, source: string, flush: boolean): void {
   const refs = readRefs(component);
   const { used, listed } = lookups(component, flush, refs);
@@ -298,7 +301,7 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
   if (owned) {
     const above = passesDown(component) || component.projections.some((list) => list.component) || component.conditionals.some(({ sides }) => sides.some((side) => side.component !== undefined));
     const closest = `closest("[data-c=${component.id}]${component.inner ? `,[data-b~=${component.id}]` : ""}")`;
-    const found = `$el.${above ? `parentElement${component.mixed ? "?" : ""}.` : ""}${closest}`;
+    const found = component.rootless ? `$scope($el, "${component.id}")` : `$el.${above ? `parentElement${component.mixed ? "?" : ""}.` : ""}${closest}`;
     out.insert(`${indent}const $own = ($el) => ${component.mixed ? `(${found} ?? $root)` : found} === $root;\n`);
   }
   if (sharesLookup(component, used)) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);

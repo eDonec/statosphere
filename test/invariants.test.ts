@@ -110,7 +110,9 @@ function markerProblems(html: string): string[] {
     for (const name of ["data-r", "data-t"]) {
       const marker = element.attributes.get(name);
       if (marker === undefined) continue;
-      const roots = element.ancestors.flatMap((ancestor) => [ancestor.attributes.get("data-c") ?? [], (ancestor.attributes.get("data-b") ?? "").split(" ").filter(Boolean)].flat()).reverse();
+      const parents = new Set([undefined, ...element.ancestors]);
+      const before = all.slice(0, all.indexOf(element)).filter((other) => other.tag === "template" && other.attributes.has("data-c") && parents.has(other.ancestors.at(-1)));
+      const roots = [...before, ...element.ancestors].flatMap((ancestor) => [ancestor.attributes.get("data-c") ?? [], (ancestor.attributes.get("data-b") ?? "").split(" ").filter(Boolean)].flat()).reverse();
       const id = roots[0];
       if (!roots.some((root) => new RegExp(`^${root}[0-9]+$`).test(marker))) {
         const of = id === undefined ? "any root" : `"${id}"`;
@@ -184,9 +186,10 @@ function misplacedShared(html: string): string[] {
     const attributes = new Map([...(tag[2] ?? "").matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'[^']*'|[^\s"'=<>`]+))?/g)].map((attribute) => [(attribute[1] ?? "").toLowerCase(), attribute[2] ?? ""]));
     const root = attributes.get("data-c");
     const owner = attributes.get("data-o");
-    for (const name of ["data-x", "data-o"]) if (attributes.has(name) && root === undefined) found.push(`<${tag[1]} ${name}>`);
+    const ends = tag[1] === "template" && attributes.get("data-x")?.split(" ").every((id) => id.startsWith("/") && opened.has(id.slice(1)));
+    for (const name of ["data-x", "data-o"]) if (attributes.has(name) && root === undefined && !ends) found.push(`<${tag[1]} ${name}>`);
     if (owner !== undefined && !opened.has(owner.replace(/\.?[0-9]+$/, ""))) found.push(`<${tag[1]} data-o> names no root around it`);
-    if (root !== undefined) opened.add(root);
+    for (const id of [root ?? [], (attributes.get("data-x") ?? "").split(" ")].flat()) opened.add(id);
   }
   return found;
 }
@@ -462,6 +465,8 @@ describe("the output of examples/site", () => {
       assert.deepEqual(misplacedShared(`<p title="${name}=1">${name}="2"</p>`), []);
     }
     assert.deepEqual(misplacedShared('<i data-c="p" data-x="k l"><b data-c="q" data-o="p1">x</b></i>'), []);
+    assert.deepEqual(misplacedShared('<template data-c="p" data-x="k"></template><template data-x="/p /k"></template>'), []);
+    assert.deepEqual(misplacedShared('<template data-x="/p"></template>'), ["<template data-x>"]);
     assert.deepEqual(misplacedShared('<b data-c="q" data-o="p1">x</b>'), ["<b data-o> names no root around it"]);
     assert.deepEqual(["data-x", "data-o", "data-c", "data-b", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
   });

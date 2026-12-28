@@ -29,6 +29,7 @@ import {
   rootTagOf,
   runeOf,
   providedContext,
+  providedElement,
   headImportNames,
   significant,
   unwrap,
@@ -122,7 +123,9 @@ function checkRoot(work: Work, component: ComponentWork): void {
   const body = fn.body;
   const returned = body !== undefined && !isBlock(body) ? body : syntax.returns[0]?.expression;
   syntax.returned = returned === undefined ? undefined : unwrap(returned);
-  syntax.rootElement = syntax.returned === undefined ? undefined : hostElementOf(work, syntax.returned);
+  const opening = work.input.part === undefined ? rootTagOf(fn) : undefined;
+  const provides = opening !== undefined && providedContext(opening) !== undefined;
+  syntax.rootElement = provides ? providedElement(opening) : syntax.returned === undefined ? undefined : hostElementOf(work, syntax.returned);
   if (syntax.rootElement !== undefined) {
     const root = syntax.rootElement;
     const [tag] = hostNames(work.tags, isJsxElement(root) ? root.openingElement : root) ?? [];
@@ -130,8 +133,11 @@ function checkRoot(work: Work, component: ComponentWork): void {
     component.rootHtml = !foreignElements.has(tag ?? "");
     return;
   }
-  const opening = work.input.part === undefined ? rootTagOf(fn) : undefined;
-  if (opening !== undefined && providedContext(opening) === undefined && !headImportNames(work.input.tree).has(jsxTagName(opening))) {
+  if (provides) {
+    setRootless(component, opening);
+    return;
+  }
+  if (opening !== undefined && !headImportNames(work.input.tree).has(jsxTagName(opening))) {
     checkCore(work, component, opening);
     return;
   }
@@ -139,6 +145,12 @@ function checkRoot(work: Work, component: ComponentWork): void {
   const at = syntax.returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn);
   reportAt(work, ss1001, at, component.name);
   if (syntax.returned !== undefined && !isJsxElementLike(syntax.returned)) syntax.failed.add(syntax.returned);
+}
+
+function setRootless(component: ComponentWork, opening: JsxTagged): void {
+  component.syntax.rootElement = (isJsxSelfClosingElement(opening) ? opening : opening.parent) as HostElement;
+  component.root = rangeOf(component.syntax.rootElement);
+  component.rootless = true;
 }
 
 // The component keeps the element of the one it returns as its root, which holds for the rules on what stands inside it.
@@ -149,6 +161,10 @@ function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): vo
     if (isFailedTag(work, opening)) return;
     reportAt(work, ss1001, opening, component.name, tag);
     work.failed.tags.add(opening.getStart());
+    return;
+  }
+  if (fact.rootless) {
+    setRootless(component, opening);
     return;
   }
   const load = findJsxAttribute(opening, "load");
@@ -207,6 +223,7 @@ export function findComponents(work: Work): void {
       gives: [],
       passive: false,
       core: undefined,
+      rootless: false,
       inner: part === undefined && placeOf(work, node)?.inner === true,
       late: part === undefined && placeOf(work, node)?.late === true,
       deep: part === undefined && placeOf(work, node)?.deep === true,
@@ -280,6 +297,6 @@ export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>, r
     const type = props.get(component);
     const given = takesChildren || (type !== undefined && work.input.queries.holdsHtml(type)) || rendered.get(component)?.some((found) => work.input.queries.rendersHtml(found)) === true;
     component.hosts = given || others.length > 0;
-    component.nested = component.deep || given || others.some((opening) => factOf(work, opening)?.leaf !== true) || (others.length > 0 && mayGive(work, component.fn));
+    component.nested = component.rootless || component.deep || given || others.some((opening) => factOf(work, opening)?.leaf !== true) || (others.length > 0 && mayGive(work, component.fn));
   }
 }

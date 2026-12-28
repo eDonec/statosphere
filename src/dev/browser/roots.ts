@@ -40,6 +40,31 @@ export function rootsIn(node: Node): Element[] {
   return [...(isRoot(node) ? [node as Element] : []), ...(node as Element | Document).querySelectorAll("[data-c]")];
 }
 
+// The root of a component with no element of its own: a template before its children, which stand to the end of the element around it.
+export const isAnchor = (node: Node): boolean => node.nodeName === "TEMPLATE" && isRoot(node);
+
+export function reachOf(root: Element): Element[] {
+  const found = [root];
+  if (isAnchor(root)) for (let next = root.nextElementSibling; next !== null; next = next.nextElementSibling) found.push(next);
+  return found;
+}
+
+// The nearest root around an element, or the nearest of one component.
+export function rootAround(from: Element, id?: string): Element | undefined {
+  let ended = 0;
+  for (let at: Element | null = from; at !== null; ) {
+    const before: Element | null = at.previousElementSibling;
+    at = before ?? at.parentElement;
+    if (at === null || (before !== null && at.localName !== "template")) continue;
+    if (id !== undefined && at.matches(`[data-x~="/${id}"]`)) ended += 1;
+    else if (at.matches(id === undefined ? "[data-c]" : `[data-c="${id}"],[data-b~="${id}"]`)) {
+      if (ended === 0) return at;
+      ended -= 1;
+    }
+  }
+  return undefined;
+}
+
 const idOf = (root: Element): string => root.getAttribute("data-c") ?? "";
 
 export function createRoots<Instance extends Running>({ view, strategies, isReady, fetch, start, within: container, holds }: RootsOptions<Instance>): Roots<Instance> {
@@ -60,8 +85,8 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
       seen.delete(root);
       return;
     }
-    const parent = root.parentElement?.closest("[data-c]");
-    if (parent) parents.set(root, parent);
+    const parent = rootAround(root);
+    if (parent !== undefined) parents.set(root, parent);
     const instance = start(root, old);
     if (instance !== undefined) running.set(root, instance);
   };

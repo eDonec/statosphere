@@ -29,7 +29,6 @@ describe("a component as the root of a live component", () => {
     ["a tag held in a variable", app("<Any n={n} />", "const Any = [Leaf][0]!;"), "SS1001"],
     ["a fragment around it", app("<><Leaf n={n} /></>"), "SS1001"],
     ["one of two components", app("n > 1 ? <Leaf n={n} /> : <Leaf n={1} />"), "SS1001"],
-    ["the provider of a context", `const Size = $context.live<{ n: number }>();\n${app("<Size.Provider value={{ n }}><b>x</b></Size.Provider>")}`, "SS1001"],
     ["`load` on it", app('<Leaf n={n} load="idle" />'), /The `load` attribute on `<Leaf>`, which starts with the live component that returns it, is not supported\./],
   ];
   const emitter = openEmitter("composition-unit", Object.fromEntries(emitted.map(([, source], index) => [`${index}.tsx`, source])));

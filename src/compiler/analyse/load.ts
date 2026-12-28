@@ -19,6 +19,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, splitFollowed, usedAsShared } from "./facts.ts";
+import { placeOf } from "./components.ts";
 import { isFailedTag } from "./failed.ts";
 import { liveComponents, reportAt, reportForm, type Work } from "./index.ts";
 import { givenTo } from "./live-props.ts";
@@ -73,7 +74,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   }
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
-  return { kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenTo(work, component.fn)), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late };
+  return { kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenTo(work, component.fn)), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late, rootless: component.rootless || placeOf(work, component.fn)?.rootless === true };
 }
 
 export function checkLoad(work: Work): void {
@@ -92,7 +93,18 @@ export function checkLoad(work: Work): void {
       reportForm(work, use, "The `use` attribute on a component", "A behaviour runs on one element, and a component may write any.", `Write it on an element around the component: \`<div ${use.getText()}><${tag} … /></div>\`, or on the element inside \`${tag}\`.`);
     }
     if (load === undefined) continue;
-    const liveness = factOf(work, opening)?.liveness;
+    const fact = factOf(work, opening);
+    if (fact?.rootless === true && fact.liveness === "live") {
+      reportForm(
+        work,
+        load,
+        `The \`load\` attribute on \`<${tag}>\`, which has no element of its own,`,
+        "It returns a provider, and nothing of a provider can come into view or be touched. The components inside it read what it provides, so it starts with the page.",
+        `Remove \`load\`, or write it on a component inside \`<${tag}>\` that uses no live context.`,
+      );
+      continue;
+    }
+    const liveness = fact?.liveness;
     if (liveness === undefined) {
       reportForm(
         work,

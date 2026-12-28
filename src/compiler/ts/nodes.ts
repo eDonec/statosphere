@@ -531,6 +531,16 @@ export function providedContext(opening: JsxTagged): Node | undefined {
   return isPropertyAccessExpression(tagName) && tagName.name.text === "Provider" ? tagName.expression : undefined;
 }
 
+// The host element that is all a provider holds, or the providers directly inside it.
+export function providedElement(opening: JsxTagged): JsxElement | JsxSelfClosingElement | undefined {
+  const { parent } = opening;
+  const [only, second] = isJsxElement(parent) && parent.openingElement === opening ? significant(parent.children) : [];
+  const node = second === undefined ? only?.node : undefined;
+  if (node === undefined || !(isJsxElement(node) || isJsxSelfClosingElement(node))) return undefined;
+  const inner = isJsxElement(node) ? node.openingElement : node;
+  return providedContext(inner) !== undefined ? providedElement(inner) : isHostTag(inner) ? node : undefined;
+}
+
 export function isLiveContextCall(call: CallExpression): boolean {
   return isPropertyAccessExpression(call.expression) && call.expression.name.text === "live";
 }

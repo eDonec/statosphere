@@ -105,7 +105,7 @@ function fieldState(component: ComponentWork, channel: ChannelWork, field: strin
 function channelOf(component: ComponentWork, kind: ChannelWork["kind"], name: string, id: string | undefined): ChannelWork {
   const known = component.channels.find((channel) => channel.kind === kind && channel.name === name);
   if (known !== undefined) return known;
-  const channel: ChannelWork = { kind, name, id, fields: [], writes: [] };
+  const channel: ChannelWork = { kind, name, id, around: false, fields: [], writes: [] };
   component.channels.push(channel);
   return channel;
 }
@@ -129,6 +129,7 @@ function readProvider(work: Work, component: ComponentWork, names: Names, name: 
     return;
   }
   const channel = channelOf(component, "provider", name, contextId(work.input, fact));
+  channel.around = opening.end <= (component.syntax.rootElement as Node).getStart();
   for (const entry of literal.properties) {
     const read = isShorthandPropertyAssignment(entry) ? entry.name : isPropertyAssignment(entry) ? unwrap(entry.initializer) : undefined;
     const named = isShorthandPropertyAssignment(entry) || isPropertyAssignment(entry) ? entry.name : undefined;
