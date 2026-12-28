@@ -166,6 +166,13 @@ test.beforeAll(async () => {
 
 test.afterAll(() => removeSite(name));
 
+test("a visit that throws before it waits for anything does not stop the others", async () => {
+  const file = visitsFile(`export function atOnce() {\n  throw new Error("thrown at once");\n}\n${visit('  await open("/");', "later")}`);
+  const { code, visits } = await lookAt([file], { report: "json" });
+  expect(code).toBe(1);
+  expect(visits.map((done) => [done.name, ...said(done)])).toEqual([["atOnce", expect.stringMatching(/^failed: Error: thrown at once|^failed: thrown at once/)], ["later"]]);
+});
+
 test("a visit that fails does not stop the others, and each is one line with its problems and pictures", async () => {
   const file = visitsFile(`export const about = "no visit";
 ${visit('  const page = await open("/");\n  await page.click("Dark theme");\n  await page.picture("dark");\n  await page.picture();', "theme")}

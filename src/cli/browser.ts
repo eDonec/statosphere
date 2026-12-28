@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { pause } from "./inspect.ts";
 
 type Params = Readonly<Record<string, unknown>>;
 
@@ -82,6 +83,8 @@ export function whyNotStarted(program: string, said: string): string {
   return `${program} stopped before it was done.${lines === "" ? "" : ` It said:\n${lines}`}`;
 }
 
+const startLimit = 20_000;
+
 const switches = [
   "--headless",
   "--remote-debugging-pipe",
@@ -156,15 +159,18 @@ export async function openBrowser(): Promise<Browser> {
     });
 
   const close = async (): Promise<void> => {
-    await send("Browser.close").catch(() => {});
     const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
+    await send("Browser.close").catch(() => {});
     if (child.pid !== undefined) await stopped(child);
     clearTimeout(timer);
     await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
 
   try {
-    await send("Browser.getVersion");
+    const late = pause(startLimit, false).then(() => {
+      throw new Error(`${program} did not answer in ${startLimit / 1000} seconds.`);
+    });
+    await Promise.race([send("Browser.getVersion"), late]);
   } catch (error) {
     await close();
     throw error;

@@ -22,12 +22,13 @@ interface PageLook extends Report {
 }
 
 const atOnce = 4;
+const pageLimit = 30_000;
 const waits = (component: Unstarted): boolean => component.waits;
 
 async function lookAt(browser: Browser, site: Site, url: string, picture: string | undefined): Promise<PageLook> {
   const look: PageLook = { url, status: 0, problems: [], notes: [], waiting: [], picture: null };
   const visitor = await browser.visitor();
-  try {
+  const visit = async (): Promise<PageLook> => {
     const tab = await visitor.tab();
     const watch = listen(tab, site, look, {
       page: (_, status) => {
@@ -52,6 +53,13 @@ async function lookAt(browser: Browser, site: Site, url: string, picture: string
       look.picture = toRootPath(site.root, picture);
     }
     return look;
+  };
+  const late = pause(pageLimit, false).then((): PageLook => ({
+    ...look,
+    problems: [...look.problems, { kind: "failed", message: `The page was not done after ${pageLimit / 1000} seconds. A script on it may run without end.` }],
+  }));
+  try {
+    return await Promise.race([visit(), late]);
   } finally {
     await visitor.close();
   }
@@ -95,14 +103,15 @@ function linesOf(name: string, { problems, notes }: Report, beside: readonly str
 const signals = ["SIGINT", "SIGTERM"] as const;
 
 async function inBrowser<Item, Result>(items: readonly Item[], task: (browser: Browser, item: Item, index: number) => Promise<Result>): Promise<Result[]> {
-  const browser = await openBrowser();
+  const opening = openBrowser();
   let stopped = false;
   const stop = (): void => {
     stopped = true;
-    void browser.close();
+    void opening.then((browser) => browser.close(), () => {});
   };
   for (const signal of signals) process.once(signal, stop);
   try {
+    const browser = await opening;
     const results: Result[] = [];
     const left = [...items.entries()];
     const worker = async (): Promise<void> => {
@@ -114,8 +123,8 @@ async function inBrowser<Item, Result>(items: readonly Item[], task: (browser: B
   } catch (error) {
     throw stopped ? new Error("Stopped.") : error;
   } finally {
+    await opening.then((browser) => browser.close(), () => {});
     for (const signal of signals) process.off(signal, stop);
-    await browser.close();
   }
 }
 

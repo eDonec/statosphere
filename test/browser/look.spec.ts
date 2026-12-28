@@ -136,6 +136,22 @@ test("an error is reported with its place in the source, and the component that 
   ]);
 });
 
+test("a page whose script never returns is a problem, and the others are still reported", async () => {
+  test.setTimeout(90_000);
+  const other = "look-endless";
+  const at = writeSite(other, {
+    ...devFiles,
+    "src/components/endless.tsx": "export function Endless() {\n  let n = $state(0);\n  $effect(() => {\n    n = n + 1;\n  });\n  return <p>{n}</p>;\n}\n",
+    "src/pages/endless.tsx": page("<Endless />", 'import { Endless } from "../components/endless";'),
+    "src/pages/good.tsx": page("Good"),
+  });
+  expect((await build({ root: at })).ok).toBe(true);
+  const { code, pages } = await run(["/endless/", "/good/"], { report: "json" }, at).finally(() => removeSite(other));
+  expect(code).toBe(1);
+  expect(pages[0]?.problems.at(-1)).toEqual({ kind: "failed", message: "The page was not done after 30 seconds. A script on it may run without end." });
+  expect(pages[1]?.problems).toEqual([]);
+});
+
 test("what a page prints cannot steer the terminal", async () => {
   const { code, out } = await run(["/odd/"]);
   expect(code).toBe(1);

@@ -546,14 +546,14 @@ async function openTab(browsing: Browsing, state: VisitState, { width = state.si
       }),
     ) as VisitPage["run"],
     until: acting("until", async (fn: unknown, ...args: unknown[]) => {
-      let last = "undefined";
+      let last: string | undefined;
       const from = performance.now();
       const late = Symbol();
       while (performance.now() - from < actionLimit) {
         try {
           const got = await Promise.race([runIn(tab, "until", fn, args), pause(actionLimit - (performance.now() - from), false).then(() => late)]);
           if (typeof got === "symbol") {
-            last = "running";
+            last ??= "running";
             break;
           }
           if (got.element || got.value) {
@@ -621,7 +621,9 @@ export function startVisits(site: Site, pictureOf: (name: string) => string): Vi
 
 async function runVisit(browser: Browser, site: Site, visit: Visit, pictureOf: (name: string) => string, owners: WeakMap<Promise<unknown>, (reason: unknown) => void>): Promise<VisitReport> {
   const report: VisitReport = { name: visit.name, problems: [], notes: [], pictures: [] };
+  let ended = false;
   const failed = (message: string): void => {
+    if (ended) return;
     if (!report.problems.some((problem) => problem.message === message)) report.problems.unshift({ kind: "failed", message });
   };
   const thrown = (error: unknown): void => failed(`${messageOf(error)}${placeIn(visit, error)}`);
@@ -660,25 +662,27 @@ async function runVisit(browser: Browser, site: Site, visit: Visit, pictureOf: (
       await Promise.all(opened.map(({ intercept }) => intercept()));
     }),
   };
-  try {
-    const inTime = await Promise.race([
-      Promise.resolve(visit.run(visitor)).then(() => true, (error: unknown) => {
-        thrown(error);
-        return true;
-      }),
-      pause(visitLimit, false).then(() => false),
-    ]);
-    if (!inTime) {
-      failed(`The visit did not end in ${visitLimit / 1000} seconds${running.size === 0 ? "" : `. It waits for ${[...running].map(({ name }) => name).join(", ")}`}`);
-      return report;
+  const visited = async (): Promise<boolean> => {
+    try {
+      await visit.run(visitor);
+    } catch (error) {
+      thrown(error);
     }
     for (const { name, promise } of [...running]) {
       await promise?.catch(() => {});
       failed(`${name} was not awaited. Write await before it.`);
     }
     for (const { inspect } of opened) await inspect().catch((error: unknown) => void (isGone(error) || thrown(error)));
+    return true;
+  };
+  try {
+    const inTime = await Promise.race([visited(), pause(visitLimit, false).then(() => false)]);
+    if (!inTime) {
+      failed(`The visit did not end in ${visitLimit / 1000} seconds${running.size === 0 ? "" : `. It waits for ${[...running].map(({ name }) => name).join(", ")}`}`);
+    }
     return report;
   } finally {
+    ended = true;
     await browsing.close();
   }
 }
