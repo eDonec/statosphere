@@ -27,7 +27,9 @@ Last updated: 2026-12-27.
 | `examples/todomvc/`, `examples/js-framework-benchmark/`, `examples/edge-cases/` | The apps of the framework suites, each split into components that share stores. `EXAMPLE_BASE` sets the `base` of the first two. Browser specs of the same names build and drive them, and `npm run upstream` runs the suites of the TodoMVC and js-framework-benchmark projects themselves on the first two; `npm run upstream -- time` times the second against `vanillajs` |
 | `fixtures/` | Compiler feature fixtures (input and expected output) and one folder per diagnostic code |
 | `lint-rules/` | The Biome plugin that keeps `src/client/` free of side effects at load and of module-level state |
-| `docs/` | The design, the milestone files, the code notes and how to release. The guides and the reference for site authors are pages of www.statosphere.dev, made in litetile |
+| `docs/` | The design, the milestone files, the code notes and how to release. `docs/guide/` is what `stato guide` prints: a file for each topic, and one for each code in `errors/`; `test/guide.test.ts` compiles its examples. The longer guides for site authors are pages of www.statosphere.dev, made in litetile |
+| `evals/agents/` | The trial of the documentation: `run.ts` serves the two packages from a local registry and lets fresh agents build the site of `task.md` without the internet, `audit.ts` reads what they did and `grade.ts` checks the result, in a browser too |
+| `AGENTS.md` | The rules for coding agents that work here. `CLAUDE.md` includes it |
 | `.github/workflows/` | CI |
 
 ## Parts

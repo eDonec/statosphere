@@ -4,6 +4,14 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
+- `stato guide` prints documentation that is in the package, with no network: an overview, a page for each topic, and with `stato guide SS1102` what an error means, with refused and accepted code. An error names that command.
+- `stato check` reads every module, also a component no page uses yet, and reports all errors in one run instead of the first of each module. A project that passed may now show errors in code it does not use. `--report json` prints them as JSON.
+- Every refusal of the compiler has a code and a fix. Those that had none are `SS1900`.
+- `SS1020` answers `useState` and the other hooks of React with what to write in their place, and `SS1151` a list of dependencies given to `$effect`. The fix of `SS1301` is the key that fits the row.
+- JSX in a handler or an effect is `SS1134`. It was an error of esbuild in generated code.
+- A command in a project where `statosphere` is not installed says so, instead of listing type errors.
+- A live component may import `statosphere/mount`, so an editor can be a page of a site.
+- `npx create-stato-site` writes an `AGENTS.md` for coding agents, and a `CLAUDE.md` that includes it.
 - A component takes handlers: `<Button onClick={() => count++}>`. It may call one, attach it to an element or pass it on. `SS1201` is retired.
 - `{...rest}` and `{...props}` may hold props that follow state, on an element and on a component.
 - A live component may return another component: `<IconButton>` that returns `<Button {...props} />`. Each keeps its own state and handlers.
