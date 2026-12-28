@@ -20,6 +20,21 @@ export interface Audit {
   breaches: string[];
 }
 
+function readsCompiledCode(text: string): boolean {
+  const own = /node_modules\/(?:statosphere|create-stato-site)\/dist[^\s"'|;&)]*/g;
+  const inside = /\bcd [^\s;&|]*node_modules\/(?:statosphere|create-stato-site)\/?["']?\s*(?:&&|;)/.test(text) ? /(?<![\w/.-])dist\/[^\s"'|;&)]*/g : undefined;
+  const paths = [...(text.match(own) ?? []), ...(inside === undefined ? [] : (text.match(inside) ?? []))].filter((path) => !path.endsWith(".d.ts"));
+  return paths.length > 0 && !/--include=\\*["']?\*\.d\.ts/.test(text) && !/^\s*(?:ls|find)\b(?!.*(?:-exec|xargs))/.test(text);
+}
+
+export function guideOf({ input }: Call): string[] {
+  const text = String(input.command ?? input.file_path ?? "").replaceAll("\\", "/");
+  const loop = /\bfor \w+ in ([^;]+);/.exec(text)?.[1]?.trim().split(/\s+/) ?? [];
+  const printed = [...text.matchAll(/(?:stato|statosphere) guide(?:[ \t]+["']?(\$?[\w{}-]+))?/g)].flatMap(([, topic]) => (topic === undefined ? ["overview"] : topic.startsWith("$") ? loop : [topic]));
+  const files = /docs\/guide\b/.test(text) ? [...text.matchAll(/([\w-]+|\*)\.md\b/g)].map(([, name = ""]) => (name === "*" ? "every topic" : name)) : [];
+  return [...new Set([...printed, ...files].map((name) => name.toLowerCase()))];
+}
+
 export function breachesOf({ name, input }: Call, repository: string): string[] {
   const { content: _, new_string: __, old_string: ___, ...rest } = input;
   const text = JSON.stringify(rest).replaceAll("\\\\", "/").replaceAll("\\", "/");
@@ -27,7 +42,7 @@ export function breachesOf({ name, input }: Call, repository: string): string[] 
   const command = name === "Bash" ? String(input.command) : "";
   return [
     ...(text.toLowerCase().includes(repository.replaceAll("\\", "/").toLowerCase()) || /devProjects\/statosphere/i.test(text) ? ["the repository"] : []),
-    ...(reads && /node_modules\/(?:statosphere|create-stato-site)\/dist/.test(text) ? ["the compiled code of the framework"] : []),
+    ...(reads && readsCompiledCode(command || text) ? ["the compiled code of the framework"] : []),
     ...(/\b(?:curl|wget|gh|git clone|Invoke-WebRequest|iwr)\b[^|;&\n]*https?:\/\/(?!127\.0\.0\.1|localhost)/.test(command) ? ["the network"] : []),
     ...(/^Web(?:Fetch|Search)$/.test(name) ? ["the network"] : []),
   ].map((what) => `${what}: ${name} ${(command || text).slice(0, 160)}`);
@@ -44,7 +59,7 @@ export function audit(transcript: string, repository: string): Audit {
       : [],
   );
   const result = lines.findLast(({ type }) => type === "result");
-  const guide = calls.flatMap(({ input }) => [...String(input.command ?? "").matchAll(/(?:stato|statosphere) guide(?: ([\w-]+))?/g)].map(([, topic]) => topic ?? "overview"));
+  const guide = calls.flatMap(guideOf);
   return {
     turns: result?.num_turns ?? 0,
     cost: result?.total_cost_usd ?? 0,

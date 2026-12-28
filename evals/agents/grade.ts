@@ -205,7 +205,7 @@ async function inBrowser(browser: Browser, base: string): Promise<void> {
       page.setDefaultTimeout(5000);
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      page.on("console", (message) => message.type() === "error" && !/api\.lanterna\.example|ERR_NAME_NOT_RESOLVED|net::|favicon|404/.test(message.text()) && errors.push(message.text()));
+      page.on("console", (message) => message.type() === "error" && !/api\.lanterna\.example|ERR_NAME_NOT_RESOLVED|net::|favicon|404/.test(`${message.text()} ${message.location().url}`) && errors.push(message.text()));
       try {
         await page.goto(path);
         await run(page);
