@@ -29,6 +29,7 @@ import {
   type Statement,
   type VariableDeclaration,
   walk,
+  valueImports,
 } from "../ts/nodes.ts";
 import type { Queries, Type } from "../ts/queries.ts";
 import type { SourceRoot } from "../source-packages.ts";
@@ -39,7 +40,7 @@ import { buildCaptures, type CapturedFields, checkCaptureTypes, findClientJsx, t
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
-import type { Facts, SharedFact } from "./facts.ts";
+import { type Facts, isFunctionFact, type SharedFact } from "./facts.ts";
 import { delegateLoops, findGiven, findHandlers } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { isInFailedCall, spreadFailure } from "./failed.ts";
@@ -290,6 +291,7 @@ export interface Work {
   fetched: { generation: number; types: ReadonlyMap<Node, Type> } | undefined;
   components: ComponentWork[];
   shared: ReadonlyMap<string, SharedFact>;
+  functions: ReadonlySet<string>;
   refAttributes: { attribute: JsxAttribute; value: Node }[];
   diagnostics: Diagnostic[];
   failed: Failed;
@@ -408,7 +410,7 @@ export function liveComponents(work: Work): ComponentWork[] {
 
 function refuseOutsideHandlers(work: Work): void {
   walk(work.input.tree, (node) => {
-    if (!isJsxAttribute(node) || !(isHostElement(work.tags, node.parent.parent as JsxTagged) || handlerIn(node).written)) return undefined;
+    if (!isJsxAttribute(node) || !(isHostElement(work.tags, node.parent.parent as JsxTagged) || handlerIn(node, work.functions).written)) return undefined;
     const name = jsxAttributeName(node);
     if (!isHandlerName(name) || work.components.some((component) => contains(component.fn, node))) return undefined;
     reportForm(
@@ -523,6 +525,7 @@ export function analyse(input: AnalyseInput): Analysis {
     fetched: undefined,
     components: [],
     shared: new Map(),
+    functions: new Set(valueImports(input.tree).filter(({ specifier, name }) => isFunctionFact(input.facts?.get(specifier)?.get(name))).map(({ local }) => local)),
     refAttributes: [],
     diagnostics: [],
     failed: noFailures(),
@@ -531,7 +534,7 @@ export function analyse(input: AnalyseInput): Analysis {
   };
   const finish = (): Analysis => ({
     source: input.tree.text,
-    model: { file: input.file, tags: work.tags, components: work.components.map(strip), ...work.module },
+    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], ...work.module },
     diagnostics: explainFollowed(work),
     facts: input.facts,
   });

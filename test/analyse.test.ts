@@ -892,6 +892,7 @@ function workOf(file: string, pageModule = false): Work {
     fetched: undefined,
     components: [],
     shared: new Map(),
+    functions: new Set(),
     refAttributes: [],
     diagnostics: [],
     failed: noFailures(),

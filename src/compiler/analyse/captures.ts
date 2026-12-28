@@ -748,7 +748,7 @@ function clientOnlyImports(work: Work): void {
   const handlers = liveComponents(work).flatMap((component) => component.syntax.handlers.map((h) => h.attribute));
   const bodies = liveComponents(work).flatMap((component) => component.syntax.lifecycle.map((entry) => entry.statement));
   const fetchers = liveComponents(work).flatMap((component) => component.resources.map(({ fn }) => fn.fn));
-  const given = liveComponents(work).flatMap(({ syntax }) => syntax.gives.flatMap(({ attribute, value }) => (handlerIn(attribute).written ? [value] : [])));
+  const given = liveComponents(work).flatMap(({ syntax }) => syntax.gives.flatMap(({ attribute, value }) => (handlerIn(attribute, work.functions).written ? [value] : [])));
   const removed: readonly Node[] = [...given, ...handlers, ...bodies, ...fetchers];
   const inClientCode = (node: Node): boolean => removed.some((outer) => contains(outer, node));
   const uses = new Map<string, { inside: number; outside: number }>();

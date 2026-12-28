@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import type { Fact } from "./facts.ts";
+import { type Fact, isFunctionFact } from "./facts.ts";
 import type { Followed, ModulePasses, Slot, Target, Tuck } from "./passes.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
@@ -76,12 +76,12 @@ export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: F
   const roots = new Map<string, string>();
   const passes = new Map<string, { to: string; hidden: boolean }[]>();
   for (const [file, module] of modules) {
-    for (const [name, { target, live, uses }] of module.roots) {
+    for (const [name, { target, live, uses, handlers }] of module.roots) {
       const to = targetOf(file, target);
       if (to === undefined) continue;
       const key = keyOf(file, name);
       roots.set(key, to);
-      if (live || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, use))) inner.add(to);
+      if (live || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)))) inner.add(to);
     }
     for (const [name, found] of module.components) {
       for (const { target, prop, except, hidden } of found) {

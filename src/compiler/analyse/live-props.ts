@@ -93,7 +93,7 @@ function readTaken(work: Work, component: ComponentWork): void {
   for (const attribute of jsxOpenings(fn).flatMap(({ attributes }) => attributes.properties.filter(isJsxAttribute))) {
     const attached = isHostElement(work.tags, attribute.parent.parent as JsxTagged) && isHandlerName(jsxAttributeName(attribute)) ? handlerAt(attributeValue(attribute)) : undefined;
     if (attached !== undefined) props.add(attached);
-    else if (isGiven(work, component, attribute)) for (const prop of handlerIn(attribute).props) props.add(prop);
+    else if (isGiven(work, component, attribute)) for (const prop of handlerIn(attribute, work.functions).props) props.add(prop);
   }
   for (const prop of [...props].sort()) {
     const taken: TakenWork = { prop, reads: [] };
@@ -129,7 +129,7 @@ const keyOf = ({ propertyName, name, dotDotDotToken }: BindingElement): string |
 
 export function isGiven(work: Work, component: ComponentWork, attribute: JsxAttribute): boolean {
   if (isHostElement(work.tags, attribute.parent.parent as JsxTagged)) return false;
-  const { written, props, isValue } = handlerIn(attribute);
+  const { written, props, isValue } = handlerIn(attribute, work.functions);
   const followed = givenTo(work, component.fn);
   return written || props.some((prop) => followed?.get(prop)?.handler === true) || (!isValue && props.length > 0 && propAt(attributeValue(attribute)) === undefined && props.every((prop) => followed?.get(prop) === undefined));
 }

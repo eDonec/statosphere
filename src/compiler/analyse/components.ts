@@ -62,7 +62,7 @@ function isLive(work: Work, fn: ComponentFunction): boolean {
   let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn) || placeOf(work, fn)?.linked === true;
   ownNodes(fn, (node) => {
     if (live) return false;
-    if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening))) live = true;
+    if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening), work.functions)) live = true;
     return undefined;
   });
   return live;

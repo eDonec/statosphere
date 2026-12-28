@@ -68,6 +68,7 @@ export interface ServerEmit {
   emitNode(node: Node): void;
   // The functions of the browser that the build writes as `$given`.
   givenFor: Set<Node>;
+  functions: ReadonlySet<string>;
 }
 
 export type Piece = string | (() => void);
@@ -613,7 +614,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
       e.emitNode(attribute.expression);
     } else {
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
-      const { written, functions } = handlerIn(attribute);
+      const { written, functions } = handlerIn(attribute, e.functions);
       if (written) {
         e.helpers.add("$given");
         if (e.live?.isSettled(attribute) === true) {

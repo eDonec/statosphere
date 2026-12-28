@@ -6,12 +6,15 @@ import {
   exportEdges,
   exportNameOfDeclaration,
   exportedComponents,
+  exportedFunctions,
+  handlerIn,
   functionNameOf,
   holdsDynamicImport,
   identifiersIn,
   namespaceExports,
   isCallExpression,
   isHostTag,
+  isJsxAttribute,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
   isLiveSyntax,
@@ -62,6 +65,11 @@ export type SharedFact = { kind: "context"; live: boolean; file: string; name: s
 
 export interface GivingFact {
   kind: "giving";
+  callable: boolean;
+}
+
+export interface FunctionFact {
+  kind: "function";
 }
 
 // An export made with React, which has an error of its own in its module.
@@ -69,7 +77,7 @@ export interface RefusedFact {
   kind: "refused";
 }
 
-export type Fact = ComponentFact | SharedFact | GivingFact | RefusedFact;
+export type Fact = ComponentFact | SharedFact | GivingFact | FunctionFact | RefusedFact;
 
 export type Facts = ReadonlyMap<string, Fact>;
 
@@ -78,7 +86,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type Own = RefusedFact | (Omit<ComponentFact, "file" | "live" | "handlers" | "late"> & Gives & { uses: readonly NamedImport[] }) | ({ kind: "giving" } & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
+type Own = RefusedFact | FunctionFact | (Omit<ComponentFact, "file" | "live" | "handlers" | "late"> & Gives & { uses: readonly NamedImport[]; handlers: readonly NamedImport[] }) | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -183,6 +191,18 @@ const isBuilt = (fact: Own | Fact | undefined): boolean => fact?.kind === "conte
 
 const makesLive = (fact: Own | Fact | undefined): boolean => fact?.kind === "store" || (fact?.kind === "context" && fact.live);
 
+export const isFunctionFact = (fact: Fact | undefined): boolean => fact?.kind === "function" || (fact?.kind === "giving" && fact.callable);
+
+// The imports a component gives to others as handlers, if they are functions.
+export function handlerImports(tree: SourceFile, fn: ComponentFunction): NamedImport[] {
+  const names = new Set<string>();
+  ownNodes(fn, (node) => {
+    if (isJsxAttribute(node)) for (const name of handlerIn(node).unknown) names.add(name);
+    return undefined;
+  });
+  return names.size === 0 ? [] : valueImports(tree).filter(({ local }) => names.has(local));
+}
+
 export function moduleFacts(tree: SourceFile): ModuleFacts {
   const local = componentFunctions(tree);
   const imports = valueImports(tree);
@@ -201,22 +221,24 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
   const facts = new Map<string, Own>();
   const givesOf = givingOf(tree);
   const refused = namesFromReact(tree);
-  for (const name of namespaceExports(tree)) facts.set(name, { kind: "giving", gives: true, from: [] });
+  const functions = exportedFunctions(tree);
+  for (const name of namespaceExports(tree)) facts.set(name, { kind: "giving", callable: false, gives: true, from: [] });
   for (const [name, target] of ownExports(tree)) {
     const found = typeof target === "string" ? sharedAs(target) : undefined;
     if (found !== undefined) facts.set(name, found);
     else if (typeof target === "string" && refused.has(target)) facts.set(name, { kind: "refused" });
     else if (typeof target !== "string" || !local.has(target)) {
       const given = givesOf(target, name);
-      if (given.gives || given.from.length > 0) facts.set(name, { kind: "giving", ...given });
+      if (given.gives || given.from.length > 0) facts.set(name, { kind: "giving", callable: functions.has(name), ...given });
+      else if (functions.has(name)) facts.set(name, { kind: "function" });
     }
   }
   for (const [name, fn] of exportedComponents(tree)) {
     const used = usedAsShared(fn, candidates);
     const shared = [...used].some((name) => makesLive(sharedAs(name)));
-    facts.set(name, { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf), ...givesOf(fn) });
+    facts.set(name, { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf), handlers: handlerImports(tree, fn), ...givesOf(fn) });
   }
-  const uses = [...facts.values()].flatMap((fact) => [...(fact.kind === "component" ? fact.uses : []), ...("from" in fact ? fact.from : [])].map(({ specifier }) => specifier));
+  const uses = [...facts.values()].flatMap((fact) => [...(fact.kind === "component" ? [...fact.uses, ...fact.handlers] : []), ...("from" in fact ? fact.from : [])].map(({ specifier }) => specifier));
   return { ...exportEdges(tree), facts, uses: [...new Set(uses)] };
 }
 
@@ -261,7 +283,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf }: Links): (from: string,
     });
   const settle = (from: string, fact: Own | undefined, seen: ReadonlySet<string>): Fact | undefined => {
     if (fact?.kind === "context") return { ...fact, file: from };
-    if (fact?.kind === "giving") return mayGive(from, fact) ? { kind: "giving" } : undefined;
+    if (fact?.kind === "giving") return mayGive(from, fact) ? { kind: "giving", callable: fact.callable } : fact.callable ? { kind: "function" } : undefined;
     if (fact?.kind !== "component") return fact;
     const { kind, uses, name: declared } = fact;
     const place = placeOf?.(from, declared);
@@ -271,7 +293,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf }: Links): (from: string,
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact);
     };
     const shared = fact.shared || uses.some(reads(makesLive));
-    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, liveness: shared || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness };
+    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);

@@ -11,6 +11,9 @@ const rest = "{ ...rest }: { title?: string; href?: string; srcdoc?: string; val
 
 const leaf = "export function Leaf({ onPick }: { onPick?: (() => void) | false }) {\n  return <p>{onPick && <button onClick={() => onPick()}>x</button>}</p>;\n}\n";
 
+const press = "export const Press = ({ onPress }: { onPress?: () => void }) => <button onClick={onPress}>x</button>;\n";
+const imports = 'import { undo, SALE } from "./shared-actions.ts";\nimport { redo as again } from "./shared-index.ts";\nimport leave from "./shared-actions.ts";\n';
+
 const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a tag the compiler cannot follow", box("<Any onClick={() => count++} />", "const Any = Button;"), /A handler passed to `<Any>`, a tag whose component the compiler cannot find,/],
   ["a row of a client list", `${box("<ul>{rows.map((row) => <li key={row.id}><Plain onClick={() => count++} /></li>)}</ul>")}function Plain({ onClick }: { onClick?: () => void }) {\n  return <b onClick={onClick}>x</b>;\n}\n`, /A handler passed to `<Plain>` in a client-list row/],
@@ -37,6 +40,13 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
 ];
 
 const emitter = openEmitter("handler-props-unit", {
+  "shared-actions.ts": "export const undo = (): void => alert(1);\nexport function redo(): void {}\nexport const SALE = true;\nexport default function leave(): void {}\n",
+  "shared-index.ts": 'export * from "./shared-actions.ts";\n',
+  "imported.tsx": `${imports}${press}const local = () => alert(2);\nexport const Box = ({ busy }: { busy: boolean }) => <p><Press onPress={undo} /><Press onPress={again} /><Press onPress={leave} /><Press onPress={local} /><Press onPress={busy ? undefined : undo} /></p>;\nexport const all = SALE;\n`,
+  "imported-value.tsx": `${imports}export const Tag = ({ onSale }: { onSale: boolean }) => <i>{onSale ? "sale" : ""}</i>;\nexport const Box = () => <p><Tag onSale={SALE} /></p>;\nexport const all = [undo, again, leave];\n`,
+  "imported-above.tsx": 'import { Box } from "./imported.tsx";\nexport const Above = () => <div><Box busy={false} load="visible" /></div>;\n',
+  "imported-through.tsx": `${imports}${press}export const Outer = ({ onGo }: { onGo?: () => void }) => <div><Press onPress={onGo} /></div>;\nexport const Box = () => <p><Outer onGo={undo} /></p>;\nexport const all = [SALE, again, leave];\n`,
+  "imported-row.tsx": `${imports}${press}export function Box() {\n  let rows = $state([1]);\n  return <ul onClick={() => (rows = [2])}>{rows.map((row) => <li key={row}><Press onPress={undo} /></li>)}</ul>;\n}\nexport const all = [SALE, again, leave];\n`,
   ...Object.fromEntries(refused.map(([, source], index) => [`refused/${index}.tsx`, source])),
   "own.tsx": child(rest, '<p {...rest} title="own" onClick={() => {}} />', "title={text} onClick={() => {}}"),
   "url.tsx": child(rest, "<a {...rest}>x</a>", "href={text}"),
@@ -107,6 +117,34 @@ describe("a handler given to a component", () => {
     const only = codeOf("only.tsx");
     assert.equal(only.client, "");
     assert.match(only.server, /only: \(n\) => n > 1/);
+  });
+
+  test("may be a function of the module or an import, also when the parent has no other client code", () => {
+    const { client, server } = codeOf("imported.tsx");
+    for (const name of ["undo", "again", "leave", "local"]) assert.match(client, new RegExp(`onPress: ${name},`));
+    assert.match(client, /get onPress\(\) \{ return .* \? undefined : undo; \}/);
+    assert.equal(server.match(/onPress: \$given/g)?.length, 4);
+    assert.match(server, /onPress: busy \? undefined : \$given/);
+  });
+
+  test("that is imported goes through a component", () => {
+    const { client } = codeOf("imported-through.tsx");
+    assert.match(client, /onGo: undo,/);
+    assert.match(client, /onPress\(\) \{ return \$root\.\$given\?\.onGo; \}/);
+  });
+
+  test("that is imported makes its component live for the modules that use it", () => {
+    assert.deepEqual(emitter.emit("imported-above.tsx", { pageModule: false }).diagnostics, []);
+  });
+
+  test("is not what an imported value under such a name is", () => {
+    const { client, server } = codeOf("imported-value.tsx");
+    assert.equal(client, "");
+    assert.match(server, /onSale: SALE/);
+  });
+
+  test("that is imported is refused in a row of a client list, like any other", () => {
+    assert.throws(() => emitter.refuse("imported-row.tsx", { pageModule: false }), /A handler passed to `<Press>` in a client-list row/);
   });
 
   test("reaches the child when a prop that is no handler guards it", () => {

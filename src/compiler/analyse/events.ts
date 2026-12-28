@@ -144,7 +144,7 @@ const isConst = (declaration: Node): boolean => (declaration.parent.flags & Node
 
 // Whether the build knows what the conditions around a handler give: they read props and constants alone, and call no handler.
 function isSettled(work: Work, names: Names, attribute: JsxAttribute, value: Node): boolean {
-  const { functions } = handlerIn(attribute);
+  const { functions } = handlerIn(attribute, work.functions);
   const isKnown = (id: Identifier): boolean => {
     if (id.text === "undefined") return true;
     if (![undefined, "given"].includes(names.get(id)?.own?.kind)) return false;
@@ -194,7 +194,7 @@ export function findGiven(work: Work, names: Names): void {
       const fact = factOf(work, opening);
       refuseInRow(attribute, opening);
       if (fact?.handlers.includes(prop) !== true) {
-        if (!handlerIn(attribute).written && (fact !== undefined || !handlerIn(attribute).props.some(isFollowed))) return;
+        if (!handlerIn(attribute, work.functions).written && (fact !== undefined || !handlerIn(attribute, work.functions).props.some(isFollowed))) return;
         const tag = jsxTagName(opening);
         if (fact === undefined) refuseUnknownTag(work, attribute, opening, "A handler passed to");
         refuse(
@@ -208,7 +208,7 @@ export function findGiven(work: Work, names: Names): void {
       checkBefore(work, component, attribute, opening.attributes.properties.filter(isJsxSpreadAttribute).filter((spread) => heldBy(component, spread)?.handlers.includes(prop) === true));
       const inner = unwrap(value);
       const resource = refreshOf(names, inner);
-      const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && names.get(inner)?.own?.kind === "function");
+      const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && handlerIn(attribute, work.functions).functions.includes(inner));
       const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function" } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
       add(attribute, opening, { element: -1, prop, value: rangeOf(value), source });
     });

@@ -330,6 +330,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     treeOf: (path) => (path === file ? tree : input.treeOf(path)),
     emitNode: (node) => emitNode(node),
     givenFor: new Set(),
+    functions: new Set(input.model?.functions),
   };
   if (input.model?.components.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
