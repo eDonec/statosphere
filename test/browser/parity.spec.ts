@@ -138,7 +138,8 @@ const journeys: Readonly<Record<string, readonly Visit[]>> = {
 };
 
 for (const [name, visits] of Object.entries(journeys)) {
-  test(`${name}: the same document in dev and in a build, at load and after every interaction`, async ({ context }) => {
+  test(`${name}: the same document in dev and in a build, at load and after every interaction`, async ({ context, browserName }) => {
+    if (browserName === "webkit") await context.route(/\.mp4$/, (route) => route.abort());
     const built = await context.newPage();
     const dev = await context.newPage();
     for (const { path, wake, act } of visits) {
