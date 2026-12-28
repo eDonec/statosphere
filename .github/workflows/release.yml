@@ -36,14 +36,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: node scripts/release-check.ts "$GITHUB_REF_NAME"
-      # npm tries trusted publishing first and falls back to the token.
+      # Trusted publishing: no token is stored (docs/releasing.md).
       # A rerun finds the version on npm and goes on to the smoke test.
       - run: npm view "statosphere@${GITHUB_REF_NAME#v}" version --prefer-online || npm publish --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - run: npm view "create-stato-site@${GITHUB_REF_NAME#v}" version --prefer-online || npm publish ./create-stato-site --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   smoke:
     needs: publish
