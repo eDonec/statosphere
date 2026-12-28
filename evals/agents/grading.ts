@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, relative } from "node:path";
 import { gzipSync } from "node:zlib";
-import { type Browser, type BrowserContextOptions, chromium, type Locator, type Page } from "@playwright/test";
+import { type BrowserContextOptions, chromium, expect, type Locator, type Page } from "@playwright/test";
+import { startStaticServer } from "../../src/dev/static.ts";
 import { repoRoot } from "../../test/helpers/site.ts";
 import { audit } from "./audit.ts";
 
@@ -18,7 +19,7 @@ export interface Outcome {
 
 export interface Served {
   url: string;
-  close(): void;
+  close(): unknown;
 }
 
 export interface VisitOptions extends BrowserContextOptions {
@@ -98,7 +99,7 @@ export function openGrading(home: string, root: string) {
     }
   }
 
-  async function inBrowser(served: () => Promise<Served>, run: (visit: Visit, browser: Browser, url: string) => Promise<void>): Promise<void> {
+  async function inBrowser(served: () => Promise<Served>, run: (visit: Visit) => Promise<void>): Promise<void> {
     let site: Served | undefined;
     const browser = await chromium.launch();
     try {
@@ -123,7 +124,7 @@ export function openGrading(home: string, root: string) {
             await context.close();
           }
         });
-      await run(visit, browser, base);
+      await run(visit);
     } catch (error) {
       outcomes.push({ check: "browser", problem: (error as Error).message });
     } finally {
@@ -158,7 +159,7 @@ function sources(folder: string): Map<string, string> {
 
 const types: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".xml": "application/xml" };
 
-export interface HostOptions {
+interface HostOptions {
   /** The folder of the host that the files are in. */
   base?: string;
   /** Only exact paths, and no script with its own type, as a plain file store. */
@@ -180,17 +181,7 @@ export async function serve(folder: string, { base = "/", plain = false }: HostO
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => server.close() };
 }
 
-export async function preview(site: string): Promise<Served> {
-  const port = 20_000 + Math.floor(Math.random() * 20_000);
-  const child: ChildProcess = spawn(process.execPath, [join(repoRoot, "dist/cli/main.js"), "preview", "--level", "2", "--port", String(port)], { cwd: site, stdio: "ignore" });
-  const url = `http://localhost:${port}`;
-  for (let left = 50; left > 0; left -= 1) {
-    if (await fetch(url).then(() => true, () => false)) return { url, close: () => void child.kill() };
-    await pause(100);
-  }
-  child.kill();
-  throw new Error("stato preview did not start");
-}
+export const preview = (site: string): Promise<Served> => startStaticServer({ root: join(site, "dist"), level: 2, port: 0 });
 
 export async function scriptSize(page: Page, path: string): Promise<number> {
   const files: Buffer[] = [];
@@ -228,14 +219,7 @@ export const field = (page: Page | Locator, name: string): Locator =>
     .reduce((found, role) => found.or(page.getByRole(role, { name, exact: true })), page.getByLabel(name, { exact: true }))
     .first();
 
-export async function expectText(locator: Locator, text: RegExp | string, wait = 2000): Promise<void> {
-  for (let left = wait / 50; left > 0; left -= 1) {
-    const now = (await locator.textContent({ timeout: 3000 })) ?? "";
-    if (typeof text === "string" ? now.trim() === text : text.test(now)) return;
-    await pause(50);
-  }
-  throw new Error(`expected ${text}, got "${await locator.textContent()}"`);
-}
+export const expectText = (locator: Locator, text: RegExp | string, wait = 2000): Promise<void> => expect(locator).toHaveText(text, { timeout: wait });
 
 export async function until(what: string, holds: () => Promise<boolean>, wait = 3000): Promise<void> {
   for (const end = Date.now() + wait; Date.now() < end; await pause(50)) if (await holds()) return;

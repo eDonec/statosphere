@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { button, expectText, type Grading, preview, serve } from "../../grading.ts";
+import { button, expectText, type Grading, preview, serve, until } from "../../grading.ts";
 
 export default async function grade(grading: Grading): Promise<void> {
   const { root, check, written, inBrowser } = grading;
@@ -83,36 +83,25 @@ export default async function grade(grading: Grading): Promise<void> {
 
   if (!existsSync(dist)) return;
   await inBrowser(() => preview(site), async (visit) => {
-    const expectChange = async (locator: Locator, before: string | null): Promise<void> => {
-      for (let left = 60; left > 0; left -= 1) {
-        if ((await locator.count()) === 0 || (await locator.textContent()) !== before) return;
-        await new Promise((done) => setTimeout(done, 50));
-      }
-      throw new Error("nothing on the page says what happened");
-    };
     const count = (page: Page): Locator => page.locator("#programme-count");
-    const slugs = async (page: Page): Promise<string[]> => {
-      const links = await page.locator('main a[href^="/en/films/"]').evaluateAll((all) => all.map((link) => link.getAttribute("href") ?? ""));
-      return [...new Set(links)].filter((href) => /^\/en\/films\/[^/]+\/$/.test(href));
-    };
-    const shown = async (page: Page): Promise<string[]> => {
-      const links = await page.locator('main a[href^="/en/films/"]:visible').evaluateAll((all) => all.map((link) => link.getAttribute("href") ?? ""));
+    const slugs = async (page: Page, state = ""): Promise<string[]> => {
+      const links = await page.locator(`main a[href^="/en/films/"]${state}`).evaluateAll((all) => all.map((link) => link.getAttribute("href") ?? ""));
       return [...new Set(links)].filter((href) => /^\/en\/films\/[^/]+\/$/.test(href));
     };
 
     await visit("all films without script", "/en/films/", async (page) => assert.ok((await slugs(page)).length >= 24, `${(await slugs(page)).length} films`), { javaScriptEnabled: false });
     await visit("films search, sort and page", "/en/films/", async (page) => {
       await expectText(page.locator("#film-count"), "24 films");
-      const first = await shown(page);
+      const first = await slugs(page, ":visible");
       assert.equal(first.length, 10);
       await button(page, "Next").click();
-      assert.notDeepEqual(await shown(page), first);
+      assert.notDeepEqual(await slugs(page, ":visible"), first);
       await button(page, "Previous").click();
-      assert.deepEqual(await shown(page), first);
+      assert.deepEqual(await slugs(page, ":visible"), first);
       await button(page, /Sort by year/).click();
-      const up = await shown(page);
+      const up = await slugs(page, ":visible");
       await button(page, /Sort by year/).click();
-      assert.notDeepEqual(await shown(page), up);
+      assert.notDeepEqual(await slugs(page, ":visible"), up);
       await page.getByLabel("Search films").fill("zzzz");
       await expectText(page.locator("#film-count"), /^\s*0 films/);
       await page.getByText("No film matches").waitFor({ state: "visible" });
@@ -197,7 +186,8 @@ export default async function grade(grading: Grading): Promise<void> {
       await page.getByLabel("Email", { exact: true }).fill("a@example.com");
       const before = await page.locator("form").filter({ has: page.getByLabel("Email", { exact: true }) }).textContent();
       await page.getByLabel("Email", { exact: true }).press("Enter");
-      await expectChange(page.locator("form").filter({ has: page.getByLabel("Email", { exact: true }) }), before);
+      const form = page.locator("form").filter({ has: page.getByLabel("Email", { exact: true }) });
+      await until("nothing on the page says what happened", async () => (await form.count()) === 0 || (await form.textContent()) !== before);
       const text = await page.locator("main").textContent();
       await page.waitForTimeout(2200);
       assert.notEqual(await page.locator("main").textContent(), text, "the countdown stands still");

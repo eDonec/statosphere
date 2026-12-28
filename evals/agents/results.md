@@ -12,10 +12,10 @@ The packages were built from `db23ba6`. The grades are those of the corrected ch
 | ferry-2 | 12 | 35 | $3.07 | 7, 6 | 25 of 25 |
 | lanterna-1 | 21 | 49 | $4.78 | 8, 7 | 65 of 65 |
 | lanterna-2 | 22 | 47 | $5.52 | 7, 6 | 65 of 66 |
-| shop-1 | 21 | 43 | $4.35 | 8, 7 | 30 of 30, first checks |
+| shop-1 | 21 | 43 | $4.35 | 8, 7 | 29 of 29 |
 | shop-2 | 26 | 53 | $5.22 | 9, 8 | 29 of 29 |
 | board-1 | 20 | 49 | $4.57 | 8, 7 | 28 of 28 |
-| board-2 | 20 | 49 | $5.00 | 13, 12 | 29 of 29, first checks |
+| board-2 | 20 | 49 | $5.00 | 13, 12 | 28 of 28 |
 | handbook-1 | 28 | 61 | $6.62 | 17, 14 | 33 of 33 |
 | handbook-2 | 28 | 55 | $5.36 | 10, 6 | 33 of 33 |
 

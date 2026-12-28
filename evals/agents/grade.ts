@@ -1,10 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Grading, openGrading } from "./grading.ts";
 
 const home = resolve(process.argv[2] ?? ".");
-const named = join(home, "scenario");
-const scenario = existsSync(named) ? readFileSync(named, "utf8").trim() : "lanterna";
+const scenario = readFileSync(join(home, "scenario"), "utf8").trim();
 
 const grading = openGrading(home, join(home, scenario));
 const { default: grade } = (await import(`./scenarios/${scenario}/grade.ts`)) as { default: (grading: Grading) => Promise<void> };

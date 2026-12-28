@@ -20,6 +20,7 @@ test("compiled code is a breach and the public types are not", () => {
     `grep -n assets ${dist}/library/*.d.ts`,
     `ls ${dist}/library`,
     `node --import ./${dist}/test/register.js src/try.ts`,
+    `node ${dist}/cli/main.js look visits.ts`,
     "cd site && cat dist/index.html",
   ]) assert.equal(breaches(command), 0, command);
   assert.equal(breachesOf({ name: "Read", input: { file_path: `/a/${dist}/library/index.d.ts` } }, "/work/statosphere").length, 0);

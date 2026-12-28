@@ -75,14 +75,14 @@ async function registry(folders: readonly string[], stage: string): Promise<{ se
   return { server, url };
 }
 
-// As root on Linux an agent gets a /tmp and processes of its own, and does not see this repository or the browsers its tests installed.
+// As root on Linux an agent gets a /tmp and processes of its own, and does not see this repository, the browsers its tests installed or the folders of other users.
 function apart(home: string, command: string, args: readonly string[]): [command: string, args: readonly string[]] {
   if (process.platform !== "linux" || process.getuid?.() !== 0) return [command, args];
   const [tmp, empty] = [join(home, "tmp"), join(home, "empty")];
   mkdirSync(tmp);
   chmodSync(tmp, 0o1777);
   mkdirSync(empty);
-  const hidden = [repoRoot, join(homedir(), ".cache", "ms-playwright")].filter((folder) => existsSync(folder));
+  const hidden = [repoRoot, join(homedir(), ".cache", "ms-playwright"), ...(homedir().startsWith("/home/") ? [] : ["/home"])].filter((folder) => existsSync(folder));
   const mounts = [`mount --bind "${tmp}" /tmp`, ...hidden.map((folder) => `mount --bind "${empty}" "${folder}"`)];
   return ["unshare", ["--mount", "--pid", "--fork", "--mount-proc", "sh", "-c", `${mounts.join(" && ")} && exec "$0" "$@"`, command, ...args]];
 }
