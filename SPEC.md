@@ -359,6 +359,8 @@ Two files have the same route when their route patterns are equal once every par
 
 Route order is the order of routes by source file path, compared by UTF-16 code unit.
 
+A catch-all may stand in any folder of a route, for a page and for a non-HTML route: `docs/[...path]/edit.tsx` is `/docs/<a>/<b>/edit/` and `docs/[...path]/meta.json.ts` is `/docs/<a>/<b>/meta.json`. It takes at least one part of the address, and every part the segments before and after it leave. Where an address matches several routes, they are compared part by part from the left: a static segment wins over a param, and a param over a catch-all. So `/docs/a/edit/` belongs to `docs/[...path]/edit.tsx` and not to `docs/[...path].tsx`. Of two that are still equal, which only an extension can tell apart, the first in route order is taken.
+
 Only `404.tsx` at the top of `src/pages/` is the not-found page. A `404.tsx` in a folder, such as `blog/404.tsx`, is an ordinary page with the route `/blog/404/`.
 
 ### 6.2 Page modules
@@ -376,7 +378,8 @@ export default function Post({ props }: PageProps<typeof paths>) {
 }
 ```
 
-- A dynamic route (`[x]` or `[...x]`) must export `paths`. It returns every instance to build. A missing `paths` is `SS2002`. Two entries with the same params are `SS2003`, and so is a page of a dynamic route whose output file is the output file of another page or of a non-HTML route.
+- A dynamic route (`[x]` or `[...x]`) must export `paths`. It returns every instance to build. A missing `paths` is `SS2002`. Two entries with the same params are `SS2003`, and so is a page whose output file is the output file of another page or of a non-HTML route.
+- Output files are compared without regard to case, on every system, for pages and non-HTML routes alike: `Button.json` and `button.json` are one file on Windows and macOS, so they are `SS2003` on Linux too, and a build does not depend on the machine. The message says that the two differ only in case. A route with no param is compared as well, such as `about.tsx` beside `About/index.tsx` with `urls: "directory"`.
 - `paths` runs once per build. `props` is passed by reference and is never serialised unless client code reads it.
 - A catch-all param is a string with `/` separators. An empty catch-all value is refused, so `docs/[...path].tsx` never builds `/docs/`; that page is `docs/index.tsx`.
 - A param value must be a valid URL path segment. A file name holds the param as written; only links percent-encode it. A file server decodes the request path before it looks the file up, so an encoded file name would never be found.
@@ -430,7 +433,7 @@ export const paths = () => items.map((item) => ({ params: { name: item.name }, p
 export default ({ props }: { props: { item: Item } }) => JSON.stringify(props.item);
 ```
 
-- It must export `paths` (`SS2002`), which runs once per build and returns every file to build. Its params take the values a page's take. Two entries with the same params, or a file that is the output file of another route, are `SS2003`. A `paths` of a route with no param is not called.
+- It must export `paths` (`SS2002`), which runs once per build and returns every file to build. Its params take the values a page's take. Two entries with the same params, or a file that is the output file of another route, with case set aside, are `SS2003`. A `paths` of a route with no param is not called.
 - The function receives `params` and `props` beside `routes` and `site`, once for each entry. With no param, `params` is empty and `props` is `undefined`. Each call has a `routes` of its own, so a function that sorts or changes it does not change what another call gets.
 - A catch-all param is a string with `/` separators, and the extension follows its last part: `{ path: "forms/next" }` of `docs/[...path].md.ts` is `/docs/forms/next.md`.
 - The extension is the text after the param, from its first dot. A name with a param and no extension, such as `[slug].ts` or `[...path].ts`, is no route, as `helper.ts` is none. In any other place of a file name `[x]` is plain text, as it is in the name of a page.
@@ -2184,7 +2187,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1900` | Code that is valid but in a form this version does not compile. The message names the form and the fix names one that compiles. Every refusal "by position" of this document has this code |
 | `SS2001` | Two files have the same route once param names are set aside ([6.1](#61-files-to-routes))         |
 | `SS2002` | A dynamic route, a page or a non-HTML one, without `paths`                                        |
-| `SS2003` | `paths` returned the same params twice, or a dynamic route writes another route's output file     |
+| `SS2003` | `paths` returned the same params twice, or two routes write one output file. Paths that differ only in case are one file ([6.2](#62-page-modules)) |
 | `SS2004` | The root layout file does not itself write `<html>` (outermost), `<head>` and `<body>`, or the component given to `renderPage` does not give such a document |
 | `SS2005` | A file in `public/` has the output path of a file the build writes                                |
 | `SS2006` | The text inside `<style>` or `<script>` could end the element early                               |
@@ -2577,7 +2580,8 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Document order of ids.** `$id()` numbers ids in the order they first appear in the page's HTML. An id never written into the page is numbered after those that are, in call order ([7.6](#76-ids)).
 - **Output files with `urls: "file"`.** A page is written as `index.html`, `about.html`, `blog/index.html`, `blog/<slug>.html`, `docs/<a>/<b>.html` or `404.html`; non-HTML routes are unchanged. A page link is rewritten to `/` plus that file name, keeping a query string and a fragment ([6.1](#61-files-to-routes), [6.6](#66-links-and-redirects)).
 - **Params in file names.** A file name holds the param as written; only links are percent-encoded, because a file server decodes the request path before it looks the file up ([6.2](#62-page-modules)).
-- **Output file clashes.** `SS2003` also covers a page of a dynamic route whose output file is the output file of another page ([6.2](#62-page-modules)).
+- **Output file clashes.** `SS2003` also covers a page or a file of a route whose output file is the output file of another ([6.2](#62-page-modules)). Since 0.5.0 paths that differ only in case are the same output file on every system, because Windows and macOS keep one of the two and a build must not depend on the machine.
+- **A catch-all that is not last.** It takes every part the segments after it leave, at least one, for pages and non-HTML routes ([6.1](#61-files-to-routes)). Before 0.5.0 such a route was built and no address matched it.
 - **The same route.** Two files have the same route when their route patterns are equal once every param name is replaced by one placeholder (`SS2001`, [6.1](#61-files-to-routes)).
 - **The root layout's document.** `<html>`, `<head>` and `<body>` are written in the root layout file itself, with `<html>` outermost. A `<head>` rendered by a component the layout calls is `SS2004` ([6.3](#63-layouts)).
 - **What an internal link may match.** A page, any other file the build writes, a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked ([6.6](#66-links-and-redirects)).
@@ -2601,7 +2605,7 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Media `src` and URL attribute names.** `data:image/` and `blob:` pass on `src` of `img`, `video`, `audio`, `source` and `track`. `xlink:href` is a URL attribute. URL attribute names are matched in any case and written in lower case ([21](#21-security)).
 - **`hidden`.** It stays an HTML boolean, so `hidden="until-found"` renders as `hidden` ([7.3](#73-attribute-values)).
 - **`csp`, `budgets` and `load` before their milestones.** Only their defaults are accepted until the milestone that builds each one fixes its shape ([5.3](#53-statoconfigts), [26](#26-milestones)).
-- **Route edge cases.** An empty catch-all value is refused. Only the top-level `404.tsx` is the not-found page; a nested one is an ordinary page. A non-HTML route has no params, and `404.html` is not in its `routes` ([6.1](#61-files-to-routes), [6.2](#62-page-modules), [6.5](#65-non-html-routes)).
+- **Route edge cases.** An empty catch-all value is refused. Only the top-level `404.tsx` is the not-found page; a nested one is an ordinary page. `404.html` is not in the `routes` of a non-HTML route, which may have params since 0.5.0 ([6.1](#61-files-to-routes), [6.2](#62-page-modules), [6.5](#65-non-html-routes)).
 - **Character references.** A string that becomes a JavaScript value decodes numeric references and the XHTML table of 253 names, as TypeScript's JSX does; constant HTML text keeps them as written ([7.4](#74-children-and-escaping)).
 - **Before their milestones.** A custom element and the type of `use` arrive with the milestones that build them; until then a custom element is a type error and `use` is typed `unknown` ([26](#26-milestones)).
 - **Refusal by position.** From M1 a construct the milestone does not compile is refused by position (since M15 as `SS1900`, before it as a plain error with no code): state, derived constants and client functions are used only in the allowed positions of [section 26](#26-milestones), which also lists what M1 refuses by name.

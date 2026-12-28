@@ -384,6 +384,33 @@ describe("matchRoute", () => {
     assert.deepEqual(match("/docs/api/list/more/"), { file: "src/pages/docs/[...path].tsx", params: { path: "api/list/more" } });
   });
 
+  test("a catch-all before other segments takes every part they leave, at least one", () => {
+    const middle = [route("docs/[...path].tsx", "/docs/[...path]/"), route("docs/[...path]/[id]/edit.tsx", "/docs/[...path]/[id]/edit/"), route("docs/[...path]/edit.tsx", "/docs/[...path]/edit/"), route("[...all]/end.tsx", "/[...all]/end/")];
+    const found = (path: string) => {
+      const match = matchRoute(middle, path);
+      return match && [match.route.file.slice("src/pages/".length), match.params];
+    };
+    assert.deepEqual(found("/docs/a/edit/"), ["docs/[...path]/edit.tsx", { path: "a" }]);
+    assert.deepEqual(found("/docs/a/b/c/edit"), ["docs/[...path]/[id]/edit.tsx", { path: "a/b", id: "c" }]);
+    assert.deepEqual(found("/docs/edit/"), ["docs/[...path].tsx", { path: "edit" }]);
+    assert.deepEqual(found("/docs/a/edit/b/"), ["docs/[...path].tsx", { path: "a/edit/b" }]);
+    assert.deepEqual(found("/docs/a/end/"), ["docs/[...path].tsx", { path: "a/end" }]);
+    assert.deepEqual(found("/x/y%20z/end/"), ["[...all]/end.tsx", { all: "x/y z" }]);
+    assert.equal(found("/end/"), undefined);
+    const reversed = [...middle].reverse();
+    for (const path of ["/docs/a/edit/", "/docs/a/b/c/edit/", "/docs/a/end/"]) assert.equal(matchRoute(reversed, path)?.route.file, matchRoute(middle, path)?.route.file, path);
+  });
+
+  test("a non-HTML route may have a catch-all before its file name", () => {
+    const files = [route("p.json.ts", "/docs/[...path].json", "file"), route("m.json.ts", "/docs/[...path]/meta.json", "file"), route("n.json.ts", "/r/[...path]/[name].min.json", "file")];
+    const found = (path: string) => matchRoute(files, path, "file");
+    assert.deepEqual([found("/docs/a/b/meta.json")?.route.file, found("/docs/a/b/meta.json")?.params], ["src/pages/m.json.ts", { path: "a/b" }]);
+    assert.deepEqual(found("/docs/meta.json")?.params, { path: "meta" });
+    assert.deepEqual(found("/r/a/b/c.min.json")?.params, { path: "a/b", name: "c" });
+    assert.equal(found("/r/a/b/.min.json"), undefined);
+    assert.equal(found("/r/c.min.json"), undefined);
+  });
+
   test("only page routes match", () => {
     assert.equal(match("/404/"), undefined);
     assert.equal(match("/sitemap.xml"), undefined);
@@ -419,6 +446,13 @@ describe("fileForm", () => {
     for (const link of ["/harbours/arden.md?raw", "/harbours/all.json"]) assert.equal(fileForm(link, both), link);
     assert.equal(fileForm("/harbours/arden/", both), "/harbours/arden.html");
     assert.equal(fileForm("/harbours/old.md", { ...both, redirects: { "/harbours/old.md": "/harbours/old.md.html" } }), "/harbours/old.md.html");
+  });
+
+  test("a link to a route with a catch-all that is not last gets the name of its file", () => {
+    const route = (kind: Route["kind"], pattern: string, file: string): Route => ({ kind, pattern, file: `src/pages/${file}`, layouts: [], params: ["path"] });
+    const docs = { urls: "file", routes: [route("page", "/docs/[...path]/edit/", "docs/[...path]/edit.tsx"), route("file", "/docs/[...path]/meta.json", "docs/[...path]/meta.json.ts"), route("page", "/docs/[...path]/", "docs/[...path].tsx")] } as const;
+    assert.equal(fileForm("/docs/a/b/edit/?q", docs), "/docs/a/b/edit.html?q");
+    assert.equal(fileForm("/docs/a/b/meta.json", docs), "/docs/a/b/meta.json");
   });
 
   test("a link that names the file of a page stays", () => {

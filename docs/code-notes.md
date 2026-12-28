@@ -467,7 +467,7 @@ Terms are defined in `SPEC.md` section 3.
 - `SS2002` is found by the worker when it answers `paths` for a route with params whose module has no `paths` function; it crosses as `WorkerError.diagnostic`, and the pool returns it in the `diagnostics` of `paths()` instead of throwing. It is reported at offset 0 of the page file.
   `built(file)` in `print.ts` gives the word, page or file, that `SS2001`, `SS2002` and `SS2003` use for what the route builds.
 - `SS2003` compares params by their entries sorted by name, and reports one diagnostic per repeated params value; the repeated entries are left out of the output-file check.
-  For the output-file case the pool first records the output file of every route with no params, non-HTML routes included, then walks the pages and files of dynamic routes in route order and `paths` order, so the one reported is always a dynamic route's; both cases are reported at offset 0 of that route's file.
+  For the output-file case the pool first records the output file of every route with no params, non-HTML routes included, then walks the pages and files of dynamic routes in route order and `paths` order, so where a dynamic route and one with no params clash, the dynamic one is reported; every case is reported at offset 0 of that route's file.
 - `SS2004` is reported at offset 0 of the root layout, or of the page when it has no root layout, with an empty range; its message says which of `<html>`, `<head>` and `<body>` is missing, checked in that order.
 - `SS1102` covers the array methods that change their receiver (`mutatingMethods` in `analyse/state.ts`) at any depth below the state name, an assignment or `++` to a member of the state value, and `delete`; its fix is the assignment form for that method called on the state name itself (`push` gives `items = [...items, x];`), and for a deeper call or an unlisted case a placeholder `<a new value>`.
 - `SS1131` names the type with `session.typeToString`, one request for each refused capture only.
@@ -556,6 +556,8 @@ Terms are defined in `SPEC.md` section 3.
 - A route file is a `.tsx` page or a `.ts` file whose name holds a second extension (`sitemap.xml.ts`); any other file under the pages folder, a `.d.ts` included, is not a route.
   Only `404.tsx` at the top of the pages folder is kind `notFound`, with the pattern `/404.html`.
 - A param is a whole segment, `[name]` or `[...name]`, and in the last segment of a non-HTML route also `[name].json`, whose rest from the first dot is the extension; `segmentsOf` in `routes.ts` reads it and nothing else does. The pattern of a page ends in `/`, so its last segment is empty and `[slug].md.tsx` has no param.
+- `segmentsOf` keeps the parsed segments of each pattern in a `Map`, because `matchRoute` asks for those of every route for every link; the list is shared, so nothing changes it.
+- `matchOne` ranks each part of the address, not each segment of the pattern, so a catch-all counts once for every part it takes. Ranked by segment, `docs/[...path]/edit.tsx` would tie with `docs/[...path].tsx`, and route order would give the address to the second.
 - `matchRoute` looks at pages, or at non-HTML routes when its third argument is `"file"`; those do not match a path that ends in `/`.
 - `fileForm` keeps a link that has the form of a non-HTML route, without knowing its `paths`: a catch-all page beside it, `docs/[...path].tsx`, matches the same link and would turn it into `/docs/start.md.html`.
 - `outputFile` and `pageUrl` know an index page from `route.file` ending in `/index.tsx`, because `/about/` and `/blog/` have the same shape of pattern and only the index writes `index.html` under `urls: "file"`.
@@ -586,7 +588,7 @@ Terms are defined in `SPEC.md` section 3.
   When the rename of the new folder fails, the old folder is renamed back to `outDir` before the error is thrown.
 - Only the stylesheets some page links are written; the other files of the CSS build (assets from `url()`) are all written.
 - Each render worker is opened with `stdout: true` and `stderr: true` and both are piped to the main process's stderr, so site `console.log` never reaches stdout, which `--report json` keeps for the report (SPEC 17.7).
-- The `SS2003` output-file check compares `posix.normalize` of each output file.
+- The `SS2003` output-file check compares `posix.normalize` of each output file in lower case. Upper case would join names that no file system does, such as `ß` and `ss`.
 - `createServerGraph(config, routes, session, root)` takes the project root as a fourth parameter, because `ResolvedConfig` holds no root and `Route.file` is relative to it.
 - Every site module must be an esbuild entry for splitting to give it a chunk of its own, and only a build finds the components.
   `rebuild` starts from the route and layout files, and when the plugin loads a site module that is not an entry, it reopens the context with the new entries and builds again; the entry list only grows.
