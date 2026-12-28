@@ -79,6 +79,8 @@ export interface LiveParts {
   core(opening: JsxTagged): (() => void) | undefined;
   skipsHandlers(opening: JsxTagged): boolean;
   island(opening: JsxTagged): boolean;
+  // The name of the live component whose root the tag is, as code.
+  rootOf(opening: JsxTagged): string | undefined;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
   isSettled(attribute: JsxAttribute): boolean;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
@@ -357,14 +359,25 @@ function contentPieces(
   const takesChildren = spread !== undefined && children.length === 0;
   const written: Piece[] = takesChildren ? [] : pieces;
   if (spread !== undefined) {
-    const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || isWritten(property));
+    const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || property === use || isWritten(property));
     const urls = given.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []));
     const writeGiven = (): void => writeSpread(e, tag, spread, given, [...own.map(jsxAttributeName), ...urls.map(({ prop }) => prop)]);
-    if (takesChildren) written.push(writeGiven, () => writeOwn(e, e.live?.island(opening) === true, held, e.headTargets.some(({ element }) => element === node)));
+    const uses = (use !== undefined && own.includes(use)) ? [] : useEntries(e, opening);
+    if (takesChildren) {
+      written.push(writeGiven, () => {
+        const entries = [...ownEntries(e, e.live?.island(opening) === true, held, e.headTargets.some(({ element }) => element === node)), ...uses];
+        if (entries.length === 0) e.out.insert("undefined");
+        else writeEntries(e, entries);
+      });
+    }
     else {
       written.push(() => {
         openCall(e, "$s");
         writeGiven();
+        if (uses.length > 0) {
+          e.out.insert(", ");
+          writeEntries(e, uses);
+        }
         e.out.insert(")");
       });
     }
@@ -377,7 +390,7 @@ function contentPieces(
   }
   for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, written);
   written.push(...(e.live?.after(opening) ?? []));
-  if (use !== undefined) written.push(() => writeUse(e, use, findJsxAttribute(opening, "load")));
+  if (use !== undefined && (spread === undefined || own.includes(use))) written.push(() => writeUse(e, use, findJsxAttribute(opening, "load")));
   if (takesChildren) {
     pieces.push(() => {
       openCall(e, "$w");
@@ -492,7 +505,7 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
 }
 
 // What goes with the children `$w` finds in the object.
-function writeOwn(e: ServerEmit, island: boolean, held: JsxAttribute | undefined, isHead: boolean): void {
+function ownEntries(e: ServerEmit, island: boolean, held: JsxAttribute | undefined, isHead: boolean): (() => void)[] {
   const value = held?.initializer !== undefined && isJsxExpression(held.initializer) ? held.initializer.expression : undefined;
   const isLeftOut = e.side === "off" && value !== undefined && e.live?.isBinding(value) === true;
   const entries: (() => void)[] = [];
@@ -504,10 +517,24 @@ function writeOwn(e: ServerEmit, island: boolean, held: JsxAttribute | undefined
       writeValue(e, held);
     });
   }
-  if (entries.length === 0) {
-    e.out.insert("undefined");
-    return;
-  }
+  return entries;
+}
+
+// What the behaviour of a spread needs to know of the element.
+function useEntries(e: ServerEmit, opening: JsxTagged): (() => void)[] {
+  const root = e.live?.rootOf(opening);
+  const load = findJsxAttribute(opening, "load");
+  if (root !== undefined) return [() => e.out.insert(`root: ${root}`)];
+  if (load === undefined) return [];
+  return [
+    () => {
+      e.out.insert("load: ");
+      writeLoad(e, load);
+    },
+  ];
+}
+
+function writeEntries(e: ServerEmit, entries: readonly (() => void)[]): void {
   e.out.insert("{ ");
   entries.forEach((entry, index) => {
     if (index > 0) e.out.insert(", ");

@@ -25,7 +25,7 @@ function Toggle({ label, ...rest }: { label: string; id?: string; class?: string
   $ctx.used($file);
   let on = false;
   return (
-    $h("<button", $s("button", { type: "button", ...rest, class: undefined, onClick: undefined }, $ctx, $file, 565, "25:27"), $a("class", on ? "on" : "off"), $c($ctx, "kfyh", $file, [], [], $load), ">", $t(label), "</button>")
+    $h("<button", $s("button", { type: "button", ...rest, class: undefined, onClick: undefined }, $ctx, $file, 565, "25:27", { root: "Toggle" }), $a("class", on ? "on" : "off"), $c($ctx, "kfyh", $file, [], [], $load), ">", $t(label), "</button>")
   );
 }
 

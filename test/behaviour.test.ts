@@ -126,6 +126,93 @@ describe("a site with behaviours and lazy components", () => {
   });
 });
 
+describe("a behaviour in a spread", () => {
+  const parts = [
+    'import type { Children } from "statosphere";',
+    'import bar from "./bar.client.ts";',
+    'type Given = JSX.IntrinsicElements["div"];',
+    "export function Menubar({ render, ...props }: { render?: (props: Given) => Children } & Given) {",
+    '  const attributes = { role: "menubar", ...props, use: bar.with({ loop: true }) } as Given;',
+    "  return render ? <>{render(attributes)}</> : <div {...attributes} />;",
+    "}",
+    "export function Bare(props: Given) {",
+    "  return <div {...props} />;",
+    "}",
+    "export function Button({ onClick, ...props }: { onClick?: () => void } & Given) {",
+    "  return <div {...props} onClick={onClick} />;",
+    "}",
+    "export function Pressed(props: Given) {",
+    "  let n = $state(0);",
+    "  return <main><b>{n}</b><Button {...props} onClick={() => (n += 1)} /></main>;",
+    "}",
+    "export function Live(props: Given) {",
+    "  let n = $state(0);",
+    "  return <div {...props}><button onClick={() => (n += 1)}>{n}</button></div>;",
+    "}",
+    "",
+  ].join("\n");
+  const bar = 'import "./bar.css";\nexport default (root: HTMLElement, props?: { loop: boolean }) => {\n  root.title = String(props?.loop);\n};\n';
+  const imports = 'import bar from "../bar.client.ts";\nimport { Bare, Button, Live, Menubar, Pressed } from "../parts.tsx";\nvoid [bar, Bare, Button, Live, Menubar, Pressed];';
+  const built = async (name: string, jsx: string, more: Readonly<Record<string, string>> = {}) => {
+    const root = siteOf(name, { "src/bar.client.ts": bar, "src/bar.css": ".bar { color: red; }\n", "src/parts.tsx": parts, "src/pages/index.tsx": page(imports, jsx), ...more });
+    const result = await build({ root, workers: 1 });
+    return { result, texts: result.ok ? textsOf(join(root, "dist")) : {} };
+  };
+  const failure = async (name: string, jsx: string): Promise<string> => {
+    try {
+      const { result } = await built(name, jsx);
+      return result.diagnostics.map((d) => `${d.code} ${d.file} ${d.message}`).join("\n");
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+
+  test("starts on the element that is rendered, whoever renders it, and the last one written wins", async () => {
+    const jsx = [
+      "<Menubar />",
+      "<Menubar render={(props) => <nav {...props} />} />",
+      "<Menubar render={(props) => <p {...props}>x</p>} />",
+      "<i use={bar.with({ loop: false })} {...{ use: bar }}>x</i>",
+      "<b {...{ use: bar.with({ loop: false }) }} use={bar}>x</b>",
+      '<s use={bar} load="idle" {...{ id: "s" }}>x</s>',
+      '<em use={bar} load="idle" {...{ id: "em" }} />',
+      "<u use={bar} {...{ use: undefined }}>x</u>",
+    ].join("");
+    const { result, texts } = await built("spread-use", jsx, { "src/pages/about.tsx": page(imports, "<Bare id=\"a\" />") });
+    assert.deepEqual(result.diagnostics, []);
+    const html = (texts["index.html"] ?? "").replace(/data-c="[a-z]{4,5}"/g, "data-c");
+    const props = 'data-c data-p="{&quot;loop&quot;:true}"';
+    assert.equal(
+      /<main>(.*)<\/main>/s.exec(html)?.[1],
+      `<div role="menubar" ${props}></div><nav role="menubar" ${props}></nav><p role="menubar" ${props}>x</p><i data-c>x</i><b data-c>x</b><s data-c data-l="idle" id="s">x</s><em data-c data-l="idle" id="em"></em><u>x</u>`,
+    );
+    assert.match(html, /<link rel="stylesheet"/);
+    assert.match(html, /<script type="module">/);
+    assert.match(texts["about/index.html"] ?? "", /<main><div id="a"><\/div><\/main>/);
+    assert.doesNotMatch(texts["about/index.html"] ?? "", /<script|stylesheet/);
+  });
+
+  test("is SS1410 on the root of a live component", async () => {
+    assert.match(await failure("spread-use-root", "<Live {...{ use: bar }} />"), /^SS1410 src\/parts\.tsx `use` is on the root of the live component `Live`\./);
+  });
+
+  test("may stand on the root of a component that is given no handler, which starts no script", async () => {
+    const { result, texts } = await built("spread-use-given", "<Button {...{ use: bar }} />");
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(texts["index.html"] ?? "", /<main><div data-c="[a-z]{4,5}"><\/div><\/main>/);
+    assert.match(await failure("spread-use-pressed", "<Pressed {...{ use: bar }} />"), /^SS1410 src\/parts\.tsx .*`Button`/);
+  });
+
+  test("must be a behaviour, and its props JSON", async () => {
+    assert.match(await failure("spread-use-value", '<p {...{ use: "bar" }} />'), /src\/pages\/index\.tsx:\d+:\d+: The value of `use` is string, not a behaviour\./);
+    assert.match(await failure("spread-use-props", "<p {...{ use: bar.with({ loop: undefined as never, n: Number.NaN } as never) }} />"), /^SS2020 src\/pages\/index\.tsx/);
+  });
+
+  test("a `load` in the spread is still refused", async () => {
+    assert.match(await failure("spread-use-load", '<p {...{ use: bar, load: "idle" }} />'), /holds the attribute `load`\. It is read by the compiler/);
+  });
+});
+
 describe("what a build refuses in use and load", () => {
   const spin = "export const speed = 2;\nexport default (root: HTMLElement, props?: { n: number }) => {\n  root.title = String(props?.n);\n};\n";
   const failure = async (name: string, imports: string, jsx: string): Promise<string> => {

@@ -95,6 +95,7 @@ const refused: readonly (readonly [string, string, string])[] = [
   ["a spread that reads state", live("<p {...{ title: String(n) }} />"), "A spread attribute that reads state"],
   ["a spread that reads state through a function", live("<p {...given()} />", "const given = () => ({ title: String(n) });"), "A spread attribute that reads state"],
   ["a spread that reads a derived constant", live("<p {...given} />", "const given = $derived({ title: String(n) });"), "A spread attribute that reads state"],
+  ["a behaviour that reads state, in a spread", live("<p {...{ use: given(n) }} />", "const given = (at: number) => at as never;"), "A spread attribute that reads state"],
   ["a binding before a spread", live("<p title={String(n)} {...rest} />"), "An attribute bound to state before a spread, which could replace it,"],
   ["a spread in a client-list row", live("<ul>{rows.map((row) => <li key={row.id}><b {...row}>x</b></li>)}</ul>"), "A spread attribute in a client-list row"],
   ["a spread in a component of a client-list row", live("<ul>{rows.map((row) => <Item key={row.id} id={row.id} />)}</ul>"), "A spread attribute in the component `Item`, which a client-list row uses,"],
@@ -146,7 +147,7 @@ describe("a spread in the compiler", () => {
 
   test("a written `value`, and the place of the head's entries, go with the children of the object", () => {
     assert.match(emitter.emit("held.tsx").server.code, /\$w\("select", \{ \.\.\.rest \}, .*, \{ value: value \}\)/);
-    assert.match(emitter.emit("live-held.tsx").server.code, /\$w\("select", \{ \.\.\.rest, value: undefined, onChange: undefined \}, .*, \{ value: picked \}, \$c\(/);
+    assert.match(emitter.emit("live-held.tsx").server.code, /\$w\("select", \{ \.\.\.rest, value: undefined, onChange: undefined \}, .*, \{ value: picked, root: "Select" \}, \$c\(/);
     assert.match(emitter.emit("head.tsx", { rootLayout: true }).server.code, /\$w\("head", .*, \{ before: "<!--stato-head-->" \}\)/);
   });
 

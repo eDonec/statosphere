@@ -78,6 +78,12 @@ function unless(out: Splice, test: string, part: Piece): Piece {
   };
 }
 
+// A component that is only given handlers or live props is no root where it is given none.
+export function rootName(component: ComponentModel): string {
+  const unmarked = unmarkedTest(component);
+  return `${unmarked === undefined ? "" : `${unmarked} ? undefined : `}${literal(component.name)}`;
+}
+
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   const unmarked = unmarkedTest(component);
