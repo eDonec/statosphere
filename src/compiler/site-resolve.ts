@@ -1,17 +1,41 @@
-import { dirname } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { OnResolveOptions, OnResolveResult, Plugin, PluginBuild } from "esbuild";
+import type { Loader, OnLoadOptions, OnLoadResult, OnResolveOptions, OnResolveResult, Plugin, PluginBuild } from "esbuild";
 
-type Callback = Parameters<PluginBuild["onResolve"]>[1];
-
-interface Registered extends OnResolveOptions {
-  callback: Callback;
-}
+type Resolver = OnResolveOptions & { callback: Parameters<PluginBuild["onResolve"]>[1] };
+type LoadCallback = Parameters<PluginBuild["onLoad"]>[1];
+type LoadArgs = Parameters<LoadCallback>[0];
+type Loading = Promise<OnLoadResult | null | undefined>;
+type Reader = OnLoadOptions & { plugin: string; read(args: LoadArgs): Loading };
 
 interface Watched {
-  resolvers: Registered[];
+  resolvers: Resolver[];
+  readers: Reader[];
   altered: boolean;
   ran: boolean;
+}
+
+// What esbuild knows a module by.
+export interface ModuleAddress {
+  path: string;
+  namespace: string;
+  suffix: string;
+  pluginData?: unknown;
+}
+
+export interface ImporterAddress {
+  path: string;
+  namespace: string;
+  resolveDir: string;
+}
+
+export type ScriptLoader = Extract<Loader, "js" | "jsx" | "ts" | "tsx">;
+
+export interface PluginScript {
+  plugin: string;
+  text: string;
+  loader: ScriptLoader;
+  resolveDir: string | undefined;
 }
 
 export interface SiteResolve {
@@ -19,19 +43,26 @@ export interface SiteResolve {
   standard(): boolean;
   ran(): boolean;
   askedAnew(): boolean;
-  claim(specifier: string, importer: string): Promise<{ file: string | undefined } | undefined>;
+  claim(specifier: string, importer: ImporterAddress): Promise<{ found: ModuleAddress | undefined } | undefined>;
+  loads(module: ModuleAddress): boolean;
+  // What a plugin gives for a module, called once for this and for esbuild between two calls of `forget`.
+  script(module: ModuleAddress): Promise<PluginScript | undefined>;
+  // The files and folders that plugins asked esbuild to watch since the last `forget`.
+  watched(): { files: ReadonlySet<string>; folders: ReadonlySet<string> };
+  forget(): void;
 }
 
 const resolveOptions = ({ initialOptions }: PluginBuild): string =>
   JSON.stringify([initialOptions.resolveExtensions, initialOptions.preserveSymlinks, initialOptions.external]);
 
-function fileOf(result: OnResolveResult): string | undefined {
-  const failed = (result.errors?.length ?? 0) > 0;
-  return failed || result.external === true || (result.namespace || "file") !== "file" ? undefined : result.path;
-}
+const addressOf = ({ path = "", namespace, suffix, pluginData }: OnResolveResult): ModuleAddress => ({ path, namespace: namespace || "file", suffix: suffix ?? "", pluginData });
+
+const covers = ({ filter, namespace: only }: OnLoadOptions | OnResolveOptions, path: string, namespace: string): boolean => (only === undefined || only === "" || only === namespace) && filter.test(path);
+
+const isScript = (loader: Loader): loader is ScriptLoader => ["js", "jsx", "ts", "tsx"].includes(loader);
 
 export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
-  const watched = sitePlugins.map((): Watched => ({ resolvers: [], altered: false, ran: false }));
+  const watched = sitePlugins.map((): Watched => ({ resolvers: [], readers: [], altered: false, ran: false }));
 
   const settled = new Map<string, ReadonlySet<string>>();
   let round = new Map<string, Set<string>>();
@@ -40,26 +71,47 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
     round.set(key, (round.get(key) ?? new Set()).add(specifier));
   };
 
+  const loaded = new Map<LoadCallback, Map<string, Loading>>();
+  const files = new Set<string>();
+  const folders = new Set<string>();
+  const watch = (result: OnLoadResult | OnResolveResult | null | undefined): void => {
+    for (const file of result?.watchFiles ?? []) if (isAbsolute(file)) files.add(resolve(file));
+    for (const folder of result?.watchDirs ?? []) if (isAbsolute(folder)) folders.add(resolve(folder));
+  };
+
   const plugins = sitePlugins.map((plugin, index): Plugin => ({
     ...plugin,
     async setup(build) {
-      const own: Watched = { resolvers: [], altered: false, ran: watched[index]?.ran === true };
+      const own: Watched = { resolvers: [], readers: [], altered: false, ran: watched[index]?.ran === true };
       watched[index] = own;
       const before = resolveOptions(build);
       await plugin.setup({
         ...build,
         onResolve(options, callback) {
-          build.onResolve(options, (args) => {
+          build.onResolve(options, async (args) => {
             ask("build", args.importer, args.path);
-            return callback(args);
+            const result = await callback(args);
+            watch(result);
+            return result;
           });
           own.resolvers.push({ ...options, callback });
         },
         onLoad(options, callback) {
-          build.onLoad(options, (args) => {
+          const read = (args: LoadArgs): Loading => {
             own.ran = true;
-            return callback(args);
+            const known = loaded.get(callback) ?? new Map<string, Loading>();
+            loaded.set(callback, known);
+            const key = JSON.stringify([args.namespace, args.path, args.suffix, args.with]);
+            const loading = known.get(key) ?? (async () => callback(args))();
+            known.set(key, loading);
+            return loading;
+          };
+          build.onLoad(options, async (args) => {
+            const result = await read(args);
+            watch(result);
+            return result;
           });
+          own.readers.push({ ...options, plugin: plugin.name, read });
         },
         onStart(callback) {
           own.ran = true;
@@ -74,6 +126,8 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
     },
   }));
 
+  const readersOf = ({ path, namespace }: ModuleAddress): Reader[] => watched.flatMap(({ readers }) => readers).filter((reader) => covers(reader, path, namespace));
+
   return {
     plugins,
     standard: () => !watched.some(({ altered }) => altered),
@@ -84,29 +138,41 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
       round = new Map();
       return anew;
     },
-    async claim(specifier, importer) {
-      for (const { filter, namespace, callback } of watched.flatMap(({ resolvers }) => resolvers)) {
-        if ((namespace || "file") !== "file" || !filter.test(specifier)) continue;
+    async claim(specifier, { path: importer, namespace, resolveDir }) {
+      for (const resolver of watched.flatMap(({ resolvers }) => resolvers)) {
+        if (!covers(resolver, specifier, namespace)) continue;
         ask("claim", importer, specifier);
         let result: OnResolveResult | null | undefined;
         try {
-          result = await callback({
-            path: specifier,
-            importer,
-            namespace: "file",
-            resolveDir: dirname(importer),
-            kind: "import-statement",
-            pluginData: undefined,
-            with: {},
-          });
+          result = await resolver.callback({ path: specifier, importer, namespace, resolveDir, kind: "import-statement", pluginData: undefined, with: {} });
         } catch {
-          return { file: undefined };
+          return { found: undefined };
         }
         if (!result) continue;
-        if (result.path || result.external === true || (result.errors?.length ?? 0) > 0) return { file: fileOf(result) };
-        return undefined;
+        const failed = (result.errors?.length ?? 0) > 0;
+        if (failed || result.external === true) return { found: undefined };
+        return result.path ? { found: addressOf(result) } : undefined;
       }
       return undefined;
+    },
+    loads: (module) => readersOf(module).length > 0,
+    async script(module) {
+      const { path, namespace, suffix, pluginData } = module;
+      for (const { plugin, read } of readersOf(module)) {
+        const result = await read({ path, namespace, suffix, pluginData, with: {} }).catch((): OnLoadResult => ({ errors: [{}] }));
+        if (!result) continue;
+        const { contents, loader = "js", resolveDir = namespace === "file" ? dirname(path) : undefined } = result;
+        if ((result.errors?.length ?? 0) > 0) return undefined;
+        if (contents === undefined) continue;
+        return isScript(loader) ? { plugin, text: typeof contents === "string" ? contents : new TextDecoder().decode(contents), loader, resolveDir } : undefined;
+      }
+      return undefined;
+    },
+    watched: () => ({ files, folders }),
+    forget() {
+      loaded.clear();
+      files.clear();
+      folders.clear();
     },
   };
 }

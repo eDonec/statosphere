@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { isShorthandPropertyAssignment, type Node, type SourceFile, type SyntaxKind } from "typescript/ast";
+import { isShorthandPropertyAssignment, type Node, ScriptKind, type SourceFile, type SyntaxKind } from "typescript/ast";
 import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
 
 export interface DeclarationSite {
@@ -41,11 +41,21 @@ export interface Session {
   diagnostics(): readonly CompilerDiagnostic[];
   syntaxErrors(file: string): readonly CompilerDiagnostic[];
   changed(files: readonly string[], moved?: readonly string[]): void;
+  // Gives the text of a module that no file holds, or takes it back; says whether that is new. Such a module has a tree and no types.
+  provide(file: string, module: { text: string; loader: keyof typeof scriptKinds } | undefined): boolean;
   close(): void;
 }
 
 export interface SessionOptions {
   createApi?: (cwd: string) => API;
+}
+
+const scriptKinds = { js: ScriptKind.JS, jsx: ScriptKind.JSX, ts: ScriptKind.TS, tsx: ScriptKind.TSX };
+
+interface Provided {
+  text: string;
+  loader: keyof typeof scriptKinds;
+  tree?: SourceFile;
 }
 
 interface Open {
@@ -88,6 +98,12 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
   let generation = 0;
   let closed = false;
   const treeGeneration = new WeakMap<SourceFile, number>();
+  const provided = new Map<string, Provided>();
+
+  const providedTree = (file: string, module: Provided): SourceFile => {
+    module.tree ??= run([file], ({ api }) => api.createSourceFile(file, module.text, { scriptKind: scriptKinds[module.loader] }).sourceFile);
+    return module.tree;
+  };
 
   const open = (): Open => {
     if (closed) throw new Error(`The TypeScript session for ${config} is closed.`);
@@ -189,6 +205,8 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       return run([config], (current) => current.project.program.getSourceFileNames());
     },
     tree(file) {
+      const module = provided.get(file);
+      if (module !== undefined) return providedTree(file, module);
       return run([file], (current) => {
         const tree = sourceFile(current, file);
         treeGeneration.set(tree, generation);
@@ -292,6 +310,13 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
         state = { api: current.api, snapshot, project };
         generation += 1;
       });
+    },
+    provide(file, module) {
+      const known = provided.get(file);
+      if (known?.text === module?.text && known?.loader === module?.loader) return false;
+      if (module === undefined) provided.delete(file);
+      else provided.set(file, { text: module.text, loader: module.loader });
+      return true;
     },
     close() {
       if (closed) return;

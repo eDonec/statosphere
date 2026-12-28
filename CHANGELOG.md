@@ -4,16 +4,23 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
-- A file that is no page takes a `[param]`: `src/pages/docs/[...path].md.ts` and `src/pages/r/[style]/[item].json.ts` build one file for each entry of their `paths`, under the rules and with the errors of a page. The function gets `params` and `props` beside `routes` and `site`. Until now the build wrote one file whose name held the brackets.
-- A `.ts` file with a param and no second ending, such as `[...path].ts`, is no route. It built a file called `[...path]`.
-- With `urls: "file"`, a link to a file such as `/feed.xml` or `/docs/start.md` is kept where a page like `[slug].tsx` could have that address. It became `/feed.xml.html`.
-- `.md` files are served as `text/markdown`.
-- A build writes its files several at a time.
 - A component may pass on a value that depends on whether it was given a handler, `const chosen = $derived(onPick ? value : own)` and `<Part text={chosen} />`. It was refused as state that arrives "by a way the compiler does not follow".
 - A `$derived` that a flush reads three times or more, or in a row or a callback, is computed once for that flush, and not at all in a flush that changed nothing it reads. A grid of 42 days with six bindings each computed its days 252 times for a click. An expression with no call in it, and one read twice outside rows, are still computed where they are read.
 - The callback of a `.map()` that the build renders may name a value that reads state before its `return`, `const day = days[i]!;`. It was refused.
 - The script of an attribute whose value may be `undefined` or `null`, such as `data-on={rows[i].on || undefined}`, computes the value once. It computed it up to four times.
 - What client code reads may be nested to any depth, such as `{ booked: [{ dayOfWeek: [0, 6] }] }`. A fourth level was `SS1131`.
+
+## 0.5.0 (2026-12-28)
+
+- A file that is no page takes a `[param]`: `src/pages/docs/[...path].md.ts` and `src/pages/r/[style]/[item].json.ts` build one file for each entry of their `paths`, under the rules and with the errors of a page. The function gets `params` and `props` beside `routes` and `site`. Until now the build wrote one file whose name held the brackets.
+- A `.ts` file with a param and no second ending, such as `[...path].ts`, is no route. It stopped the build with an error.
+- A catch-all may stand before other parts of a route: `docs/[...path]/edit.tsx` and `docs/[...path]/meta.json.ts`. They were built, but `stato dev` answered 404, and with `urls: "file"` a link to them led nowhere.
+- Two pages or files whose output paths differ only in case, `r/Button.json` and `r/button.json`, are `SS2003` on every system. Windows and macOS kept one of the two. The error is also given when two routes with no param write one file, such as `about.tsx` and `about/index.html.ts`.
+- With `urls: "file"`, a link to a file such as `/feed.xml` or `/docs/start.md` is kept where a page like `[slug].tsx` could have that address. It became `/feed.xml.html`.
+- `.md` files are served as `text/markdown`.
+- A build writes its files several at a time.
+- A picture, font or other file of an installed package can be imported: `import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"`. The build stopped with "Unknown file extension".
+- A component is compiled the same whether a page imports it or a module that a plugin of `esbuildPlugins` writes, such as a map of examples. A handler or a value from state given to a component behind such a module was `SS1900` in a build and in dev, and accepted by `stato check`. In dev, a change to a file in the plugin's `watchFiles` or `watchDirs` writes the module again.
 
 ## 0.4.0 (2026-12-28)
 

@@ -5,7 +5,7 @@ import type { BuildFailure } from "esbuild";
 import { build as runBuild } from "../../build/index.ts";
 import { jsonReport, textReport } from "../../build/report.ts";
 import { type Diagnostic, format } from "../../compiler/diagnostics/index.ts";
-import { configErrorSource, locatedText, syntaxErrorSource } from "../../compiler/plugin.ts";
+import { configErrorSource, locatedText, importErrorSource, syntaxErrorSource } from "../../compiler/plugin.ts";
 import type { ResolvedConfig } from "../../config/define.ts";
 import { configFileName, loadConfig } from "../../config/load.ts";
 import { watchedName, watchFolders } from "../../dev/watch.ts";
@@ -32,7 +32,7 @@ export function isSyntaxError(error: unknown): boolean {
 
 export function locatedErrorsOf(error: unknown): string[] {
   const messages = (error as Partial<BuildFailure> | null)?.errors;
-  if (!Array.isArray(messages) || !messages.every(({ pluginName, location }) => location !== null && [syntaxErrorSource, configErrorSource, ""].includes(pluginName))) return [];
+  if (!Array.isArray(messages) || !messages.every(({ pluginName, location }) => location !== null && [syntaxErrorSource, configErrorSource, importErrorSource, ""].includes(pluginName))) return [];
   return [...new Set(messages.flatMap(({ text, location: at }) => (at === null ? [] : [locatedText(at, text)])))];
 }
 

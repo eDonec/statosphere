@@ -241,7 +241,7 @@ export default defineConfig({
 | `links`          | `"error"`     | What to do about a broken internal link: `"error"`, `"warn"`, `"off"`                                    |
 | `load`           | see 10.3      | `{ visibleMargin, idleTimeout }`: a margin in the syntax of `IntersectionObserver`'s `rootMargin` (lengths in `px` or `%`), and a whole number of milliseconds of at least 0 |
 | `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links: one inline rule on every page, for links under `base`, at `moderate` eagerness. A build only |
-| `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin    |
+| `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing, asset loaders and modules they write ([section 16.1](#161-shape)). They run after the StatoSphere plugin |
 | `workers`        | `"auto"`      | The most render workers a build opens, a whole number of at least 1. `"auto"` allows one per processor less one ([section 17.1](#171-steps)) |
 | `library`        | none          | Builds a library instead of a site: `{ entries, mount }` ([section 17.8](#178-libraries)) |
 
@@ -359,6 +359,8 @@ Two files have the same route when their route patterns are equal once every par
 
 Route order is the order of routes by source file path, compared by UTF-16 code unit.
 
+A catch-all may stand in any folder of a route, for a page and for a non-HTML route: `docs/[...path]/edit.tsx` is `/docs/<a>/<b>/edit/` and `docs/[...path]/meta.json.ts` is `/docs/<a>/<b>/meta.json`. It takes at least one part of the address, and every part the segments before and after it leave. Where an address matches several routes, they are compared part by part from the left: a static segment wins over a param, and a param over a catch-all. So `/docs/a/edit/` belongs to `docs/[...path]/edit.tsx` and not to `docs/[...path].tsx`. Of two that are still equal, which only an extension can tell apart, the first in route order is taken.
+
 Only `404.tsx` at the top of `src/pages/` is the not-found page. A `404.tsx` in a folder, such as `blog/404.tsx`, is an ordinary page with the route `/blog/404/`.
 
 ### 6.2 Page modules
@@ -376,7 +378,8 @@ export default function Post({ props }: PageProps<typeof paths>) {
 }
 ```
 
-- A dynamic route (`[x]` or `[...x]`) must export `paths`. It returns every instance to build. A missing `paths` is `SS2002`. Two entries with the same params are `SS2003`, and so is a page of a dynamic route whose output file is the output file of another page or of a non-HTML route.
+- A dynamic route (`[x]` or `[...x]`) must export `paths`. It returns every instance to build. A missing `paths` is `SS2002`. Two entries with the same params are `SS2003`, and so is a page whose output file is the output file of another page or of a non-HTML route.
+- Output files are compared without regard to case, on every system, for pages and non-HTML routes alike: `Button.json` and `button.json` are one file on Windows and macOS, so they are `SS2003` on Linux too, and a build does not depend on the machine. The message says that the two differ only in case. A route with no param is compared as well, such as `about.tsx` beside `About/index.tsx` with `urls: "directory"`.
 - `paths` runs once per build. `props` is passed by reference and is never serialised unless client code reads it.
 - A catch-all param is a string with `/` separators. An empty catch-all value is refused, so `docs/[...path].tsx` never builds `/docs/`; that page is `docs/index.tsx`.
 - A param value must be a valid URL path segment. A file name holds the param as written; only links percent-encode it. A file server decodes the request path before it looks the file up, so an encoded file name would never be found.
@@ -430,7 +433,7 @@ export const paths = () => items.map((item) => ({ params: { name: item.name }, p
 export default ({ props }: { props: { item: Item } }) => JSON.stringify(props.item);
 ```
 
-- It must export `paths` (`SS2002`), which runs once per build and returns every file to build. Its params take the values a page's take. Two entries with the same params, or a file that is the output file of another route, are `SS2003`. A `paths` of a route with no param is not called.
+- It must export `paths` (`SS2002`), which runs once per build and returns every file to build. Its params take the values a page's take. Two entries with the same params, or a file that is the output file of another route, with case set aside, are `SS2003`. A `paths` of a route with no param is not called.
 - The function receives `params` and `props` beside `routes` and `site`, once for each entry. With no param, `params` is empty and `props` is `undefined`. Each call has a `routes` of its own, so a function that sorts or changes it does not change what another call gets.
 - A catch-all param is a string with `/` separators, and the extension follows its last part: `{ path: "forms/next" }` of `docs/[...path].md.ts` is `/docs/forms/next.md`.
 - The extension is the text after the param, from its first dot. A name with a param and no extension, such as `[slug].ts` or `[...path].ts`, is no route, as `helper.ts` is none. In any other place of a file name `[x]` is plain text, as it is in the name of a page.
@@ -1683,7 +1686,7 @@ import logo from "./logo.svg";
 <img src={logo} alt="" />
 ```
 
-- An imported image, font or other file resolves to its hashed URL under `assetsDir`. The same file yields the same URL in build-time and client code.
+- An imported image, font or other file resolves to its hashed URL under `assetsDir`. The same file yields the same URL in build-time and client code. A file of an installed package is imported the same way, `import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"`; only its code stays outside the server build ([16.1](#161-shape)).
 - `public/` is copied unchanged and referenced by absolute path. Public files are not hashed and get the short cache policy. A public file with the output path of a file the build writes (a page, a non-HTML route, a stylesheet or an asset) is an error (`SS2005`), because the built file would replace it.
 - No image resizing or format conversion. A separate optional package may add it later ([28.2](#282-decided)).
 
@@ -1704,7 +1707,14 @@ The API talks to the native compiler in another process. The compiler therefore 
 
 Where a rule needs a type and the compiler finds `any`, `unknown` or an error type, it refuses with that rule's diagnostic (`SS1013`, `SS1130`, `SS1131`, `SS1142`) and never guesses. The dev server does not report type errors in general, but one that blocks emit surfaces this way.
 
-Packages are external to the server graph and are not compiled, with one exception. A package whose `package.json` sets `"statosphere": true` ships TSX source. It is bundled and compiled with the site in both graphs, and its components, stores and contexts behave like the project's own. Such a package exports `.tsx` files, not built JavaScript, and lists `statosphere` as a peer dependency. A site that imports one by a path ending in `.tsx` sets `allowImportingTsExtensions` and `noEmit` in its `tsconfig.json`; a package can avoid that with an `exports` entry that leaves the extension out. A file belongs to it when the nearest `package.json` above the file sets the field, whether the package is installed or linked. The packages it imports are external like any other, and are found from the site, so the site must have them installed. A linked package needs them in its own folder too, because TypeScript and the client build look for them from the real path of its files. The dev server watches its folder.
+Packages are external to the server graph and are not compiled, except their assets ([15.2](#152-assets)) and with one exception for code. A package whose `package.json` sets `"statosphere": true` ships TSX source. It is bundled and compiled with the site in both graphs, and its components, stores and contexts behave like the project's own. Such a package exports `.tsx` files, not built JavaScript, and lists `statosphere` as a peer dependency. A site that imports one by a path ending in `.tsx` sets `allowImportingTsExtensions` and `noEmit` in its `tsconfig.json`; a package can avoid that with an `exports` entry that leaves the extension out. A file belongs to it when the nearest `package.json` above the file sets the field, whether the package is installed or linked. The packages it imports are external like any other, and are found from the site, so the site must have them installed. A linked package needs them in its own folder too, because TypeScript and the client build look for them from the real path of its files. The dev server watches its folder.
+
+A module may be written by a plugin of `esbuildPlugins`: one its `onResolve` puts in a namespace, or a file of any ending but `.ts`, `.tsx`, CSS and the assets of [15.2](#152-assets), for which its `onLoad` gives JavaScript or TypeScript. The compiler follows such a module as it follows a file: what a site compiles to does not depend on whether an import goes through one. Rules:
+
+- The text comes from the plugin's `onLoad`. A build may ask for it several times, so the plugin gives the same text for the same files. The imports in it are resolved as esbuild does, from the `resolveDir` the plugin gives.
+- The CSS it imports, and the CSS of what it imports, is linked as if the module were a file ([15.1](#151-css)).
+- In dev, a file in the plugin's `watchFiles`, or one that comes or goes in its `watchDirs`, builds the modules again when it changes, and reloads the page.
+- `stato check`, the build, dev and the test helpers follow it alike.
 
 ### 16.2 Pipeline
 
@@ -2199,7 +2209,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1900` | Code that is valid but in a form this version does not compile. The message names the form and the fix names one that compiles. Every refusal "by position" of this document has this code |
 | `SS2001` | Two files have the same route once param names are set aside ([6.1](#61-files-to-routes))         |
 | `SS2002` | A dynamic route, a page or a non-HTML one, without `paths`                                        |
-| `SS2003` | `paths` returned the same params twice, or a dynamic route writes another route's output file     |
+| `SS2003` | `paths` returned the same params twice, or two routes write one output file. Paths that differ only in case are one file ([6.2](#62-page-modules)) |
 | `SS2004` | The root layout file does not itself write `<html>` (outermost), `<head>` and `<body>`, or the component given to `renderPage` does not give such a document |
 | `SS2005` | A file in `public/` has the output path of a file the build writes                                |
 | `SS2006` | The text inside `<style>` or `<script>` could end the element early                               |
@@ -2592,7 +2602,8 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Document order of ids.** `$id()` numbers ids in the order they first appear in the page's HTML. An id never written into the page is numbered after those that are, in call order ([7.6](#76-ids)).
 - **Output files with `urls: "file"`.** A page is written as `index.html`, `about.html`, `blog/index.html`, `blog/<slug>.html`, `docs/<a>/<b>.html` or `404.html`; non-HTML routes are unchanged. A page link is rewritten to `/` plus that file name, keeping a query string and a fragment ([6.1](#61-files-to-routes), [6.6](#66-links-and-redirects)).
 - **Params in file names.** A file name holds the param as written; only links are percent-encoded, because a file server decodes the request path before it looks the file up ([6.2](#62-page-modules)).
-- **Output file clashes.** `SS2003` also covers a page of a dynamic route whose output file is the output file of another page ([6.2](#62-page-modules)).
+- **Output file clashes.** `SS2003` also covers a page or a file of a route whose output file is the output file of another ([6.2](#62-page-modules)). Since 0.5.0 paths that differ only in case are the same output file on every system, because Windows and macOS keep one of the two and a build must not depend on the machine.
+- **A catch-all that is not last.** It takes every part the segments after it leave, at least one, for pages and non-HTML routes ([6.1](#61-files-to-routes)). Before 0.5.0 such a route was built and no address matched it.
 - **The same route.** Two files have the same route when their route patterns are equal once every param name is replaced by one placeholder (`SS2001`, [6.1](#61-files-to-routes)).
 - **The root layout's document.** `<html>`, `<head>` and `<body>` are written in the root layout file itself, with `<html>` outermost. A `<head>` rendered by a component the layout calls is `SS2004` ([6.3](#63-layouts)).
 - **What an internal link may match.** A page, any other file the build writes, a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked ([6.6](#66-links-and-redirects)).
@@ -2616,7 +2627,7 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Media `src` and URL attribute names.** `data:image/` and `blob:` pass on `src` of `img`, `video`, `audio`, `source` and `track`. `xlink:href` is a URL attribute. URL attribute names are matched in any case and written in lower case ([21](#21-security)).
 - **`hidden`.** It stays an HTML boolean, so `hidden="until-found"` renders as `hidden` ([7.3](#73-attribute-values)).
 - **`csp`, `budgets` and `load` before their milestones.** Only their defaults are accepted until the milestone that builds each one fixes its shape ([5.3](#53-statoconfigts), [26](#26-milestones)).
-- **Route edge cases.** An empty catch-all value is refused. Only the top-level `404.tsx` is the not-found page; a nested one is an ordinary page. A non-HTML route has no params, and `404.html` is not in its `routes` ([6.1](#61-files-to-routes), [6.2](#62-page-modules), [6.5](#65-non-html-routes)).
+- **Route edge cases.** An empty catch-all value is refused. Only the top-level `404.tsx` is the not-found page; a nested one is an ordinary page. `404.html` is not in the `routes` of a non-HTML route, which may have params since 0.5.0 ([6.1](#61-files-to-routes), [6.2](#62-page-modules), [6.5](#65-non-html-routes)).
 - **Character references.** A string that becomes a JavaScript value decodes numeric references and the XHTML table of 253 names, as TypeScript's JSX does; constant HTML text keeps them as written ([7.4](#74-children-and-escaping)).
 - **Before their milestones.** A custom element and the type of `use` arrive with the milestones that build them; until then a custom element is a type error and `use` is typed `unknown` ([26](#26-milestones)).
 - **Refusal by position.** From M1 a construct the milestone does not compile is refused by position (since M15 as `SS1900`, before it as a plain error with no code): state, derived constants and client functions are used only in the allowed positions of [section 26](#26-milestones), which also lists what M1 refuses by name.
@@ -2672,6 +2683,8 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Utility CSS frameworks.** Through `esbuildPlugins` only, in a build and in dev; the CSS build runs again on every module edit, and `css` is sent when its output changed ([15.1](#151-css), [18.3](#183-hot-reload)).
 - **Files a plugin scans.** On a site with `esbuildPlugins`, an edit to a watched file no build reads rebuilds the CSS before the page reloads ([15.1](#151-css), [18.3](#183-hot-reload)).
 - **Imports on a site with plugins.** Each import is offered to the plugins' own `onResolve` callbacks, and one that no plugin claims is found on disk, so the targets of [25.3](#253-speed-targets) hold with plugins too. A callback may therefore run more than once for one import.
+- **Assets of a package.** An import with the ending of an asset goes through both builds, wherever the file is (decided 2026-12-28). The server build left it to Node, which cannot load one ([15.2](#152-assets)).
+- **Modules a plugin writes.** They are part of the module graph the compiler follows (decided 2026-12-28 for the port of a component library, whose examples are reached through one). Before, a component that only such a module imports was refused as soon as a prop of it held a handler or state, though `stato check` accepted it ([16.1](#161-shape)).
 - **Render workers.** The number grows with the work; `workers` in the config sets the most ([5.3](#53-statoconfigts), [17.1](#171-steps)).
 - **Errors in dev.** Pages come from the last good build, under the overlay ([18.3](#183-hot-reload)).
 - **Syntax errors.** TypeScript's message, at its place in the source, in a build and in dev; the parser's recovered tree is never compiled ([20](#20-diagnostics)).

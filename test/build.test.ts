@@ -527,6 +527,37 @@ describe("the render workers", () => {
     assert.match(outcome.diagnostics[0]?.message ?? "", /src\/pages\/about\.tsx/);
   });
 
+  test("output files that differ only in case give SS2003, for a page and for a file, on every system", async () => {
+    const refused = async (name: string, extra: Readonly<Record<string, string>>) => {
+      const { diagnostics } = await renderOf(`ss2003-case-${name}`, extra);
+      return diagnostics.map((d) => [d.code, d.file, d.message, d.fix ?? ""] as const);
+    };
+    const list = (file: string, ...values: string[]): Record<string, string> => ({
+      [file]: `export const paths = () => ${JSON.stringify(values.map((slug) => ({ params: { slug } })))};\nexport default () => ${file.endsWith(".tsx") ? "<article />" : '"{}"'};\n`,
+    });
+    const page = "src/pages/blog/[slug].tsx";
+    const file = "src/pages/r/[slug].json.ts";
+    for (const [at, outputs] of [[page, ["blog/Button/index.html", "blog/button/index.html"]], [file, ["r/Button.json", "r/button.json"]]] as const) {
+      const found = await refused(at === page ? "page" : "file", list(at, "Button", "button", "other"));
+      assert.deepEqual(found.map(([code, name]) => [code, name]), [["SS2003", at]]);
+      for (const output of outputs) assert.ok(found[0]?.[2].includes(`\`${output}\``), output);
+      assert.match(found[0]?.[2] ?? "", /differ only in case/);
+    }
+    assert.deepEqual(await refused("near", list(file, "button", "button-2", "ß", "ss")), []);
+    const mixed = await refused("static", { ...list("src/pages/[slug].tsx", "ABOUT") });
+    assert.deepEqual(mixed.map(([code, name]) => [code, name]), [["SS2003", "src/pages/[slug].tsx"]]);
+    assert.match(mixed[0]?.[2] ?? "", /src\/pages\/about\.tsx.*\n.*only in case/);
+  });
+
+  test("two routes with no param that write one output file give SS2003, whose fix does not speak of paths", async () => {
+    for (const [name, file, message] of [["case", "src/pages/About/index.html.ts", /only in case/], ["same", "src/pages/about/index.html.ts", /would overwrite/]] as const) {
+      const { diagnostics } = await renderOf(`ss2003-static-${name}`, { [file]: 'export default () => "";\n' });
+      assert.deepEqual(diagnostics.map((d) => d.code), ["SS2003"]);
+      assert.match(diagnostics[0]?.message ?? "", message);
+      assert.doesNotMatch(diagnostics[0]?.fix ?? "", /paths/);
+    }
+  });
+
   for (const [label, value] of [
     ["climbs out of outDir", "../../escaped"],
     ["is ..", ".."],
@@ -826,6 +857,23 @@ describe("the build", () => {
     }
     const root = siteOf("file-params-link", { ...markdown, "src/pages/about.tsx": 'export default () => <main><a href="/docs/missing.md">x</a></main>;\n' });
     assert.deepEqual((await build({ root })).diagnostics.map((d) => [d.code, d.file]), [["SS2010", "src/pages/about.tsx"]]);
+  });
+
+  test("links to routes with a catch-all that is not last are checked and lead to the files written", async () => {
+    const paths = 'export const paths = () => [{ params: { path: "a/b" } }];\n';
+    for (const urls of ["directory", "file"]) {
+      const root = siteOf(`middle-${urls}`, {
+        "stato.config.ts": `export default { site: "https://example.com", urls: "${urls}" };\n`,
+        "src/pages/docs/[...path]/edit.tsx": `${paths}export default () => <main><a href="/docs/a/b/meta.json">Meta</a><a href="/docs/a/b/edit/">Edit</a></main>;\n`,
+        "src/pages/docs/[...path]/meta.json.ts": `${paths}export default ({ params }: { params: { path: string } }) => JSON.stringify(params);\n`,
+      });
+      assert.deepEqual((await build({ root })).diagnostics, []);
+      const read = (file: string): string => readFileSync(join(root, "dist", file), "utf8");
+      assert.equal(read("docs/a/b/meta.json"), '{"path":"a/b"}');
+      const html = read(urls === "file" ? "docs/a/b/edit.html" : "docs/a/b/edit/index.html");
+      assert.ok(html.includes('href="/docs/a/b/meta.json"'));
+      assert.ok(html.includes(urls === "file" ? 'href="/docs/a/b/edit.html"' : 'href="/docs/a/b/edit/"'));
+    }
   });
 
   test("a non-HTML route with a param is refused as a page is", async () => {
