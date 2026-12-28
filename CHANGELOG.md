@@ -7,9 +7,11 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A component takes handlers: `<Button onClick={() => count++}>`. It may call one, attach it to an element or pass it on. `SS1201` is retired.
 - `{...rest}` and `{...props}` may hold props that follow state, on an element and on a component.
 - A live component may return another component: `<IconButton>` that returns `<Button {...props} />`. Each keeps its own state and handlers.
-- A branch may hold live components and behaviours: `{data && <Results data={data} />}`. A component starts when its branch is first shown and keeps its state while the branch is hidden. `$state(data[0])` in it takes its first value when the data arrives.
+- A branch may hold live components and behaviours: `{data && <Results data={data} />}`. A component starts when its branch is first shown. While the branch is hidden it keeps its state and its effects are paused: their cleanups run, and they run again when it is shown. `$state(data[0])` in it takes its first value when the data arrives.
 - `{open && <div>{children}</div>}` works when the children hold state of the component that wrote them. `SS1320` is retired.
 - `stato dev` keeps the state of a component you edit, unless the edit changes the names, types or first values of its state.
+- A handler guarded by an ordinary prop, `onPick={enabled && onPick}`, reaches the child. A value under a name like `onSale` follows state. A child whose parent's condition gives it no handler is built without one.
+- The build report and `?explain` name every component that shares an element.
 - `data-b` and names that start with `data-p-` are reserved for the compiler. A site that writes one by hand gets `SS1012`.
 - A budget that is exceeded is a warning (`SS2060`) and no longer fails the build. A script that relied on the failure must read the diagnostics.
 
