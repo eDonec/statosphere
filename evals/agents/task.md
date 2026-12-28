@@ -1,24 +1,18 @@
 # The site of Lanterna
 
-Build the website of Lanterna, an open-air film festival: four evenings (13 to 16 August 2027), three screens, 24 films. This folder is empty. Start with `npx create-stato-site` and build with StatoSphere.
+Build the website of Lanterna, an open-air film festival: four evenings (13 to 16 August 2027), three screens, 24 films. Use StatoSphere, starting with `npx create-stato-site`. This folder is empty.
 
-You have this brief and what the packages put on your disk. There is nobody to ask and no network but the package registry.
+Invent the texts and the films, and write real text in both languages. Make small pictures and videos yourself. Add no other library.
 
-## How you work
-
-- Everything a visitor or an editor uses is made with StatoSphere's own features. The site is also Lanterna's showcase of the framework, so **use every feature its documentation describes at least once, each where this product has a real use for it**. Settings that exclude each other are the only exception.
-- No workaround: no `any`, no `@ts-ignore` or `@ts-expect-error`, no cast that only silences an error, no HTML built from strings in the browser, no handwritten `<script>` that does what a component could do, no `addEventListener` where a handler attribute works, no code copied out of the framework, no patch of a package, no other UI or state library.
-- Do not open the framework's compiled code under `node_modules/statosphere/dist` or `node_modules/create-stato-site/dist`. Its documentation and its types are yours to read.
-- Invent the texts and the films. Pictures and videos may be small files you make yourself. Write real text in both languages, not filler.
-- You are done when every command under "Commands" succeeds with no error and no warning, and every line of this brief is true in a browser. Check that yourself before you stop.
+There is nobody to ask and no network but the package registry. You are done when every command under "Commands" succeeds with no error and no warning, and every line of this brief is true in a browser.
 
 ## Folders
 
 | Folder | Holds |
 | --- | --- |
 | `site/` | The website, made with `npx create-stato-site` |
-| `kit/` | A package named `lanterna-kit`: components that `site/` and other Lanterna sites share as source. At least a notice that a visitor can close and a button |
-| `blocks/` | A package named `lanterna-blocks`: the blocks that festival partners put on pages of their own, built once and used by a program |
+| `kit/` | A package named `lanterna-kit`: components that `site/` shares with the other Lanterna sites, which are built with StatoSphere too. At least a notice that a visitor can close and a button |
+| `blocks/` | A package named `lanterna-blocks`: the blocks of the pages that festival partners write. Their content is data, and a program turns it into pages |
 
 ## Commands
 
@@ -54,11 +48,11 @@ On every page:
 
 **Films.** All 24 films as links. A field "Search films" filters by title while the visitor types, a list "Section" by section, the buttons "Sort by title" and "Sort by year" sort, and again in the other direction when pressed again. Ten films to a page, with the buttons "Previous" and "Next". The element with `id="film-count"` says how many films match, such as "24 films". When none does, "No film matches" is shown.
 
-**One film.** Facts, a picture and structured data (`application/ld+json`) of type `Movie`. A button "Add to my programme" that turns into "Remove from my programme". A button "Copy link", made as a small piece of code that knows nothing of components, whose script is loaded when the visitor first reaches for it. Three or more stills as buttons: arrow keys move the focus from one to the next, and the chosen one is shown large. A plan of the screens, drawn as SVG, on which the film's screen is marked and which reacts to the pointer; its script is loaded only on windows at least 60rem wide.
+**One film.** Facts, a picture and structured data (`application/ld+json`) of type `Movie`. A button "Add to my programme" that turns into "Remove from my programme". A button "Copy link", whose script is loaded when the visitor first reaches for it. Three or more stills as buttons: arrow keys move the focus from one to the next, and the chosen one is shown large. A plan of the screens, drawn as SVG, on which the film's screen is marked and which reacts to the pointer; its script is loaded only on windows at least 60rem wide.
 
 **Programme.** The films the visitor added, kept between visits, the same in two open tabs. Each has a button to remove it, "Remove <title>", one to move it up, "Move <title> up", and a field for a note, "Note for <title>", that is kept too. Each entry has a button "Details of <title>" that opens and closes more about that film alone. "Your programme is empty" is shown when it is. The storage key is `lanterna-programme`. The previous site, built with StatoSphere too, stored version 1 under this key with the shape `{ slugs: string[] }`. Visitors who come back with it must find their films.
 
-**Tickets.** One form, whose parts are components of their own that share what was chosen: the evening (buttons in a group, one for each evening), the kind ("Regular", "Reduced"), and the number of tickets ("Tickets", 1 to 10, starting at 1). A regular ticket is 14 euros, a reduced one 9. The element with `id="total"` always shows the total, such as "€14". What was chosen survives a reload in the same tab, and not a new visit. The seats left for each evening come from `/api/seats.json`, a file the site's build writes, and are asked for again with the button "Refresh seats"; loading and failure are shown. A field "Voucher" with a button "Check voucher" looks a code up in `/api/vouchers.json`, also written by the build, only when the button is pressed; the code `LANTERNA` gives 10% off the total. "Review order" opens a modal dialog with a summary, that closes with "Back" and with the Escape key.
+**Tickets.** One form: the evening (buttons in a group, one for each evening), the kind ("Regular", "Reduced"), and the number of tickets ("Tickets", 1 to 10, starting at 1). A regular ticket is 14 euros, a reduced one 9. The element with `id="total"` always shows the total, such as "€14". What was chosen survives a reload in the same tab, and not a new visit. The seats left for each evening come from `/api/seats.json`, a file the site's build writes, and are asked for again with the button "Refresh seats"; loading and failure are shown. A field "Voucher" with a button "Check voucher" looks a code up in `/api/vouchers.json`, also written by the build, only when the button is pressed; the code `LANTERNA` gives 10% off the total. "Review order" opens a modal dialog with a summary, that closes with "Back" and with the Escape key.
 
 **Studio.** The visitor changes the props of a block of `lanterna-blocks` in fields and sees the block itself change at once, on this page, as it would be published. One text of the block is edited in place: a text field sits inside the block and keeps its caret while other props change. This page is for partners and is not in the sitemap.
 
