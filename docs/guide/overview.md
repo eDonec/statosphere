@@ -71,21 +71,18 @@ npx statosphere preview
 
 `check` reports type errors and compiler errors in every module, all at once. `build` also finds what only rendering shows, such as broken links. `npx statosphere explain Counter` prints what a component compiles to.
 
-## Which topic for what
+## Before you write it yourself
 
-| You need | Topic |
-| --- | --- |
-| To translate a habit from React | `react` |
-| State, derived values, conditions, forms, props that follow state | `state` |
-| Handlers, handlers given to a child, custom events | `events` |
-| Lists that filter, sort, grow or shrink | `lists` |
-| Effects, timers, observers, refs, when a script loads, third-party widgets | `effects` |
-| Data at build time and in the browser | `data` |
-| State shared by components, kept between visits, or across tabs | `shared` |
-| Routes, pages from data, layouts, head tags, links, 404, feeds, languages | `pages` |
-| CSS, images, fonts, Tailwind | `styles` |
-| Every option of `stato.config.ts` | `config` |
-| Upload, redirects, security policy, size report and budgets | `hosting` |
-| Tests of components and pages | `testing` |
-| A program that renders pages from stored content, an editor, a shared package of components | `library` |
-| All error codes | `errors` |
+StatoSphere has a feature for each of these. Read its topic before you write your own version, because the version of the framework is smaller, works without script where it can and is checked by the compiler.
+
+- Loading a script late, on hover, when it is near the screen or on wide windows only: `effects`
+- State that lasts between visits, is the same in all tabs, has an older format to convert, or colours the page before the first paint: `shared`
+- Several components that work on one form or panel: `shared`
+- Values for a whole page, such as its language: `shared`
+- A request with loading, errors and refresh: `data`
+- Search, sorting and pages of a list that is complete without script: `lists`
+- Code for an element that needs no component, and widgets of others: `effects`
+- Many pages from one file, feeds, a sitemap, JSON files, redirects, fetching pages ahead: `pages`
+- A policy for what the page may load, files for the host, a limit on script size: `hosting`
+- Pages that a program writes from stored content, a live preview of them, components for several sites: `library`
+- Tests of a component's HTML, its script and what it ships: `testing`

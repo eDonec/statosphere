@@ -1,6 +1,6 @@
 # Libraries
 
-Components for a program that renders pages from stored content, for an editor, or for several sites.
+Pages that a program renders from stored content, an editor that shows them, and components for several sites.
 
 | You want | Use |
 | --- | --- |

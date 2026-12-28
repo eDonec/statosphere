@@ -1,6 +1,6 @@
 # Shared state
 
-Values for a whole page, state shared inside a component, and stores that outlive a page.
+Values for a whole page, state shared by components, and stores that last between visits and across tabs.
 
 | Need | Use |
 | --- | --- |

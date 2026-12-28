@@ -1,6 +1,6 @@
 # Effects, refs and scripts
 
-Effects, code that runs once, element refs, when a script loads, and behaviours for third-party widgets.
+Effects, timers, element refs, code that runs once, `load` for late scripts, and behaviours: code for an element without a component.
 
 | Use | For |
 | --- | --- |

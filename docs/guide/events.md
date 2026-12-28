@@ -1,6 +1,6 @@
 # Events
 
-Handlers on elements, handlers given to a component, custom events and listeners on the window.
+Handlers on elements, handlers given to a component, events of your own, and listeners on the window.
 
 ## On an element
 

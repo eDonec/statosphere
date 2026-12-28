@@ -1,6 +1,6 @@
 # Pages
 
-Routes, pages from data, layouts, head tags, links, redirects, 404, feeds and languages.
+Routes, pages from data, nested layouts, head tags, links, redirects, 404, feeds, JSON files and languages.
 
 | File in `src/pages/` | Address |
 | --- | --- |

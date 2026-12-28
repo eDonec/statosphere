@@ -1,6 +1,6 @@
 # Hosting
 
-What a host must do, uploading, redirects, the security policy, and the size report.
+What a host must do, files for hosts, uploading, redirects, the security policy, and script size.
 
 `npx statosphere build` writes `dist/`. It is plain files, and any static host serves it.
 
