@@ -13,7 +13,9 @@ export function isControl(tag: string, attribute: string): boolean {
   return attribute === "checked" ? tag === "input" : attribute === "value" && valueControls.has(tag);
 }
 
-export function checkControls(work: Work, types: ReadonlyMap<Node, Type>): void {
+// Gives the first values of the states whose control is refused, since their type is what is wrong.
+export function checkControls(work: Work, types: ReadonlyMap<Node, Type>): ReadonlySet<Node> {
+  const refused = new Set<Node>();
   for (const component of liveComponents(work)) {
     for (const [{ target, held }, { value, control }] of component.syntax.bindingFor) {
       const type = value === undefined ? undefined : types.get(value);
@@ -21,8 +23,14 @@ export function checkControls(work: Work, types: ReadonlyMap<Node, Type>): void 
       const shape = work.input.queries.shape(type);
       if (target.name === "checked" ? shape === "boolean" : shape === "string" || shape === "number") continue;
       reportAt(work, ss1142, value as Node, target.name, work.input.session.typeToString(type));
+      const read = component.states.filter(({ name }) => name === unwrap(value as Node).getText());
+      for (const state of read) {
+        const initial = component.syntax.initials.get(state);
+        if (initial !== undefined) refused.add(initial);
+      }
     }
   }
+  return refused;
 }
 
 export function inputType(opening: JsxTagged): string | undefined {

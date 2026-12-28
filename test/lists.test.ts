@@ -114,7 +114,7 @@ describe("the fields captured of a projected array", () => {
 describe("what lists and controls refuse by position", () => {
   refused.forEach(([name, , message], index) => {
     test(name, () => {
-      assert.throws(() => emitter.emit(`${narrowed.length + texts.length + index}.tsx`, { pageModule: false }), (error: Error) => {
+      assert.throws(() => emitter.refuse(`${narrowed.length + texts.length + index}.tsx`, { pageModule: false }), (error: Error) => {
         assert.match(error.message, message);
         assert.ok(error.message.includes("Milestone 5") || error.message.includes(none), error.message);
         return true;

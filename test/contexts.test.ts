@@ -144,11 +144,15 @@ describe("a context in the compiler", () => {
     });
     return emitter.emit(path, options);
   };
+  const refuse = (path: string): void => {
+    emit(path);
+    emitter?.refuse(path);
+  };
   after(() => emitter?.close());
 
   for (const [name, , message] of refused) {
     test(`refuses ${name}`, () => {
-      assert.throws(() => emit(`refuse/${name}.tsx`), { message: `refuse/${name}.tsx:${message} is not supported.` });
+      assert.throws(() => refuse(`refuse/${name}.tsx`), { message: `refuse/${name}.tsx:${message} is not supported.` });
     });
   }
 

@@ -30,7 +30,8 @@ import type { NameInfo, Names } from "./captures.ts";
 import { ownNodes } from "./components.ts";
 import { type Fact, type SharedFact, sharedOf, usedAsShared } from "./facts.ts";
 import { contextId } from "./ids.ts";
-import { type ComponentWork, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import { failName, failNames } from "./failed.ts";
+import { type ComponentWork, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Channel, Range, StateVariable } from "./model.ts";
 import { assignmentOf } from "./classify.ts";
 import { accessOf } from "./state.ts";
@@ -111,7 +112,15 @@ function channelOf(component: ComponentWork, kind: ChannelWork["kind"], name: st
 
 function readProvider(work: Work, component: ComponentWork, names: Names, name: string, opening: JsxTagged): void {
   const fact = work.shared.get(name) as SharedFact & { kind: "context" };
-  if (component.channels.some((channel) => channel.kind === "provider" && channel.name === name)) refuse(work, opening, `A second provider of \`${name}\` in one component`);
+  if (component.channels.some((channel) => channel.kind === "provider" && channel.name === name)) {
+    refuse(
+      work,
+      opening,
+      `A second provider of \`${name}\` in one component`,
+      "The live values stand on the root element of the component, which holds one set of them for each context.",
+      `Make one \`<${name}.Provider>\` around both parts, or move this one to a component of its own.`,
+    );
+  }
   const attribute = findJsxAttribute(opening, "value");
   const value = attribute === undefined ? undefined : attributeValue(attribute);
   const literal = value === undefined ? undefined : unwrap(value);
@@ -125,6 +134,7 @@ function readProvider(work: Work, component: ComponentWork, names: Names, name: 
     const named = isShorthandPropertyAssignment(entry) || isPropertyAssignment(entry) ? entry.name : undefined;
     const key = named !== undefined && isIdentifier(named) ? named.text : undefined;
     const own = read === undefined ? undefined : names.get(read)?.own;
+    if (own?.kind === "failed") continue;
     if (key === undefined || own?.kind !== "state" || own.state.origin !== undefined || own.state.local !== undefined) {
       reportAt(work, ss1400, entry, name, key);
       continue;
@@ -141,47 +151,76 @@ function contextRead(work: Work, info: NameInfo): string | undefined {
 
 export function readConsumers(work: Work): void {
   for (const component of liveComponents(work)) {
-    ownNodes(component.fn, (node) => {
+    ownNodes(component.fn, guarded((node) => {
       if (runeOf(node) !== "$use" || !isCallExpression(node)) return undefined;
       const [argument] = node.arguments;
       const fact = argument !== undefined && isIdentifier(argument) ? work.shared.get(argument.text) : undefined;
       if (fact?.kind !== "context" || !fact.live) return undefined;
       const declaration = node.parent;
-      if (!isVariableDeclaration(declaration) || !isIdentifier(declaration.name)) refuse(work, node, "A live context that is not read as `const name = $use(Context)`");
+      if (!isVariableDeclaration(declaration) || !isIdentifier(declaration.name)) {
+        const context = (argument as Identifier).text;
+        if (isVariableDeclaration(declaration)) failNames(work.components, declaration);
+        refuse(
+          work,
+          node,
+          "A live context that is not read as `const name = $use(Context)`",
+          "Its fields change, and names taken out of it would keep the first values.",
+          `Write \`const ${context[0]?.toLowerCase()}${context.slice(1)} = $use(${context});\` and read the fields from it: \`${context[0]?.toLowerCase()}${context.slice(1)}.field\`.`,
+        );
+      }
       component.syntax.consumers.set(declaration.getStart(), (argument as Identifier).text);
       return undefined;
-    });
+    }));
   }
 }
 
 export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) {
-    ownNodes(component.fn, (node) => {
+    ownNodes(component.fn, guarded((node) => {
       const info = isIdentifier(node) ? names.get(node) : undefined;
       if (info === undefined) return undefined;
       const text = (node as Identifier).text;
       const member = isPropertyAccessExpression(node.parent) && node.parent.expression === node ? work.shared.get(`${text}.${node.parent.name.text}`) : undefined;
-      if (info.class === "bundled" && (member?.kind === "store" || member?.live === true)) refuse(work, node.parent, `A store or a live context read through \`import * as ${text}\``);
+      if (info.class === "bundled" && (member?.kind === "store" || member?.live === true)) {
+        const name = (node.parent as { name?: { text: string } }).name?.text ?? "name";
+        names.set(node, failName(info));
+        refuse(
+          work,
+          node.parent,
+          `A store or a live context read through \`import * as ${text}\``,
+          "The compiler follows a store and a context by the name they are imported with.",
+          `Import it by its name, \`import { ${name} } from "…";\`, and write \`${name}\` in the place of \`${text}.${name}\`.`,
+        );
+      }
       const store = info.class === "bundled" && work.shared.get(text)?.kind === "store";
       const consumed = store ? undefined : contextRead(work, info);
       if (!store && consumed === undefined) return undefined;
       const { parent } = node;
       if (isVariableDeclaration(parent) && parent.name === node) return undefined;
       if (!isPropertyAccessExpression(parent) || parent.expression !== node || parent.name.text === "$") {
-        refuse(work, node, `A use of the ${store ? "store" : "live context"} \`${text}\` other than \`${text}.field\` in a component`);
+        names.set(node, failName(info));
+        refuse(
+          work,
+          node,
+          `A use of the ${store ? "store" : "live context"} \`${text}\` other than \`${text}.field\` in a component`,
+          "The page follows the fields one by one, so each has to be named where it is read.",
+          store
+            ? `Read or assign the fields by name, \`${text}.count\` or \`${text}.count = 1\`, and pass a function the fields it needs. To replace every field, assign each, or do it in a function of the module that declares \`${text}\`.`
+            : `Read the fields by name, \`${text}.size\`, and pass on what is needed: \`size={${text}.size}\`.`,
+        );
       }
       const fact = consumed === undefined ? undefined : (work.shared.get(consumed) as SharedFact & { kind: "context" });
       const channel = channelOf(component, store ? "store" : "context", text, fact === undefined ? undefined : contextId(work.input, fact));
       names.set(node, { ...info, class: store ? "bundled" : "own", own: { kind: "state", state: fieldState(component, channel, parent.name.text, parent) } });
       return undefined;
-    });
-    ownNodes(component.fn, (node) => {
+    }));
+    ownNodes(component.fn, guarded((node) => {
       if (!isJsxOpeningElement(node) && !isJsxSelfClosingElement(node)) return undefined;
       const name = providedBy(work, node);
       const fact = name === undefined ? undefined : work.shared.get(name);
       if (name !== undefined && fact?.kind === "context" && fact.live) readProvider(work, component, names, name, node);
       return undefined;
-    });
+    }));
   }
 }
 

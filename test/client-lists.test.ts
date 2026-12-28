@@ -248,7 +248,7 @@ describe("what a client list refuses by position", () => {
   refused.forEach(([name, source, marker, what, ending], index) => {
     test(name, () => {
       const file = `${index}.tsx`;
-      assert.throws(() => emitter.emit(file, { pageModule: false }), (error: Error) => {
+      assert.throws(() => emitter.refuse(file, { pageModule: false }), (error: Error) => {
         assert.equal(error.message.slice(error.message.indexOf(": ") + 2), `${what} ${ending}`);
         if (marker !== "") assert.ok(error.message.startsWith(placeOf(file, source, marker)), `${error.message} at ${placeOf(file, source, marker)}`);
         return true;
@@ -268,7 +268,7 @@ describe("the codes a client list reports", () => {
 
   test("a module-scope value that is changed cannot be shared with a row", () => {
     for (const [name, value] of [["Pick", "picked"], ["Tick", "ticks"]] as const) {
-      assert.throws(() => emitter.part("scope.tsx", name), new RegExp(`A change of \`${value}\`, .* move to a module of its own`));
+      assert.throws(() => emitter.refusePart("scope.tsx", name), new RegExp(`A change of \`${value}\`, .* move to a module of its own`));
     }
     assert.deepEqual(emitter.part("scope.tsx", "Fine").diagnostics, []);
   });
@@ -286,7 +286,7 @@ describe("the codes a client list reports", () => {
     assert.deepEqual(codes("far-store.tsx"), []);
     assert.deepEqual(codes("far-effect.tsx"), []);
     assert.deepEqual(codes("far-client.tsx"), ["`<Watch>` calls `$client`, and it is in a row of a list held in state."]);
-    assert.throws(() => codes("far-site.tsx"), /A build-time context read by `<Site>` in a client-list row is not supported/);
+    assert.throws(() => emitter.refuse("far-site.tsx", { pageModule: false }), /A build-time context read by `<Site>` in a client-list row is not supported/);
   });
 });
 

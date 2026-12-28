@@ -10,7 +10,7 @@ import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
 import { type Fact, type Facts, findFact, type Links, linkFacts, type ModuleFacts, moduleFacts } from "./analyse/facts.ts";
 import { behaviourOf } from "./analyse/ids.ts";
-import { type Analysis, analyse, refuseAt } from "./analyse/index.ts";
+import { type Analysis, analyse, refusalOf } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
 import { type Followed, followPasses, type ModulePasses, modulePasses } from "./analyse/passes.ts";
 import { followPlaces, type Places } from "./analyse/places.ts";
@@ -597,7 +597,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     record.codes.set(file, compiled.code);
     record.ranges.set(file, compiled.ranges);
     record.modules.set(file, { component: compiled.component, ...(compiled.notes ? { notes: true } : {}), imports: compiled.records });
-    record.diagnostics.push(...compiled.diagnostics);
+    const isKnown = (found: Diagnostic): boolean => record.diagnostics.some(({ code, file, start }) => code === found.code && file === found.file && start === found.start);
+    record.diagnostics.push(...compiled.diagnostics.filter((found) => !isKnown(found)));
     return { contents: compiled.code, loader: "ts", resolveDir: dirname(args.path) };
   });
 }
@@ -623,6 +624,8 @@ function helperFile(name: string): string {
 const builtinProbe = Symbol("builtin probe");
 
 export const partSuffix = "?part=";
+
+const stub = (part: string) => ({ contents: `export const $${part} = () => {};`, loader: "js" as const });
 
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
@@ -714,9 +717,20 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       const hideable = whole?.model.components.find(({ name }) => name === part)?.hideable === true;
       const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(args.path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable });
       options.diagnostics.push(...diagnostics);
-      if (diagnostics.some(({ severity }) => severity === "error")) return { contents: `export const $${part} = () => {};`, loader: "js" };
+      if (diagnostics.some(({ severity }) => severity === "error")) return stub(part);
       const url = options.plainUrls ? undefined : model.components.flatMap(({ lists }) => lists).flatMap(({ bindings }) => bindings).find(({ target }) => target.kind === "url");
-      if (url !== undefined) refuseAt(session.tree(args.path), file, url.expression.start, `A URL that a client-list row fills in the component \`${part}\`, on a site with a \`base\` or with \`urls: "file"\`,`);
+      if (url !== undefined) {
+        options.diagnostics.push(
+          refusalOf(
+            file,
+            url.expression,
+            `A URL that a client-list row fills in the component \`${part}\`, on a site with a \`base\` or with \`urls: "file"\`,`,
+            "The build rewrites the links of such a site, and the browser would write this one as it stands.",
+            `Write the element with the link in the row itself, in the place of \`<${part}>\`, and give its address whole, with the \`base\` in it: the build writes that one as it stands too.`,
+          ),
+        );
+        return stub(part);
+      }
       const { code, ranges } = emitPart({ sourceText: source, model });
       return { contents: options.sourceMaps === true ? withSourceMap(basename(args.path), source, code, ranges) : code, loader: "ts", resolveDir: dirname(args.path) };
     }

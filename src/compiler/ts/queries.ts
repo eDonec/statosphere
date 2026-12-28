@@ -22,6 +22,8 @@ export interface Queries {
   member(type: Type, name: string): Type | undefined;
   // Whether every value is a string, a number, a boolean, `null` or `undefined`.
   plain(type: Type): boolean;
+  // Whether every value is a string or a number, so that it can name a row.
+  names(type: Type, field?: string): boolean;
   holdsHtml(type: Type): boolean;
   rendersHtml(type: Type): boolean;
 }
@@ -128,6 +130,14 @@ export function createQueries(session: Session): Queries {
     return "general";
   };
 
+  const isName = (type: Type | undefined, field: string | undefined): boolean => {
+    if (type === undefined) return false;
+    const found = known.get(type.id);
+    if ((type.flags & TypeFlags.Union) !== 0) return found?.members?.every((member) => isName(member, field)) ?? false;
+    if (field !== undefined) return isName(found?.object?.members.find(({ name }) => name === field)?.type, undefined);
+    return (type.flags & (TypeFlags.StringLike | TypeFlags.NumberLike)) !== 0;
+  };
+
   const boundedType = (type: Type, depth: number): boolean => {
     if ((type.flags & TypeFlags.Union) !== 0) return (about(type).members ?? []).every((member) => boundedType(member, depth));
     if (!type.isObjectType()) return (type.flags & TypeFlags.StringLike) === 0 || type.isStringLiteralType();
@@ -186,6 +196,10 @@ export function createQueries(session: Session): Queries {
     plain(type) {
       current();
       return plainType(type);
+    },
+    names(type, field) {
+      current();
+      return isName(type, field);
     },
     holdsHtml(type) {
       current();

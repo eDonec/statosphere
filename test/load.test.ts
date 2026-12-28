@@ -133,7 +133,7 @@ describe("load and use", () => {
   ] as const) {
     test(`refused by position: ${name}`, () => {
       assert.throws(
-        () => emitter.emit(`${name}.tsx`),
+        () => emitter.refuse(`${name}.tsx`),
         (error: Error) => error.message.startsWith(`${name}.tsx:`) && error.message.endsWith(`: ${what} ${none}`),
       );
     });

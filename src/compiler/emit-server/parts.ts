@@ -38,6 +38,8 @@ const nothing: LiveParts = {
 
 export function writeSkeleton(e: ServerEmit, part: RowPart, tree: SourceFile): void {
   const out = createSplice(tree.text);
+  const element = partElement(tree, part.name);
+  if ("what" in element) throw new Error(`The row part ${part.name} of ${part.file} is not one element.`);
   const emitNode = (node: Node): void => {
     const inner = unwrap(node);
     if (!isObjectLiteralExpression(inner)) {
@@ -58,6 +60,6 @@ export function writeSkeleton(e: ServerEmit, part: RowPart, tree: SourceFile): v
     out.insert("}");
   };
   emitJsx({ file: part.file, out, helpers: e.helpers, diagnostics: [], headNames: new Set(), tags: [], headTargets: [], live: nothing, side: "off", skeleton: true,
-    treeOf: e.treeOf, emitNode, givenFor: new Set() }, partElement(tree, part.file, part.name));
+    treeOf: e.treeOf, emitNode, givenFor: new Set() }, element);
   e.out.insert(`(($file: string) => ($ctx.used($file), ${out.finish().text}))(${literal(part.file)})`);
 }

@@ -121,7 +121,7 @@ after(() => emitter.close());
 describe("a spread in the compiler", () => {
   for (const [index, [name, , what]] of refused.entries()) {
     test(`refuses ${name}`, () => {
-      assert.throws(() => emitter.emit(`refused/${index}.tsx`), (error: Error) => error.message.includes(`: ${what} is not supported.`) || assert.fail(error.message));
+      assert.throws(() => emitter.refuse(`refused/${index}.tsx`), (error: Error) => error.message.includes(`: ${what} is not supported.`) || assert.fail(error.message));
     });
   }
 

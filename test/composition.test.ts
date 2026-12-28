@@ -4,6 +4,7 @@ import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
 import { openEmitter } from "./helpers/emit.ts";
 import { devFiles } from "./helpers/dev-site.ts";
+import { throwRefusal } from "./helpers/refusal.ts";
 import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
 const names: string[] = [];
@@ -39,9 +40,8 @@ describe("a component as the root of a live component", () => {
 
   emitted.forEach(([name, , expected], index) => {
     test(`${name} is refused`, () => {
-      const run = () => emitter.emit(`${index}.tsx`, { pageModule: false });
-      if (typeof expected === "string") assert.deepEqual(run().diagnostics.map(({ code }) => code), [expected]);
-      else assert.throws(run, expected);
+      if (typeof expected === "string") assert.deepEqual(emitter.emit(`${index}.tsx`, { pageModule: false }).diagnostics.map(({ code }) => code), [expected]);
+      else assert.throws(() => emitter.refuse(`${index}.tsx`, { pageModule: false }), expected);
     });
   });
 
@@ -136,7 +136,8 @@ describe("a live component in a branch", () => {
 
   test("an `await` in such a first value is refused", async () => {
     const body = "async function Child({ n }: { n: number }) {\n  let own = $state(await Promise.resolve(n));\n  return <b onClick={() => (own += 1)}>{own}</b>;\n}\n";
-    await assert.rejects(built("start-await", branch("{n > 0 && <Child n={n} />}", body)), /An `await` in a first value that reads a live prop/);
+    const { diagnostics } = await built("start-await", branch("{n > 0 && <Child n={n} />}", body));
+    assert.throws(() => throwRefusal(diagnostics, `${repoRoot}/.tmp/composition-start-await`), /An `await` in a first value that reads a live prop/);
   });
 
   test("a value of the build is written whatever else waits", async () => {

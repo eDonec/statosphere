@@ -26,10 +26,11 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import ss1150 from "../diagnostics/ss1150.ts";
+import ss1151 from "../diagnostics/ss1151.ts";
 import type { Names } from "./captures.ts";
 import { callsMask, maskOf } from "./classify.ts";
 import { spliceable } from "./events.ts";
-import { liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import { type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Effect, Lifecycle } from "./model.ts";
 import { loadingMask, type ResourceWork } from "./resource.ts";
 import { isAsync, isGenerator, ownLevel, ownRun } from "./runs.ts";
@@ -42,27 +43,68 @@ export interface LifecycleSyntax {
 
 const isFunctionLiteral = (node: Node): node is ArrowFunction | FunctionExpression => isArrowFunction(node) || isFunctionExpression(node);
 
+function reportArguments(work: Work, call: CallExpression, rune: LifecycleSyntax["rune"]): void {
+  const [argument, ...others] = call.arguments;
+  const fn = argument === undefined ? undefined : unwrap(argument);
+  if (argument !== undefined && fn !== undefined && isFunctionLiteral(fn)) {
+    reportAt(work, ss1151, others[0] as Node, rune, "list", `${rune}(${shortText(argument)});`);
+    return;
+  }
+  const named = fn !== undefined && isIdentifier(fn) && others.length === 0;
+  reportAt(work, ss1151, argument ?? call, rune, named ? "name" : "other", `${rune}(() => ${named ? `${fn.text}()` : "{ … }"});`);
+}
+
 export function readLifecycle(work: Work): void {
-  walk(work.input.tree, (node) => {
+  const failed = (component: ComponentWork | undefined, call: Node): void => {
+    component?.syntax.failed.add(call);
+  };
+  walk(work.input.tree, guarded((node) => {
     const rune = runeOf(node);
     if (rune !== "$effect" && rune !== "$client") return undefined;
     const call = node as CallExpression;
     const statement = call.parent;
     const component = work.components.find(({ fn }) => fn.body !== undefined && fn.body === statement.parent);
     if (component === undefined || !isIdentifier(call.expression) || !isExpressionStatement(statement)) {
-      return refuse(work, call, `A call of \`${rune}\` that is not a statement at the top level of a component body`);
+      failed(work.components.findLast(({ fn }) => contains(fn, call)), call);
+      return refuse(
+        work,
+        call,
+        `A call of \`${rune}\` that is not a statement at the top level of a component body`,
+        `The compiler starts it once for each instance, so it cannot depend on a condition, a loop or a call.`,
+        `Write \`${rune}(() => { … });\` as a statement of its own in the component body, above the \`return\`, and put a condition inside the function.`,
+      );
     }
     const [argument] = call.arguments;
     const fn = argument === undefined ? undefined : unwrap(argument);
     if (fn === undefined || call.arguments.length !== 1 || !isFunctionLiteral(fn)) {
-      return refuse(work, argument ?? call, `A call of \`${rune}\` whose argument is not one inline function`);
+      failed(component, call);
+      reportArguments(work, call, rune);
+      return undefined;
     }
-    if (rune === "$effect" && isAsync(fn)) refuse(work, fn, "An `async` function given to `$effect`");
-    if (rune === "$effect" && isGenerator(fn)) refuse(work, fn, "A generator function given to `$effect`");
+    if (rune === "$effect" && isAsync(fn)) {
+      failed(component, call);
+      refuse(
+        work,
+        fn,
+        "An `async` function given to `$effect`",
+        "What an effect returns is its cleanup, and an `async` function returns a promise.",
+        "Make the function plain and call an `async` function inside it: `$effect(() => { const run = async () => { … }; void run(); });`. To load data, use `$resource`.",
+      );
+    }
+    if (rune === "$effect" && isGenerator(fn)) {
+      failed(component, call);
+      refuse(
+        work,
+        fn,
+        "A generator function given to `$effect`",
+        "Calling a generator runs none of its code, so the effect would do nothing.",
+        "Give `$effect` a plain function and step through the generator inside it: `$effect(() => { for (const step of steps()) { … } });`.",
+      );
+    }
     if (rune === "$client") checkReturns(work, fn);
     component.syntax.lifecycle.push({ rune, statement, fn });
     return undefined;
-  });
+  }));
 }
 
 function shortText(node: Node): string {

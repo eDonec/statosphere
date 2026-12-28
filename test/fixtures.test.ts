@@ -734,7 +734,7 @@ describe("emit-server", () => {
   });
 
   test("refuses `$id()` outside a component function", () => {
-    assert.throws(() => emitter.emit("unit/outside-id.tsx"), /must be inside a component function/);
+    assert.throws(() => emitter.refuse("unit/outside-id.tsx"), /A call of `\$id\(\)` outside a component function/);
   });
 
   for (const [file, call] of [
@@ -799,7 +799,7 @@ describe("emit-server", () => {
 
   test("refuses a component whose first parameter is a rest parameter", () => {
     assert.throws(
-      () => emitter.emit("unit/rest.tsx"),
+      () => emitter.refuse("unit/rest.tsx"),
       (error: unknown) => error instanceof Error && /rest parameter/.test(error.message),
     );
   });
@@ -810,7 +810,7 @@ describe("emit-server", () => {
   });
 
   test("refuses a <textarea> with both a value and children", () => {
-    assert.throws(() => emitter.emit("unit/textarea-both.tsx"), { message: "unit/textarea-both.tsx:2:30: A `<textarea>` takes its text from `value` or from its children, not from both." });
+    assert.throws(() => emitter.refuse("unit/textarea-both.tsx"), { message: "unit/textarea-both.tsx:2:30: A `<textarea>` with both `value` and children is not supported." });
   });
 
   for (const [file, feature, ending] of [
@@ -818,7 +818,7 @@ describe("emit-server", () => {
   ] as const) {
     test(`refuses ${feature} with an error naming what builds it`, () => {
       assert.throws(
-        () => emitter.emit(file),
+        () => emitter.refuse(file),
         (error: unknown) => error instanceof Error && error.message.includes(feature) && ending.test(error.message),
       );
     });

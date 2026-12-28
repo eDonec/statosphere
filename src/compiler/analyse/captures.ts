@@ -21,10 +21,13 @@ import {
   isLiteralInitialiser,
   handlerIn,
   isPropertyAccessExpression,
+  isJsxElementLike,
   isJsxSpreadAttribute,
   isStringLiteral,
   isVariableDeclaration,
   isMapCallback,
+  jsxOpenings,
+  jsxTagName,
   moduleConstants,
   moduleExports,
   type Node,
@@ -40,15 +43,18 @@ import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
 import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
+import { failedIn, readsFailed } from "./failed.ts";
 import {
+  attempt,
   type ComponentWork,
   contains,
   type HostElement,
   liveComponents,
   type Own,
   rangeOf,
-  refuse,
   reportAt,
+  reportForm,
+  rootedComponents,
   type Work,
 } from "./index.ts";
 import { fieldsOfItems, holdsIsland, namesOfSource } from "./lists.ts";
@@ -315,6 +321,26 @@ export function nodeImport(file: string, start: number, end: number, specifier: 
   return { code: ss1134.code, severity: ss1134.severity, file, start, end, message: ss1134.message(what), fix: ss1134.fix(what, isNodeModule(specifier) ? undefined : specifier) };
 }
 
+function reportJsx(work: Work, component: ComponentWork, root: Node): void {
+  walk(root, (node) => {
+    if (!isJsxElementLike(node)) return undefined;
+    if (failedIn(component, node)) return false;
+    component.syntax.failed.add(node);
+    const [tag] = jsxOpenings(node);
+    reportAt(work, ss1134, node, tag === undefined ? "`<>…</>`" : `\`<${jsxTagName(tag)}>\``, undefined, true, work.input.part);
+    return false;
+  });
+}
+
+// JSX that a handler, an effect or a fetcher would make in the browser. That of a client function is found once the function is known to be one.
+export function findClientJsx(work: Work): void {
+  for (const component of liveComponents(work)) {
+    const { handlers, gives, lifecycle } = component.syntax;
+    const roots = [...handlers.map(({ value }) => value), ...gives.map(({ value }) => value), ...lifecycle.map(({ fn }) => fn), ...component.resources.map(({ fn }) => fn.fn)];
+    for (const root of roots) if (root !== undefined) reportJsx(work, component, root);
+  }
+}
+
 function clientIdentifiers(component: ComponentWork): Identifier[] {
   const found: Identifier[] = [];
   ownNodes(component.fn, (node) => {
@@ -441,19 +467,32 @@ function checkPartialRead(work: Work, names: Names, partial: readonly Identifier
   if (name?.own?.kind === "derived") {
     const { reads } = name.own.derived;
     if (reads.some(({ range }) => range.start === id.getStart())) {
-      refuse(work, id, `A client read of \`${id.text}\`, a \`$derived\` that reads no state and starts a projection, where a plain \`const\` is compiled,`);
+      reportForm(
+        work,
+        id,
+        `A client read of \`${id.text}\`, a \`$derived\` that reads no state and starts a projection, where a plain \`const\` is compiled,`,
+        "The browser would get a second copy of the list, with the rows left out.",
+        `Declare it without the rune, since it never changes: \`const ${id.text} = …;\`.`,
+      );
     }
     return;
   }
   const { path, key } = chainOf(work, id);
   const whole = chainOf(work, base).path;
   if (key === undefined && path.length <= whole.length && path.every((part, at) => whole[at] === part)) {
-    refuse(work, id, `A client read of the whole of \`${id.text}\`, which the build cuts before a projection starts from it,`);
+    reportForm(
+      work,
+      id,
+      `A client read of the whole of \`${id.text}\`, which the build cuts before a projection starts from it,`,
+      "The page holds only the part of the list that the projection shows, so the whole of it is not in the browser.",
+      `Take what the client code needs into a value of its own, such as \`const total = ${id.text}.length;\`, or start the projection from \`${id.text}\` itself and cut it with \`.slice()\` there.`,
+    );
   }
 }
 
 function componentCaptures(work: Work, component: ComponentWork, names: Names, bundled: Identifier[]): void {
   const { syntax } = component;
+  for (const { fn, client } of syntax.bodyFunctions) if (client) reportJsx(work, component, fn);
   const root = syntax.rootElement as HostElement;
   const instance = new Map<number, Read[]>();
   const iteration = new Map<Node, Map<number, Read[]>>();
@@ -511,7 +550,14 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const element = elementOfRead(component, id);
     const loop = declaringLoop(id, key);
     if (element === undefined || loop === undefined || innerLoop(element, root) !== loop) {
-      refuse(work, id, "Client code that reads a name of an outer loop's callback");
+      reportForm(
+        work,
+        id,
+        "Client code that reads a name of an outer loop's callback",
+        "The page keeps what each element of the innermost loop needs, and nothing of the loops around it.",
+        `Put \`${id.text}\` in the items of the inner loop, \`inner.map((item) => ({ ...item, ${id.text} }))\`, or make the inner loop a component that takes \`${id.text}\` as a prop.`,
+      );
+      continue;
     }
     if (isIndexOf(loop, key)) {
       const index = syntax.loopIndex.get(element) ?? { name: id.text, reads: [] };
@@ -526,7 +572,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
 
   const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built)];
   for (const [state, argument] of syntax.initials) {
-    if (isLiteralInitialiser(argument)) continue;
+    if (isLiteralInitialiser(argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
     const variable = envIn(component, names, argument, new Set());
     if (variable !== undefined) {
       reportAt(work, ss1132, argument, state.name, variable);
@@ -588,7 +634,17 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
     if (isImportDeclaration(statement)) {
       if (read === undefined) return false;
       const specifier = isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : "";
-      if (isStatosphere(specifier)) refuse(work, read.origin, "Client code that reads a name imported from `statosphere`");
+      const isKnown = work.diagnostics.some(({ code, start }) => code === "SS1031" && start === read.origin.getStart());
+      if (isStatosphere(specifier) && !isKnown) {
+        const { text } = read.origin;
+        reportForm(
+          work,
+          read.origin,
+          "Client code that reads a name imported from `statosphere`",
+          `\`${read.id.text}\` is a function of the build, and nothing of the package is in the browser.`,
+          `Call \`${text}\` in the component body and read the result: \`const value = ${text}(…);\`.`,
+        );
+      }
       continue;
     }
     if (holdsAwait(statement)) {
@@ -667,12 +723,20 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
   mark(work, names, marked, queue);
   if (part !== undefined) {
     const store = [...marked].find((statement) => declaresStore(work, statement));
-    if (store !== undefined) refuse(work, store, `A store of its own module that the component \`${part}\`, which a client-list row uses, reaches`);
+    if (store !== undefined) {
+      reportForm(
+        work,
+        store,
+        `A store of its own module that the component \`${part}\`, which a client-list row uses, reaches`,
+        "The code of the row is built apart from this module, and would make a second store.",
+        `Move the \`$store\` to a module of its own and import it here, or move \`${part}\` to another module.`,
+      );
+    }
     const changed = identifiersIn(work.input.tree).find((id) => {
       const at = names.get(id)?.declaration?.start;
       return at !== undefined && isChanged(id) && [...marked].some((statement) => !isImportDeclaration(statement) && statement.getStart() <= at && at < statement.end && topLevelNames(statement).includes(id.text));
     });
-    if (changed !== undefined) refuse(work, changed, `A change of \`${changed.text}\`, a module-scope value that the component \`${part}\`, which a client-list row uses, also reads and that has to move to a module of its own,`);
+    if (changed !== undefined) reportForm(work, changed, `A change of \`${changed.text}\`, a module-scope value that the component \`${part}\`, which a client-list row uses, also reads and that has to move to a module of its own,`, "The code of the row is built apart from this module, so each of the two would have a copy that the other does not see.", `Write \`export const ${changed.text} = …;\` in a new module and import it here, or make it a \`$store\` there if the page follows it.`);
   } else reachExports(work, names, marked);
   const sorted = [...marked].sort((a, b) => a.getStart() - b.getStart());
   work.module.clientImports = sorted.filter(isImportDeclaration).map(rangeOf);
@@ -718,7 +782,7 @@ function identifiersBound(statement: Node): string[] {
 
 export function buildCaptures(work: Work, names: Names): readonly Node[] {
   const bundled: Identifier[] = [];
-  for (const component of liveComponents(work)) componentCaptures(work, component, names, bundled);
+  for (const component of rootedComponents(work)) attempt(() => componentCaptures(work, component, names, bundled));
   reach(work, names, bundled);
   clientOnlyImports(work);
   return liveComponents(work).flatMap(({ syntax }) => [
@@ -758,19 +822,28 @@ function namedFields(work: Work, types: ReadonlyMap<Node, Type>, reads: readonly
 }
 
 export function setIslands(work: Work): void {
-  for (const component of liveComponents(work)) {
+  for (const component of rootedComponents(work)) {
     const holds = holdsIsland(work, component);
     if (component.projections.length > 0) {
-      if (!holds) refuse(work, component.syntax.rootElement as HostElement, "A component with a projection whose root cannot hold a `<script>`");
+      if (!holds) {
+        reportForm(
+          work,
+          component.syntax.rootElement as HostElement,
+          "A component with a projection whose root cannot hold a `<script>`",
+          "The data of the list stands in a `<script>` of data inside the root, and this root is an element that takes none, a component or a text.",
+          `Put an element around what \`${component.name}\` returns: \`<div>…</div>\`.`,
+        );
+      }
       component.island = "always";
     } else if (holds && component.syntax.unbounded) component.island = "auto";
   }
 }
 
-export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>): void {
+export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
   const { queries, session, tree } = work.input;
   for (const component of liveComponents(work)) {
     for (const [capture, node] of component.syntax.captureNodes) {
+      if (except.has(node)) continue;
       const read = component.syntax.captureFields.get(capture);
       const checked = read === undefined ? [node] : read.reads.map((field) => field.node);
       const fields = read === undefined ? undefined : namedFields(work, types, read.reads);

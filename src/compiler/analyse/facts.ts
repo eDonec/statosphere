@@ -36,6 +36,7 @@ import {
 import { ownNodes } from "./components.ts";
 import type { Follow } from "./passes.ts";
 import type { Place } from "./places.ts";
+import { namesFromReact } from "./react.ts";
 
 export function splitFollowed(followed: ReadonlyMap<string, Follow> | undefined): { live: string[]; handlers: string[] } {
   const named = (wanted: boolean): string[] => [...(followed ?? [])].flatMap(([prop, { handler }]) => (handler === wanted ? [prop] : []));
@@ -63,7 +64,12 @@ export interface GivingFact {
   kind: "giving";
 }
 
-export type Fact = ComponentFact | SharedFact | GivingFact;
+// An export made with React, which has an error of its own in its module.
+export interface RefusedFact {
+  kind: "refused";
+}
+
+export type Fact = ComponentFact | SharedFact | GivingFact | RefusedFact;
 
 export type Facts = ReadonlyMap<string, Fact>;
 
@@ -72,7 +78,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type Own = (Omit<ComponentFact, "file" | "live" | "handlers" | "late"> & Gives & { uses: readonly NamedImport[] }) | ({ kind: "giving" } & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
+type Own = RefusedFact | (Omit<ComponentFact, "file" | "live" | "handlers" | "late"> & Gives & { uses: readonly NamedImport[] }) | ({ kind: "giving" } & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -194,10 +200,12 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
   };
   const facts = new Map<string, Own>();
   const givesOf = givingOf(tree);
+  const refused = namesFromReact(tree);
   for (const name of namespaceExports(tree)) facts.set(name, { kind: "giving", gives: true, from: [] });
   for (const [name, target] of ownExports(tree)) {
     const found = typeof target === "string" ? sharedAs(target) : undefined;
     if (found !== undefined) facts.set(name, found);
+    else if (typeof target === "string" && refused.has(target)) facts.set(name, { kind: "refused" });
     else if (typeof target !== "string" || !local.has(target)) {
       const given = givesOf(target, name);
       if (given.gives || given.from.length > 0) facts.set(name, { kind: "giving", ...given });

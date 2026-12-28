@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { findComponents } from "../src/compiler/analyse/components.ts";
 import { fiveLetterIds, idOf, setIds } from "../src/compiler/analyse/ids.ts";
-import { type AnalyseInput, analyse, type Work } from "../src/compiler/analyse/index.ts";
-import { createQueries } from "../src/compiler/ts/queries.ts";
+import { throwRefusal } from "./helpers/refusal.ts";
+import { type AnalyseInput, analyse, noFailures, type Work } from "../src/compiler/analyse/index.ts";
+import { createQueries, type Queries } from "../src/compiler/ts/queries.ts";
 import { openSession, startApi } from "../src/compiler/ts/session.ts";
 import { emitterTsconfig, siteIn } from "./helpers/emit.ts";
 import { repoRoot, writeSite } from "./helpers/site.ts";
@@ -802,8 +803,6 @@ const lifecycleRefusals: readonly (readonly [string, string, string, string])[] 
   ["effect-nested", inBox("if (true) $effect(() => {});"), "$effect", "A call of `$effect` that is not a statement at the top level of a component body"],
   ["effect-value", inBox("const e = $effect(() => {});"), "$effect", "A call of `$effect` that is not a statement at the top level of a component body"],
   ["client-outside", "$client(() => {});\nexport function Box() {\n  return <p />;\n}\n", "$client", "A call of `$client` that is not a statement at the top level of a component body"],
-  ["effect-named", inBox("const run = () => {}; $effect(run);"), "run);", "A call of `$effect` whose argument is not one inline function"],
-  ["client-empty", inBox("$client();"), "$client", "A call of `$client` whose argument is not one inline function"],
   ["effect-async", inBox("$effect(async () => {});"), "async", "An `async` function given to `$effect`"],
   ["effect-generator", inBox("$effect(function* () {});"), "function*", "A generator function given to `$effect`"],
   ["ref-let", inBox("let r = $ref();", "<p ref={r}>{n}</p>"), "$ref()", refForm],
@@ -868,6 +867,11 @@ Object.assign(files, {
   "lifecycle/jsx.tsx": ["const icon = <b>x</b>;", box(["$client(() => console.log(icon));", "return <p>x</p>;"])].join("\n"),
 });
 
+const keylessLists = (count: number): string =>
+  `interface Row { slug: string; size: number }\nexport default function Rows() {\n  let rows = $state<Row[]>([]);\n  return <div onClick={() => (rows = [])}>${"<ul>{rows.map((row) => <li>{row.size}</li>)}</ul>".repeat(count)}</div>;\n}\n`;
+files["keyless-one/input.tsx"] = keylessLists(1);
+files["keyless-three/input.tsx"] = keylessLists(3);
+files["crash/error.tsx"] = "export function Box() {\n  let items = $state([1]);\n  return <button onClick={() => items.push(2)}>{items.length}</button>;\n}\n";
 const root = writeSite("analyse-unit", files);
 const session = openSession(join(root, "tsconfig.json"));
 const { live: followed, places } = siteIn(session, root, Object.keys(files).filter((file) => file.startsWith("all/")));
@@ -878,6 +882,8 @@ function inputOf(file: string, pageModule = false): AnalyseInput {
   return { file, root, srcDir: root, tree: session.tree(join(root, file)), session, queries, pageModule };
 }
 
+const refuse = (input: AnalyseInput): void => throwRefusal(analyse(input).diagnostics, root);
+
 function workOf(file: string, pageModule = false): Work {
   return {
     input: inputOf(file, pageModule),
@@ -887,6 +893,8 @@ function workOf(file: string, pageModule = false): Work {
     shared: new Map(),
     refAttributes: [],
     diagnostics: [],
+    failed: noFailures(),
+    keyless: [],
     module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
   };
 }
@@ -895,7 +903,7 @@ describe("named refusals 1 to 6", () => {
   for (const [name, , message] of [...refusals, ...attributeRefusals]) {
     test(`refuses ${name} with its milestone`, () => {
       const file = `refuse/${name}.tsx`;
-      assert.throws(() => analyse(inputOf(file)), { message: `${file}:${message}` });
+      assert.throws(() => refuse(inputOf(file)), { message: `${file}:${message}` });
     });
   }
 
@@ -998,7 +1006,7 @@ function at(file: string, marker: string): string {
 
 const endings: Readonly<Record<string, string>> = {
   none: "is not supported.",
-  reserved: "is not compiled: names that start with `$` are reserved for the compiler in a module with a live component.",
+  reserved: "is not supported.",
 };
 
 describe("named refusals 7 to 24", () => {
@@ -1006,7 +1014,7 @@ describe("named refusals 7 to 24", () => {
     test(`refuses ${name}`, () => {
       const file = `named/${name}.tsx`;
       const ending = endings[milestone];
-      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
+      assert.throws(() => refuse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
     });
   }
 
@@ -1019,7 +1027,7 @@ describe("a use the allow-list rule refuses with no code and no row", () => {
   for (const [name, , marker, what] of unlisted) {
     test(`refuses ${name}, and is not supported`, () => {
       const file = `unlisted/${name}.tsx`;
-      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
+      assert.throws(() => refuse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
     });
   }
 });
@@ -1110,6 +1118,29 @@ describe("the model of Counter", () => {
   test("costs two batched requests and the six that prime its props type", () => {
     assert.equal(requestsFor("counter"), 8);
   });
+});
+
+describe("an exception inside a stage", () => {
+  const crash = new Error("crash");
+  const failing: Queries = {
+    ...queries,
+    prime() {
+      throw crash;
+    },
+  };
+
+  test("is thrown for a module with no error", () => {
+    assert.throws(() => analyse({ ...inputOf("counter/input.tsx", true), queries: failing }), crash);
+  });
+
+  test("is dropped for a module with one, which is reported", () => {
+    const { diagnostics } = analyse({ ...inputOf("crash/error.tsx"), queries: failing });
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1102"]);
+  });
+});
+
+test("the types behind the keys that SS1301 suggests are asked for together, not once for each list", () => {
+  assert.equal(requestsFor("keyless-three"), requestsFor("keyless-one"));
 });
 
 function requestsFor(name: string): number {
@@ -1493,7 +1524,7 @@ describe("the owner decisions of 2026-11-23", () => {
     test(`refuses ${name}`, () => {
       const file = `decisions/${name}.tsx`;
       const ending = endings[milestone];
-      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
+      assert.throws(() => refuse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
     });
   }
 
@@ -1581,7 +1612,7 @@ describe("the final review of Milestone 1", () => {
   test("an on* attribute on a host element inside no component function is refused", () => {
     for (const name of ["outsideHandler", "outsideHandlerScope"]) {
       const file = `final/${name}.tsx`;
-      assert.throws(() => analyse(inputOf(file, true)), {
+      assert.throws(() => refuse(inputOf(file, true)), {
         message: `${at(file, "onClick")}: An \`onClick\` handler outside a component function ${endings.none}`,
       });
     }
@@ -1589,14 +1620,14 @@ describe("the final review of Milestone 1", () => {
 
   test("a client function named as a value in server code is refused, and a server function is not", () => {
     const file = "final/serverValue.tsx";
-    assert.throws(() => analyse(inputOf(file)), {
+    assert.throws(() => refuse(inputOf(file)), {
       message: `${at(file, "inc);")}: A client function named as a value in code the build evaluates is not supported.`,
     });
     assert.deepEqual(modelOf("serverFunctionValue").diagnostics, []);
   });
 
   test("a client function passed to a component whose props are not followed is refused", () => {
-    assert.throws(() => modelOf("componentValue"), /A handler passed as `onPick` to `<Card>`, whose use of it the compiler cannot follow, is not supported\.$/);
+    assert.throws(() => refuse(inputOf("final/componentValue.tsx")), /A handler passed as `onPick` to `<Card>`, whose use of it the compiler cannot follow, is not supported\.$/);
   });
 
   test("only the style entries that became bindings are client code, so only their reads are captured", () => {
@@ -1607,7 +1638,7 @@ describe("the final review of Milestone 1", () => {
   });
 
   test("a handler is refused the same way in a module with no other client code", () => {
-    assert.throws(() => modelOf("staticPassed", true), /A handler passed as `onClick` to `<Button>`, whose use of it the compiler cannot follow/);
+    assert.throws(() => refuse(inputOf("final/staticPassed.tsx", true)), /A handler passed as `onClick` to `<Button>`, whose use of it the compiler cannot follow/);
   });
 });
 
@@ -1616,7 +1647,7 @@ describe("the code review of PR 4", () => {
     test(`refuses ${name}`, () => {
       const file = `pr4/refuse-${name}.tsx`;
       const ending = endings[milestone];
-      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
+      assert.throws(() => refuse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${ending}` });
     });
   }
 
@@ -1717,7 +1748,7 @@ describe("tags held in a variable", () => {
     assert.deepEqual(analyse(inputOf("tags/state.tsx")).diagnostics.map((d) => d.code), ["SS1104"]);
     assert.deepEqual(analyse(inputOf("tags/derived.tsx")).diagnostics.map((d) => d.code), ["SS1104"]);
     assert.deepEqual(analyse(inputOf("tags/plain.tsx")).diagnostics.map((d) => d.code), ["SS1105"]);
-    assert.throws(() => analyse(inputOf("tags/state-in-expression.tsx")), /A JSX expression that reads state and holds JSX/);
+    assert.throws(() => refuse(inputOf("tags/state-in-expression.tsx")), /A JSX expression that reads state and holds JSX/);
   });
 
   test("the names are sorted, and a component has none", () => {
@@ -1789,7 +1820,7 @@ describe("refs, effects, `$client` and runs", () => {
   for (const [name, , marker, what] of lifecycleRefusals) {
     test(`refuses ${name}`, () => {
       const file = `lifecycle/refuse-${name}.tsx`;
-      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
+      assert.throws(() => refuse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
     });
   }
 
@@ -1870,7 +1901,7 @@ describe("branches", () => {
   for (const [name, , marker, what] of branchRefusals) {
     test(`refuses ${name}`, () => {
       const file = `branches/refuse-${name}.tsx`;
-      assert.throws(() => analyse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
+      assert.throws(() => refuse(inputOf(file)), { message: `${at(file, marker)}: ${what} ${endings.none}` });
     });
   }
 

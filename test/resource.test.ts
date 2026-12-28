@@ -13,7 +13,7 @@ const box = (body: string, jsx = "", top = ""): string =>
   [
     top,
     "function Card(props: { text?: string; onPick?: () => void }) {",
-    "  return <p>{String(props)}</p>;",
+    "  return <p>{props.text ?? \"\"}</p>;",
     "}",
     "",
     "export function Box({ initial }: { initial: string[] }) {",
@@ -134,6 +134,7 @@ after(() => {
 });
 
 const emit = (file: string, dev = false): Emitted => emitter.emit(file, { pageModule: false, dev });
+const refuse = (file: string): void => emitter.refuse(file, { pageModule: false });
 const boxOf = ({ model }: Emitted): ComponentModel => {
   const found = model?.components.find(({ name }) => name === "Box");
   assert.ok(found);
@@ -190,7 +191,7 @@ const placeOf = (source: string, marker: string): string => {
 describe("what a resource refuses by position", () => {
   refused.forEach(([name, source, marker, what], index) => {
     test(name, () => {
-      assert.throws(() => emit(`${index}.tsx`), { message: `${index}.tsx${placeOf(source, marker)}${what} ${none}` });
+      assert.throws(() => refuse(`${index}.tsx`), { message: `${index}.tsx${placeOf(source, marker)}${what} ${none}` });
     });
   });
 });

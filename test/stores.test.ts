@@ -37,7 +37,7 @@ describe("what a store refuses", () => {
   refused.forEach(([name, , what], index) => {
     test(name, () => {
       assert.throws(
-        () => emitter.emit(`refused/${index}.tsx`, { pageModule: false }),
+        () => emitter.refuse(`refused/${index}.tsx`, { pageModule: false }),
         (error: Error) => {
           assert.equal(error.message.slice(error.message.indexOf(": ") + 2), `${what} ${none}`);
           return true;

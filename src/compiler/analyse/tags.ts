@@ -28,7 +28,8 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { TagKind, Type } from "../ts/queries.ts";
-import { contains, hasErrors, liveComponents, reportAt, retryOnce, type Work } from "./index.ts";
+import { contains, liveComponents, reportAt, retryOnce, type Work } from "./index.ts";
+import { isFailedTag } from "./failed.ts";
 import type { TagUse } from "./model.ts";
 
 const elementName = /^[a-z][a-z0-9:._-]*$/;
@@ -137,7 +138,8 @@ function nameTags(work: Work, openings: readonly JsxTagged[], types: ReadonlyMap
     const at = opening.getStart();
     if (kind === "component") return { opening: at, names: undefined };
     if (kind !== "other" && kind.every((name) => elementName.test(name))) return { opening: at, names: kind };
-    reportTag(work, opening, { kind: "type", type: session.typeToString(type) });
+    if (!isFailedTag(work, opening)) reportTag(work, opening, { kind: "type", type: session.typeToString(type) });
+    work.failed.tags.add(at);
     return { opening: at, names: undefined };
   });
 }
@@ -154,7 +156,6 @@ export function findTags(work: Work): void {
     work.fetched = { generation: session.generation(), types };
     nameTags(work, openings, types);
   });
-  if (hasErrors(work)) return;
   for (const opening of openings) if (isHostElement(work.tags, opening)) checkMembers(work, opening);
 }
 

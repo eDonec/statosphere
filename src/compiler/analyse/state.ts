@@ -30,10 +30,11 @@ import {
   type VariableDeclaration,
   walk,
 } from "../ts/nodes.ts";
-import type { Names } from "./captures.ts";
+import type { NameInfo } from "./captures.ts";
 import { assignmentOf, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
 import { ownNodes } from "./components.ts";
-import { type ComponentWork, contains, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import { failNames, isInFailedCall } from "./failed.ts";
+import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { DerivedConstant, StateVariable } from "./model.ts";
 import { readResource } from "./resource.ts";
 
@@ -72,7 +73,13 @@ function derivedNames(work: Work, declaration: VariableDeclaration): { names: st
   const accessors: string[] = [];
   const at: Node[] = [];
   const outside = (): never =>
-    refuse(work, pattern, "A derived constant with a pattern that has defaults, nesting, renaming or a rest element");
+    refuse(
+      work,
+      pattern,
+      "A derived constant with a pattern that has defaults, nesting, renaming or a rest element",
+      "Each name of the pattern is written where it is read as one property of the value.",
+      `Name the whole value, \`const value = ${shortSource(declaration.initializer as Node)};\`, and read its properties from it, \`value.name\`; or use plain names alone: \`const { a, b } = …\`.`,
+    );
   if (isObjectBindingPattern(pattern)) {
     for (const element of pattern.elements) {
       if (element.dotDotDotToken !== undefined || element.initializer !== undefined || element.propertyName !== undefined) {
@@ -97,6 +104,11 @@ function derivedNames(work: Work, declaration: VariableDeclaration): { names: st
   return { names, accessors, at };
 }
 
+const shortSource = (node: Node): string => {
+  const text = node.getText();
+  return text.includes("\n") ? `${text.slice(0, text.indexOf("\n")).trimEnd()} …` : text;
+};
+
 function isRuneCall(node: Node): node is CallExpression {
   const rune = runeOf(node);
   return rune === "$resource" || ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression));
@@ -112,8 +124,10 @@ function runeCalls(component: ComponentWork): CallExpression[] {
 }
 
 function reportMisplaced(work: Work, call: CallExpression): void {
+  if (isInFailedCall(work, call)) return;
   const rune = (call.expression as Identifier).text as "$state" | "$derived";
   const declaration = declarationOf(call);
+  if (declaration !== undefined) failNames(work.components, declaration);
   const argument = call.arguments[0];
   const name = declaration !== undefined && isIdentifier(declaration.name) ? declaration.name.text : "value";
   const value = argument === undefined ? "" : work.input.tree.text.slice(argument.getStart(), argument.end);
@@ -123,15 +137,15 @@ function reportMisplaced(work: Work, call: CallExpression): void {
 export function readState(work: Work): void {
   walk(work.input.tree, (node) => {
     if (isRuneCall(node) && !work.components.some((component) => contains(component.fn, node))) {
-      if (runeOf(node) === "$resource") readResource(work, undefined, node);
-      reportMisplaced(work, node);
+      if (runeOf(node) === "$resource") attempt(() => readResource(work, undefined, node));
+      else reportMisplaced(work, node);
     }
     return undefined;
   });
   for (const component of work.components) {
     for (const call of runeCalls(component)) {
       if (runeOf(call) === "$resource") {
-        readResource(work, component, call);
+        attempt(() => readResource(work, component, call));
         continue;
       }
       const rune = (call.expression as Identifier).text as "$state" | "$derived";
@@ -158,7 +172,12 @@ export function readState(work: Work): void {
         component.syntax.own.set(declaration.getStart(), { kind: "state", state });
         continue;
       }
-      const { names, accessors, at } = derivedNames(work, declaration);
+      const pattern = attempt(() => derivedNames(work, declaration));
+      if (pattern === undefined) {
+        failNames([component], declaration);
+        continue;
+      }
+      const { names, accessors, at } = pattern;
       const derived: DerivedConstant = {
         names,
         accessors,
@@ -300,17 +319,61 @@ function plainDeclaration(region: Region, id: Identifier): VariableDeclaration |
   );
 }
 
-export function checkState(work: Work, names: Names): void {
+// What the author can do about a read of state that is in none of the places state is read from.
+function refuseRead(work: Work, component: ComponentWork, node: Identifier, region: Region): never {
+  const { failed } = component.syntax;
+  const what = `A read of \`${node.text}\` in this position`;
+  if (region.kind === "state") {
+    const { name } = region.state;
+    failed.add(component.syntax.initials.get(region.state) as Node);
+    return refuse(
+      work,
+      node,
+      what,
+      `The first value of \`${name}\` is computed once, by the build, so it cannot follow \`${node.text}\`.`,
+      `If \`${name}\` always follows \`${node.text}\`, write \`const ${name} = $derived(…);\`. If it only starts from the same value, keep that in a \`const\` and give it to both.`,
+    );
+  }
+  if (region.kind === "function") {
+    failed.add(region.fn.fn);
+    return refuse(
+      work,
+      node,
+      what,
+      `\`${region.fn.name}\` is called by the build alone, which knows only the first value of \`${node.text}\`.`,
+      `Call \`${region.fn.name}()\` in the JSX, in a \`$derived\` or in a handler, where the browser runs it again, or remove it if nothing calls it.`,
+    );
+  }
+  if (region.kind === "body" && region.statement !== undefined) failed.add(region.statement);
+  return refuse(
+    work,
+    node,
+    what,
+    "The body of a component runs once, in the build, so this would never see a new value.",
+    `Read \`${node.text}\` in the JSX, in a \`$derived\`, in an \`$effect\` or in a handler: \`const value = $derived(…);\`.`,
+  );
+}
+
+export function checkState(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) {
     const reported = new Set<Node>();
-    ownNodes(component.fn, (node) => {
+    ownNodes(component.fn, guarded((node) => {
       if (!isIdentifier(node)) return undefined;
       const own = names.get(node)?.own;
-      if (own === undefined || own.kind === "ref") return undefined;
+      if (own === undefined || own.kind === "ref" || own.kind === "failed") return undefined;
       const region = regionOf(component, node);
+      if (region.kind === "failed" && own.kind !== "state") return undefined;
       if (own.kind === "given") {
         const read = isPropertyAccessExpression(node.parent) && node.parent.expression === node ? node.parent : node;
-        if (isServer(region) && isInCall(read)) refuse(work, read, `A use of the handler \`${own.taken.prop}\` in a call that the build makes`);
+        if (isServer(region) && isInCall(read)) {
+          refuse(
+            work,
+            read,
+            `A use of the handler \`${own.taken.prop}\` in a call that the build makes`,
+            "A handler is a function of the browser, which the build does not have.",
+            `Call it from a handler, \`onClick={() => ${own.taken.prop}()}\`, or in \`$client\` or \`$effect\`.`,
+          );
+        }
         return undefined;
       }
       if (own.kind === "function") {
@@ -334,6 +397,7 @@ export function checkState(work: Work, names: Names): void {
           reportAt(work, ss1102, changed.range, name, changed.method, origin === "live" ? memberFix(work, changed.range, undefined) : origin === undefined && local !== undefined ? memberFix(work, changed.range, node.text) : changed.fix);
           return undefined;
         }
+        if (region.kind === "failed") return undefined;
         const assignment = assignmentOf(access);
         if (assignment !== undefined && isServer(region)) {
           reportAt(work, ss1101, assignment, name);
@@ -350,6 +414,7 @@ export function checkState(work: Work, names: Names): void {
           const declared = source(work, declaration.name);
           const initialiser = source(work, declaration.initializer);
           reportAt(work, ss1105, declaration, declared, name, initialiser);
+          failNames([component], declaration, names);
         }
         return undefined;
       }
@@ -361,7 +426,7 @@ export function checkState(work: Work, names: Names): void {
         }
         return undefined;
       }
-      refuse(work, node, `A read of \`${node.text}\` in this position`);
-    });
+      return refuseRead(work, component, node, region);
+    }));
   }
 }

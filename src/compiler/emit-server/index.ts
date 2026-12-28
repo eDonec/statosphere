@@ -1,8 +1,9 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
+import { rangeOf, refusalOf } from "../analyse/index.ts";
 import { initialOf } from "../analyse/resource.ts";
-import { type Diagnostic, location } from "../diagnostics/index.ts";
+import type { Diagnostic } from "../diagnostics/index.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
   attributeValue,
@@ -61,17 +62,13 @@ const data = (island: string | undefined): string => (island === undefined || is
 
 const lifecycleRunes: ReadonlySet<string | undefined> = new Set(["$effect", "$client"]);
 
-function fail(source: string, file: string, node: Node, message: string): never {
-  throw new Error(`${location(source, file, node.getStart())}: ${message}`);
-}
-
 interface Loose {
   inTests: ReadonlySet<Node>;
   outside: ReadonlySet<Node>;
   outermost: ReadonlySet<Node>;
 }
 
-function jsxOutsideComponents(tree: SourceFile, source: string, file: string, components: ReadonlySet<Node>): Loose {
+function jsxOutsideComponents(tree: SourceFile, file: string, components: ReadonlySet<Node>, diagnostics: Diagnostic[]): Loose {
   const inTests = new Set<Node>();
   const outside = new Set<Node>();
   const outermost = new Set<Node>();
@@ -87,7 +84,17 @@ function jsxOutsideComponents(tree: SourceFile, source: string, file: string, co
         end = node.end;
       }
     }
-    if (runeOf(node) === "$id") fail(source, file, node, "`$id()` needs the render context, so it must be inside a component function.");
+    if (runeOf(node) === "$id") {
+      diagnostics.push(
+        refusalOf(
+          file,
+          rangeOf(node),
+          "A call of `$id()` outside a component function",
+          "`$id()` needs the render context, so it must be inside a component function.",
+          "Write `const id = $id();` in the component that needs the id, and pass it as an argument to this function.",
+        ),
+      );
+    }
     return undefined;
   });
   return { inTests, outside, outermost };
@@ -254,7 +261,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     return undefined;
   });
   const headNames = headImportNames(tree);
-  const { inTests, outside, outermost } = jsxOutsideComponents(tree, source, file, new Set(components));
+  const diagnostics: Diagnostic[] = [];
+  const { inTests, outside, outermost } = jsxOutsideComponents(tree, file, new Set(components), diagnostics);
   const notesOutside = input.library === true || (components.length > 0 && imports.length > 0);
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
   const takenOf = (fn: Node): [string, string][] => (isComponentFunction(fn, { pageModule: true }) ? [...handlerProps(fn)] : []);
@@ -273,14 +281,16 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const params = fn.parameters;
     const first = params[0];
     if (first?.dotDotDotToken !== undefined) {
-      fail(
-        source,
-        file,
-        first,
-        "A component cannot take a rest parameter: its props are its first parameter and the render context its second, so take the props as one object.",
+      diagnostics.push(
+        refusalOf(
+          file,
+          rangeOf(first),
+          "A component with a rest parameter",
+          "A component is given one object, its props.",
+          `Take the props as one object, \`(props)\`, or by name with the others in a rest element: \`({ title, ...rest })\`.`,
+        ),
       );
-    }
-    if (first === undefined) {
+    } else if (first === undefined) {
       insert(params.pos, `$props: unknown, ${context}`);
     } else if (source[params.pos - 1] === "(") {
       insert(first.end, `, ${context}`);
@@ -311,7 +321,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     file,
     out,
     helpers,
-    diagnostics: [],
+    diagnostics,
     headNames,
     tags,
     headTargets: input.rootLayout === true ? headTargets(tree, tags) : [],

@@ -71,7 +71,7 @@ const codeOf = (file: string): { client: string; server: string } => {
 describe("what a handler or a spread of live props refuses", () => {
   refused.forEach(([name, , message], index) => {
     test(name, () => {
-      assert.throws(() => emitter.emit(`refused/${index}.tsx`, { pageModule: false }), message);
+      assert.throws(() => emitter.refuse(`refused/${index}.tsx`, { pageModule: false }), message);
     });
   });
 });
