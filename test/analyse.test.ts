@@ -1482,7 +1482,7 @@ describe("review fixes", () => {
   });
 
   test("a props type the walk cannot look inside may hold Html, so the ownership filter is on", () => {
-    assert.equal(modelOf("intersection").box?.nested, true);
+    assert.equal(modelOf("intersection").box?.nested, false);
     assert.equal(modelOf("typeParameter").box?.nested, true);
   });
 

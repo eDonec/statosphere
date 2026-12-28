@@ -102,7 +102,7 @@ await writeFile("out/index.html", html);
 for (const file of files) await copyFile(`dist/_stato/${file}`, `out/blocks/${file}`);
 ```
 
-- `assets` is the address where you serve the files of `dist/_stato/`. The scripts, stylesheets and imported images of the page point there: `import photo from "./photo.jpg"` in a block becomes `/blocks/photo-<hash>.jpg`. `files` lists those this page needs, images too.
+- `assets` is the address where you serve the files of `dist/_stato/`: a path from the root of the host, such as `/blocks/`, or a whole `https://` address. A relative one, `./blocks/`, is refused. The scripts, stylesheets and imported images of the page point there: `import photo from "./photo.jpg"` in a block becomes `/blocks/photo-<hash>.jpg`. `files` lists those this page needs, images too.
 - `csp: {}` writes the default policy, no `csp` none.
 - An error rejects, with a `code`, and stops only this page. Check your data first: props are trusted. Links are not checked.
 - Inside the package itself, `my-blocks` is imported by its own name, through `exports`.

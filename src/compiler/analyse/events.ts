@@ -341,7 +341,7 @@ export function findHandlers(work: Work, names: Names): void {
       if (handler === undefined && work.input.part !== undefined && handlerAt(value) !== undefined) continue;
       if (handler === undefined && value !== undefined && readsFailed(names, value)) continue;
       if (handler === undefined) {
-        reportAt(work, ss1200, found.value ?? found.attribute, attribute);
+        reportAt(work, ss1200, found.value ?? found.attribute, attribute, value !== undefined && (isIdentifier(value) || isPropertyAccessExpression(value)) ? value.getText() : undefined);
         continue;
       }
       if (fired !== false) handler.fired = fired;

@@ -12,6 +12,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - `SS1020` answers `useState` and the other hooks of React with what to write in their place, and `SS1151` a list of dependencies given to `$effect`. The fix of `SS1301` is the key that fits the row.
 - A list may come from a `$derived` that computes its array in any way: `const rows = $derived(search(films, query))` and `{rows.map(…)}`. It was refused unless the code was a chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`.
 - With `urls: "file"`, a link that already names the file of a page, such as `/blog/first.html`, is kept. A page with a parameter became `/blog/first.html.html`.
+- What client code reads may have a type written with `Pick`, `Omit` or `Record`, or as `A & B`. These were `SS1131`, which now also names the part of a type that JSON cannot hold.
 - JSX in a handler or an effect is `SS1134`. It was an error of esbuild in generated code.
 - A command in a project where `statosphere` is not installed says so, instead of listing type errors.
 - A live component may import `statosphere/mount`, so an editor can be a page of a site.

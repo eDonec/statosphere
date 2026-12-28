@@ -12,6 +12,8 @@ export interface DeclarationSite {
 
 export interface TypeProperties {
   members: readonly { name: string; type: Type }[];
+  // The types of the values under any other name, asked only of a type with no named member.
+  indexed: readonly Type[];
   signatures: number;
   declaredIn: string | undefined;
 }
@@ -251,6 +253,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
           checker.getSignaturesOfType(type, SignatureKind.Construct).length;
         return {
           members: symbols.map((symbol, index) => ({ name: symbol.name, type: types[index] as Type })),
+          indexed: symbols.length === 0 ? checker.getIndexInfosOfType(type).map(({ valueType }) => valueType) : [],
           signatures,
           declaredIn: type.getSymbol()?.declarations[0]?.path,
         };
