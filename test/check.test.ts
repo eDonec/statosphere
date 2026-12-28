@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -244,6 +244,30 @@ export function Sizes() {
 `,
     });
     assert.deepEqual(await run(root), { code: 0, out: "", err: "" });
+  });
+
+  test("the script of a row is the same beside its list as in a file of its own", async () => {
+    const row = `function Row({ name }: { name: string }) {
+  return <li><b>{name}</b></li>;
+}
+`;
+    const list = `export function List() {
+  const list = $ref<HTMLUListElement>();
+  let rows = $state<string[]>([]);
+  $effect(() => {
+    if (rows.length > 0) list.focus();
+  });
+  return <div><button type="button" onClick={() => (rows = [...rows, "a"])}>Add</button><ul ref={list}>{rows.map((row) => <Row key={row} name={row} />)}</ul></div>;
+}
+`;
+    const script = async (name: string, files: Readonly<Record<string, string>>): Promise<string> => {
+      const root = site(name, { ...files, "src/pages/index.tsx": 'import { List } from "../components/list";\nexport default function Page() {\n  return <main><List /></main>;\n}\n' });
+      assert.deepEqual((await run(root, "build")).code, 0);
+      const folder = join(root, "dist", "_stato");
+      return readdirSync(folder).filter((file) => file.endsWith(".js")).map((file) => readFileSync(join(folder, file), "utf8")).join("\n");
+    };
+    const apart = await script("check-row-apart", { "src/components/row.tsx": `export ${row}`, "src/components/list.tsx": `import { Row } from "./row";\n${list}` });
+    assert.equal(await script("check-row-beside", { "src/components/list.tsx": `${row}\n${list}` }), apart);
   });
 
   test("an error that only the script of a row shows is the one error", async () => {

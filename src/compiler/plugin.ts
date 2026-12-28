@@ -745,10 +745,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       const part = args.suffix.slice(partSuffix.length);
       const whole = options.models().get(file);
       const hideable = whole?.model.components.find(({ name }) => name === part)?.hideable === true;
-      const { model, source, diagnostics: all } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(args.path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable });
-      const components = whole?.model.components ?? [];
-      const others = components.some(({ name }) => name === part) ? components.filter(({ name }) => name !== part) : [];
-      const diagnostics = all.filter(({ start, end }) => !others.some(({ fn }) => fn.start <= start && end <= fn.end));
+      const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(args.path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable });
       options.diagnostics.push(...diagnostics);
       if (diagnostics.some(({ severity }) => severity === "error")) return stub(part);
       const url = options.plainUrls ? undefined : model.components.flatMap(({ lists }) => lists).flatMap(({ bindings }) => bindings).find(({ target }) => target.kind === "url");

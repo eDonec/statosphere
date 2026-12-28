@@ -372,9 +372,16 @@ export function leave(): never {
   throw new Refusal();
 }
 
+// The script of a row is one component's: the module's own analysis reports the others, and an error here would end this one.
+function isInOtherComponent(work: Work, found: Diagnostic): boolean {
+  const own = work.components.find(({ live }) => live);
+  return own !== undefined && found.file === work.input.file && !isWithin(rangeOf(own.fn), found) && work.components.some(({ fn }) => fn !== own.fn && isWithin(rangeOf(fn), found));
+}
+
 // One place has one error: the first is the cause of the others.
 function add(work: Work, found: Diagnostic): boolean {
   const { severity, file, start, end } = found;
+  if (work.input.part !== undefined && isInOtherComponent(work, found)) return false;
   if (severity === "error" && work.diagnostics.some((d) => d.severity === "error" && d.file === file && d.start === start && d.end === end)) return false;
   work.diagnostics.push(found);
   return true;
