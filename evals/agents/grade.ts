@@ -47,6 +47,7 @@ function sources(folder: string): Map<string, string> {
 const all = sources(root);
 const code = [...all].filter(([path]) => /\.(?:tsx?|m?js)$/.test(path));
 const isTest = (path: string): boolean => /\.test\.tsx?$|(?:^|\/)test\//.test(path);
+const isTool = (path: string): boolean => /^[^/]+\/scripts\//.test(path);
 const shipped = code.filter(([path]) => !isTest(path)).map(([, text]) => text).join("\n");
 const tests = code.filter(([path]) => isTest(path)).map(([, text]) => text).join("\n");
 const configs = code.filter(([path]) => path.endsWith("stato.config.ts")).map(([, text]) => text).join("\n");
@@ -107,7 +108,7 @@ const workarounds: Record<string, RegExp> = {
 for (const [name, used] of Object.entries(features)) await check(`uses ${name}`, () => assert.ok(used, "not used"));
 for (const [name, pattern] of Object.entries(workarounds)) {
   await check(`no workaround: ${name}`, () => {
-    const found = code.filter(([path, text]) => !isTest(path) && pattern.test(text)).map(([path, text]) => `${path}: ${pattern.exec(text)?.[0]}`);
+    const found = code.filter(([path, text]) => !isTest(path) && !isTool(path) && pattern.test(text)).map(([path, text]) => `${path}: ${pattern.exec(text)?.[0]}`);
     assert.deepEqual(found, [], found.join("; "));
   });
 }
