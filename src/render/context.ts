@@ -102,8 +102,10 @@ class PageContext {
   readonly links: Link[] = [];
   readonly diagnostics: Diagnostic[] = [];
   readonly reflected = new Set<string>();
-  readonly components = new Map<string, { loads: Set<string>; bytes: number; name: string; file: string }>();
+  readonly components = new Map<string, { loads: Set<string>; name: string; file: string }>();
   readonly captures: string[] = [];
+  // By component, the inner ones of a shared root too, which `components` leaves out because the page entry starts only the outermost.
+  readonly captureBytes = new Map<string, number>();
   readonly instances: Captured[] = [];
   // Whether a side of a branch holds a root that starts when the page shows it.
   branches = false;
@@ -125,17 +127,20 @@ class PageContext {
   }
 
   root(id: string, load: string | undefined, name: string, file: string): void {
-    const component = this.components.get(id) ?? { loads: new Set(), bytes: 0, name, file };
+    const component = this.components.get(id) ?? { loads: new Set(), name, file };
+    this.shares(id);
     component.loads.add(load?.replace(/:.*/s, "") ?? "eager");
     this.components.set(id, component);
   }
 
-  // `root` is the component whose id the element has.
-  captured(id: string, json: string, written: string, root = id): void {
+  shares(id: string): void {
+    this.captureBytes.set(id, this.captureBytes.get(id) ?? 0);
+  }
+
+  captured(id: string, json: string, written: string): void {
     this.captures.push(json);
     this.instances.push({ component: id, json, written });
-    const component = this.components.get(root);
-    if (component !== undefined) component.bytes += byteLength(json);
+    this.captureBytes.set(id, (this.captureBytes.get(id) ?? 0) + byteLength(json));
   }
 }
 
@@ -297,7 +302,7 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
       head: resolve(head),
       reflected: [...page.reflected].sort(compare),
       links: [...page.links].sort(compareLinks),
-      captures: components.map(([component, { bytes }]) => ({ component, bytes })),
+      captures: [...page.captureBytes].sort(([a], [b]) => compare(a, b)).map(([component, bytes]) => ({ component, bytes })),
       diagnostics: [...page.diagnostics],
     },
     inline: { scripts: page.inline.scripts.map((text) => resolve(text)), styles: page.inline.styles.map((text) => resolve(text)) },
