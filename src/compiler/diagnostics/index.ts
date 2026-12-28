@@ -155,9 +155,14 @@ function lineAt(source: string, offset: number): { number: number; start: number
   return { number, start, end };
 }
 
+export function position(sourceText: string, offset: number): { line: number; column: number } {
+  const { number, start } = lineAt(sourceText, offset);
+  return { line: number, column: offset - start + 1 };
+}
+
 export function location(sourceText: string, file: string, offset: number): string {
-  const line = lineAt(sourceText, offset);
-  return `${file}:${line.number}:${offset - line.start + 1}`;
+  const { line, column } = position(sourceText, offset);
+  return `${file}:${line}:${column}`;
 }
 
 export function format(diagnostic: Diagnostic, sourceText: string): string {

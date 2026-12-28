@@ -558,6 +558,16 @@ export function allImports(tree: SourceFile): readonly string[] {
   return [...specifiers];
 }
 
+export function importSpecifiers(tree: SourceFile): Node[] {
+  const found: Node[] = [];
+  walk(tree, (node) => {
+    const specifier = isImportDeclaration(node) || isExportDeclaration(node) ? node.moduleSpecifier : isCallExpression(node) && node.expression.kind === SyntaxKind.ImportKeyword ? node.arguments[0] : undefined;
+    if (specifier !== undefined && isStringLiteral(specifier)) found.push(specifier);
+    return undefined;
+  });
+  return found;
+}
+
 export function importSpecifierAt(tree: SourceFile, start: number): string | undefined {
   const statement = tree.statements.find((s) => s.getStart() === start);
   return statement !== undefined && isImportDeclaration(statement) && isStringLiteral(statement.moduleSpecifier)
