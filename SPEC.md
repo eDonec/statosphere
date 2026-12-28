@@ -1866,7 +1866,7 @@ await hero.update({ title: hole("title", { tag: "span" }), look: "dark" });
 hero.dispose();
 ```
 
-This is a tool for editors. No page that `stato build` or `renderPage` writes holds any of it, so principle 4 stands for every page a visitor loads.
+This is a tool for editors. Client code of a site may import `statosphere/mount`, in a component or a behaviour, so an editor can be a page of a site; it may import nothing else of the package. No page that `stato build` or `renderPage` writes holds any of it, so principle 4 stands for every page a visitor loads.
 
 **Rendering**
 

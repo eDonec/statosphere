@@ -204,6 +204,7 @@ const unlisted: readonly (readonly [string, string, string, string])[] = [
 ];
 
 const allowed: readonly (readonly [string, string])[] = [
+  ["mount in client code", box(["const at = $ref<HTMLDivElement>();", "$client(() => {", "  void mount({} as never, at, {} as never, {}, { assets: \"/\" });", "});", "return <div ref={at}></div>;"], "", ['import { mount } from "statosphere/mount";', ""])],
   ["state read in a binding", box(["let n = $state(0);", "return <p>{n}</p>;"])],
   ["state read as the whole value of an attribute", box(["let n = $state(0);", "return <p onClick={() => (n += 1)}><b title={String(n)}>b</b></p>;"])],
   ["state read as a child expression of a component", box(["let n = $state(0);", "return <p onClick={() => (n += 1)}><Card>{n}</Card></p>;"], "", card)],

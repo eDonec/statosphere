@@ -32,11 +32,12 @@ export default defineConfig({
 ```
 
 ```ts src/index.ts
+export { Text } from "./blocks";
 export { type Block, Page } from "./page";
 ```
 
 ```tsx src/blocks.tsx
-export const Text = ({ text }: { text: JSX.Element | string }) => <p class="text">{text}</p>;
+export const Text = ({ text, tone }: { text: JSX.Element | string; tone?: string }) => <p data-tone={tone}>{text}</p>;
 
 export function Poll({ question }: { question: string }) {
   let votes = $state(0);
@@ -108,26 +109,46 @@ for (const file of files) await copyFile(`dist/_stato/${file}`, `out/blocks/${fi
 
 ## An editor
 
-`mount` renders one component in the browser, with the code of the published page. This is a module of the editor:
+`mount` renders one component in the browser, with the code of the published page. Export from the library what it shows. This is a component of a StatoSphere site:
 
 ```text
 import { Text } from "my-blocks";
-import library from "my-blocks/stato-library.json" with { type: "json" };
-import { hole, mount } from "statosphere/mount";
+import library from "my-blocks/stato-library.json";
+import { hole, type Mount, mount } from "statosphere/mount";
 
 const text = hole("text", { tag: "span" });
-const block = await mount(library, element, Text, { text }, {
-  assets: "/blocks/",
-  onHoles: (holes) => holes.get("text")?.append(field),
-});
-await block.update({ text });
-block.dispose();
+
+export function Editor() {
+  let tone = $state("light");
+  let block = $state<Mount<Parameters<typeof Text>[0]> | null>(null);
+  const canvas = $ref<HTMLDivElement>();
+  const field = $ref<HTMLInputElement>();
+
+  $client(async () => {
+    block = await mount(library, canvas, Text, { text, tone }, {
+      assets: "/blocks/",
+      onHoles: (holes) => holes.get("text")?.append(field),
+    });
+  });
+
+  $effect(() => {
+    void block?.update({ text, tone });
+  });
+
+  return (
+    <div>
+      <input aria-label="Tone" value={tone} onInput={(event) => (tone = event.currentTarget.value)} />
+      <div ref={canvas}></div>
+      <input ref={field} aria-label="Text" />
+    </div>
+  );
+}
 ```
 
 - `update(props)` changes only what differs. `dispose()` empties the element and stops its scripts.
 - A `hole` is a value for a prop that takes JSX. It leaves an empty element where the editor puts a field of its own, which updates never touch.
-- The editor serves all of `dist/_stato/` at `assets` and links the stylesheets itself: `library.stylesheets` has their names.
-- `mount` may be called in `$client` or in a behaviour of a StatoSphere site.
+- `assets` is where the site serves all of the library's `dist/_stato/`: copy it to `public/blocks/` before the build. Link the stylesheets of `library.stylesheets` yourself.
+- The script is about 10 KB, so accept it with `budgets: { component: 12000 }`.
 - The element may be in a frame of the same origin.
 
 ## A source package

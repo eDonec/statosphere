@@ -623,7 +623,7 @@ interface Step {
 }
 
 function isStatosphere(specifier: string): boolean {
-  return specifier === "statosphere" || specifier.startsWith("statosphere/");
+  return specifier === "statosphere" || (specifier.startsWith("statosphere/") && specifier !== "statosphere/mount");
 }
 
 function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): boolean {

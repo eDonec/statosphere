@@ -49,6 +49,7 @@ None in `SPEC.md` 28.1.
 | A3 | Proposal | One code, `SS1900`, with a message and a fix at each place | A code for each of about 125 forms |
 | A4 | Proposal | `SS1020` refuses names, not packages | Refuse `react`: a site may render React to a string at build time |
 | A5 | Proposal | An error in an unused component fails `stato check` | A warning: a check that passes is taken as proof |
+| A7 | Proposal | Client code may import `statosphere/mount`, so an editor is a page of a site (17.10) | Behaviours only, as before: the refusal said nothing of the package is in the browser, which is not true of `mount` |
 | A6 | Proposal | `AGENTS.md` of three lines in a new site | A table of rules: it goes out of date in the site |
 
 ## Target files
