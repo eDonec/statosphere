@@ -23,6 +23,7 @@ const input = "<input value={s} onInput={(e) => (s = e.currentTarget.value)} />"
 
 const narrowed: readonly (readonly [string, string, object | undefined])[] = [
   ["the fields the callbacks read", list("rows.filter((r) => r.name.includes(q) && r.team.size > n)"), { name: true, team: { size: true } }],
+  ["an array read by its number", list("rows.filter((r) => r.tags[n] === q)"), { tags: true }],
   ["a destructured callback", list("rows.filter(({ name, id: key }) => name === q || key === n)"), { name: true, id: true }],
   ["a nested pattern", list("rows.filter(({ team: { title } }) => title === q)"), { team: { title: true } }],
   ["the whole item for a pattern it cannot follow", list("rows.filter(({ name, ...rest }) => name === q)").replace("when: Date; ", ""), undefined],

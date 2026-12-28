@@ -102,7 +102,8 @@ function stopped(child: ChildProcess): Promise<void> {
   return child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise((done) => child.once("exit", () => done()));
 }
 
-export async function openBrowser(program = findBrowser()): Promise<Browser> {
+export async function openBrowser(): Promise<Browser> {
+  const program = findBrowser();
   const profile = await mkdtemp(join(tmpdir(), "stato-look-"));
   const child = spawn(program, [...switches, `--user-data-dir=${profile}`], { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
   const [, , said, input, output] = child.stdio as unknown as [null, null, Readable, Writable, Readable];

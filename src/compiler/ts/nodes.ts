@@ -387,7 +387,7 @@ export function exportedFunctions(tree: SourceFile): ReadonlySet<string> {
 }
 
 // The handlers an `on*` attribute of a component may give: functions written in the component or the module, imports that `imported` names as functions, and props of its own. `unknown` holds the other names of the module. Beside a value, what a prop holds is told by what the parents pass.
-export function handlerIn(attribute: JsxAttribute, imported?: ReadonlySet<string>): { written: boolean; props: readonly string[]; functions: readonly Node[]; unknown: readonly string[]; isValue: boolean } {
+export function handlerIn(attribute: JsxAttribute, imported: ReadonlySet<string> | undefined): { written: boolean; props: readonly string[]; functions: readonly Node[]; unknown: readonly string[]; isValue: boolean } {
   const unknown: string[] = [];
   const props: string[] = [];
   const functions: Node[] = [];

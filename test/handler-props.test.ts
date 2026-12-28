@@ -46,6 +46,8 @@ const emitter = openEmitter("handler-props-unit", {
   "imported-value.tsx": `${imports}export const Tag = ({ onSale }: { onSale: boolean }) => <i>{onSale ? "sale" : ""}</i>;\nexport const Box = () => <p><Tag onSale={SALE} /></p>;\nexport const all = [undo, again, leave];\n`,
   "imported-above.tsx": 'import { Box } from "./imported.tsx";\nexport const Above = () => <div><Box busy={false} load="visible" /></div>;\n',
   "imported-through.tsx": `${imports}${press}export const Outer = ({ onGo }: { onGo?: () => void }) => <div><Press onPress={onGo} /></div>;\nexport const Box = () => <p><Outer onGo={undo} /></p>;\nexport const all = [SALE, again, leave];\n`,
+  "imported-beside.tsx": `${imports}${press}const Bar = ({ label }: { label: string }) => <p><b>{label}</b><Press onPress={undo} /></p>;\nexport function Box() {\n  let text = $state("a");\n  return <div><b onClick={() => (text = "b")}>x</b><Bar label={text} /></div>;\n}\nexport const Still = () => <Bar label="fixed" />;\nexport const all = [SALE, again, leave];\n`,
+  "imported-or.tsx": `${imports}${press}export const Wrap = ({ onPress }: { onPress?: () => void }) => <p><Press onPress={onPress ?? undo} /></p>;\nexport const Box = () => <div><Wrap /></div>;\nexport const all = [SALE, again, leave];\n`,
   "imported-row.tsx": `${imports}${press}export function Box() {\n  let rows = $state([1]);\n  return <ul onClick={() => (rows = [2])}>{rows.map((row) => <li key={row}><Press onPress={undo} /></li>)}</ul>;\n}\nexport const all = [SALE, again, leave];\n`,
   ...Object.fromEntries(refused.map(([, source], index) => [`refused/${index}.tsx`, source])),
   "own.tsx": child(rest, '<p {...rest} title="own" onClick={() => {}} />', "title={text} onClick={() => {}}"),
@@ -125,6 +127,20 @@ describe("a handler given to a component", () => {
     assert.match(client, /get onPress\(\) \{ return .* \? undefined : undo; \}/);
     assert.equal(server.match(/onPress: \$given/g)?.length, 4);
     assert.match(server, /onPress: busy \? undefined : \$given/);
+  });
+
+  test("that is imported works where a parent passes state and another passes none", () => {
+    for (const [file, name] of [["imported-beside.tsx", "Bar"], ["imported-or.tsx", "Wrap"]] as const) {
+      const { model, diagnostics } = emitter.emit(file, { pageModule: false });
+      assert.deepEqual(diagnostics, []);
+      assert.equal(model?.components.find((component) => component.name === name)?.passive, false);
+    }
+  });
+
+  test("that is imported may stand in for one that no parent gives", () => {
+    const { client, server } = codeOf("imported-or.tsx");
+    assert.match(client, /get onPress\(\) \{ return \$root\.\$given\?\.onPress \?\? undo; \}/);
+    assert.match(server, /\$c\(/);
   });
 
   test("that is imported goes through a component", () => {

@@ -5,7 +5,7 @@ import { toRootPath } from "../../compiler/plugin.ts";
 import type { ResolvedConfig } from "../../config/define.ts";
 import { loadConfig } from "../../config/load.ts";
 import { scrollThrough, type Unstarted } from "../../dev/browser/look.ts";
-import { startStaticServer } from "../../dev/static.ts";
+import { segments, startStaticServer } from "../../dev/static.ts";
 import { byCodeUnit } from "../../router/routes.ts";
 import { type Flags, isVisitsFile } from "../args.ts";
 import { type Browser, openBrowser } from "../browser.ts";
@@ -65,16 +65,21 @@ function pagesOf(manifest: Manifest, { base, urls }: ResolvedConfig): string[] {
     .sort(byCodeUnit);
 }
 
-const fileName = (text: string): string => text.replace(/[^\p{L}\p{N}.-]+/gu, "_");
+function picturesIn(folder: string): (name: string) => string {
+  const names = new Set<string>();
+  return (name) => {
+    const plain = name.replace(/[^\p{L}\p{N}.-]+/gu, "_");
+    let unused = plain;
+    for (let n = 2; names.has(unused); n += 1) unused = `${plain}-${n}`;
+    names.add(unused);
+    return join(folder, `${unused}.png`);
+  };
+}
 
-function pictureNames(urls: readonly string[], width: number | undefined): string[] {
-  const names: string[] = [];
-  for (const url of urls) {
-    const plain = fileName(decodeURIComponent(new URL(url, "http://localhost").pathname).replace(/^\/|\/$|\.html$/g, "")) || "index";
-    const name = `${plain}${width === undefined ? "" : `-${width}`}`;
-    names.push(`${names.includes(`${name}.png`) ? `${name}-${names.length + 1}` : name}.png`);
-  }
-  return names;
+function nameOfPage(url: string, width: number | undefined): string {
+  const { pathname } = new URL(url, "http://localhost");
+  const plain = (segments(pathname)?.parts.join("/") ?? pathname).replace(/\.html$/, "") || "index";
+  return `${plain}${width === undefined ? "" : `-${width}`}`;
 }
 
 function textOf({ url, problems, notes, waiting, picture }: PageLook): string {
@@ -122,59 +127,41 @@ export async function look(cwd: string, paths: readonly string[], flags: Flags, 
   const manifestFile = join(outDir, manifestName);
   if (!existsSync(manifestFile)) throw new Error(`There is no built site at ${outDir}. Run npx statosphere build first.`);
   const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as Manifest;
+  const [first] = paths;
+  const withVisits = first !== undefined && isVisitsFile(first);
+  const misplaced = withVisits ? undefined : paths.find(isVisitsFile);
+  if (misplaced !== undefined) throw new Error(`${misplaced} is a file of visits, which stands first: npx statosphere look ${misplaced}`);
+  const pictureOf = picturesIn(join(root, "node_modules", ".cache", "statosphere-look"));
   const { log } = console;
   // What a visit prints must not stand in the JSON.
   if (flags.report === "json") console.log = console.error;
-  try {
-    return await lookIn({ cwd, root, outDir, config, manifest }, paths, flags, io);
-  } finally {
-    console.log = log;
-  }
-}
-
-interface Built {
-  cwd: string;
-  root: string;
-  outDir: string;
-  config: ResolvedConfig;
-  manifest: Manifest;
-}
-
-async function lookIn({ cwd, root, outDir, config, manifest }: Built, paths: readonly string[], flags: Flags, io: Io): Promise<number> {
-  const [first] = paths;
-  const visits = first !== undefined && isVisitsFile(first) ? await readVisits(cwd, first, paths.slice(1)) : undefined;
-  const misplaced = visits === undefined ? paths.find(isVisitsFile) : undefined;
-  if (misplaced !== undefined) throw new Error(`${misplaced} is a file of visits, which stands first: npx statosphere look ${misplaced}`);
-  const folder = join(root, "node_modules", ".cache", "statosphere-look");
   const server = await startStaticServer({ root: outDir, level: config.urls === "file" ? 0 : 2, port: 0, base: config.base });
   try {
     const site: Site = { root, outDir, config, origin: server.url.slice(0, -1), width: flags.width ?? 1280, nameOf: componentNames(root, config) };
-    if (visits !== undefined) {
-      const names = new Set<string>();
-      const pictureOf = (name: string): string => {
-        let unused = fileName(name);
-        for (let n = 2; names.has(unused); n += 1) unused = `${fileName(name)}-${n}`;
-        names.add(unused);
-        return join(folder, `${unused}.png`);
-      };
+    if (withVisits) {
+      const visits = await readVisits(cwd, first, paths.slice(1));
       const started = startVisits(site, pictureOf);
       const done = await inBrowser(visits, started.run).finally(started.end);
       return print(io, flags, "visit", done, { visits: done }, ({ name, pictures, ...report }: VisitReport) => linesOf(name, report, pictures));
     }
     const urls = paths.length === 0 ? pagesOf(manifest, config) : paths.map((path) => (path.startsWith("/") ? path : `/${path}`));
-    const pictures = paths.length === 0 ? [] : pictureNames(urls, flags.width).map((name) => join(folder, name));
+    const pictures = paths.length === 0 ? [] : urls.map((url) => pictureOf(nameOfPage(url, flags.width)));
     const pages = await inBrowser(urls, (browser, url, index) => lookAt(browser, site, url, pictures[index]));
     return print(io, flags, "page", pages, { pages }, textOf);
   } finally {
+    console.log = log;
     await server.close();
   }
 }
+
+// Text of a page may hold control characters, which a terminal obeys.
+const plainText = (text: string): string => text.replace(/[^\P{Cc}\n\t]/gu, "\u{fffd}");
 
 function print<Item extends Report>(io: Io, { report }: Flags, noun: string, items: readonly Item[], json: object, text: (item: Item) => string): number {
   const wrong = items.filter(({ problems }) => problems.length > 0).length;
   if (report === "json") io.out(JSON.stringify({ ok: wrong === 0, ...json }, null, 2));
   else {
-    for (const item of items) io.out(text(item));
+    for (const item of items) io.out(plainText(text(item)));
     io.out(`${items.length} ${items.length === 1 ? noun : `${noun}s`}, ${wrong === 0 ? "no problem" : `${wrong} with problems`}.`);
   }
   return wrong === 0 ? 0 : 1;

@@ -624,7 +624,7 @@ function readOfItem(work: Work, id: Identifier, found: FieldRead[]): boolean {
   }
   const { chain, path, key } = chainOf(work, id);
   if ((path.length === 0 && key === undefined) || path.includes("__proto__")) return false;
-  found.push({ path, key, node: key === undefined ? chain : chain.parent });
+  found.push({ path, key, base: key && chain, node: key === undefined ? chain : chain.parent });
   return true;
 }
 

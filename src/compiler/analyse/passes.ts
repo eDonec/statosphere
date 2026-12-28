@@ -434,12 +434,12 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       if (given === undefined || isStringLiteral(given) || prop === "key" || prop === "load") continue;
       const inner = unwrap(given);
       const place = placeOf(tree, file, opening, `${prop}={…}`);
-      const { written, props, unknown, isValue } = handlerIn(attribute);
+      const { written, props, unknown, isValue } = handlerIn(attribute, undefined);
       const imported = unknown.length === 0 ? [] : valueImports(tree).filter(({ local }) => unknown.includes(local));
       const functions = imported.length === 0 ? {} : { functions: imported };
       const handlers: Origin[] = props.map((name) => ({ kind: "prop", name }));
       if (written || (props.length > 0 && !isValue)) {
-        found.push({ ...on, prop, place, value: handlers, row: rowOf(), ...(written && { handler: true }) });
+        found.push({ ...on, prop, place, value: handlers, row: rowOf(), ...functions, ...(written && { handler: true }) });
         continue;
       }
       origins ??= originsIn(tree, fn);

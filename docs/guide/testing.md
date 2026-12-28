@@ -103,10 +103,6 @@ export const readPage = (path: string): string => readFileSync(new URL(`../../di
 
 Check that a page has its text, that a page without live components has no `<script`, and that the pages you expect are there.
 
-## In a browser
-
-`npx statosphere look visits.ts` clicks, types and presses keys on the built pages in the browser of the computer, with no other library, and `npx statosphere look` reports what goes wrong on them: `npx statosphere guide browser`.
-
 ## Limits
 
 - A type that a module passes on needs the word `type`: `export { type Shape, area } from "./shape"`.

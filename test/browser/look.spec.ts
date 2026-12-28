@@ -52,6 +52,14 @@ export function Loud() {
   });
   return <p>{n}</p>;
 }
+export function Odd() {
+  let n = $state(0);
+  $client(() => {
+    n = 1;
+    console.error("clear \\u001b[2J the screen");
+  });
+  return <p>{n}</p>;
+}
 export function Asks() {
   let n = $state(0);
   $client(async () => {
@@ -70,6 +78,7 @@ export function Asks() {
   "src/pages/broken.tsx": page("<Broken />", 'import { Broken } from "../components/parts";'),
   "src/pages/loud.tsx": page("<Loud />", 'import { Loud } from "../components/parts";'),
   "src/pages/asks.tsx": page('<Asks /><img src="/none.png" alt="" />', 'import { Asks } from "../components/parts";'),
+  "src/pages/odd.tsx": page("<Odd />", 'import { Odd } from "../components/parts";'),
   "src/pages/wide.tsx": page('<div style={{ overflow: "auto" }}><p style={{ width: "5000px" }}>In a box</p></div><p id="long" class="a b" style={{ width: "1000px" }}>Long</p>'),
 };
 
@@ -127,6 +136,18 @@ test("an error is reported with its place in the source, and the component that 
   ]);
 });
 
+test("what a page prints cannot steer the terminal", async () => {
+  const { code, out } = await run(["/odd/"]);
+  expect(code).toBe(1);
+  expect(out).toContain("clear \u{fffd}[2J the screen");
+  expect(out).not.toContain("\u001b");
+});
+
+test("each page has a picture of its own", async () => {
+  const { pages } = await run(["/good-2", "/good/", "/good/?again"], { report: "json" });
+  expect(new Set(pages.map(({ picture }) => picture)).size).toBe(3);
+});
+
 test("a console.error and a rejected promise are problems", async () => {
   const { pages } = await run(["/loud/"], { report: "json" });
   expect(pages[0]?.problems.map(({ kind, message }) => `${kind}: ${message}`)).toEqual([
@@ -161,7 +182,7 @@ test("an unknown address is a problem, and a redirect is followed", async () => 
 test("without a path every page is opened, in order and with no picture", async () => {
   const { code, pages } = await run([], { report: "json" });
   expect(code).toBe(1);
-  expect(pages.map(({ url }) => url)).toEqual(["/", "/asks/", "/broken/", "/good/", "/loud/", "/wide/"]);
+  expect(pages.map(({ url }) => url)).toEqual(["/", "/asks/", "/broken/", "/good/", "/loud/", "/odd/", "/wide/"]);
   expect(pages.every(({ picture }) => picture === null)).toBe(true);
 });
 

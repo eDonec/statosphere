@@ -4,8 +4,10 @@ import { SourceMap } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { idKey, idOf } from "../compiler/analyse/ids.ts";
 import { isBehaviour, toRootPath } from "../compiler/plugin.ts";
+import { sourcePackageOf } from "../compiler/source-packages.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { pageSize, sticksOut, type Unstarted, unstarted } from "../dev/browser/look.ts";
+import { segments } from "../dev/static.ts";
 import type { Tab } from "./browser.ts";
 
 export interface Problem {
@@ -82,7 +84,8 @@ function placeIn({ root, outDir, config, origin }: Site, frames: readonly Place[
   let first: string | undefined;
   for (const { url, lineNumber, columnNumber } of frames) {
     if (url === undefined || !url.startsWith(origin + config.base)) continue;
-    const path = decodeURIComponent(new URL(url).pathname.slice(config.base.length));
+    const path = segments(new URL(url).pathname.slice(config.base.length - 1))?.parts.join("/");
+    if (path === undefined) continue;
     first ??= `${config.base}${path}:${lineNumber + 1}:${columnNumber + 1}`;
     const map = join(outDir, `${path}.map`);
     if (path === "" || !existsSync(map)) continue;
@@ -99,13 +102,6 @@ export function componentNames(root: string, config: ResolvedConfig): (id: strin
   const installed = join(root, "node_modules");
   const children = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder).map((name) => join(folder, name)) : []);
   const packages = children(installed).flatMap((path) => (path.startsWith(join(installed, "@")) ? children(path) : [path]));
-  const isSource = (path: string): boolean => {
-    try {
-      return (JSON.parse(readFileSync(join(path, "package.json"), "utf8")) as { statosphere?: unknown }).statosphere === true;
-    } catch {
-      return false;
-    }
-  };
   const modulesIn = (folder: string): string[] =>
     existsSync(folder)
       ? readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
@@ -116,7 +112,7 @@ export function componentNames(root: string, config: ResolvedConfig): (id: strin
       : [];
   let keys: { key: string; named: Named }[] | undefined;
   const all = (): { key: string; named: Named }[] =>
-    [srcDir, ...packages.filter(isSource)].flatMap(modulesIn).flatMap((path) => {
+    [srcDir, ...packages.filter((path) => sourcePackageOf(join(path, "package.json"))?.dir === path)].flatMap(modulesIn).flatMap((path) => {
       const file = toRootPath(root, path);
       const key = (exportName: string): string => idKey({ file, root, srcDir }, { name: exportName, exportName });
       if (isBehaviour(path)) return [{ key: key("default"), named: { name: relative(dirname(path), path).replace(/\..*$/, ""), file } }];

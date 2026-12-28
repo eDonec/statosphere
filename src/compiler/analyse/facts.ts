@@ -197,7 +197,7 @@ export const isFunctionFact = (fact: Fact | undefined): boolean => fact?.kind ==
 export function handlerImports(tree: SourceFile, fn: ComponentFunction): NamedImport[] {
   const names = new Set<string>();
   ownNodes(fn, (node) => {
-    if (isJsxAttribute(node)) for (const name of handlerIn(node).unknown) names.add(name);
+    if (isJsxAttribute(node)) for (const name of handlerIn(node, undefined).unknown) names.add(name);
     return undefined;
   });
   return names.size === 0 ? [] : valueImports(tree).filter(({ local }) => names.has(local));
