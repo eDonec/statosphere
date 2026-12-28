@@ -195,6 +195,76 @@ describe("stato check", { concurrency: false }, () => {
     assert.match(err, /^[^\n]*stato\.config\.ts: [^\n]*sit[\s\S]*\nsrc\/a\.ts:1:14: TS2322/);
   });
 
+  test("a row component stands in one file with a list component that uses every rune", async () => {
+    const root = site("check-row-beside-runes", {
+      "src/store.ts": 'export const saved = $store({ rows: [] as { id: string; name: string }[] }, { persist: "local", key: "k" });\nexport const Size = $context.live<{ size: string }>();\n',
+      "src/components/list.tsx": `import { saved, Size } from "../store";
+
+function Row({ name }: { name: string }) {
+  let open = $state(false);
+  return <li><button type="button" onClick={() => (open = !open)}>{name}</button><p hidden={!open}>More</p></li>;
+}
+
+export function List({ labels }: { labels: string[] }) {
+  const list = $ref<HTMLUListElement>();
+  const inputs = $ref.all<HTMLInputElement>();
+  const config = $use(Size);
+  const id = $id();
+  let before = $state(0);
+  const rows = $derived(saved.rows.filter(({ name }) => name !== ""));
+  const more = $resource(async ({ signal }) => (await fetch("/more.json", { signal })).status, { initial: 0 });
+
+  function refocus() {
+    if (rows.length > 0) list.focus();
+    else inputs[0]?.focus();
+  }
+
+  $client(() => {
+    before = list.childElementCount;
+  });
+  $effect(() => {
+    if (rows.length < before) refocus();
+    before = rows.length;
+    return () => list.blur();
+  });
+
+  return (
+    <div id={id}>
+      <ul ref={list}>{rows.map((row) => <Row key={row.id} name={row.name} />)}</ul>
+      {labels.map((label) => <input ref={inputs} aria-label={label} />)}
+      <button type="button" onClick={() => { config.size = "m"; list.focus(); more.refresh(); }}>{more.value}</button>
+    </div>
+  );
+}
+
+export function Sizes() {
+  let size = $state("s");
+  return <form><Size.Provider value={{ size }}><List labels={["a"]} /></Size.Provider></form>;
+}
+`,
+    });
+    assert.deepEqual(await run(root), { code: 0, out: "", err: "" });
+  });
+
+  test("an error that only the script of a row shows is the one error", async () => {
+    const root = site("check-row-error", {
+      "src/lib/base.ts": 'import { basename } from "node:path";\nexport const base = (path: string): string => basename(path);\n',
+      "src/components/list.tsx": `import { base } from "../lib/base";
+function Row({ name }: { name: string }) {
+  return <li onClick={() => console.log(base(name))}>{name}</li>;
+}
+export function List() {
+  let rows = $state<string[]>([]);
+  return <div><button onClick={() => (rows = [...rows, "a/b"])}>Add</button><ul>{rows.map((row) => <Row key={row} name={row} />)}</ul></div>;
+}
+`,
+    });
+    writeFileSync(join(root, "tsconfig.json"), tsconfig.replace('"types": [', '"types": ["node", '));
+    const { err } = await run(root);
+    assert.match(err, /SS1134/);
+    assert.doesNotMatch(err, /No matching export/);
+  });
+
   test("a missing install is the one error of check, build and dev", async () => {
     const root = mkdtempSync(join(tmpdir(), "stato-missing-"));
     try {
