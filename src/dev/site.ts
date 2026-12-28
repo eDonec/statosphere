@@ -418,7 +418,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
             components: pageComponents(usage, build.client),
             errors,
             load: build.config.load,
-            ...(wanted === true ? { explain: await explain(build, new Set(usage.components.map((component) => component.id))) } : {}),
+            ...(wanted === true ? { explain: await explain(build, new Set(usage.captures.map(({ component }) => component))) } : {}),
           };
           return { ok: true, page: entry === undefined ? html : finalise(entry), info };
         } catch (error) {

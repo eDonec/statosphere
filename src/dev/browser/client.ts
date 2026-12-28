@@ -206,17 +206,27 @@ function listen(id: string, page: PageInfo): void {
   on("reload", () => location.reload());
 }
 
+// The components of a root, the outermost first. Captures too long for an attribute are in an island, the innermost component's first.
+function labelOf(info: NonNullable<PageInfo["explain"]>, element: Element): string {
+  const outermost = element.getAttribute("data-c") ?? "";
+  const islands = [...element.querySelectorAll("script[data-d]")].filter((script) => script.parentElement?.closest("[data-c]") === element);
+  const texts = [outermost, ...(element.getAttribute("data-b")?.split(" ") ?? [])].reverse().flatMap((id) => {
+    const about = info[id];
+    if (about === undefined) return [];
+    const captured = element.getAttribute(id === outermost ? "data-p" : `data-p-${id}`) ?? (about.captures.length === 0 ? null : (islands.shift()?.textContent ?? null));
+    const values = captured === null ? [] : (JSON.parse(captured) as unknown[]);
+    const captures = values.map((value, index) => `\n  ${about.captures[index] ?? index}: ${JSON.stringify(value).slice(0, 80)}`);
+    return [`${about.name}  ${about.bytes} bytes${about.gzip > about.budget ? `, ${about.gzip} with gzip is over the budget of ${about.budget}` : ""}, load ${element.getAttribute("data-l") ?? "eager"}, ${captured?.length ?? 0} captured${captures.join("")}`];
+  });
+  return texts.reverse().join("\n");
+}
+
 function explain(info: NonNullable<PageInfo["explain"]>): void {
   const draw = (): void => {
     showLabels(
       [...roots.running.keys(), ...roots.waiting.keys()].flatMap((element) => {
-        const about = info[element.getAttribute("data-c") ?? ""];
-        if (about === undefined) return [];
-        const island = [...element.querySelectorAll("script[data-d]")].find((script) => script.parentElement?.closest("[data-c]") === element);
-        const captured = element.getAttribute("data-p") ?? island?.textContent ?? null;
-        const values = captured === null ? [] : (JSON.parse(captured) as unknown[]);
-        const captures = values.map((value, index) => `\n  ${about.captures[index] ?? index}: ${JSON.stringify(value).slice(0, 80)}`);
-        return [{ element, text: `${about.name}  ${about.bytes} bytes${about.gzip > about.budget ? `, ${about.gzip} with gzip is over the budget of ${about.budget}` : ""}, load ${element.getAttribute("data-l") ?? "eager"}, ${captured?.length ?? 0} captured${captures.join("")}` }];
+        const text = labelOf(info, element);
+        return text === "" ? [] : [{ element, text }];
       }),
     );
   };

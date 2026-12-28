@@ -136,11 +136,12 @@ export function rootAttributes(ctx: RenderContext, id: string, json: string | un
   return ` data-c="${escapeAttribute(id)}"${data}${strategy}`;
 }
 
-function innerAttributes(ctx: RenderContext, { id: root, inner }: Outer, id: string, json: string | undefined, file: string, at: number): string {
+function innerAttributes(ctx: RenderContext, { inner }: Outer, id: string, json: string | undefined, file: string, at: number): string {
   inner.push(id);
+  stateOf(ctx).shares(id);
   if (json === undefined) return "";
   const written = ` ${innerCaptures(id)}="${escapeAttribute(json)}"`;
-  stateOf(ctx).captured(id, json, written, root);
+  stateOf(ctx).captured(id, json, written);
   measure(ctx, file, at, json);
   return written;
 }
@@ -193,7 +194,7 @@ export function $c(
   data.write = (html) => {
     const text = `${[json.slice(0, -1), ...data.positions.map((places) => JSON.stringify(places))].join(",")}]`;
     const written = `<script type="application/json" data-d>${inert(text.replaceAll("<", "\\u003c"), "\\ue000")}</script>`;
-    stateOf(ctx).captured(id, text, written, outer?.id);
+    stateOf(ctx).captured(id, text, written);
     return html + written;
   };
   return write(undefined);

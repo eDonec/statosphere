@@ -168,6 +168,9 @@ test("the dev server runs the same pair, and an edit of the inner one restarts b
     await press.click();
     await expect(press).toHaveText(`n${shown + 1}!`);
     expect(problems).toEqual([]);
+    await on.goto(`${project.url}?explain`);
+    const label = on.locator("stato-overlay .label").filter({ hasText: "Drawer" }).first();
+    await expect(label).toContainText(/Drawer {2}\d+ bytes, load eager, 7 captured\n {2}start: false\nPanel {2}\d+ bytes, load eager, /);
   } finally {
     await project.close();
     removeSite(name);
