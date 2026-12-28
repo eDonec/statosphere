@@ -592,6 +592,7 @@ Terms are defined in `SPEC.md` section 3.
   `rebuild` starts from the route and layout files, and when the plugin loads a site module that is not an entry, it reopens the context with the new entries and builds again; the entry list only grows.
 - Each module's code lands in `chunks/chunk-<hash>.mjs` (esbuild names every chunk `chunk`), and esbuild's `__export` helper gets a chunk of its own.
   Only the render entry and the files it reaches are written; the per-module entry files esbuild also emits re-export a chunk and are never loaded, so they are dropped.
+- The server build keeps packages external, so an import of an asset in one is resolved by `resolveInPackage`, a build that does not, for the platform `browser` as in the client graph: a package may give each platform another file. A plugin of the site that claims the import goes first.
 - The server build does not set `publicPath`, because esbuild also puts it in front of the import paths between chunks, which Node then cannot load.
   The plugin loads each imported asset with a small esbuild build of its own that uses the `file` loader with `assetNames` and `publicPath`, and keeps the asset bytes in memory; the CSS build sets both directly, and the two give the same URL for the same file.
 - The server build sets `minifySyntax`, because esbuild keeps `if (false)` from the `$dev` define without it.

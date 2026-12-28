@@ -74,16 +74,15 @@ function installedFrom(dir: string, name: string): Nearest {
   return found;
 }
 
-// The server graph keeps packages external, so the file of this one is asked of a build that does not.
-export async function resolveSourcePackage(specifier: string, importer: string, root: string): Promise<string | undefined> {
-  if (!names(specifier, importer)) return undefined;
+// The server graph keeps packages external, so a file of one is asked of a build that does not.
+export async function resolveInPackage(specifier: string, importer: string, root: string, platform: "node" | "browser"): Promise<string | undefined> {
   let file: string | undefined;
   await build({
     stdin: { contents: "" },
     absWorkingDir: root,
     write: false,
     logLevel: "silent",
-    platform: "node",
+    platform,
     plugins: [
       {
         name: "statosphere-packages",
@@ -97,5 +96,11 @@ export async function resolveSourcePackage(specifier: string, importer: string, 
       },
     ],
   });
+  return file;
+}
+
+export async function resolveSourcePackage(specifier: string, importer: string, root: string): Promise<string | undefined> {
+  if (!names(specifier, importer)) return undefined;
+  const file = await resolveInPackage(specifier, importer, root, "node");
   return file === undefined || sourcePackageOf(file) === undefined ? undefined : file;
 }

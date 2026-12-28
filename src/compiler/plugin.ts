@@ -20,7 +20,7 @@ import { emitPart, partPrefix } from "./emit-client/parts.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules } from "./plugin-modules.ts";
 import type { ModuleAddress, SiteResolve } from "./site-resolve.ts";
-import { forgetPackages, modulePath, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
+import { forgetPackages, modulePath, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import type { CopiedRange } from "./splice.ts";
 import { allImports, holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
@@ -226,6 +226,7 @@ export interface Compiled {
 
 export const syntaxErrorSource = "typescript";
 export const configErrorSource = "tsconfig";
+export const importErrorSource = "import";
 
 function syntaxMessage(file: string, source: string, start: number, text: string): PartialMessage {
   const before = source.slice(0, start).split("\n");
@@ -544,11 +545,15 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (from === "" || kind === "entry-point" || ((namespace || "file") !== "file" && resolveDir === "")) return undefined;
     const importer = (namespace || "file") === "file" ? from : besideImporter({ path: from, namespace, resolveDir });
     const key = `${dirname(importer)}\n${specifier}`;
-    const found = packages.get(key) ?? resolveSourcePackage(specifier, importer, root);
+    const asset = assetFilter.test(specifier);
+    if (asset && (await options.siteResolve.claim(specifier, { path: from, namespace: namespace || "file", resolveDir })) !== undefined) return undefined;
+    // For the browser, as in the client build, so that both give one address.
+    const found = packages.get(key) ?? (asset ? resolveInPackage(specifier, importer, root, "browser") : resolveSourcePackage(specifier, importer, root));
     packages.set(key, found);
     let unread: Message[] = [];
     const path = await found.catch((error: unknown) => {
-      unread = configErrors((error as Partial<BuildFailure>).errors ?? []);
+      const { errors = [] } = error as Partial<BuildFailure>;
+      unread = asset ? errors.map((message) => ({ ...message, pluginName: importErrorSource, location: null })) : configErrors(errors);
       return undefined;
     });
     if (path === undefined) packages.delete(key);

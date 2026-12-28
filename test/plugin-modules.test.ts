@@ -105,7 +105,7 @@ const pairs: Readonly<Record<string, Pair>> = {
     direct: { "src/examples/count.tsx": count.replace('{ Button } from "../button"', '{ Pill as Button } from "@kit/pills"') },
   },
   "a file of another ending": {
-    setup: 'build.onLoad({ filter: /\\.list$/ }, ({ path }) => ({ contents: readFileSync(path, "utf8").trim().split("\\n").map((name) => `export { default as ${name} } from "./${name}";`).join("\\n"), loader: "js" }));',
+    setup: 'build.onLoad({ filter: /\\.list$/ }, ({ path }) => ({ contents: readFileSync(path, "utf8").replace(/(\\w+)\\s*/g, \'export { default as $1 } from "./$1";\'), loader: "js" }));',
     files: {
       "src/examples/all.list": "count\n",
       "src/list.d.ts": 'declare module "*.list" {\n  export const count: () => JSX.Element;\n}\n',
