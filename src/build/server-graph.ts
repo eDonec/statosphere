@@ -30,6 +30,8 @@ import { createStackMap, type StackMap } from "./stack-map.ts";
 
 export interface ServerBuild {
   inputs: ReadonlySet<string>;
+  // What plugins asked to watch: files, and folders for what comes and goes in them.
+  watched: { files: ReadonlySet<string>; folders: ReadonlySet<string> };
   entryUrl: string;
   written: readonly string[];
   modules: ReadonlyMap<string, ModuleRecord>;
@@ -200,7 +202,7 @@ export function createServerGraph(
       current ??= await open();
       const result = await current.rebuild();
       const known = new Set(entries);
-      const found = [...record.modules.keys()].filter((file) => !known.has(file));
+      const found = [...record.modules].flatMap(([file, { written }]) => (written === true || known.has(file) ? [] : [file]));
       if (found.length === 0) return result;
       entries = [...entries, ...found].sort();
       await current.dispose();
@@ -237,6 +239,11 @@ export function createServerGraph(
     return settle();
   };
 
+  const watched = (): ServerBuild["watched"] => {
+    const { files, folders } = siteResolve.watched();
+    return { files: new Set(files), folders: new Set(folders) };
+  };
+
   return {
     async rebuild() {
       let result: Awaited<ReturnType<typeof build>>;
@@ -247,7 +254,7 @@ export function createServerGraph(
         const errors = (error as Partial<BuildFailure>).errors ?? [];
         // What a refused module emits is not worth an error of its own.
         if (errors.length === 0 || !errors.every(({ pluginName, location }) => pluginName === "" && location !== null && refused.has(location.file))) throw error;
-        return { entryUrl: "", written: [], inputs: new Set(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack };
+        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack };
       }
       const outputs = Object.entries(result.metafile.outputs);
       const entryOutput = outputs.find(([, output]) => output.entryPoint === renderEntryPath)?.[0];
@@ -262,6 +269,7 @@ export function createServerGraph(
         entryUrl: pathToFileURL(resolve(absRoot, entryOutput)).href,
         written,
         inputs: new Set(Object.keys(result.metafile.inputs)),
+        watched: watched(),
         modules: new Map([...record.modules].sort(([a], [b]) => byCodeUnit(a, b))),
         assets: [...record.assets]
           .sort(([a], [b]) => byCodeUnit(a, b))

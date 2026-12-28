@@ -241,7 +241,7 @@ export default defineConfig({
 | `links`          | `"error"`     | What to do about a broken internal link: `"error"`, `"warn"`, `"off"`                                    |
 | `load`           | see 10.3      | `{ visibleMargin, idleTimeout }`: a margin in the syntax of `IntersectionObserver`'s `rootMargin` (lengths in `px` or `%`), and a whole number of milliseconds of at least 0 |
 | `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links: one inline rule on every page, for links under `base`, at `moderate` eagerness. A build only |
-| `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing and asset loaders. They run after the StatoSphere plugin    |
+| `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing, asset loaders and modules they write ([section 16.1](#161-shape)). They run after the StatoSphere plugin |
 | `workers`        | `"auto"`      | The most render workers a build opens, a whole number of at least 1. `"auto"` allows one per processor less one ([section 17.1](#171-steps)) |
 | `library`        | none          | Builds a library instead of a site: `{ entries, mount }` ([section 17.8](#178-libraries)) |
 
@@ -1671,7 +1671,7 @@ import logo from "./logo.svg";
 <img src={logo} alt="" />
 ```
 
-- An imported image, font or other file resolves to its hashed URL under `assetsDir`. The same file yields the same URL in build-time and client code.
+- An imported image, font or other file resolves to its hashed URL under `assetsDir`. The same file yields the same URL in build-time and client code. A file of an installed package is imported the same way, `import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"`; only its code stays outside the server build ([16.1](#161-shape)).
 - `public/` is copied unchanged and referenced by absolute path. Public files are not hashed and get the short cache policy. A public file with the output path of a file the build writes (a page, a non-HTML route, a stylesheet or an asset) is an error (`SS2005`), because the built file would replace it.
 - No image resizing or format conversion. A separate optional package may add it later ([28.2](#282-decided)).
 
@@ -1692,7 +1692,14 @@ The API talks to the native compiler in another process. The compiler therefore 
 
 Where a rule needs a type and the compiler finds `any`, `unknown` or an error type, it refuses with that rule's diagnostic (`SS1013`, `SS1130`, `SS1131`, `SS1142`) and never guesses. The dev server does not report type errors in general, but one that blocks emit surfaces this way.
 
-Packages are external to the server graph and are not compiled, with one exception. A package whose `package.json` sets `"statosphere": true` ships TSX source. It is bundled and compiled with the site in both graphs, and its components, stores and contexts behave like the project's own. Such a package exports `.tsx` files, not built JavaScript, and lists `statosphere` as a peer dependency. A site that imports one by a path ending in `.tsx` sets `allowImportingTsExtensions` and `noEmit` in its `tsconfig.json`; a package can avoid that with an `exports` entry that leaves the extension out. A file belongs to it when the nearest `package.json` above the file sets the field, whether the package is installed or linked. The packages it imports are external like any other, and are found from the site, so the site must have them installed. A linked package needs them in its own folder too, because TypeScript and the client build look for them from the real path of its files. The dev server watches its folder.
+Packages are external to the server graph and are not compiled, except their assets ([15.2](#152-assets)) and with one exception for code. A package whose `package.json` sets `"statosphere": true` ships TSX source. It is bundled and compiled with the site in both graphs, and its components, stores and contexts behave like the project's own. Such a package exports `.tsx` files, not built JavaScript, and lists `statosphere` as a peer dependency. A site that imports one by a path ending in `.tsx` sets `allowImportingTsExtensions` and `noEmit` in its `tsconfig.json`; a package can avoid that with an `exports` entry that leaves the extension out. A file belongs to it when the nearest `package.json` above the file sets the field, whether the package is installed or linked. The packages it imports are external like any other, and are found from the site, so the site must have them installed. A linked package needs them in its own folder too, because TypeScript and the client build look for them from the real path of its files. The dev server watches its folder.
+
+A module may be written by a plugin of `esbuildPlugins`: one its `onResolve` puts in a namespace, or a file of any ending but `.ts`, `.tsx`, CSS and the assets of [15.2](#152-assets), for which its `onLoad` gives JavaScript or TypeScript. The compiler follows such a module as it follows a file: what a site compiles to does not depend on whether an import goes through one. Rules:
+
+- The text comes from the plugin's `onLoad`. A build may ask for it several times, so the plugin gives the same text for the same files. The imports in it are resolved as esbuild does, from the `resolveDir` the plugin gives.
+- The CSS it imports, and the CSS of what it imports, is linked as if the module were a file ([15.1](#151-css)).
+- In dev, a file in the plugin's `watchFiles`, or one that comes or goes in its `watchDirs`, builds the modules again when it changes, and reloads the page.
+- `stato check`, the build, dev and the test helpers follow it alike.
 
 ### 16.2 Pipeline
 
@@ -2661,6 +2668,8 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Utility CSS frameworks.** Through `esbuildPlugins` only, in a build and in dev; the CSS build runs again on every module edit, and `css` is sent when its output changed ([15.1](#151-css), [18.3](#183-hot-reload)).
 - **Files a plugin scans.** On a site with `esbuildPlugins`, an edit to a watched file no build reads rebuilds the CSS before the page reloads ([15.1](#151-css), [18.3](#183-hot-reload)).
 - **Imports on a site with plugins.** Each import is offered to the plugins' own `onResolve` callbacks, and one that no plugin claims is found on disk, so the targets of [25.3](#253-speed-targets) hold with plugins too. A callback may therefore run more than once for one import.
+- **Assets of a package.** An import with the ending of an asset goes through both builds, wherever the file is (decided 2026-12-28). The server build left it to Node, which cannot load one ([15.2](#152-assets)).
+- **Modules a plugin writes.** They are part of the module graph the compiler follows (decided 2026-12-28 for the port of a component library, whose examples are reached through one). Before, a component that only such a module imports was refused as soon as a prop of it held a handler or state, though `stato check` accepted it ([16.1](#161-shape)).
 - **Render workers.** The number grows with the work; `workers` in the config sets the most ([5.3](#53-statoconfigts), [17.1](#171-steps)).
 - **Errors in dev.** Pages come from the last good build, under the overlay ([18.3](#183-hot-reload)).
 - **Syntax errors.** TypeScript's message, at its place in the source, in a build and in dev; the parser's recovered tree is never compiled ([20](#20-diagnostics)).

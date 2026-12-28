@@ -116,6 +116,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   let good: GoodBuild | undefined;
   let older: ReadonlyMap<string, Uint8Array> = new Map();
   let known: ReadonlySet<string> = new Set();
+  let watched: ServerBuild["watched"] = { files: new Set(), folders: new Set() };
   let errors: readonly ShownError[] = [];
   let version = 0;
   let mapStack: StackMap | undefined;
@@ -236,6 +237,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const server = await current.server.rebuild();
     const learned = current.server.pluginsAskedAnew() || current.server.pluginsRan();
     mapStack = server.mapStack;
+    watched = server.watched;
     known = new Set([...known, ...server.inputs]);
     report(server.diagnostics);
     const stale = server.entryUrl !== good?.server.entryUrl || good.routes !== routes;
@@ -284,7 +286,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const files = all.map((path) => toRootPath(root, path));
     const imported = (file: string): boolean => known.has(file) || opened?.cache.imported(file) === true;
     const ambient = files.some((file) => /\.d\.[cm]?ts$/.test(file) || (isSiteModule(file) && !imported(file)));
-    const inside = files.some(imported);
+    const inside = files.some(imported) || all.some((path) => watched.files.has(path) || (!changed.includes(path) && watched.folders.has(dirname(path))));
     const outside = all.some((path, index) => !imported(files[index] ?? "") && !(isSiteModule(path) && !changed.includes(path)));
     if (added.length + removed.length > 0) opened.siblings.clear();
     else opened.siblings.invalidate(changed);
