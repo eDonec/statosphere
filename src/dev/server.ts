@@ -47,7 +47,7 @@ async function bundleClient(): Promise<Buffer> {
 
 type Target =
   | { kind: "page"; route: Route; params: Readonly<Record<string, string>>; url: string }
-  | { kind: "file"; route: Route }
+  | { kind: "file"; route: Route; params: Readonly<Record<string, string>> }
   | { kind: "redirect"; url: string }
   | undefined;
 
@@ -55,8 +55,8 @@ export function findTarget({ config, routes }: Pick<GoodBuild, "config" | "route
   const root = config.base.replace(/\/$/, "");
   if (path !== root && !path.startsWith(`${root}/`)) return undefined;
   const inner = path.slice(root.length) || "/";
-  const file = routes.find((route) => route.kind === "file" && route.pattern === inner);
-  if (file !== undefined) return { kind: "file", route: file };
+  const file = matchRoute(routes, inner, "file");
+  if (file !== undefined) return { kind: "file", ...file };
   const redirect = redirectFrom(redirectsOf(config.redirects, config.urls), inner);
   if (redirect !== undefined) return { kind: "redirect", url: redirectTarget(redirect.to, { base: config.base, urls: config.urls, routes, redirects: redirectLinks(config.redirects, config.urls, true) }) };
   for (const form of new Set([inner, inner.replace(/\/index\.html$/, "/"), inner.replace(/\.html$/, "")])) {
@@ -138,7 +138,7 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     if (own === "page") {
       await current.settled();
       build = current.build();
-      const target = build === undefined ? undefined : findTarget(build, url.searchParams.get("path") ?? "/");
+      const target = build === undefined ? undefined : findTarget({ config: build.config, routes: build.routes.filter((route) => route.kind !== "file") }, url.searchParams.get("path") ?? "/");
       const notFound = build?.routes.find((route) => route.kind === "notFound");
       let result = target?.kind === "page" ? await current.render(target.route, target.params) : undefined;
       if (result === undefined && notFound !== undefined) result = await current.render(notFound, {});
@@ -173,19 +173,20 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
       send(req, res, status, Buffer.from(messagePage(title, text, nojs ? undefined : `${prefix}entry.js?t=${next}`)), headers);
     };
     if (build === undefined) return message(500, "The site does not build", current.errors());
-    const target = findTarget(build, path);
+    let target = findTarget(build, path);
+    for (let { routes } = build; target?.kind === "file"; ) {
+      const { route, params } = target;
+      const result = await current.file(route, params);
+      if (result?.ok === false) return message(500, `${path} does not render`, result.errors);
+      if (result !== undefined) return send(req, res, 200, Buffer.from(result.body), { ...noStore, "Content-Type": mimeType(route.pattern).type });
+      routes = routes.filter((other) => other !== route);
+      target = findTarget({ config: build.config, routes }, path);
+    }
     if (target?.kind === "redirect") {
       res.writeHead(302, { ...noStore, Location: target.url });
       res.end();
       return;
     }
-    if (target?.kind === "file") {
-      const result = await current.file(target.route);
-      if (!result.ok) return message(500, `${target.route.pattern} does not render`, result.errors);
-      const body = typeof result.body === "string" ? Buffer.from(result.body) : Buffer.from(result.body);
-      return send(req, res, 200, body, { ...noStore, "Content-Type": mimeType(target.route.pattern).type });
-    }
-
     const page = async (route: Route, params: Readonly<Record<string, string>>, status: number, canonical?: string): Promise<boolean> => {
       const next = reserve();
       const wants = { explain: url.searchParams.has("explain"), ...(nojs ? {} : { entry: `${prefix}entry.js?t=${next}` }) };

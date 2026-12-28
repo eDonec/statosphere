@@ -15,7 +15,7 @@ export interface Renderer {
   prepare(entryUrl: string): void;
   load(entryUrl: string, site: SiteInfo): Promise<void>;
   page(route: Route, params: Readonly<Record<string, string>>): Promise<{ html: string; usage: Usage } | undefined>;
-  file(route: Route): Promise<string | Uint8Array>;
+  file(route: Route, params: Readonly<Record<string, string>>): Promise<string | Uint8Array | undefined>;
   recycle(): Promise<void>;
 }
 
@@ -90,6 +90,11 @@ export function createRenderer(log: (line: string) => void): Renderer {
     return answer.params;
   };
 
+  const indexOf = async (open: Lane, route: Route, params: Readonly<Record<string, string>>): Promise<number> => {
+    const key = paramsKey(params);
+    return (await paths(open, route)).findIndex((entry) => paramsKey(entry) === key);
+  };
+
   return {
     prepare(url) {
       if (!worn()) opened().send({ kind: "import", url }, "Loading the render entry").catch(() => undefined);
@@ -106,16 +111,17 @@ export function createRenderer(log: (line: string) => void): Renderer {
 
     async page(route, params) {
       const { open } = await ready();
-      const key = paramsKey(params);
-      const index = (await paths(open, route)).findIndex((entry) => paramsKey(entry) === key);
+      const index = await indexOf(open, route, params);
       if (index === -1) return undefined;
       const answer = await answered(open, { kind: "render", route: route.pattern, index }, `Rendering a page of the route ${named(route)}`);
       if (answer.kind !== "render") throw new Error(`The render worker answered ${answer.kind} for ${route.file}.`);
       return { html: answer.html, usage: answer.usage };
     },
 
-    async file(route) {
+    async file(route, params) {
       const { open, site } = await ready();
+      const index = route.params.length === 0 ? 0 : await indexOf(open, route, params);
+      if (index === -1) return undefined;
       const pages: BuiltPage[] = [];
       for (const other of site.routes) {
         if (other.kind !== "page") continue;
@@ -123,7 +129,7 @@ export function createRenderer(log: (line: string) => void): Renderer {
           pages.push({ route: other.pattern, url: withBase(site.base, pageUrl(other, params, site.urls)), params });
         }
       }
-      const answer = await answered(open, { kind: "renderFile", route: route.pattern, pages }, `Rendering the route ${named(route)}`);
+      const answer = await answered(open, { kind: "renderFile", route: route.pattern, index, pages }, `Rendering the route ${named(route)}`);
       if (answer.kind !== "renderFile") throw new Error(`The render worker answered ${answer.kind} for ${route.file}.`);
       return answer.body;
     },

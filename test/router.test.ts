@@ -102,6 +102,22 @@ describe("the SPEC 6.1 table", () => {
       directory: ["/feed.xml", "feed.xml"],
       file_: ["/feed.xml", "feed.xml"],
     },
+    {
+      file: "r/[style]/[name].min.json.ts",
+      kind: "file",
+      pattern: "/r/[style]/[name].min.json",
+      params: { style: "new york", name: "été" },
+      directory: ["/r/new%20york/%C3%A9t%C3%A9.min.json", "r/new york/été.min.json"],
+      file_: ["/r/new%20york/%C3%A9t%C3%A9.min.json", "r/new york/été.min.json"],
+    },
+    {
+      file: "docs/[...path].md.ts",
+      kind: "file",
+      pattern: "/docs/[...path].md",
+      params: { path: "forms/next" },
+      directory: ["/docs/forms/next.md", "docs/forms/next.md"],
+      file_: ["/docs/forms/next.md", "docs/forms/next.md"],
+    },
   ];
 
   const { routes, diagnostics } = discover(
@@ -141,6 +157,18 @@ test("a behaviour file under src/pages is not a route", () => {
   assert.deepEqual(
     routes.map((r) => r.file),
     ["src/pages/feed.xml.ts", "src/pages/index.tsx"],
+  );
+});
+
+test("a .ts file with a param and no extension is not a route", () => {
+  assert.deepEqual(collectRoutes(["src/pages/[slug].ts", "src/pages/[...path].ts", "src/pages/helper.ts"], "src/pages").routes, []);
+});
+
+test("a param stands for the whole name before the extension, and [x] is text in any other place", () => {
+  const { routes } = collectRoutes(["src/pages/og-[slug].png.ts", "src/pages/[slug].md.tsx"], "src/pages");
+  assert.deepEqual(
+    routes.map(({ pattern, params }) => [pattern, params]),
+    [["/[slug].md/", []], ["/og-[slug].png", []]],
   );
 });
 
@@ -254,6 +282,14 @@ describe("SS2001", () => {
     assert.match(diagnostics[0]?.message ?? "", /src\/pages\/blog\/\[slug\]\.tsx/);
   });
 
+  test("[slug].json.ts and [id].json.ts in one folder have the same route, and [id].md.ts and [id].tsx another", () => {
+    const codes = (...files: string[]) => collectRoutes(files.map((file) => `src/pages/${file}`), "src/pages").diagnostics.map((d) => [d.code, d.message]);
+    const found = codes("[slug].json.ts", "[id].json.ts");
+    assert.deepEqual(found.map(([code]) => code), ["SS2001"]);
+    assert.match(found[0]?.[1] ?? "", /build the same file/);
+    assert.deepEqual(codes("[slug].json.ts", "[id].md.ts", "[id].tsx", "[...id].json.ts"), []);
+  });
+
   test("about.tsx and blog/about.tsx do not", () => {
     const { routes, diagnostics } = discover("ss2001-near-miss", ["about.tsx", "blog/about.tsx"]);
     assert.deepEqual(diagnostics, []);
@@ -348,9 +384,46 @@ describe("matchRoute", () => {
     assert.deepEqual(match("/docs/api/list/more/"), { file: "src/pages/docs/[...path].tsx", params: { path: "api/list/more" } });
   });
 
+  test("a catch-all before other segments takes every part they leave, at least one", () => {
+    const middle = [route("docs/[...path].tsx", "/docs/[...path]/"), route("docs/[...path]/[id]/edit.tsx", "/docs/[...path]/[id]/edit/"), route("docs/[...path]/edit.tsx", "/docs/[...path]/edit/"), route("[...all]/end.tsx", "/[...all]/end/")];
+    const found = (path: string) => {
+      const match = matchRoute(middle, path);
+      return match && [match.route.file.slice("src/pages/".length), match.params];
+    };
+    assert.deepEqual(found("/docs/a/edit/"), ["docs/[...path]/edit.tsx", { path: "a" }]);
+    assert.deepEqual(found("/docs/a/b/c/edit"), ["docs/[...path]/[id]/edit.tsx", { path: "a/b", id: "c" }]);
+    assert.deepEqual(found("/docs/edit/"), ["docs/[...path].tsx", { path: "edit" }]);
+    assert.deepEqual(found("/docs/a/edit/b/"), ["docs/[...path].tsx", { path: "a/edit/b" }]);
+    assert.deepEqual(found("/docs/a/end/"), ["docs/[...path].tsx", { path: "a/end" }]);
+    assert.deepEqual(found("/x/y%20z/end/"), ["[...all]/end.tsx", { all: "x/y z" }]);
+    assert.equal(found("/end/"), undefined);
+    const reversed = [...middle].reverse();
+    for (const path of ["/docs/a/edit/", "/docs/a/b/c/edit/", "/docs/a/end/"]) assert.equal(matchRoute(reversed, path)?.route.file, matchRoute(middle, path)?.route.file, path);
+  });
+
+  test("a non-HTML route may have a catch-all before its file name", () => {
+    const files = [route("p.json.ts", "/docs/[...path].json", "file"), route("m.json.ts", "/docs/[...path]/meta.json", "file"), route("n.json.ts", "/r/[...path]/[name].min.json", "file")];
+    const found = (path: string) => matchRoute(files, path, "file");
+    assert.deepEqual([found("/docs/a/b/meta.json")?.route.file, found("/docs/a/b/meta.json")?.params], ["src/pages/m.json.ts", { path: "a/b" }]);
+    assert.deepEqual(found("/docs/meta.json")?.params, { path: "meta" });
+    assert.deepEqual(found("/r/a/b/c.min.json")?.params, { path: "a/b", name: "c" });
+    assert.equal(found("/r/a/b/.min.json"), undefined);
+    assert.equal(found("/r/c.min.json"), undefined);
+  });
+
   test("only page routes match", () => {
     assert.equal(match("/404/"), undefined);
     assert.equal(match("/sitemap.xml"), undefined);
+  });
+
+  test("a non-HTML route matches by its extension, and only when asked for", () => {
+    const files = [route("a.json.ts", "/r/a.json", "file"), route("n.json.ts", "/r/[name].json", "file"), route("p.md.ts", "/docs/[...path].md", "file")];
+    const params = (path: string) => matchRoute(files, path, "file")?.params;
+    assert.deepEqual(params("/r/caf%C3%A9.json"), { name: "café" });
+    assert.deepEqual(params("/r/a.json"), {});
+    assert.deepEqual(params("/docs/forms/next.md"), { path: "forms/next" });
+    for (const path of ["/r/.json", "/r/b.md", "/docs/.md", "/docs/a/.md", "/docs/a.md/b", "/docs/"]) assert.equal(params(path), undefined, path);
+    assert.equal(matchRoute(files, "/r/a.json"), undefined);
   });
 
   test("a malformed percent-encoding matches nothing", () => {
@@ -365,6 +438,21 @@ describe("fileForm", () => {
   test("a link to a page gets the name of its file", () => {
     assert.equal(fileForm("/harbours/arden/?day=1#tide", site), "/harbours/arden.html?day=1#tide");
     assert.equal(fileForm("/about", site), "/about.html");
+  });
+
+  test("a link to a non-HTML route stays, also where a page could have the address", () => {
+    const file = (pattern: string, params: string[]): Route => ({ kind: "file", pattern, file: `src/pages${pattern}.ts`, layouts: [], params });
+    const both = { ...site, routes: [...site.routes, file("/harbours/[harbour].md", ["harbour"]), file("/harbours/all.json", [])] };
+    for (const link of ["/harbours/arden.md?raw", "/harbours/all.json"]) assert.equal(fileForm(link, both), link);
+    assert.equal(fileForm("/harbours/arden/", both), "/harbours/arden.html");
+    assert.equal(fileForm("/harbours/old.md", { ...both, redirects: { "/harbours/old.md": "/harbours/old.md.html" } }), "/harbours/old.md.html");
+  });
+
+  test("a link to a route with a catch-all that is not last gets the name of its file", () => {
+    const route = (kind: Route["kind"], pattern: string, file: string): Route => ({ kind, pattern, file: `src/pages/${file}`, layouts: [], params: ["path"] });
+    const docs = { urls: "file", routes: [route("page", "/docs/[...path]/edit/", "docs/[...path]/edit.tsx"), route("file", "/docs/[...path]/meta.json", "docs/[...path]/meta.json.ts"), route("page", "/docs/[...path]/", "docs/[...path].tsx")] } as const;
+    assert.equal(fileForm("/docs/a/b/edit/?q", docs), "/docs/a/b/edit.html?q");
+    assert.equal(fileForm("/docs/a/b/meta.json", docs), "/docs/a/b/meta.json");
   });
 
   test("a link that names the file of a page stays", () => {

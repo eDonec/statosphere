@@ -55,6 +55,7 @@ const mimeTypes: Readonly<Record<string, MimeType>> = {
   ".xml": { type: "application/xml", text: true },
   ".svg": { type: "image/svg+xml", text: true },
   ".txt": { type: "text/plain; charset=utf-8", text: true },
+  ".md": { type: "text/markdown; charset=utf-8", text: true },
   ".png": { type: "image/png", text: false },
   ".jpg": { type: "image/jpeg", text: false },
   ".jpeg": { type: "image/jpeg", text: false },
