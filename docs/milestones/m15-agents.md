@@ -103,16 +103,17 @@ The first line is `# Title`, the third a summary of one line, which the lists us
 
 | Check | Expected | Observed |
 | ----- | -------- | -------- |
-| `npm run verify` | green | |
-| Every ceiling of 25.1 | unchanged and met | |
-| `stato look /` on `examples/site` | under 3 s | |
-| `stato guide` | answers in under 0.3 s with no network | |
-| The size of the guide in the package | at most 200 KB | |
-| `stato check` on `examples/todomvc` | at most 1.0 s (0.8 s before) | |
-| Session start | at most 2 KB, so that all of it arrives | |
-| Ten fresh agents, `evals/agents/run.ts` | ten pass `grade.ts`, and no transcript shows the network, this repository or a published page used | |
+| `npm run verify` | green | green at `a9fbc54`: 2,551 unit tests and 1,722 browser tests pass, none fails |
+| Every ceiling of 25.1 | unchanged and met | unchanged and met |
+| `stato look /` on `examples/site` | under 3 s | 1.3 s |
+| `stato guide` | answers in under 0.3 s with no network | 0.05 s |
+| The size of the guide in the package | at most 200 KB | 138 KB |
+| `stato check` on `examples/todomvc` | at most 1.0 s (0.8 s before) | not met on the computer of the walk: 1.16 s, where `master` takes 1.24 s. The 0.8 s was not measured on it |
+| Session start | at most 2 KB, so that all of it arrives | 1.0 KB |
+| Ten fresh agents, `evals/agents/run.ts` | ten pass `grade.ts`, and no transcript shows the network, this repository or a published page used | not met in full: nine of ten pass every check, and the site of the tenth passes all of its own; that agent read compiled code of the package. None used the network, this repository or a published page. That a site "uses the features its site is made for" (`SPEC.md` 26) is noted by the graders and fails none, because the briefs do not ask for it. See `evals/agents/results.md` |
 
 ## Walked
 
 | Date | Commit | Walked by | Notes |
 | ---- | ------ | --------- | ----- |
+| 2026-12-28 | `a9fbc54` | Claude Code, for the owner | On a Linux server with 2 cores (arm64) and Node 24.24. The ten agents ran on packages from `db23ba6`; two more ran later, and none on the last commit |
