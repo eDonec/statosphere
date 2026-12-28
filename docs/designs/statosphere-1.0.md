@@ -1958,6 +1958,8 @@ the place where they are written.
 | `src/cli/commands/dev.ts`     | M2 | Starts the dev server                                                                                  |
 | `src/cli/commands/preview.ts` | M0 | Serves the output folder at host level 0, 1 or 2 (SPEC.md 19.1)                                                       |
 | `src/cli/commands/explain.ts` | M3 | Prints one component's two variants, markers and captures                                              |
+| `src/cli/commands/look.ts` | M15 | Opens built pages in an installed browser and prints what went wrong |
+| `src/cli/browser.ts` | M15 | Finds the browser, starts it and speaks the DevTools protocol over a pipe |
 | `src/cli/commands/guide.ts` | M15 | Prints a file of `docs/guide/`, and the lists made from them |
 | `src/config/define.ts`        | M0 | `defineConfig` and the config type, one field per option in SPEC.md 5.3, without the `deploy` options. Both `urls` values work from M0 |
 | `src/config/defaults.ts`      | M0 | The default value of every option, in one place                                                        |

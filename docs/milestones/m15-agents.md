@@ -31,6 +31,8 @@ In Blood 0.0.25, `blood guide` prints short topics that ship with the compiler, 
 - In: `AGENTS.md` and `CLAUDE.md` in new sites (5.5).
 - In: this repository's own instructions: `AGENTS.md`, a session start that fits, `npm run notes`, the inner loop.
 - In: the task ten fresh agents build, its runner and its grader (26).
+- In: `stato look` (5.4).
+- Out: `stato look` that clicks and types.
 - Out: codes for the build errors that are found at render and have none in `SPEC.md`.
 - Out: an incremental store. `stato check` takes about 0.8 s on `examples/todomvc`.
 - Out: the pages of the new codes on www.statosphere.dev. A release stops without them, a pull request does not.
@@ -49,6 +51,7 @@ None in `SPEC.md` 28.1.
 | A3 | Proposal | One code, `SS1900`, with a message and a fix at each place | A code for each of about 125 forms |
 | A4 | Proposal | `SS1020` refuses names, not packages | Refuse `react`: a site may render React to a string at build time |
 | A5 | Proposal | An error in an unused component fails `stato check` | A warning: a check that passes is taken as proof |
+| A8 | Owner | `stato look` opens built pages in the browser of the computer and reports (5.4) | Leave it to each agent: the first trial spent about 16 of 34 minutes on a harness of its own |
 | A7 | Proposal | Client code may import `statosphere/mount`, so an editor is a page of a site (17.10) | Behaviours only, as before: the refusal said nothing of the package is in the browser, which is not true of `mount` |
 | A6 | Proposal | `AGENTS.md` of three lines in a new site | A table of rules: it goes out of date in the site |
 
@@ -85,6 +88,7 @@ None in `SPEC.md` 28.1.
 3. **Guide text.** The topics, a page per code, and `test/guide.test.ts`, which compiles what they show.
 4. **Repository.** `AGENTS.md`, the session start, `npm run notes`, the inner loop, `Architecture.md`, `CHANGELOG.md`.
 5. **Exit test.** The task, the runner, the grader. The task says what the product does and nothing about how: it does not ask for the framework's features, forbid workarounds or name the documentation, because the test is of the documentation. The grader looks for them, and the runner reports what each agent read; a trial with one agent, whose troubles are fixed in the guide or in the compiler and never in the prompt; then ten.
+6. **`stato look`.** `src/cli/browser.ts`, `src/cli/commands/look.ts`, `test/browser/look.spec.ts`.
 
 ### The format of the guide
 
@@ -96,6 +100,7 @@ The first line is `# Title`, the third a summary of one line, which the lists us
 | ----- | -------- | -------- |
 | `npm run verify` | green | |
 | Every ceiling of 25.1 | unchanged and met | |
+| `stato look /` on `examples/site` | under 3 s | |
 | `stato guide` | answers in under 0.3 s with no network | |
 | The size of the guide in the package | at most 200 KB | |
 | `stato check` on `examples/todomvc` | at most 1.0 s (0.8 s before) | |
