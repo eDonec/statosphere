@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2001 from "../compiler/diagnostics/ss2001.ts";
-import { byCodeUnit, paramOf, type Route } from "./routes.ts";
+import { byCodeUnit, paramsOf, type Route } from "./routes.ts";
 
 const layoutName = "_layout.tsx";
 
@@ -24,7 +24,7 @@ function routeOf(file: string, parts: readonly string[], layouts: ReadonlySet<st
     kind = folders.length === 0 && base === "404" ? "notFound" : "page";
   } else if (name.endsWith(".ts") && !name.endsWith(".d.ts") && !name.endsWith(".client.ts")) {
     base = name.slice(0, -".ts".length);
-    if (!base.includes(".")) return undefined;
+    if (!base.replace(/^\[[^\]]*\]/, "").includes(".")) return undefined;
     kind = "file";
   } else {
     return undefined;
@@ -39,8 +39,7 @@ function routeOf(file: string, parts: readonly string[], layouts: ReadonlySet<st
       if (layouts.has(layout)) chain.push(layout);
     }
   }
-  const params = segments.map(paramOf).filter((param) => param !== undefined);
-  return { kind, pattern, file, layouts: chain, params };
+  return { kind, pattern, file, layouts: chain, params: paramsOf(pattern) };
 }
 
 const sameRouteKey = (pattern: string): string => pattern.replace(/\[(\.\.\.)?[^\]/]+\]/g, (_match, dots?: string) => `[${dots ?? ""}]`);

@@ -178,7 +178,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
   let id = 0;
   let loadMs = 0;
   let started: Promise<void> | undefined;
-  let planned: readonly PlannedPage[] | undefined;
+  let planned: { pages: readonly PlannedPage[]; files: readonly PlannedPage[] } | undefined;
   let join: ((lane: Lane) => void) | undefined;
   let closed = false;
   const opened: Lane[] = [];
@@ -244,7 +244,11 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
 
   const settle = async <T extends { route: Route }>(items: readonly T[], send: (lane: Lane, item: T) => Promise<Outcome>): Promise<PromiseSettledResult<Outcome>[]> => {
     const byRoute = new Map<Route, number[]>();
-    for (const [index, { route }] of items.entries()) byRoute.set(route, [...(byRoute.get(route) ?? []), index]);
+    for (const [index, { route }] of items.entries()) {
+      const indexes = byRoute.get(route);
+      if (indexes === undefined) byRoute.set(route, [index]);
+      else indexes.push(index);
+    }
     const settled: PromiseSettledResult<Outcome>[] = [];
     await share([...byRoute.keys()], async (lane, route) => {
       const indexes = byRoute.get(route) ?? [];
@@ -259,7 +263,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
     return lane.send({ kind: "paths", route: route.pattern }, `\`paths\` of the route ${named(route)}`);
   };
 
-  const ready = (): readonly PlannedPage[] => {
+  const ready = (): NonNullable<typeof planned> => {
     if (planned === undefined) throw new Error("`paths` must succeed with no diagnostic before pages are rendered.");
     return planned;
   };
@@ -267,7 +271,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
   return {
     async paths() {
       await start();
-      const routes = site.routes.filter((route) => route.kind !== "file");
+      const routes = site.routes.filter((route) => route.kind !== "file" || route.params.length > 0);
       const settled = await settle(routes.map((route) => ({ route })), (lane, { route }) => askPaths(lane, route));
       const diagnostics: Diagnostic[] = [];
       const lists: (readonly Readonly<Record<string, string>>[])[] = [];
@@ -284,9 +288,13 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
       }
 
       const pages: PlannedPage[] = [];
+      const files: PlannedPage[] = [];
       const writers = new Map<string, Route>();
       for (const route of site.routes) {
-        if (route.params.length === 0) writers.set(posix.normalize(outputFile(route, {}, site.urls)), route);
+        if (route.params.length > 0) continue;
+        const file = outputFile(route, {}, site.urls);
+        writers.set(posix.normalize(file), route);
+        if (route.kind === "file") files.push({ route, index: 0, params: {}, url: withBase(site.base, pageUrl(route, {}, site.urls)), file });
       }
       for (const [at, route] of routes.entries()) {
         const seen = new Set<string>();
@@ -310,15 +318,15 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
             }
             writers.set(written, route);
           }
-          pages.push({ route, index, params, url, file });
+          (route.kind === "file" ? files : pages).push({ route, index, params, url, file });
         }
       }
-      planned = diagnostics.length === 0 ? pages : undefined;
+      planned = diagnostics.length === 0 ? { pages, files } : undefined;
       return { pages, diagnostics };
     },
 
     async render() {
-      const pages = ready();
+      const { pages } = ready();
       const settled = await settle(pages, (lane, page) => {
         if (page.route.params.length === 0 && home.get(page.route) !== lane) void askPaths(lane, page.route).catch(() => undefined);
         return lane.send(
@@ -334,17 +342,21 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
     },
 
     async renderFiles() {
-      const built: BuiltPage[] = ready()
+      const { pages, files } = ready();
+      const built: BuiltPage[] = pages
         .filter((page) => page.route.kind === "page")
         .map((page) => ({ route: page.route.pattern, url: page.url, params: page.params }));
-      const routes = site.routes.filter((route) => route.kind === "file");
-      const settled = await settle(routes.map((route) => ({ route })), (lane, { route }) =>
-        lane.send({ kind: "renderFile", route: route.pattern, pages: built }, `Rendering the route ${named(route)}`),
-      );
+      const told = new Set<Lane>();
+      const settled = await settle(files, (lane, { route, index, url }) => {
+        const pages = told.has(lane) ? {} : { pages: built };
+        told.add(lane);
+        const label = route.params.length === 0 ? `Rendering the route ${named(route)}` : `Rendering the file ${url} of the route ${named(route)}`;
+        return lane.send({ kind: "renderFile", route: route.pattern, index, ...pages }, label);
+      });
       return answersOf(settled, (answer, index) => {
-        const route = routes[index] as Route;
+        const { route, file } = files[index] as PlannedPage;
         if (answer.kind !== "renderFile") throw new Error(`The render worker answered ${answer.kind} for ${route.file}.`);
-        return { route, file: outputFile(route, {}, site.urls), body: answer.body };
+        return { route, file, body: answer.body };
       });
     },
 

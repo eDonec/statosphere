@@ -12,6 +12,7 @@ export interface OutputFile {
 
 export const newSuffix = ".stato-new";
 export const oldSuffix = ".stato-old";
+const writtenAtOnce = 64;
 
 export async function removeLeftovers(outDir: string): Promise<void> {
   await rm(outDir + newSuffix, { recursive: true, force: true });
@@ -54,10 +55,10 @@ export function publicClashes(
 async function fill(target: string, publicDir: string | undefined, files: readonly OutputFile[]): Promise<void> {
   await mkdir(target, { recursive: true });
   if (publicDir !== undefined && existsSync(publicDir)) await cp(publicDir, target, { recursive: true });
-  for (const file of files) {
-    const path = join(target, file.path);
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, file.contents);
+  for (const dir of new Set(files.map((file) => dirname(join(target, file.path))))) await mkdir(dir, { recursive: true });
+  for (let at = 0; at < files.length; at += writtenAtOnce) {
+    const settled = await Promise.allSettled(files.slice(at, at + writtenAtOnce).map((file) => writeFile(join(target, file.path), file.contents)));
+    for (const result of settled) if (result.status === "rejected") throw result.reason;
   }
 }
 

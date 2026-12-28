@@ -352,8 +352,10 @@ Routes come from files under `src/pages/`. A name starting with `_` is never a r
 | `docs/[...path].tsx`            | `/docs/<a>/<b>/…/`          | `docs/<a>/<b>/…/index.html`  | `docs/<a>/<b>.html`     |
 | `404.tsx`                       | none                        | `404.html`                   | `404.html`              |
 | `sitemap.xml.ts`, `feed.xml.ts` | `/sitemap.xml`, `/feed.xml` | the same path                | the same path           |
+| `r/[name].json.ts`              | `/r/<name>.json`            | `r/<name>.json`              | the same path           |
+| `docs/[...path].md.ts`          | `/docs/<a>/<b>.md`          | `docs/<a>/<b>.md`            | the same path           |
 
-Two files have the same route when their route patterns are equal once every param name is replaced by one placeholder: `about.tsx` and `about/index.tsx`, or `[slug].tsx` and `[id].tsx` in one folder. Two files with the same route are an error (`SS2001`).
+Two files have the same route when their route patterns are equal once every param name is replaced by one placeholder: `about.tsx` and `about/index.tsx`, `[slug].tsx` and `[id].tsx` in one folder, or `[slug].json.ts` and `[id].json.ts`. Two files with the same route are an error (`SS2001`).
 
 Route order is the order of routes by source file path, compared by UTF-16 code unit.
 
@@ -374,7 +376,7 @@ export default function Post({ props }: PageProps<typeof paths>) {
 }
 ```
 
-- A dynamic route (`[x]` or `[...x]`) must export `paths`. It returns every instance to build. A missing `paths` is `SS2002`. Two entries with the same params are `SS2003`, and so is a page of a dynamic route whose output file is the output file of another page.
+- A dynamic route (`[x]` or `[...x]`) must export `paths`. It returns every instance to build. A missing `paths` is `SS2002`. Two entries with the same params are `SS2003`, and so is a page of a dynamic route whose output file is the output file of another page or of a non-HTML route.
 - `paths` runs once per build. `props` is passed by reference and is never serialised unless client code reads it.
 - A catch-all param is a string with `/` separators. An empty catch-all value is refused, so `docs/[...path].tsx` never builds `/docs/`; that page is `docs/index.tsx`.
 - A param value must be a valid URL path segment. A file name holds the param as written; only links percent-encode it. A file server decodes the request path before it looks the file up, so an encoded file name would never be found.
@@ -418,13 +420,27 @@ Later contributions replace earlier ones with the same identity: `<title>`, `<me
 
 ### 6.5 Non-HTML routes
 
-A `.ts` file whose name carries another extension default-exports a function returning a `string` or `Uint8Array`. It receives `{ routes, site }`, where `routes` lists every built page as `{ route, url, params }`: the route pattern, the page's URL with `base` applied in the link form of the `urls` mode, and its params. Entries are in route order, then in `paths` order. This covers sitemaps, feeds and `robots.txt`. `404.html` is not a page of `routes`. A non-HTML route has no params: a file name with `[x]` and another extension is unsupported.
+A `.ts` file whose name carries another extension default-exports a function returning a `string` or `Uint8Array`. It receives `{ routes, site }`, where `routes` lists every built page as `{ route, url, params }`: the route pattern, the page's URL with `base` applied in the link form of the `urls` mode, and its params. Entries are in route order, then in `paths` order. This covers sitemaps, feeds and `robots.txt`. `404.html` is not a page of `routes`, and neither is a file of a non-HTML route.
+
+A non-HTML route may be dynamic. A folder name may be a param, as for a page, and so may the part of the file name before the extension: `r/[style]/[item].json.ts`, `docs/[...path].md.ts`. The rules of a dynamic page hold ([6.2](#62-page-modules)):
+
+```ts
+export const paths = () => items.map((item) => ({ params: { name: item.name }, props: { item } }));
+
+export default ({ props }: { props: { item: Item } }) => JSON.stringify(props.item);
+```
+
+- It must export `paths` (`SS2002`), which runs once per build and returns every file to build. Its params take the values a page's take. Two entries with the same params, or a file that is the output file of another route, are `SS2003`. A `paths` of a route with no param is not called.
+- The function receives `params` and `props` beside `routes` and `site`, once for each entry. With no param, `params` is empty and `props` is `undefined`. Each call has a `routes` of its own, so a function that sorts or changes it does not change what another call gets.
+- A catch-all param is a string with `/` separators, and the extension follows its last part: `{ path: "forms/next" }` of `docs/[...path].md.ts` is `/docs/forms/next.md`.
+- The extension is the text after the param, from its first dot. A name with a param and no extension, such as `[slug].ts` or `[...path].ts`, is no route, as `helper.ts` is none. In any other place of a file name `[x]` is plain text, as it is in the name of a page.
+- The dev server gives an address first to a non-HTML route that builds it, then to a redirect, then to a page.
 
 ### 6.6 Links and redirects
 
 - Links are plain `<a href>`. There is no link component.
 - With `links: "error"`, an internal `href` or `src` that starts with `/` fails the build (`SS2010`), naming the page and the attribute, unless it matches a page, any other file the build writes (a non-HTML route, a file under `assetsDir`, `404.html`), a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked. A page link without its trailing slash, such as `/about`, matches the page `/about/`.
-- With `urls: "file"`, the build rewrites internal page links in server-rendered `href` attributes to `/` plus the page's file name ([6.1](#61-files-to-routes)), so `/` becomes `/index.html` and `/blog/` becomes `/blog/index.html`. `/blog` without the slash is rewritten the same way. A link that already names the file of a page, such as `/blog/first.html`, stays as it is. A query string and a fragment are kept.
+- With `urls: "file"`, the build rewrites internal page links in server-rendered `href` attributes to `/` plus the page's file name ([6.1](#61-files-to-routes)), so `/` becomes `/index.html` and `/blog/` becomes `/blog/index.html`. `/blog` without the slash is rewritten the same way. A link that already names the file of a page, such as `/blog/first.html`, stays as it is, and so does one that has the form of a non-HTML route, such as `/docs/start.md` with `docs/[...path].md.ts`. A query string and a fragment are kept.
 - `base` is prepended to internal URLs in server-rendered attributes and to every URL the build emits. URLs set by client code are not rewritten; pass the base in as a prop where one is needed.
 - Each `redirects` entry writes a stub HTML file at the old path containing `<meta http-equiv="refresh">` and a canonical link, so redirects work on any host. The entry is also listed in the manifest for hosts that can send a real `301` ([section 19.3](#193-the-deploy-manifest)).
 - The old path starts with `/`, has no query or fragment, and is one path: a `*`, or a part that starts with `:`, is refused. The new one is a path that starts with `/` or an `http:` or `https:` URL. `/old/` is written to `old/index.html`, a path that ends in `.html` to that file, and `/old` to `old/index.html`, or to `old.html` with `urls: "file"`. A redirect with the path of a page or of another file the build writes, or one that leads back to itself, is an error in the config. One to a path the build does not write is a broken link of the stub (`SS2010`). A character outside ASCII is percent-encoded wherever the new address is written.
@@ -1751,7 +1767,7 @@ Dev serves source maps for client chunks. Handler, effect and `$client` bodies k
 2. Start the TypeScript compiler and load the project.
 3. Build the **server graph** with esbuild (platform `node`, packages external except source packages, [16.1](#161-shape)) through the compiler plugin. It is written as one file per module, with a content hash in each file name, so an edit reloads only the modules that changed.
 4. Run the **CSS build**, from the stylesheet imports the server build recorded ([15.1](#151-css)).
-5. Run every `paths` function. Render every page with the server modules. Each render returns the HTML plus what the page used. Then bundle the **client graph** with esbuild (ESM, splitting, minified, platform `browser`), with one entry per live component and behaviour that some page rendered; a store is a module those entries import. It runs after render because a component no page renders could otherwise move a helper into a shared chunk that a rendered page then loads; its entry list still comes from the server build. A build starts with one render worker, or one per dynamic route up to four, and opens more only while pages or `paths` are still waiting after as long as opening a worker took, up to `workers`. The number never changes the output.
+5. Run every `paths` function, those of non-HTML routes too. Render every page with the server modules, then every file of the non-HTML routes. Each render returns the HTML plus what the page used. Then bundle the **client graph** with esbuild (ESM, splitting, minified, platform `browser`), with one entry per live component and behaviour that some page rendered; a store is a module those entries import. It runs after render because a component no page renders could otherwise move a helper into a shared chunk that a rendered page then loads; its entry list still comes from the server build. A build starts with one render worker, or one per dynamic route up to four, and opens more only while pages or `paths` are still waiting after as long as opening a worker took, up to `workers`. The number never changes the output.
 6. For each page, write the entry, preloads, stylesheet links and CSP into the head.
 7. Check links, budgets and reserved names.
 8. Write `outDir`: pages, the chunks and CSS that at least one page references, assets, `public/`, redirect stubs and the manifest. The build writes to a fresh directory and replaces `outDir` only on success, so no file from an earlier build survives.
@@ -2166,9 +2182,9 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1410` | `use` on the root of a live component                                                             |
 | `SS1420` | A persisted store without a `key`                                                                 |
 | `SS1900` | Code that is valid but in a form this version does not compile. The message names the form and the fix names one that compiles. Every refusal "by position" of this document has this code |
-| `SS2001` | Two page files have the same route once param names are set aside ([6.1](#61-files-to-routes))    |
-| `SS2002` | A dynamic route without `paths`                                                                   |
-| `SS2003` | `paths` returned the same params twice, or a dynamic-route page writes another page's output file |
+| `SS2001` | Two files have the same route once param names are set aside ([6.1](#61-files-to-routes))         |
+| `SS2002` | A dynamic route, a page or a non-HTML one, without `paths`                                        |
+| `SS2003` | `paths` returned the same params twice, or a dynamic route writes another route's output file     |
 | `SS2004` | The root layout file does not itself write `<html>` (outermost), `<head>` and `<body>`, or the component given to `renderPage` does not give such a document |
 | `SS2005` | A file in `public/` has the output path of a file the build writes                                |
 | `SS2006` | The text inside `<style>` or `<script>` could end the element early                               |
@@ -2878,3 +2894,4 @@ The owner asked for Milestone 15 on 2026-12-28, after a trial of the programming
 - **Lists that a `$derived` computes.** It may compute the array in any way ([11.2](#112-client-lists)). All ten trial agents wrote it, and the way around the refusal compiled to the same.
 - **An editor as a page of a site.** Client code may import `statosphere/mount` ([17.10](#1710-mounting-in-an-editor)). The refusal said that nothing of the package is in the browser, which is not true of `mount`.
 - **A handler called by the build is an error.** It did nothing before, so a formatter given as `onFormat` left its text empty with no message ([9.1](#91-handlers)).
+- **Non-HTML routes with params.** The owner asked for them on 2026-12-28, for the Markdown copy of each page, a registry of thousands of JSON files and pictures for link previews ([6.5](#65-non-html-routes)). They take the rules and the codes of a dynamic page, so there is one way to learn. The param is the whole name before the extension, because a param inside a name, such as `og-[slug].png.ts`, has no counterpart in a page. Bytes were allowed before. `.md` is served as `text/markdown`.

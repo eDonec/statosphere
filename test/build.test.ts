@@ -770,6 +770,28 @@ function treeOf(dir: string): Record<string, string> {
   return Object.fromEntries(listFiles(dir).sort().map((file) => [file, readFileSync(join(dir, file)).toString("base64")]));
 }
 
+const markdown: Readonly<Record<string, string>> = {
+  "src/calls.ts": "export const calls = { paths: 0 };\n",
+  "src/pages/docs/[...path].tsx": [
+    'export const paths = () => [{ params: { path: "installation" } }, { params: { path: "forms/next" } }];',
+    "export default function Doc({ params }: { params: { path: string } }) {",
+    '  return <main><a href={["/docs/", params.path, ".md"].join("")}>Markdown</a></main>;',
+    "}",
+    "",
+  ].join("\n"),
+  "src/pages/docs/[...path].md.ts": [
+    'import { calls } from "../../calls.ts";',
+    'const texts: Record<string, string> = { installation: "# Installation", "forms/next": "# Forms" };',
+    "export const paths = async () => {",
+    "  calls.paths += 1;",
+    "  return Object.keys(texts).map((path) => ({ params: { path }, props: { text: () => texts[path] } }));",
+    "};",
+    "export default ({ params, props, site, routes }: { params: { path: string }; props: { text(): string }; site: string; routes: { url: string }[] }) =>",
+    '  [props.text(), params.path, calls.paths, site, routes.length, routes.sort((a, b) => (a.url < b.url ? 1 : -1)).pop()?.url].join("|");',
+    "",
+  ].join("\n"),
+};
+
 const cacheOf = (root: string): string => join(root, "node_modules", ".cache", "statosphere");
 
 describe("the build", () => {
@@ -786,6 +808,64 @@ describe("the build", () => {
     assert.ok(written.some((file) => /^_stato\/logo-[A-Z0-9]{8}\.svg$/.test(file)));
     assert.ok(written.some((file) => /^_stato\/site-[A-Z0-9]{8}\.css$/.test(file)));
     assert.equal(readFileSync(join(root, "dist", "sitemap.xml"), "utf8"), "<urlset/>");
+  });
+
+  test("a non-HTML route with a param writes a file for each entry of paths, which runs once, and links to them are checked", async () => {
+    for (const urls of ["directory", "file"]) {
+      const root = siteOf(`file-params-${urls}`, { ...markdown, "stato.config.ts": `export default { site: "https://example.com", urls: "${urls}" };\n` });
+      const result = await build({ root });
+      assert.deepEqual(result.diagnostics, []);
+      const read = (file: string): string => readFileSync(join(root, "dist", file), "utf8");
+      const about = urls === "file" ? "/about.html" : "/about/";
+      const first = urls === "file" ? about : "/";
+      assert.equal(read("docs/installation.md"), `# Installation|installation|1|https://example.com|4|${first}`);
+      assert.equal(read("docs/forms/next.md"), `# Forms|forms/next|1|https://example.com|4|${first}`);
+      assert.match(read(urls === "file" ? "docs/forms/next.html" : "docs/forms/next/index.html"), /href="\/docs\/forms\/next\.md"/);
+      const manifest = JSON.parse(read("stato-manifest.json")) as { files: Record<string, { type: string }> };
+      assert.equal(manifest.files["docs/forms/next.md"]?.type, "text/markdown; charset=utf-8");
+    }
+    const root = siteOf("file-params-link", { ...markdown, "src/pages/about.tsx": 'export default () => <main><a href="/docs/missing.md">x</a></main>;\n' });
+    assert.deepEqual((await build({ root })).diagnostics.map((d) => [d.code, d.file]), [["SS2010", "src/pages/about.tsx"]]);
+  });
+
+  test("a non-HTML route with a param is refused as a page is", async () => {
+    const run = async (name: string, extra: Readonly<Record<string, string>>) => {
+      const result = await build({ root: siteOf(`file-params-${name}`, extra) });
+      return result.diagnostics.map((d) => [d.code, d.file, /\bpages?\b/.test(`${d.message}${d.fix}`.replaceAll("src/pages", ""))]);
+    };
+    const route = "src/pages/r/[name].json.ts";
+    const of = (paths: string): string => `export const paths = () => ${paths};\nexport default () => "{}";\n`;
+    assert.deepEqual(await run("none", { [route]: 'export default () => "{}";\n' }), [["SS2002", route, false]]);
+    assert.deepEqual(await run("twice", { [route]: of('[{ params: { name: "a" } }, { params: { name: "a" } }]') }), [["SS2003", route, false]]);
+    assert.deepEqual(await run("clash", { [route]: of('[{ params: { name: "a" } }]'), "src/pages/r/a.json.ts": 'export default () => "{}";\n' }), [["SS2003", route, false]]);
+    assert.deepEqual(await run("same", { [route]: of("[]"), "src/pages/r/[id].json.ts": of("[]") }), [["SS2001", route, false]]);
+    await assert.rejects(run("lost", { [route]: of("[{ params: {} }]") }), /without the param `name`/);
+    await assert.rejects(run("slash", { [route]: of('[{ params: { name: "a/b" } }]') }), /must be a valid URL path segment/);
+    await assert.rejects(run("throws", { [route]: 'export const paths = () => [{ params: { name: "a" } }];\nexport default () => { throw new Error("no data"); };\n' }), /Rendering the file \/r\/a\.json of the route `\/r\/\[name\]\.json`.*no data/);
+  });
+
+  test("a non-HTML route with no param does not run its paths, and bytes are written as they are", async () => {
+    const root = siteOf("file-params-bytes", {
+      "src/pages/plain.txt.ts": 'export const paths = () => { throw new Error("called"); };\nexport default ({ params, props }: { params: object; props: unknown }) => JSON.stringify([params, props === undefined]);\n',
+      "src/pages/og/[name].png.ts": "const all = new Uint8Array([9, 0, 255, 128]);\nexport const paths = () => [1, 2].map((at) => ({ params: { name: String(at) }, props: { at } }));\nexport default ({ props }: { props: { at: number } }) => all.subarray(props.at);\n",
+    });
+    assert.deepEqual((await build({ root })).diagnostics, []);
+    assert.equal(readFileSync(join(root, "dist", "plain.txt"), "utf8"), "[{},true]");
+    assert.deepEqual([...readFileSync(join(root, "dist", "og", "1.png"))], [0, 255, 128]);
+    assert.deepEqual([...readFileSync(join(root, "dist", "og", "2.png"))], [255, 128]);
+  });
+
+  test("a thousand files of one function are the same whatever the number of workers", async () => {
+    const extra = {
+      "src/pages/r/[name].json.ts": "export const paths = () => Array.from({ length: 1000 }, (_, at) => ({ params: { name: String(at) }, props: { at } }));\nexport default ({ props, routes }: { props: { at: number }; routes: unknown[] }) => JSON.stringify([props.at, routes.length]);\n",
+      "src/pages/s/[name].json.ts": 'export const paths = () => [{ params: { name: "a" } }];\nexport default ({ params }: { params: object }) => JSON.stringify(params);\n',
+    };
+    const [one, many] = [siteOf("file-params-one", extra), siteOf("file-params-many", extra)];
+    assert.ok((await build({ root: one, workers: 1 })).ok);
+    assert.ok((await build({ root: many, workers: 4 })).ok);
+    const tree = treeOf(join(one, "dist"));
+    assert.equal(Object.keys(tree).filter((file) => file.startsWith("r/")).length, 1000);
+    assert.deepEqual(treeOf(join(many, "dist")), tree);
   });
 
   test("--sourcemap writes a map beside each chunk that points at the .tsx source, and a plain build writes none", async () => {

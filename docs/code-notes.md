@@ -465,8 +465,9 @@ Terms are defined in `SPEC.md` section 3.
 - `SS1011` covers the children that remain after JSX whitespace is removed, so `<br></br>` is not reported and `<br> </br>` is; its range runs from the first child to the last.
 - Emit goes on after `SS1010` or `SS1011`, so one run reports every such attribute and element in a module.
 - `SS2002` is found by the worker when it answers `paths` for a route with params whose module has no `paths` function; it crosses as `WorkerError.diagnostic`, and the pool returns it in the `diagnostics` of `paths()` instead of throwing. It is reported at offset 0 of the page file.
+  `built(file)` in `print.ts` gives the word, page or file, that `SS2001`, `SS2002` and `SS2003` use for what the route builds.
 - `SS2003` compares params by their entries sorted by name, and reports one diagnostic per repeated params value; the repeated entries are left out of the output-file check.
-  For the output-file case the pool first records the output file of every route with no params, non-HTML routes included, then walks the pages of dynamic routes in route order and `paths` order, so the page reported is always a dynamic route's; both cases are reported at offset 0 of that page file.
+  For the output-file case the pool first records the output file of every route with no params, non-HTML routes included, then walks the pages and files of dynamic routes in route order and `paths` order, so the one reported is always a dynamic route's; both cases are reported at offset 0 of that route's file.
 - `SS2004` is reported at offset 0 of the root layout, or of the page when it has no root layout, with an empty range; its message says which of `<html>`, `<head>` and `<body>` is missing, checked in that order.
 - `SS1102` covers the array methods that change their receiver (`mutatingMethods` in `analyse/state.ts`) at any depth below the state name, an assignment or `++` to a member of the state value, and `delete`; its fix is the assignment form for that method called on the state name itself (`push` gives `items = [...items, x];`), and for a deeper call or an unlisted case a placeholder `<a new value>`.
 - `SS1131` names the type with `session.typeToString`, one request for each refused capture only.
@@ -554,7 +555,9 @@ Terms are defined in `SPEC.md` section 3.
 - A path with any segment starting with `_` is never a route; the one such file that counts is `_layout.tsx`, and only when no folder above it starts with `_`.
 - A route file is a `.tsx` page or a `.ts` file whose name holds a second extension (`sitemap.xml.ts`); any other file under the pages folder, a `.d.ts` included, is not a route.
   Only `404.tsx` at the top of the pages folder is kind `notFound`, with the pattern `/404.html`.
-- A param is a whole segment, `[name]` or `[...name]`; `paramOf` in `routes.ts` reads it and nothing else does.
+- A param is a whole segment, `[name]` or `[...name]`, and in the last segment of a non-HTML route also `[name].json`, whose rest from the first dot is the extension; `segmentsOf` in `routes.ts` reads it and nothing else does. The pattern of a page ends in `/`, so its last segment is empty and `[slug].md.tsx` has no param.
+- `matchRoute` looks at pages, or at non-HTML routes when its third argument is `"file"`; those do not match a path that ends in `/`.
+- `fileForm` keeps a link that has the form of a non-HTML route, without knowing its `paths`: a catch-all page beside it, `docs/[...path].tsx`, matches the same link and would turn it into `/docs/start.md.html`.
 - `outputFile` and `pageUrl` know an index page from `route.file` ending in `/index.tsx`, because `/about/` and `/blog/` have the same shape of pattern and only the index writes `index.html` under `urls: "file"`.
 - `pageUrl` passes each param value through `encodeURIComponent`, a catch-all value one part per `/`, and `outputFile` writes values as they are (SPEC 6.2).
   The static segments of a pattern are written as they are in both.
@@ -576,6 +579,7 @@ Terms are defined in `SPEC.md` section 3.
 - The link check (`linkResolves` in `links.ts`) removes the query and fragment, then accepts a path whose decoded form, without its leading `/`, is a file the build writes or a public file; a path under `<base><assetsDir>/` is compared without `base`, as `$u` records it.
   Otherwise the path must match a page by `matchRoute`, whose output file is written, so `/about` without the trailing `/` matches `about.tsx` like `/about/`.
   A folder path is not resolved to an `index.html` under `public/`.
+- `write.ts` writes 64 files at a time and waits for all of them before it throws, so nothing is still being written when the folder is removed.
 - `write.ts` retries a rename of the output folder for a little over a second on Windows, which refuses it while another program, such as a virus scanner, has a file of the folder open.
 - `write.ts` copies `public/` into `<outDir>.stato-new` first and then writes the build's own files. A public file with the path of a built file never reaches that step: `publicClashes` reports `SS2005` on it first, at offset 0 of the public file, naming the page or route file that writes the same path, or the CSS build or an imported asset.
   The comparison is by exact path, before the link check; a stylesheet bundle that no page links is not written and so does not clash.
@@ -606,7 +610,7 @@ Terms are defined in `SPEC.md` section 3.
   `planCss` builds those reduced lists for every chain and every own list ahead of the render, because the CSS build runs before the pages say which components they used; `unique` drops the empty and the repeated ones.
   Each page's own CSS is an entry even when its module has no component, and a page links each URL once.
 - Two CSS entries with the same output name that bundle to the same bytes get one output path, and esbuild's metafile names only one of them as its `entryPoint`; `buildCss` builds each entry left without an output again on its own, which gives the same path, and throws when that path is not among the files written, or when a page asks for an entry with no stylesheet.
-- `createRenderPool({ entryUrl, site, workers, maxWorkers, renderTimeoutMs })` in `render-pool.ts`: `paths()` loads the render entry in the first workers, runs `paths` for every HTML route and returns `{ pages, diagnostics }`; `render()` and `renderFiles()` refuse to run until a `paths()` has returned no diagnostic, so `renderFile` is never sent before every `paths` answer; `close()` terminates the workers.
+- `createRenderPool({ entryUrl, site, workers, maxWorkers, renderTimeoutMs })` in `render-pool.ts`: `paths()` loads the render entry in the first workers, runs `paths` for every HTML route and every non-HTML route with params and returns `{ pages, diagnostics }`; `render()` and `renderFiles()` refuse to run until a `paths()` has returned no diagnostic, so `renderFile` is never sent before every `paths` answer; `close()` terminates the workers.
 - `share` hands routes to workers: each free worker takes the next waiting route, and a route with params stays with the worker that ran its `paths` (`home`), so its props stay there by reference. A route without params may render elsewhere; `paths` is then asked again there, which runs no site code.
   Every `loadMs`, the time the first load took, the pool doubles while unbound routes wait, up to `maxWorkers`: waiting that long already cost as much as opening a worker. A worker that fails to load is left out, because the others do its work. `workers` opens that many at once and is for tests.
 - Worker output is written to stderr chunk by chunk and not piped, because each pipe adds listeners to `process.stderr` and Node warns above ten.
@@ -617,7 +621,9 @@ Terms are defined in `SPEC.md` section 3.
 - A route with no params answers `paths` with one entry of empty params and no props, and its `paths` export, if any, is not called.
   The worker checks a `paths` result: a list whose entries each hold a `params` object of strings with every param of the route, each of which `paramProblem` accepts.
 - The worker wraps the page's default export in `$k` with `{ params, props, url }`, then each layout from the innermost out with `{ children, params, url }`, and writes the outermost with a new context, so the root layout runs first and the page inside it; the text goes to `finish`; `url` is `new URL(withBase(base, pageUrl(...)), site)`.
-- A non-HTML route's default export receives `{ routes, site }`, where `site` is the config's `site` string and `routes` holds the pages of kind `page` only, so `404.html` is not in it.
+- A non-HTML route's default export receives `{ params, props, routes, site }`, where `site` is the config's `site` string and `routes` holds the pages of kind `page` only, so `404.html` is not in it.
+  The pool sends the list of pages with the first `renderFile` of each worker, because sending it with each of thousands of files costs more than the files. `routes` is a getter that copies the list for each call that reads it: a function that sorts it in place would otherwise change what the next one gets, and the output would depend on which worker ran what.
+  A `Uint8Array` that is a view of a larger buffer is copied before it is posted, because `postMessage` copies the whole buffer.
 - The server plugin keeps each module's `Analysis` in the graph's `models` map, cleared when a build starts and filled as modules load, cached or not; its compile cache key is the source text plus the five-letter ids of that file's components, so a rebuild after an id collision recompiles only the colliding modules.
 - After the entry list settles, `createServerGraph` builds the registry of live components from `models`; `fiveLetterIds` in `analyse/ids.ts` gives each component of a colliding group its five-letter id, and throws a plain error naming both components when two are still equal, before the server build runs once more with those ids.
   `ServerBuild.components` is sorted by id, then by hashed key.
@@ -716,6 +722,7 @@ Terms are defined in `SPEC.md` section 3.
   A server build with an error writes nothing to the module store.
   Pages therefore come from the last good build for as long as there are errors.
   The module store belongs to the dev site and outlives a reopened server graph; `pin` keeps the files of the last good build past the three versions kept, because a new worker loads them again.
+- `server.ts` asks the non-HTML routes that match a path one after another until one has an entry for it, then looks for a redirect and a page, because only `paths` knows which of `[slug].json.ts` and `[...path].json.ts` builds a file.
 - `server.ts` waits for `settled` before it matches a route, so a page asked for during a rebuild is looked up in the build that results from it.
 - The server graph's entry list only grows while it settles.
   Before the next build of a warm graph, `settleAgain` drops modules the render entry no longer reaches, and after a failure starts again from the route files: otherwise the error of a module nothing imports any more would never clear.
