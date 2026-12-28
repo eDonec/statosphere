@@ -10,6 +10,9 @@ const tilesOn = async (page: Page): Promise<string[]> => {
 };
 const cents = (text: string | null): number => Number((text ?? "").replace(/[^\d.]/g, "").replace(/\.$/, "")) * 100;
 
+const records = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.flatMap(records) : typeof value !== "object" || value === null ? [] : "name" in value ? [value as Record<string, unknown>] : Object.values(value).flatMap(records);
+
 export default async function grade(grading: Grading): Promise<void> {
   const { root, check, written, inBrowser } = grading;
   const site = join(root, "site");
@@ -127,14 +130,20 @@ export default async function grade(grading: Grading): Promise<void> {
       assert.equal(await opener.evaluate((element) => element === element.ownerDocument.activeElement), true, "the focus does not go back");
     });
     await visit("a basket of the previous site", "/tiles/", async (page) => {
-      const products = JSON.stringify(await (await page.request.get("/products.json")).json());
-      const numbers = (await tilesOn(page)).map((path) => path.split("/")[2] ?? "");
-      const products15 = numbers.filter((number) => new RegExp(`${number}[\\s\\S]{0,600}?15x15`, "i").test(products));
-      const number = products15[0] ?? "";
-      const written = new RegExp(`"(${number})"`, "i").exec(products)?.[1] ?? number;
-      await page.evaluate((value) => localStorage.setItem("tessel-basket", value), JSON.stringify([1, { items: { [written]: 2, "NOT-SOLD": 1 } }]));
-      await page.goto("/basket/");
-      await expectText(page.locator("#basket-count"), /2/);
+      const sold = new Set((await tilesOn(page)).map((path) => (path.split("/")[2] ?? "").toLowerCase()));
+      const numbers = records(await (await page.request.get("/products.json")).json()).flatMap((record) => {
+        const number = Object.values(record).map(String).find((value) => sold.has(value.toLowerCase()));
+        return number !== undefined && JSON.stringify(record).includes("15x15") ? [number] : [];
+      });
+      const seen: (string | null)[] = [];
+      for (const number of numbers.slice(0, 4)) {
+        await page.evaluate((value) => localStorage.setItem("tessel-basket", value), JSON.stringify([1, { items: { [number]: 2, "NOT-SOLD": 1 } }]));
+        await page.goto("/basket/");
+        await page.waitForTimeout(300);
+        seen.push(await page.locator("#basket-count").textContent());
+        if (/2/.test(seen.at(-1) ?? "")) return;
+      }
+      throw new Error(`the counts are ${seen.join(", ")} for ${numbers.slice(0, 4).join(", ")}`);
     });
     await visit("the order form", "/", async (page) => {
       await fill(page, 1);

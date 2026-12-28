@@ -22,7 +22,8 @@ export interface Audit {
   breaches: string[];
 }
 
-function readsCompiledCode(text: string): boolean {
+function readsCompiledCode(command: string): boolean {
+  const text = command.replace(/--(?:import|require)[ =]\S+/g, "");
   const own = /node_modules\/(?:statosphere|create-stato-site)\/dist[^\s"'|;&)]*/g;
   const inside = /\bcd [^\s;&|]*node_modules\/(?:statosphere|create-stato-site)\/?["']?\s*(?:&&|;)/.test(text) ? /(?<![\w/.-])dist\/[^\s"'|;&)]*/g : undefined;
   const paths = [...(text.match(own) ?? []), ...(inside === undefined ? [] : (text.match(inside) ?? []))].filter((path) => !path.endsWith(".d.ts"));

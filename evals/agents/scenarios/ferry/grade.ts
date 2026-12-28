@@ -12,7 +12,8 @@ async function chooseSailing(page: Page): Promise<void> {
   const to = field(page, "To");
   await from.selectOption({ index: ((await from.locator("option").first().getAttribute("value")) ?? "") === "" ? 1 : 0 });
   await until("no harbour to go to", async () => (await to.locator("option:not([disabled])").count()) > 0);
-  await to.selectOption({ index: (await to.locator("option").count()) - 1 });
+  const free = to.locator('option:not([disabled]):not([hidden]):not([value=""])');
+  await to.selectOption((await free.last().getAttribute("value")) ?? (await free.last().textContent()) ?? "");
   const day = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
   await page.locator('input[type="date"]').first().fill(day);
   await page.getByRole("radio").first().check();

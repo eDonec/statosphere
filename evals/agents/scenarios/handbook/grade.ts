@@ -28,7 +28,11 @@ export default async function grade(grading: Grading): Promise<void> {
     assert.match(retries, /<math/);
     assert.match(retries, /<(?:munderover|munder|msubsup)/, "the sum is not MathML");
     assert.match(retries, /&lt;script(?:>|&gt;)alert/, "the text of a script is not shown as text");
-    for (const name of htmlFiles(dist)) assert.doesNotMatch(readFileSync(join(dist, name), "utf8"), /:::|\[\[|<widget|\.md[#"]/, `${name} holds Markdown`);
+    for (const name of htmlFiles(dist)) {
+      const html = readFileSync(join(dist, name), "utf8").replace(/<script[\s\S]*?<\/script>/g, "");
+      assert.doesNotMatch(html.replace(/<[^>]*>/g, " "), /:::|\[\[|&lt;widget/, `${name} shows Markdown`);
+      assert.doesNotMatch(html, /href="[^"]*(?<!\/index)\.md[#"]/, `${name} links to a source file`);
+    }
   });
   await check("a broken link stops the build", () => {
     const file = join(root, "content/v2/guide/schedules.md");
@@ -69,8 +73,9 @@ export default async function grade(grading: Grading): Promise<void> {
       await page.keyboard.type("retries");
       await page.waitForTimeout(300);
       await page.keyboard.press("ArrowDown");
+      const from = page.url();
       await page.keyboard.press("Enter");
-      await page.waitForURL(/\/v2\/.+/);
+      await page.waitForURL((url) => url.href.split("#")[0] !== from.split("#")[0]);
       await page.goto("/v2/?search=zzzz");
       await page.getByText(/Nothing found for/).first().waitFor();
     });

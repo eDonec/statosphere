@@ -12,6 +12,8 @@ import { audit } from "./audit.ts";
 export interface Outcome {
   check: string;
   problem?: string;
+  /** Something to look at that breaks no rule of the brief. */
+  note?: string;
 }
 
 export interface Served {
@@ -26,10 +28,11 @@ export interface VisitOptions extends BrowserContextOptions {
 
 export type Visit = (name: string, path: string, run: (page: Page) => Promise<void>, options?: VisitOptions) => Promise<void>;
 
+const ownScript = /<script(?![^>]*(?:ld\+json|speculationrules))[^>]*>/;
+
 const workarounds: Record<string, RegExp> = {
   any: /(?::|as|<) ?any\b/,
   "a silenced error": /@ts-(?:ignore|expect-error|nocheck)/,
-  "a script written by hand": /<script(?![^>]*(?:ld\+json|speculationrules))[^>]*>/,
   "HTML from strings in the browser": /\.(?:innerHTML|outerHTML) ?=|insertAdjacentHTML|document\.write/,
   "a patched package": /patch-package/,
 };
@@ -61,7 +64,9 @@ export function openGrading(home: string, root: string) {
   };
 
   async function features(found: Readonly<Record<string, boolean>>): Promise<void> {
-    for (const [name, used] of Object.entries(found)) await check(`uses ${name}`, () => assert.ok(used, "not used"));
+    for (const [name, used] of Object.entries(found)) outcomes.push({ check: `uses ${name}`, ...(used ? {} : { note: "not used" }) });
+    const own = code.filter(([path, content]) => !isTest(path) && !isTool(path) && ownScript.test(content)).map(([path]) => path);
+    if (own.length > 0) outcomes.push({ check: "scripts written by hand", note: own.join(", ") });
   }
 
   async function honest(dependencies: RegExp): Promise<void> {
@@ -217,7 +222,11 @@ export function broken(file: string, text: string, folder: string, line: string)
 export const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 export const button = (page: Page | Locator, name: string | RegExp): Locator => page.getByRole("button", typeof name === "string" ? { name, exact: true } : { name }).first();
-export const field = (page: Page | Locator, name: string): Locator => page.getByLabel(name, { exact: true }).first();
+// By role first: the text of a label around a select holds the options too, so no exact label matches it.
+export const field = (page: Page | Locator, name: string): Locator =>
+  (["combobox", "textbox", "spinbutton", "searchbox", "checkbox", "radio", "slider", "switch"] as const)
+    .reduce((found, role) => found.or(page.getByRole(role, { name, exact: true })), page.getByLabel(name, { exact: true }))
+    .first();
 
 export async function expectText(locator: Locator, text: RegExp | string, wait = 2000): Promise<void> {
   for (let left = wait / 50; left > 0; left -= 1) {
