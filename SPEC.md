@@ -423,7 +423,6 @@ A live component may return another component. The element that component writes
 - `load` belongs to a usage of the outermost component and starts all of them together. `load` on the tag a live component returns is refused.
 - The compiler must find the component that is returned: a tag it cannot follow is `SS1001`. A context provider, whose element is its children's, and `<Head>`, which has none, are `SS1001` too.
 - What the returned component writes is known only at build render. More or less than one host element, an element that is already the root of another live component or of a behaviour ([14](#14-behaviours-the-escape-hatch)), an element that the outer component binds itself and the returned one gives back, and two components that both provide a live context on the one element are build errors that name both components. They have no `SS` code.
-- A live context that the outer component provides is for what stands inside its `<Provider>`. The inner component is on the same element, not inside it, so its `$use` of that context is `SS2050`; pass the value as a prop.
 
 **Tags held in a variable.** A JSX tag may be a name whose value is a host element's name:
 
@@ -690,7 +689,7 @@ Text bindings set text only. There is no way to set HTML from client code. A tex
 - A branch that moves out leaves an empty `<template>` in its place, so it can return to the same position. For a branch that was inactive at build, that is the template it shipped in. For one that was active at build, the chunk creates the placeholder, a bare `<template>` with no attribute.
 - Each branch must be one host element, or one component whose output is one host element (`SS1120`, reported at build render with the component name). The compiler adds the marker to that element as `data-r`, in the document and inside the template alike, and writes the same marker on the `<template>` as `data-t`. Without `data-r`, a delegated handler on the element would never match once the branch moved in.
 - The compiler's lookups reach into the template, so markers and refs inside a branch resolve at attach whether or not the branch is active. A ref to such an element is a real element that is outside the document while the branch is inactive.
-- **A side may contain live components and behaviours**, at any depth, or be one. Such an instance starts when its side is first shown: a side shown at build starts with the page, and one hidden at build starts when the flush first moves it in. From then on it is like any other instance. It keeps running, with its state, while the side is hidden, and it is never started twice. An eager one attaches in a microtask after the flush that shows the side, and a lazy one waits for its `load` strategy from that moment. A page that has one gets an entry with a `MutationObserver`; other pages do not change.
+- **A side may contain live components and behaviours**, at any depth, or be one. Such an instance starts when its side is first shown: a side shown at build starts with the page, and one hidden at build starts when the flush first moves it in. From then on it is like any other instance, and it is never started twice. While the side is hidden it keeps its state and its effects are paused ([8.10](#810-effect)). An eager one attaches in a microtask after the flush that shows the side, and a lazy one waits for its `load` strategy from that moment. A page that has one gets an entry with a `MutationObserver`; other pages do not change.
 - **A live prop may have no value yet.** In `{data && <Results data={data} />}` there is no `data` at build. A component that is given live props inside a side is therefore rendered with its bindings on those props left out while the side is hidden at build, and its parent passes the values in the flush that shows the side, before the instance attaches. The author writes nothing for it, and the types stay those of the shown side. A `$state` or `$resource` whose first value reads such a prop takes that value in the browser, once, from the first values its parent passes; what the initialiser reads is then code of the browser, under the rules of any client code, and an `await` in it is refused ([section 26](#26-milestones)). Where the build has a value, the first value is that of the build, as everywhere.
 - **A side may contain elements that a component outside it binds**, received through `children` or a JSX-valued prop. That component looks for its elements in the templates of sides that are not shown too, and a side that may hold such elements goes back into its template when it is hidden, so a component that attaches later still finds them. The compiler follows JSX from component to component through the whole site, so only the components that need it carry the code. JSX that reaches a side by a way the compiler cannot follow is a build error at render that names the branch; it has no `SS` code. Both sides are rendered at build time, the inactive one into its template, so `SS1120` is found whichever is active.
 - In a row of a client list a side may hold live components inside its element, compiled into the row as those outside a branch are ([11.2](#112-client-lists)). A component as the side itself is refused there ([section 26](#26-milestones)).
@@ -826,6 +825,7 @@ $effect(() => {
 - Its dependencies are the state, derived constants, live props, contexts, stores and resources it reads lexically, including through client functions it calls. They are fixed at compile time; a read hidden behind a dynamic call is not tracked.
 - It may return a function. That function, the cleanup, runs before the next run of the same effect. In dev it also runs when hot reload replaces the instance. A build keeps it where the effect can run again. An effect has a cleanup and a `$client` body has none ([10.1](#101-client)), because only an effect runs again in a built page.
 - It may assign state. That causes another flush pass. In dev the hundredth consecutive pass of one flush reports `SS4002` and ends that flush; production has no guard.
+- **Effects are paused while a branch hides the component.** When the side that holds the component leaves the page, the cleanups of its effects run; when it comes back, all its effects run again, as at attach. A timer, a listener or a `showModal()` in an effect with a cleanup therefore lives as long as its component is shown. It is the same for a component deeper in the side, for children that another component places in a side, and for a component in a row of a hidden list. The state is kept, and bindings, `$resource`, `$client` code and behaviours go on. A side that is hidden and shown again in one task pauses nothing. A build keeps the cleanups of such a component.
 - Effects run after all bindings in the pass, in source order.
 - An effect or a cleanup that throws ends that flush. The effects after it in the pass do not run and are not kept for later, and the error propagates as it would in plain code. The next flush is not turned away, and handles the bits that were set before the throw.
 
@@ -975,11 +975,11 @@ function Choice({ value, onPick }: { value: string; onPick?: (value: string) => 
 <Choice value="red" onPick={(value) => (picked = value)} />
 ```
 
-- The prop's name starts with `on` and a capital letter. A function under another name, such as `only`, is a value of the build.
+- The prop's name starts with `on` and a capital letter. A function under another name, such as `only`, is a value of the build. A value that is no function under such a name, `onSale={count > 2}`, is a prop like any other and may follow state.
 - The handler runs in the parent, reads and assigns the parent's state, and flushes the parent. It may take any arguments and return a value.
 - It may be written in the parent, be the name of one of its client functions, be a `refresh` alone, be a handler the parent was itself given, or be chosen among these but a `refresh` by a condition (`busy ? undefined : save`), which is read at each call.
 - The child may call it in client code, attach it to a host element (`onClick={onClick}`), pass it on to another component, or let `{...props}` or `{...rest}` do either. It is read-only and takes no default. Code that the build runs may test it, not call it or hand it to a function.
-- In the build the prop holds a function that does nothing, so `{onRemove && <button onClick={onRemove}>…</button>}` renders by whether the parent gives one. The build has no state to run a handler on. A function of another kind that reaches such a prop, such as one of the module, is a build error with no `SS` code.
+- In the build the prop holds a function that does nothing, so `{onRemove && <button onClick={onRemove}>…</button>}` renders by whether the parent gives one. Where a condition chooses the handler and reads only props and constants of the component, or a literal constant of the module, `onRemove={locked ? undefined : remove}`, the prop holds what the condition gives. Where it reads anything else, such as state, a global of the browser or an import, or calls a handler, the prop holds the function. The build has no state to run a handler on. A function of another kind that reaches such a prop, such as one of the module, is a build error with no `SS` code.
 - The parent leaves its handlers on the child's root when it attaches, and the child reads them at each call. Until the parent has attached, a call does nothing. Roots attach in document order ([10.2](#102-attach-order)), so with the same `load` an effect of the child already finds them.
 - A child whose only client code attaches given handlers or passes them on attaches only where a parent gives it something, like one with live props ([8.12](#812-live-props)). One that writes a handler of its own in a condition, `onSave ?? (() => …)`, always attaches. A child may leave a handler it is given unused.
 - The listener of a given handler is direct and never passive, because the child cannot see what the handler does.
@@ -1275,7 +1275,7 @@ Rules:
   - An item that is gone stops its row before the row is removed: subscriptions end, a request in flight is aborted, and the cleanup of each effect runs. After that a handler or a timer that is still running changes no binding of the row and starts no request, but what it assigns to a store or a context still reaches the others. A row whose key another item has too is stopped when it is replaced.
   - An effect or a cleanup of a row that throws is reported with `reportError`, and the other rows and the component that owns the list go on.
   - An effect, and a fetcher, also follows the props it reads, because a pass can give a row new ones. A cleanup sees the current value of a prop, as it does of state. The props are then read as `props.name` or through a pattern of names with literal defaults.
-  - While a branch hides the list its rows keep running, but no store or context asks them; they catch up when the list shows again.
+  - While a branch hides the list its rows keep their state and pause their effects ([8.10](#810-effect)), and no store or context asks them; they catch up when the list shows again.
   - A row follows a store or a context after the code that changed it has ended, in a microtask, so the list has first removed the rows that go. A row that assigns tells the others before it writes its own bindings, because the list may remove it.
   - A component in a side of a branch in the row starts when the side is first shown, and runs until the row is removed.
   - The run-time checks of the dev server (`4xxx`) do not look inside such a component. An effect in a row that changes what it reads each time it runs never ends, there as in a build.
@@ -2007,7 +2007,7 @@ A binding that reads a store, a live context or a live prop is left out of `SS40
 ### 18.5 Dev conveniences
 
 - `?nojs` on any URL serves the page with no scripts, to check the no-JavaScript experience. The compiler's script is left out and a `sandbox` policy turns scripting off, so the author's scripts do not run and `<noscript>` is shown.
-- `?explain` shows each live root's component, bytes, captures and load strategy as an overlay. The bytes are those of a build.
+- `?explain` shows each live root's component, bytes, captures and load strategy as an overlay, with a part for each component that shares the root ([7.1](#a-component-as-the-root)). The bytes are those of a build.
 
 ## 19. Hosting and deploy
 
@@ -2233,7 +2233,7 @@ src/
   library/         renderPage, and what it shares with mount
   mount/           mount and hole, and the script that runs in the document of a mount
   dev/             HTTP server, events, dev client, overlay
-  client/          the internal helpers: reconcile, safe-url, context, deep, props, store
+  client/          the internal helpers: reconcile, safe-url, context, deep, pause, props, store
   test/            the public test helpers
   types/           runes.d.ts, jsx.d.ts
 test/              the framework's own tests
@@ -2286,6 +2286,7 @@ Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 by
 | `safeUrl` helper                                              | 150 bytes      |
 | Live props helper                                             | 150 bytes      |
 | `deep` helper, which looks for elements in hidden sides      | 150 bytes      |
+| `pause` helper, which pauses effects in a hidden side         | 200 bytes      |
 | Live context helper                                           | 150 bytes      |
 | Store helper, without and with `persist`                      | 250, 500 bytes |
 | `$resource`, inline cost per use                              | 350 bytes      |
@@ -2800,7 +2801,7 @@ The owner gave the answers below on 2026-12-27.
 The owner left the rules of those two to the builder on 2026-12-27. The rows below are proposals, which stand until the owner merges their pull request.
 
 - **Two instances on one root.** The inner component is not compiled away into the outer one, as 28.1 had supposed: it keeps its own attach function, which the outer one calls. Merging would need the source of both in one module, would share the 31 bits of state between them, and would ship the inner component twice when a page also uses it alone. So every component can be returned that can be used, with the few exceptions of [7.1](#a-component-as-the-root).
-- **A hidden instance keeps running.** An instance in a branch starts when it is first shown and is not stopped when it is hidden. The element of a branch is the same node each time and a control in it keeps its value ([8.7](#87-conditional-rendering)), so state that was lost would be the odd one out, and stopping would need the cleanups that a build leaves out. The cost is that a timer goes on while its branch is hidden.
+- **A hidden instance pauses its effects.** An instance in a branch starts when it is first shown. By the owner's decision of 2026-12-28 its effects stop when the branch hides it and run again when it is shown, so a timer does not go on in a dialog that is closed ([8.10](#810-effect)). Its state is kept, because the element of a branch is the same node each time and a control in it keeps its value ([8.7](#87-conditional-rendering)). The proposal had been to keep it running. A component pays for the pause only where it has effects and some use of it may be hidden.
 - **A prop with no value yet.** What binds it waits, and nothing is rendered in its place. Rendering `undefined` would throw in `data.length`, and asking the author for a fallback would make every component aware of where it is used.
 - **A first value that waits.** The owner asked on 2026-12-27 for a way around `SS1320`, which refused a `$state` whose first value reads such a prop. The browser computes it once, from the first values the parent passes. `SS1320` is retired.
 - **An element of another component in a side.** By the same request it is allowed, whether or not the side is shown at build. The component that binds it looks into templates, with a helper of at most 150 bytes that only such components import ([25.1](#251-framework-ceilings)). The other way was to keep such a side in the document under `hidden`, which an author's `display` rule can defeat.

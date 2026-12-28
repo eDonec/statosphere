@@ -2184,6 +2184,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/client/safe-url.ts`   | M0 | The URL allow-list. Uses no DOM and no Node API, so `src/render/attributes.ts` imports it at build time and the browser helpers import it from M5 |
 | `src/client/props.ts`      | M6 | `push` and `receive` for live props, with one `WeakMap`                                          |
 | `src/client/deep.ts`       | M14 | The lookup of a component whose elements may stand in a hidden side of another: it enters templates |
+| `src/client/pause.ts`      | M14 | Runs the cleanups and the effects of a component when a branch hides and shows it |
 | `src/client/context.ts`    | M6 | Provider registry and consumer lookup for live contexts, with one `WeakMap`                      |
 | `src/client/store.ts`      | M6 | Store subscription, persistence, versions and migration, storage events                          |
 
@@ -2275,7 +2276,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/row-components.spec.ts` | M6 | Components with state in the rows of a client list: state by key, new and removed rows, new props, a list that never changes, and one in a branch |
 | `test/browser/live-props.spec.ts` | M6 | State followed through several components, and a page that passes only build values, which has no script |
 | `test/browser/handler-props.spec.ts` | after 0.2.1 | Handlers and spreads through several components in three browsers, and a page that gives none, which has no script |
-| `test/browser/component-root.spec.ts`, `test/browser/branch-roots.spec.ts` | M14 | Two instances on one root, and components that start when their branch is shown, on a built page and in dev |
+| `test/browser/component-root.spec.ts`, `test/browser/branch-roots.spec.ts`, `test/browser/branch-effects.spec.ts` | M14 | Two instances on one root, and components that start when their branch is shown and pause their effects while it is hidden, on a built page and in dev |
 | `test/browser/row-lifecycle.spec.ts` | M6 | Effects, resources, live contexts and stores of components in the rows of a client list: start, stop, props, hidden lists, rows that remove themselves |
 | `test/browser/shared-edges.spec.ts` | M6 | A small site built for real: one page for each fault the reviews of M6 found |
 | `test/browser/configure.spec.ts` | M6 | The configurator of the example site on both hosts: live props, a live context, and no script |
@@ -2312,7 +2313,7 @@ A diagnostics folder has one of three shapes:
 | after M6  | `client-list-parts`, `client-list-state`, `client-list-started`, `kept-this`, `first-newline`, `row-root`, `style-shorthand` |
 | M7        | none: neither inline scripts nor source packages change what the emitters write, which is what a fixture holds |
 | M8        | none                                                                                                        |
-| M14       | `component-root`, `branch-live`                                                                             |
+| M14       | `component-root`, `branch-live`, `branch-effects`                                                                             |
 | All       | `diagnostics/ss<code>/`, one folder per code, created with that code's file                                 |
 
 #### 16. `examples/`: the reference site and its source package
