@@ -2,7 +2,9 @@
 
 `stato look` opens built pages and reports what goes wrong, and runs visits: clicks, keys and forms you write as functions.
 
-Use it for every behaviour that only a browser shows: layout, focus, dialogs, storage, two tabs, late scripts, a page without script. It drives the Chrome, Edge or Chromium of the computer. You need no other browser library.
+Use it for every behaviour that only a browser shows: layout, focus, dialogs, storage, two tabs, late scripts, a page without script. You need no other browser library.
+
+It drives the Chrome, Chromium or Edge that `STATO_BROWSER` names, or else the one that is installed. Do not search for one: run `npx statosphere look /` after the first build, and it says so when there is none.
 
 ## Look at pages
 
@@ -77,4 +79,3 @@ Each exported function is one visit and starts with nothing stored. A visit fail
 
 - The command exits with 1 when something has a problem. `--report json` prints the same as JSON.
 - After `build --sourcemap` an error names the line in your source. Build again without it before you publish.
-- It finds the browser by itself. `STATO_BROWSER=<path>` is only for when it says that there is none.

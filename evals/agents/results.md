@@ -24,6 +24,17 @@ The packages were built from `db23ba6`. The grades are those of the corrected ch
 - lanterna-2 read compiled code of the package, to learn what `assets` of `renderPage` may be. That is its one failed check.
 - Every agent used `stato look` with visits. Both board agents also wrote a browser script of their own, for a drag with the mouse, a file to choose and a full storage, which a visit cannot do.
 
+## Lanterna twice more
+
+Two more agents built lanterna, to see whether an agent still needs compiled code for `assets`. Neither did. The checks count one more or less with what a site holds.
+
+| Packages from | Minutes | Turns | Cost | Runs of `stato look`, with visits | Checks passed | Not isolated |
+| --- | --- | --- | --- | --- | --- | --- |
+| `46f5dc5` | 29 | 57 | $5.28 | 7, 4 | 66 of 66 | It found a browser in the home folder of another user of the computer, tried it and a copy of it, and wrote a browser script of its own. The checks did not catch this |
+| `0b2d1b9` | 20 | 50 | $4.80 | 12, 7 | 67 of 68 | It read the compiled code of `look`, to learn how the browser is found. That is its one failed check |
+
+Both searched the computer for a browser before they read the guide, though one was named in `STATO_BROWSER`. The home folders of others are now hidden from an agent, and the topic `browser` starts with how the browser is found. No agent has run since that last change to the guide.
+
 ## What it exposed
 
 | Found | By | Now |
@@ -36,6 +47,7 @@ The packages were built from `db23ba6`. The grades are those of the corrected ch
 | `pictures[index]` was refused | four | It compiles |
 | With `urls: "file"`, a link to `/arden.html` became `/arden.html.html` | one | Fixed |
 | The guide did not say what `assets` may be | lanterna-2 | It does |
+| The guide said only in its last line how `stato look` finds the browser | both later lanterna agents | It says so at the top of the topic |
 | The guide did not say to give a function the fields of a store, not the store | several | It does |
 
 These are refused as specified, and agents found the way around: client lists inside an `<svg>`, a name of an outer loop, and a direct handler in a row.
