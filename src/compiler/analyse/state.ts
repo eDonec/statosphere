@@ -186,7 +186,9 @@ export function readState(work: Work): void {
         expression: initialiser,
         mask: 0,
         inlined: false,
-        shared: [],
+        kept: false,
+        outside: [],
+        mixed: [],
         reads: [],
       };
       component.derived.push(derived);

@@ -238,7 +238,10 @@ export interface DerivedConstant {
   expression: Range;
   mask: number;
   inlined: boolean;
-  shared: readonly DerivedRead[];
+  // Whether its value stays from one read of a flush to the next. Of its reads, `outside` are in code no flush runs and `mixed` in code that a flush and other code run.
+  kept: boolean;
+  outside: readonly DerivedRead[];
+  mixed: readonly DerivedRead[];
   reads: readonly DerivedRead[];
 }
 

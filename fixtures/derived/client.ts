@@ -5,8 +5,8 @@ export function $Derived($root) {
   let c = "x";
   let $dirty = 0;
   const $d_sum = () => (a + b);
-  const $d_first = () => ({ first: c.slice(0, 1), size: c.length }).first;
-  const $d_size = () => ({ first: c.slice(0, 1), size: c.length }).size;
+  let $c_first;
+  const $d_first = () => ($c_first ||= [{ first: c.slice(0, 1), size: c.length }])[0];
   const shout = () => c.toUpperCase() + suffix;
   const $one = ($n) => $root.querySelector("[data-r=jzou" + $n + "]");
   const $e0 = $one(0);
@@ -17,6 +17,7 @@ export function $Derived($root) {
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
+    if ($mask & 4) $c_first = 0;
     if ($mask & 3) {
       $e0.textContent = $d_sum();
     }
@@ -27,8 +28,8 @@ export function $Derived($root) {
       $e2.textContent = (max - a);
     }
     if ($mask & 4) {
-      $e3.setAttribute("title", $d_first());
-      $e3.textContent = $d_size();
+      $e3.setAttribute("title", $d_first().first);
+      $e3.textContent = $d_first().size;
       $e4.textContent = shout();
     }
   };

@@ -1,6 +1,6 @@
 import type { ClientList, ComponentModel, ModuleModel, RowPart } from "../analyse/model.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
-import { copyCode, indent, writeClientFunctions, writeDerived, writeState } from "./attach.ts";
+import { copyCode, indent, writeClientFunctions, writeDerived, writeDrops, writeState } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
 import { controlRead } from "./controls.ts";
 import { writeListeners, writeRowHandlers, writeRowListeners } from "./events.ts";
@@ -54,6 +54,7 @@ function writeInstance(out: Splice, component: ComponentModel, source: string, l
   const writes = flushes || (props === undefined && list.bindings.length > 0);
   if (writes) {
     out.insert(`${indent}const $flush = (${value ? "$v" : ""}) => {\n`);
+    writeDrops(out, component, false, true, two);
     writeRowValues(out, component, source, list, "$root", two);
     out.insert(`${value ? `${two}return $v;\n` : ""}${indent}};\n`);
     writeReads(out, component);
@@ -66,7 +67,10 @@ function writeInstance(out: Splice, component: ComponentModel, source: string, l
     out.copy(props.pattern.start, props.pattern.end);
     out.insert(" = $props);\n");
     if (writes) out.insert(`${two}$flush();\n`);
-    else writeRowValues(out, component, source, list, "$root", two);
+    else {
+      writeDrops(out, component, false, true, two);
+      writeRowValues(out, component, source, list, "$root", two);
+    }
     out.insert(`${indent}};\n${writes || list.bindings.length === 0 ? "" : `${indent}$next($props);\n`}${keep(component)}`);
   }
   out.insert(`${indent}return $next;\n};\n`);
@@ -104,7 +108,7 @@ function writeStartedFlush(out: Splice, component: ComponentModel, source: strin
   out.insert(`${indent}const $flush = (${value ? "$v" : ""}) => {\n${tells ? `${two}$tell();\n` : ""}${two}if ($busy) return${value ? " $v" : ""};\n`);
   const depth = loops ? four : two;
   if (loops) out.insert(`${two}$busy = 1;\n${pulls(component) ? `${two}$pull();\n` : ""}${two}try {\n${three}do {\n${four}const $mask = $dirty;\n${four}$dirty = 0;\n`);
-  for (const derived of component.derived) if (derived.shared.length > 0) out.insert(`${depth}$c_${derived.names[0]} = 0;\n`);
+  writeDrops(out, component, loops, true, depth);
   writeRowValues(out, component, source, list, "$root", depth);
   if (loops) {
     writeEffects(out, component, source, four);

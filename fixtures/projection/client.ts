@@ -5,7 +5,7 @@ export function $People($root) {
   let page = 0;
   let $dirty = 0;
   let $c_shown;
-  const $d_shown = () => ($p0.filter((p) => p.name.toLowerCase().includes(query)).toSorted((a, b) => a[by].localeCompare(b[by])));
+  const $d_shown = () => ($c_shown ||= [$p0.filter((p) => p.name.toLowerCase().includes(query)).toSorted((a, b) => a[by].localeCompare(b[by]))])[0];
   const $one = ($n) => $root.querySelector("[data-r=jmko" + $n + "]");
   const $e0 = $one(0);
   const $e2 = $root.querySelectorAll("[data-r=jmko2]");
@@ -14,12 +14,12 @@ export function $People($root) {
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
-    $c_shown = 0;
+    if ($mask & 3) $c_shown = 0;
     if ($mask & 1) {
       $e0.value = query;
     }
     if ($mask & 7) {
-      const $in2 = new Set((($c_shown ||= $d_shown()).slice(page * 2, page * 2 + 2)).map(($i) => $e2[$o2[$p0.indexOf($i)]]));
+      const $in2 = new Set(($d_shown().slice(page * 2, page * 2 + 2)).map(($i) => $e2[$o2[$p0.indexOf($i)]]));
       let $at2 = $e2[0]?.parentNode.firstElementChild;
       $e2.forEach(($el) => ($el.hidden = !$in2.has($el)));
       $in2.forEach(($el) => {
@@ -35,10 +35,10 @@ export function $People($root) {
       });
     }
     if ($mask & 3) {
-      $e3.textContent = ($c_shown ||= $d_shown()).length;
+      $e3.textContent = $d_shown().length;
     }
     if ($mask & 7) {
-      $e4.disabled = (page + 1) * 2 >= ($c_shown ||= $d_shown()).length;
+      $e4.disabled = (page + 1) * 2 >= $d_shown().length;
     }
   };
   const $sync = () => {

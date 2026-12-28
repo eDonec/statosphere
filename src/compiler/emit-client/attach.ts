@@ -34,12 +34,23 @@ function replace(range: Range, text: string): Rewrite {
   return { ...range, write: (out) => out.insert(text, range.start) };
 }
 
-function derivedRewrites(derived: DerivedConstant, source: string): Rewrite[] {
+// Code outside a flush may read a value after an assignment, so it drops the kept one first: an argument is evaluated before the call.
+function dropFirst(component: ComponentModel, derived: DerivedConstant, isMixed: boolean): string {
+  const drop = `$c_${derived.names[0]} = 0`;
+  const elsewhere = component.states.some(({ origin, bit }) => (origin === "store" || origin === "context") && (derived.mask & (1 << bit)) !== 0);
+  return isMixed && hasDirty(component) && !elsewhere ? `$dirty & ${derived.mask} && (${drop})` : drop;
+}
+
+function derivedRewrites(component: ComponentModel, derived: DerivedConstant, source: string): Rewrite[] {
   return derived.reads.map((read) => {
     const name = derived.names[read.name] ?? source.slice(read.range.start, read.range.end);
     const accessor = derived.accessors[read.name] ?? "";
     const label = read.shorthand ? `${name}: ` : "";
-    if (derived.shared.includes(read)) return replace(read.range, `${label}($c_${name} ||= $d_${name}())`);
+    if (derived.kept) {
+      const isMixed = derived.mixed.includes(read);
+      const drop = isMixed || derived.outside.includes(read) ? dropFirst(component, derived, isMixed) : "";
+      return replace(read.range, `${label}$d_${derived.names[0]}(${drop})${accessor}`);
+    }
     if (!derived.inlined) return replace(read.range, `${label}$d_${name}()`);
     return {
       ...read.range,
@@ -65,7 +76,7 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
   }
   rewrites.push(...sharedRewrites(component), ...liveRewrites(component));
   for (const { prop, reads } of component.takes) for (const { range, shorthand } of reads) rewrites.push(replace(range, `${shorthand ? `${source.slice(range.start, range.end)}: ` : ""}${givenRead(component, prop)}`));
-  for (const derived of component.derived) rewrites.push(...derivedRewrites(derived, source));
+  for (const derived of component.derived) rewrites.push(...derivedRewrites(component, derived, source));
   for (const resource of component.resources) {
     for (const call of resource.calls) {
       const write: Rewrite["write"] = (out, copy) => {
@@ -187,7 +198,13 @@ export function writeState(out: Splice, component: ComponentModel, copy = (range
 export function writeDerived(out: Splice, component: ComponentModel, source: string): void {
   for (const derived of component.derived) {
     if (derived.reads.length === 0 || derived.inlined) continue;
-    if (derived.shared.length > 0) out.insert(`${indent}let $c_${derived.names[0]};\n`);
+    if (derived.kept) {
+      const [name] = derived.names;
+      out.insert(`${indent}let $c_${name};\n${indent}const $d_${name} = () => ($c_${name} ||= [`, derived.declaration.start);
+      copyCode(out, component, source, derived.expression);
+      out.insert("])[0];\n");
+      continue;
+    }
     derived.names.forEach((name, index) => {
       if (!derived.reads.some((read) => read.name === index)) return;
       out.insert(`${indent}const $d_${name} = () => (`, derived.declaration.start);
@@ -195,6 +212,18 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
       out.insert(`)${derived.accessors[index] ?? ""};\n`);
     });
   }
+}
+
+// The kept values that a change of this pass makes old. A row has no mask, and what it reads of its item is no state.
+export function writeDrops(out: Splice, component: ComponentModel, isMasked: boolean, isRow: boolean, depth: string): void {
+  const every = component.states.reduce((all, { bit }) => all | (1 << bit), 0);
+  const drops = new Map<number, string[]>();
+  for (const { kept, mask, names } of component.derived) {
+    if (!kept || (mask === 0 && !isRow)) continue;
+    const by = isMasked && (mask & every) !== every ? mask : 0;
+    drops.set(by, [...(drops.get(by) ?? []), `$c_${names[0]} = `]);
+  }
+  for (const [mask, dropped] of drops) out.insert(`${depth}${mask === 0 ? "" : `if ($mask & ${mask}) `}${dropped.join("")}0;\n`);
 }
 
 export function writeClientFunctions(out: Splice, component: ComponentModel, source: string): void {
