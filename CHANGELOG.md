@@ -9,6 +9,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - With `urls: "file"`, a link to a file such as `/feed.xml` or `/docs/start.md` is kept where a page like `[slug].tsx` could have that address. It became `/feed.xml.html`.
 - `.md` files are served as `text/markdown`.
 - A build writes its files several at a time.
+- A component may pass on a value that depends on whether it was given a handler, `const chosen = $derived(onPick ? value : own)` and `<Part text={chosen} />`. It was refused as state that arrives "by a way the compiler does not follow".
 
 ## 0.4.0 (2026-12-28)
 
