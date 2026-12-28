@@ -2,7 +2,7 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
-## Unreleased
+## 0.5.0 (2026-12-28)
 
 - A file that is no page takes a `[param]`: `src/pages/docs/[...path].md.ts` and `src/pages/r/[style]/[item].json.ts` build one file for each entry of their `paths`, under the rules and with the errors of a page. The function gets `params` and `props` beside `routes` and `site`. Until now the build wrote one file whose name held the brackets.
 - A `.ts` file with a param and no second ending, such as `[...path].ts`, is no route. It built a file called `[...path]`.
