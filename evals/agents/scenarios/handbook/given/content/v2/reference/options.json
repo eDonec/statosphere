@@ -1,0 +1,272 @@
+[
+  {
+    "name": "name",
+    "type": "string",
+    "required": true,
+    "description": "The name of the flow, used in the log and for its state."
+  },
+  {
+    "name": "schedule",
+    "type": "string",
+    "required": false,
+    "description": "A cron expression in UTC. Without one the flow runs once."
+  },
+  {
+    "name": "strict",
+    "type": "boolean",
+    "required": false,
+    "description": "Stops at the first record that a step refuses.",
+    "default": false
+  },
+  {
+    "name": "source",
+    "type": "object",
+    "required": true,
+    "description": "Where records come from.",
+    "options": [
+      {
+        "name": "kind",
+        "type": "\"postgres\" | \"mysql\" | \"http\" | \"file\"",
+        "required": true,
+        "description": "The kind of system."
+      },
+      {
+        "name": "url",
+        "type": "string",
+        "required": false,
+        "description": "The address, for databases and HTTP."
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "required": false,
+        "description": "What to read from a database. `:checkpoint` stands for the last one."
+      },
+      {
+        "name": "path",
+        "type": "string",
+        "required": false,
+        "description": "The file to read."
+      },
+      {
+        "name": "batch",
+        "type": "number",
+        "required": false,
+        "description": "Records in one read.",
+        "default": 500
+      },
+      {
+        "name": "timeout",
+        "type": "duration",
+        "required": false,
+        "description": "How long one read may take.",
+        "default": "30s"
+      },
+      {
+        "name": "auth",
+        "type": "object",
+        "required": false,
+        "description": "How to sign in.",
+        "options": [
+          {
+            "name": "user",
+            "type": "string",
+            "required": false,
+            "description": "The user."
+          },
+          {
+            "name": "password",
+            "type": "string",
+            "required": false,
+            "description": "The password. Name a variable, never the text."
+          },
+          {
+            "name": "token",
+            "type": "string",
+            "required": false,
+            "description": "A token, for HTTP."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "target",
+    "type": "object",
+    "required": true,
+    "description": "Where records go.",
+    "options": [
+      {
+        "name": "kind",
+        "type": "\"postgres\" | \"mysql\" | \"http\" | \"file\"",
+        "required": true,
+        "description": "The kind of system."
+      },
+      {
+        "name": "url",
+        "type": "string",
+        "required": false,
+        "description": "The address, for databases and HTTP."
+      },
+      {
+        "name": "table",
+        "type": "string",
+        "required": false,
+        "description": "The table to write."
+      },
+      {
+        "name": "path",
+        "type": "string",
+        "required": false,
+        "description": "The file to write."
+      },
+      {
+        "name": "mode",
+        "type": "\"append\" | \"replace\" | \"merge\"",
+        "required": false,
+        "description": "What happens to what is there.",
+        "default": "append"
+      },
+      {
+        "name": "key",
+        "type": "string[]",
+        "required": false,
+        "description": "The columns that make a record unique, for `merge`."
+      },
+      {
+        "name": "parallel",
+        "type": "number",
+        "required": false,
+        "description": "Writes at the same time.",
+        "default": 4
+      }
+    ]
+  },
+  {
+    "name": "retry",
+    "type": "object",
+    "required": false,
+    "description": "What to do when a write fails.",
+    "options": [
+      {
+        "name": "limit",
+        "type": "number",
+        "required": false,
+        "description": "Tries before a record is a dead letter.",
+        "default": 5
+      },
+      {
+        "name": "base",
+        "type": "duration",
+        "required": false,
+        "description": "The first wait.",
+        "default": "1s"
+      },
+      {
+        "name": "max",
+        "type": "duration",
+        "required": false,
+        "description": "The longest wait.",
+        "default": "60s"
+      },
+      {
+        "name": "on",
+        "type": "object",
+        "required": false,
+        "description": "Which failures count.",
+        "options": [
+          {
+            "name": "status",
+            "type": "number[]",
+            "required": false,
+            "description": "HTTP statuses.",
+            "default": [
+              429,
+              503
+            ]
+          },
+          {
+            "name": "network",
+            "type": "boolean",
+            "required": false,
+            "description": "Broken connections.",
+            "default": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "state",
+    "type": "object",
+    "required": false,
+    "description": "Where Weir keeps its state.",
+    "options": [
+      {
+        "name": "path",
+        "type": "string",
+        "required": false,
+        "description": "The folder.",
+        "default": ".weir"
+      },
+      {
+        "name": "keep",
+        "type": "duration",
+        "required": false,
+        "description": "How long moved records are remembered.",
+        "default": "30d"
+      }
+    ]
+  },
+  {
+    "name": "log",
+    "type": "object",
+    "required": false,
+    "description": "What the log holds.",
+    "options": [
+      {
+        "name": "level",
+        "type": "\"error\" | \"warn\" | \"info\" | \"debug\"",
+        "required": false,
+        "description": "How much is written.",
+        "default": "info"
+      },
+      {
+        "name": "format",
+        "type": "\"text\" | \"json\"",
+        "required": false,
+        "description": "The form of a line.",
+        "default": "text"
+      },
+      {
+        "name": "file",
+        "type": "string",
+        "required": false,
+        "description": "A file beside the terminal."
+      },
+      {
+        "name": "redact",
+        "type": "string[]",
+        "required": false,
+        "description": "Fields that never show in the log.",
+        "default": [
+          "password",
+          "token"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "workers",
+    "type": "number",
+    "required": false,
+    "description": "How many run steps.",
+    "default": 1
+  },
+  {
+    "name": "steps",
+    "type": "string[]",
+    "required": false,
+    "description": "Modules with steps, in order."
+  }
+]

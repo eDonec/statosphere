@@ -95,6 +95,7 @@ export type {
   CallExpression,
   Expression,
   Identifier,
+  ImportSpecifier,
   ObjectLiteralExpression,
   PropertyAccessExpression,
   ReturnStatement,
@@ -160,6 +161,7 @@ export {
   isParenthesizedExpression,
   isPostfixUnaryExpression,
   isNumericLiteral,
+  isNamespaceImport,
   isPrefixUnaryExpression,
   isPropertyAccessExpression,
   isPropertyAssignment,
@@ -293,11 +295,11 @@ export function runeOf(node: Node): Rune | undefined {
 }
 
 // Whether a node makes its component live: a rune with client code, or an event handler on a tag `onHost` accepts.
-export function isLiveSyntax(node: Node, onHost: (opening: JsxTagged) => boolean): boolean {
+export function isLiveSyntax(node: Node, onHost: (opening: JsxTagged) => boolean, imported?: ReadonlySet<string>): boolean {
   const rune = runeOf(node);
   if (rune === "$state" || rune === "$effect" || rune === "$client" || rune === "$resource") return true;
   if (!isTsJsxAttribute(node) || !isHandlerName(jsxAttributeName(node))) return false;
-  return onHost(node.parent.parent as JsxTagged) ? handlerAt(attributeValue(node)) === undefined : handlerIn(node).written;
+  return onHost(node.parent.parent as JsxTagged) ? handlerAt(attributeValue(node)) === undefined : handlerIn(node, imported).written;
 }
 
 export const isHandlerName = (name: string): boolean => /^on/i.test(name);
@@ -371,8 +373,22 @@ export function handlerAt(given: Node | undefined): string | undefined {
 const isNoFunction = (node: Node, value: Node | undefined): boolean =>
   isBinaryExpression(node) || isPrefixUnaryExpression(node) || isStringLiteral(node) || isNumericLiteral(node) || node.kind === SyntaxKind.TrueKeyword || (value !== undefined && ["$state", "$derived"].includes(runeOf(unwrap(value)) ?? ""));
 
-// The handlers an `on*` attribute of a component may give: functions written in the component, and props of its own. Beside a value, what a prop holds is told by what the parents pass.
-export function handlerIn(attribute: JsxAttribute): { written: boolean; props: readonly string[]; functions: readonly Node[]; isValue: boolean } {
+const isFunctionNode = (node: Node | undefined): boolean => node !== undefined && (isFunctionDeclaration(node) || isFunctionValue(node));
+
+// The names of a module that hold a function, as far as its own text tells.
+export function moduleFunctions(tree: SourceFile): ReadonlySet<string> {
+  const names = tree.statements.flatMap((statement) => (isFunctionDeclaration(statement) && statement.name !== undefined ? [statement.name.text] : []));
+  return new Set([...names, ...moduleConstants(tree).flatMap(({ name, declaration, value }) => (isFunctionNode(value) && (declaration.parent.flags & NodeFlags.Const) !== 0 ? [name] : []))]);
+}
+
+export function exportedFunctions(tree: SourceFile): ReadonlySet<string> {
+  const own = moduleFunctions(tree);
+  return new Set([...ownExports(tree)].flatMap(([name, target]) => ((typeof target === "string" ? own.has(aliasedName(tree, target)) : isFunctionNode(target)) ? [name] : [])));
+}
+
+// The handlers an `on*` attribute of a component may give: functions written in the component or the module, imports that `imported` names as functions, and props of its own. `unknown` holds the other names of the module. Beside a value, what a prop holds is told by what the parents pass.
+export function handlerIn(attribute: JsxAttribute, imported: ReadonlySet<string> | undefined): { written: boolean; props: readonly string[]; functions: readonly Node[]; unknown: readonly string[]; isValue: boolean } {
+  const unknown: string[] = [];
   const props: string[] = [];
   const functions: Node[] = [];
   let isValue = false;
@@ -387,6 +403,10 @@ export function handlerIn(attribute: JsxAttribute): { written: boolean; props: r
       const declaration = isIdentifier(owner) ? declarationAround(owner) : undefined;
       const value = declaration !== undefined && isVariableDeclaration(declaration) ? declaration.initializer : undefined;
       if (owner === node ? (declaration !== undefined && isFunctionDeclaration(declaration)) || isFunctionValue(value) : value !== undefined && runeOf(unwrap(value)) === "$resource") functions.push(node);
+      else if (isIdentifier(node) && declaration === undefined) {
+        if (imported?.has(node.text) === true || moduleFunctions(node.getSourceFile()).has(node.text)) functions.push(node);
+        else unknown.push(node.text);
+      }
       const prop = handlerAt(node);
       if (prop !== undefined) props.push(prop);
       isValue ||= isNoFunction(node, value);
@@ -394,7 +414,7 @@ export function handlerIn(attribute: JsxAttribute): { written: boolean; props: r
   };
   const value = isHandlerProp(jsxAttributeName(attribute)) ? attributeValue(attribute) : undefined;
   if (value !== undefined) visit(value);
-  return { written: functions.length > 0, props, functions, isValue };
+  return { written: functions.length > 0, props, functions, unknown, isValue };
 }
 
 // The `on*` props that the client code of a component calls, or that are the handler of a host element, with how each is read.
@@ -556,6 +576,16 @@ export function allImports(tree: SourceFile): readonly string[] {
     return undefined;
   });
   return [...specifiers];
+}
+
+export function importSpecifiers(tree: SourceFile): Node[] {
+  const found: Node[] = [];
+  walk(tree, (node) => {
+    const specifier = isImportDeclaration(node) || isExportDeclaration(node) ? node.moduleSpecifier : isCallExpression(node) && node.expression.kind === SyntaxKind.ImportKeyword ? node.arguments[0] : undefined;
+    if (specifier !== undefined && isStringLiteral(specifier)) found.push(specifier);
+    return undefined;
+  });
+  return found;
 }
 
 export function importSpecifierAt(tree: SourceFile, start: number): string | undefined {

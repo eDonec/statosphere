@@ -1,6 +1,8 @@
 import type { Analysis } from "../../compiler/analyse/index.ts";
 import type { ComponentModel, MarkedElement } from "../../compiler/analyse/model.ts";
 import { fieldsOf } from "../../build/report.ts";
+import type { DiagnosticCode } from "../../compiler/diagnostics/index.ts";
+import { guideCommand } from "../../compiler/diagnostics/print.ts";
 import { emitClient } from "../../compiler/emit-client/index.ts";
 import type { Flags } from "../args.ts";
 import type { Io } from "../main.ts";
@@ -63,7 +65,12 @@ export async function explain(cwd: string, names: readonly string[], flags: Flag
     io.err(`stato explain takes one name, a component's or <file>#<name>, got ${names.length}.`);
     return 1;
   }
-  const server = await compileSite(cwd, flags.config, io, { types: false });
+  if (/^ss\d{4}$/i.test(name)) {
+    io.err(`${name.toUpperCase()} is the code of a diagnostic, not a component. Run ${guideCommand(name.toUpperCase() as DiagnosticCode)}.`);
+    return 1;
+  }
+  const { server, found: problems } = await compileSite(cwd, flags.config, { types: false });
+  for (const { text } of problems) io.err(text);
   if (server === undefined) return 1;
 
   const all = [...server.models.values()].flatMap((analysis) => analysis.model.components.map((component): Found => ({ analysis, component })));

@@ -7,7 +7,7 @@
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-context.sh\"",
             "shell": "bash",
-            "statusMessage": "Loading the SPEC.md frame and Architecture.md into context"
+            "statusMessage": "Listing the sections of SPEC.md"
           }
         ]
       }

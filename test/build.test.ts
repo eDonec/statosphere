@@ -1784,10 +1784,10 @@ describe("stato check", () => {
     assert.ok(!existsSync(join(root, "dist")));
   });
 
-  test("refuses a flag other than --config", async () => {
+  test("refuses a flag that does nothing for it", async () => {
     const root = reference("check-flag");
-    const { code, text } = await check(root, "--report", "json");
+    const { code, text } = await check(root, "--sourcemap");
     assert.equal(code, 1);
-    assert.match(text, /--report/);
+    assert.match(text, /--sourcemap/);
   });
 });

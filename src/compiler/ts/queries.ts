@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { ObjectFlags, type Type, TypeFlags } from "typescript/sync";
+import { ObjectFlags, type ObjectType, type Type, TypeFlags } from "typescript/sync";
 import type { Session, TypeProperties } from "./session.ts";
 
 export type { Type } from "typescript/sync";
@@ -14,24 +14,37 @@ export interface Queries {
   tags(types: readonly Type[]): readonly TagKind[];
   // `property` accepts `undefined`, which JSON leaves out of an object.
   serialisable(type: Type, property?: boolean): Verdict;
+  // The first part of a type that JSON cannot hold: where it is, and its type, or none for an array or object below the third level.
+  obstacle(type: Type, property?: boolean): Obstacle | undefined;
   // Of a serialisable type: whether every value has about the same size as JSON, with no `string` and no array in it.
   bounded(type: Type): boolean;
   literals(type: Type): readonly string[] | undefined;
+  // Whether the key is a number and the base an array, so that the read is of one item.
+  picksItem(base: Type, key: Type): boolean;
   shape(type: Type): Shape;
   // The type of a property, which may then be asked about like a primed one.
   member(type: Type, name: string): Type | undefined;
   // Whether every value is a string, a number, a boolean, `null` or `undefined`.
   plain(type: Type): boolean;
+  // Whether every value is a string or a number, so that it can name a row.
+  names(type: Type, field?: string): boolean;
   holdsHtml(type: Type): boolean;
   rendersHtml(type: Type): boolean;
 }
 
+export interface Obstacle {
+  path: string;
+  type: Type | undefined;
+}
+
 interface Known {
   members: readonly Type[] | undefined;
+  parts: readonly Type[] | undefined;
   elements: readonly Type[] | undefined;
   object: TypeProperties | undefined;
 }
 
+const nothing: Known = { members: undefined, parts: undefined, elements: undefined, object: undefined };
 const maxDepth = 3;
 const accepted =
   TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.EnumLike;
@@ -45,6 +58,12 @@ function pathKey(path: string): string {
 
 function isLibraryFile(path: string): boolean {
   return /(^|\/)lib\.[^/]*\.d\.ts$/.test(pathKey(path));
+}
+
+// An object JSON cannot hold whatever its properties are. `Pick` and the like are declared in a library file, and what they make is plain.
+function isForeign(type: ObjectType, { signatures, declaredIn }: TypeProperties): boolean {
+  if (signatures !== 0 || (type.objectFlags & ObjectFlags.Class) !== 0) return true;
+  return declaredIn !== undefined && isLibraryFile(declaredIn) && (type.objectFlags & ObjectFlags.Mapped) === 0;
 }
 
 function worst(verdicts: readonly Verdict[]): Verdict {
@@ -72,7 +91,8 @@ export function createQueries(session: Session): Queries {
     const structured = members === undefined && (type.flags & TypeFlags.Object) !== 0;
     const elements = structured ? session.elementTypes(type) : undefined;
     const object = structured && elements === undefined ? session.properties(type) : undefined;
-    const fetched = { members, elements, object };
+    const parts = session.intersectionMembers(type);
+    const fetched = { members, parts, elements, object };
     known.set(type.id, fetched);
     return fetched;
   };
@@ -84,6 +104,7 @@ export function createQueries(session: Session): Queries {
       return worst((about(type).members ?? []).map((member) => verdict(member, depth, property)));
     }
     if ((type.flags & accepted) !== 0) return "yes";
+    if ((type.flags & TypeFlags.Intersection) !== 0) return worst((about(type).parts ?? []).map((part) => verdict(part, depth, property)));
     if (!type.isObjectType()) return "no";
     const { elements, object } = about(type);
     if (elements !== undefined) {
@@ -94,10 +115,27 @@ export function createQueries(session: Session): Queries {
     const declaredIn = object.declaredIn === undefined ? undefined : pathKey(object.declaredIn);
     if (declaredIn === pathKey(htmlFile)) return "html";
     if (object.members.some((member) => member.name === "then")) return "promise";
-    if (object.signatures !== 0 || (type.objectFlags & ObjectFlags.Class) !== 0) return "no";
-    if (declaredIn !== undefined && isLibraryFile(declaredIn)) return "no";
+    if (isForeign(type, object)) return "no";
     if (depth === maxDepth) return "no";
-    return worst(object.members.map((member) => verdict(member.type, depth + 1, true)));
+    return worst([...object.members.map((member) => verdict(member.type, depth + 1, true)), ...object.indexed.map((value) => verdict(value, depth + 1, true))]);
+  };
+
+  const obstacleIn = (type: Type, depth: number, property: boolean, path: string): Obstacle | undefined => {
+    if (verdict(type, depth, property) === "yes") return undefined;
+    const firstOf = (inner: readonly Type[], below: number, isProperty: boolean, pathOf: (index: number) => string): Obstacle | undefined => {
+      const index = inner.findIndex((one) => verdict(one, below, isProperty) !== "yes");
+      return index === -1 ? undefined : obstacleIn(inner[index] as Type, below, isProperty, pathOf(index));
+    };
+    const { members, parts, elements, object } = (type.flags & (TypeFlags.UnionOrIntersection | TypeFlags.Object)) === 0 ? nothing : about(type);
+    const same = members ?? parts;
+    if (same !== undefined) return firstOf(same, depth, property, () => path);
+    if (elements === undefined && (object === undefined || isForeign(type as ObjectType, object))) return { path, type };
+    if (depth === maxDepth) return { path, type: undefined };
+    return (
+      firstOf(elements ?? [], depth + 1, false, () => `${path}[]`) ??
+      firstOf(object?.members.map((member) => member.type) ?? [], depth + 1, true, (index) => `${path}.${object?.members[index]?.name}`) ??
+      firstOf(object?.indexed ?? [], depth + 1, true, () => `${path}[…]`)
+    );
   };
 
   const mayBeComponent = (member: Type): boolean => {
@@ -128,11 +166,20 @@ export function createQueries(session: Session): Queries {
     return "general";
   };
 
+  const isName = (type: Type | undefined, field: string | undefined): boolean => {
+    if (type === undefined) return false;
+    const found = known.get(type.id);
+    if ((type.flags & TypeFlags.Union) !== 0) return found?.members?.every((member) => isName(member, field)) ?? false;
+    if (field !== undefined) return isName(found?.object?.members.find(({ name }) => name === field)?.type, undefined);
+    return (type.flags & (TypeFlags.StringLike | TypeFlags.NumberLike)) !== 0;
+  };
+
   const boundedType = (type: Type, depth: number): boolean => {
     if ((type.flags & TypeFlags.Union) !== 0) return (about(type).members ?? []).every((member) => boundedType(member, depth));
+    if ((type.flags & TypeFlags.Intersection) !== 0) return (about(type).parts ?? []).every((part) => boundedType(part, depth));
     if (!type.isObjectType()) return (type.flags & TypeFlags.StringLike) === 0 || type.isStringLiteralType();
     const { object } = about(type);
-    return object !== undefined && depth < maxDepth && object.members.every((member) => boundedType(member.type, depth + 1));
+    return object !== undefined && depth < maxDepth && object.indexed.length === 0 && object.members.every((member) => boundedType(member.type, depth + 1));
   };
 
   const plainType = (type: Type): boolean =>
@@ -166,6 +213,10 @@ export function createQueries(session: Session): Queries {
       current();
       return verdict(type, 0, property);
     },
+    obstacle(type, property = false) {
+      current();
+      return obstacleIn(type, 0, property, "");
+    },
     bounded(type) {
       current();
       return boundedType(type, 0);
@@ -173,6 +224,12 @@ export function createQueries(session: Session): Queries {
     literals(type) {
       current();
       return literalsOf((type.flags & TypeFlags.Union) === 0 ? [type] : (about(type).members ?? []));
+    },
+    picksItem(base, key) {
+      current();
+      const each = (type: Type): readonly Type[] => ((type.flags & TypeFlags.Union) === 0 ? [type] : (about(type).members ?? []));
+      const arrays = each(base).filter((type) => (type.flags & (TypeFlags.Undefined | TypeFlags.Null)) === 0);
+      return each(key).every((type) => (type.flags & TypeFlags.NumberLike) !== 0) && arrays.length > 0 && arrays.every((type) => type.isObjectType() && about(type).elements !== undefined);
     },
     shape(type) {
       current();
@@ -186,6 +243,10 @@ export function createQueries(session: Session): Queries {
     plain(type) {
       current();
       return plainType(type);
+    },
+    names(type, field) {
+      current();
+      return isName(type, field);
     },
     holdsHtml(type) {
       current();

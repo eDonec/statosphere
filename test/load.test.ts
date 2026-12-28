@@ -73,7 +73,7 @@ after(() => emitter.close());
 const root = join(repoRoot, ".tmp", "load-analyse");
 const facts = (file: string): Record<string, Liveness | undefined> =>
   Object.fromEntries(
-    [...linkFacts(join(root, file), { factsOf: (path) => moduleFacts(emitter.session.tree(path)), fileOf: (specifier, from) => join(from, "..", specifier), followedOf: () => new Map() })].map(([name, fact]) => [name, fact.kind === "component" ? fact.liveness : undefined] as const).sort(),
+    [...linkFacts(join(root, file), { factsOf: (path) => moduleFacts(emitter.session.tree(path)), fileOf: (specifier, from) => join(from, "..", specifier), followedOf: () => new Map() })].flatMap(([name, fact]) => (fact.kind === "component" ? [[name, fact.liveness] as const] : [])).sort(),
   );
 
 describe("the facts of a module", () => {
@@ -133,7 +133,7 @@ describe("load and use", () => {
   ] as const) {
     test(`refused by position: ${name}`, () => {
       assert.throws(
-        () => emitter.emit(`${name}.tsx`),
+        () => emitter.refuse(`${name}.tsx`),
         (error: Error) => error.message.startsWith(`${name}.tsx:`) && error.message.endsWith(`: ${what} ${none}`),
       );
     });

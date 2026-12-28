@@ -36,13 +36,14 @@ import type { Names } from "./captures.ts";
 import { callsMask, maskOf } from "./classify.ts";
 import { inputType, isControl } from "./controls.ts";
 import { placeInFlush } from "./flush.ts";
-import { type BindingSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, rootedComponents, type Work } from "./index.ts";
+import { failedIn, readsFailed } from "./failed.ts";
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
 import { isState, passedTo } from "./live-props.ts";
 import { stateOf } from "./resource.ts";
-import { holdBindings } from "./spreads.ts";
+import { holdBindings, refuseFileValue } from "./spreads.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
 
 const unwrappable: ReadonlySet<string> = new Set(["option", "textarea", "title"]);
@@ -57,12 +58,39 @@ export function checkReserved(work: Work): void {
   });
 }
 
+export function refuseBuildAttribute(work: Work, attribute: JsxAttribute): never {
+  const name = jsxAttributeName(attribute);
+  return refuse(
+    work,
+    attribute,
+    `State read in the \`${name}\` attribute, which only the build evaluates,`,
+    name === "key" ? "The build writes the key once, and it names the same component for as long as it exists." : name === "use" ? "A behaviour starts once, with the values the build gives it." : "The build decides when a script starts, before there is any state.",
+    name === "load"
+      ? 'Write one of the literals, such as `load="visible"`. To show something later, put a condition around it: `{open && <Panel />}`.'
+      : name === "use"
+        ? "Give the behaviour values that do not change, or follow the state in `$effect(() => { … })` with a `$ref` to the element."
+        : "Take the key from a value of the build, such as `key={item.id}`.",
+  );
+}
+
 function refuseClass(work: Work, node: Node): never {
-  return refuse(work, node, "A `class` binding that is not a string or an array or object literal of class names");
+  return refuse(
+    work,
+    node,
+    "A `class` binding that is not a string or an array or object literal of class names",
+    "The compiler writes one statement for each class name, so it has to see the names.",
+    'Write a string, `class={open ? "menu open" : "menu"}`, or an object of conditions, `class={{ menu: true, open: count > 0 }}`. In an array each entry is a literal name or `test && "name"`.',
+  );
 }
 
 function refuseStyle(work: Work, node: Node): never {
-  return refuse(work, node, "A `style` binding that is not a string or an object literal of plain entries");
+  return refuse(
+    work,
+    node,
+    "A `style` binding that is not a string or an object literal of plain entries",
+    "The compiler writes one statement for each property, so it has to see the names.",
+    `Write the properties in place, \`style={{ width: \`\${size}px\`, "--gap": gap }}\`, with no spread, method or computed name, or give one string.`,
+  );
 }
 
 function isClassArrayEntry(entry: Node): boolean {
@@ -129,7 +157,15 @@ function checkScript(work: Work, expression: JsxExpression): void {
   const inText = isJsxElement(parent);
   if (!inText && !(isJsxAttribute(parent) && scriptUrls.has(jsxAttributeName(parent).toLowerCase()))) return;
   const opening = inText ? parent.openingElement : (parent.parent.parent as JsxTagged);
-  if (hostNames(work.tags, opening)?.includes("script") === true) refuse(work, inText ? expression : parent, "A binding on a `<script>` element");
+  if (hostNames(work.tags, opening)?.includes("script") === true) {
+    refuse(
+      work,
+      inText ? expression : parent,
+      "A binding on a `<script>` element",
+      "A script runs once, when the page loads, and one that follows state could run whatever text the state holds.",
+      `Put the code in \`$effect(() => { … })\`, or load a script when it is needed with \`$client(async () => { await import("…"); })\`.`,
+    );
+  }
 }
 
 function insideHead(work: Work, expression: Node, heads: ReadonlySet<string>): boolean {
@@ -148,55 +184,74 @@ function reportHead(work: Work, names: Names, expression: JsxExpression): void {
 export function findBindings(work: Work, names: Names): readonly Node[] {
   const nodes: Node[] = [];
   const heads = headImportNames(work.input.tree);
-  for (const component of liveComponents(work)) {
+  for (const component of rootedComponents(work)) {
     const { syntax } = component;
-    for (const found of syntax.bindings) {
+    for (const found of syntax.bindings) attempt(() => {
       const { expression } = found;
+      if (readsFailed(names, expression) || failedIn(component, expression)) return;
       if (heads.size > 0 && insideHead(work, expression, heads)) {
         reportHead(work, names, expression);
-        continue;
+        return;
       }
       if (found.branch !== undefined) {
         checkBranchPosition(work, component, expression);
-        continue;
+        return;
       }
       if (found.list !== undefined || found.clientList !== undefined) {
         checkListPosition(work, component, expression, found.list === undefined ? "A client list" : "A projection");
-        continue;
+        return;
       }
-      if (found.key === true) continue;
+      if (found.key === true) return;
       if (found.bare === true) {
         add(component, nodes, found, { kind: "part", prop: undefined }, expression, 0);
-        continue;
+        return;
       }
       checkScript(work, expression);
       const value = expression.expression as Expression;
       const parent = expression.parent;
       if (found.pass !== undefined) {
         addPass(component, nodes, found, parent as JsxAttribute, value);
-        continue;
+        return;
       }
       if (found.part !== undefined) {
         add(component, nodes, found, { kind: "part", prop: jsxAttributeName(parent as JsxAttribute) }, value, found.reads);
-        continue;
+        return;
       }
       if (isJsxAttribute(parent)) {
         const opening = parent.parent.parent as JsxTagged;
         const name = jsxAttributeName(parent);
         const lower = name.toLowerCase();
-        if (name === "use" || name === "load") refuse(work, parent, `State read in the \`${name}\` attribute, which only the build evaluates,`);
+        if (name === "use" || name === "load") refuseBuildAttribute(work, parent);
         const tags = hostNames(work.tags, opening) ?? [];
         const control = oneAnswer(work, opening, (name) => isControl(name, lower), `\`${lower}\` bound to state`);
-        if (control === undefined) continue;
+        if (control === undefined) return;
         if (control) {
           if (found.inRow !== undefined && work.input.part === undefined) checkRowControl(work, names, parent, value);
           const bound = stateOf(names, unwrap(value));
-          if (bound?.local !== undefined && bound.origin === undefined) refuse(work, parent, `\`${lower}\` bound to a member of a resource alone`);
-          if (lower === "value" && inputType(opening) === "file") refuse(work, parent, "`value` bound to state on a file input, which a page may not set,");
+          if (bound?.local !== undefined && bound.origin === undefined) {
+            refuse(
+              work,
+              parent,
+              `\`${lower}\` bound to a member of a resource alone`,
+              "What the visitor enters is written back to the state behind a control, and a resource is only read.",
+              lower === "checked"
+                ? `Keep the choice in a \`$state\` of its own that a handler sets, or bind an expression: \`checked={${value.getText()} === true}\`.`
+                : `Keep the text in a \`$state\` of its own that a handler sets, or bind an expression: \`value={${value.getText()} ?? ""}\`.`,
+            );
+          }
+          if (lower === "value" && inputType(opening) === "file") refuseFileValue(work, parent);
           add(component, nodes, { ...found, control }, { kind: "property", name: lower }, value, found.reads);
-          continue;
+          return;
         }
-        if (lower === "srcdoc") refuse(work, parent, found.inRow === undefined ? "An `srcdoc` attribute bound to state" : "An `srcdoc` attribute filled in a client-list row");
+        if (lower === "srcdoc") {
+          refuse(
+            work,
+            parent,
+            found.inRow === undefined ? "An `srcdoc` attribute bound to state" : "An `srcdoc` attribute filled in a client-list row",
+            "`srcdoc` is a whole document as text, and client code writes no HTML from text.",
+            `Make the document a page of the site and bind its address: \`src={\`/preview/\${id}/\`}\`.`,
+          );
+        }
         const inner = unwrap(value);
         if (tags.some((name) => isUrlAttribute(lower, name))) {
           add(component, nodes, found, { kind: "url", name: lower, media: tags.every((name) => isMediaUrl(lower, name)) }, value, found.reads);
@@ -211,23 +266,29 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         } else {
           add(component, nodes, found, { kind: "attribute", name }, value, found.reads);
         }
-        continue;
+        return;
       }
       if (!isJsxElement(parent)) {
-        refuse(work, expression, "A text binding that is not a child of a host element or of a component");
+        refuse(work, expression, "A text binding that is not a child of a host element or of a component", "The browser finds the text by the element around it, and a fragment is none.", `Put an element around it: \`<span>${expression.getText()}</span>\`.`);
       }
       const host = isHostElement(work.tags, parent.openingElement);
       if (!host || significant(parent.children).length !== 1) {
         const tag = jsxTagName(parent.openingElement);
         const bare = host && oneAnswer(work, parent.openingElement, (name) => unwrappable.has(name), found.inRow === undefined ? "text bound to state beside other children" : "text filled beside other children");
-        if (bare === undefined) continue;
+        if (bare === undefined) return;
         if (bare || !isHtml(work, expression, component.syntax.rootElement as HostElement)) {
-          refuse(work, expression, `A text binding that needs a \`<span>\` wrapper in \`<${tag}>\``);
+          refuse(
+            work,
+            expression,
+            `A text binding that needs a \`<span>\` wrapper in \`<${tag}>\``,
+            "A text beside other children is found by a `<span>` the compiler puts around it, which cannot stand here.",
+            `Make it the only child of \`<${tag}>\`, with the rest of the text in one template literal: \`<${tag}>{\`Total: \${${(value as Node).getText()}}\`}</${tag}>\`.`,
+          );
         }
         found.element = expression;
       }
       add(component, nodes, found, { kind: "text" }, value, found.reads);
-    }
+    });
     nodes.push(...holdBindings(work, component));
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);
     for (const { bindings } of component.lists) bindings.sort((a, b) => placeInFlush(component, a) - placeInFlush(component, b));
@@ -248,27 +309,41 @@ function attributeTarget(name: string, tags: readonly string[], html: boolean, s
 }
 
 export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
-  for (const component of liveComponents(work)) {
+  for (const component of rootedComponents(work)) {
     const root = component.syntax.rootElement as HostElement;
-    for (const [binding, found] of component.syntax.bindingFor) {
+    for (const [binding, found] of component.syntax.bindingFor) attempt(() => {
       const node = found.value ?? (found.expression.expression as Node);
       const { held } = binding;
       const given = types.get(node);
       const type = held === undefined || binding.target.kind === "pass" || given === undefined ? given : work.input.queries.member(given, held.prop);
       binding.shape = type === undefined ? "general" : work.input.queries.shape(type);
       const { target, shape } = binding;
-      if (target.kind === "text" && found.inRow !== undefined && !isRowText(work, node, type)) continue;
+      if (target.kind === "text" && found.inRow !== undefined && !isRowText(work, node, type)) return;
       if (target.kind === "text" && shape !== "string" && shape !== "number") {
-        refuse(work, node, "A text binding whose type is not `string` or `number`");
+        refuse(
+          work,
+          node,
+          "A text binding whose type is not `string` or `number`",
+          `The browser writes this text itself, and \`${node.getText()}\` has the type \`${type === undefined ? "unknown" : work.input.session.typeToString(type)}\`.`,
+          `Make a text of it: \`{${node.getText()} ?? ""}\` where it can be empty, \`{String(${node.getText()})}\` for any other value, or \`{test ? "yes" : "no"}\` for a boolean.`,
+        );
       }
       if (target.kind === "class" && target.form === "string" && shape !== "string") refuseClass(work, node);
       if (target.kind === "style" && target.form === "string" && shape !== "string") refuseStyle(work, node);
       if (target.kind === "attribute") {
         const { parent } = found.expression;
         const opening = (held === undefined ? parent.parent.parent : parent.parent) as JsxTagged;
-        if (held !== undefined && /^(class|style)$/i.test(held.prop) && (type === undefined || !work.input.queries.plain(type))) refuse(work, node, `A spread that holds the live prop \`${held.prop}\`, whose type is not a string${passedTo(work, component.fn, held.prop) || ","}`);
+        if (held !== undefined && /^(class|style)$/i.test(held.prop) && (type === undefined || !work.input.queries.plain(type))) {
+          refuse(
+            work,
+            node,
+            `A spread that holds the live prop \`${held.prop}\`, whose type is not a string${passedTo(work, component.fn, held.prop) || ","}`,
+            `The names in an object or an array for \`${held.prop}\` have to be written on the element.`,
+            `Take \`${held.prop}\` out of the props, \`({ ${held.prop}, ...rest })\`, and write it after the spread as an object literal, or have the parent pass a string.`,
+          );
+        }
         binding.target = attributeTarget(target.name, hostNames(work.tags, opening) ?? [], isHtml(work, found.element, root), shape);
       }
-    }
+    });
   }
 }

@@ -27,6 +27,7 @@ import {
   isShorthandPropertyAssignment,
   isSpreadAssignment,
   isSpreadElement,
+  isVariableDeclaration,
   isVariableStatement,
   isWrapper,
   type JsxAttribute,
@@ -49,20 +50,25 @@ import { awaitIn, type Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import type { LifecycleSyntax } from "./effects.ts";
 import {
+  attempt,
   type BindingSyntax,
   type BodyFunction,
   type ComponentWork,
   contains,
+  guarded,
   type GivenSyntax,
   type HandlerSyntax,
   type HostElement,
   isWithin,
+  leave,
   liveComponents,
   rangeOf,
   refuse,
   reportAt,
+  reportForm,
   type Work,
 } from "./index.ts";
+import { failedIn } from "./failed.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
 import { partForm } from "./parts.ts";
@@ -81,6 +87,7 @@ export type Region =
   | { kind: "jsx"; expression: JsxExpression; nested: boolean }
   | { kind: "derived"; derived: DerivedConstant; nested: boolean }
   | { kind: "state"; state: StateVariable }
+  | { kind: "failed" }
   | { kind: "body"; statement: Statement | undefined; nested: boolean };
 
 function destructuringTarget(node: Node): Node | undefined {
@@ -170,21 +177,40 @@ function bodyFunctions(fn: ComponentFunction): BodyFunction[] {
   return found;
 }
 
+// Reports JSX that is not in the `return` once, whatever is in it. A component with no one `return` has an error already.
+export function outsideReturn(work: Work, component: ComponentWork, node: Node): void {
+  const { returned, failed } = component.syntax;
+  if (returned === undefined || contains(returned, node)) return;
+  let outer = node;
+  for (let current = node; current !== component.fn; current = current.parent) if (isJsxElementLike(current)) outer = current;
+  if (failed.has(outer)) leave();
+  failed.add(outer);
+  const name = isVariableDeclaration(outer.parent) && isIdentifier(outer.parent.name) ? outer.parent.name.text : undefined;
+  refuse(
+    work,
+    node,
+    "A handler or binding on JSX outside the `return` of a live component",
+    "The compiler finds what is live by its place in the returned element.",
+    name === undefined
+      ? "Write this element inside the element that the component returns, or make it a component of its own that takes what it reads as props."
+      : `Write the element where \`{${name}}\` stands in the \`return\`, or make it a component of its own and use that there.`,
+  );
+}
+
 function findHandlerSyntax(work: Work, component: ComponentWork): HandlerSyntax[] {
   const found: HandlerSyntax[] = [];
   const returned = component.syntax.returned;
-  ownNodes(component.fn, (node) => {
+  ownNodes(component.fn, guarded((node) => {
     if (!isJsxAttribute(node) || !/^on/i.test(jsxAttributeName(node))) return undefined;
     const opening = node.parent.parent as JsxTagged;
     if (!isHostElement(work.tags, opening)) return undefined;
-    if (returned === undefined || !contains(returned, node)) {
-      refuse(work, node, "A handler or binding on JSX outside the `return` of a live component");
-    }
+    outsideReturn(work, component, node);
+    if (returned === undefined) return undefined;
     const element = (isJsxSelfClosingElement(opening) ? opening : opening.parent) as HostElement;
     const value = node.initializer !== undefined && isJsxExpression(node.initializer) ? node.initializer.expression : undefined;
     found.push({ attribute: node, element, value });
     return undefined;
-  });
+  }));
   return found;
 }
 
@@ -192,13 +218,14 @@ function findGivenSyntax(work: Work, component: ComponentWork): GivenSyntax[] {
   if (work.input.part !== undefined) return [];
   const found: GivenSyntax[] = [];
   const { returned } = component.syntax;
-  ownNodes(component.fn, (node) => {
+  ownNodes(component.fn, guarded((node) => {
     if (!isJsxAttribute(node) || !isGiven(work, component, node)) return undefined;
-    if (returned === undefined || !contains(returned, node)) refuse(work, node, "A handler or binding on JSX outside the `return` of a live component");
+    outsideReturn(work, component, node);
+    if (returned === undefined) return undefined;
     const opening = node.parent.parent as JsxTagged;
     found.push({ attribute: node, element: isJsxSelfClosingElement(opening) ? opening : opening.parent, value: attributeValue(node) as Node });
     return undefined;
-  });
+  }));
   return found;
 }
 
@@ -221,6 +248,7 @@ export function regionOf(component: ComponentWork, node: Node): Region {
   const { syntax, fn } = component;
   let nested = false;
   for (let current: Node = node; current !== fn; current = current.parent) {
+    if (syntax.failed.has(current)) return { kind: "failed" };
     const handler = syntax.handlers.find((h) => h.value !== undefined && unwrap(h.value) === current);
     if (handler !== undefined && isFunctionLike(current)) return { kind: "handler", handler, node: current, nested };
     const given = syntax.gives.find(({ value }) => value === current);
@@ -232,6 +260,7 @@ export function regionOf(component: ComponentWork, node: Node): Region {
     if (isJsxExpression(current)) {
       const named = syntax.handlers.find((h) => h.attribute.initializer === current);
       if (named !== undefined) return { kind: "handler-value", handler: named };
+      if (failedIn(component, current)) return { kind: "failed" };
       return { kind: "jsx", expression: current, nested };
     }
     for (const [derived, call] of syntax.derivedCalls) {
@@ -390,15 +419,23 @@ export function hostOf(expression: JsxExpression): Node {
 }
 
 function checkBindingRegion(work: Work, component: ComponentWork, expression: JsxExpression, id: Identifier): void {
-  const returned = component.syntax.returned;
-  if (returned === undefined || !contains(returned, expression)) {
-    refuse(work, id, "A handler or binding on JSX outside the `return` of a live component");
-  }
+  outsideReturn(work, component, id);
+  if (component.syntax.returned === undefined) return;
   const parent = expression.parent;
-  if (isJsxAttribute(parent) && jsxAttributeName(parent) === "key") refuse(work, id, "State read in a `key`");
+  if (isJsxAttribute(parent) && jsxAttributeName(parent) === "key") {
+    component.syntax.failed.add(expression);
+    refuse(work, id, "State read in a `key`", "The build writes the key once, and it names the same row for as long as the row exists.", `Take the key from the item alone, such as \`key={item.id}\`, without \`${id.text}\`.`);
+  }
   const found = bindingAt(component, expression, id);
   if (found?.branch === undefined && found?.list === undefined && found?.clientList === undefined && expression.expression !== undefined && holdsJsx(expression.expression)) {
-    refuse(work, id, "A JSX expression that reads state and holds JSX");
+    component.syntax.failed.add(expression);
+    refuse(
+      work,
+      id,
+      "A JSX expression that reads state and holds JSX",
+      "Elements that follow state are a condition with an element on each side, or a `.map()` over a list.",
+      `Write a condition as \`{test && <p>…</p>}\` or \`{test ? <p>…</p> : <b>…</b>}\`, and a list as \`{items.map((item) => <li key={item.id}>…</li>)}\`, where \`items\` is state or a \`$derived\` of it.`,
+    );
   }
 }
 
@@ -412,25 +449,31 @@ function isComponentAttributeValue(work: Work, region: Region, id: Identifier): 
 }
 
 function checkPositions(work: Work, component: ComponentWork, names: Names, reads: readonly Read[]): void {
-  for (const { id, region } of reads) {
+  for (const { id, region } of reads) attempt(() => {
     const target = names.get(id)?.own;
-    if (target === undefined) continue;
+    if (target === undefined || failedIn(component, id)) return;
     const client = isClientRegion(component, region, id);
     if (target.kind === "function") {
-      if (region.kind === "handler-value" || isComponentAttributeValue(work, region, id)) continue;
+      if (region.kind === "handler-value" || isComponentAttributeValue(work, region, id)) return;
       if (!isCallee(id) && !isClientCode(region) && (client || region.kind === "derived" || target.fn.client)) {
-        refuse(work, id, "A client function named as a value in code the build evaluates");
+        refuse(
+          work,
+          id,
+          "A client function named as a value in code the build evaluates",
+          `\`${id.text}\` runs in the browser only, so the build has nothing to pass on.`,
+          `Call it, \`${id.text}()\`, or write the function in place: \`(value) => ${id.text}(value)\`. If the build needs it too, move it to module scope and pass it what it reads.`,
+        );
       }
       if (region.kind === "jsx" && isCallee(id) && target.fn.reads !== 0) checkBindingRegion(work, component, region.expression, id);
-      continue;
+      return;
     }
     if (target.kind === "derived") {
       if (region.kind === "jsx" && target.derived.mask !== 0) checkBindingRegion(work, component, region.expression, id);
-      continue;
+      return;
     }
-    if (target.kind !== "state") continue;
+    if (target.kind !== "state") return;
     if (region.kind === "jsx" && assignmentOf(accessOf(id, target.state)) === undefined) checkBindingRegion(work, component, region.expression, id);
-  }
+  });
 }
 
 function readsLive(component: ComponentWork, names: Names, node: Node, seen: Set<Node>): boolean {
@@ -450,7 +493,16 @@ function findStarts(work: Work, component: ComponentWork, names: Names): void {
   for (const [state, initial] of component.syntax.initials) {
     if (state.origin !== undefined || !readsLive(component, names, initial, new Set())) continue;
     const wait = awaitIn(initial);
-    if (wait !== undefined) refuse(work, wait, "An `await` in a first value that reads a live prop, in a component that may be shown before the prop has a value,");
+    if (wait !== undefined) {
+      reportForm(
+        work,
+        wait,
+        "An `await` in a first value that reads a live prop, in a component that may be shown before the prop has a value,",
+        "The browser computes this first value from the prop, and it cannot wait to show the component.",
+        `Load it with \`const data = $resource(({ signal }) => …);\` and read \`data.value\`, or give \`${state.name}\` a first value that does not wait.`,
+      );
+      continue;
+    }
     component.starts.push(state);
   }
 }
@@ -561,8 +613,27 @@ function keywordOf(statement: Statement): string | undefined {
   return (flags & NodeFlags.Let) !== 0 ? "let" : "var";
 }
 
+// Client code that only a part with an error calls has no other caller to make it client code.
+export function failFunctions(component: ComponentWork, names: Names): void {
+  const { failed } = component.syntax;
+  for (const node of failed) {
+    for (const id of identifiersIn(node)) {
+      const own = names.get(id)?.own;
+      if (own?.kind === "function" && !own.fn.client) failed.add(own.fn.fn);
+    }
+  }
+}
+
+// A list with an error is no list any more, and what stands in it is not reported again.
+function formOf<T>(component: ComponentWork, expression: JsxExpression, read: () => T): T | "reported" {
+  const form = attempt(() => ({ value: read() }));
+  if (form !== undefined && form.value !== "reported") return form.value;
+  component.syntax.failed.add(expression);
+  return "reported";
+}
+
 export function classify(work: Work, names: Names): void {
-  for (const component of liveComponents(work)) {
+  for (const component of liveComponents(work)) attempt(() => {
     const { syntax } = component;
     const reads = ownReads(component, names);
     settleMasks(component, names);
@@ -573,42 +644,42 @@ export function classify(work: Work, names: Names): void {
     for (const { region } of work.input.part === undefined ? reads : []) if (region.kind === "jsx") expressions.add(region.expression);
     const rows: ClientListForm[] = [];
     const passes = new Set<JsxTagged>();
-    for (const expression of expressions) {
-      if (rows.some(({ row }) => contains(row, expression))) continue;
-      const clientList = jsxPlace(work, expression) === "child" ? clientListForm(work, component, names, expression) : undefined;
+    for (const expression of expressions) attempt(() => {
+      if (rows.some(({ row }) => contains(row, expression)) || failedIn(component, expression)) return;
+      const clientList = jsxPlace(work, expression) === "child" ? formOf(component, expression, () => clientListForm(work, component, names, expression)) : undefined;
       if (clientList === "reported") return;
       if (clientList !== undefined) {
         rows.push(clientList.form);
         component.lists.push(clientList.form.model);
         syntax.bindings.push(...clientList.bindings);
-        continue;
+        return;
       }
-      if (expression.expression === undefined) continue;
+      if (expression.expression === undefined) return;
       if (jsxPlace(work, expression) === "component-attribute") {
         if (!isProviderValue(work, expression.parent as JsxAttribute)) passes.add((expression.parent as JsxAttribute).parent.parent as JsxTagged);
-        continue;
+        return;
       }
       const readsOf = (nodes: readonly Node[]): number =>
         nodes.reduce((mask, node) => mask | readMask(component, names, node), 0);
       const branches = branchesOf(work, expression).map((branch) => ({ branch, reads: readsOf(branch.conditions) })).filter(({ reads }) => reads !== 0);
       for (const { branch, reads } of branches) syntax.bindings.push({ expression, element: branch.sides[0] as Node, reads, parts: branch.conditions, branch });
       const mask = readsOf([expression.expression]);
-      if (branches.length > 0 || mask === 0) continue;
-      const list = jsxPlace(work, expression) === "child" ? listForm(work, component, names, expression) : undefined;
+      if (branches.length > 0 || mask === 0) return;
+      const list = jsxPlace(work, expression) === "child" ? formOf(component, expression, () => listForm(work, component, names, expression)) : undefined;
       if (list === "reported") return;
       if (list !== undefined) {
         syntax.bindings.push({ expression, element: list.row, reads: readsOf([list.list]), parts: [list.list], list });
-        continue;
+        return;
       }
       syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });
-    }
+    });
     if (work.input.part === undefined) {
       for (const opening of jsxOpenings(component.fn)) {
         if (isHostElement(work.tags, opening) || rows.some(({ row }) => contains(row, opening))) continue;
         if (opening.attributes.properties.some((spread) => (heldBy(component, spread)?.states.size ?? 0) > 0)) passes.add(opening);
       }
     }
-    for (const opening of passes) {
+    for (const opening of passes) attempt(() => {
       const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
       const maskIn = (attribute: JsxAttribute): number => {
         const value = attributeValue(attribute);
@@ -616,7 +687,7 @@ export function classify(work: Work, names: Names): void {
         return value === undefined || isGiven(work, component, attribute) || (inner !== undefined && names.get(inner)?.own?.kind === "function") ? 0 : readMask(component, names, value);
       };
       const pass = passOf(work, component, opening, (attribute) => maskIn(attribute) !== 0);
-      if (pass === undefined) continue;
+      if (pass === undefined) return;
       const given = pass.attributes.filter((entry) => entry !== undefined);
       const reads = given.reduce((mask, entry) => mask | (isState(entry) ? 1 << entry.bit : maskIn(entry)), 0);
       const held = opening.attributes.properties.map((spread) => heldBy(component, spread)).find((found) => found !== undefined);
@@ -627,9 +698,10 @@ export function classify(work: Work, names: Names): void {
         if (expression === undefined || !isJsxExpression(expression)) continue;
         syntax.bindings.push({ expression, element, reads, pass });
       }
-    }
+    });
     if (component.late) findStarts(work, component, names);
     const roots = markClientCode(work, component, names, work.input.part !== undefined);
+    failFunctions(component, names);
     checkPositions(work, component, names, reads);
     reportRaw(work, names, roots);
     for (const fn of syntax.bodyFunctions) {
@@ -643,5 +715,5 @@ export function classify(work: Work, names: Names): void {
         wrapper: undefined,
       });
     }
-  }
+  });
 }

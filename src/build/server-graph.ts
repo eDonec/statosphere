@@ -79,8 +79,8 @@ function reachable(metafile: Metafile, from: string): Set<string> {
   return seen;
 }
 
-function linkedInputs({ inputs }: Metafile): Set<string> {
-  const seen = new Set([renderEntryPath]);
+function linkedInputs({ inputs }: Metafile, others: readonly string[]): Set<string> {
+  const seen = new Set([renderEntryPath, ...others]);
   for (const path of seen) for (const used of inputs[path]?.imports ?? []) if (used.external !== true) seen.add(used.path);
   return seen;
 }
@@ -115,6 +115,7 @@ export function createServerGraph(
   session: Session,
   root: string,
   dev?: { store: ModuleStore; cache: ModelCache<Compiled>; siblings: SiblingCache },
+  others: readonly string[] = [],
 ): ServerGraph {
   const absRoot = resolve(root);
   const store = dev?.store ?? createModuleStore(cacheDir(absRoot));
@@ -130,6 +131,7 @@ export function createServerGraph(
     srcDir,
     library: config.library !== undefined,
     routes,
+    others,
     rootLayout: rootLayoutOf(config, absRoot, routes),
     session,
     queries: createQueries(session),
@@ -145,8 +147,8 @@ export function createServerGraph(
 
   const registry = (): RegisteredComponent[] => liveRegistry({ models, behaviours: record.behaviours, root: absRoot, srcDir, ids, dev: dev !== undefined });
 
-  const routeFiles = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort();
-  let entries = routeFiles;
+  const firstEntries = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]).concat(others))].sort();
+  let entries = firstEntries;
   let current: BuildContext<{ metafile: true; write: false }> | undefined;
 
   const entryPointsOf = (files: readonly string[]) => [{ in: renderEntryPath, out: "render-entry" }, ...files.map((file) => join(absRoot, file))];
@@ -214,14 +216,14 @@ export function createServerGraph(
   };
 
   const settleAgain = async () => {
-    if (entries.length === routeFiles.length) return settle();
+    if (entries.length === firstEntries.length) return settle();
     let result: Awaited<ReturnType<typeof settle>>;
     try {
       result = await settle();
     } catch {
-      return restart(routeFiles);
+      return restart(firstEntries);
     }
-    const linked = linkedInputs(result.metafile);
+    const linked = linkedInputs(result.metafile, others);
     const kept = entries.filter((file) => linked.has(file));
     return kept.length === entries.length ? result : restart(kept);
   };

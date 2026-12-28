@@ -2,11 +2,6 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { type Flags, parseCommandLine } from "./args.ts";
-import { build } from "./commands/build.ts";
-import { check } from "./commands/check.ts";
-import { dev } from "./commands/dev.ts";
-import { explain } from "./commands/explain.ts";
-import { preview } from "./commands/preview.ts";
 
 export interface Io {
   out(line: string): void;
@@ -21,14 +16,17 @@ const processIo: Io = {
 interface Command {
   does: string;
   flags: readonly (keyof Flags)[];
+  takes?: string;
 }
 
 const commands = {
   dev: { does: "serve the site for development and apply each edit", flags: ["config", "port", "host"] },
   build: { does: "write the site or the library to its output folder", flags: ["config", "report", "sourcemap", "emit", "watch"] },
   preview: { does: "serve the output folder", flags: ["config", "port", "host", "level"] },
-  check: { does: "report type errors and compiler errors, and write nothing", flags: ["config"] },
-  explain: { does: "print what one component compiles to", flags: ["config"] },
+  look: { does: "open built pages in a browser and report what goes wrong, or run a file of visits that click and type", flags: ["config", "report", "width"], takes: " [path|file]" },
+  check: { does: "report type errors and compiler errors, and write nothing", flags: ["config", "report"] },
+  guide: { does: "print the documentation of this version, or of an error code", flags: [], takes: " [topic]" },
+  explain: { does: "print what one component compiles to", flags: ["config"], takes: " <name>" },
 } as const satisfies Record<string, Command>;
 
 const names = Object.keys(commands).join(", ");
@@ -41,8 +39,8 @@ const flagList = (flags: readonly string[]): string => {
 };
 
 function help(): string {
-  const lines = Object.entries(commands).map(([name, { does, flags }]) => `  ${`stato ${name}${name === "explain" ? " <name>" : ""}`.padEnd(22)}${does} (${flagList(flags)})`);
-  return ["Usage: stato <command> [flags]", "", ...lines].join("\n");
+  const lines = Object.entries<Command>(commands).map(([name, { does, flags, takes = "" }]) => `  ${`stato ${name}${takes}`.padEnd(23)}${does}${flags.length === 0 ? "" : ` (${flagList(flags)})`}`);
+  return ["Usage: stato <command> [flags]", "", ...lines, "", "Run `stato guide` before you write a site: it prints how StatoSphere works, with no network."].join("\n");
 }
 
 function version(): string {
@@ -52,8 +50,8 @@ function version(): string {
 function refusal(command: keyof typeof commands, positionals: readonly string[], flags: Flags): string | undefined {
   const allowed: readonly string[] = commands[command].flags;
   const extra = Object.keys(flags).find((flag) => !allowed.includes(flag));
-  if (extra !== undefined) return `stato ${command} takes ${flagList(allowed)} and no other flag, got --${extra}.`;
-  if (command !== "explain" && positionals.length > 0) return `stato ${command} takes flags only, got "${positionals[0]}".`;
+  if (extra !== undefined) return `stato ${command} takes ${allowed.length === 0 ? "no flags" : `${flagList(allowed)} and no other flag`}, got --${extra}.`;
+  if (!("takes" in commands[command]) && positionals.length > 0) return `stato ${command} takes flags only, got "${positionals[0]}".`;
   return undefined;
 }
 
@@ -77,11 +75,13 @@ export async function main(argv: readonly string[], io: Io = processIo): Promise
       io.err(refused);
       return 1;
     }
-    if (command === "dev") return await dev(process.cwd(), flags, io);
-    if (command === "build") return await build(process.cwd(), flags, io);
-    if (command === "check") return await check(process.cwd(), flags, io);
-    if (command === "preview") return await preview(process.cwd(), flags, io);
-    return await explain(process.cwd(), positionals, flags, io);
+    if (command === "guide") return await (await import("./commands/guide.ts")).guide(positionals, io);
+    if (command === "dev") return await (await import("./commands/dev.ts")).dev(process.cwd(), flags, io);
+    if (command === "build") return await (await import("./commands/build.ts")).build(process.cwd(), flags, io);
+    if (command === "check") return await (await import("./commands/check.ts")).check(process.cwd(), flags, io);
+    if (command === "preview") return await (await import("./commands/preview.ts")).preview(process.cwd(), flags, io);
+    if (command === "look") return await (await import("./commands/look.ts")).look(process.cwd(), positionals, flags, io);
+    return await (await import("./commands/explain.ts")).explain(process.cwd(), positionals, flags, io);
   } catch (error) {
     io.err(error instanceof Error ? error.message : String(error));
     return 1;

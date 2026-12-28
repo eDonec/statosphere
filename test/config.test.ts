@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import { parseCommandLine } from "../src/cli/args.ts";
+import { isVisitsFile, parseCommandLine } from "../src/cli/args.ts";
 import { main } from "../src/cli/main.ts";
 import { loadConfig } from "../src/config/load.ts";
 import { checkFolders, validateConfig } from "../src/config/validate.ts";
@@ -300,6 +300,16 @@ test("flags are parsed", () => {
     positionals: [],
     flags: { report: "json" },
   });
+  assert.deepEqual(parseCommandLine(["look", "/", "/films/", "--width", "390"]), {
+    command: "look",
+    positionals: ["/", "/films/"],
+    flags: { width: 390 },
+  });
+  assert.deepEqual(parseCommandLine(["look", "visits.ts", "theme", "menu", "--report", "json"]), {
+    command: "look",
+    positionals: ["visits.ts", "theme", "menu"],
+    flags: { report: "json" },
+  });
   assert.deepEqual(parseCommandLine(["explain", "Counter"]), {
     command: "explain",
     positionals: ["Counter"],
@@ -314,6 +324,7 @@ test("an unknown or malformed flag is refused", () => {
   assert.throws(() => parseCommandLine(["build", "--nope"]), /--nope/);
   assert.throws(() => parseCommandLine(["build", "--report", "text"]), /--report/);
   assert.throws(() => parseCommandLine(["preview", "--level", "3"]), /--level/);
+  for (const width of ["wide", "1", "390.5"]) assert.throws(() => parseCommandLine(["look", "--width", width]), /--width/);
   assert.throws(() => parseCommandLine(["preview", "--port", "http"]), /--port/);
   assert.throws(() => parseCommandLine(["preview", "--port"]), /--port/);
 });
@@ -336,6 +347,7 @@ for (const [argv, refused] of [
   [["build", "--port", "3"], "--port"],
   [["preview", "--emit", "headers"], "--emit"],
   [["explain", "Counter", "--level", "1"], "--level"],
+  [["look", "/", "--port", "3"], "--port"],
   [["build", "extra"], "extra"],
 ] as const) {
   test(`${argv.join(" ")} is refused`, async () => {
@@ -351,8 +363,14 @@ test("--help and --version print to standard output and exit with code 0", async
   const io = { out: (line: string) => out.push(line), err: () => assert.fail("nothing goes to standard error") };
   assert.equal(await main(["build", "--help"], io), 0);
   assert.equal(await main(["--help"], io), 0);
-  for (const name of ["dev", "build", "preview", "check", "explain"]) assert.match(out.join("\n"), new RegExp(`^  stato ${name}\\b`, "m"));
+  for (const name of ["dev", "build", "preview", "check", "guide", "explain"]) assert.match(out.join("\n"), new RegExp(`^  stato ${name}\\b`, "m"));
   out.length = 0;
   assert.equal(await main(["--version"], io), 0);
   assert.match(out.join("\n"), /^\d+\.\d+\.\d+$/);
+});
+
+test("a name that ends as a module is a file of visits, and with a slash before it only when there is one", () => {
+  for (const name of ["visits.ts", "tools/a.mts", "../b.js", "./c.mjs"]) assert.equal(isVisitsFile(name), true, name);
+  for (const name of ["/", "films", "/visits.ts", "/en/a.js", "a.tsx", "ts", "feed.xml"]) assert.equal(isVisitsFile(name), false, name);
+  assert.equal(isVisitsFile(fileURLToPath(import.meta.url).replaceAll("\\", "/")), true);
 });

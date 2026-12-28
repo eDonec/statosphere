@@ -254,10 +254,51 @@ The config file is bundled with esbuild on its own, before the site's builds, so
 | `stato dev`            | Starts the dev server ([section 18](#18-dev-server))                                              |
 | `stato build`          | Writes `outDir`. Prints a size report per page. Exits non-zero on any error                       |
 | `stato preview`        | Serves `outDir`. `--level 0`, `1` or `2` emulates a host level ([section 19.1](#191-host-levels)) |
-| `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output                 |
+| `stato look [path…]`  | Opens built pages in a browser of this computer and reports what goes wrong in them |
+| `stato check`          | Runs TypeScript diagnostics and the compiler's diagnostics without writing output, over every module of the site, used or not |
+| `stato guide [topic]`  | Prints the documentation that ships with the package: a topic, or a diagnostic code such as `SS1102` |
 | `stato explain <name>` | Prints one component's server module, client module, markers and captures. Answers "what ships?"  |
 
 Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)). For a library it takes `--watch` too, and refuses `--emit` ([section 17.8](#178-libraries)). A command refuses a flag or a name that does nothing for it. `stato --help` lists the commands with their flags and `stato --version` prints the version.
+
+**`stato check`** reads every `.ts` and `.tsx` module under `srcDir`, also a component no page uses yet, because an author who writes the component first must not be told that it is right. Test files (`*.test.ts`, `*.test.tsx`) and declaration files are left to TypeScript. A module that only a test imports is read, because a component is often written with its test before a page uses it. A build compiles only what its pages reach. A module is not left at its first error: every error that does not follow from another is reported in one run. Errors that only the client build can find come after the others are fixed. When the package is not installed in the project, that is the one error printed.
+
+`stato check --report json` prints one object on standard output and nothing on standard error: `{ "ok": boolean, "diagnostics": [...] }`. Each entry has `code` (`"SS1102"`, `"TS2322"` or `null`), `severity`, `file`, `line`, `column`, `endLine`, `endColumn`, `message`, `fix`, `guide` (the command that explains the code) and `docs`; what does not apply is `null`. The exit code is the same with and without it.
+
+**`stato look`** shows what only a browser can. It serves `outDir` on a free port of `localhost`, at host level 2, or at level 0 with `urls: "file"`, opens each path in one headless browser, and ends by itself. With no path it opens every page of the manifest and takes no pictures. With paths it opens those, and writes a picture of the whole page for each to `node_modules/.cache/statosphere-look/`, whose path it prints. That folder is beside the cache of the build, which `stato check` and `stato build` empty. The pages of the manifest are the HTML files the build wrote, without the 404 page and the redirect stubs, in the order of their addresses. Each is opened as by a new visitor, with nothing stored. A site with a `base` is served under it, and its paths are given with it. It needs a build and refuses a library.
+
+- It takes a page as a visitor would: it waits until the page has loaded, scrolls to the end and back, so that what loads when `"visible"` starts, and waits until nothing is requested any more, for at most 5 seconds. A page that has not loaded after 10 seconds is a problem, and one that is not done after 30, because a script on it never returns, is a problem and is left. It scrolls through at most 60 windows, and a picture is at most 16384 pixels high.
+- For each page it reports: a status other than 200; an uncaught error, a rejected promise and a `console.error`, with the place in the source where a map says so; a request that failed, with its status; what the security policy blocked; a live component or a behaviour that did not start, by its name, except one that waits for `"interact"`, for a media query that does not match, or with `"visible"` in a place that is not shown, such as a closed dialog; and a page wider than the window, with the first element that sticks out. A request to another origin that fails is a note and not a problem, because the computer may have no network. The request for `/favicon.ico` that a browser makes by itself is left out.
+- It exits with 1 when a page has a problem, and with 0 when none has. A page without a problem is one line.
+- `--width <n>` sets the width of the window, from 200 to 10000 and 1280 by default; the height is 800. `--report json` prints `{ "ok": boolean, "pages": [{ "url", "status", "problems": [{ "kind", "message" }], "notes": [], "waiting": [], "picture" }] }` on standard output and nothing else. `waiting` names the components that wait for the visitor.
+- The browser is the Chrome, Edge or Chromium that is installed, or the program that `STATO_BROWSER` names. It runs with an empty profile in a temporary folder, which is removed at the end, and is driven over a pipe, so no port is open to it. StatoSphere brings and downloads none: without one the command is an error that says how to name one. It uses no package. The browser always runs with its sandbox. Where the system does not allow one, for the user `root` or on a Linux that restricts it, the command is an error that says what to do.
+
+`stato look <file>` runs **visits**: what someone does on the pages, written in a module. A name that ends in `.ts`, `.mts`, `.js` or `.mjs` is such a file, relative to the current folder. One that starts with `/` is a file when there is one at that path, and an address of the site otherwise. It is run as Node runs it, with types stripped.
+
+```ts
+import assert from "node:assert/strict";
+import type { Visitor } from "statosphere";
+
+export async function theme({ open }: Visitor) {
+  const page = await open("/", { width: 390 });
+  await page.click("Dark theme");
+  assert.equal(await page.run(() => document.documentElement.dataset.theme), "dark");
+  await page.picture("dark");
+}
+```
+
+- Every exported function is one visit, named by its export. Each starts with nothing stored, four run at once, in the order of their names, and one that fails does not stop the others. One that has not ended after 60 seconds has failed, and so has one with an action that nothing awaits. A visit that throws has failed, and its message is printed. `stato look visits.ts theme` runs only the visits named after the file.
+- `open(path, options?)` opens a page and resolves when it has loaded and nothing eager or `"idle"` is still to start. Pages one visit opens share their storage, as tabs do. Options: `width` (1280, or `--width`), `script: false` for a browser without script, `dark: true` for a system set to dark, `storage` and `session`, objects of texts put in `localStorage` and `sessionStorage` before the page's first script.
+- `click(target)`, `hover(target)`, `focus(target)` and `fill(target, value)` act as a visitor does, with real mouse and keyboard events, after they scroll the target into view. `fill` replaces the text of a field, chooses the option of a `<select>` by its value or its text, and sets fields such as `type="date"` and `type="range"`. `press(key)` takes a key such as `"Escape"`, `"ArrowRight"`, `"Shift+Tab"` or `"a"`, and `type(text)` types into what has the focus.
+- A target is the accessible name of an element that a visitor can operate, whole and with upper and lower case, as the browser computes it: `"Add to basket"`. `{ name, role }` narrows it, and `{ css }` takes a selector. An action waits up to 5 seconds for one visible target. None, or more than one, is an error that lists the names on the page, or the elements that match.
+- `text(css?)` gives the visible text of an element, or of the page. `run(fn, ...args)` runs a function in the page, whose arguments and result are JSON, and `until(fn, ...args)` repeats it until it gives a true value, for at most 5 seconds. A function sees nothing of the module around it.
+- `answer(url, { status, body, type })`, which the visitor has beside `open`, answers every request of the visit whose address starts with `url`, also of another origin; `status: 0` fails it as a broken network does. `go(path)`, `reload()` and `back()` move the page. `scripts()` lists the script files requested so far, so that a visit can prove what loads late. `picture(name?)` takes a picture of the whole page.
+- After each action the page has shown its result, so nothing needs a pause.
+- The problems of every page a visit opened are reported as for a page above, and fail the visit. A request that `answer` answered is none, and neither is the message the browser itself writes for it. A component that waits for `"visible"` counts as waiting, because a visit does not scroll through the page.
+- A visit is one line, `ok  theme` or `--  theme`, with its problems and pictures. With `--report json` the object has `visits` in the place of `pages`, each with `name`, `problems`, `notes` and `pictures`, and what the file itself prints goes to standard error.
+- `alert`, `confirm` and `prompt` are answered with OK and noted. A page that asks before it is left is left.
+
+**`stato guide`** needs no project, no config and no network. With no argument it prints an overview and the list of topics. `stato guide <topic>` prints one topic, `stato guide <code>` what a diagnostic means, code that is refused and the same code accepted, and `stato guide errors` every code with its title. Upper and lower case are the same. A name it does not know is an error that lists the topics. The text is Markdown in `docs/guide/` of this repository and is in the package, so it always describes the version that is installed. A topic is at most 6 KB and a code at most 2 KB, so that a program that reads them can afford to. The tests compile the code they show. `stato explain` with a code says to use `stato guide`.
 
 `stato dev` defaults to `--port 5173` and `--host localhost`, and checks the `Host` header of every request by the rule below. A `--host` other than `localhost` prints a warning that source is exposed to the network. A port in use is an error.
 
@@ -291,6 +332,8 @@ It asks five questions, and a flag answers each: the folder; `--starter`; `--sty
 Each starter builds on the one before it. The name of the package and the title come from the folder. A failed install leaves the files, says so and exits with 1, as does every refusal.
 
 A site gets the settings its package manager needs: for pnpm, a `pnpm-workspace.yaml` that lets esbuild run its install script; for yarn, `nodeLinker: node-modules` and an empty `yarn.lock`, which keeps the site a project of its own when a folder above it is one. Nothing weakens a check of the package manager: Yarn 4 refuses a package younger than a day, also a new version of `statosphere`. Yarn 4.14 and older versions of Yarn 4 cannot install TypeScript 7, which they patch in a way that fails, so a site needs Yarn 1 or a later Yarn 4: 4.19 works.
+
+Every site has an `AGENTS.md` of three lines for coding agents, which names `stato guide`, `stato check` and the tests and says that the compiled code of the package is not documentation, and a `CLAUDE.md` that only includes it. They hold no knowledge of the framework, which would go out of date in the site; `stato guide` does.
 
 With tests, the site has a test for every component and for every page of its build, run by Node's test runner, with `jsdom` for what happens in the browser. Node runs the site and its tests under every package manager.
 
@@ -381,7 +424,7 @@ A `.ts` file whose name carries another extension default-exports a function ret
 
 - Links are plain `<a href>`. There is no link component.
 - With `links: "error"`, an internal `href` or `src` that starts with `/` fails the build (`SS2010`), naming the page and the attribute, unless it matches a page, any other file the build writes (a non-HTML route, a file under `assetsDir`, `404.html`), a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked. A page link without its trailing slash, such as `/about`, matches the page `/about/`.
-- With `urls: "file"`, the build rewrites internal page links in server-rendered `href` attributes to `/` plus the page's file name ([6.1](#61-files-to-routes)), so `/` becomes `/index.html` and `/blog/` becomes `/blog/index.html`. `/blog` without the slash is rewritten the same way. A query string and a fragment are kept.
+- With `urls: "file"`, the build rewrites internal page links in server-rendered `href` attributes to `/` plus the page's file name ([6.1](#61-files-to-routes)), so `/` becomes `/index.html` and `/blog/` becomes `/blog/index.html`. `/blog` without the slash is rewritten the same way. A link that already names the file of a page, such as `/blog/first.html`, stays as it is. A query string and a fragment are kept.
 - `base` is prepended to internal URLs in server-rendered attributes and to every URL the build emits. URLs set by client code are not rewritten; pass the base in as a prop where one is needed.
 - Each `redirects` entry writes a stub HTML file at the old path containing `<meta http-equiv="refresh">` and a canonical link, so redirects work on any host. The entry is also listed in the manifest for hosts that can send a real `301` ([section 19.3](#193-the-deploy-manifest)).
 - The old path starts with `/`, has no query or fragment, and is one path: a `*`, or a part that starts with `:`, is refused. The new one is a path that starts with `/` or an `http:` or `https:` URL. `/old/` is written to `old/index.html`, a path that ends in `.html` to that file, and `/old` to `old/index.html`, or to `old.html` with `urls: "file"`. A redirect with the path of a page or of another file the build writes, or one that leads back to itself, is an error in the config. One to a path the build does not write is a broken link of the stub (`SS2010`). A character outside ASCII is percent-encoded wherever the new address is written.
@@ -784,9 +827,9 @@ A captured value is serialised into the HTML at build time and read back at atta
 
 Rules:
 
-- **Only what is read is captured.** For `p.name` and `p.team`, only `name` and `team` are serialised. A capture is the longest chain of plain property reads, and it stops before a call: `user.name.toUpperCase()` captures `user.name`, and a bare name or `items.map(f)` captures the whole value. The build evaluates the chain with `?.` at each step, so a chain under a build-time condition that is false yields `null` and does not stop the render. For a computed key such as `p[sortBy]`, the key's type must be a finite union of string literals; the compiler captures those fields, and any other field client code reads of the same value, as one object, and a read after the key (`p[sortBy].title`) narrows no further. Anything wider is `SS1130`.
+- **Only what is read is captured.** For `p.name` and `p.team`, only `name` and `team` are serialised. A capture is the longest chain of plain property reads, and it stops before a call: `user.name.toUpperCase()` captures `user.name`, and a bare name or `items.map(f)` captures the whole value. The build evaluates the chain with `?.` at each step, so a chain under a build-time condition that is false yields `null` and does not stop the render. For a computed key such as `p[sortBy]`, the key's type must be a finite union of string literals; the compiler captures those fields, and any other field client code reads of the same value, as one object, and a read after the key (`p[sortBy].title`) narrows no further. A number as the key of an array, as in `p.pictures[index]`, reads an item, so the whole array is captured, as for `.at(index)`. Anything wider is `SS1130`.
 - **Fields of an array.** When client code reads a build-time array only through a projection ([11.1](#111-projections)), each item is captured with the fields the `.filter()` and `.toSorted()` callbacks read, through plain object types to any depth. The whole item is captured when a callback is passed by name or uses the item as a whole, and when client code uses the projected array other than through `.length`, a further chain or the projection itself. Each captured field is checked as a capture of its own, so a `Date` field that no callback reads is no error.
-- **Values must be JSON-serialisable**: strings, finite numbers, booleans, `null`, arrays and plain objects. The compiler checks the static type (`SS1131`) and the build checks the actual value (`SS2020`). `undefined` in an object is dropped; `Date`, `Map`, class instances, functions and JSX are refused. The accepted static types are `string`, `number`, `boolean`, `null`, literal and enum types and unions of those; arrays and tuples of accepted types; and plain object types whose properties are accepted or `undefined`, to three levels. Everything else is `SS1131`, including `any`, `unknown`, an error type, `undefined` outside an object property, a type parameter and a fourth level. At build time `NaN`, `Infinity`, `-Infinity`, `-0` and `undefined` outside an object property are `SS2020`, because `JSON.stringify` would write another value in their place.
+- **Values must be JSON-serialisable**: strings, finite numbers, booleans, `null`, arrays and plain objects. The compiler checks the static type (`SS1131`) and the build checks the actual value (`SS2020`). `undefined` in an object is dropped; `Date`, `Map`, class instances, functions and JSX are refused. The accepted static types are `string`, `number`, `boolean`, `null`, literal and enum types and unions of those; arrays and tuples of accepted types; and plain object types whose properties are accepted or `undefined`, to three levels, also when they are written with `Pick`, `Omit`, `Partial` or `Record` or as an intersection of such types. Everything else is `SS1131`, including `any`, `unknown`, an error type, `undefined` outside an object property, a type parameter and a fourth level. At build time `NaN`, `Infinity`, `-Infinity`, `-0` and `undefined` outside an object property are `SS2020`, because `JSON.stringify` would write another value in their place.
 - **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. The check follows the value through direct `const` and `let` initialisers in the component body and through a destructuring of `process.env`; it does not follow a value passed in as a prop or held at module scope. The size report of `stato build` and `stato explain` list every captured field. The build warns when one instance captures more than 10240 bytes of JSON on its root, in `data-p` or in the island (`SS3020`). `data-v` and the places of projected rows are not counted.
 - Assigning to a captured value from client code is `SS1133`. Make it state.
 - Client code that references `process`, a `node:` module or a module that imports one fails with `SS1134`. A bare specifier that is also the name of a Node built-in, such as `events` or `buffer`, is resolved like any other package first: when a package of that name is installed it is bundled, and the import is a Node module only when none is.
@@ -963,7 +1006,7 @@ Used elsewhere as `<Badge count={3} label="New" />`, the same component builds t
 <input onKeyDown={onKey} />
 ```
 
-A handler is an inline function, the name of a client function, or a resource's `refresh` ([12.4](#124-resource)). Any other expression is `SS1200`. On a host element it is attached.
+A handler is an inline function, the name of a client function, or a resource's `refresh` ([12.4](#124-resource)). On a host element it may also be the name of an import, of a module-scope function or of a module-scope `const`, such as `const save = debounce(store)`, which cannot assign the state of a component: it is attached as it is, direct and not passive, and gets the event. A module-scope `let` is refused, because the listener would keep the value of the moment it is attached. Any other expression is `SS1200`. On a host element a handler is attached.
 
 **Handlers given to a component.** An `on*` prop of a component takes a handler too, and that component decides where it goes:
 
@@ -977,9 +1020,10 @@ function Choice({ value, onPick }: { value: string; onPick?: (value: string) => 
 
 - The prop's name starts with `on` and a capital letter. A function under another name, such as `only`, is a value of the build. A value that is no function under such a name, `onSale={count > 2}`, is a prop like any other and may follow state.
 - The handler runs in the parent, reads and assigns the parent's state, and flushes the parent. It may take any arguments and return a value.
-- It may be written in the parent, be the name of one of its client functions, be a `refresh` alone, be a handler the parent was itself given, or be chosen among these but a `refresh` by a condition (`busy ? undefined : save`), which is read at each call.
+- It may be written in the parent, be the name of one of its client functions, of a module-scope function or of an import that is a function, be a `refresh` alone, be a handler the parent was itself given, or be chosen among these but a `refresh` by a condition (`busy ? undefined : save`), which is read at each call.
 - The child may call it in client code, attach it to a host element (`onClick={onClick}`), pass it on to another component, or let `{...props}` or `{...rest}` do either. It is read-only and takes no default. Code that the build runs may test it, not call it or hand it to a function.
-- In the build the prop holds a function that does nothing, so `{onRemove && <button onClick={onRemove}>…</button>}` renders by whether the parent gives one. Where a condition chooses the handler and reads only props and constants of the component, or a literal constant of the module, `onRemove={locked ? undefined : remove}`, the prop holds what the condition gives. Where it reads anything else, such as state, a global of the browser or an import, or calls a handler, the prop holds the function. The build has no state to run a handler on. A function of another kind that reaches such a prop, such as one of the module, is a build error with no `SS` code.
+- In the build the prop holds a function that stops the build with an error when it is called, so `{onRemove && <button onClick={onRemove}>…</button>}` renders by whether the parent gives one. Where a condition chooses the handler and reads only props and constants of the component, or a literal constant of the module, `onRemove={locked ? undefined : remove}`, the prop holds what the condition gives. Where it reads anything else, such as state, a global of the browser or an import, or calls a handler, the prop holds the function. The build has no state to run a handler on. A function of another kind that reaches such a prop is a build error with no `SS` code.
+- Whether an import is a function is read from the site module that declares it: a function declaration, or a `const` whose value is written as a function. An import that is anything else, `onSale={SALE}`, is a value. The compiler does not look into a package that is no source package, nor at what a call returns, `const save = debounce(store)`: a function from there is the build error above, and is written `onPress={() => save()}`.
 - The parent leaves its handlers on the child's root when it attaches, and the child reads them at each call. Until the parent has attached, a call does nothing. Roots attach in document order ([10.2](#102-attach-order)), so with the same `load` an effect of the child already finds them.
 - A child whose only client code attaches given handlers or passes them on attaches only where a parent gives it something, like one with live props ([8.12](#812-live-props)). One that writes a handler of its own in a condition, `onSave ?? (() => …)`, always attaches. A child may leave a handler it is given unused.
 - The listener of a given handler is direct and never passive, because the child cannot see what the handler does.
@@ -1201,7 +1245,7 @@ Limits: every row ships in the HTML, and each flush touches every row. This is r
 
 ### 11.2 Client lists
 
-A client list is a `.map()` whose source array **is state**, a resource value or a store field. Rows can appear in the browser, so the compiler emits a template. The source starts at a state variable, a live prop, a field of a store or of a live context, or at the `value` of a resource, and may go on through property reads, `.filter()`, `.toSorted()`, `.toReversed()`, `.slice()` and `$derived` constants; the browser evaluates all of it. The `.map()` is the whole of a `{…}` child and sits where a projection may ([11.1](#111-projections)).
+A client list is a `.map()` whose source array **is state**, a resource value, a store field or a `$derived` computed from them. Rows can appear in the browser, so the compiler emits a template. The source starts at a state variable, a live prop, a field of a store or of a live context, or at the `value` of a resource, and may go on through property reads, `.filter()`, `.toSorted()`, `.toReversed()`, `.slice()` and `$derived` constants; the browser evaluates all of it. The source may also start at a `$derived` that reads state in any other way, such as `const rows = $derived(search(films, query))` or `$derived(items.flatMap((item) => item.tags))`, or at a field of one: the browser runs the code and makes the rows, and a build-time array that the code reads is a capture ([8.8](#88-captures)). A `$derived` that is a chain of [11.1](#111-projections) on a build-time array stays a projection. The same code written in the JSX, `{search(films, query).map(…)}`, is refused, and its fix is to name it. The `.map()` is the whole of a `{…}` child and sits where a projection may ([11.1](#111-projections)).
 
 ```tsx
 let products = $state<Product[]>(initial);
@@ -1857,7 +1901,7 @@ await hero.update({ title: hole("title", { tag: "span" }), look: "dark" });
 hero.dispose();
 ```
 
-This is a tool for editors. No page that `stato build` or `renderPage` writes holds any of it, so principle 4 stands for every page a visitor loads.
+This is a tool for editors. Client code of a site may import `statosphere/mount`, in a component or a behaviour, so an editor can be a page of a site; it may import nothing else of the package. No other page that `stato build` or `renderPage` writes holds any of it, so principle 4 stands for every page whose own client code does not import it.
 
 **Rendering**
 
@@ -2086,6 +2130,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1011` | Children on a void element                                                                        |
 | `SS1012` | A reserved `data-*` attribute written by hand                                                     |
 | `SS1013` | A tag held in a variable whose type is not a union of host element names, or whose members a rule treats differently ([7.1](#71-components)) |
+| `SS1020` | A hook or another component function of React: a call of `useState` and the like that nothing in the site declares, or an import of one from `react`, `react-dom` or `preact`. Other imports of those packages, such as `react-dom/server` at build time, are allowed |
 | `SS1030` | A binding inside `<Head>`                                                                         |
 | `SS1031` | `raw()` called from client code                                                                   |
 | `SS1100` | `$state` not declared with `let`, or `$derived` not with `const`, at the top level of a component |
@@ -2098,7 +2143,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1111` | A ref read in server code                                                                         |
 | `SS1112` | A ref that is placed on no element                                                                |
 | `SS1120` | A conditional branch is not a single host element                                                 |
-| `SS1130` | A computed key on a capture whose type is not a finite union of string literals                   |
+| `SS1130` | A computed key on a capture whose type is not a finite union of string literals, except a number on an array |
 | `SS1131` | A capture whose type is not JSON-serialisable                                                     |
 | `SS1132` | A capture derived from a non-`PUBLIC_` environment variable                                       |
 | `SS1133` | Client code assigns to a build-time value                                                         |
@@ -2107,7 +2152,8 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1141` | A live prop assigned in the component that receives it                                            |
 | `SS1142` | State bound to `value` or `checked` has a type the control cannot hold                            |
 | `SS1150` | A `$client` body returns a value                                                                  |
-| `SS1200` | A handler that is neither an inline function nor a client function                                |
+| `SS1151` | `$effect` or `$client` given anything but one inline function, such as a list of dependencies ([8.10](#810-effect)) |
+| `SS1200` | A handler that is neither an inline function nor the name of a function                           |
 | `SS1201` | Retired, never reused: a component takes handlers ([9.1](#91-handlers))                            |
 | `SS1210` | `load` on a static component, or on a host element without `use`                                  |
 | `SS1300` | A projection or client-list row is neither one host element nor a component that returns one      |
@@ -2119,6 +2165,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1400` | A live context value is not an object literal of the provider's state                             |
 | `SS1410` | `use` on the root of a live component                                                             |
 | `SS1420` | A persisted store without a `key`                                                                 |
+| `SS1900` | Code that is valid but in a form this version does not compile. The message names the form and the fix names one that compiles. Every refusal "by position" of this document has this code |
 | `SS2001` | Two page files have the same route once param names are set aside ([6.1](#61-files-to-routes))    |
 | `SS2002` | A dynamic route without `paths`                                                                   |
 | `SS2003` | `paths` returned the same params twice, or a dynamic-route page writes another page's output file |
@@ -2146,7 +2193,12 @@ SS1102  src/components/cart.tsx:14:5
   so nothing would update.
 
   Fix:  items = [...items, item];
+
+  Docs: npx statosphere guide SS1102
+        https://statosphere.dev/diagnostics/ss1102
 ```
+
+A fix is code that compiles where it is pasted. Where the right code depends on a type, as the `key` of a row does, the fix follows the type.
 
 ## 21. Security
 
@@ -2247,6 +2299,9 @@ examples/
   edge-cases/      small components for the edge cases of lists, controls, events and escaping
   block-kit/       a library and a small publisher and editor that use it (M10, M11)
 docs/
+  guide/           what `stato guide` prints: a file per topic, and errors/ with a file per code
+evals/agents/      the task fresh agents build, and the program that grades it (M15)
+AGENTS.md          the rules for coding agents that work on this repository
 ```
 
 Rules:
@@ -2368,10 +2423,11 @@ Estimates are for one person and are rough. Each milestone ends with its exit te
 | M12 | litetile on StatoSphere: its blocks, publisher, previews and editor canvas, and what that shows to be missing here | open | litetile publishes, previews and edits its sites with no React in what it renders, with its own checks passing |
 | M13 | The first release: package, version policy, changelog, release from a tag, documentation site with a page for each diagnostic | 2 | On Windows, macOS and Linux, a new user installs the package from npm and builds the tutorial site from the published docs |
 | M14 | Composition: a component as the root of a live component ([7.1](#a-component-as-the-root)), live components in branches ([8.7](#87-conditional-rendering)), state kept across hot reload ([18.3](#183-hot-reload)) | 2 | In three browsers, two components that share a root keep their own state, a component in a branch starts when it is shown and keeps its state while it is hidden, and an edit to a handler keeps the count |
+| M15 | StatoSphere for coding agents: `stato guide`, `stato check` over every module with all its errors ([5.4](#54-cli)), a code and a fix for every refusal of the compiler ([20](#20-diagnostics)), `AGENTS.md` in new sites ([5.5](#55-starting-a-site)) and in this repository | 1 | Ten fresh agents, two for each of the five sites of `evals/agents/scenarios/`, build it from `npx create-stato-site`, with no network but the package registry, no help in the prompt and no sight of this repository; each result passes `evals/agents/grade.ts`: it checks, builds, passes its tests, does in a browser what its brief says, uses the features its site is made for and works around none |
 
 Each diagnostic code is built in the milestone that builds its feature.
 
-**Refused before their milestones.** A construct the current milestone does not compile is refused with a plain error, with no `SS` code, that gives the location. Until Milestone 8 it also named the milestone that builds the construct; it now says that the construct is not supported. From Milestone 1 the refusal is by position, not by a list of constructs. State, derived constants and client functions may be used only here:
+**Refused before their milestones.** A construct the current milestone does not compile is refused at its location, since Milestone 15 with the code `SS1900`, before it with a plain error. Until Milestone 8 it also named the milestone that builds the construct; it now says that the construct is not supported. From Milestone 1 the refusal is by position, not by a list of constructs. State, derived constants and client functions may be used only here:
 
 | Name | Allowed position |
 | ---- | ---------------- |
@@ -2451,7 +2507,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 
 M10 to M12 refuse by position what they do not build, like the milestones before them.
 
-1.0 is M0 to M6, about 31 weeks. M7, M8, M8B and M9 to M14 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
+1.0 is M0 to M6, about 31 weeks. M7, M8, M8B and M9 to M15 follow it. M0 to M3, about 18 weeks, is the first version worth showing: static sites with self-contained interactive components.
 
 The order is chosen so each milestone tests the riskiest unproven idea next. The TypeScript 7 layer comes first because every later milestone stands on it; the spike in [section 28](#28-open-questions) covers its feasibility, and M0 turns it into code. M1 answers whether the compiler approach holds at all: if `Counter` and `Tabs` cannot meet their ceilings with readable diagnostics, the design is revisited before anything else is built. M3 does the same for branches, the one mechanism that moves nodes.
 
@@ -2532,10 +2588,10 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Route edge cases.** An empty catch-all value is refused. Only the top-level `404.tsx` is the not-found page; a nested one is an ordinary page. A non-HTML route has no params, and `404.html` is not in its `routes` ([6.1](#61-files-to-routes), [6.2](#62-page-modules), [6.5](#65-non-html-routes)).
 - **Character references.** A string that becomes a JavaScript value decodes numeric references and the XHTML table of 253 names, as TypeScript's JSX does; constant HTML text keeps them as written ([7.4](#74-children-and-escaping)).
 - **Before their milestones.** A custom element and the type of `use` arrive with the milestones that build them; until then a custom element is a type error and `use` is typed `unknown` ([26](#26-milestones)).
-- **Refusal by position.** From M1 a construct the milestone does not compile is a plain error with no `SS` code, found by position: state, derived constants and client functions are used only in the allowed positions of [section 26](#26-milestones), which also lists what M1 refuses by name.
+- **Refusal by position.** From M1 a construct the milestone does not compile is refused by position (since M15 as `SS1900`, before it as a plain error with no code): state, derived constants and client functions are used only in the allowed positions of [section 26](#26-milestones), which also lists what M1 refuses by name.
 - **Sections 9 and 8.11 across M1 and M3.** M1 builds handlers, delegation, non-bubbling events, the `Capture` suffix and the flush when a handler returns. M3 builds already-fired events, passive listeners and the other runs of 8.11 ([26](#26-milestones)).
 - **One delegated listener.** Two fixed elements that handle the same event share one listener on the root, and the chunk of section 4 is drawn that way: 260 bytes against 291 for two direct listeners ([4](#4-at-a-glance), [9.2](#92-what-the-compiler-does-for-you)).
-- **Named and nested handlers.** A handler that names a client function gets a direct listener. Elements that handle the same event and nest in the JSX all get direct listeners. An inline arrow with an expression body or a simple block is spliced into the listener ([9.1](#91-handlers), [9.2](#92-what-the-compiler-does-for-you)).
+- **Named and nested handlers.** A handler that names a client function gets a direct listener, and from Milestone 15 so does one that names an import, a module-scope function or a module-scope `const`. Elements that handle the same event and nest in the JSX all get direct listeners. An inline arrow with an expression body or a simple block is spliced into the listener ([9.1](#91-handlers), [9.2](#92-what-the-compiler-does-for-you)).
 - **Shape of a live component.** Declared at the top level of its module, with one `return` that holds its handlers and bindings ([7.1](#71-components)).
 - **What makes a component live.** Declaring `$state`, calling `$effect` or `$client`, or an `on*` handler on a host element; from Milestone 5 a `$resource` too, as a rune that produces client code. `$derived` or `$ref` alone does not, and a ref no client code reads compiles to nothing ([7.1](#71-components)).
 - **`SS1002` and `SS1003` by type.** `SS1002` is a build-time value whose static type has a `then` property; `SS1003` is a capture whose type holds `Html` ([7.1](#71-components), [20](#20-diagnostics)).
@@ -2646,7 +2702,7 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Which control is read.** The first with one copy whose binding is the state alone; every other control is written from the state ([8.9](#89-form-controls), [10.2](#102-attach-order)).
 - **The types of `SS1142`.** All strings or all numbers for `value`, a boolean for `checked`, nothing else ([8.9](#89-form-controls)).
 - **Types of handlers.** Taken from the event's name and the element, and an unknown name is a type error, not a diagnostic, so an event the DOM library does not know yet can be declared ([7.2](#72-attribute-names)).
-- **What a client list is.** A `.map()` whose source starts at state or a resource value, through property reads, the four chain methods and `$derived` constants, in the positions of a projection ([11.2](#112-client-lists)).
+- **What a client list is.** A `.map()` whose source starts at state or a resource value, through property reads, the four chain methods and `$derived` constants, in the positions of a projection. From Milestone 15 a `$derived` that computes an array from state in any way is a source too ([11.2](#112-client-lists)).
 - **Where the row template sits.** Inside the list's parent, after the last row, where it also marks the place of the rows among static siblings ([11.2](#112-client-lists)).
 - **What the fill function sets.** Every expression of a row, and it runs on every row at each pass in which the source changed, so a row that keeps its key shows its item's new values ([11.2](#112-client-lists)).
 - **Focus in a row that moves.** The row that holds the focus is never moved; the rows around it are. Projections keep the rule of [11.1](#111-projections) ([11.2](#112-client-lists)).
@@ -2808,3 +2864,17 @@ The owner left the rules of those two to the builder on 2026-12-27. The rows bel
 - **Behaviours in a branch** are lifted with components, by the same rules.
 - **The entry of such a page** grows by up to 200 bytes, a ceiling chosen by Milestone 14 ([25.1](#251-framework-ceilings)). The other way was an import in each component that has a branch, which costs every page that uses the component.
 - **What keeps state across an edit.** The text of the declarations and of the module's own types, not the resolved types, which would need the compiler to compare two versions of a program at each edit ([18.3](#183-hot-reload)).
+
+The owner asked for Milestone 15 on 2026-12-28, after a trial of the programming language Blood, whose compiler carries its own documentation: "Combine both plans from both answers into one milestone file and build all of them". The first two rows are the owner's. The others were chosen by the builder and are proposals until the owner merges the pull request.
+
+- **`stato look`** was added by the owner the same day, after a trial in which an agent spent about 16 of 34 minutes on tests of its own in three browsers. It reports and takes pictures. It did not click or type at first. Two trials then showed agents that ran it and still wrote a harness of their own, to click, to type, to start with stored data and to turn script off, so it also runs visits.
+- **The documentation is in the package.** `stato guide` prints it with no network ([5.4](#54-cli)). It is written for this repository in short topics. The site keeps the longer guides: its page of runes alone is 29 KB, too much for a lookup.
+- **What proves it.** Ten fresh agents build five different sites, two agents each, with no other help. The owner replaced one site for all ten on 2026-12-28, because different sites meet different faults ([26](#26-milestones)).
+- **One code for a form that is not compiled.** `SS1900`, with a message and a fix of its own at each place. The other way was a code for each of about 125 forms, most of which exist only until a milestone builds them.
+- **React.** `SS1020` names the rune for each hook. It refuses names and not packages, so that a site may still render a React component to a string at build time.
+- **Unused components are errors in `stato check`**, and not warnings: a check that passes is taken to mean that the code is right. A build still ignores them.
+- **`AGENTS.md` in a new site is three lines.** A table of rules would stay in the site when the version changes.
+- **Names as handlers, and numbers as keys.** The owner decided on 2026-12-28 that a handler may be the name of an import or of a module-scope function, on an element and on a component ([9.1](#91-handlers)), and that a number is a key of an array ([8.8](#88-captures)). Four of the ten trial agents wrote each, and the fixes named code that compiles to the same.
+- **Lists that a `$derived` computes.** It may compute the array in any way ([11.2](#112-client-lists)). All ten trial agents wrote it, and the way around the refusal compiled to the same.
+- **An editor as a page of a site.** Client code may import `statosphere/mount` ([17.10](#1710-mounting-in-an-editor)). The refusal said that nothing of the package is in the browser, which is not true of `mount`.
+- **A handler called by the build is an error.** It did nothing before, so a formatter given as `onFormat` left its text empty with no message ([9.1](#91-handlers)).

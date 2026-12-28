@@ -1,4 +1,5 @@
-import { type Diagnostic, type DiagnosticDefinition, location } from "../diagnostics/index.ts";
+import type { Diagnostic, DiagnosticDefinition } from "../diagnostics/index.ts";
+import ss1900 from "../diagnostics/ss1900.ts";
 import {
   isInterfaceDeclaration,
   isTypeAliasDeclaration,
@@ -18,7 +19,9 @@ import {
   type JsxExpression,
   type JsxSelfClosingElement,
   type JsxSpreadAttribute,
+  type Identifier,
   type JsxTagged,
+  jsxTagName,
   jsxAttributeName,
   type Node,
   type ReturnStatement,
@@ -26,26 +29,28 @@ import {
   type Statement,
   type VariableDeclaration,
   walk,
+  valueImports,
 } from "../ts/nodes.ts";
 import type { Queries, Type } from "../ts/queries.ts";
 import type { SourceRoot } from "../source-packages.ts";
 import type { Session } from "../ts/session.ts";
 import { type BranchForm, setConditionals } from "./branches.ts";
 import { checkReserved, findBindings, setShapes } from "./bindings.ts";
-import { buildCaptures, type CapturedFields, checkCaptureTypes, type Names, reachStores, resolveNames, setIslands } from "./captures.ts";
+import { buildCaptures, type CapturedFields, checkCaptureTypes, findClientJsx, type NameInfo, reachStores, resolveNames, setIslands } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
-import { findComponents, renderedNodes, setNested } from "./components.ts";
+import { findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
-import type { Facts, SharedFact } from "./facts.ts";
+import { type Facts, isFunctionFact, type SharedFact } from "./facts.ts";
 import { delegateLoops, findGiven, findHandlers } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
+import { isInFailedCall, spreadFailure } from "./failed.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
 import { checkLiveProps, explainFollowed, type HeldProps, keepLiveProps, passedTo, type PassSyntax, readLiveProps, resolveProps, setPassive } from "./live-props.ts";
 import { type ChannelWork, readConsumers, resolveShared, sharedNames } from "./shared.ts";
 import { readStores } from "./stores.ts";
 import { setIds } from "./ids.ts";
-import { type ClientListForm, type ClientListWork, type ListForm, setProjections } from "./lists.ts";
+import { type ClientListForm, type ClientListWork, type ListForm, setKeyFixes, setProjections } from "./lists.ts";
 import { checkLoad } from "./load.ts";
 import { numberMarkers } from "./markers.ts";
 import type {
@@ -81,6 +86,7 @@ import type {
 } from "./model.ts";
 import type { Followed } from "./passes.ts";
 import type { Places } from "./places.ts";
+import { failReact, findReact } from "./react.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
 import { resolveMembers, type ResourceWork } from "./resource.ts";
 import { findRuns } from "./runs.ts";
@@ -143,7 +149,8 @@ export type Own =
   | { kind: "ref"; ref: RefWork }
   | { kind: "function"; fn: BodyFunction }
   | { kind: "given"; taken: TakenWork }
-  | { kind: "resource" | "refresh"; resource: ResourceWork };
+  | { kind: "resource" | "refresh"; resource: ResourceWork }
+  | { kind: "failed" };
 
 export type TakenWork = Taken & { reads: { range: Range; shorthand: boolean }[] };
 
@@ -213,6 +220,7 @@ export interface ComponentSyntax {
   marked: Map<Node, number>;
   direct: Set<Handler>;
   consumers: Map<number, string>;
+  failed: Set<Node>;
 }
 
 export interface ComponentWork {
@@ -283,10 +291,23 @@ export interface Work {
   fetched: { generation: number; types: ReadonlyMap<Node, Type> } | undefined;
   components: ComponentWork[];
   shared: ReadonlyMap<string, SharedFact>;
+  functions: ReadonlySet<string>;
   refAttributes: { attribute: JsxAttribute; value: Node }[];
   diagnostics: Diagnostic[];
+  failed: Failed;
+  keyless: { diagnostic: Diagnostic; tag: string; item: Node | undefined; fields: readonly Identifier[] }[];
   module: ModuleWork;
 }
+
+// What an error leaves unknown outside the components, so that later stages do not report it again.
+export interface Failed {
+  names: Set<string>;
+  tags: Set<number>;
+  calls: Node[];
+  refs: Set<string>;
+}
+
+export const noFailures = (): Failed => ({ names: new Set(), tags: new Set(), calls: [], refs: new Set() });
 
 export function rangeOf(node: Node): Range {
   return { start: node.getStart(), end: node.end };
@@ -298,13 +319,74 @@ export function contains(outer: Node, inner: Node): boolean {
   return outer.getStart() <= inner.getStart() && inner.end <= outer.end;
 }
 
-export function refuse(work: Work, node: Node | number, what: string): never {
-  return refuseAt(work.input.tree, work.input.file, node, what);
+// Leaves the node or component whose error is reported. `attempt` catches it where the next one starts.
+class Refusal extends Error {}
+
+export function attempt<T>(step: () => T): T | undefined {
+  try {
+    return step();
+  } catch (error) {
+    if (error instanceof Refusal) return undefined;
+    throw error;
+  }
 }
 
-export function refuseAt(tree: SourceFile, file: string, node: Node | number, what: string): never {
-  const at = typeof node === "number" ? node : node.getStart();
-  throw new Error(`${location(tree.text, file, at)}: ${what} is not supported.`);
+export const guarded =
+  (visit: (node: Node) => boolean | undefined) =>
+  (node: Node): boolean | undefined =>
+    attempt(() => visit(node));
+
+// A stage after an error works on a model with holes in it, so what it throws then is dropped: the error is reported already.
+function stage(work: Work, step: () => void): void {
+  const generation = work.input.session.generation();
+  try {
+    attempt(step);
+  } catch (error) {
+    if (!hasErrors(work) || work.input.session.generation() !== generation) throw error;
+  }
+}
+
+export const refusalOf = (file: string, at: Range, what: string, why: string, fix: string): Diagnostic => ({
+  code: ss1900.code,
+  severity: ss1900.severity,
+  file,
+  start: at.start,
+  end: at.end,
+  message: ss1900.message(what, why, fix),
+  fix,
+});
+
+// Reports a form that is not compiled and goes on. `refuse` also leaves the node.
+export function reportForm(work: Work, node: Node, what: string, why: string, fix: string, file: string = work.input.file): void {
+  if (file === work.input.file && isInFailedCall(work, node)) return;
+  add(work, refusalOf(file, rangeOf(node), what, why, fix));
+}
+
+// The components whose root element is known. One without has an error, and nothing in it has a place to be marked.
+export const rootedComponents = (work: Work): ComponentWork[] => liveComponents(work).filter(({ syntax }) => syntax.rootElement !== undefined);
+
+export function refuse(work: Work, node: Node, what: string, why: string, fix: string, file?: string): never {
+  reportForm(work, node, what, why, fix, file);
+  return leave();
+}
+
+export function leave(): never {
+  throw new Refusal();
+}
+
+// The script of a row is one component's: the module's own analysis reports the others, and an error here would end this one.
+function isInOtherComponent(work: Work, found: Diagnostic): boolean {
+  const own = work.components.find(({ live }) => live);
+  return own !== undefined && found.file === work.input.file && !isWithin(rangeOf(own.fn), found) && work.components.some(({ fn }) => fn !== own.fn && isWithin(rangeOf(fn), found));
+}
+
+// One place has one error: the first is the cause of the others.
+function add(work: Work, found: Diagnostic): boolean {
+  const { severity, file, start, end } = found;
+  if (work.input.part !== undefined && isInOtherComponent(work, found)) return false;
+  if (severity === "error" && work.diagnostics.some((d) => d.severity === "error" && d.file === file && d.start === start && d.end === end)) return false;
+  work.diagnostics.push(found);
+  return true;
 }
 
 export function reportAt<Args extends readonly unknown[]>(
@@ -312,10 +394,10 @@ export function reportAt<Args extends readonly unknown[]>(
   definition: Required<DiagnosticDefinition<Args>>,
   at: Node | Range,
   ...args: Args
-): void {
+): boolean {
   const { start, end } = "kind" in at ? rangeOf(at) : at;
   const { code, severity } = definition;
-  work.diagnostics.push({ code, severity, file: work.input.file, start, end, message: definition.message(...args), fix: definition.fix(...args) });
+  return add(work, { code, severity, file: work.input.file, start, end, message: definition.message(...args), fix: definition.fix(...args) });
 }
 
 export function hasErrors(work: Work): boolean {
@@ -328,10 +410,17 @@ export function liveComponents(work: Work): ComponentWork[] {
 
 function refuseOutsideHandlers(work: Work): void {
   walk(work.input.tree, (node) => {
-    if (!isJsxAttribute(node) || !(isHostElement(work.tags, node.parent.parent as JsxTagged) || handlerIn(node).written)) return undefined;
+    if (!isJsxAttribute(node) || !(isHostElement(work.tags, node.parent.parent as JsxTagged) || handlerIn(node, work.functions).written)) return undefined;
     const name = jsxAttributeName(node);
     if (!isHandlerName(name) || work.components.some((component) => contains(component.fn, node))) return undefined;
-    return refuse(work, node, `An \`${name}\` handler outside a component function`);
+    reportForm(
+      work,
+      node,
+      `An \`${name}\` handler outside a component function`,
+      "A handler runs for one instance of a component, and this JSX belongs to none.",
+      `Put the element in a component, a function at module scope whose name starts with a capital letter, and use it here: \`function Item() { return <${jsxTagName(node.parent.parent as JsxTagged)} ${name}={…} />; }\`.`,
+    );
+    return undefined;
   });
 }
 
@@ -348,15 +437,34 @@ function refuseLiveShapes(work: Work): void {
   if (live.length === 0) return;
   for (const component of live) {
     if (!isTopLevel(component.fn, work.input.tree)) {
-      refuse(work, component.fn, `A live component declared inside another function${passedTo(work, component.fn)}`);
+      reportForm(
+        work,
+        component.fn,
+        `A live component declared inside another function${passedTo(work, component.fn)}`,
+        "Its script is a module of its own, which cannot see the variables of the function around it.",
+        `Move \`${component.name}\` to the top level of the module, and pass it what it reads from the outer function as props.`,
+      );
     }
     const second = component.syntax.returns[1];
-    if (second !== undefined) refuse(work, second, `A live component with more than one \`return\`${passedTo(work, component.fn)}`);
+    if (second !== undefined) {
+      reportForm(
+        work,
+        second,
+        `A live component with more than one \`return\`${passedTo(work, component.fn)}`,
+        "The instance lives on the one root element, so every path has to give the same one.",
+        "Keep one `return` with one root element, and choose inside it: `<div>{ready ? <p>…</p> : <p>…</p>}</div>`.",
+      );
+    }
   }
   for (const name of declaredNames(work.input.tree)) {
     if (name.text.startsWith("$")) {
-      throw new Error(
-        `${location(work.input.tree.text, work.input.file, name.getStart())}: A declaration named \`${name.text}\` is not compiled: names that start with \`$\` are reserved for the compiler in a module with a live component.`,
+      const plain = name.text.replace(/^\$+/, "") || "value";
+      reportForm(
+        work,
+        name,
+        `A declaration named \`${name.text}\``,
+        "Names that start with `$` are reserved for the compiler in a module with a live component.",
+        `Rename \`${name.text}\`, for example to \`${plain}\`.`,
       );
     }
   }
@@ -397,14 +505,14 @@ function typesStep(
   props: ReadonlyMap<ComponentWork, Node>,
 ): void {
   const rendered = new Map(liveComponents(work).map((component) => [component, renderedNodes(work, component)]));
-  const nodes = [...captureNodes, ...bindingNodes, ...props.values(), ...[...rendered.values()].flat()];
+  const nodes = [...captureNodes, ...bindingNodes, ...props.values(), ...[...rendered.values()].flat(), ...work.keyless.flatMap(({ item, fields }): readonly Node[] => (item === undefined ? fields : [item]))];
   retryOnce(work, () => {
     const types = typesOf(work, nodes);
     work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
-    checkCaptureTypes(work, types);
-    checkControls(work, types);
-    if (hasErrors(work)) return;
+    checkCaptureTypes(work, types, checkControls(work, types));
     setShapes(work, types);
+    setKeyFixes(work, types);
+    if (hasErrors(work)) return;
     const typeOf = (node: Node): Type => types.get(node) as Type;
     setNested(work, new Map([...props].map(([component, node]) => [component, typeOf(node)])), new Map([...rendered].map(([component, found]) => [component, found.map(typeOf)])));
   });
@@ -417,80 +525,65 @@ export function analyse(input: AnalyseInput): Analysis {
     fetched: undefined,
     components: [],
     shared: new Map(),
+    functions: new Set(valueImports(input.tree).filter(({ specifier, name }) => isFunctionFact(input.facts?.get(specifier)?.get(name))).map(({ local }) => local)),
     refAttributes: [],
     diagnostics: [],
+    failed: noFailures(),
+    keyless: [],
     module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
   };
   const finish = (): Analysis => ({
     source: input.tree.text,
-    model: { file: input.file, tags: work.tags, components: work.components.map(strip), ...work.module },
+    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], ...work.module },
     diagnostics: explainFollowed(work),
     facts: input.facts,
   });
+  const run = (...steps: readonly ((work: Work) => void)[]): void => {
+    for (const step of steps) stage(work, () => step(work));
+  };
   work.shared = sharedNames(work);
-  findTags(work);
-  if (hasErrors(work)) return finish();
-  refuseHeadSpreads(work);
-  readStores(work);
-  findComponents(work);
-  readContexts(work);
-  checkLiveTags(work);
-  refuseOutsideHandlers(work);
-  refuseLiveShapes(work);
-  checkLoad(work);
-  readLiveProps(work);
-  readState(work);
-  readConsumers(work);
-  readLifecycle(work);
-  readRefs(work);
-  checkReserved(work);
-  if (hasErrors(work)) return finish();
+  run(findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad);
+  run(readLiveProps, readState, readConsumers, readLifecycle, readRefs, checkReserved);
   if (liveComponents(work).length === 0) {
-    placeStaticRefs(work);
-    if (work.module.stores.length > 0) {
+    run(placeStaticRefs, () => {
+      if (work.module.stores.length === 0) return;
       const nodes = candidates(work);
       reachStores(work, resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName)));
-    }
+    });
     return finish();
   }
 
-  const nodes = candidates(work);
-  const resolved = new Map(resolveMembers(work, resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName))));
-  resolveProps(work, resolved);
-  resolveShared(work, resolved);
-  checkStateCount(work);
-  const names: Names = resolved;
-  if (hasErrors(work)) return finish();
-  checkLiveProps(work, names);
-  if (hasErrors(work)) return finish();
-  classify(work, names);
-  checkSpreads(work, names);
-  if (hasErrors(work)) return finish();
-  checkState(work, names);
-  if (hasErrors(work)) return finish();
-  placeRefs(work, (id) => names.get(id)?.declaration);
-  if (hasErrors(work)) return finish();
-  findRuns(work, names);
-  findLifecycle(work, names);
-  const bindingNodes = findBindings(work, names);
-  findHandlers(work, names);
-  findGiven(work, names);
-  if (hasErrors(work)) return finish();
-  keepLiveProps(work, names);
-  const captureNodes = buildCaptures(work, names);
-  if (hasErrors(work)) return finish();
+  let names: Map<Node, NameInfo> = new Map();
+  run(() => {
+    const nodes = candidates(work);
+    names = resolveMembers(work, resolveNames(work, nodes, input.session.declarations(nodes, input.tree.fileName)));
+  });
+  run(() => resolveProps(work, names), () => resolveShared(work, names), checkStateCount);
+  // Two states of one component would share a bit, and every mask below would be wrong.
+  if (liveComponents(work).some(({ states }) => states.length > 31)) return finish();
+  spreadFailure(work, names);
+  run(() => checkLiveProps(work, names), () => findClientJsx(work), () => classify(work, names), () => checkSpreads(work, names), () => checkState(work, names));
+  run(() => placeRefs(work, (id) => names.get(id)?.declaration));
+  spreadFailure(work, names);
+  let bindingNodes: readonly Node[] = [];
+  let captureNodes: readonly Node[] = [];
+  run(() => findRuns(work, names), () => findLifecycle(work, names));
+  run(() => {
+    bindingNodes = findBindings(work, names);
+  });
+  run(() => findHandlers(work, names), () => findGiven(work, names), () => keepLiveProps(work, names));
+  run(() => {
+    captureNodes = buildCaptures(work, names);
+  });
 
   const props = new Map<ComponentWork, Node>();
   for (const component of liveComponents(work)) {
     const parameter = component.fn.parameters[0];
     if (parameter !== undefined) props.set(component, parameter);
   }
-  typesStep(work, captureNodes, bindingNodes, props);
+  run(() => typesStep(work, captureNodes, bindingNodes, props));
+  run(numberMarkers, () => setConditionals(work, names), setProjections, setIslands);
   if (hasErrors(work)) return finish();
-  numberMarkers(work);
-  setConditionals(work, names);
-  setProjections(work);
-  setIslands(work);
   findControls(work, names);
   setInlined(work, names);
   delegateLoops(work);
@@ -499,4 +592,3 @@ export function analyse(input: AnalyseInput): Analysis {
   setIds(work);
   return finish();
 }
-

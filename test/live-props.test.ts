@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
+import { refusedBuild } from "./helpers/refusal.ts";
 import { openEmitter } from "./helpers/emit.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
@@ -95,7 +96,7 @@ describe("what a live prop refuses", () => {
   refused.forEach(([name, , what], index) => {
     test(name, () => {
       assert.throws(
-        () => emitter.emit(`refused/${index}.tsx`, { pageModule: false }),
+        () => emitter.refuse(`refused/${index}.tsx`, { pageModule: false }),
         (error: Error) => {
           const place = /, to which `<Child n={…}>` in refused\/\d+\.tsx:\d+:\d+ passes state,/;
           assert.equal(place.test(error.message), index < 6, error.message);
@@ -116,7 +117,7 @@ describe("what a live prop refuses", () => {
 });
 
 test("a refusal names the parent that passes the prop it is about", () => {
-  assert.throws(() => emitter.emit("two.tsx", { pageModule: false }), /A default of the live prop `n` that is not a literal, to which `<Child n={…}>` in two\.tsx/);
+  assert.throws(() => emitter.refuse("two.tsx", { pageModule: false }), /A default of the live prop `n` that is not a literal, to which `<Child n={…}>` in two\.tsx/);
 });
 
 describe("a prop follows what its parent passes", () => {
@@ -240,7 +241,7 @@ describe("a static component in a client-list row, in a build", () => {
   test("a URL it fills is refused on a site with a base, where the build and the browser would write different ones", async () => {
     const root = partSite('base: "/docs/"', " href={text}", "live-props-base");
     try {
-      await assert.rejects(build({ root }), /src\/components\/tag\.tsx:4:\d+: A URL that a client-list row fills in the component `Tag`, on a site with a `base`/);
+      await assert.rejects(refusedBuild(root), /src\/components\/tag\.tsx:4:\d+: A URL that a client-list row fills in the component `Tag`, on a site with a `base`/);
     } finally {
       removeSite("live-props-base");
     }

@@ -49,7 +49,7 @@ import {
   valueImports,
   walk,
 } from "../ts/nodes.ts";
-import { type Fact, livenessOf, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
+import { type Fact, handlerImports, isFunctionFact, livenessOf, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
 
 // Where a value may come from: state of the component, one of its props, or a name another module exports.
 type Origin = { kind: "state" } | { kind: "prop"; name: string } | { kind: "import"; specifier: string; name: string };
@@ -69,6 +69,8 @@ export interface Pass {
   hidden: boolean;
   // `value` is a handler that the component wrote.
   handler?: boolean;
+  // The imports that make it one where they are functions.
+  functions?: readonly { specifier: string; name: string }[];
   // A spread of the props, which passes on every name but these.
   except?: readonly string[];
 }
@@ -78,6 +80,7 @@ interface RootUse {
   target: Target;
   live: boolean;
   uses: readonly { specifier: string; name: string }[];
+  handlers: readonly { specifier: string; name: string }[];
 }
 
 // A prop of a component whose value may stand in a side of a condition, with what that condition reads. `*` is every prop.
@@ -385,6 +388,7 @@ function rootsOf(tree: SourceFile): Map<string, RootUse> {
     found.set(name === "" ? "default" : name, {
       target: importedAs(tree, tag) ?? { local: tag },
       live: livenessOf(fn, local) !== "static" || [...used].some((read) => shared?.own.has(aliasedName(tree, read))),
+      handlers: handlerImports(tree, fn),
       uses: [...used].flatMap((read) => {
         const [space = "", member] = read.split(".");
         if (member === undefined) return valueImports(tree).filter((entry) => entry.local === aliasedName(tree, read));
@@ -430,20 +434,22 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       if (given === undefined || isStringLiteral(given) || prop === "key" || prop === "load") continue;
       const inner = unwrap(given);
       const place = placeOf(tree, file, opening, `${prop}={…}`);
-      const { written, props, isValue } = handlerIn(attribute);
+      const { written, props, unknown, isValue } = handlerIn(attribute, undefined);
+      const imported = unknown.length === 0 ? [] : valueImports(tree).filter(({ local }) => unknown.includes(local));
+      const functions = imported.length === 0 ? {} : { functions: imported };
       const handlers: Origin[] = props.map((name) => ({ kind: "prop", name }));
       if (written || (props.length > 0 && !isValue)) {
-        found.push({ ...on, prop, place, value: handlers, row: rowOf(), ...(written && { handler: true }) });
+        found.push({ ...on, prop, place, value: handlers, row: rowOf(), ...functions, ...(written && { handler: true }) });
         continue;
       }
       origins ??= originsIn(tree, fn);
       if (isValue) {
-        found.push({ ...on, prop, place, value: [...handlers, ...origins.of(given)], row: rowOf(), ...(props.length === 0 && { handler: false }) });
+        found.push({ ...on, prop, place, value: [...handlers, ...origins.of(given)], row: rowOf(), ...functions, ...(props.length === 0 && { handler: false }) });
         continue;
       }
       if (isJsx(inner) || origins.isFunctionName(inner)) continue;
       const value = origins.of(given);
-      if (value.length > 0) found.push({ ...on, prop, place, value, row: rowOf() });
+      if (value.length > 0) found.push({ ...on, prop, place, value, row: rowOf(), ...functions });
     }
   }
   return found;
@@ -571,7 +577,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: (
   for (let changed = true; changed; ) {
     changed = false;
     for (const key of order) {
-      for (const { file, to, prop, place, value, row, handler, except, given, opening } of edges.get(key) ?? []) {
+      for (const { file, to, prop, place, value, row, handler, functions = [], except, given, opening } of edges.get(key) ?? []) {
         if (follows(key, file, row)) continue;
         const tag = `${key}\n${opening}`;
         const send = (name: string, isHandler: boolean): void => {
@@ -581,7 +587,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: (
           changed = true;
         };
         if (except === undefined) {
-          const isHandler = handler ?? follows(key, file, value, true);
+          const isHandler = functions.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file))) || (handler ?? follows(key, file, value, true));
           if (isHandler || follows(key, file, value)) send(prop, isHandler);
           continue;
         }

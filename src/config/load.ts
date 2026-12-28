@@ -31,7 +31,7 @@ async function bundle(file: string, root: string): Promise<{ code: string; input
     if (output === undefined) throw new Error("esbuild wrote no output");
     return { code: output.text, inputs: Object.keys(result.metafile.inputs).map((input) => resolve(root, input)) };
   } catch (error) {
-    throw new Error(`${file} could not be bundled: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`${file} could not be bundled: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
 }
 

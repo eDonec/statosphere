@@ -1,5 +1,5 @@
 import { registerHooks } from "node:module";
-import { extname } from "node:path";
+import { extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MessageChannel, type MessagePort, receiveMessageOnPort, Worker } from "node:worker_threads";
 import { isSiteModule } from "../compiler/plugin.ts";
@@ -54,6 +54,8 @@ function siteFile(url: string): string | undefined {
   return isSiteModule(path) ? path : undefined;
 }
 
+const packageCopy = /^statosphere(?:\/|$)/;
+
 const withoutQuery = (url: string): string => url.replace(/[?#].*$/, "");
 
 export function clientEntry(id: string): string | undefined {
@@ -64,10 +66,18 @@ export function clientEntry(id: string): string | undefined {
 
 export function register(): void {
   process.setSourceMapsEnabled(true);
+  const site = pathToFileURL(join(process.cwd(), "package.json")).href;
   registerHooks({
     resolve(specifier, context, next) {
       if (specifier.startsWith(clientScheme)) return { url: specifier, shortCircuit: true };
       const { parentURL } = context;
+      if (packageCopy.test(specifier)) {
+        try {
+          return next(specifier, { ...context, parentURL: site });
+        } catch {
+          return next(specifier, context);
+        }
+      }
       if (parentURL?.startsWith(clientScheme)) return { url: new URL(specifier, parentURL).href, shortCircuit: true };
       const url = parentURL === undefined ? undefined : modules.get(withoutQuery(parentURL))?.imports.get(specifier);
       return url === undefined ? next(specifier, context) : { url, shortCircuit: true };

@@ -4,13 +4,16 @@ import {
   type ComponentFunction,
   exportNameOf,
   functionNameOf,
+  isArrowFunction,
   isBlock,
   isClassLikeDeclaration,
   isComponentFunction,
   isFunctionDeclaration,
+  isFunctionExpression,
   isFunctionLikeDeclaration,
   isJsxAttribute,
   isJsxElement,
+  isJsxElementLike,
   isJsxExpression,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
@@ -24,6 +27,7 @@ import {
   type Node,
   type ReturnStatement,
   rootTagOf,
+  runeOf,
   providedContext,
   headImportNames,
   significant,
@@ -33,7 +37,8 @@ import {
 import { foreignElements, rawTextElements, voidElements } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import { holdsJsx } from "./classify.ts";
-import { type ComponentSyntax, type ComponentWork, type HostElement, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import { type ComponentSyntax, type ComponentWork, contains, type HostElement, liveComponents, rangeOf, reportAt, reportForm, type Work } from "./index.ts";
+import { isFailedTag, isInFailedCall } from "./failed.ts";
 import { factOf, mayGive } from "./load.ts";
 import { givenTo } from "./live-props.ts";
 import type { Place } from "./places.ts";
@@ -57,7 +62,7 @@ function isLive(work: Work, fn: ComponentFunction): boolean {
   let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn) || placeOf(work, fn)?.linked === true;
   ownNodes(fn, (node) => {
     if (live) return false;
-    if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening))) live = true;
+    if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening), work.functions)) live = true;
     return undefined;
   });
   return live;
@@ -106,6 +111,7 @@ function emptySyntax(): ComponentSyntax {
     marked: new Map(),
     direct: new Set(),
     consumers: new Map(),
+    failed: new Set(),
   };
 }
 
@@ -129,8 +135,10 @@ function checkRoot(work: Work, component: ComponentWork): void {
     checkCore(work, component, opening);
     return;
   }
+  if (opening !== undefined && isFailedTag(work, opening)) return;
   const at = syntax.returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn);
   reportAt(work, ss1001, at, component.name);
+  if (syntax.returned !== undefined && !isJsxElementLike(syntax.returned)) syntax.failed.add(syntax.returned);
 }
 
 // The component keeps the element of the one it returns as its root, which holds for the rules on what stands inside it.
@@ -138,11 +146,21 @@ function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): vo
   const fact = factOf(work, opening);
   const tag = jsxTagName(opening);
   if (fact === undefined || fact.liveness === "unknown") {
+    if (isFailedTag(work, opening)) return;
     reportAt(work, ss1001, opening, component.name, tag);
+    work.failed.tags.add(opening.getStart());
     return;
   }
   const load = findJsxAttribute(opening, "load");
-  if (load !== undefined) refuse(work, load, `The \`load\` attribute on \`<${tag}>\`, which starts with the live component that returns it,`);
+  if (load !== undefined) {
+    reportForm(
+      work,
+      load,
+      `The \`load\` attribute on \`<${tag}>\`, which starts with the live component that returns it,`,
+      `\`${component.name}\` and \`<${tag}>\` share one element, so they start together.`,
+      `Take \`load\` off \`<${tag}>\` and write it where \`${component.name}\` is used: \`<${component.name} ${load.getText()} />\`.`,
+    );
+  }
   component.syntax.rootElement = (isJsxSelfClosingElement(opening) ? opening : opening.parent) as HostElement;
   component.root = rangeOf(component.syntax.rootElement);
   component.core = { tag, file: relative(work.input.root, resolve(work.input.root, fact.file)).split(sep).join("/"), name: fact.name, live: fact.liveness === "live" };
@@ -207,6 +225,27 @@ export function findComponents(work: Work): void {
     return undefined;
   });
   for (const component of liveComponents(work)) checkRoot(work, component);
+}
+
+const liveRunes: ReadonlySet<string | undefined> = new Set(["$state", "$effect", "$client", "$resource"]);
+
+// A function that is named and written as a live component and returns no element is one with no root.
+export function findHeadless(work: Work): void {
+  const found = new Set<Node>();
+  walk(work.input.tree, (node) => {
+    if (!liveRunes.has(runeOf(node)) || work.components.some(({ fn }) => contains(fn, node))) return undefined;
+    let fn: Node | undefined = node.parent;
+    while (fn !== undefined && !(isFunctionDeclaration(fn) || isArrowFunction(fn) || isFunctionExpression(fn))) fn = fn.parent;
+    if (fn === undefined || found.has(fn) || isInFailedCall(work, fn)) return undefined;
+    const name = functionNameOf(fn) ?? "";
+    const isPage = work.input.pageModule === true && exportNameOf(fn) === "default";
+    if (!/^[A-Z]/.test(name) && !isPage) return undefined;
+    found.add(fn);
+    work.failed.calls.push(fn);
+    const returned = returnsOf(fn)[0]?.expression;
+    reportAt(work, ss1001, returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn), name || "default");
+    return undefined;
+  });
 }
 
 export function renderedNodes(work: Work, component: ComponentWork): Node[] {

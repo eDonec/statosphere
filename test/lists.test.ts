@@ -23,6 +23,7 @@ const input = "<input value={s} onInput={(e) => (s = e.currentTarget.value)} />"
 
 const narrowed: readonly (readonly [string, string, object | undefined])[] = [
   ["the fields the callbacks read", list("rows.filter((r) => r.name.includes(q) && r.team.size > n)"), { name: true, team: { size: true } }],
+  ["an array read by its number", list("rows.filter((r) => r.tags[n] === q)"), { tags: true }],
   ["a destructured callback", list("rows.filter(({ name, id: key }) => name === q || key === n)"), { name: true, id: true }],
   ["a nested pattern", list("rows.filter(({ team: { title } }) => title === q)"), { team: { title: true } }],
   ["the whole item for a pattern it cannot follow", list("rows.filter(({ name, ...rest }) => name === q)").replace("when: Date; ", ""), undefined],
@@ -83,6 +84,7 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a `key` that reads state on a component", itemRow("row.id + n"), /key/],
   ["a `key` that reads state", list("rows.slice(n)").replace("key={row.id}", "key={row.id + n}"), /key/],
   ["the whole array read beside a source the build cuts", list("rows.filter((r) => r.id > 1).filter((r) => rows.indexOf(r) >= n)"), /whole of `rows`/],
+  ["an item by its number beside a source the build cuts", list("rows.filter((r) => r.id > 1).filter((r) => rows[n] !== r)"), /whole of `rows`/],
   ["a `$derived` source with no state that is read elsewhere", list("some.slice(n)", "const some = $derived(rows.filter((r) => r.id > 1));", "<b>{some.length - n}</b>"), /plain `const`/],
   ["`value` on a file input", control('<input type="file" value={s} onClick={() => (s = "a")} />'), /file input/],
 ];
@@ -114,7 +116,7 @@ describe("the fields captured of a projected array", () => {
 describe("what lists and controls refuse by position", () => {
   refused.forEach(([name, , message], index) => {
     test(name, () => {
-      assert.throws(() => emitter.emit(`${narrowed.length + texts.length + index}.tsx`, { pageModule: false }), (error: Error) => {
+      assert.throws(() => emitter.refuse(`${narrowed.length + texts.length + index}.tsx`, { pageModule: false }), (error: Error) => {
         assert.match(error.message, message);
         assert.ok(error.message.includes("Milestone 5") || error.message.includes(none), error.message);
         return true;

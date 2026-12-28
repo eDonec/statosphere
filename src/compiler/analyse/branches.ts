@@ -111,10 +111,21 @@ const textOnly: ReadonlySet<string> = new Set(["textarea", "title", "style", "sc
 
 export function checkBranchPosition(work: Work, component: ComponentWork, expression: JsxExpression): void {
   const { parent } = expression;
-  if (!isHtml(work, expression, component.syntax.rootElement as HostElement)) refuse(work, expression, "A branch inside `<svg>` or `<math>`");
+  if (!isHtml(work, expression, component.syntax.rootElement as HostElement)) {
+    refuse(
+      work,
+      expression,
+      "A branch inside `<svg>` or `<math>`",
+      "A branch hides its element with `hidden`, which only HTML elements have.",
+      'Keep the element and bind an attribute of it: `<g visibility={open ? "visible" : "hidden"}>…</g>`, or put the condition around the whole `<svg>`.',
+    );
+  }
   if (!isJsxElement(parent)) return;
   const text = hostNames(work.tags, parent.openingElement)?.some((name) => textOnly.has(name));
-  if (text === true) refuse(work, expression, `A branch as a child of \`<${jsxTagName(parent.openingElement)}>\``);
+  if (text === true) {
+    const tag = jsxTagName(parent.openingElement);
+    refuse(work, expression, `A branch as a child of \`<${tag}>\``, `\`<${tag}>\` holds text alone, so no element can stand in it.`, `Choose the text instead of an element: \`<${tag}>{open ? "one text" : "another"}</${tag}>\`.`);
+  }
 }
 
 type Known = { value: unknown } | undefined;
@@ -219,7 +230,7 @@ export function setConditionals(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
     for (const { branch, reads, inRow } of syntax.bindings) {
-      if (branch === undefined) continue;
+      if (branch === undefined || !syntax.marked.has(branch.sides[0] as Node)) continue;
       const model = ({ condition, yes, no }: Test): ConditionalTest => ({
         condition: rangeOf(condition),
         yes: typeof yes === "number" ? yes : model(yes),

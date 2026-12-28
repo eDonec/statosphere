@@ -3,6 +3,7 @@ import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
 import { openEmitter } from "./helpers/emit.ts";
 import { devFiles } from "./helpers/dev-site.ts";
+import { refusedBuild } from "./helpers/refusal.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const uses: Readonly<Record<string, string>> = {
@@ -57,17 +58,18 @@ after(() => {
   removeSite("shared-edges-unit");
 });
 const emit = (file: string) => emitter.emit(file, { pageModule: false });
+const refuse = (file: string) => emitter.refuse(file, { pageModule: false });
 
 describe("a store a component uses other than as `store.field`", () => {
   for (const name of Object.keys(uses)) {
     test(`is refused, not compiled as static: ${name}`, () => {
-      assert.throws(() => emit(`${name}.tsx`), /A use of the store `cart` other than `cart\.field`/);
+      assert.throws(() => refuse(`${name}.tsx`), /A use of the store `cart` other than `cart\.field`/);
     });
   }
 });
 
 test("a store read through a namespace import is refused", () => {
-  assert.throws(() => emit("namespace.tsx"), /A store or a live context read through `import \* as s`/);
+  assert.throws(() => refuse("namespace.tsx"), /A store or a live context read through `import \* as s`/);
 });
 
 test("store fields count towards the 31 state variables", () => {
@@ -75,7 +77,7 @@ test("store fields count towards the 31 state variables", () => {
 });
 
 test("a store that is not a `const` is refused", () => {
-  assert.throws(() => emit("mutable.ts"), /A `\$store` that is not `export const name/);
+  assert.throws(() => refuse("mutable.ts"), /A `\$store` that is not `export const name/);
 });
 
 test("a provider's effect does not run for a value a consumer assigns again", () => {
@@ -92,14 +94,14 @@ test("a row part that reaches a store of its own module is refused, since it wou
     "src/pages/index.tsx": 'import { List } from "../list.tsx";\nexport default () => <main><List /></main>;\n',
   });
   try {
-    await assert.rejects(build({ root }), /A store of its own module that the component `Money`, which a client-list row uses, reaches/);
+    await assert.rejects(refusedBuild(root), /A store of its own module that the component `Money`, which a client-list row uses, reaches/);
   } finally {
     removeSite("shared-edges-part");
   }
 });
 
 test("a component the compiler cannot find is not called live", () => {
-  assert.throws(() => emit("row-unnamed.tsx"), /`<P>` in a client-list row, a tag whose component the compiler cannot find,/);
+  assert.throws(() => refuse("row-unnamed.tsx"), /`<P>` in a client-list row, a tag whose component the compiler cannot find,/);
 });
 
 test("text in the `<style>` of a row part is left to the browser", () => {
@@ -107,7 +109,7 @@ test("text in the `<style>` of a row part is left to the browser", () => {
 });
 
 test("a row part whose parents the HTML parser would add is refused", () => {
-  assert.throws(() => emit("table.tsx"), /`<tr>` that is not in a `<tbody>`, a `<thead>` or a `<tfoot>`/);
+  assert.throws(() => refuse("table.tsx"), /`<tr>` that is not in a `<tbody>`, a `<thead>` or a `<tfoot>`/);
   assert.deepEqual(emit("tbody.tsx").diagnostics, []);
 });
 

@@ -1,12 +1,13 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import type { BuildFailure } from "esbuild";
 import { build as runBuild } from "../../build/index.ts";
 import { jsonReport, textReport } from "../../build/report.ts";
 import { type Diagnostic, format } from "../../compiler/diagnostics/index.ts";
-import { locatedText, syntaxErrorSource } from "../../compiler/plugin.ts";
+import { configErrorSource, locatedText, syntaxErrorSource } from "../../compiler/plugin.ts";
 import type { ResolvedConfig } from "../../config/define.ts";
-import { loadConfig } from "../../config/load.ts";
+import { configFileName, loadConfig } from "../../config/load.ts";
 import { watchedName, watchFolders } from "../../dev/watch.ts";
 import type { Flags } from "../args.ts";
 import { interrupted } from "../interrupted.ts";
@@ -31,8 +32,8 @@ export function isSyntaxError(error: unknown): boolean {
 
 export function locatedErrorsOf(error: unknown): string[] {
   const messages = (error as Partial<BuildFailure> | null)?.errors;
-  if (!Array.isArray(messages) || !messages.every(({ pluginName, location }) => location !== null && (pluginName === syntaxErrorSource || pluginName === ""))) return [];
-  return messages.flatMap(({ text, location: at }) => (at === null ? [] : [locatedText(at, text)]));
+  if (!Array.isArray(messages) || !messages.every(({ pluginName, location }) => location !== null && [syntaxErrorSource, configErrorSource, ""].includes(pluginName))) return [];
+  return [...new Set(messages.flatMap(({ text, location: at }) => (at === null ? [] : [locatedText(at, text)])))];
 }
 
 const packageFolder = join(import.meta.dirname, "..", "..");
@@ -53,6 +54,16 @@ export function projectOf(cwd: string, config: string | undefined): { root: stri
   if (config === undefined) return { root: resolve(cwd) };
   const configPath = resolve(cwd, config);
   return { root: dirname(configPath), configPath };
+}
+
+export function requireInstall(root: string, configPath = join(root, configFileName)): void {
+  // With no config this is the wrong folder, which the config loader says.
+  if (!existsSync(configPath)) return;
+  try {
+    createRequire(join(root, "package.json")).resolve("statosphere");
+  } catch {
+    throw new Error(`The package statosphere is not installed in ${root}. Run npm install there.`);
+  }
 }
 
 interface Ran {
@@ -128,6 +139,7 @@ async function watchLibrary(root: string, configPath: string | undefined, flags:
 
 export async function build(cwd: string, flags: Flags, io: Io, stopped = interrupted): Promise<number> {
   const { root, configPath } = projectOf(cwd, flags.config);
+  requireInstall(root, configPath);
   if (flags.watch === true) return watchLibrary(root, configPath, flags, io, stopped);
   return (await runOnce(root, configPath, flags, io)).ok ? 0 : 1;
 }

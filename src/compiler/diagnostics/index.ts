@@ -6,6 +6,7 @@ import ss1010 from "./ss1010.ts";
 import ss1011 from "./ss1011.ts";
 import ss1012 from "./ss1012.ts";
 import ss1013 from "./ss1013.ts";
+import ss1020 from "./ss1020.ts";
 import ss1030 from "./ss1030.ts";
 import ss1031 from "./ss1031.ts";
 import ss1100 from "./ss1100.ts";
@@ -26,6 +27,7 @@ import ss1134 from "./ss1134.ts";
 import ss1141 from "./ss1141.ts";
 import ss1142 from "./ss1142.ts";
 import ss1150 from "./ss1150.ts";
+import ss1151 from "./ss1151.ts";
 import ss1200 from "./ss1200.ts";
 import ss1210 from "./ss1210.ts";
 import ss1400 from "./ss1400.ts";
@@ -36,6 +38,7 @@ import ss1310 from "./ss1310.ts";
 import ss1311 from "./ss1311.ts";
 import ss1312 from "./ss1312.ts";
 import ss1420 from "./ss1420.ts";
+import ss1900 from "./ss1900.ts";
 import ss2001 from "./ss2001.ts";
 import ss2002 from "./ss2002.ts";
 import ss2003 from "./ss2003.ts";
@@ -85,6 +88,7 @@ const all: readonly DiagnosticDefinition[] = [
   ss1011,
   ss1012,
   ss1013,
+  ss1020,
   ss1030,
   ss1031,
   ss1100,
@@ -105,6 +109,7 @@ const all: readonly DiagnosticDefinition[] = [
   ss1141,
   ss1142,
   ss1150,
+  ss1151,
   ss1200,
   ss1210,
   ss1400,
@@ -115,6 +120,7 @@ const all: readonly DiagnosticDefinition[] = [
   ss1311,
   ss1312,
   ss1420,
+  ss1900,
   ss2001,
   ss2002,
   ss2003,
@@ -155,9 +161,14 @@ function lineAt(source: string, offset: number): { number: number; start: number
   return { number, start, end };
 }
 
+export function position(sourceText: string, offset: number): { line: number; column: number } {
+  const { number, start } = lineAt(sourceText, offset);
+  return { line: number, column: offset - start + 1 };
+}
+
 export function location(sourceText: string, file: string, offset: number): string {
-  const line = lineAt(sourceText, offset);
-  return `${file}:${line.number}:${offset - line.start + 1}`;
+  const { line, column } = position(sourceText, offset);
+  return `${file}:${line}:${column}`;
 }
 
 export function format(diagnostic: Diagnostic, sourceText: string): string {

@@ -47,7 +47,7 @@ import {
 import type { Names } from "./captures.ts";
 import { assignmentOf, assignsIn, callsMask, functionsOf, isCallee, isClientCode, maskOf, regionOf } from "./classify.ts";
 import { ownNodes } from "./components.ts";
-import { type BodyFunction, type ComponentWork, contains, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
+import { attempt, type BodyFunction, type ComponentWork, contains, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
 import type { Assignment, Range, Run, StateVariable, Wait } from "./model.ts";
 import { loadingMask, stateOf } from "./resource.ts";
 import { findWrites } from "./shared.ts";
@@ -372,15 +372,21 @@ function flushedAwaits(fn: Node, sites: readonly Site[]): Range[] {
 }
 
 function refuseUnflushable(work: Work, fn: Node, sites: readonly Site[]): void {
-  if (isGenerator(fn)) refuse(work, fn, "A generator function in client code that can assign state");
+  if (isGenerator(fn)) refuse(work, fn, "A generator function in client code that can assign state", "The page is updated when a function ends, and a generator ends only when its caller asks for no more.", "Let the generator give values, and assign the state in a plain function that reads them: `for (const value of steps()) count = value;`.");
   ownLevel(fn, (node) => {
     if (isForOfStatement(node) && node.awaitModifier !== undefined) {
-      refuse(work, node, "A `for await` loop in client code that can assign state");
+      refuse(
+        work,
+        node,
+        "A `for await` loop in client code that can assign state",
+        "The page is updated at each `await` the compiler can see, and this loop hides its own.",
+        "Step through it by hand: `const it = source[Symbol.asyncIterator](); for (let next = await it.next(); !next.done; next = await it.next()) { … }`.",
+      );
     }
   });
   for (const { node } of sites) {
     for (let current = node.parent; current !== fn; current = current.parent) {
-      if (isPropertyDeclaration(current)) refuse(work, node, "State assigned in a class field");
+      if (isPropertyDeclaration(current)) refuse(work, node, "State assigned in a class field", "A field runs when an object is made, where the compiler cannot update the page after it.", "Assign the state in a method or in the constructor, or in the function that makes the object.");
     }
   }
 }
@@ -462,7 +468,7 @@ export function findRuns(work: Work, names: Names): void {
         if (wait !== undefined) waits.push(wait);
         const sites = sitesOf(names, fn);
         if (sites.length === 0) return undefined;
-        refuseUnflushable(work, fn, sites);
+        attempt(() => refuseUnflushable(work, fn, sites));
         const run = fn !== root || settles(fn) ? runOf(component, names, fn, sites) : undefined;
         if (run !== undefined) runs.push(run);
         return undefined;

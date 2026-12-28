@@ -1,4 +1,5 @@
 import type { ClientList, Conditional, Projection, RowPart, TagUse } from "../analyse/model.ts";
+import { rangeOf, refusalOf } from "../analyse/index.ts";
 import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
@@ -67,6 +68,7 @@ export interface ServerEmit {
   emitNode(node: Node): void;
   // The functions of the browser that the build writes as `$given`.
   givenFor: Set<Node>;
+  functions: ReadonlySet<string>;
 }
 
 export type Piece = string | (() => void);
@@ -426,8 +428,16 @@ function heldValue(opening: JsxTagged): JsxAttribute | undefined {
 function heldPieces(e: ServerEmit, held: JsxAttribute, tag: string, children: readonly Child[], pieces: Piece[]): void {
   const first = children[0];
   if (tag === "textarea" && first !== undefined) {
-    const at = location(first.node.getSourceFile().text, e.file, first.node.getStart());
-    throw new Error(`${at}: A \`<textarea>\` takes its text from \`value\` or from its children, not from both.`);
+    e.diagnostics.push(
+      refusalOf(
+        e.file,
+        rangeOf(first.node),
+        "A `<textarea>` with both `value` and children",
+        "It takes its text from `value` or from its children, not from both.",
+        `Remove the children and keep \`${held.getText()}\`.`,
+      ),
+    );
+    return;
   }
   const value = held.initializer !== undefined && isJsxExpression(held.initializer) ? held.initializer.expression : undefined;
   if (e.side === "off" && value !== undefined && e.live?.isBinding(value) === true) {
@@ -604,7 +614,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
       e.emitNode(attribute.expression);
     } else {
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
-      const { written, functions } = handlerIn(attribute);
+      const { written, functions } = handlerIn(attribute, e.functions);
       if (written) {
         e.helpers.add("$given");
         if (e.live?.isSettled(attribute) === true) {

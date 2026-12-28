@@ -12,6 +12,7 @@ import { type EmitServerResult, emitServer } from "../../src/compiler/emit-serve
 import { createQueries } from "../../src/compiler/ts/queries.ts";
 import { runtimeImports } from "../../src/compiler/ts/nodes.ts";
 import { openSession, type Session } from "../../src/compiler/ts/session.ts";
+import { throwRefusal } from "./refusal.ts";
 import { repoRoot, writeSite } from "./site.ts";
 
 export const emitterTsconfig = JSON.stringify({
@@ -37,7 +38,10 @@ export interface Emitted {
 
 export interface Emitter {
   emit(path: string, options?: { file?: string; pageModule?: boolean; rootLayout?: boolean; dev?: boolean }): Emitted;
+  // Emits a module that is refused with one SS1900, which it throws.
+  refuse(path: string, options?: Parameters<Emitter["emit"]>[1]): void;
   part(path: string, name: string): { code: string; diagnostics: readonly Diagnostic[] };
+  refusePart(path: string, name: string): void;
   readonly session: Session;
   close(): void;
 }
@@ -101,11 +105,17 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
         : undefined;
       return { server, client, model, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };
     },
+    refuse(path, options) {
+      throwRefusal(this.emit(path, options).diagnostics, root);
+    },
     part(path, part) {
       const tree = session.tree(join(root, path));
       const file = path.split("/").at(-1) as string;
       const { model, diagnostics } = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule: false, facts: factsOf(join(root, path)), part });
       return { code: diagnostics.some(({ severity }) => severity === "error") ? "" : emitPart({ sourceText: tree.text, model }).code, diagnostics };
+    },
+    refusePart(path, name) {
+      throwRefusal(this.part(path, name).diagnostics, root);
     },
     close() {
       session.close();

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build as esbuild, type Loader, type Message, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
+import { type BuildFailure, build as esbuild, type Loader, type Message, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
 import { urlOfFile } from "../render/tokens.ts";
 import { assetToken } from "./asset-token.ts";
 import type { Route } from "../router/routes.ts";
@@ -10,7 +10,7 @@ import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
 import { type Fact, type Facts, findFact, type Links, linkFacts, type ModuleFacts, moduleFacts } from "./analyse/facts.ts";
 import { behaviourOf } from "./analyse/ids.ts";
-import { type Analysis, analyse, refuseAt } from "./analyse/index.ts";
+import { type Analysis, analyse, refusalOf } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
 import { type Followed, followPasses, type ModulePasses, modulePasses } from "./analyse/passes.ts";
 import { followPlaces, type Places } from "./analyse/places.ts";
@@ -83,6 +83,7 @@ export interface ServerPluginOptions {
   srcDir: SourceRoot;
   library?: boolean;
   routes: readonly Route[];
+  others?: readonly string[];
   pages?: readonly string[];
   rootLayout: string | undefined;
   session: Session;
@@ -218,6 +219,7 @@ export interface Compiled {
 }
 
 export const syntaxErrorSource = "typescript";
+export const configErrorSource = "tsconfig";
 
 function syntaxMessage(file: string, source: string, start: number, text: string): PartialMessage {
   const before = source.slice(0, start).split("\n");
@@ -225,6 +227,17 @@ function syntaxMessage(file: string, source: string, start: number, text: string
   const column = Buffer.byteLength(before.at(-1) ?? "");
   return { pluginName: syntaxErrorSource, text, location: { file, line, column, lineText: (source.split("\n")[line - 1] ?? "").trimEnd() } };
 }
+
+class UnreadConfig extends Error {
+  readonly messages: Message[];
+  constructor(messages: Message[]) {
+    super(messages[0]?.text);
+    this.messages = messages;
+  }
+}
+
+const configErrors = (errors: readonly Message[]): Message[] =>
+  errors.filter(({ location }) => location?.file.endsWith(".json") === true).map((error) => ({ ...error, pluginName: configErrorSource }));
 
 function placeInSource(root: string, errors: readonly Message[]): void {
   for (const { location, pluginName } of errors) {
@@ -351,7 +364,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       scripts ??= new Set(session.files().map((known) => resolve(known)));
       return scripts.has(file);
     };
-    const reached = new Set(options.routes.flatMap(({ file, layouts }) => [file, ...layouts]).map((file) => resolve(root, file)).filter(isSiteModule));
+    const reached = new Set([...options.routes.flatMap(({ file, layouts }) => [file, ...layouts]), ...(options.others ?? [])].map((file) => resolve(root, file)).filter(isSiteModule));
     for (const path of reached) {
       if (isBehaviour(path)) continue;
       const read = await passesOf(path, isRead);
@@ -497,8 +510,13 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const key = `${dirname(importer)}\n${specifier}`;
     const found = packages.get(key) ?? resolveSourcePackage(specifier, importer, root);
     packages.set(key, found);
-    const path = await found.catch(() => undefined);
+    let unread: Message[] = [];
+    const path = await found.catch((error: unknown) => {
+      unread = configErrors((error as Partial<BuildFailure>).errors ?? []);
+      return undefined;
+    });
     if (path === undefined) packages.delete(key);
+    if (unread.length > 0) return { errors: unread };
     return path === undefined ? undefined : { path };
   });
 
@@ -519,6 +537,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const sibling = options.siteResolve.standard() ? siblings.find(specifier, importer) : undefined;
     if (sibling !== undefined) return sibling;
     const resolved = await build.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
+    const unread = configErrors(resolved.errors);
+    if (unread.length > 0) throw new UnreadConfig(unread);
     return resolved.errors.length > 0 || resolved.external || resolved.namespace !== "file" ? undefined : resolved.path;
   };
 
@@ -591,13 +611,17 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const { id } = behaviourOf({ file, root, srcDir, ids: options.ids, dev: options.dev ?? false });
       return { contents: behaviourStub(id, file), loader: "js", resolveDir: dirname(args.path) };
     }
-    const compiled = await compile(args.path);
+    const compiled = await compile(args.path).catch((error: unknown) => {
+      if (error instanceof UnreadConfig) return error.messages;
+      throw error;
+    });
     if ("length" in compiled) return { errors: compiled };
     options.models.set(file, compiled.analysis);
     record.codes.set(file, compiled.code);
     record.ranges.set(file, compiled.ranges);
     record.modules.set(file, { component: compiled.component, ...(compiled.notes ? { notes: true } : {}), imports: compiled.records });
-    record.diagnostics.push(...compiled.diagnostics);
+    const isKnown = (found: Diagnostic): boolean => record.diagnostics.some(({ code, file, start }) => code === found.code && file === found.file && start === found.start);
+    record.diagnostics.push(...compiled.diagnostics.filter((found) => !isKnown(found)));
     return { contents: compiled.code, loader: "ts", resolveDir: dirname(args.path) };
   });
 }
@@ -621,8 +645,11 @@ function helperFile(name: string): string {
 }
 
 const builtinProbe = Symbol("builtin probe");
+const siteCopy = Symbol("site copy");
 
 export const partSuffix = "?part=";
+
+const stub = (part: string) => ({ contents: `export const $${part} = () => {};\nexport const $on_${part} = () => {};`, loader: "js" as const });
 
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
@@ -641,6 +668,12 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const file = toRootPath(root, args.importer);
     options.diagnostics.push(nodeImport(file, statement?.getStart() ?? 0, statement?.end ?? 0, args.path));
     return { path: args.path, external: true };
+  });
+
+  build.onResolve({ filter: /^statosphere(?:\/|$)/ }, async ({ path, kind, importer, pluginData }) => {
+    if (importer === "" || pluginData === siteCopy) return undefined;
+    const found = await build.resolve(path, { kind, importer, resolveDir: root, pluginData: siteCopy });
+    return found.errors.length === 0 ? found : undefined;
   });
 
   if (options.removable === true) {
@@ -714,9 +747,20 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       const hideable = whole?.model.components.find(({ name }) => name === part)?.hideable === true;
       const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(args.path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable });
       options.diagnostics.push(...diagnostics);
-      if (diagnostics.some(({ severity }) => severity === "error")) return { contents: `export const $${part} = () => {};`, loader: "js" };
+      if (diagnostics.some(({ severity }) => severity === "error")) return stub(part);
       const url = options.plainUrls ? undefined : model.components.flatMap(({ lists }) => lists).flatMap(({ bindings }) => bindings).find(({ target }) => target.kind === "url");
-      if (url !== undefined) refuseAt(session.tree(args.path), file, url.expression.start, `A URL that a client-list row fills in the component \`${part}\`, on a site with a \`base\` or with \`urls: "file"\`,`);
+      if (url !== undefined) {
+        options.diagnostics.push(
+          refusalOf(
+            file,
+            url.expression,
+            `A URL that a client-list row fills in the component \`${part}\`, on a site with a \`base\` or with \`urls: "file"\`,`,
+            "The build rewrites the links of such a site, and the browser would write this one as it stands.",
+            `Write the element with the link in the row itself, in the place of \`<${part}>\`, and give its address whole, with the \`base\` in it: the build writes that one as it stands too.`,
+          ),
+        );
+        return stub(part);
+      }
       const { code, ranges } = emitPart({ sourceText: source, model });
       return { contents: options.sourceMaps === true ? withSourceMap(basename(args.path), source, code, ranges) : code, loader: "ts", resolveDir: dirname(args.path) };
     }

@@ -4,6 +4,21 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
+- `stato guide` prints documentation that is in the package, with no network: an overview, a page for each topic, and with `stato guide SS1102` what an error means, with refused and accepted code. An error names that command.
+- `stato look` opens built pages in the Chrome, Edge or Chromium of the computer and reports errors, failed and blocked requests, components that did not start and pages that are too wide. With paths it also takes pictures.
+- `stato look visits.ts` runs visits: exported functions that open pages, click, type, press keys, start with stored data, turn script off, answer requests and take pictures. The type is `Visitor`. `npx statosphere guide browser` describes it.
+- `stato check` reads every module, also a component no page uses yet, and reports all errors in one run instead of the first of each module. A project that passed may now show errors in code it does not use. `--report json` prints them as JSON.
+- Every refusal of the compiler has a code and a fix. Those that had none are `SS1900`.
+- `SS1020` answers `useState` and the other hooks of React with what to write in their place, and `SS1151` a list of dependencies given to `$effect`. The fix of `SS1301` is the key that fits the row.
+- A list may come from a `$derived` that computes its array in any way: `const rows = $derived(search(films, query))` and `{rows.map(…)}`. It was refused unless the code was a chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`.
+- With `urls: "file"`, a link that already names the file of a page, such as `/blog/first.html`, is kept. A page with a parameter became `/blog/first.html.html`.
+- What client code reads may have a type written with `Pick`, `Omit` or `Record`, or as `A & B`. These were `SS1131`, which now also names the part of a type that JSON cannot hold.
+- `onClick={undo}` works for a function that is imported or declared outside the component, on an element and on a component. It was `SS1200` or a build error. A build that calls such an `on…` prop, `onFormat={format}`, now stops with an error, also where the function is written in place, which left the text empty: rename the prop, `format={format}`.
+- Client code may read an item of an array by its number, `pictures[index]`. It was `SS1130`.
+- JSX in a handler or an effect is `SS1134`. It was an error of esbuild in generated code.
+- A command in a project where `statosphere` is not installed says so, instead of listing type errors.
+- A live component may import `statosphere/mount`, so an editor can be a page of a site.
+- `npx create-stato-site` writes an `AGENTS.md` for coding agents, and a `CLAUDE.md` that includes it.
 - Tests that load the config in several threads of one process, as Vitest does with the pool `threads`, no longer fail now and then with "has no default export" or `ENOENT`.
 
 ## 0.3.0 (2026-12-28)

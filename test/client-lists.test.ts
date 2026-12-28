@@ -78,11 +78,9 @@ const refused: readonly (readonly [string, string, string, string, string])[] = 
   ["a source that leaves the chain", box(row("x", "", "items.concat(items)")), "items.concat", offChain, none],
   ["a source through `.flatMap()`", box(row("x", "", "items.flatMap((x) => [x])")), "items.flatMap", offChain, none],
   ["a source through an index", box(row("x", "", "groups[0]!"), "let groups = $state<Item[][]>([[]]);"), "groups[0]", offChain, none],
-  ["a `$derived` source that leaves the chain", box(row("x", "", "all"), "const all = $derived(items.concat(items));"), "all.map", offChain, none],
   ["a source with a fallback for `null`", box(row("x", "", "(items ?? [])")), "(items", offChain, none],
   ["a copy of the source that is reversed", box(row("x", "", "[...items].reverse()")), "[...items]", offChain, none],
   ["a source read from an object in state", box(row("x", "", "Object.values(byId)"), "let byId = $state<Record<string, Item>>({});"), "Object.values", offChain, none],
-  ["a `$derived` source with a fallback for `null`", box(row("x", "", "all"), "const all = $derived((items ?? []).filter((x) => x.done));"), "all.map", offChain, none],
   ["the text of a `<script>`", box(row("<script>{p.name}</script>")), "{p.name}</script>", onScript, none],
   ["a part of the text of a `<script>`", box(row("<script>let a = {p.name};</script>")), "{p.name};</script>", onScript, none],
   ["the `src` of a `<script>`", box(row("<script src={p.image} />")), "src=", onScript, none],
@@ -117,7 +115,16 @@ const reported: readonly (readonly [string, string, string, string])[] = [
   ["a state array sorted in place", box(row("x", "", "items.sort()")), "SS1102", "items.sort"],
 ];
 
+const computed = (list: string, source = "all", before = ""): string => box(`<ul>{${source}.map((p) => <li key={p.id}>{p.name}</li>)}</ul>`, `const all = $derived(${list});`, before);
+const people = "const people = [{ id: \"a\", name: \"A\" }];";
+
 const written: readonly (readonly [string, string, readonly string[], readonly string[]])[] = [
+  ["a `$derived` that a function makes from state", computed("only(items, q)", "all", "const only = (all: Item[], text: string) => all.filter(({ name }) => name === text);"), ["() => (only(items, q))"], []],
+  ["a `$derived` that leaves the chain", computed("items.concat(items)"), ["() => (items.concat(items))"], []],
+  ["a `$derived` with a fallback for `null`", computed("(items ?? []).filter((x) => x.done)"), ["(items ?? []).filter("], []],
+  ["a `$derived` of a build-time array whose items state changes", computed("people.map((x) => ({ ...x, name: x.name + q }))", "all", people), ["$reconcile($t1, "], []],
+  ["a chain on a `$derived` that a function makes", computed("[...items].reverse()", "all.filter((x) => x.name !== q)"), ["([...items].reverse()).filter((x) => x.name !== q)"], []],
+  ["a field of a `$derived` object", computed("({ rows: items.slice(1), total: items.length })", "all.rows"), [".rows"], []],
   ["a row that is a component is filled through the row itself", box("<ul>{items.map((p) => <Pair key={p.id} a={p.name + q} />)}</ul>", "", pair("<li>{a}</li>")), ["($v0 = p.name + q)", "= { a: $v0 };", "= $Pair($row, $a"], ["querySelector(\"[data-r=ocjm2"]],
   ["a row that is a component given nothing has nothing to fill", box("<ul>{items.map((p) => <Plain key={p.id} />)}</ul>"), ["const $fill1 = ($row) => {\n    return (p) => {\n    };\n  };"], ["$Plain"]],
   ["a class entry in its short form is written as the long one", box(row("x", " class={{ on, label, q }}"), "const on = $derived(q === \"a\");"), ['let $v0 = $row.className;', 'if ($v0 !== ($v0 = [($d_on()) && "on", (label) && "label", (q) && "q"].filter(Boolean).join(" "))) $row.className = $v0;'], ["on: "]],
@@ -248,7 +255,7 @@ describe("what a client list refuses by position", () => {
   refused.forEach(([name, source, marker, what, ending], index) => {
     test(name, () => {
       const file = `${index}.tsx`;
-      assert.throws(() => emitter.emit(file, { pageModule: false }), (error: Error) => {
+      assert.throws(() => emitter.refuse(file, { pageModule: false }), (error: Error) => {
         assert.equal(error.message.slice(error.message.indexOf(": ") + 2), `${what} ${ending}`);
         if (marker !== "") assert.ok(error.message.startsWith(placeOf(file, source, marker)), `${error.message} at ${placeOf(file, source, marker)}`);
         return true;
@@ -268,7 +275,7 @@ describe("the codes a client list reports", () => {
 
   test("a module-scope value that is changed cannot be shared with a row", () => {
     for (const [name, value] of [["Pick", "picked"], ["Tick", "ticks"]] as const) {
-      assert.throws(() => emitter.part("scope.tsx", name), new RegExp(`A change of \`${value}\`, .* move to a module of its own`));
+      assert.throws(() => emitter.refusePart("scope.tsx", name), new RegExp(`A change of \`${value}\`, .* move to a module of its own`));
     }
     assert.deepEqual(emitter.part("scope.tsx", "Fine").diagnostics, []);
   });
@@ -286,7 +293,7 @@ describe("the codes a client list reports", () => {
     assert.deepEqual(codes("far-store.tsx"), []);
     assert.deepEqual(codes("far-effect.tsx"), []);
     assert.deepEqual(codes("far-client.tsx"), ["`<Watch>` calls `$client`, and it is in a row of a list held in state."]);
-    assert.throws(() => codes("far-site.tsx"), /A build-time context read by `<Site>` in a client-list row is not supported/);
+    assert.throws(() => emitter.refuse("far-site.tsx", { pageModule: false }), /A build-time context read by `<Site>` in a client-list row is not supported/);
   });
 });
 

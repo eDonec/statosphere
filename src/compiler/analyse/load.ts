@@ -19,7 +19,8 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, splitFollowed, usedAsShared } from "./facts.ts";
-import { liveComponents, refuse, reportAt, type Work } from "./index.ts";
+import { isFailedTag } from "./failed.ts";
+import { liveComponents, reportAt, reportForm, type Work } from "./index.ts";
 import { givenTo } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
 
@@ -86,12 +87,29 @@ export function checkLoad(work: Work): void {
       if (use !== undefined && root !== undefined) reportAt(work, ss1410, use, root.name);
       continue;
     }
-    if (use !== undefined) refuse(work, use, "The `use` attribute on a component");
+    if (isFailedTag(work, opening)) continue;
+    if (use !== undefined) {
+      reportForm(work, use, "The `use` attribute on a component", "A behaviour runs on one element, and a component may write any.", `Write it on an element around the component: \`<div ${use.getText()}><${tag} … /></div>\`, or on the element inside \`${tag}\`.`);
+    }
     if (load === undefined) continue;
     const liveness = factOf(work, opening)?.liveness;
-    if (liveness === undefined) refuse(work, load, `The \`load\` attribute on \`<${tag}>\`, a tag whose component the compiler cannot find,`);
+    if (liveness === undefined) {
+      reportForm(
+        work,
+        load,
+        `The \`load\` attribute on \`<${tag}>\`, a tag whose component the compiler cannot find,`,
+        "`load` says when the script of a live component starts, so the compiler has to know the component. It follows a name to a function in this module or an imported one, and no further.",
+        `Use the component by the name it is declared with, imported with \`import { Name } from "./name";\`, and not through an object, a \`const\` or a package. If \`<${tag}>\` has no script of its own, remove \`load\`.`,
+      );
+    }
     if (liveness === "unknown") {
-      refuse(work, load, `The \`load\` attribute on \`<${tag}>\`, whose only client code may be on a tag held in a variable,`);
+      reportForm(
+        work,
+        load,
+        `The \`load\` attribute on \`<${tag}>\`, whose only client code may be on a tag held in a variable,`,
+        "Whether that tag is an element depends on a type, which is not known from another module.",
+        `Write an element by its own name in \`${tag}\`, such as \`<button onClick={…}>\`, or remove \`load\`.`,
+      );
     }
     if (liveness === "static") reportAt(work, ss1210, load, tag, "component");
   }

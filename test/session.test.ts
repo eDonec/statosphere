@@ -343,8 +343,8 @@ describe("TypeScript session, names and type walks", () => {
     include: ["src"],
   });
 
-  function names(name: string): { config: string; file: string } {
-    const root = writeSite(`session-${name}`, { "tsconfig.json": namesConfig, "src/a.tsx": source });
+  function names(name: string, text = source): { config: string; file: string } {
+    const root = writeSite(`session-${name}`, { "tsconfig.json": namesConfig, "src/a.tsx": text });
     return { config: join(root, "tsconfig.json"), file: join(root, "src", "a.tsx") };
   }
 
@@ -512,6 +512,57 @@ describe("TypeScript session, names and type walks", () => {
       assert.equal(queries.holdsHtml(field(all, "kids")), true);
       assert.equal(queries.holdsHtml(field(all, "anything")), true);
       assert.equal(queries.holdsHtml(field(all, "user")), false);
+    });
+  });
+
+  test("queries: plain objects made by the helpers of TypeScript", () => {
+    const p = names("helpers", `interface Step { text: string; done: boolean }
+interface Card { id: string; day: Date; steps: Step[] }
+interface Props {
+  pick: Pick<Card, "id">[];
+  omit: Omit<Card, "day">;
+  partial: Partial<Pick<Card, "id">>;
+  record: Record<"a" | "b", string>;
+  table: Record<string, number>;
+  joined: Omit<Card, "day" | "steps"> & { steps: string };
+  branded: string & { readonly brand?: "id" };
+  late: Pick<Card, "day">;
+  dates: Record<string, Date>;
+  mixed: { id: string } & { day: Date };
+  frozen: Readonly<Date>;
+  cards: Omit<Card, "day">[];
+}
+export function f(p: Props, local: number, top: number, readFileSync: number, undeclared: number) {
+  return [p, local, top, readFileSync, document, undeclared];
+}
+`);
+    withSession(p.config, (session) => {
+      const queries = createQueries(session);
+      const all = fields(session, p.file);
+      queries.prime([...all.values()]);
+      assert.deepEqual(Object.fromEntries([...all].map(([name, type]) => [name, queries.serialisable(type)])), {
+        pick: "yes",
+        omit: "yes",
+        partial: "yes",
+        record: "yes",
+        table: "yes",
+        joined: "yes",
+        branded: "yes",
+        late: "no",
+        dates: "no",
+        mixed: "no",
+        frozen: "no",
+        cards: "no",
+      });
+      assert.equal(queries.bounded(field(all, "joined")), false);
+      const obstacle = (name: string): readonly [string | undefined, string | undefined] => {
+        const found = queries.obstacle(field(all, name));
+        return [found?.path, found?.type === undefined ? undefined : session.typeToString(found.type)];
+      };
+      assert.deepEqual(obstacle("late"), [".day", "Date"]);
+      assert.deepEqual(obstacle("dates"), ["[…]", "Date"]);
+      assert.deepEqual(obstacle("cards"), ["[].steps[]", undefined]);
+      assert.deepEqual(obstacle("pick"), [undefined, undefined]);
     });
   });
 

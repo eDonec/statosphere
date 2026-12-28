@@ -335,7 +335,8 @@ function slotDisagreements(model: ModuleModel, server: string, client: string): 
       if (!vOffsets.includes(captures.map((c) => c.offset).join(", "))) found.push(`${component.name}: no $v writes the slots at ${captures[0]?.offset}`);
     }
     const arities = perElement.filter((captures) => captures.length > 1 || captures[0]?.shape !== "string" && captures[0]?.shape !== "number").map((c) => c.length);
-    for (const match of client.matchAll(/const \[([^\]]*)\] = JSON\.parse\(\$\w+\.dataset\.v\);/g)) {
+    const own = client.split(/(?=^export )/m).filter((code) => code.startsWith(`export function $${component.name}(`)).join("");
+    for (const match of own.matchAll(/const \[([^\]]*)\] = JSON\.parse\(\$\w+\.dataset\.v\);/g)) {
       const arity = (match[1] ?? "").split(", ").length;
       if (!arities.includes(arity)) found.push(`${component.name}: client.ts reads ${arity} data-v slots where no element writes that many`);
     }
@@ -734,7 +735,7 @@ describe("emit-server", () => {
   });
 
   test("refuses `$id()` outside a component function", () => {
-    assert.throws(() => emitter.emit("unit/outside-id.tsx"), /must be inside a component function/);
+    assert.throws(() => emitter.refuse("unit/outside-id.tsx"), /A call of `\$id\(\)` outside a component function/);
   });
 
   for (const [file, call] of [
@@ -799,7 +800,7 @@ describe("emit-server", () => {
 
   test("refuses a component whose first parameter is a rest parameter", () => {
     assert.throws(
-      () => emitter.emit("unit/rest.tsx"),
+      () => emitter.refuse("unit/rest.tsx"),
       (error: unknown) => error instanceof Error && /rest parameter/.test(error.message),
     );
   });
@@ -810,7 +811,7 @@ describe("emit-server", () => {
   });
 
   test("refuses a <textarea> with both a value and children", () => {
-    assert.throws(() => emitter.emit("unit/textarea-both.tsx"), { message: "unit/textarea-both.tsx:2:30: A `<textarea>` takes its text from `value` or from its children, not from both." });
+    assert.throws(() => emitter.refuse("unit/textarea-both.tsx"), { message: "unit/textarea-both.tsx:2:30: A `<textarea>` with both `value` and children is not supported." });
   });
 
   for (const [file, feature, ending] of [
@@ -818,7 +819,7 @@ describe("emit-server", () => {
   ] as const) {
     test(`refuses ${feature} with an error naming what builds it`, () => {
       assert.throws(
-        () => emitter.emit(file),
+        () => emitter.refuse(file),
         (error: unknown) => error instanceof Error && error.message.includes(feature) && ending.test(error.message),
       );
     });

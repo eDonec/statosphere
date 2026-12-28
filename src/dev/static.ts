@@ -13,6 +13,7 @@ export interface StaticServerOptions {
   level: HostLevel;
   port: number;
   host?: string;
+  base?: string;
 }
 
 export interface StaticServer {
@@ -165,11 +166,13 @@ async function respond(
     plain(req, res, 405, "Method not allowed", { Allow: "GET, HEAD" });
     return;
   }
-  const url = req.url ?? "";
+  const asIs = req.url ?? "";
+  const { base = "/" } = options;
+  const url = asIs.startsWith(base) ? `/${asIs.slice(base.length)}` : "";
   const asked = segments(url);
   const manifest = await manifestOf(root, options.level);
-  const path = url.split(/[?#]/, 1)[0] ?? "";
-  const query = url.slice(path.length);
+  const path = asIs.split(/[?#]/, 1)[0] ?? "";
+  const query = asIs.slice(path.length);
   const moved = (to: string): void => plain(req, res, 301, `Moved to ${to}`, { Location: to });
   const redirect = manifest === undefined ? undefined : redirectAt(manifest, path);
   if (redirect !== undefined) {
@@ -180,7 +183,7 @@ async function respond(
   const file = found !== undefined && relative(root, found).toLowerCase() === manifestName ? undefined : found;
   const folder = asked?.folder === false && asked.parts.length > 0 ? `/${asked.parts.map(encodeURIComponent).join("/")}/` : undefined;
   if (file === undefined && options.level === 2 && folder !== undefined && (await lookup(root, 2, folder)) !== undefined) {
-    moved(folder + query);
+    moved(base + folder.slice(1) + query);
     return;
   }
   if (file !== undefined) {

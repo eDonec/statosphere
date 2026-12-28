@@ -1,7 +1,8 @@
 import { foreignElements } from "../html-tables.ts";
 import { isJsxElement, isJsxExpression, isJsxSelfClosingElement, isMapCallback, type Node } from "../ts/nodes.ts";
 import { hostElementOf, isFunctionLike } from "./components.ts";
-import { type ComponentWork, contains, type HostElement, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
+import { attempt, type ComponentWork, contains, type HostElement, rangeOf, refuse, rootedComponents, type Work } from "./index.ts";
+import { failedIn } from "./failed.ts";
 import type { MarkedElement } from "./model.ts";
 import { numberPart } from "./parts.ts";
 import { hostNames } from "./tags.ts";
@@ -56,7 +57,13 @@ export function placeOf(work: Work, component: ComponentWork, element: Node): Pl
   let inner: Pick<Place, "scope" | "each"> | undefined;
   for (let current = above(element); current !== root; current = above(current)) {
     if (isFunctionLike(current) && !isMapCallback(current)) {
-      refuse(work, element, "A marked element inside a nested function that is not the inline callback of a `.map()` call");
+      refuse(
+        work,
+        element,
+        "A marked element inside a nested function that is not the inline callback of a `.map()` call",
+        "The compiler has to know how often the build writes this element, and in which order.",
+        "Write the elements in an inline `.map()`: `{items.map((item) => <li key={item.id}>…</li>)}`, or make them a component of their own.",
+      );
     }
     if (sites.has(current)) inner ??= { scope: current, each: hostElementOf(work, current) === undefined ? "many" : count };
     if (hostElementOf(work, current) === undefined) count = "many";
@@ -71,11 +78,11 @@ export function rowPlaceOf(work: Work, component: ComponentWork, row: Node, elem
 }
 
 export function numberMarkers(work: Work): void {
-  for (const component of liveComponents(work)) {
+  for (const component of rootedComponents(work)) attempt(() => {
     const { syntax } = component;
     if (work.input.part !== undefined) {
       numberPart(work, component);
-      continue;
+      return;
     }
     const root = syntax.rootElement as HostElement;
     const elements = new Set<Node>();
@@ -89,7 +96,7 @@ export function numberMarkers(work: Work): void {
     for (const ref of component.refs) {
       if (ref.reads.length > 0) for (const { element } of ref.placed) if (element !== root) elements.add(element);
     }
-    const sorted = [...elements].sort((a, b) => a.getStart() - b.getStart());
+    const sorted = [...elements].filter((element) => !failedIn(component, element)).sort((a, b) => a.getStart() - b.getStart());
     sorted.forEach((element, marker) => {
       syntax.marked.set(element, marker);
       const list = lists.find(({ site }) => site === element)?.model;
@@ -127,5 +134,5 @@ export function numberMarkers(work: Work): void {
       if (ref.reads.length > 0) ref.elements = ref.placed.map(({ element }) => syntax.marked.get(element) ?? -1);
     }
     for (const [capture, element] of syntax.captureElements) capture.element = syntax.marked.get(element);
-  }
+  });
 }

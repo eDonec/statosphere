@@ -104,6 +104,16 @@ Set the address of the site in \`stato.config.ts\` before you put it online. The
 `;
 }
 
+const execs: Readonly<Record<Manager, string>> = { npm: "npx", pnpm: "pnpm exec", yarn: "yarn", bun: "bunx" };
+
+function agents({ manager, tests }: Choices): string {
+  const guide = `${execs[manager]} statosphere guide`;
+  return `This is a StatoSphere site: JSX and TypeScript compiled to HTML, not React.
+Run \`${guide}\` before you write code, and \`${guide} <topic or code>\` for a topic it lists or an error you get. That and the types are the whole documentation; the dist folder of the package is the compiler and explains nothing more.
+After each edit run \`${runs(manager, "check")}\`${tests ? ` and \`${runs(manager, "test")}\`` : ""}.
+`;
+}
+
 const settings: Readonly<Record<Manager, Record<string, string>>> = {
   npm: {},
   pnpm: { "pnpm-workspace.yaml": "packages:\n  - \".\"\nallowBuilds:\n  esbuild: true\nonlyBuiltDependencies:\n  - esbuild\n" },
@@ -138,7 +148,7 @@ export function siteFiles(choices: Choices): Map<string, string> {
   }
   for (const [path, text] of layer(`css/${style === "css" ? "plain" : "tailwind"}`)) files.set(path, text);
   for (const [path, text] of files) files.set(path, text.replaceAll("__TITLE__", titleOf(name)).replaceAll("__NAME__", name));
-  files.set("package.json", manifest(choices)).set("tsconfig.json", tsconfig(choices)).set("README.md", readme(choices));
+  files.set("package.json", manifest(choices)).set("tsconfig.json", tsconfig(choices)).set("README.md", readme(choices)).set("AGENTS.md", agents(choices)).set("CLAUDE.md", "@AGENTS.md\n");
   for (const [path, text] of Object.entries(settings[choices.manager])) files.set(path, text);
   return files;
 }

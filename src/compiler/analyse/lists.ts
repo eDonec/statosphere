@@ -1,4 +1,5 @@
 import ss1300 from "../diagnostics/ss1300.ts";
+import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1301 from "../diagnostics/ss1301.ts";
 import ss1310, { type RowProblem } from "../diagnostics/ss1310.ts";
 import ss1312 from "../diagnostics/ss1312.ts";
@@ -47,7 +48,8 @@ import { type BranchForm, branchForm, type SideElement } from "./branches.ts";
 import { accessedFrom, awaitIn, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
 import { assignmentOf, holdsJsx, hostOf, readMask } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
-import { type BindingSyntax, type ComponentWork, contains, type HostElement, liveComponents, type PartWork, rangeOf, refuse, refuseAt, reportAt, type Work } from "./index.ts";
+import { attempt, type BindingSyntax, type ComponentWork, contains, type HostElement, leave, type PartWork, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
+import { isFailedTag } from "./failed.ts";
 import { innerLoop, isHtml, placeOf } from "./markers.ts";
 import type { ComponentFact } from "./facts.ts";
 import { factOf } from "./load.ts";
@@ -97,7 +99,8 @@ function chainRoot(component: ComponentWork, names: Names, node: Node, work?: Wo
     if (derived.mask === 0) return { kind: "source", node };
     const argument = component.syntax.derivedCalls.get(derived)?.arguments[0];
     const root = argument === undefined ? undefined : rootOf(component, names, argument, work);
-    return (base === node && derived.accessors[0] === "") || root?.kind !== "source" ? root : undefined;
+    if (root?.kind === "reported" || (root?.kind === "source" && base === node && derived.accessors[0] === "")) return root;
+    return { kind: "state" };
   }
   return name?.class === "instance" || name?.class === "bundled" ? { kind: "source", node } : undefined;
 }
@@ -120,8 +123,8 @@ function rootOf(component: ComponentWork, names: Names, node: Node, work?: Work)
     return links.has(callee.name.text) || reported ? root : undefined;
   }
   if (root?.kind !== "source") return root;
-  if (work !== undefined && mutating.has(callee.name.text)) {
-    reportMutating(work, inner, callee);
+  if (mutating.has(callee.name.text)) {
+    if (work !== undefined) reportMutating(work, inner, callee);
     return { kind: "reported" };
   }
   if (!links.has(callee.name.text)) return undefined;
@@ -174,34 +177,74 @@ function nameOfResult(result: Node | undefined): string {
   return "an expression";
 }
 
+const short = (node: Node): string => {
+  const [first = "", ...more] = node.getText().split("\n");
+  return more.length === 0 ? first : `${first.trimEnd()} …`;
+};
+
 const openingOf = (element: SideElement): JsxTagged => (isJsxElement(element) ? element.openingElement : element);
 
-function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client: boolean): SideElement | undefined {
+function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client: boolean): { row: SideElement; keyed: boolean } | undefined {
   const returned = resultOf(callback);
   const result = returned === undefined ? undefined : unwrapAll(returned);
   const isElement = result !== undefined && (isJsxElement(result) || isJsxSelfClosingElement(result));
   const isHost = isElement && isHostElement(work.tags, openingOf(result));
   const written = isElement && !isHost ? elementOfComponent(work, factOf(work, openingOf(result))) : undefined;
   if (!isElement || (!isHost && written === undefined)) {
+    if (isElement && isFailedTag(work, openingOf(result))) return undefined;
     reportAt(work, ss1300, result ?? callback, nameOfResult(result), isElement);
     return undefined;
   }
   const opening = openingOf(result);
   const hidden = findJsxAttribute(written === undefined ? opening : openingOf(written.element), "hidden");
   if (hidden !== undefined && !client) {
-    if (written === undefined) refuse(work, hidden, "A `hidden` attribute on the row of a projection, which sets it,");
-    refuseAt(written.tree, written.file, hidden, `A \`hidden\` attribute on the element of \`<${jsxTagName(opening)}>\` as the row of a projection, which sets it,`);
+    reportForm(
+      work,
+      hidden,
+      written === undefined ? "A `hidden` attribute on the row of a projection, which sets it," : `A \`hidden\` attribute on the element of \`<${jsxTagName(opening)}>\` as the row of a projection, which sets it,`,
+      "The projection hides the rows it leaves out with this attribute.",
+      "Leave the row out in the list, `.filter((item) => …)`, or put `hidden` on an element inside the row.",
+      written?.file,
+    );
   }
   const spread = (written === undefined ? opening : openingOf(written.element)).attributes.properties.find(isJsxSpreadAttribute);
   if (spread !== undefined && !client) {
-    if (written === undefined) refuse(work, spread, "A spread attribute on the row of a projection");
-    refuseAt(written.tree, written.file, spread, `A spread attribute on the element of \`<${jsxTagName(opening)}>\` as the row of a projection`);
+    reportForm(
+      work,
+      spread,
+      written === undefined ? "A spread attribute on the row of a projection" : `A spread attribute on the element of \`<${jsxTagName(opening)}>\` as the row of a projection`,
+      "The projection sets `hidden` on the row, and the object could hold one too.",
+      `Write out the attributes that \`${spread.getText()}\` holds.`,
+      written?.file,
+    );
   }
   const key = findJsxAttribute(opening, "key");
-  if (key !== undefined && (!client || keyOf(key) !== undefined)) return result;
+  if (key !== undefined && (!client || keyOf(key) !== undefined)) return { row: result, keyed: true };
   const item = callback.parameters[0]?.name;
-  reportAt(work, ss1301, opening.tagName, jsxTagName(opening), item !== undefined && isIdentifier(item) ? item.text : "item");
-  return undefined;
+  const tag = jsxTagName(opening);
+  if (!reportAt(work, ss1301, opening.tagName, tag, item !== undefined && isIdentifier(item) ? item.text : "item")) return { row: result, keyed: false };
+  const fields = item !== undefined && isObjectBindingPattern(item) ? keyFields.flatMap((field) => fieldNamed(item, field) ?? []) : [];
+  work.keyless.push({ diagnostic: work.diagnostics.at(-1) as Diagnostic, tag, item: item !== undefined && isIdentifier(item) ? item : undefined, fields });
+  return { row: result, keyed: false };
+}
+
+const keyFields = ["id", "key", "slug", "name"] as const;
+
+const fieldNamed = (pattern: ObjectBindingPattern, field: string): Identifier | undefined => {
+  const element = pattern.elements.find(({ name, propertyName, dotDotDotToken }) => dotDotDotToken === undefined && ((propertyName ?? name) as { text?: string } | undefined)?.text === field);
+  return element?.name !== undefined && isIdentifier(element.name) ? element.name : undefined;
+};
+
+// The key that the type of the item offers, which is known only once the types are.
+export function setKeyFixes(work: Work, types: ReadonlyMap<Node, Type>): void {
+  const { queries } = work.input;
+  const isKey = (type: Type | undefined, field?: string): boolean => type !== undefined && queries.names(type, field);
+  for (const { diagnostic, tag, item, fields } of work.keyless) {
+    const type = item === undefined ? undefined : types.get(item);
+    const field = type === undefined || isKey(type) ? undefined : keyFields.find((name) => isKey(type, name));
+    const key = item === undefined ? fields.find((name) => isKey(types.get(name)))?.text : isKey(type) ? item.getText() : field && `${item.getText()}.${field}`;
+    if (key !== undefined) diagnostic.fix = ss1301.fix(tag, item?.getText() ?? "", key);
+  }
 }
 
 // The list of a `{…}` whose `.map()` reads state in what it is called on. `reported` stands for one that has an error.
@@ -215,14 +258,26 @@ export function listForm(work: Work, component: ComponentWork, names: Names, exp
   const root = rootOf(component, names, list, work);
   if (root === undefined) {
     if (isMadeFromState(component, names, list)) {
-      refuse(work, list, "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`");
+      refuse(
+        work,
+        list,
+        "A `.map()` over state that goes through anything but property reads, `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()`",
+        "The compiler has to know which state the rows come from, and it follows those calls alone.",
+        `Name the list first, \`const rows = $derived(${short(list)});\`, and write \`{rows.map((row) => <li key={row.id}>…</li>)}\`.`,
+      );
     }
-    refuse(work, list, "A `.map()` over a value that is not a chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` on a build-time array");
+    refuse(
+      work,
+      list,
+      "A `.map()` over a value that is not a chain of `.filter()`, `.toSorted()`, `.toReversed()` and `.slice()` on a build-time array",
+      "The build writes every row and the browser shows, hides and orders them, so both have to start from one list.",
+      `Compute the list in the component body, \`const rows = …;\`, and put what reads state in the chain: \`{rows.filter((row) => …).map((row) => <li key={row.id}>…</li>)}\`. If the rows themselves change, keep them in \`$state\`.`,
+    );
   }
   if (root.kind !== "source") return "reported";
-  if (callback.parameters.length > 2) refuse(work, callback, "The callback of a projection with a third parameter");
-  const row = rowOf(work, callback, false);
-  return row === undefined ? "reported" : { site, list, source: root.node, row };
+  if (callback.parameters.length > 2) refuse(work, callback, "The callback of a projection with a third parameter", "The browser moves the rows and has no list of them to pass.", `Read what is needed from \`${short(root.node)}\` before the list: \`const total = ${short(root.node)}.length;\`.`);
+  const found = rowOf(work, callback, false);
+  return found?.keyed !== true ? "reported" : { site, list, source: root.node, row: found.row };
 }
 
 function keyOf(attribute: JsxAttribute): Node | undefined {
@@ -271,11 +326,21 @@ function firstIn(root: Node, matches: (node: Node) => boolean): Node | undefined
 function checkRowTag(work: Work, names: Names, opening: JsxTagged, fact: ComponentFact | undefined): undefined {
   if (isHostElement(work.tags, opening)) {
     const read = [opening.tagName, ...identifiersIn(opening.tagName)].some((node) => names.get(node)?.class === "row");
-    if (read) refuse(work, opening.tagName, "A tag read from the item of a client-list row");
+    if (read) {
+      refuse(work, opening.tagName, "A tag read from the item of a client-list row", "The browser copies one template for every row, so its tags are fixed.", 'Write each kind of element in a condition: `{item.level === 1 ? <h2>…</h2> : <h3>…</h3>}`.');
+    }
     return undefined;
   }
+  if (isFailedTag(work, opening)) return leave();
   const why = fact === undefined ? "a tag whose component the compiler cannot find" : "whose only client code may be on a tag held in a variable";
-  return refuse(work, opening.tagName, `\`<${jsxTagName(opening)}>\` in a client-list row, ${why},`);
+  const tag = jsxTagName(opening);
+  return refuse(
+    work,
+    opening.tagName,
+    `\`<${tag}>\` in a client-list row, ${why},`,
+    "The browser makes the rows, so the compiler writes the component into the row and has to read its source.",
+    fact === undefined ? `Declare it as a function, \`export function ${tag.split(".").at(-1)}(…) { … }\`, and import it by that name, with no object, \`const\` or package between.` : `Write the elements of \`${tag}\` by their own names, such as \`<button>\`.`,
+  );
 }
 
 function checkRowValue(work: Work, value: Node): "reported" | undefined {
@@ -292,6 +357,13 @@ function checkRowValue(work: Work, value: Node): "reported" | undefined {
   return holdsJsx(value) ? reportRow(work, value, { kind: "jsx" }) : undefined;
 }
 
+// Why a row takes no such attribute, and what to write.
+export function whyBuildOnly(name: string): [why: string, fix: string] {
+  if (name === "ref") return ["The rows come and go, and a ref names one element for as long as the page lives.", "Take the element from the event in a handler, `e.currentTarget`, or make the row a component that declares the `$ref` itself."];
+  if (name === "use") return ["The build starts a behaviour, and the browser makes these rows.", "Write the code in a handler of the row, or in an `$effect` of a component that is the row."];
+  return ["The rows start with the component that holds the list.", "Remove `load`, or write it where the component that holds the list is used."];
+}
+
 const buildOnly: ReadonlySet<string> = new Set(["ref", "use", "load"]);
 
 export function rowBindings(work: Work, component: ComponentWork, names: Names, form: ClientListForm): BindingSyntax[] | "reported" {
@@ -304,7 +376,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
     const name = jsxAttributeName(node);
     const value = node.initializer;
     if (name === "key" || /^on/i.test(name)) return;
-    if (buildOnly.has(name)) refuse(work, node, `A \`${name}\` attribute in a client-list row`);
+    if (buildOnly.has(name)) refuse(work, node, `A \`${name}\` attribute in a client-list row`, ...whyBuildOnly(name));
     if (value === undefined || isStringLiteral(value)) return;
     const inner = isJsxExpression(value) ? value.expression : value;
     if (inner === undefined || isLiteralInitialiser(unwrap(inner))) return;
@@ -341,11 +413,17 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
   };
   const sides = new Set<Node>();
   const visit = (node: Node): boolean | undefined => {
+    const seen = attempt(() => ({ result: visitNode(node) }));
+    if (seen !== undefined) return seen.result;
+    reported = true;
+    return isJsxElement(node) ? undefined : false;
+  };
+  const visitNode = (node: Node): boolean | undefined => {
     if (isJsxAttribute(node)) {
       attribute(node);
       return false;
     }
-    if (isJsxSpreadAttribute(node)) refuse(work, node, "A spread attribute in a client-list row");
+    if (isJsxSpreadAttribute(node)) refuse(work, node, "A spread attribute in a client-list row", "The browser makes the rows, and the compiler writes one statement for each attribute it can see.", `Write out the attributes that \`${node.getText()}\` holds, such as \`title={item.title}\`.`);
     if (isJsxExpression(node)) {
       if (node.expression === undefined || isLiteralInitialiser(unwrap(node.expression))) return false;
       const found = branchForm(node.expression);
@@ -359,7 +437,9 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
     const fact = isHostElement(work.tags, opening) ? undefined : factOf(work, opening);
     if (fact?.liveness === "static" || fact?.liveness === "live") {
       const found = readPart(work, opening, fact, node === form.row);
-      if (found !== "reported" && sides.has(node)) refuse(work, opening, "A component as the side of a branch in a client-list row");
+      if (found !== "reported" && sides.has(node)) {
+        refuse(work, opening, "A component as the side of a branch in a client-list row", "The row shows and hides the element of a side, and this one belongs to the component.", `Put an element around it: \`<div><${jsxTagName(opening)} … /></div>\`.`);
+      }
       part(node, opening.tagName, found);
       return false;
     }
@@ -377,15 +457,15 @@ function hasPlainParent({ parent }: JsxExpression): boolean {
 
 function checkCallback(work: Work, callback: ArrowFunction | FunctionExpression): void {
   const third = callback.parameters[2];
-  if (third !== undefined) refuse(work, third, "The callback of a client list with a third parameter");
+  if (third !== undefined) reportForm(work, third, "The callback of a client list with a third parameter", "A row is made again when its item or its position changes, not when the list does.", `Read the list by its own name in the place of \`${third.getText()}\`.`);
   const special = callback.parameters.find(({ initializer, dotDotDotToken }) => initializer !== undefined || dotDotDotToken !== undefined);
-  if (special !== undefined) refuse(work, special, "A default value or a rest parameter in the callback of a client list");
+  if (special !== undefined) reportForm(work, special, "A default value or a rest parameter in the callback of a client list", "The compiler writes the item where the row reads it.", "Take the item by a plain name and put the default where it is read: `{item.label ?? \"none\"}`.");
   if (isBlock(callback.body)) {
     const other = callback.body.statements.find((statement, index) => index > 0 || !isReturnStatement(statement));
-    if (other !== undefined) refuse(work, other, "A statement beside the `return` in the callback of a client list");
+    if (other !== undefined) reportForm(work, other, "A statement beside the `return` in the callback of a client list", "Each binding of a row is written on its own, so nothing is computed once for the row.", "Compute it in the list, `const rows = $derived(items.map((item) => ({ ...item, label: … })));`, or make the row a component with a `$derived`.");
   }
   if (isFunctionExpression(callback) && (readsThis(callback) || identifiersIn(callback).some(({ text }) => text === "arguments"))) {
-    refuse(work, callback, "The callback of a client list that reads `this` or `arguments`");
+    reportForm(work, callback, "The callback of a client list that reads `this` or `arguments`", "The compiler writes the item where the row reads it, and calls no callback.", "Write an arrow function and name its parameters: `(item, index) => …`.");
   }
 }
 
@@ -400,12 +480,14 @@ export function clientListForm(
   if (site === undefined || !isCallExpression(site) || callback === undefined || !isPropertyAccessExpression(site.expression)) return undefined;
   const source = site.expression.expression;
   if (rootOf(component, names, source)?.kind !== "state") return undefined;
+  const before = work.diagnostics.length;
   checkCallback(work, callback);
-  const row = rowOf(work, callback, true);
-  if (row === undefined) return "reported";
-  const attribute = findJsxAttribute(openingOf(row), "key") as JsxAttribute;
-  const key = keyOf(attribute) as Node;
-  const literal = attribute.initializer;
+  const found = rowOf(work, callback, true);
+  if (found === undefined) return "reported";
+  const { row } = found;
+  const attribute = findJsxAttribute(openingOf(row), "key");
+  const key = (attribute && keyOf(attribute)) ?? row;
+  const literal = attribute?.initializer;
   const waits = awaitIn(key);
   if (waits !== undefined) return reportRow(work, waits, { kind: "await" });
   const model: ClientListWork = {
@@ -434,7 +516,7 @@ export function clientListForm(
   const readsOf = (nodes: readonly Node[]): number => nodes.reduce((mask, node) => mask | readMask(component, names, node), 0);
   const reads = readsOf(parts);
   const inRow = rowBindings(work, component, names, form);
-  if (inRow === "reported") return inRow;
+  if (inRow === "reported" || attribute === undefined || work.diagnostics.length > before) return "reported";
   const rowReads = inRow.reduce((mask, found) => mask | found.reads, readsOf(callback.parameters));
   model.given = reads;
   model.mask = reads | rowReads;
@@ -448,7 +530,14 @@ export function clientListForm(
 export function checkRowControl(work: Work, names: Names, attribute: JsxAttribute, value: Node): void {
   const inner = unwrap(value);
   if (names.get(inner)?.own?.kind !== "state") return;
-  refuse(work, attribute, `\`${jsxAttributeName(attribute)}\` bound to a state variable alone in a client-list row`);
+  const name = jsxAttributeName(attribute);
+  refuse(
+    work,
+    attribute,
+    `\`${name}\` bound to a state variable alone in a client-list row`,
+    "Every row would hold the same value, and what a visitor enters in one would change them all.",
+    name === "checked" ? `Bind what belongs to the row: \`checked={item.done}\`, or \`checked={${inner.getText()} === item.id}\`.` : `Bind what belongs to the row: \`${name}={item.${name}}\`, and set it in \`onInput\` with a new list.`,
+  );
 }
 
 export function isRowText(work: Work, node: Node, type: Type | undefined): boolean {
@@ -470,19 +559,20 @@ export function holdsIsland(work: Work, component: ComponentWork): boolean {
 
 export function checkListPosition(work: Work, component: ComponentWork, expression: JsxExpression, what: "A projection" | "A client list"): void {
   const root = component.syntax.rootElement as HostElement;
-  const where = (place: string): never => refuse(work, expression, `${what} ${place}`);
-  if (!isHtml(work, expression, root)) where("inside `<svg>` or `<math>`");
-  if (innerLoop(expression, root) !== undefined) where("inside a loop");
-  if (placeOf(work, component, expression).count !== "one") where("that is not reached through host elements");
-  if (!isJsxElement(expression.parent)) where("that is not a child of a host element");
+  const name = what === "A projection" ? "The list" : "This list";
+  const where = (place: string, why: string, fix: string): never => refuse(work, expression, `${what} ${place}`, why, fix);
+  if (!isHtml(work, expression, root)) where("inside `<svg>` or `<math>`", `${name} makes and hides HTML elements.`, "Draw the shapes in one attribute that follows state, `<path d={points} />`, or make the list one of `<li>` elements beside the drawing.");
+  if (innerLoop(expression, root) !== undefined) where("inside a loop", `${name} has one place in the component, and a loop would make many.`, "Make the outer row a component of its own that takes its item as a prop and holds this list.");
+  if (placeOf(work, component, expression).count !== "one") where("that is not reached through host elements", "The browser finds the list from the root of the component, by the elements between.", "Move the list to a component of its own and use that here: `<Card><Rows /></Card>`.");
+  if (!isJsxElement(expression.parent)) where("that is not a child of a host element", "The rows stand in the element around them, and a fragment is none.", "Put an element around the list: `<ul>{…}</ul>`.");
 }
 
 export function setProjections(work: Work): void {
-  for (const component of liveComponents(work)) {
+  for (const component of rootedComponents(work)) {
     const { syntax } = component;
     for (const { list, reads } of syntax.bindings) {
-      if (list === undefined) continue;
-      const element = syntax.marked.get(list.row) as number;
+      const element = list === undefined ? undefined : syntax.marked.get(list.row);
+      if (list === undefined || element === undefined) continue;
       component.projections.push({
         element,
         site: rangeOf(list.site),
@@ -534,7 +624,7 @@ function readOfItem(work: Work, id: Identifier, found: FieldRead[]): boolean {
   }
   const { chain, path, key } = chainOf(work, id);
   if ((path.length === 0 && key === undefined) || path.includes("__proto__")) return false;
-  found.push({ path, key, node: key === undefined ? chain : chain.parent });
+  found.push({ path, key, base: key && chain, node: key === undefined ? chain : chain.parent });
   return true;
 }
 

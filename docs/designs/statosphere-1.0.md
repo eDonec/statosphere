@@ -682,6 +682,7 @@ SPEC.md is edited to match in M0.
 | M12 (after 1.0) | What the port of litetile showed to be missing, in files that exist: the attributes that take the words `true` and `false` (`src/compiler/html-tables.ts` and the four writers of attributes), and the file of a `.js` import found without esbuild (`src/compiler/plugin.ts`) |
 | M13 (after 1.0) | TypeScript 7.1.2, the release process and the pages of the diagnostics |
 | M14 (after 1.0) | A component as the root of a live component, live components in branches, state kept across hot reload |
+| M15 (after 1.0) | `stato guide` and its text, `stato check` over every module with all its errors, `SS1020`, `SS1151` and `SS1900`, `AGENTS.md` here and in new sites, the task that ten fresh agents build |
 
 1.0 ends with M6. Until M8, the only documentation is `README.md` and the
 diagnostic messages.
@@ -1927,6 +1928,9 @@ the place where they are written.
 | `Architecture.md`          | M0 | The map of what is built: parts, processes, build graphs, entry points and dependencies. Kept by the `keep-architecture-updated` skill |
 | `README.md` | M0 | What the project is and a small getting started, without a status since 0.1.0 |
 | `CONTRIBUTING.md` | M13 | How to run the build and the tests |
+| `AGENTS.md`, `CLAUDE.md` | M15 | The rules for coding agents, moved from `.claude/CLAUDE.md`, and a file that includes them |
+| `evals/agents/` | M15 | `scenarios/`, a brief, given files and checks for each of five sites, `run.ts`, which starts agents on a local registry, `grade.ts` with what the checks share in `grading.ts`, and `audit.ts`, which reads a transcript |
+| `scripts/notes.ts` | M15 | `npm run notes -- <file>`: the bullets of `docs/code-notes.md` about a file |
 | `.github/workflows/ci.yml` | M0 | Runs on `ubuntu-latest` with Node 22.18.0 and Node 24, on each push. The legs of `npm run verify` run side by side: one job builds, checks, lints and runs `npm test`, and the browser tests have a job for Chromium and two each for Firefox and WebKit. Other jobs run `npm run upstream`, `npm run starters`, and `npm run smoke` on Linux and Windows. M1 adds the size test and M2 the parity test |
 | `SPEC.md` (Modify)         | M0 | Applies every row of "Changes this plan makes to SPEC.md". The edits are made on top of the uncommitted changes `SPEC.md` has today                                                                             |
 
@@ -1934,7 +1938,7 @@ the place where they are written.
 
 | File                           | M  | Purpose                                                                                                         |
 | ------------------------------ | -- | --------------------------------------------------------------------------------------------------------------- |
-| `src/index.ts`                 | M0 | The public entry: `defineConfig`, `Head`, `raw`, and the types `PageProps`, `LayoutProps`, `Children`           |
+| `src/index.ts`                 | M0 | The public entry: `defineConfig`, `Head`, `raw`, and the types `PageProps`, `LayoutProps`, `Children`, from M15 `Visitor`           |
 | `src/types/index.d.ts`         | M0 | The package's types entry: re-exports the public types and references `runes.d.ts` and `jsx.d.ts`               |
 | `src/types/imports.d.ts`       | M1 | Declares the imports the plugin handles so author code type-checks under `stato check`: `*.css` as a side-effect import, and each asset extension of SPEC.md 15.2 as a module whose default export is the hashed URL string. Added in M1 because `stato check` prints TypeScript's diagnostics, and without it the reference site reports TS2882 for `import "./site.css"` |
 | `src/types/runes.d.ts`         | M0 | Declares the runes as globals so author code type-checks: `$state`, `$derived`, `$effect`, `$client`, `$ref`, `$id`, `$dev`, `$resource`, `$context`, `$use`, `$store`. The whole file is written in M0, because `index.d.ts` references it and `$id` is compiled in M0. A rune declared here before its milestone type-checks and is then refused by the compiler |
@@ -1948,12 +1952,19 @@ the place where they are written.
 | File                          | M  | Purpose                                                                                                |
 | ----------------------------- | -- | ------------------------------------------------------------------------------------------------------ |
 | `src/cli/main.ts`             | M0 | Entry for both binaries. Reads the command name and calls its command function. Exit code 0 on success and 1 on any error, an unknown command included. A command a later milestone builds prints one line naming that milestone and exits with code 1 |
-| `src/cli/args.ts`             | M0 | Parses flags (`--config`, `--port`, `--host`, `--report`, `--level`, from M2 `--sourcemap`, and from M7 `--emit`) with `parseArgs` from `node:util` |
+| `src/cli/args.ts`             | M0 | Parses flags (`--config`, `--port`, `--host`, `--report`, `--level`, from M2 `--sourcemap`, from M7 `--emit`, and from M15 `--width`) with `parseArgs` from `node:util` |
 | `src/cli/commands/build.ts`   | M0 | Runs the build and prints the report                                                                   |
 | `src/cli/commands/check.ts`   | M1 | Runs TypeScript's diagnostics and the server and client builds with no render, so it reports no render-time code; writes nothing to `outDir` |
 | `src/cli/commands/dev.ts`     | M2 | Starts the dev server                                                                                  |
 | `src/cli/commands/preview.ts` | M0 | Serves the output folder at host level 0, 1 or 2 (SPEC.md 19.1)                                                       |
 | `src/cli/commands/explain.ts` | M3 | Prints one component's two variants, markers and captures                                              |
+| `src/cli/commands/look.ts` | M15 | Opens built pages in an installed browser, or runs a file of visits, and prints what went wrong |
+| `src/cli/inspect.ts` | M15 | What a page and a visit share: listening for problems, waiting for components, their names, pictures |
+| `src/cli/visits.ts` | M15 | Reads a file of visits and runs each: finding a target by its name, mouse and keys, answers to requests |
+| `src/cli/visitor.ts` | M15 | The public types of a visit: `Visitor` and what it needs |
+| `src/cli/keys.ts` | M15 | The keys `press` and `type` know, with their codes |
+| `src/cli/browser.ts` | M15 | Finds the browser, starts it and speaks the DevTools protocol over a pipe |
+| `src/cli/commands/guide.ts` | M15 | Prints a file of `docs/guide/`, and the lists made from them |
 | `src/config/define.ts`        | M0 | `defineConfig` and the config type, one field per option in SPEC.md 5.3, without the `deploy` options. Both `urls` values work from M0 |
 | `src/config/defaults.ts`      | M0 | The default value of every option, in one place                                                        |
 | `src/config/library.ts`       | M10 | The `library` option: its checks, what is refused beside it, the package it is |
@@ -2009,6 +2020,7 @@ the place where they are written.
 | `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component, the state a parent passes to them (`SS1141`) and the handlers it takes, by name, as `props.name` or in a rest |
 | `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state or a handler, over all the modules the pages reach, from syntax alone |
 | `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, or with elements in a side of another one, over all the modules the pages reach |
+| `src/compiler/analyse/react.ts`        | M15 | Finds the names of React in a module: `SS1020` |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
 | `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
@@ -2055,6 +2067,7 @@ milestone that implements the rule.
 | M5        | 1310, 1311, 1312, 4005, 4006                                                                             |
 | M6        | 1141, 1400, 1420, 2030, 2050                                                                       |
 | M7        | 2060, 3010 (`SS2070` is removed with `stato deploy`)                                                     |
+| M15       | 1020, 1151, 1900 |
 
 Codes are listed in SPEC.md section 20. Each is detected in one file:
 
@@ -2067,7 +2080,9 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/classify.ts`                    | 1031                                       |
 | `analyse/state.ts`                       | 1100 to 1105                               |
 | `analyse/refs.ts`                        | 1110, 1111, 1112                           |
-| `analyse/effects.ts`                     | 1150                                       |
+| `analyse/effects.ts`                     | 1150, 1151                                 |
+| `analyse/react.ts`                       | 1020                                       |
+| any analyse stage and `emit-client/`, through `refuse` in `analyse/index.ts` | 1900 |
 | `analyse/events.ts`                      | 1200                                       |
 | `analyse/load.ts`                        | 1210, 1410                                 |
 | `analyse/tags.ts`                        | 1013                                       |
@@ -2171,6 +2186,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/dev/browser/tsconfig.json` | M2 | Compiles this folder for the browser with the DOM library. The dev server bundles `client.ts` with esbuild at start and serves it at `/_stato/dev.js` (SPEC.md 18.1) |
 | `src/dev/browser/client.ts` | M2 | The dev client that runs in the browser: keeps the last server HTML, applies the `html` diff, swaps components and stylesheets |
 | `src/dev/browser/patch.ts`, `src/dev/browser/roots.ts` | M11 | The difference of two server HTMLs put on the live DOM, with holes, and the live roots that run or wait. Shared by the dev client and `mount` |
+| `src/dev/browser/look.ts` | M15 | What `stato look` runs in the page: the scroll, what has not started, what is too wide, and for visits what an element is, where to click it and how a field is set. Here because this folder compiles with the DOM library; the dev client does not import it |
 | `src/dev/browser/overlay.ts` | M2 | The error overlay and the `?explain` overlay, in the browser                                                |
 | `src/dev/browser/checks.ts` | M2 | The dev-only run-time checks that emitted code calls (`SS4001` to `SS4006`), and state freezing             |
 | `src/dev/browser/record.ts` | M3 | Records what an instance's client code sets up (listeners, timers, observers, sockets, workers) and undoes it on dispose (SPEC.md 18.3) |
@@ -2271,6 +2287,10 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/live-props.test.ts` | M6 | Live props by name: which values make a prop live, how they are read, every refusal with its place, leaves and passive components |
 | `test/handler-props.test.ts` | after 0.2.1 | Handlers given to components and live props in a spread: what is written on both sides, and every refusal |
 | `test/composition.test.ts` | M14 | Components that share a root and live components in branches: what is written on both sides, and every refusal |
+| `test/guide.test.ts`       | M15 | The text of `stato guide`: its size, a page for every code, and that the code it shows compiles or is refused as it says |
+| `test/agent-audit.test.ts` | M15 | What `evals/agents/audit.ts` counts as a breach and as reading the guide |
+| `test/browser/look.spec.ts`, `test/browser/visits.spec.ts` | M15 | `stato look` on a small site, in Chromium: each kind of problem, and each thing a visit can do or be told |
+| `test/check.test.ts`       | M15 | `stato check`: unused modules, all errors at once, the JSON report and a missing install |
 | `test/stores.test.ts` | M6 | Stores by name: options and their refusals, the emitted calls, and the `reflect` script against stored text of every kind |
 | `test/shared-edges.test.ts` | M6 | The refusals and emitted code the reviews of M6 asked for |
 | `test/browser/row-components.spec.ts` | M6 | Components with state in the rows of a client list: state by key, new and removed rows, new props, a list that never changes, and one in a branch |
@@ -2368,6 +2388,7 @@ A diagnostics folder has one of three shapes:
 | File                             | M  | Purpose                                                                   |
 | -------------------------------- | -- | ------------------------------------------------------------------------- |
 | `docs/code-notes.md` (Modify)    | M0 | Gains a bullet for each rule and gotcha a milestone adds, from M0 on      |
+| `docs/guide/` | M15 | What `stato guide` prints: one file per topic, and `errors/ss<code>.md` |
 | `create-stato-site/` | after M13 | The package that makes a new site: `src/` and `templates/`. Its tests are `test/create-site.test.ts` and `scripts/starters.ts` |
 | `examples/guides/` | M13 | The files and the build reports that the guides show. The guides are pages of www.statosphere.dev under `/docs`; until M13 they were files of `docs/`, with a generated page of the diagnostics |
 

@@ -1,9 +1,9 @@
 import { isMediaUrl, isUrlAttribute, scriptUrls, spreadProblem } from "../html-tables.ts";
 import { isJsxAttribute, isJsxExpression, isJsxSelfClosingElement, isJsxSpreadAttribute, type JsxAttribute, type JsxSpreadAttribute, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, walk } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
-import { readMask } from "./classify.ts";
+import { failFunctions, outsideReturn, readMask } from "./classify.ts";
 import { inputType, isControl } from "./controls.ts";
-import { type ComponentWork, contains, liveComponents, rangeOf, refuse, type Work } from "./index.ts";
+import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportForm, type Work } from "./index.ts";
 import { checkBefore, heldBy, type HeldProps, isState, passedTo } from "./live-props.ts";
 import type { Binding, BindingTarget, StateVariable } from "./model.ts";
 import { literalText } from "./parts.ts";
@@ -13,7 +13,9 @@ export function refuseHeadSpreads(work: Work): void {
   walk(work.input.tree, (node) => {
     if (!isJsxSpreadAttribute(node)) return undefined;
     const opening = node.parent.parent as JsxTagged;
-    if (isHostElement(work.tags, opening) && insideHead(work, opening)) refuse(work, node, "A spread attribute on an entry of `<Head>`, whose name decides what it replaces,");
+    if (isHostElement(work.tags, opening) && insideHead(work, opening)) {
+      reportForm(work, node, "A spread attribute on an entry of `<Head>`, whose name decides what it replaces,", "A page replaces the `<title>` or `<meta>` of its layout by name, and the names in an object are known only at render.", `Write the attributes out: \`<${jsxTagName(opening)} name="description" content={…} />\`.`);
+    }
     return undefined;
   });
 }
@@ -22,17 +24,48 @@ function targetOf(work: Work, component: ComponentWork, opening: JsxTagged, spre
   const lower = prop.toLowerCase();
   const why = passedTo(work, component.fn, prop);
   const problem = (hostNames(work.tags, opening) ?? []).map((tag) => spreadProblem(tag, prop)).find((found) => found !== undefined);
-  if (problem !== undefined) refuse(work, spread, `A spread that holds the live prop \`${prop}\` (${problem})${why}`);
+  const base = spread.expression.getText();
+  if (problem !== undefined) {
+    refuse(
+      work,
+      spread,
+      `A spread that holds the live prop \`${prop}\` (${problem})${why}`,
+      "An element cannot take an attribute of that name from an object.",
+      `Take \`${prop}\` out of the props, \`({ ${prop}, ...rest })\`, spread \`{...rest}\`, and write \`${prop}\` where the element can use it.`,
+    );
+  }
   const control = oneAnswer(work, opening, (tag) => isControl(tag, lower), `\`${lower}\` bound to state`);
   if (control === undefined) return undefined;
   const tags = hostNames(work.tags, opening) ?? [];
-  if (control && !tags.every((tag) => tag === "input")) refuse(work, spread, `A spread that gives \`<${jsxTagName(opening)}>\` a \`${lower}\` that follows state, which has to be written on the element${why || ","}`);
-  if (lower === "value" && inputType(opening) === "file") refuse(work, spread, "`value` bound to state on a file input, which a page may not set,");
+  if (control && !tags.every((tag) => tag === "input")) {
+    refuse(
+      work,
+      spread,
+      `A spread that gives \`<${jsxTagName(opening)}>\` a \`${lower}\` that follows state, which has to be written on the element${why || ","}`,
+      `The build marks the option, or writes the text, that \`${lower}\` names, so it has to see the attribute.`,
+      `Write it after the spread: \`<${jsxTagName(opening)} {...${base}} ${lower}={${base}.${prop}}>\`.`,
+    );
+  }
+  if (lower === "value" && inputType(opening) === "file") refuseFileValue(work, spread);
   if (control) return { kind: "property", name: lower, optional: true };
-  if (scriptUrls.has(lower) && tags.includes("script")) refuse(work, spread, `A spread that gives a \`<script>\` element the live prop \`${prop}\`${why}`);
-  if (lower === "srcdoc" || lower === "children") refuse(work, spread, `A spread that holds the live prop \`${prop}\`${why}`);
+  if (scriptUrls.has(lower) && tags.includes("script")) {
+    refuse(work, spread, `A spread that gives a \`<script>\` element the live prop \`${prop}\`${why}`, "State that chooses which script runs would let any text in the state run code.", `Pass \`${prop}\` a value of the build, or load the script in \`$client(async () => { await import("…"); })\`.`);
+  }
+  if (lower === "srcdoc" || lower === "children") {
+    refuse(
+      work,
+      spread,
+      `A spread that holds the live prop \`${prop}\`${why}`,
+      lower === "srcdoc" ? "`srcdoc` is a whole document as text, and client code writes no HTML from text." : "Children are JSX of the build, and what follows state is text.",
+      lower === "srcdoc" ? `Take \`${prop}\` out of the props and point \`src\` at a page instead.` : `Take \`children\` out of the props, \`({ children, ...rest })\`, and write \`<${jsxTagName(opening)} {...rest}>{children}</${jsxTagName(opening)}>\`.`,
+    );
+  }
   if (tags.some((tag) => isUrlAttribute(lower, tag))) return { kind: "url", name: lower, media: tags.every((tag) => isMediaUrl(lower, tag)) };
   return { kind: "attribute", name: prop };
+}
+
+export function refuseFileValue(work: Work, at: Node): never {
+  return refuse(work, at, "`value` bound to state on a file input, which a page may not set,", "The browser lets only the visitor choose a file.", "Remove `value`, and read the choice in a handler: `onChange={(e) => (file = e.currentTarget.files?.[0]?.name ?? \"\")}`.");
 }
 
 function hold(component: ComponentWork, held: HeldProps, element: Node, target: BindingTarget, state: StateVariable, prop: string, reads: number): void {
@@ -59,17 +92,27 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
       }
     });
   }
-  for (const opening of jsxOpenings(component.fn)) {
-    if (!isHostElement(work.tags, opening)) continue;
+  for (const opening of jsxOpenings(component.fn)) attempt(() => {
+    if (!isHostElement(work.tags, opening)) return;
     const { properties } = opening.attributes;
     const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
     for (const spread of properties) {
       const held = heldBy(component, spread);
       if (held === undefined || held.states.size === 0) continue;
-      if (syntax.returned === undefined || !contains(syntax.returned, spread)) refuse(work, spread, "A handler or binding on JSX outside the `return` of a live component");
-      if (syntax.bindings.some(({ clientList }) => clientList !== undefined && contains(clientList.row, spread))) refuse(work, spread, `A spread that holds a live prop in a client-list row${passedTo(work, component.fn)}`);
+      outsideReturn(work, component, spread);
+      if (syntax.bindings.some(({ clientList }) => clientList !== undefined && contains(clientList.row, spread))) {
+        refuse(work, spread, `A spread that holds a live prop in a client-list row${passedTo(work, component.fn)}`, "The browser makes these rows, so the compiler has to see each attribute.", `Write the attributes out: \`<${jsxTagName(opening)} class={${held.base}.class} title={${held.base}.title}>\`.`);
+      }
       const later = properties.find((other) => isJsxSpreadAttribute(other) && other.getStart() > spread.getStart());
-      if (later !== undefined) refuse(work, later, `A spread after one that holds a live prop, which it could replace${passedTo(work, component.fn) || ","}`);
+      if (later !== undefined) {
+        refuse(
+          work,
+          later,
+          `A spread after one that holds a live prop, which it could replace${passedTo(work, component.fn) || ","}`,
+          "Only the build knows the names in the second object, so the browser could not tell whether the live value still counts.",
+          `Put \`${later.getText()}\` before \`${spread.getText()}\`, or write its attributes out.`,
+        );
+      }
       for (const [prop, state] of held.states) {
         const same = properties.filter(isJsxAttribute).find((attribute) => jsxAttributeName(attribute).toLowerCase() === prop.toLowerCase());
         if (same !== undefined) checkBefore(work, component, same, [held.spread]);
@@ -78,21 +121,27 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
       }
       nodes.push(held.spread.expression);
     }
-  }
+  });
   return nodes;
 }
 
 export function checkSpreads(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
-    walk(component.fn, (node) => {
+    walk(component.fn, guarded((node) => {
       if (!isJsxSpreadAttribute(node) || !isHostElement(work.tags, node.parent.parent as JsxTagged)) return undefined;
-      if (readMask(component, names, node.expression) !== 0) refuse(work, node, "A spread attribute that reads state");
+      if (readMask(component, names, node.expression) !== 0) {
+        component.syntax.failed.add(node);
+        failFunctions(component, names);
+        refuse(work, node, "A spread attribute that reads state", "The compiler writes one statement for each attribute that follows state, and an object does not show their names.", `Write each attribute out in the place of \`${node.getText()}\`, for example \`title={value.title} hidden={value.hidden}\`.`);
+      }
       for (const attribute of (node.parent.parent as JsxTagged).attributes.properties) {
         if (attribute.getStart() > node.getStart()) break;
         const bound = component.syntax.bindings.some(({ expression }) => (expression.parent as Node) === attribute);
-        if (isJsxAttribute(attribute) && bound) refuse(work, attribute, "An attribute bound to state before a spread, which could replace it,");
+        if (isJsxAttribute(attribute) && bound) {
+          reportForm(work, attribute, "An attribute bound to state before a spread, which could replace it,", "Only the build knows whether the object holds an attribute of the same name.", `Write it after the spread: \`${node.getText()} ${attribute.getText()}\`.`);
+        }
       }
       return undefined;
-    });
+    }));
   }
 }
