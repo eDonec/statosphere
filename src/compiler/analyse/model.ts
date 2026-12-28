@@ -240,6 +240,8 @@ export interface DerivedConstant {
   expression: Range;
   mask: number;
   inlined: boolean;
+  // The reads of a projection that share the array the first of them computes in a pass.
+  shared: readonly DerivedRead[];
   // Whether its value stays from one read of a flush to the next. Of its reads, `outside` are in code no flush runs and `mixed` in code that a flush and other code run.
   kept: boolean;
   outside: readonly DerivedRead[];

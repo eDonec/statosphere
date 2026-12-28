@@ -24,7 +24,7 @@ export function Calendar() {
     <button type="button" class="next" onClick={() => (first += 1)}>{none}</button>
     <button type="button" class="open" title={String(none)} onClick={() => (open = !open)}>{open ? "open" : "closed"}</button>
     <button type="button" class="tell" onClick={() => { first += 10; note(days[0]!.text); first += 10; note(text(0)); }}>tell</button>
-    <output>{text(0)}</output>
+    <output title={String(none)}>{text(0)}</output>
     {[0, 1, 2, 3].map((i) => {
       const day = days[i]!;
       const { on } = day;

@@ -7,7 +7,7 @@ State, derived values, conditions, form controls and props that follow state.
 - `let x = $state(first)` at the top level of a component, one name, at most 31 in a component.
 - Assign to change it: `=`, `+=`, `++`. Only in handlers, effects, `$client` and functions these call.
 - Replace, never mutate: `rows = [...rows, row]`, `user = { ...user, name }`, `rows = rows.filter(…)`. `push`, `sort`, `splice` and `user.name = …` are `SS1102`.
-- `const y = $derived(expression)` for a value made from state. It takes an expression, not a function. For several steps call a plain function: `$derived(total(rows, rate))`. When several bindings or the rows of a list read it, it is computed once for each change of what it reads.
+- `const y = $derived(expression)` for a value made from state. It takes an expression, not a function. For several steps call a plain function: `$derived(total(rows, rate))`. When three or more bindings or the rows of a list read it, it is computed once for each change of what it reads.
 - A `$state` made from a prop takes the first value only and does not follow the prop.
 
 ## What client code may read

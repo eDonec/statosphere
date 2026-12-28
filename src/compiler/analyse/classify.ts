@@ -72,7 +72,7 @@ import {
 } from "./index.ts";
 import { failedIn } from "./failed.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
-import { type ClientListForm, clientListForm, listForm } from "./lists.ts";
+import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
 import { partForm } from "./parts.ts";
 import { heldBy, isGiven, isState, passOf } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
@@ -400,7 +400,7 @@ function readLoopConstants(work: Work, component: ComponentWork, names: Map<Node
         const mask = readMask(component, names, initializer);
         if (mask === 0) continue;
         const pattern = derivedNames(work, declaration);
-        const constant: DerivedConstant = { names: pattern.names, accessors: pattern.accessors, declaration: rangeOf(declaration), expression: rangeOf(initializer), mask, inlined: false, kept: false, outside: [], mixed: [], reads: [] };
+        const constant: DerivedConstant = { names: pattern.names, accessors: pattern.accessors, declaration: rangeOf(declaration), expression: rangeOf(initializer), mask, inlined: false, shared: [], kept: false, outside: [], mixed: [], reads: [] };
         component.loopConstants.push(constant);
         syntax.derivedCalls.set(constant, { arguments: [initializer] });
         const own: Own = { kind: "derived", derived: constant, initialiser: initializer };
@@ -582,6 +582,17 @@ function markClientCode(work: Work, component: ComponentWork, names: Names, inRo
   return roots;
 }
 
+function sharedReads(component: ComponentWork, derived: DerivedConstant): DerivedRead[] {
+  const inFlush = [
+    ...component.bindings.map(({ expression }) => expression),
+    ...component.conditionals.flatMap(({ test }) => conditionsOf(test)),
+    ...component.projections.map(({ list }) => list),
+  ];
+  const flushed = ({ range }: DerivedRead): boolean =>
+    inFlush.some((part) => isWithin(part, range)) || component.derived.some((outer) => isWithin(outer.expression, range) && outer.reads.every(flushed));
+  return derived.reads.filter(flushed);
+}
+
 const computing: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.CallExpression, SyntaxKind.NewExpression, SyntaxKind.TaggedTemplateExpression, SyntaxKind.SpreadElement, SyntaxKind.SpreadAssignment]);
 
 function computes(node: Node): boolean {
@@ -593,7 +604,8 @@ function computes(node: Node): boolean {
   return found;
 }
 
-// How often a flush runs a place, where 2 stands for more than once, and whether other code runs it.
+// How often a flush runs a place, where `often` stands for three times or more and for each row, and whether other code runs it.
+const often = 3;
 interface Runs {
   flush: number;
   outside: boolean;
@@ -619,14 +631,14 @@ function runsOf(component: ComponentWork, names: Names): { of(derived: DerivedCo
     entered.add(target);
     const found = (sites.get(target) ?? []).map(runs);
     entered.delete(target);
-    return { flush: Math.min(2, found.reduce((sum, { flush }) => sum + flush, 0)), outside: found.some(({ outside }) => outside) };
+    return { flush: Math.min(often, found.reduce((sum, { flush }) => sum + flush, 0)), outside: found.some(({ outside }) => outside) };
   };
   const runs = ({ id, region }: Read): Runs => {
-    if (region.kind === "jsx") return { flush: isRepeated(id) ? 2 : 1, outside: false };
+    if (region.kind === "jsx") return { flush: isRepeated(id) ? often : 1, outside: false };
     if (region.kind !== "derived" && (region.kind !== "function" || !component.syntax.bodyFunctions.includes(region.fn))) return { flush: 0, outside: true };
     const { flush, outside } = all(region.kind === "derived" ? region.derived : region.fn);
     const times = region.kind === "derived" && region.derived.kept ? Math.min(1, flush) : flush;
-    return { flush: region.nested && times > 0 ? 2 : times, outside };
+    return { flush: region.nested && times > 0 ? often : times, outside };
   };
   return { of: all, at: ({ range }) => runs(regions.get(range.start) as Read) };
 }
@@ -640,6 +652,7 @@ function hasLoopLocals(component: ComponentWork, marker: number): boolean {
 export function setInlined(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const runs = runsOf(component, names);
+    const enough = work.input.part === undefined ? often : 2;
     // Those that read another stand after it, and how often they are computed counts for it.
     for (const derived of [...component.derived].reverse()) {
       const [read] = derived.reads;
@@ -649,7 +662,16 @@ export function setInlined(work: Work, names: Names): void {
         component.conditionals.find(({ test }) => conditionsOf(test).some(isRead))?.sides[0]?.marker;
       const once = element === undefined ? component.projections.some(({ list }) => isRead(list)) || component.lists.some(({ source }) => isRead(source)) : !hasLoopLocals(component, element);
       const argument = component.syntax.derivedCalls.get(derived)?.arguments[0];
-      const repeats = argument !== undefined && computes(argument) && runs.of(derived).flush > 1;
+      const repeats = argument !== undefined && computes(argument) && runs.of(derived).flush >= enough;
+      if (isChain(component, names, derived)) {
+        const many = component.elements.find(({ marker }) => marker === element)?.count === "many";
+        const shared = sharedReads(component, derived);
+        if (derived.reads.every((one) => shared.includes(one) || runs.at(one).flush === 0)) {
+          derived.inlined = derived.reads.length === 1 && once && !many;
+          if (!derived.inlined && (shared.length > 1 || many)) derived.shared = shared;
+          continue;
+        }
+      }
       derived.inlined = derived.reads.length === 1 && once && !repeats;
       if (derived.inlined || !repeats) continue;
       derived.kept = true;

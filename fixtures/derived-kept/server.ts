@@ -29,7 +29,7 @@ export function Count({ limit }: { limit: number }, $ctx: RenderContext, $load?:
   const word = (at: number) => words[at] ?? "";
 
   return (
-    $h("<p", $own === "" ? "" : $c($ctx, "qttd", $file, [limit], [901], $load), "><b", $own === "" ? "" : " data-r=\"qttd0\"", ">", $t(word(0)), "</b><i", $own === "" ? "" : " data-r=\"qttd1\"", ">", $t(word(1)), "</i></p>")
+    $h("<p", $own === "" ? "" : $c($ctx, "qttd", $file, [limit], [901], $load), "><b", $own === "" ? "" : " data-r=\"qttd0\"", ">", $t(word(0)), "</b><i", $own === "" ? "" : " data-r=\"qttd1\"", ">", $t(word(1)), "</i><u", $own === "" ? "" : " data-r=\"qttd2\"", ">", $t(word(2)), "</u></p>")
   );
 }
 
@@ -44,9 +44,17 @@ export function Chosen($props: unknown, $ctx: RenderContext, $load?: string, $ow
   );
 }
 
+export function Twice($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
+  $ctx.used($file);
+  let n = 0;
+  const text = String(n);
+
+  return $h("<p", $a("title", text), $own === "" ? "" : $c($ctx, "uvll", $file, [], [], $load), ">", $t(text), "</p>");
+}
+
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $k(Calendar, {}), $k(Count, { limit: 3 }), $k(Chosen, {}), "</main>")
+    $h("<main>", $k(Calendar, {}), $k(Count, { limit: 3 }), $k(Chosen, {}), $k(Twice, {}), "</main>")
   );
 }

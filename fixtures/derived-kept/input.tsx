@@ -32,6 +32,7 @@ export function Count({ limit }: { limit: number }) {
     <p onClick={() => { n += 1; document.title = word(0); }}>
       <b>{word(0)}</b>
       <i>{word(1)}</i>
+      <u>{word(2)}</u>
     </p>
   );
 }
@@ -48,12 +49,20 @@ export function Chosen() {
   );
 }
 
+export function Twice() {
+  let n = $state(0);
+  const text = $derived(String(n));
+
+  return <p title={text} onClick={() => (n += 1)}>{text}</p>;
+}
+
 export default function Page() {
   return (
     <main>
       <Calendar />
       <Count limit={3} />
       <Chosen />
+      <Twice />
     </main>
   );
 }

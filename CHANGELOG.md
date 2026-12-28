@@ -10,7 +10,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - `.md` files are served as `text/markdown`.
 - A build writes its files several at a time.
 - A component may pass on a value that depends on whether it was given a handler, `const chosen = $derived(onPick ? value : own)` and `<Part text={chosen} />`. It was refused as state that arrives "by a way the compiler does not follow".
-- A `$derived` that several bindings, a row or a callback read is computed once for a flush, and not at all in a flush that changed nothing it reads. A grid of 42 days with six bindings each computed its days 252 times for a click. An expression with no call in it is still computed where it is read.
+- A `$derived` that a flush reads three times or more, or in a row or a callback, is computed once for that flush, and not at all in a flush that changed nothing it reads. A grid of 42 days with six bindings each computed its days 252 times for a click. An expression with no call in it, and one read twice outside rows, are still computed where they are read.
 - The callback of a `.map()` that the build renders may name a value that reads state before its `return`, `const day = days[i]!;`. It was refused.
 - The script of an attribute whose value may be `undefined` or `null`, such as `data-on={rows[i].on || undefined}`, computes the value once. It computed it up to four times.
 - What client code reads may be nested to any depth, such as `{ booked: [{ dayOfWeek: [0, 6] }] }`. A fourth level was `SS1131`.

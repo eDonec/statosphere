@@ -51,6 +51,7 @@ function derivedRewrites(component: ComponentModel, derived: DerivedConstant, so
       const drop = isMixed || derived.outside.includes(read) ? dropFirst(component, derived, isMixed) : "";
       return replace(read.range, `${label}$d_${derived.names[0]}(${drop})${accessor}`);
     }
+    if (derived.shared.includes(read)) return replace(read.range, `${label}($c_${name} ||= $d_${name}())`);
     if (!derived.inlined) return replace(read.range, `${label}$d_${name}()`);
     return {
       ...read.range,
@@ -240,6 +241,7 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
       out.insert("])[0];\n");
       continue;
     }
+    if (derived.shared.length > 0) out.insert(`${indent}let $c_${derived.names[0]};\n`);
     derived.names.forEach((name, index) => {
       if (!derived.reads.some((read) => read.name === index)) return;
       out.insert(`${indent}const $d_${name} = () => (`, derived.declaration.start);
@@ -253,9 +255,9 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
 export function writeDrops(out: Splice, component: ComponentModel, isMasked: boolean, isRow: boolean, depth: string): void {
   const every = component.states.reduce((all, { bit }) => all | (1 << bit), 0);
   const drops = new Map<number, string[]>();
-  for (const { kept, mask, names } of component.derived) {
-    if (!kept || (mask === 0 && !isRow)) continue;
-    const by = isMasked && (mask & every) !== every ? mask : 0;
+  for (const { kept, shared, mask, names } of component.derived) {
+    if (shared.length === 0 && (!kept || (mask === 0 && !isRow))) continue;
+    const by = kept && isMasked && (mask & every) !== every ? mask : 0;
     drops.set(by, [...(drops.get(by) ?? []), `$c_${names[0]} = `]);
   }
   for (const [mask, dropped] of drops) out.insert(`${depth}${mask === 0 ? "" : `if ($mask & ${mask}) `}${dropped.join("")}0;\n`);

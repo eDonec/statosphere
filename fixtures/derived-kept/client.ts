@@ -57,8 +57,10 @@ export function $Count($root) {
   let $c_words;
   const $d_words = () => ($c_words ||= [`${n} of ${limit}`.split(" ")])[0];
   const word = (at: number) => $d_words($dirty & 1 && ($c_words = 0))[at] ?? "";
-  const $e0 = $root.querySelector("[data-r=qttd0]");
-  const $e1 = $root.querySelector("[data-r=qttd1]");
+  const $one = ($n) => $root.querySelector("[data-r=qttd" + $n + "]");
+  const $e0 = $one(0);
+  const $e1 = $one(1);
+  const $e2 = $one(2);
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
@@ -66,6 +68,7 @@ export function $Count($root) {
     if ($mask & 1) {
       $e0.textContent = word(0);
       $e1.textContent = word(1);
+      $e2.textContent = word(2);
     }
   };
   $root.addEventListener("click", () => {
@@ -92,6 +95,19 @@ export function $Chosen($root) {
   });
   $root.addEventListener("keydown", (event) => {
     (text = event.key);
+    $flush();
+  });
+}
+
+export function $Twice($root) {
+  let n = 0;
+  const $d_text = () => (String(n));
+  const $flush = () => {
+    $root.setAttribute("title", $d_text());
+    $root.textContent = $d_text();
+  };
+  $root.addEventListener("click", () => {
+    (n += 1);
     $flush();
   });
 }
