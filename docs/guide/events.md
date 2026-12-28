@@ -122,9 +122,11 @@ export function Shop() {
 }
 ```
 
+A canvas or a player that others wrote is started by a behaviour (`npx statosphere guide effects`), and its events are handled on the same element: `<canvas use={map.with({ zoom: 3 })} onMapMove={() => (moves += 1)}></canvas>`. Nothing needs `addEventListener`.
+
 ## On the window or the document
 
-These are written by hand in an effect, with a cleanup.
+These have no element in your JSX, so they are written by hand in an effect, with a cleanup.
 
 ```tsx
 export function Width() {

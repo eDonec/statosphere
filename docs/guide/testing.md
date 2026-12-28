@@ -117,7 +117,7 @@ It reports errors and `console.error`, requests that failed or that the policy b
 
 - It exits with 1 when a page has a problem. `--report json` prints the same as JSON.
 - After `build --sourcemap` an error names the line in your source. Build again without it before you publish.
-- `STATO_BROWSER=<path>` names the browser when none is found.
+- It finds the browser by itself. `STATO_BROWSER=<path>` is only for when it says that there is none.
 - It does not click or type: `attach` tests that.
 
 ## Limits

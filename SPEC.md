@@ -308,7 +308,7 @@ Each starter builds on the one before it. The name of the package and the title 
 
 A site gets the settings its package manager needs: for pnpm, a `pnpm-workspace.yaml` that lets esbuild run its install script; for yarn, `nodeLinker: node-modules` and an empty `yarn.lock`, which keeps the site a project of its own when a folder above it is one. Nothing weakens a check of the package manager: Yarn 4 refuses a package younger than a day, also a new version of `statosphere`. Yarn 4.14 and older versions of Yarn 4 cannot install TypeScript 7, which they patch in a way that fails, so a site needs Yarn 1 or a later Yarn 4: 4.19 works.
 
-Every site has an `AGENTS.md` of three lines for coding agents, which names `stato guide`, `stato check` and the tests, and a `CLAUDE.md` that only includes it. They hold no knowledge of the framework, which would go out of date in the site; `stato guide` does.
+Every site has an `AGENTS.md` of three lines for coding agents, which names `stato guide`, `stato check` and the tests and says that the compiled code of the package is not documentation, and a `CLAUDE.md` that only includes it. They hold no knowledge of the framework, which would go out of date in the site; `stato guide` does.
 
 With tests, the site has a test for every component and for every page of its build, run by Node's test runner, with `jsdom` for what happens in the browser. Node runs the site and its tests under every package manager.
 

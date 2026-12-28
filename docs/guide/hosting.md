@@ -22,7 +22,7 @@ What a host must do, files for hosts, uploading, redirects, the security policy,
 2. Then the rest, with `no-cache`, but not `stato-manifest.json`.
 3. Then delete the pages that are gone. Leave old files in `_stato/`, because open pages still ask for them.
 
-`dist/stato-manifest.json` lists every file with its type, its cache header and its policy, and the redirects, for a tool that uploads. `--emit headers,redirects` writes `_headers` and `_redirects` for hosts that read these files. Redirect pages are then not written.
+`dist/stato-manifest.json` lists every file with its type, its cache header and its policy, and the redirects, for a tool that uploads. `--emit headers,redirects` writes `_headers` and `_redirects` for hosts that read these files. Redirect pages are then not written. `_headers` holds the cache header and the policy of every page, `_redirects` a line `/movies/ /films/ 301` for each redirect. Both are for a site at the root of its host.
 
 A site in a folder of a host sets `base: "/docs/"`, and the content of `dist/` goes into that folder.
 
@@ -32,7 +32,14 @@ A site in a folder of a host sets `base: "/docs/"`, and the content of `dist/` g
 
 ## Security policy
 
-Each page carries a policy that allows scripts, styles, images and requests of its own site only, with a hash for each inline script the build wrote. When the browser reports something as blocked, add its source:
+Each page carries this policy, with a hash added for each inline script and style:
+
+```text
+default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:;
+connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
+```
+
+When the browser reports something as blocked, add its source:
 
 ```ts
 import { defineConfig } from "statosphere";

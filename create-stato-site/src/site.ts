@@ -109,7 +109,7 @@ const execs: Readonly<Record<Manager, string>> = { npm: "npx", pnpm: "pnpm exec"
 function agents({ manager, tests }: Choices): string {
   const guide = `${execs[manager]} statosphere guide`;
   return `This is a StatoSphere site: JSX and TypeScript compiled to HTML, not React.
-Run \`${guide}\` before you write code, and \`${guide} <topic or code>\` for a topic it lists or an error you get.
+Run \`${guide}\` before you write code, and \`${guide} <topic or code>\` for a topic it lists or an error you get. That and the types are the whole documentation; the dist folder of the package is the compiler and explains nothing more.
 After each edit run \`${runs(manager, "check")}\`${tests ? ` and \`${runs(manager, "test")}\`` : ""}.
 `;
 }

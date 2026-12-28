@@ -1,11 +1,11 @@
 # Libraries
 
-Pages that a program renders from stored content, an editor that shows them, and components for several sites.
+Pages that a program renders from stored content, and components that several sites share.
 
 | You want | Use |
 | --- | --- |
 | A program that writes pages from data, such as a site builder or a shop | A library and `renderPage` |
-| An editor that shows a page while its user changes it | The same library with `mount: true` |
+| An editor that shows a page while its user changes it | The same library with `mount: true`: `npx statosphere guide editor` |
 | Components that several StatoSphere sites share | A source package |
 
 ## Build a library
@@ -107,50 +107,6 @@ for (const file of files) await copyFile(`dist/_stato/${file}`, `out/blocks/${fi
 - An error rejects, with a `code`, and stops only this page. Check your data first: props are trusted. Links are not checked.
 - Inside the package itself, `my-blocks` is imported by its own name, through `exports`.
 
-## An editor
-
-`mount` renders one component in the browser, with the code of the published page. Export from the library what it shows. This is a component of a StatoSphere site:
-
-```text
-import { Text } from "my-blocks";
-import library from "my-blocks/stato-library.json";
-import { hole, type Mount, mount } from "statosphere/mount";
-
-const text = hole("text", { tag: "span" });
-
-export function Editor() {
-  let tone = $state("light");
-  let block = $state<Mount<Parameters<typeof Text>[0]> | null>(null);
-  const canvas = $ref<HTMLDivElement>();
-  const field = $ref<HTMLInputElement>();
-
-  $client(async () => {
-    block = await mount(library, canvas, Text, { text, tone }, {
-      assets: "/blocks/",
-      onHoles: (holes) => holes.get("text")?.append(field),
-    });
-  });
-
-  $effect(() => {
-    void block?.update({ text, tone });
-  });
-
-  return (
-    <div>
-      <input aria-label="Tone" value={tone} onInput={(event) => (tone = event.currentTarget.value)} />
-      <div ref={canvas}></div>
-      <input ref={field} aria-label="Text" />
-    </div>
-  );
-}
-```
-
-- `update(props)` changes only what differs. `dispose()` empties the element and stops its scripts.
-- A `hole` is a value for a prop that takes JSX. It leaves an empty element where the editor puts a field of its own, which updates never touch.
-- `assets` is where the site serves all of the library's `dist/_stato/`: copy it to `public/blocks/` before the build. Link the stylesheets of `library.stylesheets` yourself.
-- The script is about 10 KB, so accept it with `budgets: { component: 12000 }`.
-- The element may be in a frame of the same origin.
-
 ## A source package
 
 A package with `"statosphere": true` in its `package.json` ships `.tsx` files, not a build. A site compiles it with its own code, so its components, stores and contexts work like local ones.
@@ -165,4 +121,6 @@ A package with `"statosphere": true` in its `package.json` ships `.tsx` files, n
 }
 ```
 
-The site imports `my-kit/notice`. A package in a folder beside the site is installed with `npm install ../my-kit`, and shares the site's copy of `statosphere`. Any other package is used as it is: only plain functions, no components.
+- The site imports `my-kit/notice` for `src/notice.tsx`. In the kit, modules import each other and their CSS by path, as in a site. `./*` above names `.tsx` files only: add an entry for each other kind of file that sites import.
+- A folder beside the site is installed with `npm install ../my-kit`, and shares the site's copy of `statosphere`. The kit has no build and no config. The `check` and `build` of the site cover what it uses of the kit. For your code editor give the kit a `tsconfig.json` as for a site.
+- Any other package is used as it is: only plain functions, no components.

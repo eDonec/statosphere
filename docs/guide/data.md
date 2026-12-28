@@ -21,7 +21,7 @@ export async function Name() {
 }
 ```
 
-- Read files, call an API with `fetch`, or import a `.json` or `.ts` file with data. Paths are relative to the project folder.
+- Read files, call an API with `fetch`, or import a `.json` or `.ts` file with data. A `.json` file of a package needs `with { type: "json" }` after its name. Paths are relative to the project folder.
 - Load data once in a module and share the promise. The build does not merge equal requests.
 - `process.env` is for the build only. A value from it never reaches client code, unless its name starts with `PUBLIC_` (`SS1132`).
 - A module that uses Node cannot be imported by client code (`SS1134`). Read the value in the component body or the page and pass it as a prop.

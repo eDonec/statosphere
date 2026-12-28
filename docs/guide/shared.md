@@ -143,6 +143,6 @@ export default function Home() {
 - `export const name = $store({ … }, { … })`. A component uses it only as `name.field`. Replace the fields, never mutate them.
 - Every link loads a new page, so state that must outlive one needs `persist`: `"local"` for good and across tabs, `"session"` for one tab. `persist` needs a `key` that is unique on the domain (`SS1420`).
 - The HTML shows the first value, because the build cannot see the visitor's storage. The stored value is put in at the start. Begin with something neutral, such as a hidden badge.
-- `reflect` writes a field to `<html data-theme="…">` before the first paint, for CSS: `[data-theme="dark"] { … }`. Use it for a theme, so nothing flashes.
+- `reflect` writes a field to `<html data-theme="…">` before the first paint, for CSS: `[data-theme="dark"] { … }`. Use it for a theme, so nothing flashes. The small script that does it stands on every page with a component that uses the store, and the policy allows it.
 - When the shape of a store changes, raise `version` and give `migrate(old, version)`. Without `migrate` older data is dropped.
 - A list from a store is a list held in state: `npx statosphere guide lists`.

@@ -115,6 +115,7 @@ export default function Home() {
 ```
 
 - `use={fn}` or `use={fn.with(props)}` goes on an HTML element. The props are plain data.
+- To start a widget that others wrote, call it and return what stops it: `export default (canvas: HTMLCanvasElement, props: { zoom: number }) => startMap(canvas, props);`. The element may also have handlers for the events of the widget.
 - The element cannot also be the root of a live component (`SS1410`). Give it an element of its own.
 - A stylesheet that the behaviour imports is linked on the pages that use it.
 - `data-enhanced` is on an element once its script has started, for CSS and tests.

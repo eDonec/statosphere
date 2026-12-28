@@ -63,7 +63,7 @@ export default function Root({ children }: LayoutProps) {
 
 ## Work loop
 
-This guide and the types are all of the public interface; the compiled code of the package has nothing more to rely on. Read the topics your site needs before you start, and the page of an error when you get that error, not ahead. Write many files, then check once: every error comes in one run.
+This guide and the types are all of the public interface. Do not read `node_modules/statosphere/dist`: it is the compiler, it changes with every version, and what a site may rely on is here. `npx statosphere guide errors` lists every error. One whose fix does not help is a fault of StatoSphere: write that part in another way that the topic shows. Read the topics your site needs before you start, and the page of an error when you get that error, not ahead. Write many files, then check once: every error comes in one run.
 
 ```sh
 npx statosphere check
@@ -88,5 +88,6 @@ StatoSphere has a feature for each of these. Read its topic before you write you
 - A width, a position or a colour that follows state: `styles`
 - Many pages from one file, feeds, a sitemap, JSON files, redirects, fetching pages ahead: `pages`
 - A policy for what the page may load, files for the host, a limit on script size: `hosting`
-- Pages that a program writes from stored content, a live preview of them, components for several sites: `library`
+- Pages that a program writes from stored content, components for several sites: `library`
+- A page that shows blocks as they are edited: `editor`
 - Tests of a component's HTML, its script and what it ships, and a check of the pages in a browser: `testing`
