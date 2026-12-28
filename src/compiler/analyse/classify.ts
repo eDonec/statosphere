@@ -20,6 +20,7 @@ import {
   isJsxElementLike,
   isJsxExpression,
   isJsxSelfClosingElement,
+  isMapCallback,
   isObjectLiteralExpression,
   isPostfixUnaryExpression,
   isPrefixUnaryExpression,
@@ -46,7 +47,7 @@ import {
 } from "../ts/nodes.ts";
 import type { DeclarationSite } from "../ts/session.ts";
 import { type BranchForm, branchForms, conditionsOf } from "./branches.ts";
-import { awaitIn, type Names } from "./captures.ts";
+import { awaitIn, type NameInfo, type Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import type { LifecycleSyntax } from "./effects.ts";
 import {
@@ -62,6 +63,7 @@ import {
   isWithin,
   leave,
   liveComponents,
+  type Own,
   rangeOf,
   refuse,
   reportAt,
@@ -75,7 +77,7 @@ import { partForm } from "./parts.ts";
 import { heldBy, isGiven, isState, passOf } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
 import { isProviderValue } from "./shared.ts";
-import { accessOf } from "./state.ts";
+import { accessOf, derivedNames, keyword } from "./state.ts";
 import { isHostElement } from "./tags.ts";
 
 export type Region =
@@ -386,6 +388,34 @@ function settleMasks(component: ComponentWork, names: Names): void {
   }
 }
 
+function readLoopConstants(work: Work, component: ComponentWork, names: Map<Node, NameInfo>): void {
+  const { syntax } = component;
+  ownNodes(component.fn, guarded((node) => {
+    if (!isMapCallback(node) || !isBlock(node.body) || !holdsJsx(node) || regionOf(component, node).kind !== "jsx") return undefined;
+    for (const statement of node.body.statements) {
+      if (!isVariableStatement(statement) || holdsJsx(statement)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        const { initializer } = declaration;
+        if (keyword(declaration) !== "const" || initializer === undefined || isFunctionLike(unwrap(initializer))) continue;
+        const mask = readMask(component, names, initializer);
+        if (mask === 0) continue;
+        const pattern = derivedNames(work, declaration);
+        const constant: DerivedConstant = { names: pattern.names, accessors: pattern.accessors, declaration: rangeOf(declaration), expression: rangeOf(initializer), mask, inlined: false, kept: false, outside: [], mixed: [], reads: [] };
+        component.loopConstants.push(constant);
+        syntax.derivedCalls.set(constant, { arguments: [initializer] });
+        const own: Own = { kind: "derived", derived: constant, initialiser: initializer };
+        const starts = new Set(pattern.at.map((at) => at.getStart()));
+        for (const start of starts) syntax.own.set(start, own);
+        for (const id of identifiersIn(node)) {
+          const name = names.get(id);
+          if (name?.declaration?.start !== undefined && starts.has(name.declaration.start)) names.set(id, { ...name, class: "own", own });
+        }
+      }
+    }
+    return undefined;
+  }));
+}
+
 function jsxPlace(work: Work, expression: JsxExpression): "child" | "host-attribute" | "component-attribute" {
   const parent = expression.parent;
   if (!isJsxAttribute(parent)) return "child";
@@ -604,7 +634,7 @@ function runsOf(component: ComponentWork, names: Names): { of(derived: DerivedCo
 function hasLoopLocals(component: ComponentWork, marker: number): boolean {
   const element = component.elements.find((e) => e.marker === marker);
   if (element?.count !== "many") return false;
-  return element.index !== undefined || component.captures.some((c) => c.scope === "iteration" && c.element === marker);
+  return component.loopConstants.length > 0 || element.index !== undefined || component.captures.some((c) => c.scope === "iteration" && c.element === marker);
 }
 
 export function setInlined(work: Work, names: Names): void {
@@ -674,11 +704,12 @@ function formOf<T>(component: ComponentWork, expression: JsxExpression, read: ()
   return "reported";
 }
 
-export function classify(work: Work, names: Names): void {
+export function classify(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) attempt(() => {
     const { syntax } = component;
-    const reads = ownReads(component, names);
     settleMasks(component, names);
+    if (work.input.part === undefined) readLoopConstants(work, component, names);
+    const reads = ownReads(component, names);
     if (work.input.part !== undefined) {
       partForm(work, component, names);
     }

@@ -1,7 +1,7 @@
 import { conditionalOf, conditionsOf, initialSide, sideIndex, sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
 import { type Splice, writeIndex } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, lookupOf, readsLoop, selectorText, shareLoop, templateSelector, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, lookupOf, readsLoop, selectorText, shareLoop, readsConstant, templateSelector, writeLoopConstants, writeLoopData, writeLoopLocals } from "./attach.ts";
 import { isCheckable, writeBlocks, writeCheck } from "./flush.ts";
 
 export interface Lookups {
@@ -130,14 +130,21 @@ function writeCopies(look: Lookups, conditional: Conditional, depth: string): vo
     if (index > 0) out.insert(`${inner}const ${names[index]?.name} = $q${marker}[$at];\n`);
   });
   const marker = firstMarker(conditional);
-  writeLoopLocals(out, component, source, marker, `$e${marker}`, sharedLoop(component, marker, false) ?? [], inner);
-  if (component.dev) {
-    for (const binding of component.bindings) if (copiesAround(component, binding.element) === conditional && isCheckable(component, binding)) writeCheck(out, component, source, binding, inner);
-  }
+  const shared = sharedLoop(component, marker, false) ?? [];
+  writeLoopData(out, component, source, marker, `$e${marker}`, shared, inner);
+  const checked = component.dev ? component.bindings.filter((binding) => copiesAround(component, binding.element) === conditional && isCheckable(component, binding)) : [];
+  // The function returned below has these constants too, under the same names.
+  const isBlock = checked.length > 0 && readsConstant(component, shared);
+  const deep = isBlock ? inner + indent : inner;
+  if (isBlock) out.insert(`${inner}{\n`);
+  if (isBlock) writeLoopConstants(out, component, source, marker, shared, deep);
+  for (const binding of checked) writeCheck(out, component, source, binding, deep);
+  if (isBlock) out.insert(`${inner}}\n`);
   const block = blockOf(component.flush.blocks, component.conditionals.indexOf(conditional));
   if (block !== undefined) {
     const masked = isMasked(block);
     out.insert(`${inner}return (${masked ? "$mask" : ""}) => {\n`);
+    writeLoopConstants(out, component, source, marker, shared, inner + indent);
     writeConditional(out, component, source, masked ? block : { ...block, mask: undefined }, "$mask", inner + indent);
     out.insert(`${inner}};\n`);
   }

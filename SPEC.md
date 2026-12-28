@@ -1214,6 +1214,17 @@ export default (r) => {
 
 A `.map()` in JSX over a build-time array with no state involved is plain build-time rendering and has no rules. This section covers lists that change in the browser. There are two kinds, and they cost very different amounts.
 
+The callback of a `.map()` that the build renders, over plain data or in a projection, may name values before its `return`, state or not:
+
+```tsx
+{weekdays.map((name, i) => {
+  const day = days[i]!;
+  return <button aria-label={day.text} onClick={() => pick(day.date)}>{day.text}</button>;
+})}
+```
+
+A `const` that reads no state is a value of the build, and a capture where client code reads it ([8.8](#88-captures)). One that reads state follows the rules of a derived constant ([8.3](#83-derived-constants)), with a pattern of plain names too. Each element that reads it computes it, in the flush and in a handler, where it has the value of the moment the event arrives and does not change when the handler assigns state. What it reads of the callback, the item and the index, is a capture of that element, so an element of an inner loop cannot read one that is made from a name of the outer loop. A `let`, another statement that reads state and a function that reads state are refused in such a callback (`SS1900`), and so is every statement in the callback of a client list.
+
 ### 11.1 Projections
 
 A projection shows, hides and reorders rows that were all rendered at build time. No element is created in the browser.
@@ -1241,7 +1252,7 @@ A projection is a build-time array followed by any chain of `.filter()`, `.toSor
 
 - The array is a name, or a chain of property reads, that holds a build-time value or a module-scope value.
 - A first link that reads no state belongs to the build: in `people.filter((p) => !p.retired).filter(…)` the rows start from the first filter, and what it leaves out reaches neither the page nor the island. A `$derived` that reads no state is such a link too. Other client code of the component may then read neither that `$derived` nor the whole of the array behind it: both are refused, because they would ship what the build left out. A plain `const` has no such limit and is the better place for a build-only filter.
-- The `.map()` is the whole of a `{…}` child, and its callback is written in place and returns the row.
+- The `.map()` is the whole of a `{…}` child, and its callback is written in place and returns the row, with constants before the `return` if it needs them.
 - The component's `return` reaches the projection through host elements and through branches with one copy. In a loop, in the children of a component, and inside `<svg>` or `<math>` it is refused.
 
 At build time:
@@ -2902,3 +2913,4 @@ The owner asked for Milestone 15 on 2026-12-28, after a trial of the programming
 - **A handler in a value.** A value that reads a handler prop, as in `$derived(onPick ? value : own)`, is a value and is followed as one ([8.12](#812-live-props)). Only a prop whose name starts with `on` holds a handler ([9.1](#91-handlers)).
 - **Captures of any depth.** JSON has no limit, so the limit of three levels is gone ([8.8](#88-captures)). It refused `modifiers={{ booked: [{ dayOfWeek: [0, 6] }] }}`. A type that holds itself stays refused, as it was.
 - **One computation of a `$derived` for a flush.** It was a function called at each read, so a month of 42 days with six bindings each computed its 42 days 252 times for a click ([8.3](#83-derived-constants)). The value is made at the first read and not at the start of the flush, because a binding in a closed branch may guard what it reads. Expressions with no call are left as they were: to keep them costs more bytes than it saves time.
+- **Constants in the callback of a list.** `const day = days[i]!;` before the `return` was refused in a list of the build, where the way around it was to repeat the read or to add a component ([11](#11-lists)). A handler reads such a constant as it was when the event came, because that is what the line says in JavaScript.

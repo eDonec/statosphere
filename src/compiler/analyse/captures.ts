@@ -385,12 +385,18 @@ function fieldsRead(reads: readonly Read[], depth: number): CapturedFields | und
   return { each: true, reads: sources.flatMap(({ source }) => source?.items ?? []) };
 }
 
-function elementOfRead(component: ComponentWork, node: Node): Node | undefined {
+// More than one for a read in a constant of the callback, which each element computes where it reads that constant.
+function elementsOfRead(component: ComponentWork, names: Names, node: Node): Node[] {
   const region = regionOf(component, node);
-  if (region.kind === "handler") return region.handler.element;
-  if (region.kind === "given") return region.given.element;
-  if (region.kind === "jsx") return bindingAt(component, region.expression, node)?.element;
-  return undefined;
+  if (region.kind === "handler") return [region.handler.element];
+  if (region.kind === "given") return [region.given.element];
+  if (region.kind === "jsx") return [bindingAt(component, region.expression, node)?.element].filter((element) => element !== undefined);
+  if (region.kind !== "derived" || !component.loopConstants.includes(region.derived)) return [];
+  const users = identifiersIn(component.fn).filter((id) => {
+    const own = names.get(id)?.own;
+    return own?.kind === "derived" && own.derived === region.derived;
+  });
+  return [...new Set(users.flatMap((id) => elementsOfRead(component, names, id)))];
 }
 
 function declaringLoop(id: Identifier, start: number): ArrowFunction | FunctionExpression | undefined {
@@ -548,9 +554,9 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       addGrouped(instance, key, { id, chain, path, key: computed, ...(source && { source }) });
       continue;
     }
-    const element = elementOfRead(component, id);
+    const elements = elementsOfRead(component, names, id);
     const loop = declaringLoop(id, key);
-    if (element === undefined || loop === undefined || innerLoop(element, root) !== loop) {
+    if (elements.length === 0 || loop === undefined || elements.some((element) => innerLoop(element, root) !== loop)) {
       reportForm(
         work,
         id,
@@ -560,15 +566,17 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       );
       continue;
     }
-    if (isIndexOf(loop, key)) {
-      const index = syntax.loopIndex.get(element) ?? { name: id.text, reads: [] };
-      index.reads.push(rangeOf(id));
-      syntax.loopIndex.set(element, index);
-      continue;
+    for (const element of elements) {
+      if (isIndexOf(loop, key)) {
+        const index = syntax.loopIndex.get(element) ?? { name: id.text, reads: [] };
+        index.reads.push(rangeOf(id));
+        syntax.loopIndex.set(element, index);
+        continue;
+      }
+      const groups = iteration.get(element) ?? new Map<number, Read[]>();
+      addGrouped(groups, key, { id, chain, path, key: computed });
+      iteration.set(element, groups);
     }
-    const groups = iteration.get(element) ?? new Map<number, Read[]>();
-    addGrouped(groups, key, { id, chain, path, key: computed });
-    iteration.set(element, groups);
   }
 
   const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built)];

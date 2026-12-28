@@ -57,6 +57,7 @@ export function Films({ films }: { films: Film[] }) {
 ```
 
 - Write the chain inline or in a `$derived`, from the array to `.map()`. `.sort()` and `.reverse()` change the array and are `SS1102`. With anything else in it, such as `.map()`, `.flatMap()` or a function of yours, name the list and the browser makes the rows, by the rules of the next section: `const rows = $derived(search(films, query));` and `{rows.map(…)}`.
+- The callback may name values before its `return`: `const day = days[i]!;`, state or not. In a handler such a name keeps the value it had when the event came. This holds for lists of the build and not for rows the browser makes.
 - What a row shows comes from the build, so it may be anything, such as a static component. A row may also have handlers and read state.
 - The row must not set `hidden`.
 - Good for hundreds of rows. Past 2000 the build warns.

@@ -3,7 +3,6 @@ import ss1900 from "../diagnostics/ss1900.ts";
 import {
   isInterfaceDeclaration,
   isTypeAliasDeclaration,
-  type CallExpression,
   type ComponentFunction,
   declaredNames,
   type Expression,
@@ -201,7 +200,7 @@ export interface ComponentSyntax {
   returned: Node | undefined;
   rootElement: HostElement | undefined;
   initials: Map<StateVariable, Node>;
-  derivedCalls: Map<DerivedConstant, CallExpression>;
+  derivedCalls: Map<DerivedConstant, { arguments: readonly Node[] }>;
   own: Map<number, Own>;
   bodyFunctions: BodyFunction[];
   handlers: HandlerSyntax[];
@@ -238,6 +237,7 @@ export interface ComponentWork {
   rootHtml: boolean;
   states: StateVariable[];
   derived: DerivedConstant[];
+  loopConstants: DerivedConstant[];
   clientFunctions: ClientFunction[];
   elements: MarkedElement[];
   conditionals: Conditional[];

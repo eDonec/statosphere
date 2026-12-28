@@ -63,17 +63,24 @@ function derivedRewrites(component: ComponentModel, derived: DerivedConstant, so
   });
 }
 
+const within = (ranges: readonly Range[]) => (read: Range): boolean =>
+  ranges.some((range) => isWithin(range, read));
+
+function captureRewrites(component: ComponentModel, capture: Capture, reads: readonly Range[], source: string): Rewrite[] {
+  const local = captureLocal(component, capture, source);
+  return reads.flatMap((read) => {
+    const text = source.slice(read.start, read.end);
+    const next = text.includes("?.") ? /\S/.exec(source.slice(read.end))?.[0] : undefined;
+    return text === local ? [] : [replace(read, next === "." ? `${local}?` : next === "[" ? `${local}?.` : local)];
+  });
+}
+
 function componentRewrites(component: ComponentModel, source: string): Rewrite[] {
   // Of two with the same range the first is the outer one.
   const rewrites = [...waitRewrites(component), ...runRewrites(component, source), ...awaitRewrites(component), ...flushRewrites(component)];
-  for (const capture of component.captures) {
-    const local = captureLocal(component, capture, source);
-    for (const read of capture.reads) {
-      const text = source.slice(read.start, read.end);
-      const next = text.includes("?.") ? /\S/.exec(source.slice(read.end))?.[0] : undefined;
-      if (text !== local) rewrites.push(replace(read, next === "." ? `${local}?` : next === "[" ? `${local}?.` : local));
-    }
-  }
+  // Each element that computes a loop constant has names of its own for what the constant reads of the item.
+  const isInConstant = within(component.loopConstants.map(({ expression }) => expression));
+  for (const capture of component.captures) rewrites.push(...captureRewrites(component, capture, capture.scope === "iteration" ? capture.reads.filter((read) => !isInConstant(read)) : capture.reads, source));
   rewrites.push(...sharedRewrites(component), ...liveRewrites(component));
   for (const { prop, reads } of component.takes) for (const { range, shorthand } of reads) rewrites.push(replace(range, `${shorthand ? `${source.slice(range.start, range.end)}: ` : ""}${givenRead(component, prop)}`));
   for (const derived of component.derived) rewrites.push(...derivedRewrites(component, derived, source));
@@ -132,23 +139,51 @@ export function elementOf(component: ComponentModel, marker: number): MarkedElem
   return component.elements.find((e) => e.marker === marker);
 }
 
-const within = (ranges: readonly Range[]) => (read: Range): boolean =>
-  ranges.some((range) => isWithin(range, read));
+// The loop constants that some ranges read, in source order, and the ranges with what those constants are computed from.
+function withConstants(component: ComponentModel, ranges: readonly Range[]): { ranges: readonly Range[]; constants: readonly DerivedConstant[] } {
+  const all = [...ranges];
+  const constants: DerivedConstant[] = [];
+  for (const constant of [...component.loopConstants].reverse()) {
+    if (!constant.reads.some(({ range }) => within(all)(range))) continue;
+    all.push(constant.expression);
+    constants.unshift(constant);
+  }
+  return { ranges: all, constants };
+}
 
 export function readsLoop(component: ComponentModel, marker: number, ranges: readonly Range[]): boolean {
   const element = elementOf(component, marker);
   if (element === undefined) return false;
-  const inside = within(ranges);
-  return element.indexReads.some(inside) || iterationCaptures(component, marker).some((c) => c.reads.some(inside));
+  const found = withConstants(component, ranges);
+  const inside = within(found.ranges);
+  return found.constants.length > 0 || element.indexReads.some(inside) || iterationCaptures(component, marker).some((c) => c.reads.some(inside));
 }
 
 // Whether both groups of ranges need the same loop local.
 export function shareLoop(component: ComponentModel, marker: number, one: readonly Range[], other: readonly Range[]): boolean {
-  const both = (reads: readonly Range[]): boolean => reads.some(within(one)) && reads.some(within(other));
-  return both(elementOf(component, marker)?.indexReads ?? []) || both(iterationCaptures(component, marker).flatMap((c) => c.reads));
+  const [first, second] = [withConstants(component, one), withConstants(component, other)];
+  const both = (reads: readonly Range[]): boolean => reads.some(within(first.ranges)) && reads.some(within(second.ranges));
+  return first.constants.some((constant) => second.constants.includes(constant)) || both(elementOf(component, marker)?.indexReads ?? []) || both(iterationCaptures(component, marker).flatMap((c) => c.reads));
 }
 
-export function writeLoopLocals(
+// The index and the captures stay as the build wrote them. A constant follows state, so it is written where it is read.
+export function writeLoopLocals(out: Splice, component: ComponentModel, source: string, marker: number, el: string, ranges: readonly Range[], depth: string): void {
+  writeLoopData(out, component, source, marker, el, ranges, depth);
+  writeLoopConstants(out, component, source, marker, ranges, depth);
+}
+
+export function writeLoopConstants(out: Splice, component: ComponentModel, source: string, marker: number, ranges: readonly Range[], depth: string): void {
+  const extra = iterationCaptures(component, marker).flatMap((capture) => captureRewrites(component, capture, capture.reads, source));
+  for (const { declaration } of withConstants(component, ranges).constants) {
+    out.insert(`${depth}const `, declaration.start);
+    copyCode(out, component, source, declaration, extra);
+    out.insert(";\n");
+  }
+}
+
+export const readsConstant = (component: ComponentModel, ranges: readonly Range[]): boolean => withConstants(component, ranges).constants.length > 0;
+
+export function writeLoopData(
   out: Splice,
   component: ComponentModel,
   source: string,
@@ -159,7 +194,7 @@ export function writeLoopLocals(
 ): void {
   const element = elementOf(component, marker);
   if (element === undefined) return;
-  const inside = within(ranges);
+  const inside = within(withConstants(component, ranges).ranges);
   if (element.index !== undefined && element.indexReads.some(inside)) {
     out.insert(`${depth}const ${element.index} = +${el}.dataset.i;\n`);
   }

@@ -1,7 +1,7 @@
 import type { ClientList, ComponentModel, Handler, Range } from "../analyse/model.ts";
 import { passiveEvents } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
-import { anyMarker, copyCode, elementOf, givenRead, indent, lookupName, markerSelector, type Rewrite, readsLoop, trimBlock, writeLoopLocals } from "./attach.ts";
+import { anyMarker, copyCode, elementOf, givenRead, indent, lookupName, markerSelector, type Rewrite, readsConstant, readsLoop, trimBlock, writeLoopConstants, writeLoopData, writeLoopLocals } from "./attach.ts";
 import { listName } from "./branches.ts";
 import { writeRun } from "./flush.ts";
 import { listOfHandler, writeItem } from "./lists.ts";
@@ -210,7 +210,7 @@ export function writeGiven(out: Splice, component: ComponentModel, source: strin
     const depth = many ? indent.repeat(2) : indent;
     const el = many ? "$el" : target;
     if (many) out.insert(`${indent}${target}.forEach(($el) => {\n`);
-    writeLoopLocals(out, component, source, element, el, group.map(({ value }) => value), depth);
+    writeLoopData(out, component, source, element, el, group.map(({ value }) => value), depth);
     out.insert(`${depth}${el}.$given = {\n`);
     for (const given of group) {
       const inside = depth + indent;
@@ -221,10 +221,15 @@ export function writeGiven(out: Splice, component: ComponentModel, source: strin
         out.insert(`${inside}},\n`);
         continue;
       }
-      out.insert(from.kind === "function" ? `${inside}${propertyName(given.prop)}: ` : `${inside}get ${propertyName(given.prop)}() { return `);
+      const isGetter = from.kind !== "function" || readsConstant(component, [given.value]);
+      out.insert(`${inside}${isGetter ? "get " : ""}${propertyName(given.prop)}${isGetter ? "() {" : ": "}`);
+      if (isGetter) {
+        writeLoopConstants(out, component, source, element, [given.value], " ");
+        out.insert(" return ");
+      }
       if (from.kind === "given") out.insert(givenRead(component, from.prop));
       else copyCode(out, component, source, given.value);
-      out.insert(from.kind === "function" ? ",\n" : "; },\n");
+      out.insert(isGetter ? "; },\n" : ",\n");
     }
     out.insert(`${depth}};\n`);
     if (many) out.insert(`${indent}});\n`);

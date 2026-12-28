@@ -56,6 +56,8 @@ export interface ComponentModel {
   rootHtml: boolean;
   states: readonly StateVariable[];
   derived: readonly DerivedConstant[];
+  // The constants of `.map()` callbacks that read state, which each element of the loop computes where it reads them.
+  loopConstants: readonly DerivedConstant[];
   clientFunctions: readonly ClientFunction[];
   elements: readonly MarkedElement[];
   conditionals: readonly Conditional[];
