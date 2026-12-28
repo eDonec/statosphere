@@ -2,7 +2,7 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
-## Unreleased
+## 0.3.0 (2026-12-28)
 
 - A component takes handlers: `<Button onClick={() => count++}>`. It may call one, attach it to an element or pass it on. `SS1201` is retired.
 - `{...rest}` and `{...props}` may hold props that follow state, on an element and on a component.
@@ -14,6 +14,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - The build report and `?explain` name every component that shares an element.
 - `data-b` and names that start with `data-p-` are reserved for the compiler. A site that writes one by hand gets `SS1012`.
 - A budget that is exceeded is a warning (`SS2060`) and no longer fails the build. A script that relied on the failure must read the diagnostics.
+- The starters of `create-stato-site` have new colours, those of www.statosphere.dev, and motion. A site made earlier does not change.
 
 ## 0.2.1 (2026-12-27)
 
