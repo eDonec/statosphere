@@ -7,6 +7,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A row of a list held in state may hold what a component holds elsewhere: components with children, spreads and handlers, components in components, conditions, `$ref`, `$id` and `$client`, and a row may be such a component. `SS1311` is retired.
 - A row may hold a list, at any depth, and each outer row keeps the inner rows by their keys. `SS1312` is retired.
 - A row may be a condition with an element, and a key, on every side.
+- A list may stand in the children of a component, `<Card>{items.map(…)}</Card>`, in a prop that holds JSX, and in a branch in either. It was `SS1900`. This holds for a list in state and for one the build renders, also where the component returns another component.
 - Handlers of the same event may stand around and inside each other in a row, with `stopPropagation`. A handler of a row may be `Capture`, a name or a `refresh`.
 - An attribute bound to state may stand before a spread, `<div data-align={align} {...props}>`. The build stops when the object holds the same attribute. A URL, a `value` or a `checked` still goes after the spread.
 - What client code reads may be six levels of arrays and objects deep. It was three, and `SS1131` for messages that hold parts.

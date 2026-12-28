@@ -83,7 +83,7 @@ export interface ClientListWork extends ClientList {
   shapes: ClientListWork[];
 }
 
-export const plainList = { lists: [], shapes: [], choice: undefined, keeps: false, ends: false, ids: false, places: false } satisfies Partial<ClientListWork>;
+export const plainList = { each: "one", lists: [], shapes: [], choice: undefined, keeps: false, ends: false, ids: false, places: false } satisfies Partial<ClientListWork>;
 
 export interface ClientListForm {
   site: CallExpression | undefined;
@@ -629,18 +629,18 @@ export function checkListPosition(work: Work, component: ComponentWork, expressi
   const where = (place: string, why: string, fix: string): never => refuse(work, expression, `${what} ${place}`, why, fix);
   if (!isHtml(work, expression, root)) where("inside `<svg>` or `<math>`", `${name} makes and hides HTML elements.`, "Draw the shapes in one attribute that follows state, `<path d={points} />`, or make the list one of `<li>` elements beside the drawing.");
   if (innerLoop(expression, inRow ?? root) !== undefined) where("inside a loop", `${name} has one place in the component, and a loop would make many.`, "Make the outer row a component of its own that takes its item as a prop and holds this list.");
-  if (inRow === undefined && placeOf(work, component, expression).count !== "one") where("that is not reached through host elements", "The browser finds the list from the root of the component, by the elements between.", "Move the list to a component of its own and use that here: `<Card><Rows /></Card>`.");
-  if (!isJsxElement(expression.parent)) where("that is not a child of a host element", "The rows stand in the element around them, and a fragment is none.", "Put an element around the list: `<ul>{…}</ul>`.");
+  if (!isJsxElement(expression.parent)) where("that is not a child of an element", "The rows stand in the element around them, and a fragment is none.", "Put an element around the list: `<ul>{…}</ul>`.");
 }
 
 export function setProjections(work: Work): void {
   for (const component of rootedComponents(work)) {
     const { syntax } = component;
-    for (const { list, reads } of syntax.bindings) {
+    for (const { expression, list, reads } of syntax.bindings) {
       const element = list === undefined ? undefined : syntax.marked.get(list.row);
       if (list === undefined || element === undefined) continue;
       component.projections.push({
         element,
+        each: placeOf(work, component, expression).each,
         site: rangeOf(list.site),
         list: rangeOf(list.list),
         row: rangeOf(list.row),

@@ -107,9 +107,12 @@ export function numberMarkers(work: Work): void {
       const row = rowAround(lists, element);
       const forms = lists.filter(({ site }) => site === element);
       if (forms.length > 0) {
-        const { scope } = row === undefined ? placeOf(work, component, element) : rowPlaceOf(work, component, row.row, element);
+        let braces = element;
+        while (!isJsxExpression(braces) && braces !== root) braces = braces.parent;
+        const { scope, each } = row === undefined ? placeOf(work, component, braces) : rowPlaceOf(work, component, row.row, element);
         for (const { model } of forms) {
           model.marker = marker;
+          model.each = each;
           model.scope = scope === undefined ? undefined : syntax.marked.get(scope);
         }
         return;

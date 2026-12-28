@@ -59,7 +59,7 @@ export interface EmitServerResult {
 // The state that has no value yet where the build renders the component before its live props have one.
 const lateMask = ({ receives, starts }: ComponentModel): number => [...receives.map(({ state }) => state), ...starts].reduce((all, state) => (state === undefined ? all : all | (1 << state.bit)), 0);
 
-const data = (island: string | undefined): string => (island === undefined || island === "never" ? "" : `, $data = $island(${literal(island)})`);
+const data = (island: string | undefined): string => (island === undefined || island === "never" ? "" : `, $data = $island(${literal(island === "late" ? "always" : island)})`);
 
 const lifecycleRunes: ReadonlySet<string | undefined> = new Set(["$effect", "$client"]);
 
@@ -186,7 +186,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       return markerParts(out, helpers, component, element, source).slice(0, 1);
     },
     passive: (node: Node) => ownerAt(node)?.passive === true,
-    island: (opening: JsxTagged) => (roots.get(opening.getStart())?.island ?? "never") !== "never",
+    island: (opening: JsxTagged) => !["never", "late"].includes(roots.get(opening.getStart())?.island ?? "never"),
     provided(node: Node): readonly string[] {
       const root = roots.get(node.getStart());
       return root === undefined || !isAt(node, root.root) ? [] : root.channels.filter(({ kind }) => kind === "provider").map(({ name }) => name);

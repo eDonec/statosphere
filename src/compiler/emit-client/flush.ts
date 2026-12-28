@@ -4,7 +4,7 @@ import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
 import { bindingStatement } from "./bindings.ts";
-import { copiesAround, sharedLoop, sideTest, writeConditionalBlock } from "./branches.ts";
+import { copiesAround, copiesIn, sharedLoop, sideTest, writeConditionalBlock } from "./branches.ts";
 import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 import { keptStates } from "./resource.ts";
@@ -121,7 +121,7 @@ export function writeChecks(out: Splice, component: ComponentModel, source: stri
   const single = component.elements
     .filter(({ count, marker }) => count === "one" && sideOf(component, marker) !== marker)
     .map(({ marker }) => `[${marker}, ${lookupName(marker)}]`)
-    .concat(needsFlush(component) ? component.lists.map(({ marker }) => `[${marker}, $t${marker}]`) : []);
+    .concat(needsFlush(component) ? component.lists.filter(({ scope, each }) => each === "one" && copiesIn(component, scope) === undefined).map(({ marker }) => `[${marker}, $t${marker}]`) : []);
   if (single.length > 0) out.insert(`${indent}$find(${JSON.stringify(component.id)}, [${single.join(", ")}]);\n`);
   for (const binding of component.bindings) {
     if (copiesAround(component, binding.element) === undefined && isCheckable(component, binding)) writeCheck(out, component, source, binding, indent);

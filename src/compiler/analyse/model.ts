@@ -155,7 +155,8 @@ export interface ControlRead {
 }
 
 // Where the instance captures are: `data-p`, a data island, or the island in an instance with many bytes of them.
-export type Island = "never" | "auto" | "always";
+// `late` is `data-p` written after the children, whose projections it holds.
+export type Island = "never" | "auto" | "always" | "late";
 
 // A body that runs once at attach, or an effect's: how it is written in place, or that it must be called.
 export interface Lifecycle {
@@ -308,6 +309,8 @@ export interface Projection {
   mask: number;
   component: boolean;
   scope: number | undefined;
+  // Whether the place around it is there once, or as often as a component writes its children.
+  each: "one" | "many";
 }
 
 export interface ClientList {
@@ -328,6 +331,7 @@ export interface ClientList {
   parameters: readonly RowParameter[];
   mask: number;
   scope: number | undefined;
+  each: "one" | "many";
   elements: readonly MarkedElement[];
   bindings: readonly Binding[];
   conditionals: readonly Conditional[];

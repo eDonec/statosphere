@@ -1222,7 +1222,7 @@ A projection is a build-time array followed by any chain of `.filter()`, `.toSor
 - The array is a name, or a chain of property reads, that holds a build-time value or a module-scope value.
 - A first link that reads no state belongs to the build: in `people.filter((p) => !p.retired).filter(…)` the rows start from the first filter, and what it leaves out reaches neither the page nor the island. A `$derived` that reads no state is such a link too. Other client code of the component may then read neither that `$derived` nor the whole of the array behind it: both are refused, because they would ship what the build left out. A plain `const` has no such limit and is the better place for a build-only filter.
 - The `.map()` is the whole of a `{…}` child, and its callback is written in place and returns the row.
-- The component's `return` reaches the projection through host elements and through branches with one copy. In a loop, in the children of a component, and inside `<svg>` or `<math>` it is refused.
+- A projection may sit anywhere a branch may ([8.7](#87-conditional-rendering)), except in a loop and inside `<svg>` or `<math>`, where it is refused. In the children of a component, at any depth of components, it is written as often as the component writes them, and each copy orders its own rows. In a component that returns another component the places of the rows are written with the other captures of the root, in `data-p`.
 
 At build time:
 
@@ -1336,6 +1336,7 @@ Rules:
 - URL attributes filled in the browser pass through `safeUrl` ([section 21](#21-security)).
 - The template is filled with properties, attributes and text, as `textContent` or as the `data` of a text node. No markup is ever built from strings.
 - A row may contain a conditional. The row template holds each branch as a nested template, and the fill function moves the active one in ([8.7](#87-conditional-rendering)).
+- **A client list may sit anywhere a branch may** ([8.7](#87-conditional-rendering)), except in a loop outside a row, and inside `<svg>` or `<math>`. In the children of a component, at any depth of components and in a branch or around one, it is there as often as the component writes its children: not at all, once or several times, and each copy has its own rows and their state.
 - **A row may hold a list of its own**, at any depth: a `.map()` that holds JSX, over any array the browser can compute from the item, from state or from both, such as `message.parts` or `message.parts.filter((part) => part.shown)`. It is a client list whatever its source, because the browser makes the row it stands in. It follows the rules of a client list, and each outer row keeps the inner rows by their own keys. The inner template stands in the outer one.
 - **A tag read from the item**, `<item.tag>`, stays refused ([section 26](#26-milestones)): the browser copies one template for every row. A condition with an element for each tag says the same, in the row and as the row.
 - A `ref` in a row, and a control whose `value` or `checked` is bound to a state variable alone, are refused ([section 26](#26-milestones)): [8.9](#89-form-controls) reads such state back from one control, and rows come and go.
@@ -2476,14 +2477,14 @@ A use in any other position is refused, with the `SS` code that covers it where 
 
 - A `.map()` over a value that depends on state and is not a chain of [11.1](#111-projections), such as `.flatMap()` or a call that returns an array.
 - `value` bound to state on a file input.
-- A third parameter on the callback of a projection, a projection that is not a child of a host element, and one in a component whose root cannot hold a `<script>`.
+- A third parameter on the callback of a projection, a projection that is a child of a fragment or of a prop, and one in a component whose root is an element that cannot hold a `<script>`.
 - Client code that reads the whole of an array the build cuts before a projection starts from it, or a `$derived` with no state that a projection starts from ([11.1](#111-projections)).
-- A projection in a loop, in the children of a component, inside `<svg>` or `<math>`, or in a branch with several copies.
+- A projection in a loop, or inside `<svg>` or `<math>`.
 - `hidden` on the row of a projection, and a `key` that reads state.
 
 **From Milestone 5.** The rows built by M5 are built. A component that is not live in a client-list row is refused until M6, which inlines it ([11.2](#112-client-lists)). Milestone 5 still refuses these by position, and no milestone is assigned to them:
 
-- A client list in a loop, in the children of a component, inside `<svg>` or `<math>`, in a branch with several copies, or not a child of a host element.
+- A client list in a loop, inside `<svg>` or `<math>`, or a child of a fragment or of a prop.
 - A callback of a client list with a third parameter, a parameter with a default value, a rest parameter, a `function` that reads `this` or `arguments`, or statements before its `return`, and a `key` that reads state.
 - In a client-list row: a `ref`, `use`, `load`, `value` or `checked` bound to a state variable alone, and a tag read from the item. A handler that is attached directly is compiled since the decisions of 2026-12-28 ([11.2](#112-client-lists)).
 - A binding on a `<script>` element, in a row or outside one ([section 21](#21-security)). This one is not waiting for a milestone.
@@ -2893,5 +2894,6 @@ Decided on 2026-12-28, for a port of shadcn/ui, whose owner had authorised exten
 - **An attribute bound to state before a spread.** `<div data-align={align} class={…} {...props}>` is how every component of such a library is written, and it was refused as soon as `align` followed state, because only the build knows whether the object holds the name. So the build checks it ([7.3](#73-attribute-values)).
 - **How.** A component the row did not take before is the component every page has, started like one in a branch. The other way was to compile every component into the row. That needs a second form of each feature, and a component used in a row and outside one would ship each of them twice.
 - **Six levels of a capture instead of three.** A list in a row reads `messages[].parts[]`, whose fields are the fourth level, and steps in a part are the sixth ([8.8](#88-captures)).
+- **A list in the children of a component.** `<Card>{items.map(…)}</Card>` was refused, because the browser found the rows by the elements between them and the root. A binding there was found by its marker, however often the component writes its children, and a list, of either kind, now is too. A list reached through host elements is found as before and keeps its bytes.
 - **What costs nothing.** The components a row took before are compiled as before, so js-framework-benchmark, the ceilings of [25.1](#251-framework-ceilings) and every list that was compiled keep their bytes. What is new is paid by the lists that use it.
 - **`$client` in a row** was refused because its body has no cleanup. It has none anywhere, and a component that works on a page should work in a row. The guide says to use `$effect` for what must stop.

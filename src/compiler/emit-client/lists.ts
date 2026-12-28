@@ -8,7 +8,7 @@ import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector, writeClientFunctions, writeDerived } from "./attach.ts";
 import { writeGivenTo, writeRowListener } from "./events.ts";
 import { bindingStatement, mediaFlag, rowUrlLines } from "./bindings.ts";
-import { writeShows } from "./branches.ts";
+import { copiesIn, writeShows } from "./branches.ts";
 import { hasStarted, partsOf, pulls } from "./shared.ts";
 import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
 
@@ -24,11 +24,17 @@ export function orderNames(component: ComponentModel): string[] {
 }
 
 export function writeProjection(out: Splice, component: ComponentModel, source: string, block: ProjectionBlock, mask: string, outer: string): void {
-  const { element, list, source: items, optional } = component.projections[block.projection] as Projection;
-  const [rows, shown, at] = [lookupName(element), `$in${element}`, `$at${element}`];
+  const { element, list, source: items, optional, each } = component.projections[block.projection] as Projection;
+  const [rows, shown, at] = [each === "many" ? `$r${element}` : lookupName(element), `$in${element}`, `$at${element}`];
   const guarded = block.mask !== undefined;
-  const depth = guarded ? outer + indent : outer;
+  const several = each === "many";
+  const own = guarded ? outer + indent : outer;
+  const depth = several ? own + indent : own;
   if (guarded) out.insert(`${outer}if (${mask} & ${block.mask}) {\n`);
+  if (several) {
+    out.insert(`${own}new Set([...${lookupName(element)}].map(($el) => $el.parentNode)).forEach(($p) => {\n`);
+    out.insert(`${depth}const ${rows} = [...${lookupName(element)}].filter(($el) => $el.parentNode === $p);\n`);
+  }
   out.insert(`${depth}const ${shown} = new Set(`);
   copyCode(out, component, source, list);
   out.insert(`${optional ? "?" : ""}.map(($i) => ${rows}[$o${element}[`);
@@ -40,6 +46,7 @@ export function writeProjection(out: Splice, component: ComponentModel, source: 
   out.insert(`${depth}${indent}while (!${shown}.has(${at})) ${at} = ${at}.nextElementSibling;\n`);
   out.insert(`${depth}${indent}if ($el !== ${at}) ${at}.before($el);\n`);
   out.insert(`${depth}${indent}${shown}.delete($el);\n${depth}});\n`);
+  if (several) out.insert(`${own}});\n`);
   if (guarded) out.insert(`${outer}}\n`);
 }
 
@@ -125,12 +132,14 @@ function writeShapeKey(out: Splice, component: ComponentModel, source: string, l
   const forms = [list, ...list.shapes];
   const read = [...forms.map(({ key }) => key), ...conditionsOf(choice)].map((range) => reads(list, range));
   const inner = depth + indent;
-  out.insert(`${depth}const $c${marker} = [...$t${marker}.content.children];\n${depth}const $k${marker} = `);
+  const all = copiesOf(component, list);
+  const sides = (template: string): string => `[...${template}.content.children]`;
+  out.insert(`${depth}const $c${marker} = ${all === undefined ? sides(`$t${marker}`) : `Array.from(${all}, ($t) => [$t, ${sides("$t")}])`};\n${depth}const $k${marker} = `);
   writeKeyParameters(out, list, list.parameters.map((_, at) => read.some((found) => found[at] === true)));
   out.insert(`{\n${inner}const $n = `);
   const copy = (range: Range): void => copyCode(out, component, source, range);
   writeIndex(out, choice, copy);
-  out.insert(`;\n${inner}$t${marker}.content.prepend($c${marker}[$n]);\n${inner}return \`\${$n}:\${`);
+  out.insert(`;\n${inner}${all === undefined ? `$t${marker}.content.prepend($c${marker}[$n])` : `$c${marker}.forEach(([$t, $s]) => $t.content.prepend($s[$n]))`};\n${inner}return \`\${$n}:\${`);
   const texts = forms.map(({ key, literalKey }) => (literalKey === undefined ? source.slice(key.start, key.end) : JSON.stringify(literalKey)));
   const same = texts.every((text) => text === texts[0]);
   forms.forEach((form, at) => {
@@ -196,6 +205,12 @@ const isIn = (list: ClientList) => (found: { element: number; list: number | und
 const givenIn = (component: ComponentModel, list: ClientList): Given[] => component.gives.filter(isIn(list));
 
 const attachedIn = (component: ComponentModel, list: ClientList): Handler[] => component.handlers.filter((handler) => !handler.delegated && isIn(list)(handler));
+
+// The templates of a list that is there as often as the build wrote it, or undefined for one found by its place.
+function copiesOf(component: ComponentModel, { marker, scope, each }: ClientList): string | undefined {
+  if (copiesIn(component, scope) !== undefined) return `$l${marker}`;
+  return each === "many" ? `$t${marker}` : undefined;
+}
 
 // The parameters that a function made with the row reads later, so the row keeps them in variables.
 function keptParameters(component: ComponentModel, list: ClientList): RowParameter[] {
@@ -516,16 +531,17 @@ function writeListFunction(out: Splice, component: ComponentModel, source: strin
     if (forms.some(({ ends }) => ends)) out.insert(`${depth}const $w${marker} = new Set();\n`);
     writeFill(out, component, source, list, depth);
     if (holdsItems(component, list)) out.insert(`${depth}let $items${marker};\n`);
-    out.insert(`${depth}const $list${marker} = $reconcile($t${marker}, `);
+    const all = copiesOf(component, list);
+    out.insert(`${depth}const $list${marker} = ${all === undefined ? "" : `new Map(Array.from(${all}, ($t) => [$t, `}$reconcile(${all === undefined ? `$t${marker}` : "$t"}, `);
     if (holdsItems(component, list)) out.insert(`() => $items${marker}`);
     else if (sharesSource(component, source, list)) out.insert(`$s${marker}`);
     else {
       out.insert("() => ");
       copySource(out, component, source, list);
     }
-    out.insert(`, $k${marker}, $fill${marker}${list.still ? ", 1" : ""});\n`);
+    out.insert(`, $k${marker}, $fill${marker}${list.still ? ", 1" : ""})${all === undefined ? "" : "]))"};\n`);
     const heard = forms.flatMap((form) => [...hearing(form)].filter(([, parts]) => attachedIn(component, form).length === 0 || parts.some((part) => part.marker === form.root)).map(([local]) => local));
-    for (const local of new Set(heard)) out.insert(`${depth}${local}($t${marker}.parentNode);\n`);
+    for (const local of new Set(heard)) out.insert(all === undefined ? `${depth}${local}($t${marker}.parentNode);\n` : `${depth}${all}.forEach(($t) => ${local}($t.parentNode));\n`);
   }
   if (finds) writeAt(out, component, source, list, depth);
 }
@@ -547,7 +563,10 @@ export function writeClientList(out: Splice, component: ComponentModel, source: 
   const test = blockMask === undefined ? "" : `if (${mask} & ${blockMask}) `;
   const started = hasStarted(list);
   const ends = [list, ...list.shapes].some((form) => form.ends);
-  const run = `$list${marker}(${component.lists.includes(list) ? passArguments(component, list, mask) : ""});\n`;
+  const given = component.lists.includes(list) ? passArguments(component, list, mask) : "";
+  const each = `$list${marker}.get($t)(${given})`;
+  const several = list.each === "many" ? `$t${marker}.forEach(($t) => ${each});\n` : `${each.replace("$t", `$t${marker}`)};\n`;
+  const run = copiesOf(component, list) === undefined ? `$list${marker}(${given});\n` : several;
   if (!holdsItems(component, list) && !ends) {
     out.insert(`${outer}${test}${run}`);
     return;
