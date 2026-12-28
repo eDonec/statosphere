@@ -83,6 +83,7 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a `key` that reads state on a component", itemRow("row.id + n"), /key/],
   ["a `key` that reads state", list("rows.slice(n)").replace("key={row.id}", "key={row.id + n}"), /key/],
   ["the whole array read beside a source the build cuts", list("rows.filter((r) => r.id > 1).filter((r) => rows.indexOf(r) >= n)"), /whole of `rows`/],
+  ["an item by its number beside a source the build cuts", list("rows.filter((r) => r.id > 1).filter((r) => rows[n] !== r)"), /whole of `rows`/],
   ["a `$derived` source with no state that is read elsewhere", list("some.slice(n)", "const some = $derived(rows.filter((r) => r.id > 1));", "<b>{some.length - n}</b>"), /plain `const`/],
   ["`value` on a file input", control('<input type="file" value={s} onClick={() => (s = "a")} />'), /file input/],
 ];

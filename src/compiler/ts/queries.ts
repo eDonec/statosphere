@@ -19,6 +19,8 @@ export interface Queries {
   // Of a serialisable type: whether every value has about the same size as JSON, with no `string` and no array in it.
   bounded(type: Type): boolean;
   literals(type: Type): readonly string[] | undefined;
+  // Whether the key is a number and the base an array, so that the read is of one item.
+  picksItem(base: Type, key: Type): boolean;
   shape(type: Type): Shape;
   // The type of a property, which may then be asked about like a primed one.
   member(type: Type, name: string): Type | undefined;
@@ -222,6 +224,12 @@ export function createQueries(session: Session): Queries {
     literals(type) {
       current();
       return literalsOf((type.flags & TypeFlags.Union) === 0 ? [type] : (about(type).members ?? []));
+    },
+    picksItem(base, key) {
+      current();
+      const each = (type: Type): readonly Type[] => ((type.flags & TypeFlags.Union) === 0 ? [type] : (about(type).members ?? []));
+      const arrays = each(base).filter((type) => (type.flags & (TypeFlags.Undefined | TypeFlags.Null)) === 0);
+      return each(key).every((type) => (type.flags & TypeFlags.NumberLike) !== 0) && arrays.length > 0 && arrays.every((type) => type.isObjectType() && about(type).elements !== undefined);
     },
     shape(type) {
       current();

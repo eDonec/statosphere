@@ -7,7 +7,7 @@ const ss1130 = {
     `The key \`${key}\` has the type \`${type}\`, so the compiler cannot tell which fields client code reads.\nOnly the fields that are read are written into the page, and a finite union of string literals names them.`,
   fix: (key: string, type: string) =>
     /^(number|-?[\d.]+)( \||$)/.test(type)
-      ? `Read the item with \`.at(${key})\`, which captures the whole array.`
+      ? "Keep the values in an array, which client code reads by number, or read the value into a local above."
       : `Give \`${key}\` a union type, such as \`"name" | "team"\`.`,
 } satisfies DiagnosticDefinition<[key: string, type: string]>;
 

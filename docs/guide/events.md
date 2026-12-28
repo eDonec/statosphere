@@ -33,7 +33,7 @@ export function Search() {
 - The name is `on` and the event in camel case: `onPointerDown`, `onSubmit`, `onToggle`, `onDblClick`. Add `Capture` to listen in the capture phase.
 - `event.currentTarget` is typed as the element. Prefer it to `event.target`.
 - A handler may be `async`. The page is updated before each `await` and at the end.
-- `onClick={make(id)}` is `SS1200`: write `onClick={() => run(id)}`.
+- An element also takes a function by its name, `onClick={save}`, whether it is declared in the component, declared outside it or imported. A call or a member, `onClick={make(id)}` or `onClick={actions.undo}`, is `SS1200`: write `onClick={() => run(id)}`.
 - `preventDefault` and `stopPropagation` work as in the browser.
 - One listener serves a whole list. You do not have to do anything for it.
 

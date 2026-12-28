@@ -308,8 +308,11 @@ export function findHandlers(work: Work, names: Names): void {
       if (value !== undefined && (isArrowFunction(value) || isFunctionExpression(value))) {
         handler = inlineHandler(names, value, event, syntax.direct);
       } else if (value !== undefined && isIdentifier(value)) {
-        const own = names.get(value)?.own;
-        if (own?.kind === "function") {
+        const { own, class: from } = names.get(value) ?? {};
+        if (from === "bundled") {
+          handler = { ...handlerOf(event), source: { kind: "named", name: value.text, readsThis: true }, assignsMask: 0, guarded: false, passive: false };
+          syntax.direct.add(handler);
+        } else if (own?.kind === "function") {
           const run = namedRun(own.fn);
           handler = {
             ...handlerOf(event),

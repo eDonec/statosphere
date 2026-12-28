@@ -166,6 +166,7 @@ export function resolveNames(
 export interface FieldRead {
   path: readonly string[];
   key: Node | undefined;
+  base?: Node | undefined;
   node: Node;
 }
 
@@ -377,7 +378,7 @@ function fieldsRead(reads: readonly Read[], depth: number): CapturedFields | und
   const sources = here.filter(({ source }) => source !== undefined);
   if (sources.length === 0) {
     if (here.every(({ key }) => key === undefined)) return undefined;
-    return { each: false, reads: reads.map(({ chain, path, key }) => ({ path: path.slice(depth), key, node: key === undefined ? chain : chain.parent })) };
+    return { each: false, reads: reads.map(({ chain, path, key }) => ({ path: path.slice(depth), key, base: key && chain, node: key === undefined ? chain : chain.parent })) };
   }
   const lengths = deeper.every(({ path }) => path.length === depth + 1 && path[depth] === "length");
   if (sources.length < here.length || !lengths || sources.some(({ source }) => source?.items === undefined)) return undefined;
@@ -479,7 +480,7 @@ function checkPartialRead(work: Work, names: Names, partial: readonly Identifier
   }
   const { path, key } = chainOf(work, id);
   const whole = chainOf(work, base).path;
-  if (key === undefined && path.length <= whole.length && path.every((part, at) => whole[at] === part)) {
+  if ((key === undefined ? path.length <= whole.length : path.length === whole.length) && path.every((part, at) => whole[at] === part)) {
     reportForm(
       work,
       id,
@@ -787,7 +788,7 @@ export function buildCaptures(work: Work, names: Names): readonly Node[] {
   clientOnlyImports(work);
   return liveComponents(work).flatMap(({ syntax }) => [
     ...syntax.captureNodes.values(),
-    ...[...syntax.captureFields.values()].flatMap(({ reads }) => reads.flatMap(({ node, key }) => (key === undefined ? [node] : [node, key]))),
+    ...[...syntax.captureFields.values()].flatMap(({ reads }) => reads.flatMap(({ node, key, base }) => [node, key, base].filter((asked) => asked !== undefined))),
   ]);
 }
 
@@ -810,13 +811,17 @@ function namedFields(work: Work, types: ReadonlyMap<Node, Type>, reads: readonly
   let ok = true;
   for (const { path, key } of reads) {
     const type = key === undefined ? undefined : types.get(key);
-    const last = type === undefined ? [undefined] : work.input.queries.literals(type);
+    if (type === undefined) {
+      addField(fields, path);
+      continue;
+    }
+    const last = work.input.queries.literals(type);
     if (last === undefined) {
       const text = work.input.tree.text.slice(key?.getStart(), key?.end);
-      reportAt(work, ss1130, key as Node, text, work.input.session.typeToString(type as Type));
+      reportAt(work, ss1130, key as Node, text, work.input.session.typeToString(type));
       ok = false;
     }
-    for (const name of last ?? []) addField(fields, name === undefined ? path : [...path, name]);
+    for (const name of last ?? []) addField(fields, [...path, name]);
   }
   return ok ? fields : undefined;
 }
@@ -839,12 +844,22 @@ export function setIslands(work: Work): void {
   }
 }
 
+// An item read by its number is a read of the whole array, so the key falls away: one at the value itself leaves no fields.
+function withoutIndexes(work: Work, types: ReadonlyMap<Node, Type>, read: CapturedFields | undefined): CapturedFields | undefined {
+  const reads = read?.reads.map((field): FieldRead => {
+    const [base, key] = [field.base, field.key].map((node) => (node === undefined ? undefined : types.get(node)));
+    if (field.base === undefined || base === undefined || key === undefined || !work.input.queries.picksItem(base, key)) return field;
+    return { path: field.path, key: undefined, node: field.base };
+  });
+  return read === undefined || reads === undefined || reads.some(({ path, key }) => path.length === 0 && key === undefined) ? undefined : { each: read.each, reads };
+}
+
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
   const { queries, session, tree } = work.input;
   for (const component of liveComponents(work)) {
     for (const [capture, node] of component.syntax.captureNodes) {
       if (except.has(node)) continue;
-      const read = component.syntax.captureFields.get(capture);
+      const read = withoutIndexes(work, types, component.syntax.captureFields.get(capture));
       const checked = read === undefined ? [node] : read.reads.map((field) => field.node);
       const fields = read === undefined ? undefined : namedFields(work, types, read.reads);
       if (read !== undefined && fields === undefined) continue;

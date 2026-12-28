@@ -335,7 +335,8 @@ function slotDisagreements(model: ModuleModel, server: string, client: string): 
       if (!vOffsets.includes(captures.map((c) => c.offset).join(", "))) found.push(`${component.name}: no $v writes the slots at ${captures[0]?.offset}`);
     }
     const arities = perElement.filter((captures) => captures.length > 1 || captures[0]?.shape !== "string" && captures[0]?.shape !== "number").map((c) => c.length);
-    for (const match of client.matchAll(/const \[([^\]]*)\] = JSON\.parse\(\$\w+\.dataset\.v\);/g)) {
+    const own = client.split(/(?=^export )/m).filter((code) => code.startsWith(`export function $${component.name}(`)).join("");
+    for (const match of own.matchAll(/const \[([^\]]*)\] = JSON\.parse\(\$\w+\.dataset\.v\);/g)) {
       const arity = (match[1] ?? "").split(", ").length;
       if (!arities.includes(arity)) found.push(`${component.name}: client.ts reads ${arity} data-v slots where no element writes that many`);
     }

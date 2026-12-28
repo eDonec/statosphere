@@ -827,7 +827,7 @@ A captured value is serialised into the HTML at build time and read back at atta
 
 Rules:
 
-- **Only what is read is captured.** For `p.name` and `p.team`, only `name` and `team` are serialised. A capture is the longest chain of plain property reads, and it stops before a call: `user.name.toUpperCase()` captures `user.name`, and a bare name or `items.map(f)` captures the whole value. The build evaluates the chain with `?.` at each step, so a chain under a build-time condition that is false yields `null` and does not stop the render. For a computed key such as `p[sortBy]`, the key's type must be a finite union of string literals; the compiler captures those fields, and any other field client code reads of the same value, as one object, and a read after the key (`p[sortBy].title`) narrows no further. Anything wider is `SS1130`.
+- **Only what is read is captured.** For `p.name` and `p.team`, only `name` and `team` are serialised. A capture is the longest chain of plain property reads, and it stops before a call: `user.name.toUpperCase()` captures `user.name`, and a bare name or `items.map(f)` captures the whole value. The build evaluates the chain with `?.` at each step, so a chain under a build-time condition that is false yields `null` and does not stop the render. For a computed key such as `p[sortBy]`, the key's type must be a finite union of string literals; the compiler captures those fields, and any other field client code reads of the same value, as one object, and a read after the key (`p[sortBy].title`) narrows no further. A number as the key of an array, as in `p.pictures[index]`, reads an item, so the whole array is captured, as for `.at(index)`. Anything wider is `SS1130`.
 - **Fields of an array.** When client code reads a build-time array only through a projection ([11.1](#111-projections)), each item is captured with the fields the `.filter()` and `.toSorted()` callbacks read, through plain object types to any depth. The whole item is captured when a callback is passed by name or uses the item as a whole, and when client code uses the projected array other than through `.length`, a further chain or the projection itself. Each captured field is checked as a capture of its own, so a `Date` field that no callback reads is no error.
 - **Values must be JSON-serialisable**: strings, finite numbers, booleans, `null`, arrays and plain objects. The compiler checks the static type (`SS1131`) and the build checks the actual value (`SS2020`). `undefined` in an object is dropped; `Date`, `Map`, class instances, functions and JSX are refused. The accepted static types are `string`, `number`, `boolean`, `null`, literal and enum types and unions of those; arrays and tuples of accepted types; and plain object types whose properties are accepted or `undefined`, to three levels, also when they are written with `Pick`, `Omit`, `Partial` or `Record` or as an intersection of such types. Everything else is `SS1131`, including `any`, `unknown`, an error type, `undefined` outside an object property, a type parameter and a fourth level. At build time `NaN`, `Infinity`, `-Infinity`, `-0` and `undefined` outside an object property are `SS2020`, because `JSON.stringify` would write another value in their place.
 - **Captures are public.** They are in the page source. A capture whose value comes from `process.env` is `SS1132` unless the variable name starts with `PUBLIC_`. The check follows the value through direct `const` and `let` initialisers in the component body and through a destructuring of `process.env`; it does not follow a value passed in as a prop or held at module scope. The size report of `stato build` and `stato explain` list every captured field. The build warns when one instance captures more than 10240 bytes of JSON on its root, in `data-p` or in the island (`SS3020`). `data-v` and the places of projected rows are not counted.
@@ -1006,7 +1006,7 @@ Used elsewhere as `<Badge count={3} label="New" />`, the same component builds t
 <input onKeyDown={onKey} />
 ```
 
-A handler is an inline function, the name of a client function, or a resource's `refresh` ([12.4](#124-resource)). Any other expression is `SS1200`. On a host element it is attached.
+A handler is an inline function, the name of a client function, or a resource's `refresh` ([12.4](#124-resource)). On a host element it may also be the name of an import or of a module-scope function, which cannot assign the state of a component: it is attached as it is, direct and not passive, and gets the event. Any other expression is `SS1200`. On a host element a handler is attached.
 
 **Handlers given to a component.** An `on*` prop of a component takes a handler too, and that component decides where it goes:
 
@@ -2142,7 +2142,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1111` | A ref read in server code                                                                         |
 | `SS1112` | A ref that is placed on no element                                                                |
 | `SS1120` | A conditional branch is not a single host element                                                 |
-| `SS1130` | A computed key on a capture whose type is not a finite union of string literals                   |
+| `SS1130` | A computed key on a capture whose type is not a finite union of string literals, except a number on an array |
 | `SS1131` | A capture whose type is not JSON-serialisable                                                     |
 | `SS1132` | A capture derived from a non-`PUBLIC_` environment variable                                       |
 | `SS1133` | Client code assigns to a build-time value                                                         |
@@ -2152,7 +2152,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1142` | State bound to `value` or `checked` has a type the control cannot hold                            |
 | `SS1150` | A `$client` body returns a value                                                                  |
 | `SS1151` | `$effect` or `$client` given anything but one inline function, such as a list of dependencies ([8.10](#810-effect)) |
-| `SS1200` | A handler that is neither an inline function nor a client function                                |
+| `SS1200` | A handler that is neither an inline function nor the name of a function                           |
 | `SS1201` | Retired, never reused: a component takes handlers ([9.1](#91-handlers))                            |
 | `SS1210` | `load` on a static component, or on a host element without `use`                                  |
 | `SS1300` | A projection or client-list row is neither one host element nor a component that returns one      |

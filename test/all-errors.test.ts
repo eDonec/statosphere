@@ -51,6 +51,23 @@ const lifecycle: readonly (readonly [name: string, body: string, at: string, mes
   ["a list for `$client`", "$client(() => console.log(1), []);", "[]", /^`\$client` takes one function and no list of dependencies\.\nThe function runs once/, "$client(() => console.log(1));"],
 ];
 
+const numbers: readonly (readonly [name: string, type: string, read: string, codes: readonly string[]])[] = [
+  ["an array", "string[]", "values[n]", []],
+  ["an array that may be absent", "string[] | null", "values?.[n] ?? \"\"", []],
+  ["a tuple", "readonly [string, string]", "values[n]", []],
+  ["an array of an object", "{ of: string[]; secret: Date }", "values.of[n]", []],
+  ["an array of what JSON cannot hold", "Date[]", "values[n]?.getTime()", ["SS1131"]],
+  ["an object", "Record<number, string>", "values[n]", ["SS1130"]],
+  ["an array or an object", "string[] | Record<number, string>", "values[n]", ["SS1130"]],
+];
+
+const handlers: readonly (readonly [name: string, value: string, codes: readonly string[]])[] = [
+  ["an import", "undo", []],
+  ["a function of the module", "local", []],
+  ["a member of an import", "actions.undo", ["SS1200"]],
+  ["a call", "make()", ["SS1200"]],
+];
+
 const hooks: readonly (readonly [name: string, source: string, first: string, fix: string])[] = [
   ["useState", "const [items, setItems] = useState([]);", "`useState` is `$state`.", "let items = $state([]);\nThen `items = …` replaces `setItems(…)`."],
   ["useState", "const [items, setItems] = useState<string[]>(() => []);", "`useState` is `$state`.", "let items = $state<string[]>([]);\nThen `items = …` replaces `setItems(…)`."],
@@ -98,7 +115,14 @@ hooks.forEach(([, body], index) => {
 others.forEach(([name, source], index) => {
   files[`others/${index}.tsx`] = `import { ${name} } from "${name === "createPortal" ? "react-dom" : "react"}";\n${source}`;
 });
+numbers.forEach(([, type, read], index) => {
+  files[`numbers/${index}.tsx`] = `export function Box({ values }: { values: ${type} }) {\n  let n = $state(0);\n  return <button onClick={() => (n += 1)}>{${read}}</button>;\n}\n`;
+});
+handlers.forEach(([, value], index) => {
+  files[`handlers/${index}.tsx`] = `import { undo } from "./actions.ts";\nimport * as actions from "./actions.ts";\nconst local = () => alert(1);\nconst make = () => local;\nexport const all = [undo, actions, local, make];\nexport const Box = () => <button onClick={${value}}>x</button>;\n`;
+});
 Object.assign(files, {
+  "handlers/actions.ts": "export const undo = (): void => alert(1);\n",
   "react/namespace.tsx": 'import React from "react";\nexport function Box() {\n  const [n, setN] = React.useState(0);\n  return <React.Fragment><button onClick={() => setN(n + 1)}>{n}</button></React.Fragment>;\n}\n',
   "react/hook.tsx": 'import { useState } from "react";\nfunction useCount() {\n  const [n, setN] = useState(0);\n  return { n, add: () => setN(n + 1) };\n}\nexport function Box() {\n  const count = useCount();\n  let open = $state(false);\n  return <button onClick={() => { count.add(); open = true; }} hidden={open}>{count.n}</button>;\n}\n',
   "react/shared.tsx": 'import { memo, useState } from "react";\nexport const Row = memo(({ n }: { n: number }) => <li>{n}</li>);\nexport function useCount() {\n  const [n, setN] = useState(0);\n  return { n, setN };\n}\n',
@@ -168,6 +192,18 @@ describe("SS1151", () => {
       assert.equal(first?.fix, fix);
       assert.ok((files[file] as string).slice(first?.start).startsWith(at));
     });
+  });
+});
+
+describe("a number as a key", () => {
+  numbers.forEach(([name, , , expected], index) => {
+    test(`of ${name}`, () => assert.deepEqual(codes(`numbers/${index}.tsx`), expected));
+  });
+});
+
+describe("a handler of an element by name", () => {
+  handlers.forEach(([name, , expected], index) => {
+    test(name, () => assert.deepEqual(codes(`handlers/${index}.tsx`), expected));
   });
 });
 
