@@ -25,6 +25,9 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a rest that holds one, used as a value", child(rest, "<p>{Object.keys(rest).length}</p>", "onClick={() => {}}"), /A use of `rest` other than `rest.name` and `{...rest}`/],
   ["a call by the build", child("{ onPick }: { onPick?: () => void }", "<p>x</p>", "onPick={() => {}}", "onPick?.();"), /A use of the handler `onPick` in a call that the build makes/],
   ["a call by the build that hands it on", child("props: { onPick: (n: number) => boolean }", "<p>{[1].filter(props.onPick).length}</p>", "onPick={() => true}"), /A use of the handler `onPick` in a call that the build makes/],
+  ["a call by the build of one or another function", child("{ onPick }: { onPick?: (n: number) => string }", "<p>{(onPick ?? String)(1)}</p>", "onPick={() => ''}"), /A use of the handler `onPick` in a call that the build makes/],
+  ["a call by the build behind an assertion", child("{ onPick }: { onPick?: (n: number) => string }", "<p>{onPick!(1)}{(onPick as () => string)()}</p>", "onPick={() => ''}"), /A use of the handler `onPick` in a call that the build makes/],
+  ["a call by the build that hands one or another on", child("{ onPick }: { onPick?: (n: number) => boolean }", "<p>{[1].filter(onPick ?? Boolean).length}</p>", "onPick={() => true}"), /A use of the handler `onPick` in a call that the build makes/],
   ["an assignment", child("{ onPick }: { onPick?: () => void }", "<p onClick={() => { onPick = undefined; onPick?.(); }}>x</p>", "onPick={() => {}}"), /An assignment to the handler `onPick`/],
   ["the same attribute before the spread", child(rest, '<p title="own" {...rest} />', "title={text}"), /`title`, written before a spread that could replace it, to which `<Child title={…}>` in .* passes state,/],
   ["the same handler before the spread", child(rest, "<p onClick={() => {}} {...rest} />", "onClick={() => {}}"), /`onClick`, written before a spread that could replace it, to which .* passes a handler,/],
@@ -228,6 +231,10 @@ describe("a handler given to a component", () => {
     assert.match(client, /safeUrl/);
     assert.match(server, /href: undefined[\s\S]*\$url\("href", rest\.href, "a"\)/);
   });
+});
+
+test("the build stops where it calls a handler that a component is given", () => {
+  assert.throws(() => $given(), /^Error: The build called a handler that a component is given\./);
 });
 
 test("the build refuses a function that no component of the browser holds", () => {

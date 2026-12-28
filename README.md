@@ -65,6 +65,8 @@ In the folder of the site:
 ```sh
 npx statosphere dev      # develop, with each edit applied to the open page
 npx statosphere build    # write the site to dist/
+npx statosphere look     # open the built pages in a browser and report what goes wrong
+npx statosphere guide    # print the documentation, with no network
 ```
 
 ## Documentation

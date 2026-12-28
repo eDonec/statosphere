@@ -39,7 +39,7 @@ export function Search() {
 
 ## Given to a component
 
-A prop whose name starts with `on` and a capital letter takes a handler. It runs in the parent and may change the parent's state. It is written in place or given by name, also of a function you import: `onPick={undo}`.
+A prop whose name starts with `on` and a capital letter takes a handler. It runs in the parent and may change the parent's state. It is written in place or given by name, also of a function you import: `onPick={undo}`. The build cannot call it, so name a function that the build needs otherwise: `format={price}`, not `onFormat={price}`.
 
 ```tsx
 interface ChoiceProps {

@@ -12,6 +12,7 @@ import {
   isBindingElement,
   isBlock,
   isCallExpression,
+  isConditionalExpression,
   isDeleteExpression,
   isElementAccessExpression,
   isIdentifier,
@@ -303,8 +304,18 @@ function memberFix(work: Work, changed: Node, resource: string | undefined): str
   return `Keep what the component changes in a \`$state\` of its own${resource === undefined ? "" : `, or call \`${resource}.refresh()\` for new data`}.`;
 }
 
+function givesValueOf(parent: Node, node: Node): boolean {
+  if (isWrapper(parent)) return true;
+  if (isConditionalExpression(parent)) return parent.condition !== node;
+  if (!isBinaryExpression(parent)) return false;
+  const { kind } = parent.operatorToken;
+  return kind === SyntaxKind.QuestionQuestionToken || kind === SyntaxKind.BarBarToken || (kind === SyntaxKind.AmpersandAmpersandToken && parent.right === node);
+}
+
 function isInCall(read: Node): boolean {
-  return isCallExpression(read.parent) && (read.parent.expression === read || read.parent.arguments.some((argument) => argument === read));
+  let node = read;
+  while (givesValueOf(node.parent, node)) node = node.parent;
+  return isCallExpression(node.parent) && (node.parent.expression === node || node.parent.arguments.some((argument) => argument === node));
 }
 
 function isServer(region: Region): boolean {
@@ -371,7 +382,7 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
             read,
             `A use of the handler \`${own.taken.prop}\` in a call that the build makes`,
             "A handler is a function of the browser, which the build does not have.",
-            `Call it from a handler, \`onClick={() => ${own.taken.prop}()}\`, or in \`$client\` or \`$effect\`.`,
+            `Call it from a handler, \`onClick={() => ${own.taken.prop}()}\`, or in \`$client\` or \`$effect\`. A function for the build needs a name that does not start with \`on\`.`,
           );
         }
         return undefined;

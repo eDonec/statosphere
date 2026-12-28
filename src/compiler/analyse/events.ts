@@ -294,6 +294,15 @@ function spreadHandlers(work: Work, component: ComponentWork): void {
   }
 }
 
+function mayChange(name: Identifier): boolean {
+  return name.getSourceFile().statements.some(
+    (statement) =>
+      isVariableStatement(statement) &&
+      (statement.declarationList.flags & NodeFlags.Const) === 0 &&
+      statement.declarationList.declarations.some((declaration) => isIdentifier(declaration.name) && declaration.name.text === name.text),
+  );
+}
+
 export function findHandlers(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { syntax } = component;
@@ -309,7 +318,7 @@ export function findHandlers(work: Work, names: Names): void {
         handler = inlineHandler(names, value, event, syntax.direct);
       } else if (value !== undefined && isIdentifier(value)) {
         const { own, class: from } = names.get(value) ?? {};
-        if (from === "bundled") {
+        if (from === "bundled" && !mayChange(value)) {
           handler = { ...handlerOf(event), source: { kind: "named", name: value.text, readsThis: true }, assignsMask: 0, guarded: false, passive: false };
           syntax.direct.add(handler);
         } else if (own?.kind === "function") {
@@ -368,6 +377,7 @@ export function findHandlers(work: Work, names: Names): void {
       const inRow = syntax.bindings.some(({ clientList }) => clientList !== undefined && contains(clientList.row, mine.element));
       if (inRow && syntax.direct.has(handler) && !isAround) {
         refused.add(handler);
+        const called = handler.source.kind === "named" ? handler.source.name : "save";
         const name = isJsxAttribute(mine.attribute) ? jsxAttributeName(mine.attribute) : handler.event;
         reportForm(
           work,
@@ -378,7 +388,7 @@ export function findHandlers(work: Work, names: Names): void {
             ? `Drop \`Capture\` from the name: \`${name.replace(/capture$/i, "")}={…}\`.`
             : nonBubblingEvents.has(handler.event)
               ? `Use an event that bubbles${bubbling.has(handler.event) ? `, \`on${bubbling.get(handler.event)}\`` : ""}, or make the row a component with this handler on its own element.`
-              : `Write the function in place and read the event through its members: \`${name}={(e) => save(e.currentTarget)}\`. Where another handler of the event is around this one, keep one of the two and choose inside it.`,
+              : `Write the function in place and read the event through its members: \`${name}={(e) => ${called}(e.currentTarget)}\`. Where another handler of the event is around this one, keep one of the two and choose inside it.`,
         );
       }
       handler.delegated = inRow || (!syntax.direct.has(handler) && others.length > 0);

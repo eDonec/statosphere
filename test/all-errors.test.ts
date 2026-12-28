@@ -64,6 +64,8 @@ const numbers: readonly (readonly [name: string, type: string, read: string, cod
 const handlers: readonly (readonly [name: string, value: string, codes: readonly string[]])[] = [
   ["an import", "undo", []],
   ["a function of the module", "local", []],
+  ["a constant of the module that a call made", "made", []],
+  ["a `let` of the module", "last", ["SS1200"]],
   ["a member of an import", "actions.undo", ["SS1200"]],
   ["a call", "make()", ["SS1200"]],
 ];
@@ -119,7 +121,7 @@ numbers.forEach(([, type, read], index) => {
   files[`numbers/${index}.tsx`] = `export function Box({ values }: { values: ${type} }) {\n  let n = $state(0);\n  return <button onClick={() => (n += 1)}>{${read}}</button>;\n}\n`;
 });
 handlers.forEach(([, value], index) => {
-  files[`handlers/${index}.tsx`] = `import { undo } from "./actions.ts";\nimport * as actions from "./actions.ts";\nconst local = () => alert(1);\nconst make = () => local;\nexport const all = [undo, actions, local, make];\nexport const Box = () => <button onClick={${value}}>x</button>;\n`;
+  files[`handlers/${index}.tsx`] = `import { undo } from "./actions.ts";\nimport * as actions from "./actions.ts";\nconst local = () => alert(1);\nconst make = () => local;\nconst made = make();\nlet last: () => void = local;\nexport const all = [undo, actions, local, make, made, (last = made)];\nexport const Box = () => <button onClick={${value}}>x</button>;\n`;
 });
 Object.assign(files, {
   "handlers/actions.ts": "export const undo = (): void => alert(1);\n",
