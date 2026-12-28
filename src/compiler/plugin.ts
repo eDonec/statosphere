@@ -402,7 +402,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const reached = new Set([file, ...imports]);
       const placed = [...places].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { inner, linked, late, deep, holds }]) => [component, inner, linked, late, deep, holds])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { inner, linked, late, deep, holds, hideable }]) => [component, inner, linked, late, deep, holds, hideable])])] : [];
       });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
@@ -710,7 +710,9 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     if (args.suffix.startsWith(partSuffix)) {
       const file = toRootPath(root, args.path);
       const part = args.suffix.slice(partSuffix.length);
-      const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(args.path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: options.models().get(file)?.facts, part });
+      const whole = options.models().get(file);
+      const hideable = whole?.model.components.find(({ name }) => name === part)?.hideable === true;
+      const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(args.path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable });
       options.diagnostics.push(...diagnostics);
       if (diagnostics.some(({ severity }) => severity === "error")) return { contents: `export const $${part} = () => {};`, loader: "js" };
       const url = options.plainUrls ? undefined : model.components.flatMap(({ lists }) => lists).flatMap(({ bindings }) => bindings).find(({ target }) => target.kind === "url");

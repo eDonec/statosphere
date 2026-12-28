@@ -92,6 +92,29 @@ export function Echo() {
 }
 `,
   "src/pages/echo.tsx": 'import { Card, Echo, Fallback } from "../components/echo.tsx";\nexport default function Page() {\n  return <main><Card /><Echo /><Fallback /></main>;\n}\n',
+  "src/components/choice.tsx": `import { Bar } from "./button.tsx";
+function Save({ onSave }: { onSave?: (() => void) | false }) {
+  return <button type="button" onClick={() => onSave && onSave()}>Save</button>;
+}
+function Guard({ enabled, onPick }: { enabled: boolean; onPick?: () => void }) {
+  return <div class="guard"><Save onSave={enabled && onPick} /></div>;
+}
+function Tag({ onSale }: { onSale: boolean }) {
+  return <i>{onSale ? "sale" : "full"}</i>;
+}
+function Product({ onSale }: { onSale: boolean }) {
+  return <p class="product"><Tag onSale={onSale && true} /></p>;
+}
+function Closed({ busy }: { busy: boolean }) {
+  let n = $state(0);
+  return <div class={busy ? "busy" : "free"}><Bar onRemove={busy ? undefined : (id) => (n += id)} />{n}</div>;
+}
+export function Choice() {
+  let count = $state(0);
+  return <div><Guard enabled onPick={() => (count += 1)} /><Product onSale={count > 0} /><Closed busy /><Closed busy={false} /><b class="count">{count}</b></div>;
+}
+`,
+  "src/pages/choice.tsx": page("Choice"),
   "src/pages/index.tsx": page("Buttons"),
   "src/pages/fields.tsx": page("Fields"),
   "src/pages/still.tsx": 'import { Button, Card, Relay } from "../components/button.tsx";\nexport default function Page() {\n  return <main><Button title="x">Still</Button><Card heading="Card" /><Relay /></main>;\n}\n',
@@ -148,6 +171,18 @@ test("a handler reaches a component inside a hidden panel", async ({ page: tab }
   await tab.locator(".open").click();
   await inner.click();
   await expect(tab.locator(".count")).toHaveText("20");
+  expect(errors).toEqual([]);
+});
+
+test("a prop may guard a handler, a value may have the name of one, and the build leaves out what gets none", async ({ page: tab }) => {
+  const errors = await open(tab, "choice/");
+  await expect(tab.locator(".product i")).toHaveText("full");
+  await tab.locator(".guard button").click();
+  await expect(tab.locator(".count")).toHaveText("1");
+  await expect(tab.locator(".product i")).toHaveText("sale");
+  await expect(tab.locator(".busy .remove")).toHaveCount(0);
+  await tab.locator(".free .remove").click();
+  await expect(tab.locator(".free")).toContainText("7");
   expect(errors).toEqual([]);
 });
 

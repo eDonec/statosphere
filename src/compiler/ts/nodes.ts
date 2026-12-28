@@ -310,7 +310,7 @@ export function attributeValue({ initializer }: JsxAttribute): Node | undefined 
 
 const isFunctionValue = (node: Node | undefined): boolean => node !== undefined && (isArrowFunction(unwrapAll(node)) || isFunctionExpression(unwrapAll(node)));
 
-function declarationAround(id: Identifier): Node | undefined {
+export function declarationAround(id: Identifier): Node | undefined {
   const declares = (name: Node | undefined): boolean => name !== undefined && declaredNames(name).some((found) => found.text === id.text);
   for (let current: Node = id; current.parent !== undefined; current = current.parent) {
     const { parent } = current;
@@ -368,27 +368,33 @@ export function handlerAt(given: Node | undefined): string | undefined {
   return prop !== undefined && isHandlerProp(prop) ? prop : undefined;
 }
 
-// The handlers an `on*` attribute of a component may give: functions written in the component, and props of its own.
-export function handlerIn(attribute: JsxAttribute): { written: boolean; props: readonly string[] } {
+const isNoFunction = (node: Node, value: Node | undefined): boolean =>
+  isBinaryExpression(node) || isPrefixUnaryExpression(node) || isStringLiteral(node) || isNumericLiteral(node) || node.kind === SyntaxKind.TrueKeyword || (value !== undefined && ["$state", "$derived"].includes(runeOf(unwrap(value)) ?? ""));
+
+// The handlers an `on*` attribute of a component may give: functions written in the component, and props of its own. Beside a value, what a prop holds is told by what the parents pass.
+export function handlerIn(attribute: JsxAttribute): { written: boolean; props: readonly string[]; functions: readonly Node[]; isValue: boolean } {
   const props: string[] = [];
-  let written = false;
+  const functions: Node[] = [];
+  let isValue = false;
   const visit = (given: Node): void => {
     const node = unwrapAll(given);
     if (isConditionalExpression(node)) [node.whenTrue, node.whenFalse].forEach(visit);
-    else if (isBinaryExpression(node) && [SyntaxKind.AmpersandAmpersandToken, SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken].includes(node.operatorToken.kind)) [node.left, node.right].forEach(visit);
-    else if (isFunctionValue(node)) written = true;
+    else if (isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken) visit(node.right);
+    else if (isBinaryExpression(node) && [SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken].includes(node.operatorToken.kind)) [node.left, node.right].forEach(visit);
+    else if (isFunctionValue(node)) functions.push(node);
     else {
       const owner = isPropertyAccessExpression(node) && node.name.text === "refresh" ? node.expression : node;
       const declaration = isIdentifier(owner) ? declarationAround(owner) : undefined;
       const value = declaration !== undefined && isVariableDeclaration(declaration) ? declaration.initializer : undefined;
-      if (owner === node ? (declaration !== undefined && isFunctionDeclaration(declaration)) || isFunctionValue(value) : value !== undefined && runeOf(unwrap(value)) === "$resource") written = true;
-      const prop = propAt(node);
+      if (owner === node ? (declaration !== undefined && isFunctionDeclaration(declaration)) || isFunctionValue(value) : value !== undefined && runeOf(unwrap(value)) === "$resource") functions.push(node);
+      const prop = handlerAt(node);
       if (prop !== undefined) props.push(prop);
+      isValue ||= isNoFunction(node, value);
     }
   };
   const value = isHandlerProp(jsxAttributeName(attribute)) ? attributeValue(attribute) : undefined;
   if (value !== undefined) visit(value);
-  return { written, props };
+  return { written: functions.length > 0, props, functions, isValue };
 }
 
 // The `on*` props that the client code of a component calls, or that are the handler of a host element, with how each is read.

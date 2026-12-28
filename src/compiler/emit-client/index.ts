@@ -4,6 +4,7 @@ import { coreImports, writeAttach } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
 import { needsFlush } from "./flush.ts";
 import { partImports } from "./parts.ts";
+import { pauses } from "./effects.ts";
 import { copyWithStores, helperImport, storeHelpers } from "./stores.ts";
 import { fillsText } from "./lists.ts";
 
@@ -41,6 +42,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   const provides = channels.some(({ kind }) => kind === "provider");
   out.insert(helperImport("props", { push: bindings.some(({ target }) => target.kind === "pass"), receive: live.some(({ receives }) => receives.some(({ state }) => state !== undefined)) }));
   out.insert(helperImport("deep", { deep: live.some(({ deep }) => deep) }));
+  out.insert(helperImport("pause", { pause: live.some(pauses) }));
   out.insert(helperImport("context", { consume: channels.some(({ kind }) => kind === "context"), provide: provides }));
   out.insert(storeHelpers(model.stores, provides));
   if (live.length === 0 && model.clientScope.length === 0) {

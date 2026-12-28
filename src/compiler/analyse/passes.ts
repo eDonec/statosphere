@@ -68,7 +68,7 @@ export interface Pass {
   // It stands in a side of a condition, which the build may render with no value for what it is passed.
   hidden: boolean;
   // `value` is a handler that the component wrote.
-  handler?: true;
+  handler?: boolean;
   // A spread of the props, which passes on every name but these.
   except?: readonly string[];
 }
@@ -95,7 +95,21 @@ export interface Slot {
   from: readonly string[];
 }
 
+// Where a component is used: what the conditions around it read, and the components it is given to, as children or in an attribute.
+export interface Use {
+  target: Target | undefined;
+  when: readonly Origin[];
+  within: readonly { target: Target | undefined; prop: string }[];
+}
+
 export interface ModulePasses {
+  uses: ReadonlyMap<string, readonly Use[]>;
+  // What it writes outside every component, which may be placed anywhere.
+  loose: readonly (Target | undefined)[];
+  // Whether a component of it may have an effect.
+  effects: boolean;
+  // The components it names other than as a tag, which are those a tag that holds a value may stand for.
+  values: readonly Target[];
   tucks: ReadonlyMap<string, readonly Tuck[]>;
   slots: ReadonlyMap<string, readonly Slot[]>;
   roots: ReadonlyMap<string, RootUse>;
@@ -266,15 +280,76 @@ function heldTags(tree: SourceFile, fn: ComponentFunction, opening: JsxTagged): 
   return identifiersIn(value).filter(({ text }) => /^[A-Z]/.test(text)).map(({ text }) => importedAs(tree, text) ?? { local: text });
 }
 
+// The component `ui.Card` names, where `ui` is all of a module.
+function inNamespace(tree: SourceFile, node: Node): Target | undefined {
+  if (!isPropertyAccessExpression(node) || !isIdentifier(node.expression)) return undefined;
+  const { text } = node.expression;
+  const space = namespaceImports(tree).find(({ local }) => local === text);
+  return space && { specifier: space.specifier, name: node.name.text };
+}
+
+// The names that hold what stands at a node: its variables, or an array it is added to.
+function holdersOf(fn: ComponentFunction, node: Node): readonly Identifier[] {
+  const { parent } = node;
+  if (isVariableDeclaration(parent)) return declaredNames(parent.name);
+  if (isFunctionDeclaration(parent)) return parent !== fn && parent.name !== undefined ? [parent.name] : [];
+  if (isBinaryExpression(parent)) return parent.right === node && parent.operatorToken.kind === SyntaxKind.EqualsToken ? identifiersIn(parent.left) : [];
+  const callee = isCallExpression(parent) && parent.expression !== node ? parent.expression : undefined;
+  return callee !== undefined && isPropertyAccessExpression(callee) && ["push", "unshift"].includes(callee.name.text) ? identifiersIn(callee.expression) : [];
+}
+
+// None for a tag that is no component of the site, and undefined for one the compiler cannot tell.
+function targetsOf(tree: SourceFile, fn: ComponentFunction | undefined, opening: JsxTagged): readonly (Target | undefined)[] {
+  const tag = jsxTagName(opening);
+  if (isHostTag(opening) || tag.endsWith(".Provider")) return [];
+  const spaced = inNamespace(tree, opening.tagName);
+  if (spaced !== undefined) return [spaced];
+  const named = isIdentifier(opening.tagName) ? (importedAs(tree, tag) ?? (componentFunctions(tree).has(tag) ? { local: tag } : undefined)) : undefined;
+  if (named !== undefined && "specifier" in named && named.specifier === "statosphere") return [];
+  return named === undefined ? ((fn && heldTags(tree, fn, opening)) ?? [undefined]) : [named];
+}
+
+function usesOf(tree: SourceFile, fn: ComponentFunction, openings: readonly JsxTagged[]): Use[] {
+  const { of, listOf } = originsIn(tree, fn);
+  const names = identifiersIn(fn);
+  const around = (node: Node, seen: Set<Node>): Omit<Use, "target"> => {
+    if (seen.has(node)) return { when: [], within: [] };
+    seen.add(node);
+    const conditions = conditionsAround(fn, node);
+    const when = conditions.flatMap(of);
+    const within: { target: Target | undefined; prop: string }[] = [];
+    for (let inner = node; inner !== fn; inner = inner.parent) {
+      const { parent } = inner;
+      const attribute = isJsxAttribute(parent) ? parent : undefined;
+      const opening = attribute === undefined ? (isJsxElement(parent) && parent.openingElement !== inner ? parent.openingElement : undefined) : (attribute.parent.parent as JsxTagged);
+      if (opening !== undefined) within.push(...targetsOf(tree, fn, opening).map((target) => ({ target, prop: attribute === undefined ? "children" : jsxAttributeName(attribute) })));
+      if (conditions.length > 0 && isCallExpression(parent) && mapCallbackOf(parent) === inner && isPropertyAccessExpression(parent.expression)) when.push(...listOf(parent.expression.expression));
+      const holders = holdersOf(fn, inner);
+      if (holders.length === 0) continue;
+      for (const name of names) {
+        if (!holders.some(({ text }) => text === name.text) || holders.includes(name)) continue;
+        const other = around(name, seen);
+        when.push(...other.when);
+        within.push(...other.within);
+      }
+    }
+    return { when, within };
+  };
+  return openings.flatMap((opening) => {
+    const targets = targetsOf(tree, fn, opening);
+    if (targets.length === 0) return [];
+    const { parent } = opening;
+    const found = around(isJsxElement(parent) && parent.openingElement === opening ? parent : opening, new Set());
+    return targets.map((target) => ({ target, ...found }));
+  });
+}
+
 function slotsOf(tree: SourceFile, fn: ComponentFunction, openings: readonly JsxTagged[]): Slot[] {
   const found: Slot[] = [];
   const { of } = originsIn(tree, fn, true);
   for (const opening of openings) {
-    const tag = jsxTagName(opening);
-    if (tag.endsWith(".Provider")) continue;
-    const named = isIdentifier(opening.tagName) ? (importedAs(tree, tag) ?? (componentFunctions(tree).has(tag) ? { local: tag } : undefined)) : undefined;
-    if (named !== undefined && "specifier" in named && named.specifier === "statosphere") continue;
-    const targets: readonly (Target | undefined)[] = named === undefined ? (heldTags(tree, fn, opening) ?? [undefined]) : [named];
+    const targets = targetsOf(tree, fn, opening);
+    if (targets.length === 0) continue;
     const add = (prop: string, nodes: readonly Node[]): void => {
       const jsx = nodes.some(holdsMarkup);
       const from = [...new Set(nodes.flatMap((node) => of(node)).flatMap((origin) => (origin.kind === "prop" ? [origin.name] : [])))];
@@ -355,12 +430,17 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       if (given === undefined || isStringLiteral(given) || prop === "key" || prop === "load") continue;
       const inner = unwrap(given);
       const place = placeOf(tree, file, opening, `${prop}={…}`);
-      const { written, props } = handlerIn(attribute);
-      if (written || props.length > 0) {
-        found.push({ ...on, prop, place, value: props.map((name) => ({ kind: "prop", name })), row: rowOf(), ...(written && { handler: true }) });
+      const { written, props, isValue } = handlerIn(attribute);
+      const handlers: Origin[] = props.map((name) => ({ kind: "prop", name }));
+      if (written || (props.length > 0 && !isValue)) {
+        found.push({ ...on, prop, place, value: handlers, row: rowOf(), ...(written && { handler: true }) });
         continue;
       }
       origins ??= originsIn(tree, fn);
+      if (isValue) {
+        found.push({ ...on, prop, place, value: [...handlers, ...origins.of(given)], row: rowOf(), ...(props.length === 0 && { handler: false }) });
+        continue;
+      }
       if (isJsx(inner) || origins.isFunctionName(inner)) continue;
       const value = origins.of(given);
       if (value.length > 0) found.push({ ...on, prop, place, value, row: rowOf() });
@@ -369,14 +449,30 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
   return found;
 }
 
+function valuesOf(tree: SourceFile): Target[] {
+  const own = componentFunctions(tree);
+  return identifiersIn(tree).flatMap((id): Target[] => {
+    const { parent } = id;
+    const spaced = isPropertyAccessExpression(parent) && parent.expression === id ? inNamespace(tree, parent) : undefined;
+    if (spaced !== undefined) return [spaced];
+    if (!/^[A-Z]/.test(id.text) || ("tagName" in parent && parent.tagName === id) || isPropertyAccessExpression(parent) || own.get(id.text) === parent) return [];
+    const imported = importedAs(tree, id.text);
+    return imported !== undefined ? [imported] : own.has(id.text) ? [{ local: id.text }] : [];
+  });
+}
+
 export function modulePasses(tree: SourceFile, file: string): ModulePasses {
   const openings = new Map<ComponentFunction, JsxTagged[]>();
   const placing = new Map<ComponentFunction, JsxTagged[]>();
+  const loose: (Target | undefined)[] = [];
   for (const opening of jsxOpenings(tree)) {
     if (isHostTag(opening)) continue;
     let fn: Node | undefined = opening.parent;
     while (fn !== undefined && !isComponentFunction(fn, { pageModule: true })) fn = fn.parent;
-    if (fn === undefined) continue;
+    if (fn === undefined) {
+      loose.push(...targetsOf(tree, undefined, opening));
+      continue;
+    }
     placing.set(fn as ComponentFunction, [...(placing.get(fn as ComponentFunction) ?? []), opening]);
     if (!isIdentifier(opening.tagName) || opening.attributes.properties.length === 0) continue;
     const known = openings.get(fn as ComponentFunction);
@@ -386,6 +482,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
   const takes = new Map<string, readonly string[] | undefined>();
   const tucks = new Map<string, readonly Tuck[]>();
   const slots = new Map<string, readonly Slot[]>();
+  const uses = new Map<string, readonly Use[]>();
   walk(tree, (node) => {
     if (!isComponentFunction(node, { pageModule: true })) return undefined;
     const parameter = node.parameters[0]?.name;
@@ -401,6 +498,8 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     if (tucked.length > 0) tucks.set(own, tucked);
     const placed = slotsOf(tree, node, placing.get(node) ?? []);
     if (placed.length > 0) slots.set(own, placed);
+    const used = usesOf(tree, node, placing.get(node) ?? []);
+    if (used.length > 0) uses.set(own, used);
     return undefined;
   });
   const components = new Map<string, Pass[]>();
@@ -417,7 +516,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { roots: rootsOf(tree), components, takes, tucks, slots, imports: [...imports] };
+  return { roots: rootsOf(tree), components, takes, tucks, slots, uses, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
 }
 
 export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: (specifier: string, name: string, importer: string) => Fact | undefined): ReadonlyMap<string, Followed> {
@@ -482,7 +581,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: (
           changed = true;
         };
         if (except === undefined) {
-          const isHandler = handler === true || follows(key, file, value, true);
+          const isHandler = handler ?? follows(key, file, value, true);
           if (isHandler || follows(key, file, value)) send(prop, isHandler);
           continue;
         }

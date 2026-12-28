@@ -65,6 +65,8 @@ export interface ServerEmit {
   side: SideState;
   outside?: boolean;
   emitNode(node: Node): void;
+  // The functions of the browser that the build writes as `$given`.
+  givenFor: Set<Node>;
 }
 
 export type Piece = string | (() => void);
@@ -76,6 +78,7 @@ export interface LiveParts {
   skipsHandlers(opening: JsxTagged): boolean;
   island(opening: JsxTagged): boolean;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
+  isSettled(attribute: JsxAttribute): boolean;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   rowMark(opening: JsxTagged): readonly Piece[] | undefined;
   passive(node: Node): boolean;
@@ -601,9 +604,13 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
       e.emitNode(attribute.expression);
     } else {
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
-      if (handlerIn(attribute).written) {
+      const { written, functions } = handlerIn(attribute);
+      if (written) {
         e.helpers.add("$given");
-        e.out.insert("$given");
+        if (e.live?.isSettled(attribute) === true) {
+          for (const found of functions) e.givenFor.add(found);
+          writeValue(e, attribute);
+        } else e.out.insert("$given");
       } else writeValue(e, attribute);
     }
   }

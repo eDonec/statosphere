@@ -305,15 +305,16 @@ test("an effect starts when its row is in the page, follows a prop, and stops wi
   expect(await log(page)).toEqual(["stop a 2", "gone"]);
 });
 
-test("a list in a closed branch keeps its rows running, and catches up when it opens", async ({ page }) => {
+test("the rows of a list in a closed branch pause, and those still there start again when it opens", async ({ page }) => {
   await open(page, "timers");
   await expect(page.locator(".timer")).toHaveText(["runs", "runs"]);
   await log(page);
   await page.locator(".timers .fold").click();
+  expect((await log(page)).sort()).toEqual(["stop a 1", "stop b 1"]);
   await page.locator(".drop").click();
   expect(await log(page)).toEqual(["gone"]);
   await page.locator(".timers .fold").click();
-  expect(await log(page)).toEqual(["stop a 1"]);
+  expect(timed(await log(page))).toEqual(["start b 1 1"]);
   await expect(page.locator(".timer")).toHaveText(["runs"]);
 });
 

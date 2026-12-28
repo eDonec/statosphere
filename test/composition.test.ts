@@ -50,6 +50,14 @@ describe("a component as the root of a live component", () => {
     assert.deepEqual(result.diagnostics, []);
   });
 
+  test("the report gives the captures of each of the two under its own name", async () => {
+    const inner = "function Count({ from }: { from: number }) {\n  let own = $state(from);\n  return <b onClick={() => (own += 1)}>{own}</b>;\n}\n";
+    const result = await built("captures", `${inner}export function App({ first = "one" }: { first?: string }) {\n  let text = $state(first);\n  $effect(() => { document.title = text; });\n  $client(() => { text += "!"; });\n  return <Count from={12} />;\n}\n`);
+    assert.ok(result.ok);
+    const captures = result.report.pages.find(({ url }) => url === "/")?.captures.map(({ component, fields, bytes }) => [component, fields, bytes]);
+    assert.deepEqual(captures?.sort(), [["App", ["first"], '["one"]'.length], ["Count", ["from"], "[12]".length]]);
+  });
+
   const failing: readonly (readonly [string, string, RegExp])[] = [
     ["children of more than one element", app("<Many><b>a</b><b>b</b></Many>", "", "function Many({ children }: { children: Children }) {\n  return <>{children}</>;\n}\n"), /`App` is a live component and returns `<Many>`, which gives something other than one HTML element/],
     ["no element", app("<None on={false} />", "", "function None({ on }: { on: boolean }) {\n  return on ? <b>x</b> : null;\n}\n"), /`App` is a live component and returns `<None>`, which gives something other than one HTML element/],
@@ -59,6 +67,57 @@ describe("a component as the root of a live component", () => {
       await assert.rejects(built(name.replaceAll(" ", "-"), source), expected);
     });
   }
+});
+
+describe("effects of a component in a branch", () => {
+  const lock = (name: string): string => `export function ${name}() {\n  $effect(() => { document.title = "in"; return () => { document.title = "out"; }; });\n  return <i>x</i>;\n}\n`;
+  const parts = 'import type { Children } from "statosphere";\nfunction Lock() {\n  $effect(() => { document.title = "in"; return () => { document.title = "out"; }; });\n  return <i>x</i>;\n}\nfunction Fold({ children }: { children?: Children }) {\n  let open = $state(false);\n  return <div><button onClick={() => (open = !open)}>x</button>{open && <div>{children}</div>}</div>;\n}\nfunction Plain({ children }: { children?: Children }) {\n  return <div>{children}</div>;\n}\n';
+  const app = (inner: string, before = ""): string => `${parts}export function App({ user = "a" }: { user?: string }) {\n  let on = $state(false);\n  let rows = $state([{ id: "a", on: false }]);\n  ${before}\n  return <main><button onClick={() => { on = !on; rows = []; }}>{user}{rows.length}</button>${inner}</main>;\n}\n`;
+  const cases: readonly (readonly [string, string, boolean])[] = [
+    ["in a side", app("{on && <Lock />}"), true],
+    ["deep in a side", app("{on ? <p><Plain><Lock /></Plain></p> : null}"), true],
+    ["in a variable that a side shows", app("{on && <p>{kept}</p>}", "const kept = <Lock />;"), true],
+    ["as children that a component shows in a side", app("<Fold><Lock /></Fold>"), true],
+    ["in a component that is in a side", `${app("{on && <Held />}")}function Held() {\n  return <p><Lock /></p>;\n}\n`, true],
+    ["held in a tag", app("{on && <Any />}", "const Any = [Lock][0]!;"), true],
+    ["held by destructuring", app("{on && <p>{kept}</p>}", "const [kept] = [<Lock />];"), true],
+    ["assigned later", app("{on && <p>{kept}</p>}", "let kept = <b>x</b>;\n  if (user) kept = <Lock />;"), true],
+    ["added to an array", app("{on && <p>{kept}</p>}", "const kept: JSX.Element[] = [];\n  kept.push(<Lock />);"), true],
+    ["in a constant of the module", `${app("{on && <p>{kept}</p>}")}const kept = <Lock />;\n`, true],
+    ["in a function of the module", `${app("{on && <p>{row()}</p>}")}function row() {\n  return <Lock />;\n}\n`, true],
+    ["in no side", app("<Lock />"), false],
+    ["under a condition of the build", app('{user === "a" && <Lock />}'), false],
+    ["as children that a component always shows", app("<Plain><Lock /></Plain>{on && <Plain />}"), false],
+    ["beside a tag the compiler cannot follow", app("<Lock />{on && <Any />}", 'const Any = ["b" as const][0]!;'), false],
+  ];
+  const emitter = openEmitter("branch-effects", {
+    ...Object.fromEntries(cases.map(([, source], index) => [`${index}.tsx`, source])),
+    "space/ui.tsx": lock("Lock"),
+    "space/app.tsx": 'import * as ui from "./ui.tsx";\nexport function App() {\n  let on = $state(false);\n  return <main><button onClick={() => (on = !on)}>x</button>{on && <ui.Lock />}</main>;\n}\n',
+  });
+  const paged = openEmitter("branch-effects-layout", {
+    "src/pages/_layout.tsx": `${parts}export default function Layout({ children }: { children: Children }) {\n  return <html lang="en"><body><Fold>{children}</Fold></body></html>;\n}\n`,
+    "src/pages/index.tsx": `${lock("Lock")}export default function Page() {\n  return <main><Lock /></main>;\n}\n`,
+  });
+  after(() => {
+    emitter.close();
+    paged.close();
+    removeSite("branch-effects");
+    removeSite("branch-effects-layout");
+  });
+  test("stop with it: named through all of a module", () => {
+    assert.match(emitter.emit("space/ui.tsx", { pageModule: false }).client?.code ?? "", /\$pause\(/);
+  });
+  test("stop with it: in a page whose layout gives its children to a component that shows them in a side", () => {
+    assert.match(paged.emit("src/pages/index.tsx", { pageModule: true }).client?.code ?? "", /\$pause\(/);
+  });
+  cases.forEach(([name, , expected], index) => {
+    test(`${expected ? "stop with it" : "carry no code to stop"}: ${name}`, () => {
+      const { client, diagnostics } = emitter.emit(`${index}.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics, []);
+      assert.equal(client?.code.includes("$pause("), expected);
+    });
+  });
 });
 
 describe("a live component in a branch", () => {
