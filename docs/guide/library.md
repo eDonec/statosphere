@@ -1,0 +1,147 @@
+# Libraries
+
+Components for a program that renders pages from stored content, for an editor, or for several sites.
+
+| You want | Use |
+| --- | --- |
+| A program that writes pages from data, such as a site builder or a shop | A library and `renderPage` |
+| An editor that shows a page while its user changes it | The same library with `mount: true` |
+| Components that several StatoSphere sites share | A source package |
+
+## Build a library
+
+A library is a package of its own with a `name`, `"type": "module"`, a `tsconfig.json` as for a site, and no `src/pages/`.
+
+```json
+{
+  "name": "my-blocks",
+  "type": "module",
+  "exports": {
+    ".": { "types": "./src/index.ts", "default": "./dist/index.js" },
+    "./stato-library.json": "./dist/stato-library.json"
+  }
+}
+```
+
+```ts stato.config.ts
+import { defineConfig } from "statosphere";
+
+export default defineConfig({
+  library: { entries: { index: "src/index.ts" }, mount: true },
+});
+```
+
+```ts src/index.ts
+export { type Block, Page } from "./page";
+```
+
+```tsx src/blocks.tsx
+export const Text = ({ text }: { text: JSX.Element | string }) => <p class="text">{text}</p>;
+
+export function Poll({ question }: { question: string }) {
+  let votes = $state(0);
+  return (
+    <button type="button" onClick={() => (votes += 1)}>
+      {question} {votes}
+    </button>
+  );
+}
+```
+
+```tsx src/page.tsx
+import { Head } from "statosphere";
+import { Poll, Text } from "./blocks";
+
+const blocks = { Poll, Text };
+
+export interface Block {
+  type: keyof typeof blocks;
+  props: Record<string, unknown>;
+}
+
+const show = ({ type, props }: Block) => {
+  const Tag = blocks[type] as (props: Record<string, unknown>) => JSX.Element;
+  return <Tag {...props} />;
+};
+
+export function Page({ title, content }: { title: string; content: readonly Block[] }) {
+  return (
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+      </head>
+      <body>
+        <Head>
+          <title>{title}</title>
+        </Head>
+        <main>{content.map(show)}</main>
+      </body>
+    </html>
+  );
+}
+```
+
+`npx statosphere build` writes `dist/index.js` for the program, `dist/_stato/` for browsers and `dist/stato-library.json`. `--watch` builds again after each edit. Page options such as `site`, `csp` and `redirects` are refused. A stylesheet must be imported by a component module.
+
+## Render pages
+
+The program needs `statosphere` installed, in the same version, but starts no compiler.
+
+```text publish.js
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { Page } from "my-blocks";
+import library from "my-blocks/stato-library.json" with { type: "json" };
+import { renderPage } from "statosphere/library";
+
+const content = [{ type: "Text", props: { text: "Hello" } }, { type: "Poll", props: { question: "Tea?" } }];
+const { html, files, warnings } = await renderPage(library, Page, { title: "Hello", content }, { assets: "/blocks/", csp: {} });
+
+await mkdir("out/blocks", { recursive: true });
+await writeFile("out/index.html", html);
+for (const file of files) await copyFile(`dist/_stato/${file}`, `out/blocks/${file}`);
+```
+
+- `assets` is the address of the folder with the files. `files` lists those this page needs.
+- `csp: {}` writes the default policy, no `csp` none.
+- An error rejects, with a `code`, and stops only this page. Check your data first: props are trusted. Links are not checked.
+- Inside the package itself, `my-blocks` is imported by its own name, through `exports`.
+
+## An editor
+
+`mount` renders one component in the browser, with the code of the published page.
+
+```text editor.js
+import { Text } from "my-blocks";
+import library from "my-blocks/stato-library.json" with { type: "json" };
+import { hole, mount } from "statosphere/mount";
+
+const text = hole("text", { tag: "span" });
+const block = await mount(library, element, Text, { text }, {
+  assets: "/blocks/",
+  onHoles: (holes) => holes.get("text")?.append(field),
+});
+await block.update({ text });
+block.dispose();
+```
+
+- `update(props)` changes only what differs. `dispose()` empties the element and stops its scripts.
+- A `hole` is a value for a prop that takes JSX. It leaves an empty element where the editor puts a field of its own, which updates never touch.
+- The editor serves all of `dist/_stato/` at `assets` and links the stylesheets itself: `library.stylesheets` has their names.
+- `mount` may be called in `$client` or in a behaviour of a StatoSphere site.
+- The element may be in a frame of the same origin.
+
+## A source package
+
+A package with `"statosphere": true` in its `package.json` ships `.tsx` files, not a build. A site compiles it with its own code, so its components, stores and contexts work like local ones.
+
+```json
+{
+  "name": "my-kit",
+  "type": "module",
+  "statosphere": true,
+  "exports": { "./*": "./src/*.tsx" },
+  "peerDependencies": { "statosphere": "*" }
+}
+```
+
+The site imports `my-kit/notice`. Any other package is used as it is: only plain functions, no components.

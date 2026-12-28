@@ -11,13 +11,27 @@ Authority, highest first:
 3. The current milestone file under `docs/milestones/` holds the tasks. It never introduces a decision.
 4. This file. Where it disagrees with any of the above, they win and this file is fixed.
 
-Nothing is implemented yet. Every `src/`, `test/`, `fixtures/` and `examples/` path below is a target file of the design, created by the milestone the design names.
+Milestones 0 to 14 are built and the package is on npm; SPEC section 26 says what is next.
+
+## Where to look
+
+| You need | Read |
+| --- | --- |
+| How a site author uses the framework | `node dist/cli/main.js guide`, then `guide <topic>`; the text is in `docs/guide/` |
+| What a feature must do | Its section of `SPEC.md`: `grep -n '^##' SPEC.md`, then only those lines. The file is 320 KB |
+| Where code lives and how a build flows | `Architecture.md`, 27 KB |
+| The rules and gotchas of the file you are about to change | `npm run notes -- <file>` |
+| What one component compiles to | `node dist/cli/main.js explain <name>`, in a site under `examples/` |
+
+## The loop
+
+After an edit, run `npm run build && npm run check && npm run lint` (about 3 s) and the one test file that covers it, such as `node --test test/diagnostics.test.ts` (7 s). `node --test --test-name-pattern=SS1102 test/diagnostics.test.ts` runs one case. `npm test` takes a minute. `npm run verify` is the gate, once, at the end.
 
 ---
 
 ## 0 · Non-negotiables (read first)
 
-1. **Comments are rare and short.** Code explains itself through names, types and tests. A comment of one or two lines is fine where it is really needed: something genuinely obscure, or a fact the code cannot hold, such as the source a hand-kept table was copied from. A comment never restates the code. Never dodge this rule by hiding a note in code, for example an exported string that nothing reads: write the comment. `biome-ignore` with a reason, `@ts-expect-error` with a description and `/// <reference` are always allowed, and workflow YAML and shell scripts may carry a `#` reason. Anything longer than two lines is documentation and lives in Markdown, never in code: rules and gotchas go in `docs/code-notes.md`, the map of what is built in `Architecture.md`, behaviour in `SPEC.md`, usage in `README.md` and on www.statosphere.dev under `/docs`.
+1. **Comments are rare and short.** Code explains itself through names, types and tests. A comment of one or two lines is fine where it is really needed: something genuinely obscure, or a fact the code cannot hold, such as the source a hand-kept table was copied from. A comment never restates the code. Never dodge this rule by hiding a note in code, for example an exported string that nothing reads: write the comment. `biome-ignore` with a reason, `@ts-expect-error` with a description and `/// <reference` are always allowed, and workflow YAML and shell scripts may carry a `#` reason. Anything longer than two lines is documentation and lives in Markdown, never in code: rules and gotchas go in `docs/code-notes.md`, the map of what is built in `Architecture.md`, behaviour in `SPEC.md`, usage in `docs/guide/`, `README.md` and on www.statosphere.dev under `/docs`.
 2. **The spec decides, not the code.** A behaviour `SPEC.md` does not state is not decided in code. Stop, ask the owner, and record the answer first: behaviour in `SPEC.md` (section 28.2, "Decided", and the section it changes), structure in the design doc (its table "Changes this plan makes to SPEC.md" or "Alternatives Considered").
 3. **Two dependencies.** `esbuild` and `typescript` 7.1 or later, both direct, both build-time only. Development adds Playwright, Biome and `@types/node` (types only), and nothing more. Tests use `node:test`. The package's own source is compiled by `tsc`; no other build tool, no formatter, no test library. A new dependency of any kind is an owner decision recorded in the design doc first.
 4. **No runtime in the browser** (SPEC 1, principles 3 and 4). No scheduler, no dependency tracker, no component tree, nothing shared "just in case". Generated client code is direct DOM code; the helpers in `src/client/` are each imported only by the components that use them.
@@ -89,8 +103,8 @@ Nothing is implemented yet. Every `src/`, `test/`, `fixtures/` and `examples/` p
 
   `npm run verify` is the first reviewer: no model reviews a change that is not green, and no agent reviews another agent's work in a loop. A brief names the milestone file section, the SPEC sections, the target files and the gate, so the agent re-reads little. Do the work inline when it is a handful of tool calls.
 
-- **Docs before code.** Read the SPEC sections the task implements, the matching part of the design doc, the current milestone file, `Architecture.md` once it exists and the `docs/code-notes.md` sections for that area before writing code. An EGM review writes its reports and drafts to the repository root; they are working files, ignored by git, and bind nothing.
-- **Milestones.** Work follows the order of SPEC section 26. 1.0 is M0 to M6; M7, M8, M8B and M9 to M14 follow it, and the first release is M13. There is no `stato deploy`. A milestone is finished when its exit test passes in CI.
+- **Docs before code.** Read the SPEC sections the task implements, the matching part of the design doc, the current milestone file, `Architecture.md` and what `npm run notes -- <file>` prints for the files you will change, before writing code. An EGM review writes its reports and drafts to the repository root; they are working files, ignored by git, and bind nothing.
+- **Milestones.** Work follows the order of SPEC section 26. 1.0 is M0 to M6; M7, M8, M8B and M9 to M15 follow it, and the first release is M13. There is no `stato deploy`. A milestone is finished when its exit test passes in CI.
 - **The gate.** Green means `npm run verify`, never a filtered subset. It runs the whole Verification Plan of the design doc in order: `npm run build`, `npm run check`, `npm run lint`, `npm test` and `npm run test:browser`.
 - **Node.** A built site needs Node 22 or later; working on this repository needs 22.18 or later, because tests and scripts are TypeScript files Node runs by stripping types. The source is strict TypeScript, ES modules, with no `enum`, `namespace`, parameter property or import alias, and relative imports written with the `.ts` extension.
 - **Spelling.** British, as in `SPEC.md` and the file names the design fixes (`analyse/`, `finalise.ts`, `serialize.ts` is the one exception the design names).
@@ -103,8 +117,9 @@ Nothing is implemented yet. Every `src/`, `test/`, `fixtures/` and `examples/` p
 
 Read on demand:
 
-- **`SPEC.md`**: the behaviour. Sections 1, 2, 3, 26 and 28 are loaded at session start (`.claude/hooks/session-context.sh`); every other section is read when a task touches it. Section 3 is the glossary, 20 the diagnostics, 24 the repository rules, 25 the ceilings, 26 the milestones, 28 the open and decided questions.
+- **`SPEC.md`**: the behaviour. Nothing of it is loaded at session start: read sections 1 to 3 once, and every other section when a task touches it. Section 3 is the glossary, 20 the diagnostics, 24 the repository rules, 25 the ceilings, 26 the milestones, 28 the open and decided questions.
 - **`docs/designs/statosphere-1.0.md`**: the parts, the three graphs, the render workers, the dev server, the alternatives considered and the target file of every milestone.
-- **`docs/milestones/`**: one file per milestone, written from `_template.md` and approved by the owner before work starts.
+- **`docs/milestones/`**: one file per milestone, written from `_template.md` and approved by the owner before work starts. The one with the highest number is the current one.
+- **`docs/guide/`**: what `stato guide` prints. A change to what a site author writes changes its topic too; `test/guide.test.ts` compiles its examples.
 - **`docs/code-notes.md`**: every rule and gotcha that would otherwise be a long code comment.
-- **`Architecture.md`**: the map of what is built, once something is. Loaded at session start. It binds nothing.
+- **`Architecture.md`**: the map of what is built. It binds nothing.

@@ -46,13 +46,14 @@
   "scripts": {
     "build": "tsc --build tsconfig.json src/mount create-stato-site",
     "check": "tsc -p tsconfig.check.json",
-    "lint": "biome lint .",
+    "lint": "biome lint --diagnostic-level=warn .",
     "test": "node --test \"test/*.test.ts\"",
     "test:browser": "playwright test",
     "bench": "node scripts/gen-bench-site.ts && node --test test/bench.test.ts",
     "smoke": "node scripts/smoke.ts",
     "starters": "node scripts/starters.ts",
     "upstream": "node scripts/upstream-suites.ts",
+    "notes": "node scripts/notes.ts",
     "verify": "npm run build && npm run check && npm run lint && npm test && npm run test:browser"
   },
   "dependencies": {

@@ -1,0 +1,144 @@
+# Events
+
+Handlers on elements, handlers given to a component, custom events and listeners on the window.
+
+## On an element
+
+A handler is an inline function or the name of a function of the component.
+
+```tsx
+export function Search() {
+  let query = $state("");
+  let last = $state("");
+
+  function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape") query = "";
+    if (event.key === "Enter") last = query;
+  }
+
+  return (
+    <div>
+      <input
+        aria-label="Search"
+        value={query}
+        onInput={(event) => (query = event.currentTarget.value)}
+        onKeyDown={onKey}
+      />
+      <p>Last search: {last}</p>
+    </div>
+  );
+}
+```
+
+- The name is `on` and the event in camel case: `onPointerDown`, `onSubmit`, `onToggle`, `onDblClick`. Add `Capture` to listen in the capture phase.
+- `event.currentTarget` is typed as the element. Prefer it to `event.target`.
+- A handler may be `async`. The page is updated before each `await` and at the end.
+- `onClick={make(id)}` is `SS1200`: write `onClick={() => run(id)}`.
+- `preventDefault` and `stopPropagation` work as in the browser.
+- One listener serves a whole list. You do not have to do anything for it.
+
+## Given to a component
+
+A prop whose name starts with `on` and a capital letter takes a handler. It runs in the parent and may change the parent's state.
+
+```tsx
+interface ChoiceProps {
+  value: string;
+  chosen: boolean;
+  onPick?: (value: string) => void;
+}
+
+function Choice({ value, chosen, onPick }: ChoiceProps) {
+  return (
+    <button type="button" aria-pressed={chosen} onClick={() => onPick?.(value)}>
+      {value}
+    </button>
+  );
+}
+
+function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: JSX.Element }) {
+  return (
+    <section>
+      <h2>{title}</h2>
+      <button type="button" onClick={onClose}>Close</button>
+      {children}
+    </section>
+  );
+}
+
+export function Picker() {
+  let colour = $state("red");
+  let open = $state(true);
+
+  return (
+    <div>
+      {open && (
+        <Panel title="Colours" onClose={() => (open = false)}>
+          <div>
+            <Choice value="red" chosen={colour === "red"} onPick={(value) => (colour = value)} />
+            <Choice value="blue" chosen={colour === "blue"} onPick={(value) => (colour = value)} />
+          </div>
+        </Panel>
+      )}
+      <p>{colour}</p>
+    </div>
+  );
+}
+```
+
+- The child calls it in its own handler or effect, puts it on an element (`onClick={onClose}`) or passes it on. It takes no default value: write `onPick?.(value)`.
+- A function under another name, such as `format`, is a value of the build. Client code cannot call it (`SS1131`): import the function in the child instead.
+- A component in a row of a list held in state takes no handler. Put the handler on an element of the row, or change a store from the row: `npx statosphere guide lists`.
+
+## Events of your own
+
+Dispatch a `CustomEvent` whose name is in lower case, and declare its handler once in a `.d.ts` or a module of the site.
+
+```tsx
+declare global {
+  namespace JSX {
+    interface HandlerEvents {
+      onCartAdd: CustomEvent<{ sku: string }>;
+    }
+  }
+}
+
+export function Shop() {
+  let last = $state("");
+  const button = $ref<HTMLButtonElement>();
+
+  return (
+    <div onCartAdd={(event) => (last = event.detail.sku)}>
+      <button
+        type="button"
+        ref={button}
+        onClick={() => button.dispatchEvent(new CustomEvent("cartadd", { bubbles: true, detail: { sku: "lamp" } }))}
+      >
+        Add
+      </button>
+      <p>{last}</p>
+    </div>
+  );
+}
+```
+
+## On the window or the document
+
+These are written by hand in an effect, with a cleanup.
+
+```tsx
+export function Width() {
+  let width = $state(0);
+
+  $effect(() => {
+    const measure = () => (width = innerWidth);
+    measure();
+    addEventListener("resize", measure);
+    return () => removeEventListener("resize", measure);
+  });
+
+  return <output>{width}</output>;
+}
+```
+
+A callback that assigns state updates the page when it returns, whoever calls it: a listener, a timer, an observer or a promise.

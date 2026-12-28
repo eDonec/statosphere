@@ -1,0 +1,94 @@
+# Styles and assets
+
+CSS files, images, fonts, public files and Tailwind.
+
+## CSS
+
+A module imports the CSS it needs. The build links it on the pages where a component of that module stands.
+
+```css src/pages/site.css
+@layer base, components;
+
+@layer base {
+  [hidden] { display: none !important; }
+  body { font-family: system-ui, sans-serif; }
+}
+```
+
+```css src/components/badge.css
+@layer components {
+  .badge { border-radius: 1rem; }
+  .badge.is-new { background: gold; }
+}
+```
+
+```tsx src/components/badge.tsx
+import "./badge.css";
+
+export const Badge = ({ text, fresh = false }: { text: string; fresh?: boolean }) => (
+  <span class={["badge", fresh && "is-new"]}>{text}</span>
+);
+```
+
+```tsx src/pages/_layout.tsx
+import type { LayoutProps } from "statosphere";
+import "./site.css";
+
+export default function Root({ children }: LayoutProps) {
+  return (
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
+```
+
+```tsx src/pages/index.tsx
+import { Badge } from "../components/badge";
+
+export default () => <Badge text="New" fresh />;
+```
+
+- Import what every page needs in the root layout.
+- Class names are global: nothing is scoped. Name them after the component, or use `@scope`. There are no CSS modules and no CSS in JS.
+- The CSS of the layouts comes before that of components. Use `@layer` where the order matters.
+- `@import` and `url()` work, and nesting is plain CSS.
+- `css: "site"` in the config makes one stylesheet for all pages.
+- With script on, `[data-enhanced]` is on every live element that has started.
+- A list of a live component may hold a `<template>` beside its rows, so `:last-child` may not match the last row. Use `:last-of-type`.
+
+## Values that follow state
+
+Set a custom property and let the CSS use it:
+
+```tsx
+export function Progress() {
+  let done = $state(0);
+  return (
+    <button type="button" class="progress" style={{ "--done": `${done}%` }} onClick={() => (done = Math.min(100, done + 10))}>
+      {done} %
+    </button>
+  );
+}
+```
+
+## Images, fonts and other files
+
+- `import poster from "./poster.jpg"` gives the address of the file, with a hash in its name. Use it in `<img src={poster} alt="…" width="640" height="360" />` or in client code.
+- From CSS, write `url("./font.woff2")`.
+- A file whose name must stay, such as `robots.txt` or `favicon.svg`, goes in `public/` and is addressed as `/favicon.svg`.
+- An SVG may also be written as JSX, with its own attribute names: `viewBox`, `stroke-width`.
+- Images are not resized or converted.
+
+## Tailwind
+
+`npx create-stato-site my-site --style tailwind` sets up Tailwind CSS 4. In an existing site it is a plugin in `esbuildPlugins` of `stato.config.ts` that runs `@tailwindcss/postcss` on CSS files.
+
+- `src/styles.css`, imported by the root layout, holds `@import "tailwindcss" source("./");` and `@theme`.
+- Write whole class names. `"text-" + colour` is not found. Pick from a map of whole names.
+- A CSS file of a component that uses `@apply` starts with `@reference "../styles.css";`.
+
+Other preprocessors work the same way: an esbuild plugin with an `onLoad` for the file ending.
