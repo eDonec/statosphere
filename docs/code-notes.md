@@ -30,8 +30,18 @@ Terms are defined in `SPEC.md` section 3.
 - `projectOf(cwd, config)` in `src/cli/commands/build.ts` gives the project root for every command: the folder of `--config` when given, otherwise the current folder.
 - `src/cli/main.ts` exports `main(argv, io)` for tests and runs itself only when the real path of `process.argv[1]` is this module, because npm's bin links on Unix are symlinks.
 - `compileSite` in `src/cli/commands/check.ts` is the one path `stato check` and `stato explain` take through the compiler: the server build, then the client build, with no render.
-  It prints every diagnostic and returns `undefined` on an error, in any module of the site, because the five-letter ids are settled only in a build without errors.
+  It returns what it found, for the caller to print, and no `server` after an error in any module, because the five-letter ids are settled only in a build without errors.
+  Nothing is printed before the end, so that an error in the config can stand before the type errors it explains.
   Only `check` asks for TypeScript's own errors (`types: true`), and those already hold a syntax error, so the syntax error of the server build is printed only without them, in the form `stato build` gives it.
+- `src/cli/main.ts` imports a command only when it runs, and `args.ts` takes only a type from `build/`, so `stato guide`, `--help` and `--version` load neither esbuild nor TypeScript. `test/guide-command.test.ts` refuses both on load.
+  esbuild starts its process in the folder that is current when it is first imported, and Windows does not remove a folder a process is in. So a test that changes the folder and removes it, as `preview.test.ts` does, imports the command at its top.
+- `stato check` gives the server graph every module of `modulesBeside` as a further entry: the `.ts` and `.tsx` files of the TypeScript project under `srcDir`, so a file `tsconfig.json` leaves out is not read.
+  For a library the folder is the top one of each entry's path, such as `src`, and the whole package for an entry at its root.
+  A `.client.ts` file with no default export is left out, because it is a module that behaviours share and not a behaviour.
+- `testOnly` follows the imports of the test files with TypeScript's own resolution, for the sake of `paths`. It need not ask who else imports a module: one that a page or another entry reaches is loaded from there.
+  A component that only its own test imports is left out too, as SPEC 5.4 says of every module that only tests import.
+- `requireInstall` says nothing when there is no config file, because that is the wrong folder, and the config loader says so.
+- In `--report json` the end of a range is the place after its last character. A config that cannot be bundled keeps esbuild's error as its `cause`, which gives the line; any other error of the config names the file alone.
 - `stato explain` prints the parts on standard output and everything else on standard error.
   The `server` part is `ServerBuild.codes`, the text the plugin handed to esbuild, and the `client` part is `emitClient` on the same model, so both hold the whole module, its other components included.
 - `stato explain` knows only the modules the server build loads, so a component no page reaches is an unknown name.
@@ -414,6 +424,7 @@ Terms are defined in `SPEC.md` section 3.
 - `definitions` in `diagnostics/index.ts` is built from one static list; a code is registered by importing its `ss<code>.ts` default export into `index.ts` and adding it to that list.
 - `format` prints the first line of the range only, with the underline stopped at the line end and at least one caret, and keeps the tabs of the source line in front of the underline so it lines up in a terminal.
   The message's own line breaks are kept and indented; the first line of the message is the one-line message, the rest is why it is refused.
+- `print` names `npx statosphere guide <code>` and not `npx stato`, because another npm package has the name `stato` (SPEC 5.4).
 - A code's file exports its definition with `satisfies DiagnosticDefinition<...>`, not a type annotation, so the stage that reports it calls `fix` without a check for `undefined`.
 - `SS2001` is about whole files, so it is reported at offset 0 of the later file, with an empty range.
 - `SS1010` is checked on host elements only, against `reactAttributeNames` in `html-tables.ts`, and its range is the attribute's name; its fix is the attribute as written with the HTML name in place of the React one.
@@ -518,6 +529,9 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Build
 
+- `createServerGraph` takes `others`, modules to compile that no page reaches. Only `stato check` gives any; the render entry does not import them, so they are not in `written`.
+  They are in the registry of ids, so one may take a five-letter id in `stato check` that a build does not give, and nothing of `check` prints an id. Two components that are equal at five letters are refused there though one is unused, because the build would refuse them once it is used.
+  They are also read by `findFollowed`, so a prop follows state in `check` when an unused component passes state to it.
 - `finalisePage(html, usage, { stylesheets, layout, file, expectedLayout, preloads, entry })` in `finalise.ts` puts `<!doctype html>` in front, replaces the first head token with `usage.head`, then one stylesheet link per given URL, one `<link rel="modulepreload">` per preload and, when `entry` is given, the page entry in one `<script type="module">`, and returns `{ ok: true, html }` or `{ ok: false, diagnostic }`.
   `layout` is the page's root layout, or `undefined` when its chain does not start at the top `_layout.tsx` (`rootLayoutOf`); `file` is the page file named in that case, and `expectedLayout` the layout path the fix names.
 - `build(options)` in `src/build/index.ts` stops after the first step that reports an error, so `SS2010` is never reported beside `SS2004`; every later step is skipped and nothing is written.
@@ -590,7 +604,6 @@ Terms are defined in `SPEC.md` section 3.
   Its chunk's name gets the id when another file gives the same name, because two equal files of the same name would share one output path and esbuild's metafile would name one of them.
 - `pageScript` in `report.ts` counts the entry text and every chunk the page loads (entries and preloads); `scriptGzipBytes` is the same bytes, concatenated, through `gzipSync` at level 9.
 - `paths-store.ts` keeps each route's entries with the page module object that produced them, and gives them back only while that module object is the one asked about; a failed `paths` is not kept.
-
 ### Policy, manifest and redirects
 
 - `$r` records the text of each author `<script>` and `<style>` in the page context, where the render knows it came from JSX, and `finish` hashes it after the `$id` and head tokens are replaced. A scan of the finished page would hash what `raw()` wrote too, and allow it.
@@ -964,6 +977,7 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Starting a site (`create-stato-site/`)
 
+- `AGENTS.md` names the binary `statosphere`, which without an install is still this package. It says nothing about the framework, because it would go out of date in the site.
 - A template never carries the names `.gitignore` or `package.json`: npm leaves the first out of a package, and `site.ts` writes the second. `_gitignore` is renamed on the way out.
 - `utilities.ts` knows every class name of the templates, and an unknown one is an error, so a class added to a template needs its utilities there. The templates write one class name in each `class`.
 - `pnpm-workspace.yaml` names the permission to run the install script of esbuild twice: `allowBuilds` for pnpm 11 and later, `onlyBuiltDependencies` for pnpm 10. pnpm 9 refuses the file without `packages`.
