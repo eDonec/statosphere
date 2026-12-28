@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "nod
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type BuildResult, build } from "../src/build/index.ts";
+import { main } from "../src/cli/main.ts";
 import { modulePath } from "../src/compiler/source-packages.ts";
 import { type DevProject, openDev } from "./helpers/dev.ts";
 import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
@@ -94,7 +95,7 @@ function install(name: string, how: "installed" | "linked"): string {
 }
 
 after(() => {
-  for (const name of ["packages-installed", "packages-linked", "packages-plain", "packages-copies", "packages-copies-beside"]) removeSite(name);
+  for (const name of ["packages-installed", "packages-linked", "packages-plain", "packages-copies", "packages-copies-beside", "packages-broken", "packages-broken-beside"]) removeSite(name);
   rmSync(linkedKit, { recursive: true, force: true });
 });
 
@@ -184,6 +185,33 @@ describe("a linked package with a `statosphere` of its own", () => {
     const { status, stdout, stderr } = spawnSync(process.execPath, ["--import", "statosphere/register", "--test", "src/badge.test.tsx"], { cwd: root, encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
     assert.equal(status, 0, stdout + stderr);
   });
+});
+
+test("a `tsconfig.json` of a package that cannot be read is the one error, once, and goes when it is fixed", async () => {
+  const beside = writeSite("packages-broken-beside", {
+    "package.json": JSON.stringify({ name: "broken", type: "module", statosphere: true, exports: { "./*": "./*.tsx" } }),
+    "tsconfig.json": '{\n  "compilerOptions": {\n    "jsxImportSource": "statosphere"\n    "jsx": "preserve"\n  }\n}\n',
+    "press.tsx": "export function Press({ onPress }: { onPress: () => void }) {\n  return <button onClick={onPress}>x</button>;\n}\n",
+  });
+  const user = (name: string): string => `import { Press } from "broken/press";\nexport function ${name}() {\n  let n = $state(0);\n  return <p><Press onPress={() => (n += 1)} />{n}</p>;\n}\n`;
+  const root = writeSite("packages-broken", {
+    ...site,
+    "src/pages/_layout.tsx": (site["src/pages/_layout.tsx"] ?? "").replace("unknown", "JSX.Element"),
+    "src/components/adder.tsx": user("Adder"),
+    "src/components/other.tsx": user("Other"),
+    "src/pages/index.tsx": 'import { Adder } from "../components/adder.tsx";\nimport { Other } from "../components/other.tsx";\nexport default () => <main><Adder /><Other /></main>;\n',
+  });
+  symlinkSync(beside, join(root, "node_modules", "broken"), "junction");
+  const err: string[] = [];
+  const check = (): Promise<number> => main(["check", "--config", join(root, "stato.config.ts")], { out: () => {}, err: (line) => err.push(line) });
+  assert.equal(await check(), 1);
+  const text = err.join("\n");
+  assert.equal(text.match(/packages-broken-beside\/tsconfig\.json:4:5/g)?.length, 1, text);
+  assert.match(text, /Expected "," in JSON/);
+  assert.doesNotMatch(text, /SS1900/);
+  writeInto(beside, { "tsconfig.json": '{ "compilerOptions": { "jsxImportSource": "statosphere", "jsx": "preserve" } }' });
+  err.length = 0;
+  assert.equal(await check(), 0, err.join("\n"));
 });
 
 describe("dev with a source package", () => {

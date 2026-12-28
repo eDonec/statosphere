@@ -658,6 +658,7 @@ Terms are defined in `SPEC.md` section 3.
 
 - esbuild runs the resolve hook for every import of every module at each rebuild, so what `node_modules` holds is read once per rebuild (`installed`) and forgotten at the next start.
 - The server build keeps packages external, and `build.resolve` answers with that rule, so the file of a source package is asked of a small build without it (`resolveSourcePackage`). The hook that does this must accept an empty namespace: `build.resolve` passes one when the compiler looks up facts, and a skipped lookup makes a read of a package's store a constant.
+- A `tsconfig.json` of a package that cannot be read stops the search for its files. `configErrors` carries that error on under a source name of its own: without it the package counts as not found, and the component is refused with `SS1900`. It cannot use the name of syntax errors, which `check` leaves to TypeScript.
 - A linked package keeps its real path, such as `../ui-kit/src/notice.tsx`, in diagnostics and frames. Ids use `modulePath`, the package name and the path inside it, so they are the same linked and installed.
 - npm does not install the peer of a linked package, so `examples/ui-kit` has `statosphere` as a dev dependency and its own `npm install`. Without it TypeScript finds no JSX types for its files.
 - When the site is inside its package (`kit/example`), the package folder is watched and what changes under the site is left to the site's own watcher.

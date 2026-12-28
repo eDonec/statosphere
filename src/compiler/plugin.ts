@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build as esbuild, type Loader, type Message, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
+import { type BuildFailure, build as esbuild, type Loader, type Message, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
 import { urlOfFile } from "../render/tokens.ts";
 import { assetToken } from "./asset-token.ts";
 import type { Route } from "../router/routes.ts";
@@ -219,6 +219,7 @@ export interface Compiled {
 }
 
 export const syntaxErrorSource = "typescript";
+export const configErrorSource = "tsconfig";
 
 function syntaxMessage(file: string, source: string, start: number, text: string): PartialMessage {
   const before = source.slice(0, start).split("\n");
@@ -226,6 +227,17 @@ function syntaxMessage(file: string, source: string, start: number, text: string
   const column = Buffer.byteLength(before.at(-1) ?? "");
   return { pluginName: syntaxErrorSource, text, location: { file, line, column, lineText: (source.split("\n")[line - 1] ?? "").trimEnd() } };
 }
+
+class UnreadConfig extends Error {
+  readonly messages: Message[];
+  constructor(messages: Message[]) {
+    super(messages[0]?.text);
+    this.messages = messages;
+  }
+}
+
+const configErrors = (errors: readonly Message[]): Message[] =>
+  errors.filter(({ location }) => location?.file.endsWith(".json") === true).map((error) => ({ ...error, pluginName: configErrorSource }));
 
 function placeInSource(root: string, errors: readonly Message[]): void {
   for (const { location, pluginName } of errors) {
@@ -498,8 +510,13 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const key = `${dirname(importer)}\n${specifier}`;
     const found = packages.get(key) ?? resolveSourcePackage(specifier, importer, root);
     packages.set(key, found);
-    const path = await found.catch(() => undefined);
+    let unread: Message[] = [];
+    const path = await found.catch((error: unknown) => {
+      unread = configErrors((error as Partial<BuildFailure>).errors ?? []);
+      return undefined;
+    });
     if (path === undefined) packages.delete(key);
+    if (unread.length > 0) return { errors: unread };
     return path === undefined ? undefined : { path };
   });
 
@@ -520,6 +537,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const sibling = options.siteResolve.standard() ? siblings.find(specifier, importer) : undefined;
     if (sibling !== undefined) return sibling;
     const resolved = await build.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
+    const unread = configErrors(resolved.errors);
+    if (unread.length > 0) throw new UnreadConfig(unread);
     return resolved.errors.length > 0 || resolved.external || resolved.namespace !== "file" ? undefined : resolved.path;
   };
 
@@ -592,7 +611,10 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const { id } = behaviourOf({ file, root, srcDir, ids: options.ids, dev: options.dev ?? false });
       return { contents: behaviourStub(id, file), loader: "js", resolveDir: dirname(args.path) };
     }
-    const compiled = await compile(args.path);
+    const compiled = await compile(args.path).catch((error: unknown) => {
+      if (error instanceof UnreadConfig) return error.messages;
+      throw error;
+    });
     if ("length" in compiled) return { errors: compiled };
     options.models.set(file, compiled.analysis);
     record.codes.set(file, compiled.code);
