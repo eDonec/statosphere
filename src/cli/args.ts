@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { HostFile } from "../build/host-files.ts";
 
@@ -48,6 +49,8 @@ function emitted(value: string): HostFile[] {
   if (unknown !== undefined) throw new Error(`--emit takes headers, redirects or both separated by a comma, got "${unknown}".`);
   return names as HostFile[];
 }
+
+export const isVisitsFile = (name: string): boolean => /\.(?:ts|mts|js|mjs)$/.test(name) && (!name.startsWith("/") || existsSync(name));
 
 export function parseCommandLine(argv: readonly string[]): CommandLine {
   let parsed: ReturnType<typeof parse>;

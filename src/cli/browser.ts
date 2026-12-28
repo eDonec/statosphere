@@ -17,13 +17,18 @@ interface Message {
 }
 
 export interface Tab {
+  frame: string;
   send<Result = unknown>(method: string, params?: Params): Promise<Result>;
   on<Event>(method: string, listener: (event: Event) => void): void;
+}
+
+export interface Visitor {
+  tab(): Promise<Tab>;
   close(): Promise<void>;
 }
 
 export interface Browser {
-  tab(): Promise<Tab>;
+  visitor(): Promise<Visitor>;
   close(): Promise<void>;
 }
 
@@ -165,17 +170,26 @@ export async function openBrowser(program = findBrowser()): Promise<Browser> {
   }
 
   return {
-    async tab() {
+    async visitor() {
       const { browserContextId } = await send<{ browserContextId: string }>("Target.createBrowserContext");
-      const { targetId } = await send<{ targetId: string }>("Target.createTarget", { url: "about:blank", browserContextId });
-      const { sessionId } = await send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
-      const handlers = new Map<string, (event: never) => void>();
-      listeners.set(sessionId, ({ method = "", params }) => handlers.get(method)?.(params as never));
+      const sessions: string[] = [];
       return {
-        send: (method, params) => send(method, params, sessionId),
-        on: (method, listener) => void handlers.set(method, listener),
+        async tab() {
+          const { targetId } = await send<{ targetId: string }>("Target.createTarget", { url: "about:blank", browserContextId, newWindow: true });
+          const { sessionId } = await send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+          const handlers = new Map<string, ((event: never) => void)[]>();
+          sessions.push(sessionId);
+          listeners.set(sessionId, ({ method = "", params }) => {
+            for (const handler of handlers.get(method) ?? []) handler(params as never);
+          });
+          return {
+            frame: targetId,
+            send: (method, params) => send(method, params, sessionId),
+            on: (method, listener) => void handlers.set(method, [...(handlers.get(method) ?? []), listener]),
+          };
+        },
         close: async () => {
-          listeners.delete(sessionId);
+          for (const session of sessions) listeners.delete(session);
           await send("Target.disposeBrowserContext", { browserContextId });
         },
       };

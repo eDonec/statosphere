@@ -23,7 +23,7 @@ const commands = {
   dev: { does: "serve the site for development and apply each edit", flags: ["config", "port", "host"] },
   build: { does: "write the site or the library to its output folder", flags: ["config", "report", "sourcemap", "emit", "watch"] },
   preview: { does: "serve the output folder", flags: ["config", "port", "host", "level"] },
-  look: { does: "open built pages in a browser and report what goes wrong in them", flags: ["config", "report", "width"], takes: " [path...]" },
+  look: { does: "open built pages in a browser and report what goes wrong, or run a file of visits that click and type", flags: ["config", "report", "width"], takes: " [path|file]" },
   check: { does: "report type errors and compiler errors, and write nothing", flags: ["config", "report"] },
   guide: { does: "print the documentation of this version, or of an error code", flags: [], takes: " [topic]" },
   explain: { does: "print what one component compiles to", flags: ["config"], takes: " <name>" },

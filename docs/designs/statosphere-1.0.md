@@ -1938,7 +1938,7 @@ the place where they are written.
 
 | File                           | M  | Purpose                                                                                                         |
 | ------------------------------ | -- | --------------------------------------------------------------------------------------------------------------- |
-| `src/index.ts`                 | M0 | The public entry: `defineConfig`, `Head`, `raw`, and the types `PageProps`, `LayoutProps`, `Children`           |
+| `src/index.ts`                 | M0 | The public entry: `defineConfig`, `Head`, `raw`, and the types `PageProps`, `LayoutProps`, `Children`, from M15 `Visitor`           |
 | `src/types/index.d.ts`         | M0 | The package's types entry: re-exports the public types and references `runes.d.ts` and `jsx.d.ts`               |
 | `src/types/imports.d.ts`       | M1 | Declares the imports the plugin handles so author code type-checks under `stato check`: `*.css` as a side-effect import, and each asset extension of SPEC.md 15.2 as a module whose default export is the hashed URL string. Added in M1 because `stato check` prints TypeScript's diagnostics, and without it the reference site reports TS2882 for `import "./site.css"` |
 | `src/types/runes.d.ts`         | M0 | Declares the runes as globals so author code type-checks: `$state`, `$derived`, `$effect`, `$client`, `$ref`, `$id`, `$dev`, `$resource`, `$context`, `$use`, `$store`. The whole file is written in M0, because `index.d.ts` references it and `$id` is compiled in M0. A rune declared here before its milestone type-checks and is then refused by the compiler |
@@ -1958,7 +1958,11 @@ the place where they are written.
 | `src/cli/commands/dev.ts`     | M2 | Starts the dev server                                                                                  |
 | `src/cli/commands/preview.ts` | M0 | Serves the output folder at host level 0, 1 or 2 (SPEC.md 19.1)                                                       |
 | `src/cli/commands/explain.ts` | M3 | Prints one component's two variants, markers and captures                                              |
-| `src/cli/commands/look.ts` | M15 | Opens built pages in an installed browser and prints what went wrong |
+| `src/cli/commands/look.ts` | M15 | Opens built pages in an installed browser, or runs a file of visits, and prints what went wrong |
+| `src/cli/inspect.ts` | M15 | What a page and a visit share: listening for problems, waiting for components, their names, pictures |
+| `src/cli/visits.ts` | M15 | Reads a file of visits and runs each: finding a target by its name, mouse and keys, answers to requests |
+| `src/cli/visitor.ts` | M15 | The public types of a visit: `Visitor` and what it needs |
+| `src/cli/keys.ts` | M15 | The keys `press` and `type` know, with their codes |
 | `src/cli/browser.ts` | M15 | Finds the browser, starts it and speaks the DevTools protocol over a pipe |
 | `src/cli/commands/guide.ts` | M15 | Prints a file of `docs/guide/`, and the lists made from them |
 | `src/config/define.ts`        | M0 | `defineConfig` and the config type, one field per option in SPEC.md 5.3, without the `deploy` options. Both `urls` values work from M0 |
@@ -2182,7 +2186,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/dev/browser/tsconfig.json` | M2 | Compiles this folder for the browser with the DOM library. The dev server bundles `client.ts` with esbuild at start and serves it at `/_stato/dev.js` (SPEC.md 18.1) |
 | `src/dev/browser/client.ts` | M2 | The dev client that runs in the browser: keeps the last server HTML, applies the `html` diff, swaps components and stylesheets |
 | `src/dev/browser/patch.ts`, `src/dev/browser/roots.ts` | M11 | The difference of two server HTMLs put on the live DOM, with holes, and the live roots that run or wait. Shared by the dev client and `mount` |
-| `src/dev/browser/look.ts` | M15 | What `stato look` runs in the page: the scroll, what has not started, what is too wide. Here because this folder compiles with the DOM library; the dev client does not import it |
+| `src/dev/browser/look.ts` | M15 | What `stato look` runs in the page: the scroll, what has not started, what is too wide, and for visits what an element is, where to click it and how a field is set. Here because this folder compiles with the DOM library; the dev client does not import it |
 | `src/dev/browser/overlay.ts` | M2 | The error overlay and the `?explain` overlay, in the browser                                                |
 | `src/dev/browser/checks.ts` | M2 | The dev-only run-time checks that emitted code calls (`SS4001` to `SS4006`), and state freezing             |
 | `src/dev/browser/record.ts` | M3 | Records what an instance's client code sets up (listeners, timers, observers, sockets, workers) and undoes it on dispose (SPEC.md 18.3) |
@@ -2285,6 +2289,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/composition.test.ts` | M14 | Components that share a root and live components in branches: what is written on both sides, and every refusal |
 | `test/guide.test.ts`       | M15 | The text of `stato guide`: its size, a page for every code, and that the code it shows compiles or is refused as it says |
 | `test/agent-audit.test.ts` | M15 | What `evals/agents/audit.ts` counts as a breach and as reading the guide |
+| `test/browser/look.spec.ts`, `test/browser/visits.spec.ts` | M15 | `stato look` on a small site, in Chromium: each kind of problem, and each thing a visit can do or be told |
 | `test/check.test.ts`       | M15 | `stato check`: unused modules, all errors at once, the JSON report and a missing install |
 | `test/stores.test.ts` | M6 | Stores by name: options and their refusals, the emitted calls, and the `reflect` script against stored text of every kind |
 | `test/shared-edges.test.ts` | M6 | The refusals and emitted code the reviews of M6 asked for |

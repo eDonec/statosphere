@@ -71,7 +71,7 @@ npx statosphere build
 npx statosphere look
 ```
 
-`check` reports type errors and compiler errors in every module, all at once. `build` also finds what only rendering shows, such as broken links. `look` opens every built page in a browser and reports what goes wrong there: errors, blocked requests, components that did not start. `look /films/` also takes a picture. `npx statosphere explain Counter` prints what a component compiles to.
+`check` reports type errors and compiler errors in every module, all at once. `build` also finds what only rendering shows, such as broken links. `look` opens every built page in a browser and reports what goes wrong there: errors, blocked requests, components that did not start. `look /films/` also takes a picture, and `look visits.ts` runs functions of yours that click, type and check: `browser`. `npx statosphere explain Counter` prints what a component compiles to.
 
 ## Before you write it yourself
 
@@ -90,4 +90,5 @@ StatoSphere has a feature for each of these. Read its topic before you write you
 - A policy for what the page may load, files for the host, a limit on script size: `hosting`
 - Pages that a program writes from stored content, components for several sites: `library`
 - A page that shows blocks as they are edited: `editor`
-- Tests of a component's HTML, its script and what it ships, and a check of the pages in a browser: `testing`
+- Tests of a component's HTML, its script and what it ships: `testing`
+- Clicking and typing on the built pages in a real browser, two tabs, pictures: `browser`

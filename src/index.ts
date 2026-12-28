@@ -1,6 +1,7 @@
 import type { Html } from "./render/html.ts";
 
 export { defineConfig } from "./config/define.ts";
+export type { VisitAnswer, VisitOptions, Visitor, VisitPage, VisitTarget } from "./cli/visitor.ts";
 export type { Config, LibraryConfig, SiteConfig } from "./config/define.ts";
 export { Head } from "./render/head.ts";
 export { raw } from "./render/raw.ts";

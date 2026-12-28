@@ -90,7 +90,7 @@ None in `SPEC.md` 28.1.
 3. **Guide text.** The topics, a page per code, and `test/guide.test.ts`, which compiles what they show.
 4. **Repository.** `AGENTS.md`, the session start, `npm run notes`, the inner loop, `Architecture.md`, `CHANGELOG.md`.
 5. **Exit test.** The task, the runner, the grader. The task says what the product does and nothing about how: it does not ask for the framework's features, forbid workarounds or name the documentation, because the test is of the documentation. The grader looks for them, and the runner reports what each agent read; a trial with one agent, whose troubles are fixed in the guide or in the compiler and never in the prompt; then ten.
-6. **`stato look`.** `src/cli/browser.ts`, `src/cli/commands/look.ts`, `test/browser/look.spec.ts`.
+6. **`stato look`.** `src/cli/browser.ts`, `inspect.ts`, `visits.ts`, `visitor.ts`, `keys.ts`, `src/cli/commands/look.ts`, `test/browser/look.spec.ts`, `test/browser/visits.spec.ts`.
 
 ### The format of the guide
 

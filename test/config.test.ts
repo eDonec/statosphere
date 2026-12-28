@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync 
 import { dirname, join, resolve } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parseCommandLine } from "../src/cli/args.ts";
+import { isVisitsFile, parseCommandLine } from "../src/cli/args.ts";
 import { main } from "../src/cli/main.ts";
 import { loadConfig } from "../src/config/load.ts";
 import { checkFolders, validateConfig } from "../src/config/validate.ts";
@@ -285,6 +285,11 @@ test("flags are parsed", () => {
     positionals: ["/", "/films/"],
     flags: { width: 390 },
   });
+  assert.deepEqual(parseCommandLine(["look", "visits.ts", "theme", "menu", "--report", "json"]), {
+    command: "look",
+    positionals: ["visits.ts", "theme", "menu"],
+    flags: { report: "json" },
+  });
   assert.deepEqual(parseCommandLine(["explain", "Counter"]), {
     command: "explain",
     positionals: ["Counter"],
@@ -342,4 +347,10 @@ test("--help and --version print to standard output and exit with code 0", async
   out.length = 0;
   assert.equal(await main(["--version"], io), 0);
   assert.match(out.join("\n"), /^\d+\.\d+\.\d+$/);
+});
+
+test("a name that ends as a module is a file of visits, and with a slash before it only when there is one", () => {
+  for (const name of ["visits.ts", "tools/a.mts", "../b.js", "./c.mjs"]) assert.equal(isVisitsFile(name), true, name);
+  for (const name of ["/", "films", "/visits.ts", "/en/a.js", "a.tsx", "ts", "feed.xml"]) assert.equal(isVisitsFile(name), false, name);
+  assert.equal(isVisitsFile(fileURLToPath(import.meta.url).replaceAll("\\", "/")), true);
 });

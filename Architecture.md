@@ -36,7 +36,7 @@ Last updated: 2026-12-27.
 
 | Part | Folder | Job |
 | ---- | ------ | --- |
-| CLI | `src/cli/` | Parses the command and flags and runs `build`, `check`, `dev`, `explain`, `guide`, `look` or `preview`, importing only the one asked for. `guide` prints the Markdown of `docs/guide/`, which is in the package. `look` serves the output folder, starts the browser of the computer (`browser.ts`, over a pipe, with an empty profile) and opens four pages at a time in it |
+| CLI | `src/cli/` | Parses the command and flags and runs `build`, `check`, `dev`, `explain`, `guide`, `look` or `preview`, importing only the one asked for. `guide` prints the Markdown of `docs/guide/`, which is in the package. `look` serves the output folder, starts the browser of the computer (`browser.ts`, over a pipe, with an empty profile) and opens four pages at a time in it. With a file it runs the visits in it (`visits.ts`): each export gets a browser context of its own and drives its tabs with real input over the same protocol. `inspect.ts` holds what pages and visits share: listening for problems, waiting for components, pictures |
 | Config | `src/config/` | Bundles `stato.config.ts` with esbuild on its own, validates it and fills the defaults |
 | Router | `src/router/` | Maps files under the pages folder to routes, output files and URLs in both `urls` modes; a `.client.ts` file is never a route; reports `SS2001`; `redirects.ts` checks the `redirects` option and writes the stub of a redirect |
 | TypeScript session | `src/compiler/ts/` | Keeps one project open in the TypeScript compiler; returns syntax trees, batched types, the declarations of names and the walks over a type; answers the type questions the rules ask (`queries.ts`); restarts the compiler once if it dies |

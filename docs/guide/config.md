@@ -62,6 +62,7 @@ npx statosphere check --report json
 npx statosphere build --report json --sourcemap --emit headers,redirects
 npx statosphere preview --level 1
 npx statosphere look / /films/ --width 390
+npx statosphere look visits.ts
 npx statosphere explain Counter
 npx statosphere guide lists
 ```
@@ -70,4 +71,5 @@ npx statosphere guide lists
 - `--config <path>` takes another config file. Its folder is the project folder.
 - On the dev server, `?nojs` after an address shows the page without scripts, and `?explain` what its components ship.
 - `dev` and `preview` run until they are stopped. `check`, `build`, `look` and `explain` end by themselves.
+- `look` with a file runs the visits in it, which click and type: `npx statosphere guide browser`.
 - `preview` listens on port 4173, `dev` on 5173, and `--port` sets another. Both print the address.
