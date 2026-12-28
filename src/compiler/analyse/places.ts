@@ -1,6 +1,6 @@
 import { basename } from "node:path";
-import { type Fact, isFunctionFact } from "./facts.ts";
-import type { Followed, LiveUse, ModulePasses, Slot, Target, Tuck } from "./passes.ts";
+import { type Fact, isFunctionFact, makesLive, withMoves } from "./facts.ts";
+import type { LiveUse, ModulePasses, SitePasses, Slot, Target, Tuck } from "./passes.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
 export interface Place {
@@ -63,19 +63,20 @@ function followSlots(
   return { deep, holds, known, isTucked: (to, prop) => reach(to, prop, new Set()), tucksPages };
 }
 
-export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: Find, followed: ReadonlyMap<string, Followed>): ReadonlyMap<string, Places> {
+export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: Find, { live: followed, contexts }: SitePasses): ReadonlyMap<string, Places> {
   const targetOf = (file: string, target: Target): string | undefined => {
     if ("local" in target) return keyOf(file, target.local);
     const fact = find(target.specifier, target.name, file);
     return fact?.kind === "component" ? keyOf(fact.file, fact.name) : undefined;
   };
-  const isShared = (file: string, { specifier, name }: { specifier: string; name: string }): boolean => {
+  const isShared = (file: string, { specifier, name, consumed = true }: { specifier: string; name: string; consumed?: boolean }): boolean => {
     const fact = find(specifier, name, file);
-    return fact?.kind === "store" || (fact?.kind === "context" && fact.live);
+    return makesLive(fact?.kind === "context" ? withMoves(fact, contexts.get(fact.file)?.get(fact.name)) : fact, consumed);
   };
+  const isFollowed = (file: string, name: string): boolean => contexts.get(file)?.get(name)?.followed === true;
   const inner = new Set<string>();
-  const isLive = (file: string, name: string, { live, uses, handlers }: LiveUse): boolean =>
-    live || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)));
+  const isLive = (file: string, name: string, { live, uses, handlers, contexts: read }: LiveUse): boolean =>
+    live || read.some((context) => isFollowed(file, context)) || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)));
   // A static one passes its children on, and may well give the one element that its parent shares.
   const rootless = new Set([...modules].flatMap(([file, module]) => [...module.rootless].flatMap(([name, use]) => (isLive(file, name, use) ? [keyOf(file, name)] : []))));
   const returned = [...modules].flatMap(([file, module]) => [...module.roots].map(([name, { target }]) => ({ key: keyOf(file, name), to: targetOf(file, target) })));
@@ -114,7 +115,7 @@ export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: F
   }
   for (const key of late) for (const { to } of passes.get(key) ?? []) late.add(to);
   const isMoving = (file: string, name: string, { when }: Pick<Tuck, "when">): boolean =>
-    when.some((origin) => origin.kind === "state" || (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false : isShared(file, origin)));
+    when.some((origin) => origin.kind === "state" || (origin.kind === "context" ? isFollowed(file, origin.name) : (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false : isShared(file, origin))));
   const { deep, holds, known, isTucked, tucksPages } = followSlots(modules, targetOf, isMoving);
   const hideable = new Set<string>(tucksPages ? known : []);
   const renders = new Map<string, (string | undefined)[]>();

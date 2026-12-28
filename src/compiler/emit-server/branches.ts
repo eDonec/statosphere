@@ -53,7 +53,7 @@ export function writeBranch(e: ServerEmit, expression: Node, conditional: Condit
     writeSide(e, side, marker, component);
     e.side = outer;
   });
-  const bare = e.live?.passive(expression) === true ? "$own === undefined" : "false";
+  const bare = e.live?.stillTest(expression) ?? "false";
   const holds = e.live?.holds(expression) === true;
   e.out.insert(e.live?.isInRow(conditional) === true ? "], true)" : holds ? `], false, ${bare}, true)` : bare === "false" ? "])" : `], false, ${bare})`);
 }

@@ -40,14 +40,14 @@ import { buildCaptures, type CapturedFields, checkCaptureTypes, findClientJsx, t
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
-import { type Facts, isFunctionFact, type SharedFact } from "./facts.ts";
+import { type Facts, isFunctionFact, type SharedFact, isFollowed } from "./facts.ts";
 import { delegateLoops, findGiven, findHandlers } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { isInFailedCall, spreadFailure } from "./failed.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
 import { checkLiveProps, explainFollowed, type HeldProps, keepLiveProps, passedTo, type PassSyntax, readLiveProps, resolveProps, setPassive } from "./live-props.ts";
-import { type ChannelWork, readConsumers, resolveShared, sharedNames } from "./shared.ts";
+import { type FieldWork, type ChannelWork, readConsumers, resolveShared, sharedNames } from "./shared.ts";
 import { readStores } from "./stores.ts";
 import { setIds } from "./ids.ts";
 import { type ClientListForm, type ClientListWork, type ListForm, setKeyFixes, setProjections } from "./lists.ts";
@@ -84,7 +84,7 @@ import type {
   TagUse,
   Taken,
 } from "./model.ts";
-import type { Followed } from "./passes.ts";
+import type { ContextMoves, Followed } from "./passes.ts";
 import type { Places } from "./places.ts";
 import { failReact, findReact } from "./react.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
@@ -109,6 +109,8 @@ export interface AnalyseInput {
   part?: string;
   followed?: Followed;
   places?: Places;
+  // What the site's providers do to the contexts of this module.
+  contexts?: ReadonlyMap<string, ContextMoves> | undefined;
   // What `places` says of a row variant, which is analysed on its own.
   hideable?: boolean;
 }
@@ -167,6 +169,12 @@ export interface GivenSyntax {
   value: Node;
 }
 
+// A field of a provider's value that is no `$state`: the browser computes it when a consumer reads it.
+export interface ProvidedSyntax {
+  value: Node;
+  field: FieldWork;
+}
+
 export interface HandlerSyntax {
   attribute: JsxAttribute;
   element: HostElement;
@@ -206,6 +214,7 @@ export interface ComponentSyntax {
   bodyFunctions: BodyFunction[];
   handlers: HandlerSyntax[];
   gives: GivenSyntax[];
+  provided: ProvidedSyntax[];
   givenFor: Map<Given, Node>;
   lifecycle: LifecycleSyntax[];
   bindings: BindingSyntax[];
@@ -535,7 +544,7 @@ export function analyse(input: AnalyseInput): Analysis {
   };
   const finish = (): Analysis => ({
     source: input.tree.text,
-    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], ...work.module },
+    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },
     diagnostics: explainFollowed(work),
     facts: input.facts,
   });
@@ -583,12 +592,11 @@ export function analyse(input: AnalyseInput): Analysis {
     if (parameter !== undefined) props.set(component, parameter);
   }
   run(() => typesStep(work, captureNodes, bindingNodes, props));
-  run(numberMarkers, () => setConditionals(work, names), setProjections, setIslands);
+  run(numberMarkers, () => setConditionals(work, names), setProjections, setPassive, setIslands);
   if (hasErrors(work)) return finish();
   findControls(work, names);
   setInlined(work, names);
   delegateLoops(work);
-  setPassive(work);
   planFlush(work);
   setIds(work);
   return finish();

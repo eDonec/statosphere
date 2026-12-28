@@ -363,7 +363,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeListFunctions(out, component, source);
   writePull(out, component);
   if (flush && !receivesInPlace(component)) writeFlush(out, component, source);
-  writeProviders(out, component);
+  writeProviders(out, component, source);
   if (component.dev) writeChecks(out, component, source);
   writeReceive(out, component, source);
   writeJoin(out, component);

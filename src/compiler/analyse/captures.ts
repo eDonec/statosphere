@@ -58,6 +58,7 @@ import {
   type Work,
 } from "./index.ts";
 import { fieldsOfItems, holdsIsland, namesOfSource } from "./lists.ts";
+import type { ChannelWork } from "./shared.ts";
 import { declaresStore } from "./stores.ts";
 import { innerLoop } from "./markers.ts";
 import type { Capture, ComponentModel, Range, Shape, StateVariable } from "./model.ts";
@@ -336,8 +337,8 @@ function reportJsx(work: Work, component: ComponentWork, root: Node): void {
 // JSX that a handler, an effect or a fetcher would make in the browser. That of a client function is found once the function is known to be one.
 export function findClientJsx(work: Work): void {
   for (const component of liveComponents(work)) {
-    const { handlers, gives, lifecycle } = component.syntax;
-    const roots = [...handlers.map(({ value }) => value), ...gives.map(({ value }) => value), ...lifecycle.map(({ fn }) => fn), ...component.resources.map(({ fn }) => fn.fn)];
+    const { handlers, gives, provided, lifecycle } = component.syntax;
+    const roots = [...handlers.map(({ value }) => value), ...[...gives, ...provided].map(({ value }) => value), ...lifecycle.map(({ fn }) => fn), ...component.resources.map(({ fn }) => fn.fn)];
     for (const root of roots) if (root !== undefined) reportJsx(work, component, root);
   }
 }
@@ -369,6 +370,7 @@ interface Found {
   node: Node | undefined;
   fields?: CapturedFields | undefined;
   state?: StateVariable;
+  channel?: ChannelWork;
 }
 
 function fieldsRead(reads: readonly Read[], depth: number): CapturedFields | undefined {
@@ -589,6 +591,12 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     });
     if (isHeld) syntax.unbounded = true;
   }
+  for (const channel of component.channels) {
+    if (channel.kind !== "context" || channel.followed === undefined) continue;
+    const at = { start: channel.fields[0]?.state?.declaration.start ?? 0, end: channel.fields[0]?.state?.declaration.start ?? 0 };
+    const capture = { scope: "instance" as const, element: undefined, expression: at, reads: [], offset: at.start, shape: "general" as const, pick: undefined, built: true };
+    found.push({ first: Number.POSITIVE_INFINITY, capture, node: undefined, channel });
+  }
   const keep = (entries: Found[], element: Node | undefined): void => {
     entries.sort((a, b) => a.first - b.first);
     entries.forEach((entry, slot) => {
@@ -599,6 +607,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       if (element !== undefined) syntax.captureElements.set(capture, element);
       if (element !== undefined) return;
       if (entry.state !== undefined) entry.state.capture = slot;
+      if (entry.channel !== undefined) entry.channel.capture = slot;
     });
   };
   keep(found, undefined);

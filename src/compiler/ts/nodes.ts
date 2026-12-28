@@ -417,8 +417,8 @@ export function handlerIn(attribute: JsxAttribute, imported: ReadonlySet<string>
   return { written: functions.length > 0, props, functions, unknown, isValue };
 }
 
-// The `on*` props that the client code of a component calls, or that are the handler of a host element, with how each is read.
-export function handlerProps(fn: ComponentFunction): ReadonlyMap<string, string> {
+// The `on*` props that the client code of a component calls, or that are the handler of a host element, with how each is read. The value of a provider is client code where `isLive` says so of its context.
+export function handlerProps(fn: ComponentFunction, isLive: (context: string) => boolean = () => false): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
   if (fn.parameters[0] === undefined) return found;
   const roots = new Set<Node>();
@@ -428,6 +428,17 @@ export function handlerProps(fn: ComponentFunction): ReadonlyMap<string, string>
       const prop = isHostTag(node.parent.parent as JsxTagged) ? handlerAt(value) : undefined;
       if (value !== undefined && prop !== undefined) found.set(prop, unwrapAll(value).getText());
       else if (value !== undefined) roots.add(value);
+    }
+    const context = isTsJsxAttribute(node) && jsxAttributeName(node) === "value" ? providedContext(node.parent.parent as JsxTagged) : undefined;
+    if (context !== undefined && isLive(context.getText())) {
+      const value = attributeValue(node as JsxAttribute);
+      if (value !== undefined) roots.add(value);
+      const literal = value === undefined ? undefined : unwrap(value);
+      for (const entry of literal !== undefined && isObjectLiteralExpression(literal) ? literal.properties : []) {
+        const field = entryOf(entry)?.value;
+        const prop = field === undefined ? undefined : handlerAt(field);
+        if (field !== undefined && prop !== undefined) found.set(prop, unwrapAll(field).getText());
+      }
     }
     if (["$effect", "$client", "$resource"].includes(runeOf(node) ?? "")) roots.add(node);
     return undefined;
@@ -529,6 +540,16 @@ export function jsxTagName(opening: JsxTagged): string {
 export function providedContext(opening: JsxTagged): Node | undefined {
   const { tagName } = opening;
   return isPropertyAccessExpression(tagName) && tagName.name.text === "Provider" ? tagName.expression : undefined;
+}
+
+// Whether a name read here has to be written `name: …` when something else stands for it. A field of a provider is copied without its name.
+export function isShorthandRead(id: Node): boolean {
+  const entry = id.parent;
+  if (!isShorthandPropertyAssignment(entry)) return false;
+  let value: Node = entry.parent;
+  while (isParenthesizedExpression(value.parent)) value = value.parent;
+  const attribute = isJsxExpression(value.parent) ? value.parent.parent : undefined;
+  return attribute === undefined || !isJsxAttribute(attribute) || jsxAttributeName(attribute) !== "value" || providedContext(attribute.parent.parent as JsxTagged) === undefined;
 }
 
 // The host element that is all a provider holds, or the providers directly inside it.

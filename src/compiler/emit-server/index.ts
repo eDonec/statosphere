@@ -1,7 +1,7 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
-import { rangeOf, refusalOf } from "../analyse/index.ts";
+import { isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
 import { initialOf } from "../analyse/resource.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
@@ -25,6 +25,7 @@ import {
   type JsxAttribute,
   type JsxTagged,
   type Node,
+  providedContext,
   runeOf,
   type SourceFile,
   headImportNames,
@@ -35,7 +36,7 @@ import {
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { markerParts, ownTest, rootPart, writeOuter } from "./markers.ts";
+import { markerParts, ownTest, rootPart, writeOuter, stillParameter, stillTest } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -158,7 +159,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const root = roots.get(node.getStart());
       if (root === undefined || !root.rootless || !isAt(node, root.root)) return undefined;
       const ids = root.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
-      return { ids: [root.id, ...ids].join(" "), pieces: rootPart(out, helpers, root, source) };
+      return { ids: [root.id, ...ids].join(" "), still: root.passive ? stillTest(root) : undefined, pieces: rootPart(out, helpers, root, source) };
     },
     skipsHandlers(opening: JsxTagged): boolean {
       const at = opening.getStart();
@@ -190,7 +191,10 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       if (isPassed(component, element.marker)) return undefined;
       return markerParts(out, helpers, component, element, source).slice(0, 1);
     },
-    passive: (node: Node) => ownerAt(node)?.passive === true,
+    stillTest(node: Node) {
+      const component = ownerAt(node);
+      return component?.passive === true ? stillTest(component) : undefined;
+    },
     island: (opening: JsxTagged) => (roots.get(opening.getStart())?.island ?? "never") !== "never",
     provided(node: Node): readonly string[] {
       const root = roots.get(node.getStart());
@@ -279,11 +283,14 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
     return `$ctx.used($file)${taken.length === 0 || at === undefined ? "" : `, $takes({ ${takes} }, $file, ${positionOf(at)})`}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
+  let resting = false;
   for (const fn of components) {
     const component = liveStarts.get(fn.getStart());
     const island = component?.island;
     const own = component !== undefined && (component.receives.length + component.takes.length > 0 || component.inRows) ? `, $own?: string${component.late ? ", $got = true" : ""}` : "";
-    const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(island)}`;
+    const still = component === undefined ? "" : stillParameter(component, (name) => component.channels.find((channel) => channel.name === name)?.context ?? name);
+    if (still !== "") resting = true;
+    const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(island)}${still}`;
     const params = fn.parameters;
     const first = params[0];
     if (first?.dotDotDotToken !== undefined) {
@@ -336,9 +343,17 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     treeOf: (path) => (path === file ? tree : input.treeOf(path)),
     emitNode: (node) => emitNode(node),
     givenFor: new Set(),
+    stillOf(opening) {
+      const name = providedContext(opening);
+      if (name === undefined || input.model?.follows.includes(name.getText()) !== true) return undefined;
+      const component = input.model.components.find(({ live, root }) => live && isWithin(root, rangeOf(opening)));
+      const provides = component?.channels.some(({ kind, context }) => kind === "provider" && context === name.getText()) === true;
+      return component === undefined || !provides ? "true" : component.passive ? stillTest(component) : undefined;
+    },
     functions: new Set(input.model?.functions),
   };
   if (input.model?.components.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
+  if (resting) e.helpers.add("$rests");
   if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
   if (input.model?.components.some(({ reflects }) => reflects.length > 0)) e.helpers.add("$reflects");
   if (input.model?.components.some(({ island }) => island !== "never")) e.helpers.add("$island");

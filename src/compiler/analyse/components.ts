@@ -98,6 +98,7 @@ function emptySyntax(): ComponentSyntax {
     bodyFunctions: [],
     handlers: [],
     gives: [],
+    provided: [],
     givenFor: new Map(),
     lifecycle: [],
     bindings: [],

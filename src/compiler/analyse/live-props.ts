@@ -1,4 +1,4 @@
-import { readsBuiltContext } from "./shared.ts";
+import { holdsFunction, readsBuiltContext } from "./shared.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1141 from "../diagnostics/ss1141.ts";
 import {
@@ -17,7 +17,7 @@ import {
   isLiteralInitialiser,
   isObjectBindingPattern,
   isPropertyAccessExpression,
-  isShorthandPropertyAssignment,
+  isShorthandRead,
   isStringLiteral,
   type JsxAttribute,
   type JsxSpreadAttribute,
@@ -37,7 +37,7 @@ import { refuseBuildAttribute } from "./bindings.ts";
 import { failNames, isFailedTag } from "./failed.ts";
 import { attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
-import { splitFollowed } from "./facts.ts";
+import { type SharedFact, splitFollowed } from "./facts.ts";
 import type { StateVariable } from "./model.ts";
 import type { Follow } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
@@ -87,9 +87,12 @@ function propsRead(work: Work, fn: ComponentFunction): string[] {
   return [...found];
 }
 
+const handlersOf = (work: Work, fn: ComponentFunction): readonly string[] =>
+  [...handlerProps(fn, (context) => work.shared.get(context)?.kind === "context" && (work.shared.get(context) as SharedFact & { kind: "context" }).live).keys()];
+
 function readTaken(work: Work, component: ComponentWork): void {
   const { fn, syntax } = component;
-  const props = new Set([...handlerProps(fn).keys(), ...splitFollowed(givenTo(work, fn)).handlers]);
+  const props = new Set([...handlersOf(work, fn), ...splitFollowed(givenTo(work, fn)).handlers]);
   for (const attribute of jsxOpenings(fn).flatMap(({ attributes }) => attributes.properties.filter(isJsxAttribute))) {
     const attached = isHostElement(work.tags, attribute.parent.parent as JsxTagged) && isHandlerName(jsxAttributeName(attribute)) ? handlerAt(attributeValue(attribute)) : undefined;
     if (attached !== undefined) props.add(attached);
@@ -136,7 +139,7 @@ export function isGiven(work: Work, component: ComponentWork, attribute: JsxAttr
 
 export function readLiveProps(work: Work): void {
   if (work.input.part === undefined) {
-    for (const { fn } of work.components) for (const prop of handlerProps(fn).keys()) refuseDefault(work, fn, prop);
+    for (const { fn } of work.components) for (const prop of handlersOf(work, fn)) refuseDefault(work, fn, prop);
     for (const component of liveComponents(work)) readTaken(work, component);
   }
   const inRow = work.input.part !== undefined;
@@ -245,7 +248,7 @@ function noteTaken(work: Work, taken: TakenWork, read: Node, id: Node): void {
   if (assignment !== undefined) {
     refuse(work, assignment, `An assignment to the handler \`${taken.prop}\``, "The handler belongs to the parent, which gives it once.", `Choose at the call instead: keep the choice in a \`$state\`, and write \`onClick={() => (own ? … : ${taken.prop}?.())}\`.`);
   }
-  taken.reads.push({ range: rangeOf(read), shorthand: isShorthandPropertyAssignment(read.parent) });
+  taken.reads.push({ range: rangeOf(read), shorthand: isShorthandRead(read) });
 }
 
 export function checkLiveProps(work: Work, names: Names): void {
@@ -327,7 +330,7 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
         attribute,
         `State that reaches the prop \`${name}\` of \`<${tag}>\` by a way the compiler does not follow`,
         "It follows a value from `$state`, `$derived`, a resource, a store, a live context or a live prop, by the name it has in this component.",
-        `Name the value first, \`const ${name} = $derived(${value.replace(/^\{|\}$/g, "")});\`, and pass \`${name}={${name}}\`.`,
+        isHandlerName(name) ? `Write a function in place, which calls it when the event comes: \`${name}={() => ${value.replace(/^\{|\}$/g, "")}?.()}\`.` : `Name the value first, \`const ${name} = $derived(${value.replace(/^\{|\}$/g, "")});\`, and pass \`${name}={${name}}\`.`,
       );
     }
   }
@@ -420,6 +423,10 @@ export function setPassive(work: Work): void {
   for (const component of liveComponents(work)) {
     component.inRows = (keepsInstance(component.fn) || component.channels.length > 0) && !("what" in rowRoot(component.fn)) && !readsBuiltContext(work, component.fn);
     const { receives, takes, states, handlers, effects, clients, projections, lists, refs, resources, channels } = component;
-    component.passive = component.core === undefined && !component.rootless && receives.length + takes.length > 0 && states.every(isLive) && handlers.every(({ source }) => source.kind === "given") && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, projections, lists, resources, channels].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0);
+    const follows = channels.filter(({ followed }) => followed !== undefined);
+    component.passive = component.core === undefined && receives.length + takes.length + follows.length > 0 && states.every((state) => isLive(state) || follows.some(({ fields }) => fields.some((field) => field.state === state))) && follows.length === channels.length && component.syntax.provided.every(({ value }) => !holdsFunction(value)) && handlers.every(({ source }) => source.kind === "given") && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, projections, lists, resources].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0);
+    if (!component.passive) continue;
+    component.captures = component.captures.filter(({ slot, scope }) => scope !== "instance" || !channels.some(({ capture }) => capture === slot));
+    for (const channel of channels) channel.capture = undefined;
   }
 }

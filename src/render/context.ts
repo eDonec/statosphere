@@ -39,6 +39,8 @@ interface Provided {
   readonly value: unknown;
   readonly load: string | undefined;
   readonly outside: boolean;
+  // Its value stays as the build wrote it, so the browser has no provider here.
+  readonly still?: boolean;
   readonly above: Provided | undefined;
 }
 
@@ -215,11 +217,11 @@ export function $x(name: string, id: string | undefined, ...fallback: readonly u
   return new Context(name, id, fallback);
 }
 
-export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string): Part {
+export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string, still = false): Part {
   const provided = contextOf(context, "What stands before `.Provider`", file, position);
   const { load } = frameOf(ctx);
   if (typeof html === "string") return html;
-  return (at, out) => add(html, provide(at, { context: provided, value, load, outside: false }), out);
+  return (at, out) => add(html, provide(at, { context: provided, value, load, outside: false, still }), out);
 }
 
 export function $o(contexts: readonly Context[], { html }: Html): Html {
@@ -230,12 +232,13 @@ export function $o(contexts: readonly Context[], { html }: Html): Html {
 function isOpen({ scopes, provided }: Frame, id: string): boolean {
   for (let at = scopes; at !== undefined; at = at.above) if (at.ids.includes(id)) return true;
   let found = provided;
-  while (found !== undefined && found.context.id !== id) found = found.above;
+  while (found !== undefined && (found.context.id !== id || found.still === true)) found = found.above;
   return found?.outside === false;
 }
 
 // A component with no element of its own: its template, its children, and where the same scope is open around it, the template that ends it.
-export function $anchor(names: string, attributes: Html, { html }: Html): Html {
+export function $anchor(names: string | undefined, attributes: Html, { html }: Html): Html {
+  if (names === undefined) return new Html(html);
   const ids = names.split(" ");
   return new Html((at, out) => {
     const frame = frameOf(at);
@@ -247,14 +250,25 @@ export function $anchor(names: string, attributes: Html, { html }: Html): Html {
   });
 }
 
+const providerOf = (ctx: RenderContext, wanted: Context): Provided | undefined => {
+  let found = frameOf(ctx).provided;
+  while (found !== undefined && found.context !== wanted) found = found.above;
+  return found;
+};
+
+// Whether a reader here gets a value that never changes: that of a provider that follows nothing, or the fallback.
+export function $rests(ctx: RenderContext, context: Context): boolean {
+  const found = providerOf(ctx, context);
+  return found === undefined || found.outside || found.still === true;
+}
+
 export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string): unknown {
   const wanted = contextOf(context, "The argument of `$use`", file, position);
   const frame = frameOf(ctx);
-  let found = frame.provided;
-  while (found !== undefined && found.context !== wanted) found = found.above;
+  const found = providerOf(ctx, wanted);
   const at = { file, start, end };
   if (found !== undefined && !found.outside) {
-    if (wanted.id !== undefined && found.load !== undefined) {
+    if (wanted.id !== undefined && found.load !== undefined && found.still !== true) {
       const args = [frame.names?.name ?? "A component", wanted.name, found.load.startsWith("media:") ? `load={{ media: "${found.load.slice(6)}" }}` : `load="${found.load}"`] as const;
       reportOnce(ctx, { ...at, code: ss2030.code, severity: ss2030.severity, message: ss2030.message(...args), fix: ss2030.fix(...args) });
     }

@@ -68,6 +68,8 @@ export interface ServerEmit {
   emitNode(node: Node): void;
   // The functions of the browser that the build writes as `$given`.
   givenFor: Set<Node>;
+  // Of a provider of a context that follows state elsewhere: when its own value stays as the build wrote it.
+  stillOf(opening: JsxTagged): string | undefined;
   functions: ReadonlySet<string>;
 }
 
@@ -78,14 +80,14 @@ export interface LiveParts {
   // Writes the attributes of the live component that returns this tag as its root.
   core(opening: JsxTagged): (() => void) | undefined;
   // The ids and the attributes of the template that stands before what a component with no element of its own returns.
-  anchor(node: Node): { ids: string; pieces: readonly Piece[] } | undefined;
+  anchor(node: Node): { ids: string; still: string | undefined; pieces: readonly Piece[] } | undefined;
   skipsHandlers(opening: JsxTagged): boolean;
   island(opening: JsxTagged): boolean;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
   isSettled(attribute: JsxAttribute): boolean;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   rowMark(opening: JsxTagged): readonly Piece[] | undefined;
-  passive(node: Node): boolean;
+  stillTest(node: Node): string | undefined;
   provided(root: Node): readonly string[];
   projection(expression: Node): [Projection, number] | undefined;
   clientList(expression: Node): ClientList | undefined;
@@ -203,7 +205,7 @@ function writeJsx(e: ServerEmit, node: JsxNode, first: readonly Piece[]): void {
   const anchor = e.live?.anchor(node);
   if (anchor !== undefined) {
     e.helpers.add("$anchor");
-    e.out.insert(`$anchor(${literal(anchor.ids)}, `);
+    e.out.insert(`$anchor(${anchor.still === undefined ? "" : `${anchor.still} ? undefined : `}${literal(anchor.ids)}, `);
     writeCall(e, "$h", anchor.pieces);
     e.out.insert(", ");
   }
@@ -680,7 +682,8 @@ function writeProvider(e: ServerEmit, opening: JsxTagged, children: readonly Chi
   const pieces: Piece[] = [];
   childrenPieces(e, children, pieces, undefined);
   writeCall(e, "$h", pieces);
-  e.out.insert(`, $file, ${positionOf(opening.tagName)})`);
+  const still = e.stillOf(opening);
+  e.out.insert(`, $file, ${positionOf(opening.tagName)}${still === undefined ? "" : `, ${still}`})`);
 }
 
 function flatten(children: readonly Child[]): Child[] {

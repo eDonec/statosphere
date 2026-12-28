@@ -8,7 +8,7 @@ import { copiesAround, sharedLoop, sideTest, writeConditionalBlock } from "./bra
 import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 import { keptStates } from "./resource.ts";
-import { holdsInstances, keepsSends, liveReads, pulls, sends, sharedReads, writeSeen, writeSends } from "./shared.ts";
+import { holdsInstances, keepsSends, liveReads, pulls, sends, sharedReads, writeSeen, writeSends, writeTold } from "./shared.ts";
 import { writeClientList, writeProjection } from "./lists.ts";
 
 const valueSlot = "\u0000";
@@ -188,6 +188,7 @@ export function writeBlocks(out: Splice, component: ComponentModel, source: stri
 function writePass(out: Splice, component: ComponentModel, source: string, depth: string): void {
   if (component.dev) writeFreeze(out, component, depth, [...sharedReads(component), ...component.states.filter(({ origin, local }) => origin === "live" && local !== undefined)]);
   if (pulls(component) && !isReentrant(component)) writeSeen(out, component, depth);
+  writeTold(out, component, depth);
   if (hasDirty(component)) out.insert(`${depth}const $mask = $dirty;\n${depth}$dirty = 0;\n`);
   for (const derived of component.derived) if (derived.shared.length > 0) out.insert(`${depth}$c_${derived.names[0]} = 0;\n`);
   writeBlocks(out, component, source, component.flush.blocks, "$mask", depth);

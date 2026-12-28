@@ -124,6 +124,22 @@ export function Adder() {
 export function Shown() {
   return <output class="shown">{cart.count}</output>;
 }
+const Menu = $context<{ open: boolean; onOpenChange?: (open: boolean) => void }>({ open: false });
+function Held({ open, onOpenChange, children }: { open: boolean; onOpenChange?: (open: boolean) => void; children?: JSX.Element }) {
+  return <Menu.Provider value={{ open, onOpenChange }}>{children}</Menu.Provider>;
+}
+function HeldState() {
+  const menu = $use(Menu);
+  return <i class="held-state">{String(menu.open)}</i>;
+}
+function HeldButton() {
+  const menu = $use(Menu);
+  return <button class="held-button" onClick={() => menu.onOpenChange?.(!menu.open)}>toggle</button>;
+}
+export function Holder({ note }: { note: string }) {
+  let open = $state(false);
+  return <section class="holder"><h3>{note}</h3><Held open={open} onOpenChange={(next) => (open = next)}><b>{note}</b><HeldButton /><HeldState /></Held></section>;
+}
 `,
 };
 

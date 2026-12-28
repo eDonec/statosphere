@@ -1527,6 +1527,30 @@ export function Footer() {
 - `$use` with no provider above and no fallback fails the build with the component stack (`SS2050`).
 - If client code reads a field of a context value, that field is captured like a prop.
 
+#### A build-time context that follows state
+
+A value that follows state is followed by the consumers, as a prop is. The author writes nothing for it:
+
+```tsx
+export const Bar = $context<{ value: number }>({ value: 0 });
+
+export function Progress({ value, children }: { value: number; children: Children }) {
+  return <div role="progressbar"><Bar.Provider value={{ value }}>{children}</Bar.Provider></div>;
+}
+
+export function Value() {
+  const bar = $use(Bar);
+  return <span>{bar.value}</span>;
+}
+```
+
+- A context follows when some provider of it in the site has a value that reads state, a derived constant, a live prop, a handler a parent gives, a store, a resource, a live context or another context that follows, outside JSX. The compiler finds those providers, as it finds the parents of a live prop ([8.12](#812-live-props)). A context that no provider makes follow compiles as before.
+- It then has the forms and the browser code of a live context ([13.2](#132-live-context)): the value that follows is an object literal (`SS1400`), and a live consumer reads `const bar = $use(Bar)` and `bar.field`. A pattern and any other use of `bar` are refused ([section 26](#26-milestones)).
+- Its fields are read-only for consumers (`SS1401`), a `$state` of the provider included.
+- A consumer whose nearest provider follows nothing, or that has none and reads the fallback, keeps those values. If its only client code is what [8.12](#812-live-props) allows for an instance with no script, it is written with no marker and no script; otherwise the fields it reads are captured. The same holds for a provider that is given build-time values: its use ships nothing.
+- `SS2030` holds for a provider that follows state and not for one that does not.
+- Such a context is a build-time context for a client-list row, where it is refused.
+
 ### 13.2 Live context
 
 For components that share state because one contains the other:
@@ -1561,7 +1585,9 @@ export function SizePicker() {
 ```
 
 - The context is declared live, so a consumer compiles without knowing its provider.
-- The provider's `value` must be an object literal whose properties are `$state` variables of the provider, `{ size }` or `{ size: chosen }` (`SS1400`). A component provides each live context once.
+- The provider's `value` must be an object literal, with a name for each field and no spread (`SS1400`). A component provides each live context once.
+- A field that is a `$state` variable of the provider, `{ size }` or `{ size: chosen }`, is read and assigned by consumers. A field that is any other expression, such as a live prop, a derived constant, a handler prop, a function of the component or a value of the build, is client code of the provider, with the captures of [8.8](#88-captures), and is read-only: an assignment to a field that some provider in the site gives this way is `SS1401`. This is how a component is controlled by its parent: `value={{ open, onOpenChange }}`, where the consumer calls `menu.onOpenChange?.(!menu.open)`.
+- A read-only field is computed when a consumer reads it. Consumers are told when the state it reads has changed, after the provider's own flush. A handler is `undefined` in the browser where the parent gives none. A function in a field updates the page of its own component when it is called, as one given to a child does.
 - The consumer writes `const config = $use(Config)` and reads `config.field`. A pattern and any other use of `config` are refused ([section 26](#26-milestones)).
 - A component that uses a live context it also provides reads the outer provider. A component inside the provider's root but outside its `Provider` element has no provider (`SS2050`), even when an outer one exists, because the browser finds a provider with `closest`.
 - Consumers read fields as bindings and may assign them. An assignment flushes the component that made it at the end of the run ([8.11](#811-flush-timing)), then the provider and every other consumer in the order they attached. A consumer writes its bindings, branches and client lists on the context once at attach, before its listeners and with no effect.
@@ -2182,7 +2208,8 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1311` | A component in a client-list row calls `$client`, whose body has no cleanup                        |
 | `SS1312` | A client list inside a client-list row                                                            |
 | `SS1320` | Retired, never reused: a side may hold what other components bind, and first values that wait ([8.7](#87-conditional-rendering)) |
-| `SS1400` | A live context value is not an object literal of the provider's state                             |
+| `SS1400` | The value of a context that holds or follows state is not an object literal                       |
+| `SS1401` | A read-only field of a context assigned by a consumer                                             |
 | `SS1410` | `use` on the root of a live component                                                             |
 | `SS1420` | A persisted store without a `key`                                                                 |
 | `SS1900` | Code that is valid but in a form this version does not compile. The message names the form and the fix names one that compiles. Every refusal "by position" of this document has this code |
@@ -2509,7 +2536,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 - A handler given to a component in a client-list row, one given outside a component function, a default of a handler or an assignment to it, a call of it by the build, a `refresh` inside a condition, and a client function under a prop whose name does not start with `on`.
 - A spread that holds a live prop: before another spread, after an attribute of the same name, in a client-list row, on a tag held in a variable whose elements treat the name differently, or where the prop is `children`, `srcdoc`, the source of a `<script>`, the `value` of a `<select>`, `<textarea>` or file input, or a `class` or `style` that is not a string.
 - `load` on the component a live component returns.
-- `$context`, `$context.live`, `$use` and `$store` outside the forms of [section 13](#13-shared-state), a live context read through a pattern, and a use of a store or of a live context in a component other than `name.field`, one read through `import * as` included. A `const` at module scope that only gives a store or a context another name, and an `export { cart }` of an imported one, stand for it. A store held in an object at module scope is not seen: a component that reads it there gets its build-time value.
+- `$context`, `$context.live`, `$use` and `$store` outside the forms of [section 13](#13-shared-state), a live context or a context that follows state read through a pattern, and a use of a store or of such a context in a component other than `name.field`, one read through `import * as` included. A `const` at module scope that only gives a store or a context another name, and an `export { cart }` of an imported one, stand for it. A store held in an object at module scope is not seen: a component that reads it there gets its build-time value.
 - On a component in a client-list row: children, JSX in a prop, a spread, `load`, a build-time context, and a component that has a branch (a `hidden` attribute does the same), another component, a `ref`, a `use` or another statement before its `return`, a rest element in the props of one that starts work, a derived constant read in the initialiser of a `$state`, that does not return one host element, or that has a `<tr>`, `<td>`, `<th>` or `<col>` without the parent the HTML parser would add, and a store of its own module that its code reaches. An `export default` function with no name is not a component outside a page, so a row cannot use it.
 - A default of a live prop that is not a literal.
 
@@ -2904,4 +2931,8 @@ The owner asked on 2026-12-28 for components in the shape of a library such as s
 
 - **A provider as the root.** The mark is an empty `<template>` before the children ([7.1](#a-provider-as-the-root)). A comment would escape `:first-child`, but a host may drop comments, which breaks principle 1, and every lookup of a root would need a second form. An attribute on the first child would leave the page with that child when a branch hides it.
 - **The end of a scope** is written only where the same scope is open around it, because only there can a lookup go wrong.
+- **Fields that are not state** are getters in the provider ([13.2](#132-live-context)). A copy in each consumer would need the provider to push, and a list of what each consumer reads.
+- **An assignment to a read-only field is an error for the whole site**, when any provider gives the field so. A consumer cannot know which provider is around it, and the assignment would be lost under one of them.
+- **A build-time context that follows state** becomes a live one for the compiler ([13.1](#131-build-time-context)). It was silent before: the consumer kept the first value. To refuse it would have been the other way, but a component library cannot know whether a page gives it state.
+- **The whole value and patterns** stay refused where a context follows. The browser would compare a new object at each change, and a name taken out of it would keep the first value.
 - **One host element in a provider is the root**, since that element is already where an author expects the instance to be, and it costs nothing.

@@ -1,6 +1,6 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { markerOf } from "../analyse/ids.ts";
-import type { Capture, ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
+import type { Channel, Capture, ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { literal, type Piece } from "./jsx.ts";
 
@@ -61,12 +61,25 @@ export function markerParts(
 }
 
 export function ownTest(component: ComponentModel): string {
-  if (component.passive) return "$own === undefined ? undefined : ";
+  if (component.passive) return `${stillTest(component)} ? undefined : `;
   return component.inRows ? '$own === "" ? "" : ' : "";
 }
 
+const isOwned = ({ receives, takes }: ComponentModel): boolean => receives.length + takes.length > 0;
+
+export const followedContexts = ({ channels }: ComponentModel): Channel[] => channels.filter(({ kind, followed }) => kind === "context" && followed !== undefined);
+
+// Whether nothing that this instance follows can change: the parameter `$still` holds it where contexts are part of the answer.
+export const stillTest = (component: ComponentModel): string => (followedContexts(component).length > 0 ? "$still" : "$own === undefined");
+
+export function stillParameter(component: ComponentModel, contextOf: (name: string) => string): string {
+  if (!component.passive || followedContexts(component).length === 0) return "";
+  const tests = followedContexts(component).map(({ name }) => `$rests($ctx, ${contextOf(name)})`);
+  return `, $still = ${[...(isOwned(component) ? ["$own === undefined"] : []), ...tests].join(" && ")}`;
+}
+
 function unmarkedTest(component: ComponentModel): string | undefined {
-  if (component.passive) return "$own === undefined";
+  if (component.passive) return stillTest(component);
   return component.inRows ? '$own === ""' : undefined;
 }
 
@@ -81,13 +94,14 @@ function unless(out: Splice, test: string, part: Piece): Piece {
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   const unmarked = unmarkedTest(component);
+  const scopes = ` data-x="${ids.join(" ")}"`;
   const root = (): void => {
     writeRoot(out, helpers, component, source, "$c");
     out.insert(")");
   };
   return [
     unmarked === undefined ? root : unless(out, unmarked, root),
-    ids.length === 0 ? "" : ` data-x="${ids.join(" ")}"`,
+    ids.length === 0 ? "" : unmarked === undefined ? scopes : unless(out, unmarked, scopes),
     ...(component.receives.length + component.takes.length === 0 ? [] : [() => out.insert('$own ?? ""')]),
   ];
 }
@@ -103,11 +117,22 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
   out.insert(")");
 }
 
+// The fields a reader needs where the provider around it follows nothing and so has no script.
+function writeResting(out: Splice, helpers: Set<string>, { name, context, fields }: Channel): void {
+  helpers.add("$rests");
+  out.insert(`$rests($ctx, ${context}) ? { ${fields.map((field) => `${field.name}: ${name}?.${field.name}`).join(", ")} } : null`);
+}
+
 function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel, source: string, helper: "$c" | "$q"): void {
   const captures = component.captures.filter((capture) => capture.scope === "instance").sort((a, b) => a.slot - b.slot);
   out.insert(`${helper}($ctx, ${literal(component.id)}, $file, [`);
   captures.forEach((capture, index) => {
     if (index > 0) out.insert(", ");
+    const channel = component.channels.find((found) => found.capture === capture.slot);
+    if (channel !== undefined) {
+      writeResting(out, helpers, channel);
+      return;
+    }
     const state = component.states.find((s) => s.capture === capture.slot);
     const held = state && component.bindings.find((binding) => binding.held?.local === state.local)?.held;
     if (held !== undefined && source.slice(capture.expression.start, capture.expression.end) !== held.text) out.insert(`${held.text} ?? null`);

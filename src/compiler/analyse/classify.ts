@@ -25,6 +25,7 @@ import {
   isPrefixUnaryExpression,
   isPropertyAssignment,
   isShorthandPropertyAssignment,
+  isShorthandRead,
   isSpreadAssignment,
   isSpreadElement,
   isVariableDeclaration,
@@ -74,7 +75,7 @@ import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.
 import { partForm } from "./parts.ts";
 import { heldBy, isGiven, isState, passOf } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
-import { isProviderValue } from "./shared.ts";
+import { checkBuiltProvider, isProviderValue, settleProvided } from "./shared.ts";
 import { accessOf } from "./state.ts";
 import { isHostElement } from "./tags.ts";
 
@@ -82,6 +83,7 @@ export type Region =
   | { kind: "handler"; handler: HandlerSyntax; node: Node; nested: boolean }
   | { kind: "handler-value"; handler: HandlerSyntax }
   | { kind: "given"; given: GivenSyntax; nested: boolean }
+  | { kind: "provided"; nested: boolean }
   | { kind: "lifecycle"; entry: LifecycleSyntax; nested: boolean }
   | { kind: "function"; fn: BodyFunction; nested: boolean }
   | { kind: "jsx"; expression: JsxExpression; nested: boolean }
@@ -253,6 +255,7 @@ export function regionOf(component: ComponentWork, node: Node): Region {
     if (handler !== undefined && isFunctionLike(current)) return { kind: "handler", handler, node: current, nested };
     const given = syntax.gives.find(({ value }) => value === current);
     if (given !== undefined) return { kind: "given", given, nested };
+    if (syntax.provided.some(({ value }) => value === current)) return { kind: "provided", nested };
     const entry = syntax.lifecycle.find((l) => l.fn === current);
     if (entry !== undefined) return { kind: "lifecycle", entry, nested };
     const own = functionsOf(component).find((f) => f.fn === current);
@@ -278,7 +281,7 @@ export function regionOf(component: ComponentWork, node: Node): Region {
 // Code that runs in the browser only: a binding and a derived constant also run in the build.
 export function isClientCode(region: Region): boolean {
   if (region.kind === "function") return region.fn.client;
-  return region.kind === "handler" || region.kind === "handler-value" || region.kind === "given" || region.kind === "lifecycle";
+  return region.kind === "handler" || region.kind === "handler-value" || region.kind === "given" || region.kind === "provided" || region.kind === "lifecycle";
 }
 
 // The binding or branch of a JSX expression whose client code holds this node.
@@ -523,7 +526,7 @@ function markClientCode(work: Work, component: ComponentWork, names: Names, inRo
     if (own?.kind === "function") markFunction(own.fn);
     else queue.push(value);
   }
-  for (const { value } of syntax.gives) queue.push(value);
+  for (const { value } of [...syntax.gives, ...syntax.provided]) queue.push(value);
   for (const entry of syntax.lifecycle) queue.push(entry.fn);
   for (const { fn } of component.resources) queue.push(fn.fn);
   if (inRow) queue.push(...syntax.initials.values());
@@ -542,7 +545,7 @@ function markClientCode(work: Work, component: ComponentWork, names: Names, inRo
         markFunction(own.fn);
       } else if (own.kind === "derived" && !isPureWrite(id)) {
         const { derived } = own;
-        const read = { range: rangeOf(id), name: derived.names.indexOf(id.text), shorthand: isShorthandPropertyAssignment(id.parent) && !isBindingEntry(work, id.parent) };
+        const read = { range: rangeOf(id), name: derived.names.indexOf(id.text), shorthand: isShorthandRead(id) && !isBindingEntry(work, id.parent) };
         derived.reads = [...derived.reads, read];
         const argument = syntax.derivedCalls.get(derived)?.arguments[0];
         if (argument !== undefined) queue.push(argument);
@@ -635,8 +638,9 @@ function formOf<T>(component: ComponentWork, expression: JsxExpression, read: ()
 export function classify(work: Work, names: Names): void {
   for (const component of liveComponents(work)) attempt(() => {
     const { syntax } = component;
-    const reads = ownReads(component, names);
     settleMasks(component, names);
+    settleProvided(work, component, names);
+    const reads = ownReads(component, names);
     if (work.input.part !== undefined) {
       partForm(work, component, names);
     }
@@ -656,7 +660,8 @@ export function classify(work: Work, names: Names): void {
       }
       if (expression.expression === undefined) return;
       if (jsxPlace(work, expression) === "component-attribute") {
-        if (!isProviderValue(work, expression.parent as JsxAttribute)) passes.add((expression.parent as JsxAttribute).parent.parent as JsxTagged);
+        if (isProviderValue(work, expression.parent as JsxAttribute)) checkBuiltProvider(work, component, names, expression.parent as JsxAttribute);
+        else passes.add((expression.parent as JsxAttribute).parent.parent as JsxTagged);
         return;
       }
       const readsOf = (nodes: readonly Node[]): number =>

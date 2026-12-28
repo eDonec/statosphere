@@ -6,6 +6,7 @@ import { needsFlush } from "./flush.ts";
 import { partImports } from "./parts.ts";
 import { pauses } from "./effects.ts";
 import { copyWithStores, helperImport, storeHelpers } from "./stores.ts";
+import { storesValues } from "./shared.ts";
 import { fillsText } from "./lists.ts";
 
 export const devModule = "stato:dev";
@@ -45,7 +46,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   out.insert(helperImport("pause", { pause: live.some(pauses) }));
   out.insert(helperImport("context", { consume: channels.some(({ kind }) => kind === "context"), provide: provides }));
   out.insert(helperImport("context-scopes", { scope: live.some(({ rootless }) => rootless) }));
-  out.insert(storeHelpers(model.stores, provides));
+  out.insert(storeHelpers(model.stores, live.some(storesValues)));
   if (live.length === 0 && model.clientScope.length === 0) {
     let start = 0;
     for (const { call } of [...model.contexts].sort((one, other) => one.call.start - other.call.start)) {

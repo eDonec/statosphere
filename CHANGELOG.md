@@ -5,6 +5,8 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 ## Unreleased
 
 - A live component may return a context provider: `return <Menu.Provider value={{ open }}>{children}</Menu.Provider>`. It adds no element to the page. Such roots nest, stand beside each other and in a branch. It was `SS1001`.
+- A field of a live provider may be any expression: a prop that follows state, a `$derived`, a handler prop, a function. It is read-only for readers, and an assignment is `SS1401`. It was `SS1400`.
+- A value of a `$context` that follows state is followed by its readers. They kept the first value before, with no error. The value is then an object literal, read as `name.field`: a pattern, a bare `name` and another form of value, which compiled, are now errors in such a site.
 
 ## 0.4.0 (2026-12-28)
 

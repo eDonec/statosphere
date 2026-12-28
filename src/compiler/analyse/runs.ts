@@ -29,7 +29,7 @@ import {
   isPropertyDeclaration,
   isLiteralInitialiser,
   isReturnStatement,
-  isShorthandPropertyAssignment,
+  isShorthandRead,
   isTryStatement,
   isVariableDeclaration,
   isVariableDeclarationList,
@@ -270,7 +270,7 @@ function clientRoots(component: ComponentWork): Node[] {
   const { syntax } = component;
   return [
     ...syntax.handlers.flatMap((handler) => (handler.value === undefined ? [] : [unwrap(handler.value)])),
-    ...syntax.gives.map(({ value }) => value.parent),
+    ...[...syntax.gives, ...syntax.provided].map(({ value }) => value.parent),
     ...syntax.lifecycle.map((entry) => entry.fn),
     ...functionsOf(component).filter((fn) => fn.client).map((fn) => fn.fn),
   ];
@@ -442,7 +442,7 @@ function setWrappers(component: ComponentWork, names: Names): void {
   for (const [fn, ids] of uses) {
     const entry = component.clientFunctions.find((client) => client.name === fn.name);
     if (entry === undefined || fn.run === 0 || fn.settles) continue;
-    entry.values = ids.map((id) => ({ range: rangeOf(id), shorthand: isShorthandPropertyAssignment(id.parent) }));
+    entry.values = ids.map((id) => ({ range: rangeOf(id), shorthand: isShorthandRead(id) }));
     let returns = isArrowFunction(fn.fn) && !isBlock(fn.fn.body);
     let parameters = isFunctionLikeDeclaration(fn.fn) && fn.fn.parameters.length > 0;
     ownLevel(fn.fn, (node) => {

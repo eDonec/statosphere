@@ -21,6 +21,7 @@ import {
   isPropertyAccessExpression,
   jsxOpenings,
   givesComponents,
+  isIdentifier,
   isImportDeclaration,
   jsxTagName,
   topLevelNames,
@@ -37,7 +38,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { ownNodes } from "./components.ts";
-import type { Follow } from "./passes.ts";
+import type { ContextMoves, Follow } from "./passes.ts";
 import type { Place } from "./places.ts";
 import { namesFromReact } from "./react.ts";
 
@@ -62,7 +63,16 @@ export interface ComponentFact {
   rootless: boolean;
 }
 
-export type SharedFact = { kind: "context"; live: boolean; file: string; name: string } | { kind: "store"; reflects: boolean };
+// Of a context of the build that follows state, `live` is true too: it has the forms and the browser code of a live one.
+export interface ContextFact {
+  kind: "context";
+  live: boolean;
+  file: string;
+  name: string;
+  moves?: ContextMoves | undefined;
+}
+
+export type SharedFact = ContextFact | { kind: "store"; reflects: boolean };
 
 export interface GivingFact {
   kind: "giving";
@@ -87,7 +97,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type Own = RefusedFact | FunctionFact | (Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "rootless"> & Gives & { uses: readonly NamedImport[]; handlers: readonly NamedImport[] }) | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
+type Own = RefusedFact | FunctionFact | (Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "rootless"> & Gives & { uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: readonly string[]; contexts: readonly string[] }) | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -104,6 +114,8 @@ interface Located {
   name: string;
   own: Own | undefined;
 }
+
+export const withMoves = (fact: ContextFact, moves: ContextMoves | undefined): ContextFact => (moves === undefined ? fact : { ...fact, live: fact.live || moves.followed, moves });
 
 export function sharedOf(value: Node): { kind: "context"; live: boolean } | { kind: "store"; reflects: boolean } | undefined {
   const rune = runeOf(value);
@@ -132,6 +144,17 @@ export function usedAsShared(fn: ComponentFunction, candidates: ReadonlySet<stri
     if (name === undefined || found.has(name) || isTagOrCallee(id)) continue;
     if (!scopesOf(fn, id.text).some((scope) => scope.getStart() <= id.getStart() && id.end <= scope.end)) found.add(name);
   }
+  return found;
+}
+
+// The names a component gives to `$use`.
+export function consumedBy(fn: ComponentFunction): ReadonlySet<string> {
+  const found = new Set<string>();
+  walk(fn, (node) => {
+    const [argument] = runeOf(node) === "$use" && isCallExpression(node) ? node.arguments : [];
+    if (argument !== undefined && isIdentifier(argument)) found.add(argument.text);
+    return undefined;
+  });
   return found;
 }
 
@@ -188,9 +211,12 @@ export function livenessOf(fn: ComponentFunction, components: ReadonlyMap<string
   return found;
 }
 
-const isBuilt = (fact: Own | Fact | undefined): boolean => fact?.kind === "context" && !fact.live;
+const isBuilt = (fact: Own | Fact | undefined): boolean => fact?.kind === "context" && (!fact.live || isFollowed(fact));
 
-const makesLive = (fact: Own | Fact | undefined): boolean => fact?.kind === "store" || (fact?.kind === "context" && fact.live);
+export const isFollowed = (fact: Own | Fact | undefined): boolean => fact?.kind === "context" && "moves" in fact && fact.moves?.followed === true;
+
+// A context of the build that follows state makes its readers live, and only a value that follows makes a provider live.
+export const makesLive = (fact: Own | Fact | undefined, consumed: boolean): boolean => fact?.kind === "store" || (fact?.kind === "context" && fact.live && (consumed || !isFollowed(fact)));
 
 export const isFunctionFact = (fact: Fact | undefined): boolean => fact?.kind === "function" || (fact?.kind === "giving" && fact.callable);
 
@@ -236,8 +262,13 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
   }
   for (const [name, fn] of exportedComponents(tree)) {
     const used = usedAsShared(fn, candidates);
-    const shared = [...used].some((name) => makesLive(sharedAs(name)));
-    facts.set(name, { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf), handlers: handlerImports(tree, fn), ...givesOf(fn) });
+    const consumes = consumedBy(fn);
+    const shared = [...used].some((name) => makesLive(sharedAs(name), consumes.has(name)));
+    const contexts = [...used].flatMap((name) => {
+      const own = consumes.has(name) ? sharedAs(name) : undefined;
+      return own?.kind === "context" ? [own.name] : [];
+    });
+    facts.set(name, { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf), consumes: [...consumes].map((name) => aliasedName(tree, name)), contexts, handlers: handlerImports(tree, fn), ...givesOf(fn) });
   }
   const uses = [...facts.values()].flatMap((fact) => [...(fact.kind === "component" ? [...fact.uses, ...fact.handlers] : []), ...("from" in fact ? fact.from : [])].map(({ specifier }) => specifier));
   return { ...exportEdges(tree), facts, uses: [...new Set(uses)] };
@@ -248,11 +279,12 @@ export interface Links {
   fileOf(specifier: string, importer: string): string | undefined;
   followedOf(file: string, component: string): ReadonlyMap<string, Follow> | undefined;
   placeOf?(file: string, component: string): Place | undefined;
+  movesOf?(file: string, context: string): ContextMoves | undefined;
 }
 
 const keyOf = ({ from, name }: { from: string; name: string }): string => `${from}\n${name}`;
 
-function finder({ factsOf, fileOf, followedOf, placeOf }: Links): (from: string, name: string, seen: Set<string>) => Found | undefined {
+function finder({ factsOf, fileOf, followedOf, placeOf, movesOf }: Links): (from: string, name: string, seen: Set<string>) => Found | undefined {
   const locate = (from: string, name: string, seen: Set<string>): Located | undefined => {
     const key = keyOf({ from, name });
     if (seen.has(key)) return undefined;
@@ -283,17 +315,17 @@ function finder({ factsOf, fileOf, followedOf, placeOf }: Links): (from: string,
       return mayGive(found.from, found.own, seen);
     });
   const settle = (from: string, fact: Own | undefined, seen: ReadonlySet<string>): Fact | undefined => {
-    if (fact?.kind === "context") return { ...fact, file: from };
+    if (fact?.kind === "context") return withMoves({ ...fact, file: from }, movesOf?.(from, fact.name));
     if (fact?.kind === "giving") return mayGive(from, fact) ? { kind: "giving", callable: fact.callable } : fact.callable ? { kind: "function" } : undefined;
     if (fact?.kind !== "component") return fact;
     const { kind, uses, name: declared } = fact;
     const place = placeOf?.(from, declared);
     const { live, handlers } = splitFollowed(followedOf(from, declared));
-    const reads = (matches: (fact: Fact | undefined) => boolean) => ({ specifier, name: imported }: NamedImport): boolean => {
+    const reads = (matches: (fact: Fact | undefined, local: string) => boolean) => ({ local, specifier, name: imported }: NamedImport): boolean => {
       const target = fileOf(specifier, from);
-      return target !== undefined && matches(find(target, imported, new Set(seen))?.fact);
+      return target !== undefined && matches(find(target, imported, new Set(seen))?.fact, local);
     };
-    const shared = fact.shared || uses.some(reads(makesLive));
+    const shared = fact.shared || fact.contexts.some((name) => movesOf?.(from, name)?.followed === true) || uses.some(reads((read, local) => makesLive(read, fact.consumes.includes(local))));
     return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, rootless: place?.rootless === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {

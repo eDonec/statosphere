@@ -9,6 +9,8 @@ export interface TagUse {
 }
 
 export interface ModuleModel {
+  // The names of the contexts here that follow state, which the build tells apart from the ones it alone reads.
+  follows: readonly string[];
   file: string;
   tags: readonly TagUse[];
   components: readonly ComponentModel[];
@@ -130,13 +132,27 @@ export interface Given {
   source: { kind: "function" } | { kind: "refresh"; resource: string } | { kind: "expression"; settled: boolean } | { kind: "given"; prop: string };
 }
 
+// Consumers assign the state of a field, and only read one that is an expression of the provider.
+export interface ChannelField {
+  name: string;
+  state: StateVariable | undefined;
+  value: Range | undefined;
+  mask: number;
+}
+
 export interface Channel {
   kind: "store" | "context" | "provider";
   name: string;
   id: string | undefined;
   // It is a provider that stands around the root element.
   around: boolean;
-  fields: readonly { name: string; state: StateVariable }[];
+  fields: readonly ChannelField[];
+  // The name of a context in this module, which `name` is not where a component reads it.
+  context: string;
+  // The first provider that makes a context of the build follow state.
+  followed: string | undefined;
+  // Of a consumer of such a context: where the build writes the fields it reads if the provider around it follows nothing.
+  capture: number | undefined;
   writes: readonly { range: Range; field: string }[];
 }
 

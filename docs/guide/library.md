@@ -124,3 +124,20 @@ A package with `"statosphere": true` in its `package.json` ships `.tsx` files, n
 - The site imports `my-kit/notice` for `src/notice.tsx`. In the kit, modules import each other and their CSS by path, as in a site. `./*` above names `.tsx` files only: add an entry for each other kind of file that sites import.
 - A folder beside the site is installed with `npm install ../my-kit`, and shares the site's copy of `statosphere`. The kit has no build and no config. The `check` and `build` of the site cover what it uses of the kit. For your code editor give the kit a `tsconfig.json` as for a site.
 - Any other package is used as it is: only plain functions, no components.
+
+A component of a kit often lets the page hold its state. Its provider then takes the state and a handler as props, and its parts read both:
+
+```tsx src/components/menu.tsx
+import type { Children } from "statosphere";
+
+export const Menu = $context.live<{ open: boolean; onOpenChange?: (open: boolean) => void }>();
+
+export function MenuRoot({ open, onOpenChange, children }: { open: boolean; onOpenChange?: (open: boolean) => void; children: Children }) {
+  return <Menu.Provider value={{ open, onOpenChange }}>{children}</Menu.Provider>;
+}
+
+export function MenuButton() {
+  const menu = $use(Menu);
+  return <button type="button" aria-expanded={menu.open} onClick={() => menu.onOpenChange?.(!menu.open)}>Menu</button>;
+}
+```

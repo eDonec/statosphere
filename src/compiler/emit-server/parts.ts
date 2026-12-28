@@ -19,7 +19,7 @@ const nothing: LiveParts = {
   own: () => undefined,
   inRow: () => undefined,
   rowMark: () => undefined,
-  passive: () => false,
+  stillTest: () => undefined,
   provided: () => [],
   projection: () => undefined,
   clientList: () => undefined,
@@ -61,6 +61,6 @@ export function writeSkeleton(e: ServerEmit, part: RowPart, tree: SourceFile): v
     out.insert("}");
   };
   emitJsx({ file: part.file, out, helpers: e.helpers, diagnostics: [], headNames: new Set(), tags: [], headTargets: [], live: nothing, side: "off", skeleton: true,
-    treeOf: e.treeOf, emitNode, givenFor: new Set(), functions: new Set() }, element);
+    treeOf: e.treeOf, emitNode, givenFor: new Set(), stillOf: () => undefined, functions: new Set() }, element);
   e.out.insert(`(($file: string) => ($ctx.used($file), ${out.finish().text}))(${literal(part.file)})`);
 }
