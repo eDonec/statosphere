@@ -19,8 +19,8 @@ Terms are defined in `SPEC.md` section 3.
 
 - `src/config/load.ts` bundles the config file on its own with `packages: "external"` into `node_modules/.cache/statosphere/` under the project root.
   `statosphere` and every other package then resolve from the project's own `node_modules`, and relative imports are bundled in.
-- Each bundled config file is named by the code's hash, the process id and a load counter, and is removed in a `finally` after the import.
-  Two loads at once never share a file, and a repeat load is never served from Node's module cache.
+- Each bundled config file is named by the code's hash, the process id, the thread id and a load counter, and is removed in a `finally` after the import.
+  Two loads at once never share a file, also in two threads of one process, as in Vitest's pool `threads`, and a repeat load is never served from Node's module cache.
   It is a temporary file, not build output, so it does not affect byte-identical output.
 - An option a later milestone builds is compared with `isDeepStrictEqual` against `defaults()` in `src/config/validate.ts`.
   When its milestone arrives, it moves from the `later` table to `checks`.

@@ -172,6 +172,17 @@ describe("a warm dev site after an edit", () => {
     removeSite("surface-site");
   });
 
+  test("a .json file nothing imports keeps the build, and an imported module makes a new one", async () => {
+    const site = open("unread");
+    try {
+      const first = await build(site);
+      assert.equal(await build(site, ["content/data.json"]), first);
+      assert.notEqual(await build(site, ["src/cart.ts"]), first);
+    } finally {
+      await site.close();
+    }
+  });
+
   const edits: readonly { what: string; file: string; from: string; to: string; kept: readonly string[]; dropped: readonly string[] }[] = [
     { what: "a handler", file: "src/card.tsx", from: "n += 1", to: "n += 2", kept: ["src/pages/index.tsx"], dropped: ["src/card.tsx"] },
     { what: "the body of a function with a written result", file: "src/label.ts", from: '"card "', to: '"Card "', kept: ["src/card.tsx", "src/list.tsx"], dropped: ["src/label.ts"] },
