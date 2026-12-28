@@ -15,7 +15,7 @@
     "stato": "dist/cli/main.js",
     "statosphere": "dist/cli/main.js"
   },
-  "files": ["dist", "!dist/**/*.tsbuildinfo", "src/types"],
+  "files": ["dist", "!dist/**/*.tsbuildinfo", "src/types", "docs/guide"],
   "exports": {
     ".": {
       "types": "./src/types/index.d.ts",

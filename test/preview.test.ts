@@ -5,6 +5,7 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { gunzipSync } from "node:zlib";
+import "../src/cli/commands/preview.ts";
 import { main } from "../src/cli/main.ts";
 import { type StaticServer, startStaticServer } from "../src/dev/static.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
