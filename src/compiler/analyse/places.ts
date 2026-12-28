@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type { Fact } from "./facts.ts";
 import type { Followed, ModulePasses, Slot, Target, Tuck } from "./passes.ts";
 
@@ -11,6 +12,8 @@ export interface Place {
   deep: boolean;
   // Its sides may hold such elements.
   holds: boolean;
+  // It may stand in a side itself, at any depth, so its effects stop while that side is hidden.
+  hideable: boolean;
 }
 
 export type Places = ReadonlyMap<string, Place>;
@@ -25,7 +28,7 @@ function followSlots(
   modules: ReadonlyMap<string, ModulePasses>,
   targetOf: (file: string, target: Target) => string | undefined,
   isMoving: (file: string, name: string, tuck: Tuck) => boolean,
-): { deep: Set<string>; holds: Set<string> } {
+): { deep: Set<string>; holds: Set<string>; known: ReadonlySet<string>; isTucked(to: string | undefined, prop: string): boolean; tucksPages: boolean } {
   const tucks = new Map<string, readonly string[]>();
   const slots = new Map<string, { to: string | undefined; slot: Slot }[]>();
   for (const [file, module] of modules) {
@@ -38,7 +41,7 @@ function followSlots(
   const deep = new Set<string>();
   const holds = new Set<string>();
   const known = new Set([...modules].flatMap(([file, { takes }]) => [...takes.keys()].map((name) => keyOf(file, name))));
-  if (tucks.size === 0) return { deep, holds };
+  if (tucks.size === 0) return { deep, holds, known, isTucked: () => false, tucksPages: false };
   const reach = (to: string | undefined, given: string, seen: Set<string>): boolean => {
     if (to === undefined || !known.has(to)) {
       for (const key of tucks.keys()) holds.add(key);
@@ -54,7 +57,8 @@ function followSlots(
     return found;
   };
   for (const [key, found] of slots) for (const { to, slot } of found) if (slot.jsx && reach(to, slot.prop, new Set())) deep.add(key);
-  return { deep, holds };
+  const tucksPages = [...known].some((key) => basename(key.split("\n")[0] ?? "").startsWith("_layout.") && reach(key, "children", new Set()));
+  return { deep, holds, known, isTucked: (to, prop) => reach(to, prop, new Set()), tucksPages };
 }
 
 export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: Find, followed: ReadonlyMap<string, Followed>): ReadonlyMap<string, Places> {
@@ -98,13 +102,28 @@ export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: F
     if (to !== undefined) inner.add(to);
   }
   for (const key of late) for (const { to } of passes.get(key) ?? []) late.add(to);
-  const { deep, holds } = followSlots(modules, targetOf, (file, name, { when }) =>
-    when.some((origin) => origin.kind === "state" || (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false : isShared(file, origin))),
-  );
+  const isMoving = (file: string, name: string, { when }: Pick<Tuck, "when">): boolean =>
+    when.some((origin) => origin.kind === "state" || (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false : isShared(file, origin)));
+  const { deep, holds, known, isTucked, tucksPages } = followSlots(modules, targetOf, isMoving);
+  const hideable = new Set<string>(tucksPages ? known : []);
+  const renders = new Map<string, (string | undefined)[]>();
+  const named = [...modules].flatMap(([file, { values }]) => values.flatMap((value) => targetOf(file, value) ?? []));
+  const hide = (to: string | undefined): void => {
+    for (const key of to === undefined ? named : [to]) hideable.add(key);
+  };
+  for (const [file, module] of modules) {
+    for (const target of module.loose) hide(target && targetOf(file, target));
+    for (const [name, found] of module.uses) {
+      const resolved = found.map((use) => ({ ...use, to: use.target && targetOf(file, use.target) }));
+      renders.set(keyOf(file, name), resolved.map(({ to }) => to));
+      for (const { to, when, within } of resolved) if (isMoving(file, name, { when }) || within.some(({ target, prop }) => isTucked(target && targetOf(file, target), prop))) hide(to);
+    }
+  }
+  for (const key of hideable) for (const to of renders.get(key) ?? []) hide(to);
   const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...inner, ...late, ...deep, ...holds])) {
+  for (const key of new Set([...inner, ...late, ...deep, ...holds, ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key) }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key) }));
   }
   return byFile;
 }

@@ -5,6 +5,7 @@ import { initialOf } from "../analyse/resource.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
+  attributeValue,
   type CallExpression,
   type ComponentFunction,
   isAwaitExpression,
@@ -20,6 +21,7 @@ import {
   isJsxOpeningElement,
   isShorthandPropertyAssignment,
   isVariableDeclaration,
+  type JsxAttribute,
   type JsxTagged,
   type Node,
   runeOf,
@@ -153,6 +155,10 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const found = marked.get(opening.getStart());
       const passed = found !== undefined && isPassed(found[0], found[1].marker);
       return found === undefined || !passed ? undefined : { test: ownTest(found[0]), pieces: markerParts(out, helpers, found[0], found[1], source, isSideComponent(found[0], found[1].marker) ? "data-r" : "data-o") };
+    },
+    isSettled(attribute: JsxAttribute) {
+      const value = attributeValue(attribute);
+      return value !== undefined && live.some(({ gives }) => gives.some(({ value: given, source: from }) => from.kind === "expression" && from.settled && isAt(value, given)));
     },
     inRow(opening: JsxTagged) {
       const at = opening.getStart();
@@ -313,6 +319,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     side: "on",
     treeOf: (path) => (path === file ? tree : input.treeOf(path)),
     emitNode: (node) => emitNode(node),
+    givenFor: new Set(),
   };
   if (input.model?.components.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
@@ -420,6 +427,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
 
   const rewriteOf = (node: Node): (() => void) | undefined => {
+    if (e.givenFor.has(node)) return () => out.insert("$given");
     const conditional = live?.branch(node);
     if (conditional !== undefined) return () => writeRowBranch(e, node, conditional);
     const binding = bindingInBranch(node);

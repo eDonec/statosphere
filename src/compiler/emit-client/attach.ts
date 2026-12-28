@@ -8,7 +8,7 @@ import type { Splice } from "../splice.ts";
 import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { writeSync } from "./controls.ts";
 import { islandText, orderNames, writeListFunctions } from "./lists.ts";
-import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects } from "./effects.ts";
+import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects, writePause } from "./effects.ts";
 import { writeGiven, writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
 import { keepsSends, liveRewrites, passesDown, receivesInPlace, waits, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
@@ -370,6 +370,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeListeners(out, component, source, flush);
   writeClients(out, component, source);
   writeFirstEffects(out, component, source);
+  writePause(out, component, source);
   if (component.core?.live === true) out.insert(`${indent}${component.removable ? "const $end = " : ""}${coreName(component, file)}($root, $core);\n`);
   if (component.removable) writeDispose(out, component);
   out.insert("}\n");

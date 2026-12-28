@@ -9,6 +9,8 @@ const child = (parameter: string, body: string, given: string, before = ""): str
   `export function Child(${parameter}) {\n  ${before}\n  return ${body};\n}\nexport function Box() {\n  let text = $state("a");\n  return <div><b onClick={() => (text = "b")}>{text}</b><Child ${given} /></div>;\n}\n`;
 const rest = "{ ...rest }: { title?: string; href?: string; srcdoc?: string; value?: string; class?: string[]; onClick?: () => void }";
 
+const leaf = "export function Leaf({ onPick }: { onPick?: (() => void) | false }) {\n  return <p>{onPick && <button onClick={() => onPick()}>x</button>}</p>;\n}\n";
+
 const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a tag the compiler cannot follow", box("<Any onClick={() => count++} />", "const Any = Button;"), /A handler passed to `<Any>`, a tag whose component the compiler cannot find,/],
   ["a row of a client list", `${box("<ul>{rows.map((row) => <li key={row.id}><Plain onClick={() => count++} /></li>)}</ul>")}function Plain({ onClick }: { onClick?: () => void }) {\n  return <b onClick={onClick}>x</b>;\n}\n`, /A handler passed to `<Plain>` in a client-list row/],
@@ -49,6 +51,13 @@ const emitter = openEmitter("handler-props-unit", {
   "tag.tsx": 'const Tag = "button";\nexport function Child({ onClick }: { onClick?: () => void }) {\n  let n = $state(0);\n  return <div><Tag onClick={onClick}>x</Tag><b onClick={() => n++}>{n}</b></div>;\n}\n',
   "row.tsx": 'function Item({ text, onClick }: { text: string; onClick?: () => void }) {\n  return <button type="button" onClick={onClick}>{text}</button>;\n}\nexport function List() {\n  let rows = $state(["a"]);\n  return <div><b onClick={() => (rows = [...rows, "b"])}>+</b><ul>{rows.map((row) => <li key={row}><Item text={row} /></li>)}</ul></div>;\n}\n',
   "refresh.tsx": child("{ onClick }: { onClick?: () => void }", "<p onClick={onClick}>x</p>", "onClick={r.refresh}").replace("return <div>", 'const r = $resource(async () => text, { initial: "" });\n  return <div>{r.value}'),
+  "guard.tsx": child("{ enabled, onPick }: { enabled: boolean; onPick?: () => void }", "<div><Leaf onPick={enabled && onPick} /></div>", "enabled onPick={() => (text = \"c\")}") + leaf,
+  "value.tsx": child("{ onSale }: { onSale: boolean }", "<div><Tag onSale={onSale && text2} onTop={onSale || false} /></div>", 'onSale={text === "b"}', "const text2 = true;") + "export function Tag({ onSale, onTop }: { onSale: boolean; onTop: boolean }) {\n  return <i>{onSale ? \"sale\" : \"\"}{String(onTop)}</i>;\n}\n",
+  "other.ts": "export const Shared = false;\n",
+  "beside.tsx": child("{ onGo }: { onGo: () => void }", "<div><Leaf onPick={onGo || false} /></div>", "onGo={() => (text = \"c\")}") + leaf,
+  "test-of.tsx": child("{ onGo }: { onGo?: () => void }", "<div><Tag onSale={onGo && n > 2} onTop /><button onClick={() => { n += 1; onGo?.(); }}>x</button></div>", "onGo={() => (text = \"c\")}", "let n = $state(0);") + "export function Tag({ onSale, onTop }: { onSale?: boolean; onTop: boolean }) {\n  return <i>{onSale ? \"sale\" : \"\"}{String(onTop)}</i>;\n}\n",
+  "none.tsx": child("{ busy }: { busy: boolean }", "<div><Leaf onPick={busy ? undefined : () => (n += 1)} /><Leaf onPick={busy && (() => (n += 2))} /><Leaf onPick={n > 1 ? undefined : () => (n += 3)} />{n}</div>", "busy", "let n = $state(0);\n  const open = busy;").replace("{n}</div>", "<Leaf onPick={open || LOCKED ? undefined : () => (n += 4)} />{n}</div>") + leaf + "const LOCKED = true;\n",
+  "changes.tsx": child("{ busy, onCheck }: { busy: boolean; onCheck: () => boolean }", `<div>${["busy", "twice > 1", "cart.open", "theme.dark", "r.loading", "isBusy()", "window.innerWidth > 600", "navigator.onLine", "locked", "onCheck()", "Shared"].map((test) => `<Leaf onPick={${test} ? undefined : () => (n += 1)} />`).join("")}</div>`, 'busy={text === "b"} onCheck={() => text === "b"}', "let n = $state(0);\n  const twice = $derived(n * 2);\n  const theme = $use(Theme);\n  const isBusy = () => n > 1;\n  const r = $resource(async () => 1);") + leaf + "import { Shared } from \"./other.ts\";\nlet locked = false;\nexport const lock = () => { locked = true; };\nexport const cart = $store({ open: false });\nexport const Theme = $context.live<{ dark: boolean }>();\n",
   "plain.tsx": `${button}export default function Page() {\n  return <Button title="a">x</Button>;\n}\n`,
 });
 after(() => emitter.close());
@@ -98,6 +107,38 @@ describe("a handler given to a component", () => {
     const only = codeOf("only.tsx");
     assert.equal(only.client, "");
     assert.match(only.server, /only: \(n\) => n > 1/);
+  });
+
+  test("reaches the child when a prop that is no handler guards it", () => {
+    assert.match(codeOf("guard.tsx").client, /get onPick\(\) \{ return .*enabled.* && \$root\.\$given\?\.onPick; \}/);
+  });
+
+  test("leaves a value of the build under such a name to follow the state of its parent", () => {
+    const { client } = codeOf("value.tsx");
+    assert.doesNotMatch(client, /\$given/);
+    assert.equal(client.match(/\$push\(/g)?.length, 2);
+  });
+
+  test("beside a value still reaches the child", () => {
+    assert.match(codeOf("beside.tsx").client, /get onPick\(\) \{ return \$root\.\$given\?\.onGo \|\| false; \}/);
+  });
+
+  test("that only a value tests leaves that value to follow state", () => {
+    const { client } = codeOf("test-of.tsx");
+    assert.match(client, /\$push\(/);
+    assert.doesNotMatch(client, /onSale\(\)/);
+  });
+
+  test("is absent in the build when a condition that the build knows gives none", () => {
+    const { server } = codeOf("none.tsx");
+    assert.match(server, /onPick: busy \? undefined : \$given \}/);
+    assert.match(server, /onPick: open \|\| LOCKED \? undefined : \$given \}/);
+    assert.match(server, /onPick: busy && \(\$given\) \}/);
+    assert.match(server, /onPick: \$given \}/);
+  });
+
+  test("is there in the build when the condition can change in the browser", () => {
+    assert.equal(codeOf("changes.tsx").server.match(/onPick: \$given \}/g)?.length, 11);
   });
 
   test("may be the `refresh` of a resource, which runs the flush", () => {

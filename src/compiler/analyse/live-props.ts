@@ -119,9 +119,9 @@ const keyOf = ({ propertyName, name, dotDotDotToken }: BindingElement): string |
 
 export function isGiven(work: Work, component: ComponentWork, attribute: JsxAttribute): boolean {
   if (isHostElement(work.tags, attribute.parent.parent as JsxTagged)) return false;
-  const { written, props } = handlerIn(attribute);
+  const { written, props, isValue } = handlerIn(attribute);
   const followed = givenTo(work, component.fn);
-  return written || props.some((prop) => followed?.get(prop)?.handler === true) || (props.length > 0 && propAt(attributeValue(attribute)) === undefined && props.every((prop) => followed?.get(prop) === undefined));
+  return written || props.some((prop) => followed?.get(prop)?.handler === true) || (!isValue && props.length > 0 && propAt(attributeValue(attribute)) === undefined && props.every((prop) => followed?.get(prop) === undefined));
 }
 
 export function readLiveProps(work: Work): void {

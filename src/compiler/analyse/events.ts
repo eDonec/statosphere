@@ -3,12 +3,15 @@ import { firedEvents, nonBubblingEvents, passiveEvents } from "../html-tables.ts
 import {
   type ArrowFunction,
   attributeValue,
+  declarationAround,
   type FunctionExpression,
   handlerAt,
   handlerIn,
+  type Identifier,
   identifiersIn,
   isArrowFunction,
   isBlock,
+  isCallExpression,
   isFunctionDeclaration,
   isFunctionExpression,
   isFunctionLikeDeclaration,
@@ -16,14 +19,19 @@ import {
   isJsxAttribute,
   isJsxSelfClosingElement,
   isJsxSpreadAttribute,
+  isLiteralInitialiser,
+  isParameterDeclaration,
   isPropertyAccessExpression,
   isReturnStatement,
+  isVariableDeclaration,
   isVariableStatement,
   jsxOpenings,
   unwrapAll,
+  type JsxAttribute,
   type JsxTagged,
   jsxAttributeName,
   jsxTagName,
+  moduleConstants,
   type Node,
   NodeFlags,
   readsThis,
@@ -113,6 +121,30 @@ function refuseOtherNames(work: Work, component: ComponentWork, names: Names): v
   });
 }
 
+const isConst = (declaration: Node): boolean => (declaration.parent.flags & NodeFlags.Const) !== 0;
+
+// Whether the build knows what the conditions around a handler give: they read props and constants alone, and call no handler.
+function isSettled(work: Work, names: Names, attribute: JsxAttribute, value: Node): boolean {
+  const { functions } = handlerIn(attribute);
+  const isKnown = (id: Identifier): boolean => {
+    if (id.text === "undefined") return true;
+    if (![undefined, "given"].includes(names.get(id)?.own?.kind)) return false;
+    const found = declarationAround(id);
+    if (found !== undefined) return isParameterDeclaration(found) || (isVariableDeclaration(found) && isConst(found));
+    const constant = moduleConstants(work.input.tree).find(({ name }) => name === id.text);
+    return constant !== undefined && isConst(constant.declaration) && isLiteralInitialiser(constant.value);
+  };
+  let settled = identifiersIn(value).every((id) => functions.some((found) => contains(found, id)) || isKnown(id));
+  walk(value, (node) => {
+    if (functions.includes(node)) return false;
+    if (!isCallExpression(node)) return undefined;
+    const callee = node.expression;
+    if (handlerAt(callee) !== undefined || (isPropertyAccessExpression(callee) && handlerAt(callee.expression) !== undefined)) settled = false;
+    return undefined;
+  });
+  return settled;
+}
+
 export function findGiven(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { gives, syntax } = component;
@@ -142,7 +174,7 @@ export function findGiven(work: Work, names: Names): void {
       const inner = unwrap(value);
       const resource = refreshOf(names, inner);
       const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && names.get(inner)?.own?.kind === "function");
-      const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : { kind: isFunction ? "function" : "expression" };
+      const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function" } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
       add(attribute, opening, { element: -1, prop, value: rangeOf(value), source });
     }
     if (component.takes.length === 0) continue;

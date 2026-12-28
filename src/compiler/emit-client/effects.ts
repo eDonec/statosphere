@@ -25,6 +25,9 @@ export function effectMask(component: ComponentModel): number {
   return hasEffectsInFlush(component) ? component.effects.reduce((all, effect) => all | effect.mask, 0) : 0;
 }
 
+// Whether its effects stop while a branch around it is hidden. A request goes on, as state does.
+export const pauses = ({ hideable, effects }: ComponentModel): boolean => hideable && effects.some(({ resource }) => resource === undefined);
+
 function firstBit(component: ComponentModel): number {
   return 1 << component.states.length;
 }
@@ -35,7 +38,7 @@ interface Result {
 }
 
 function resultOf(component: ComponentModel, entry: Effect, name: string, kept: boolean): Result | undefined {
-  return entry.cleanup !== "none" && (kept || component.removable) ? { name, entry } : undefined;
+  return entry.cleanup !== "none" && (kept || component.removable || pauses(component)) ? { name, entry } : undefined;
 }
 
 function results(component: ComponentModel): Result[] {
@@ -47,6 +50,7 @@ export function lifecycleLocals(component: ComponentModel): string[] {
   return [
     ...(isReentrant(component) ? ["$busy"] : []),
     ...(isGated(component) ? ["$live"] : []),
+    ...(pauses(component) && (component.row || hasEffectsInFlush(component) || component.effects.some(({ resource }) => resource !== undefined)) ? ["$off"] : []),
     ...results(component).map(({ name }) => name),
   ];
 }
@@ -107,9 +111,43 @@ export function writeClients(out: Splice, component: ComponentModel, source: str
   for (const entry of component.clients) writeOnce(out, component, source, entry, undefined);
 }
 
+function writeOnceAll(out: Splice, component: ComponentModel, source: string): void {
+  out.insert(`${indent}const $run = () => {\n`);
+  component.effects.forEach((entry, index) => {
+    const once = entry.resource !== undefined;
+    if (once) out.insert(`${indent.repeat(2)}if ($off === undefined) {\n`);
+    writeOnce(out, component, source, entry, resultOf(component, entry, `$u${index}`, true), indent.repeat(once ? 3 : 2));
+    if (once) out.insert(`${indent.repeat(2)}}\n`);
+  });
+  out.insert(`${indent}};\n`);
+}
+
+export function writePause(out: Splice, component: ComponentModel, source: string): void {
+  if (!pauses(component)) return;
+  const [two, three] = [indent.repeat(2), indent.repeat(3)];
+  const loops = hasEffectsInFlush(component);
+  const first = firstBit(component);
+  if (component.row && !loops) writeOnceAll(out, component, source);
+  out.insert(`${indent}${component.row ? "const $watch = " : ""}$pause($root, ($on) => {\n`);
+  if (component.row) out.insert(`${two}if ($on && $live && !$off) return;\n`);
+  const off = lifecycleLocals(component).includes("$off");
+  out.insert(`${two}if ($on) {\n`);
+  if (loops) out.insert(`${three}$dirty |= ${component.row ? "$live = " : ""}${first};\n`);
+  else out.insert(`${component.row ? `${three}$live = 1;\n` : ""}${three}$run();\n`);
+  if (off) out.insert(`${three}$off &&= false;\n`);
+  out.insert(`${two}} else {\n${off ? `${three}$off = true;\n` : ""}`);
+  for (const result of results(component)) out.insert(`${three}${cleanupCall(result)}\n`);
+  out.insert(`${two}}\n${needsFlush(component) ? `${two}$flush();\n` : ""}${indent}}${component.row ? ", document" : ""});\n`);
+}
+
 export function writeFirstEffects(out: Splice, component: ComponentModel, source: string, outer = indent): void {
   if (hasEffectsInFlush(component)) {
     out.insert(`${outer}$dirty = ${isGated(component) ? "$live = " : ""}${firstBit(component)};\n${outer}$flush();\n`);
+    return;
+  }
+  if (pauses(component)) {
+    if (!component.row) writeOnceAll(out, component, source);
+    out.insert(`${outer}$run();\n`);
     return;
   }
   component.effects.forEach((entry, index) => {
@@ -121,7 +159,11 @@ export function writeEffects(out: Splice, component: ComponentModel, source: str
   if (!hasEffectsInFlush(component)) return;
   component.effects.forEach((entry: Effect, index) => {
     const result = resultOf(component, entry, `$u${index}`, true);
-    out.insert(`${depth}if (${isGated(component) ? "$live && " : ""}$mask & ${entry.mask | firstBit(component)}) {\n`);
+    const [bits, first] = [entry.mask | firstBit(component), pauses(component)];
+    const own = first && entry.resource === undefined ? "!$off && " : "";
+    // A pass that wakes the effects is no first pass for a request, which went on.
+    const mask = first && entry.resource !== undefined ? `($off === undefined ? ${bits} : ${entry.mask})` : bits;
+    out.insert(`${depth}if (${isGated(component) ? "$live && " : ""}${own}$mask & ${mask}) {\n`);
     if (result !== undefined) out.insert(`${depth}${indent}${cleanupCall(result)}\n`);
     writeEntry(out, component, source, entry, result, depth + indent);
     if (component.dev) out.insert(`${depth}${indent}if ($dirty) $by ??= ${index};\n`);

@@ -97,7 +97,7 @@ test.describe("what a mount shows", () => {
     expect(await run(page, "await null; return globalThis.old.textContent")).toBe("1");
   });
 
-  test("a component in a branch starts when it is shown and stops with the mount, also while it is hidden", async ({ page }) => {
+  test("a component in a branch starts when it is shown, pauses while it is hidden and is stopped once when the mount goes", async ({ page }) => {
     await run(page, 'mounts.push(await show("Reveal", { name: "a" }))');
     await attached(page, 1);
     const open = page.locator(".fold-open");
@@ -109,10 +109,12 @@ test.describe("what a mount shows", () => {
     await expect(page.locator(".note")).toHaveCount(0);
     await open.click();
     await expect(page.locator(".note")).toHaveText("A!!! 1");
+    await run(page, "globalThis.log.length = 0");
     await open.click();
+    await expect.poll(() => run(page, "return globalThis.log.filter((line) => line === 'end folded')")).toEqual(["end folded"]);
     await run(page, "globalThis.log.length = 0; mounts[0].dispose()");
     await page.waitForTimeout(60);
-    expect(await run(page, "return [...new Set(globalThis.log)]")).toEqual(["end folded"]);
+    expect(await run(page, "return globalThis.log")).toEqual([]);
   });
 
   test("a component whose root is another one starts and stops with it", async ({ page }) => {

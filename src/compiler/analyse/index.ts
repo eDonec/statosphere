@@ -103,6 +103,8 @@ export interface AnalyseInput {
   part?: string;
   followed?: Followed;
   places?: Places;
+  // What `places` says of a row variant, which is analysed on its own.
+  hideable?: boolean;
 }
 
 export interface Analysis {
@@ -254,6 +256,7 @@ export interface ComponentWork {
   late: boolean;
   deep: boolean;
   holds: boolean;
+  hideable: boolean;
   starts: StateVariable[];
   fed: number[];
   mixed: boolean;

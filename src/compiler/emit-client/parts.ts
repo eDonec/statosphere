@@ -6,7 +6,7 @@ import { controlRead } from "./controls.ts";
 import { writeListeners, writeRowHandlers, writeRowListeners } from "./events.ts";
 import { hasDirty, needsFlush, passesValue, usesOld, writeWrappers } from "./flush.ts";
 import { fillsText, hearName, writePartFill, writeRowState, writeRowValues, writeUrlFunction } from "./lists.ts";
-import { lifecycleLocals, writeEffects, writeFirstEffects, writeStops } from "./effects.ts";
+import { lifecycleLocals, pauses, writeEffects, writeFirstEffects, writePause, writeStops } from "./effects.ts";
 import { writeResources } from "./resource.ts";
 import { keepsSends, pulls, sharedLocals, writeChannels, writeHears, writeMoved, writeSends } from "./shared.ts";
 import { copyWithStores, helperImport, storeHelpers } from "./stores.ts";
@@ -134,6 +134,7 @@ function writeStarted(out: Splice, component: ComponentModel, source: string, li
   writeRowState(out, component, list, "$root", indent);
   writeMoved(out, component);
   out.insert(`${indent}const $stop = () => {\n${two}$busy = 2;\n${loops ? `${two}$live = 0;\n` : ""}`);
+  if (pauses(component)) out.insert(`${two}$watch.disconnect();\n`);
   writeStops(out, component, two);
   out.insert(`${indent}};\n`);
   const writes = loops || needsFlush(component) || list.bindings.length > 0;
@@ -149,6 +150,7 @@ function writeStarted(out: Splice, component: ComponentModel, source: string, li
     out.insert(`${indent}const $next = ${effects ? "$take" : `(${takes ? "$props" : ""}) => {\n${takes ? `${two}$take($props);\n` : ""}${two}$flush();\n${indent}}`};\n`);
   } else out.insert(`${indent}const $next = () => {};\n`);
   out.insert(keep(component));
+  writePause(out, component, source);
   if (!effects) {
     out.insert(`${indent}$kept.push([$row, ($on) => $on || $stop()]);\n${indent}return $next;\n};\n`);
     return;
@@ -174,6 +176,7 @@ export function emitPart({ sourceText: source, model }: { sourceText: string; mo
   const [list] = component.lists;
   if (list?.bindings.some(({ target }) => target.kind === "url") === true) out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
   out.insert(helperImport("reconcile", { text: list !== undefined && fillsText(list) }));
+  out.insert(helperImport("pause", { pause: pauses(component) }));
   out.insert(helperImport("context", { consume: component.channels.some(({ kind }) => kind === "context") }));
   out.insert(storeHelpers(model.stores, false));
   for (const range of [...model.clientImports, ...model.clientScope]) {

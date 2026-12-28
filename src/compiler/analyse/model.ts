@@ -85,6 +85,8 @@ export interface ComponentModel {
   deep: boolean;
   // Its sides may hold elements of another component, so one that is not shown is kept in its template.
   holds: boolean;
+  // It may stand in a side at any depth, or in a component that does, so its effects stop while it is out of the page.
+  hideable: boolean;
   // The state whose first value is read from a live prop, so the browser computes it where the build had none.
   starts: readonly StateVariable[];
   // The tags of components of that kind.
@@ -120,7 +122,8 @@ export interface Given {
   element: number;
   prop: string;
   value: Range;
-  source: { kind: "function" } | { kind: "refresh"; resource: string } | { kind: "expression" } | { kind: "given"; prop: string };
+  // Of an expression, `settled` says that the build knows whether it gives a handler, because no condition in it reads state.
+  source: { kind: "function" } | { kind: "refresh"; resource: string } | { kind: "expression"; settled: boolean } | { kind: "given"; prop: string };
 }
 
 export interface Channel {
