@@ -2159,7 +2159,7 @@ SS1102  src/components/cart.tsx:14:5
 
   Fix:  items = [...items, item];
 
-  Docs: npx stato guide SS1102
+  Docs: npx statosphere guide SS1102
         https://statosphere.dev/diagnostics/ss1102
 ```
 
