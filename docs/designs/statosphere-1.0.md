@@ -1928,6 +1928,9 @@ the place where they are written.
 | `Architecture.md`          | M0 | The map of what is built: parts, processes, build graphs, entry points and dependencies. Kept by the `keep-architecture-updated` skill |
 | `README.md` | M0 | What the project is and a small getting started, without a status since 0.1.0 |
 | `CONTRIBUTING.md` | M13 | How to run the build and the tests |
+| `AGENTS.md`, `CLAUDE.md` | M15 | The rules for coding agents, moved from `.claude/CLAUDE.md`, and a file that includes them |
+| `evals/agents/` | M15 | The task fresh agents build, `run.ts`, which starts them on a local registry, and `grade.ts` |
+| `scripts/notes.ts` | M15 | `npm run notes -- <file>`: the bullets of `docs/code-notes.md` about a file |
 | `.github/workflows/ci.yml` | M0 | Runs on `ubuntu-latest` with Node 22.18.0 and Node 24, on each push. The legs of `npm run verify` run side by side: one job builds, checks, lints and runs `npm test`, and the browser tests have a job for Chromium and two each for Firefox and WebKit. Other jobs run `npm run upstream`, `npm run starters`, and `npm run smoke` on Linux and Windows. M1 adds the size test and M2 the parity test |
 | `SPEC.md` (Modify)         | M0 | Applies every row of "Changes this plan makes to SPEC.md". The edits are made on top of the uncommitted changes `SPEC.md` has today                                                                             |
 
@@ -1955,6 +1958,7 @@ the place where they are written.
 | `src/cli/commands/dev.ts`     | M2 | Starts the dev server                                                                                  |
 | `src/cli/commands/preview.ts` | M0 | Serves the output folder at host level 0, 1 or 2 (SPEC.md 19.1)                                                       |
 | `src/cli/commands/explain.ts` | M3 | Prints one component's two variants, markers and captures                                              |
+| `src/cli/commands/guide.ts` | M15 | Prints a file of `docs/guide/`, and the lists made from them |
 | `src/config/define.ts`        | M0 | `defineConfig` and the config type, one field per option in SPEC.md 5.3, without the `deploy` options. Both `urls` values work from M0 |
 | `src/config/defaults.ts`      | M0 | The default value of every option, in one place                                                        |
 | `src/config/library.ts`       | M10 | The `library` option: its checks, what is refused beside it, the package it is |
@@ -2057,6 +2061,7 @@ milestone that implements the rule.
 | M5        | 1310, 1311, 1312, 4005, 4006                                                                             |
 | M6        | 1141, 1400, 1420, 2030, 2050                                                                       |
 | M7        | 2060, 3010 (`SS2070` is removed with `stato deploy`)                                                     |
+| M15       | 1020, 1151, 1900 |
 
 Codes are listed in SPEC.md section 20. Each is detected in one file:
 
@@ -2069,7 +2074,9 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/classify.ts`                    | 1031                                       |
 | `analyse/state.ts`                       | 1100 to 1105                               |
 | `analyse/refs.ts`                        | 1110, 1111, 1112                           |
-| `analyse/effects.ts`                     | 1150                                       |
+| `analyse/effects.ts`                     | 1150, 1151                                 |
+| `analyse/react.ts`                       | 1020                                       |
+| any analyse stage and `emit-client/`, through `refuse` in `analyse/index.ts` | 1900 |
 | `analyse/events.ts`                      | 1200                                       |
 | `analyse/load.ts`                        | 1210, 1410                                 |
 | `analyse/tags.ts`                        | 1013                                       |
@@ -2372,6 +2379,7 @@ A diagnostics folder has one of three shapes:
 | File                             | M  | Purpose                                                                   |
 | -------------------------------- | -- | ------------------------------------------------------------------------- |
 | `docs/code-notes.md` (Modify)    | M0 | Gains a bullet for each rule and gotcha a milestone adds, from M0 on      |
+| `docs/guide/` | M15 | What `stato guide` prints: one file per topic, and `errors/ss<code>.md` |
 | `create-stato-site/` | after M13 | The package that makes a new site: `src/` and `templates/`. Its tests are `test/create-site.test.ts` and `scripts/starters.ts` |
 | `examples/guides/` | M13 | The files and the build reports that the guides show. The guides are pages of www.statosphere.dev under `/docs`; until M13 they were files of `docs/`, with a generated page of the diagnostics |
 
