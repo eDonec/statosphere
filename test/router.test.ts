@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { collectRoutes, discoverRoutes } from "../src/router/discover.ts";
-import { matchRoute, outputFile, pageUrl, paramProblem, type Route } from "../src/router/routes.ts";
+import { fileForm, matchRoute, outputFile, pageUrl, paramProblem, type Route } from "../src/router/routes.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const page = "export default function Page() { return <main />; }\n";
@@ -355,5 +355,21 @@ describe("matchRoute", () => {
 
   test("a malformed percent-encoding matches nothing", () => {
     assert.equal(match("/blog/%E0%A4%A/"), undefined);
+  });
+});
+
+describe("fileForm", () => {
+  const route = (pattern: string): Route => ({ kind: "page", pattern, file: `src/pages${pattern}.tsx`, layouts: [], params: [...pattern.matchAll(/\[(\w+)\]/g)].map(([, name = ""]) => name) });
+  const site = { urls: "file", routes: [route("/about"), route("/harbours/[harbour]")] } as const;
+
+  test("a link to a page gets the name of its file", () => {
+    assert.equal(fileForm("/harbours/arden/?day=1#tide", site), "/harbours/arden.html?day=1#tide");
+    assert.equal(fileForm("/about", site), "/about.html");
+  });
+
+  test("a link that names the file of a page stays", () => {
+    assert.equal(fileForm("/about.html", site), "/about.html");
+    assert.equal(fileForm("/harbours/index.html", site), "/harbours/index.html");
+    assert.equal(fileForm("/harbours/arden.html?day=1#tide", site), "/harbours/arden.html?day=1#tide");
   });
 });

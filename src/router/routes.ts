@@ -91,6 +91,8 @@ export function fileForm(url: string, { routes, redirects = {} }: LinkSite): str
   const end = url.search(/[?#]/);
   const path = end === -1 ? url : url.slice(0, end);
   const found = matchRoute(routes, path);
+  const named = path.endsWith(".html") ? matchRoute(routes, path.slice(0, -".html".length)) : undefined;
+  if (named !== undefined && samePath(pageUrl(named.route, named.params, "file"), path)) return url;
   const file = Object.entries(redirects).find(([from]) => samePath(from, path))?.[1] ?? (found && pageUrl(found.route, found.params, "file"));
   return file === undefined ? url : file + (end === -1 ? "" : url.slice(end));
 }
