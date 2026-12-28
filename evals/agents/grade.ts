@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { type AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { extname, join, relative, resolve } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "@playwright/test";
 import { repoRoot } from "../../test/helpers/site.ts";

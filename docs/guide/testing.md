@@ -27,7 +27,9 @@ export function Counter({ start }: { start: number }) {
 }
 ```
 
-```text src/components/counter.test.tsx
+`src/components/counter.test.tsx`:
+
+```text
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { attach, render } from "statosphere/test";
@@ -59,7 +61,7 @@ test("the counter counts", async () => {
 
 `attach(element, Component)` starts the script of one component on its element. It needs a DOM. `src/test/dom.ts` of the starters makes one with jsdom:
 
-```text src/test/dom.ts
+```text
 import { JSDOM } from "jsdom";
 
 const { window } = new JSDOM("", { url: "https://example.com/" });

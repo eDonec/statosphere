@@ -12,7 +12,7 @@ Components for a program that renders pages from stored content, for an editor, 
 
 A library is a package of its own with a `name`, `"type": "module"`, a `tsconfig.json` as for a site, and no `src/pages/`.
 
-```json
+```json package.json
 {
   "name": "my-blocks",
   "type": "module",
@@ -85,9 +85,9 @@ export function Page({ title, content }: { title: string; content: readonly Bloc
 
 ## Render pages
 
-The program needs `statosphere` installed, in the same version, but starts no compiler.
+The program needs `statosphere` installed, in the same version, but starts no compiler. This is `publish.js`:
 
-```text publish.js
+```text
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { Page } from "my-blocks";
 import library from "my-blocks/stato-library.json" with { type: "json" };
@@ -108,9 +108,9 @@ for (const file of files) await copyFile(`dist/_stato/${file}`, `out/blocks/${fi
 
 ## An editor
 
-`mount` renders one component in the browser, with the code of the published page.
+`mount` renders one component in the browser, with the code of the published page. This is a module of the editor:
 
-```text editor.js
+```text
 import { Text } from "my-blocks";
 import library from "my-blocks/stato-library.json" with { type: "json" };
 import { hole, mount } from "statosphere/mount";
