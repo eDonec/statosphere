@@ -1157,9 +1157,9 @@ every order, and holds that rule by leaving out the rows that would cross it.
 *   The first release is `0.1.0`, of Milestone 13. Before 1.0 a minor version may
     change any behaviour and a patch only corrects (the page Versions of the site);
     diagnostic codes are kept stable from their first release.
-*   A tag is published through npm's trusted publishing, with a token until npm
-    trusts the workflow. The job runs in the environment `npm`, whose settings
-    decide who may publish.
+*   A tag is published through npm's trusted publishing, and no token is
+    stored. The job runs in the environment `npm`, whose settings decide who may
+    publish.
 *   The `typescript` dependency is `^7.1.2`: stable releases of 7.x. A newer
     one that changes the API can break a fresh install with no change on
     StatoSphere's side. The smoke test of a release installs the newest one.
