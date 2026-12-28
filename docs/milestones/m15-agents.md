@@ -30,9 +30,9 @@ In Blood 0.0.25, `blood guide` prints short topics that ship with the compiler, 
 - In: `SS1020`, `SS1151`, `SS1900`, and a `key` fix that follows the type (20).
 - In: `AGENTS.md` and `CLAUDE.md` in new sites (5.5).
 - In: this repository's own instructions: `AGENTS.md`, a session start that fits, `npm run notes`, the inner loop.
-- In: the task ten fresh agents build, its runner and its grader (26).
+- In: the five sites that ten fresh agents build, two agents each, their runner and their graders (26).
 - In: `stato look` (5.4).
-- Out: `stato look` that clicks and types.
+- In: visits, which let `stato look` click and type (5.4, decision A9).
 - Out: codes for the build errors that are found at render and have none in `SPEC.md`.
 - Out: an incremental store. `stato check` takes about 0.8 s on `examples/todomvc`.
 - Out: the pages of the new codes on www.statosphere.dev. A release stops without them, a pull request does not.
@@ -47,11 +47,13 @@ None in `SPEC.md` 28.1.
 | - | -- | -------- | --------------------------------------- |
 | A0 | Owner | The documentation ships in the package and is read offline | The site only: an agent may have no network, and the site describes another version |
 | A1 | Owner | The exit test is ten fresh agents with no help, whose prompt does not tell them to use the framework's features | Ten small tasks with a pass rate, the first plan |
+| A10 | Owner | Five sites, two agents each | One site for all ten, the first plan: ten times the same way through the framework finds fewer faults |
 | A2 | Proposal | Topics written for this repository, at most 6 KB, the site keeps the long guides | Copy the pages of the site: the runes page is 29 KB |
 | A3 | Proposal | One code, `SS1900`, with a message and a fix at each place | A code for each of about 125 forms |
 | A4 | Proposal | `SS1020` refuses names, not packages | Refuse `react`: a site may render React to a string at build time |
 | A5 | Proposal | An error in an unused component fails `stato check` | A warning: a check that passes is taken as proof |
 | A8 | Owner | `stato look` opens built pages in the browser of the computer and reports (5.4) | Leave it to each agent: the first trial spent about 16 of 34 minutes on a harness of its own |
+| A9 | Proposal | `stato look <file>` runs visits: exported functions that open pages, click, type and take pictures (5.4) | Flags for a theme, a width and no script: they cover pictures but no click, and the harness stays. Playwright: a dependency of about 10 MB and a browser of its own |
 | A7 | Proposal | Client code may import `statosphere/mount`, so an editor is a page of a site (17.10) | Behaviours only, as before: the refusal said nothing of the package is in the browser, which is not true of `mount` |
 | A6 | Proposal | `AGENTS.md` of three lines in a new site | A table of rules: it goes out of date in the site |
 
@@ -68,7 +70,7 @@ None in `SPEC.md` 28.1.
 | `AGENTS.md`, `CLAUDE.md`, `scripts/notes.ts` | Create | |
 | `.claude/CLAUDE.md` | Delete | Moved to `AGENTS.md` |
 | `.claude/hooks/session-context.sh` | Modify | It printed 111 KB, of which 2 KB arrived |
-| `evals/agents/task.md`, `run.ts`, `grade.ts`, `results.md` | Create | The exit test |
+| `evals/agents/scenarios/`, `run.ts`, `grade.ts`, `grading.ts`, `audit.ts`, `results.md` | Create | The exit test |
 | `test/guide.test.ts`, `test/check.test.ts` | Create | |
 | `package.json` | Modify | `docs/guide` in the package, `npm run notes` |
 

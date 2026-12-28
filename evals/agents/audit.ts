@@ -17,6 +17,8 @@ export interface Audit {
   turns: number;
   cost: number;
   guide: string[];
+  /** Runs of `look`, those with a file of visits, and commands that write or run a browser harness of the agent's own. */
+  browser: { looks: number; visits: number; own: number };
   breaches: string[];
 }
 
@@ -60,16 +62,19 @@ export function audit(transcript: string, repository: string): Audit {
   );
   const result = lines.findLast(({ type }) => type === "result");
   const guide = calls.flatMap(guideOf);
+  const commands = calls.filter(({ name }) => name === "Bash").map(({ input }) => String(input.command));
+  const count = (pattern: RegExp): number => commands.filter((command) => pattern.test(command)).length;
   return {
     turns: result?.num_turns ?? 0,
     cost: result?.total_cost_usd ?? 0,
     guide: [...new Set(guide)],
+    browser: { looks: count(/\b(?:stato|statosphere) look\b/), visits: count(/\b(?:stato|statosphere) look [^\n;&|]*\.m?[tj]s\b/), own: count(/playwright|puppeteer|remote-debugging/i) },
     breaches: calls.flatMap((call) => breachesOf(call, repository)),
   };
 }
 
 if (import.meta.main) {
   const [transcript = ""] = process.argv.slice(2);
-  const { turns, cost, guide, breaches } = audit(transcript, join(import.meta.dirname, "..", ".."));
-  console.log(`${turns} turns, $${cost.toFixed(2)}\nguide: ${guide.join(", ")}\n${breaches.join("\n")}`);
+  const { turns, cost, guide, browser, breaches } = audit(transcript, join(import.meta.dirname, "..", ".."));
+  console.log(`${turns} turns, $${cost.toFixed(2)}\nguide: ${guide.join(", ")}\nlook: ${browser.looks}, with visits: ${browser.visits}, own browser: ${browser.own}\n${breaches.join("\n")}`);
 }

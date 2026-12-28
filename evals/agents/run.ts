@@ -15,8 +15,9 @@ const version = "0.2.99";
 
 const { values } = parseArgs({
   options: {
-    agents: { type: "string", default: "10" },
-    parallel: { type: "string", default: "5" },
+    scenarios: { type: "string", default: readdirSync(join(import.meta.dirname, "scenarios")).toSorted().join(",") },
+    each: { type: "string", default: "2" },
+    parallel: { type: "string", default: "2" },
     model: { type: "string" },
     out: { type: "string" },
   },
@@ -86,9 +87,12 @@ function apart(home: string, command: string, args: readonly string[]): [command
   return ["unshare", ["--mount", "--pid", "--fork", "--mount-proc", "sh", "-c", `${mounts.join(" && ")} && exec "$0" "$@"`, command, ...args]];
 }
 
-function agent(home: string, registryUrl: string): Promise<number> {
-  const work = join(home, "lanterna");
-  cpSync(join(import.meta.dirname, "given"), work, { recursive: true });
+function agent(home: string, scenario: string, registryUrl: string): Promise<number> {
+  const work = join(home, scenario);
+  const from = join(import.meta.dirname, "scenarios", scenario);
+  mkdirSync(work, { recursive: true });
+  if (existsSync(join(from, "given"))) cpSync(join(from, "given"), work, { recursive: true });
+  writeFileSync(join(home, "scenario"), scenario);
   const nowhere = "http://127.0.0.1:9";
   const env = {
     ...process.env,
@@ -115,32 +119,34 @@ function agent(home: string, registryUrl: string): Promise<number> {
     ...(values.model === undefined ? [] : ["--model", values.model]),
   ];
   const child = spawn(...apart(home, "claude", args), { cwd: work, env, stdio: ["pipe", "pipe", "pipe"], shell: process.platform === "win32" });
-  child.stdin.end(readFileSync(join(import.meta.dirname, "task.md")));
+  child.stdin.end(readFileSync(join(from, "task.md")));
   child.stdout.pipe(createWriteStream(join(home, "transcript.jsonl")));
   child.stderr.pipe(createWriteStream(join(home, "stderr.txt")));
   return new Promise((done) => child.on("close", (code) => done(code ?? 1)));
 }
 
 console.log(`Agents have the browser ${findBrowser()}`);
-const out = values.out ?? mkdtempSync(join(tmpdir(), "lanterna-"));
+const out = values.out ?? mkdtempSync(join(tmpdir(), "agents-"));
 mkdirSync(join(out, "stage"), { recursive: true });
 run(repoRoot, "npm run build");
 const { server, url } = await registry([repoRoot, join(repoRoot, "create-stato-site")], join(out, "stage"));
 console.log(`Agents work in ${out}, with the registry ${url}`);
 
-const first = readdirSync(out).filter((name) => name.startsWith("agent-")).length;
-const waiting = Array.from({ length: Number(values.agents) }, (_, at) => join(out, `agent-${first + at + 1}`));
+const waiting = Array.from({ length: Number(values.each) }, (_, at) =>
+  values.scenarios.split(",").map((scenario) => ({ scenario, home: join(out, `${scenario}-${at + 1}`) })),
+).flat().filter(({ home }) => !existsSync(home));
 
 async function worker(): Promise<void> {
-  for (let home = waiting.shift(); home !== undefined; home = waiting.shift()) {
+  for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+    const { scenario, home } = next;
     const started = Date.now();
-    const code = await agent(home, url);
-    const { turns, cost, breaches } = audit(join(home, "transcript.jsonl"), repoRoot);
+    const code = await agent(home, scenario, url);
+    const { turns, cost, browser, breaches } = audit(join(home, "transcript.jsonl"), repoRoot);
     const minutes = Math.round((Date.now() - started) / 60_000);
-    console.log(`${basename(home)}: exit ${code}, ${minutes} min, ${turns} turns, $${cost.toFixed(2)}, ${breaches.length === 0 ? "no breach" : breaches.join("; ")}`);
+    console.log(`${basename(home)}: exit ${code}, ${minutes} min, ${turns} turns, $${cost.toFixed(2)}, look ${browser.looks} (${browser.visits} visits), own browser ${browser.own}, ${breaches.length === 0 ? "no breach" : breaches.join("; ")}`);
   }
 }
 
 await Promise.all(Array.from({ length: Number(values.parallel) }, worker));
-cpSync(join(import.meta.dirname, "task.md"), join(out, "task.md"));
+cpSync(join(import.meta.dirname, "scenarios"), join(out, "scenarios"), { recursive: true });
 server.close();

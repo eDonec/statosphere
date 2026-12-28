@@ -1929,7 +1929,7 @@ the place where they are written.
 | `README.md` | M0 | What the project is and a small getting started, without a status since 0.1.0 |
 | `CONTRIBUTING.md` | M13 | How to run the build and the tests |
 | `AGENTS.md`, `CLAUDE.md` | M15 | The rules for coding agents, moved from `.claude/CLAUDE.md`, and a file that includes them |
-| `evals/agents/` | M15 | The task fresh agents build, `run.ts`, which starts them on a local registry, and `grade.ts` |
+| `evals/agents/` | M15 | `scenarios/`, a brief, given files and checks for each of five sites, `run.ts`, which starts agents on a local registry, `grade.ts` with what the checks share in `grading.ts`, and `audit.ts`, which reads a transcript |
 | `scripts/notes.ts` | M15 | `npm run notes -- <file>`: the bullets of `docs/code-notes.md` about a file |
 | `.github/workflows/ci.yml` | M0 | Runs on `ubuntu-latest` with Node 22.18.0 and Node 24, on each push. The legs of `npm run verify` run side by side: one job builds, checks, lints and runs `npm test`, and the browser tests have a job for Chromium and two each for Firefox and WebKit. Other jobs run `npm run upstream`, `npm run starters`, and `npm run smoke` on Linux and Windows. M1 adds the size test and M2 the parity test |
 | `SPEC.md` (Modify)         | M0 | Applies every row of "Changes this plan makes to SPEC.md". The edits are made on top of the uncommitted changes `SPEC.md` has today                                                                             |

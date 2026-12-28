@@ -273,6 +273,30 @@ Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` 
 - `--width <n>` sets the width of the window, 1280 by default; the height is 800. `--report json` prints `{ "ok": boolean, "pages": [{ "url", "status", "problems": [{ "kind", "message" }], "notes": [], "waiting": [], "picture" }] }` on standard output and nothing else. `waiting` names the components that wait for the visitor.
 - The browser is the Chrome, Edge or Chromium that is installed, or the program that `STATO_BROWSER` names. It runs with an empty profile in a temporary folder, which is removed at the end, and is driven over a pipe, so no port is open to it. StatoSphere brings and downloads none: without one the command is an error that says how to name one. It uses no package. The browser always runs with its sandbox. Where the system does not allow one, for the user `root` or on a Linux that restricts it, the command is an error that says what to do.
 
+`stato look <file>` runs **visits**: what someone does on the pages, written in a module. A name that ends in `.ts`, `.mts`, `.js` or `.mjs` and does not start with `/` is such a file, relative to the current folder. It is run as Node runs it, with types stripped.
+
+```ts
+import assert from "node:assert/strict";
+import type { Visitor } from "statosphere";
+
+export async function theme({ open }: Visitor) {
+  const page = await open("/", { width: 390 });
+  await page.click("Dark theme");
+  assert.equal(await page.run(() => document.documentElement.dataset.theme), "dark");
+  await page.picture("dark");
+}
+```
+
+- Every exported function is one visit, named by its export. Each starts with nothing stored, four run at once, and one that fails does not stop the others. A visit that throws has failed, and its message is printed. `stato look visits.ts theme` runs only the visits named after the file.
+- `open(path, options?)` opens a page and resolves when it has loaded and nothing eager or `"idle"` is still to start. Pages one visit opens share their storage, as tabs do. Options: `width` (1280, or `--width`), `script: false` for a browser without script, `dark: true` for a system set to dark, `storage` and `session`, objects of texts put in `localStorage` and `sessionStorage` before the page's first script.
+- `click(target)`, `hover(target)`, `focus(target)` and `fill(target, value)` act as a visitor does, with real mouse and keyboard events, after they scroll the target into view. `fill` replaces the text of a field, chooses the option of a `<select>` by its value or its text, and sets fields such as `type="date"` and `type="range"`. `press(key)` takes a key such as `"Escape"`, `"ArrowRight"`, `"Shift+Tab"` or `"a"`, and `type(text)` types into what has the focus.
+- A target is the accessible name of an element that a visitor can operate, whole and with upper and lower case, as the browser computes it: `"Add to basket"`. `{ name, role }` narrows it, and `{ css }` takes a selector. An action waits up to 5 seconds for one visible target. None, or more than one, is an error that lists the names on the page, or the elements that match.
+- `text(css?)` gives the visible text of an element, or of the page. `run(fn, ...args)` runs a function in the page, whose arguments and result are JSON, and `until(fn, ...args)` repeats it until it gives a true value, for at most 5 seconds. A function sees nothing of the module around it.
+- `answer(url, { status, body, type })` answers every request of the visit whose address starts with `url`, also of another origin; `status: 0` fails it as a broken network does. `go(path)`, `reload()` and `back()` move the page. `scripts()` lists the script files requested so far, so that a visit can prove what loads late. `picture(name?)` takes a picture of the whole page.
+- After each action the page has shown its result, so nothing needs a pause.
+- The problems of every page a visit opened are reported as for a page above, and fail the visit. A request that `answer` answered is none, and neither is the message the browser itself writes for it. A component that waits for `"visible"` counts as waiting, because a visit does not scroll through the page.
+- A visit is one line, `ok  theme` or `--  theme`, with its problems and pictures. With `--report json` the object has `visits` in the place of `pages`, each with `name`, `problems`, `notes` and `pictures`.
+
 **`stato guide`** needs no project, no config and no network. With no argument it prints an overview and the list of topics. `stato guide <topic>` prints one topic, `stato guide <code>` what a diagnostic means, code that is refused and the same code accepted, and `stato guide errors` every code with its title. Upper and lower case are the same. A name it does not know is an error that lists the topics. The text is Markdown in `docs/guide/` of this repository and is in the package, so it always describes the version that is installed. A topic is at most 6 KB and a code at most 2 KB, so that a program that reads them can afford to. The tests compile the code they show. `stato explain` with a code says to use `stato guide`.
 
 `stato dev` defaults to `--port 5173` and `--host localhost`, and checks the `Host` header of every request by the rule below. A `--host` other than `localhost` prints a warning that source is exposed to the network. A port in use is an error.
@@ -2397,7 +2421,7 @@ Estimates are for one person and are rough. Each milestone ends with its exit te
 | M12 | litetile on StatoSphere: its blocks, publisher, previews and editor canvas, and what that shows to be missing here | open | litetile publishes, previews and edits its sites with no React in what it renders, with its own checks passing |
 | M13 | The first release: package, version policy, changelog, release from a tag, documentation site with a page for each diagnostic | 2 | On Windows, macOS and Linux, a new user installs the package from npm and builds the tutorial site from the published docs |
 | M14 | Composition: a component as the root of a live component ([7.1](#a-component-as-the-root)), live components in branches ([8.7](#87-conditional-rendering)), state kept across hot reload ([18.3](#183-hot-reload)) | 2 | In three browsers, two components that share a root keep their own state, a component in a branch starts when it is shown and keeps its state while it is hidden, and an edit to a handler keeps the count |
-| M15 | StatoSphere for coding agents: `stato guide`, `stato check` over every module with all its errors ([5.4](#54-cli)), a code and a fix for every refusal of the compiler ([20](#20-diagnostics)), `AGENTS.md` in new sites ([5.5](#55-starting-a-site)) and in this repository | 1 | Ten fresh agents each build the site of `evals/agents/task.md` from `npx create-stato-site`, with no network but the package registry, no help in the prompt and no sight of this repository; each result passes `evals/agents/grade.ts`: it checks, builds, passes its tests, uses every feature and works around none |
+| M15 | StatoSphere for coding agents: `stato guide`, `stato check` over every module with all its errors ([5.4](#54-cli)), a code and a fix for every refusal of the compiler ([20](#20-diagnostics)), `AGENTS.md` in new sites ([5.5](#55-starting-a-site)) and in this repository | 1 | Ten fresh agents, two for each of the five sites of `evals/agents/scenarios/`, build it from `npx create-stato-site`, with no network but the package registry, no help in the prompt and no sight of this repository; each result passes `evals/agents/grade.ts`: it checks, builds, passes its tests, does in a browser what its brief says, uses the features its site is made for and works around none |
 
 Each diagnostic code is built in the milestone that builds its feature.
 
@@ -2841,9 +2865,9 @@ The owner left the rules of those two to the builder on 2026-12-27. The rows bel
 
 The owner asked for Milestone 15 on 2026-12-28, after a trial of the programming language Blood, whose compiler carries its own documentation: "Combine both plans from both answers into one milestone file and build all of them". The first two rows are the owner's. The others were chosen by the builder and are proposals until the owner merges the pull request.
 
-- **`stato look`** was added by the owner the same day, after a trial in which an agent spent about 16 of 34 minutes on tests of its own in three browsers. It reports and takes pictures; it does not click or type, which `npm test` covers for the script of a component.
+- **`stato look`** was added by the owner the same day, after a trial in which an agent spent about 16 of 34 minutes on tests of its own in three browsers. It reports and takes pictures. It did not click or type at first. Two trials then showed agents that ran it and still wrote a harness of their own, to click, to type, to start with stored data and to turn script off, so it also runs visits.
 - **The documentation is in the package.** `stato guide` prints it with no network ([5.4](#54-cli)). It is written for this repository in short topics. The site keeps the longer guides: its page of runes alone is 29 KB, too much for a lookup.
-- **What proves it.** Ten fresh agents build a site that uses every feature, with no other help ([26](#26-milestones)).
+- **What proves it.** Ten fresh agents build five different sites, two agents each, with no other help. The owner replaced one site for all ten on 2026-12-28, because different sites meet different faults ([26](#26-milestones)).
 - **One code for a form that is not compiled.** `SS1900`, with a message and a fix of its own at each place. The other way was a code for each of about 125 forms, most of which exist only until a milestone builds them.
 - **React.** `SS1020` names the rune for each hook. It refuses names and not packages, so that a site may still render a React component to a string at build time.
 - **Unused components are errors in `stato check`**, and not warnings: a check that passes is taken to mean that the code is right. A build still ignores them.
