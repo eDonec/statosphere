@@ -665,11 +665,14 @@ export function isPassedOn(names: Names, node: Node): boolean {
   return own?.kind === "state" && (own.state.origin === "live" || own.state.origin === "context");
 }
 
+// Whether the props hold this name only because a part below follows it: no use gives it state here.
+export const isKept = ({ receives }: ComponentWork, state: StateVariable | undefined): boolean => state !== undefined && receives.some((one) => one.state === state && one.kept === true);
+
 // No use gives this name state or a handler in the spread, so the build alone can find it there.
 function mayWithhold(component: ComponentWork, spread: JsxSpreadAttribute, name: string): boolean {
   const base = propsBase(spread.expression);
   const held = heldBy(component, spread);
-  return base !== undefined && base.rename?.from === undefined && base.rename?.to === undefined && held !== undefined && !held.states.has(name) && !held.handlers.includes(name);
+  return base !== undefined && base.rename?.from === undefined && base.rename?.to === undefined && held !== undefined && (!held.states.has(name) || isKept(component, held.states.get(name))) && !held.handlers.includes(name);
 }
 
 // A spread of the props wins over what is written before it, and only the build knows what it holds.

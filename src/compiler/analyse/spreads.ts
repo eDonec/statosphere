@@ -5,7 +5,7 @@ import { declaredAt, type Names } from "./captures.ts";
 import { failFunctions, outsideReturn, readMask } from "./classify.ts";
 import { inputType, isControl } from "./controls.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportForm, type Work } from "./index.ts";
-import { checkBefore, heldBy, type HeldProps, isState, mixOf, ownOf, passedTo, readOfHeld, sourceOf } from "./live-props.ts";
+import { checkBefore, heldBy, type HeldProps, isKept, isState, mixOf, ownOf, passedTo, readOfHeld, sourceOf } from "./live-props.ts";
 import type { ClientListForm } from "./lists.ts";
 import type { Binding, BindingTarget, Mix, StateVariable } from "./model.ts";
 import { literalText } from "./parts.ts";
@@ -120,7 +120,7 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
           if (target !== undefined) hold(component, held, element, target, state, prop, 1 << state.bit, undefined, mixOf(component, held, prop, literalText(same)));
           continue;
         }
-        if (same !== undefined) checkBefore(work, component, same, [held.spread]);
+        if (same !== undefined && !isKept(component, state)) checkBefore(work, component, same, [held.spread]);
         const target = same === undefined ? targetOf(work, component, opening, held.spread, prop) : undefined;
         const mixed = isOwn ? undefined : own?.states.get(prop);
         if (target !== undefined && own !== undefined && !isOwn && mixed === undefined) component.unmixed.push({ at: opening.getStart(), name: prop });

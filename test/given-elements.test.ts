@@ -379,11 +379,15 @@ export const Spare = ({ render, children, ...rest }: Props) => <Slot of={render 
 
   it("takes an attribute that follows state before the props, for a component too, and the build refuses props that hold it", async () => {
     const parts = `export const Room = $context<{ open: boolean }>({ open: false });
-export const Plain = ({ render, ...rest }: { render?: JSX.Element; "aria-expanded"?: boolean }) => <Slot of={render ?? <button type="button" />} {...rest} />;
-export function Trigger({ render, ...props }: { render?: JSX.Element; "aria-expanded"?: boolean }) { const { open } = $use(Room); return <Slot of={render ?? <button type="button" />} aria-expanded={open} {...props} />; }
+export const Bare = ({ render, ...rest }: { render?: JSX.Element; title?: string; "aria-expanded"?: boolean }) => <Slot of={render ?? <button type="button" />} {...rest} />;
+export const Plain = ({ render, ...rest }: { render?: JSX.Element; title?: string; "aria-expanded"?: boolean }) => <Slot of={render ?? <button type="button" />} {...rest} />;
+export function Trigger({ render, ...props }: { render?: JSX.Element; title?: string; "aria-expanded"?: boolean }) { const { open } = $use(Room); return <Slot of={render ?? <button type="button" />} aria-expanded={open} {...props} />; }
 export function Fold({ of }: { of: JSX.Element }) { let open = $state(false); return <Room.Provider value={{ open }}><p><b onClick={() => (open = !open)} />{of}</p></Room.Provider>; }`;
     const around = (use: string): string => page(`<parts.Fold of={${use}} />`);
     match(await mainOf(siteOf(parts, around("<parts.Trigger render={<parts.Plain />} />"))), /<button [^>]*aria-expanded="false"/);
+    const beside = (use: string): string => `function Demo() { let n = $state(0); return <p><b onClick={() => (n += 1)} /><parts.Plain aria-expanded={n > 1} render={<parts.Bare />} />${use}</p>; }\n${page("<parts.Fold of={<parts.Trigger render={<parts.Plain />} />} /><Demo />")}`;
+    match(await mainOf(siteOf(parts, beside("<parts.Plain title={String(n)} render={<parts.Trigger render={<parts.Bare />} />} />"))), /<button [^>]*aria-expanded="false"[^>]*title="0"/);
+    await rejects(mainOf(siteOf(parts, beside("<parts.Plain title={String(n)} render={<parts.Trigger aria-expanded={true} render={<parts.Bare />} />} />"))), /`Trigger` is given the attribute `aria-expanded`/);
     await rejects(mainOf(siteOf(parts, around("<parts.Trigger aria-expanded={true} render={<parts.Plain />} />"))), /of the route `\/` \(src\/pages\/index\.tsx\) failed: src\/parts\.tsx:\d+:\d+: `Trigger` is given the attribute `aria-expanded`\. .* Leave `aria-expanded` out where `<Trigger>` is used, or write it after the spread in `Trigger`\./);
   });
 
@@ -414,6 +418,28 @@ export default function Page() { let n = $state(0); return <main onClick={() => 
       const { model } = emitter.emit("src/parts.tsx");
       const found = (model?.components ?? []).filter(({ form }) => form === 0).map(({ name, receives }) => [name, receives.flatMap(({ prop, state, kept }) => (state === undefined || kept === true ? [] : [prop])).sort()]);
       deepEqual(Object.fromEntries(found.filter(([, names]) => names?.length !== 0)), { Button: ["id"], Tooltip: ["active/render"], Dialog: ["data-active"], Menu: ["active"], Side: ["active"] });
+    } finally {
+      emitter.close();
+    }
+  });
+
+  it("takes no name for state in a part because another part gets a value of that name from a prop", () => {
+    const emitter = openEmitter("given-made", {
+      "src/parts.tsx": `import { Slot } from "statosphere";
+type Props = { render?: JSX.Element; id?: string; "data-track"?: string };
+export const Button = ({ render, ...rest }: Props) => <Slot of={render ?? <button type="button" />} {...rest} />;
+export const Dialog = ({ render, ...rest }: Props) => <Slot of={render ?? <button type="button" />} lang="d" {...rest} />;
+export const Popup = ({ render, ...rest }: Props) => <Slot of={render ?? <div />} {...rest} />;
+export const Tip = ({ track, ...rest }: Props & { track?: string }) => <Popup {...rest} data-track={track} />;
+`,
+      "src/page.tsx": `import { Button, Dialog, Popup, Tip } from "./parts.tsx";
+export default function Page() { let n = $state(0); return <main onClick={() => (n += 1)}><Tip track={String(n)} /><Popup id="p" render={<Button />} /><Dialog id={String(n)} render={<Button />} /></main>; }
+`,
+    });
+    try {
+      const { model } = emitter.emit("src/parts.tsx");
+      const found = (model?.components ?? []).filter(({ form }) => form === 0).map(({ name, receives }) => [name, receives.map(({ prop, kept }) => (kept === true ? `${prop} kept` : prop)).sort()]);
+      deepEqual(Object.fromEntries(found), { Button: ["data-track kept", "id"], Dialog: ["data-track kept", "id"], Popup: ["data-track", "id kept"], Tip: ["id kept", "track"] });
     } finally {
       emitter.close();
     }
