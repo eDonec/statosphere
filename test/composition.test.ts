@@ -69,6 +69,24 @@ describe("a component as the root of a live component", () => {
     });
   }
 
+  test("a page or a component returns one with a captured prop and markup before its children", async () => {
+    const parts = 'import type { Children } from "statosphere";\nexport function Box({ children, name = "" }: { children: Children; name?: string }) {\n  return <form onChange={() => console.log(name)}><p>Before</p>{children}</form>;\n}\nexport function Item(props: { onClick?: () => void; onMouseDown?: (event: MouseEvent) => void }) {\n  return <button type="button" {...props} />;\n}\n';
+    const site = "composition-before";
+    names.push(site);
+    const root = writeSite(site, {
+      ...devFiles,
+      "src/parts.tsx": parts,
+      "src/pages/index.tsx": 'import { Box, Item } from "../parts.tsx";\nexport default function Page() {\n  return <Box name="a"><Item onClick={() => console.log(1)} /></Box>;\n}\n',
+      "src/pages/chips.tsx": 'import { Box, Item } from "../parts.tsx";\nconst Chips = () => <Box><Item onMouseDown={(event) => event.preventDefault()} /></Box>;\nexport default function Page() {\n  return <main><Chips /></main>;\n}\n',
+    });
+    const result = await build({ root });
+    assert.ok(result.ok, JSON.stringify(result));
+    for (const [path, name] of [["index.html", "a"], ["chips/index.html", ""]]) {
+      const html = readFileSync(`${root}/dist/${path}`, "utf8");
+      assert.match(html, new RegExp(`<form data-p-\\w+="\\[&quot;${name}&quot;\\]" data-c="\\w+" data-b="\\w+"><p>Before</p><button type="button" data-c="\\w+" data-o="\\w+">`));
+    }
+  });
+
   test("the report gives the captures of each of the two under its own name", async () => {
     const inner = "function Count({ from }: { from: number }) {\n  let own = $state(from);\n  return <b onClick={() => (own += 1)}>{own}</b>;\n}\n";
     const result = await built("captures", `${inner}export function App({ first = "one" }: { first?: string }) {\n  let text = $state(first);\n  $effect(() => { document.title = text; });\n  $client(() => { text += "!"; });\n  return <Count from={12} />;\n}\n`);
