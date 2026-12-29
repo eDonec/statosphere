@@ -3,7 +3,7 @@ import { build } from "../../src/build/index.ts";
 import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
 import { type DevProject, openDev } from "../helpers/dev.ts";
 import { devFiles } from "../helpers/dev-site.ts";
-import { filesOf, returned, returnedFiles, rows, shapeFiles, shapes } from "../helpers/row-props.ts";
+import { chosenFiles, chosenRows, filesOf, givenBeside, returned, returnedFiles, rowOfChosen, rows, shapeFiles, shapes } from "../helpers/row-props.ts";
 import { removeSite, writeSite } from "../helpers/site.ts";
 
 const all = Object.values(rows).filter(({ refused }) => refused === undefined);
@@ -167,4 +167,34 @@ for (const kind of ["build", "dev"] as const) {
       removeSite(site);
     }
   });
+}
+
+for (const kind of ["build", "dev"] as const) {
+  for (const [name, beside] of [["nowhere", ""], ["beside the list", givenBeside]] as const) {
+    test(`a component gives one element in each row, where the prop that makes it several is given ${name}, in a ${kind}`, async ({ page }) => {
+      const errors: string[] = [];
+      page.on("pageerror", ({ message }) => errors.push(message));
+      const site = `row-chosen-${kind}-${beside.length}-${process.pid}`;
+      const root = writeSite(site, { ...devFiles, ...chosenFiles(chosenRows.map(rowOfChosen), beside) });
+      if (kind === "build") expect((await build({ root })).diagnostics).toEqual([]);
+      const server = kind === "dev" ? await openDev(root) : await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+      try {
+        await page.goto(server.url);
+        await expect(page.locator("section")).toHaveAttribute("data-enhanced", "");
+        await page.locator(".add").click();
+        for (const [at, row] of chosenRows.entries()) {
+          await expect(page.locator(`.list${at} > li`)).toHaveText(["a", "b"]);
+          expect(await page.locator(`.list${at} > li`).evaluateAll((all) => all.map(({ id }) => id))).toEqual([`${row}-a`, `${row}-b`]);
+        }
+        const clicked = page.locator("#Clicked-b");
+        await clicked.click();
+        await expect(clicked).toHaveClass("clicked");
+        if (beside !== "") await expect(page.locator(".beside")).toHaveText("xsytzu");
+        expect(errors).toEqual([]);
+      } finally {
+        await server.close();
+        removeSite(site);
+      }
+    });
+  }
 }

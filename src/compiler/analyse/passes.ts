@@ -195,6 +195,11 @@ export interface ContextMoves {
   written: ReadonlySet<string>;
 }
 
+// Whether no use on the site gives a component this prop. Told only of the props that choose what a component returns.
+export interface Reached {
+  isNeverGiven: (key: string, prop: string) => boolean;
+}
+
 export interface SitePasses {
   live: ReadonlyMap<string, Followed>;
   contexts: ReadonlyMap<string, ReadonlyMap<string, ContextMoves>>;
@@ -1042,7 +1047,7 @@ function resolveNamed(modules: ReadonlyMap<string, ModulePasses>, find: Find, fi
 const namedBy = (modules: ReadonlyMap<string, ModulePasses>, find: Find, file: string, { components, elements }: Held): Candidate[] =>
   [...components.flatMap((named) => resolveNamed(modules, find, file, named)), ...elements.map((element) => ({ element }))];
 
-export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: Find): SitePasses {
+export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: Find): SitePasses & Reached {
   interface Edge extends Pass {
     file: string;
     // Empty for the elements a tag may hold.
@@ -1271,5 +1276,5 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   }
   for (const [file, { roots }] of modules) for (const [name, { targets }] of roots) for (const target of targets) if ("held" in target) chosen.add(`${keyOf(file, name)}\n${target.held}`);
   const needed = new Map([...tags].map(([file, components]) => [file, new Map([...components].map(([name, held]) => [name, new Map([...held].filter(([tag, values]) => values.length > 0 && chosen.has(`${keyOf(file, name)}\n${tag}`)))]))]));
-  return { live: byFile, contexts: moves, tags: needed, together: followTogether(modules, find, tags, needed) };
+  return { live: byFile, contexts: moves, tags: needed, together: followTogether(modules, find, tags, needed), isNeverGiven: (key, prop) => asked.has(prop) && may.get(key)?.has(prop) !== true };
 }

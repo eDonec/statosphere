@@ -189,3 +189,47 @@ ${Object.entries(returning).map(([name, row]) => `      <ul class="${name}">{ite
 `,
   "src/pages/index.tsx": 'import { App } from "../components/app";\nexport default () => <main><App /></main>;\n',
 };
+
+const chosen = `import type { Children } from "statosphere";
+const Size = $context<{ size: string }>();
+export function Two({ children }: { children?: Children }) { return <><i class="two" />{children}</>; }
+function Provided({ children }: { children?: Children }) { return <Size.Provider value={{ size: "s" }}><i class="two" />{children}</Size.Provider>; }
+type Props = { id: string; render?: JSX.Element; children?: Children };
+export function Row({ id, render, children }: Props) {
+  return render ? <Two>{render}{children}</Two> : <li id={id}>{children}</li>;
+}
+export function Early(props: Props) {
+  if (props.render) return <Provided>{props.render}{props.children}</Provided>;
+  return <li id={props.id}>{props.children}</li>;
+}
+export function Passed({ id, children }: Props) { return <Row id={id}>{children}</Row>; }
+export function PassedOn({ id, render, children }: Props) { return <Row id={id} render={render}>{children}</Row>; }
+export function Clicked({ id, render, children }: Props) {
+  return render ? <Two>{render}{children}</Two> : <li id={id} onClick={(event) => event.currentTarget.classList.toggle("clicked")}>{children}</li>;
+}
+`;
+
+// A row whose component returns several elements where it is given `render`: the rows that no `render` reaches, and those that one does.
+export const chosenRows: readonly string[] = ["Row", "Early", "Passed", "PassedOn", "Clicked", "Unsettled"];
+export const chosenAway: Readonly<Record<string, RegExp>> = {
+  '<Row key={id} id={id} render={<b>x</b>}>{id}</Row>': /`<Row>`, which is given `render` here,/,
+  '<Early key={id} id={id} render={<b>x</b>}>{id}</Early>': /`<Early>`, which is given `render` here,/,
+};
+
+export const chosenFiles = (rows: readonly string[], beside = ""): Record<string, string> => ({
+  "src/components/chosen.tsx": chosen,
+  "src/components/app.tsx": `import { ${["Clicked", "Early", "Passed", "PassedOn", "Row"].filter((name) => [...rows, beside].some((text) => text.includes(`<${name} `))).join(", ")} } from "./chosen";
+const settings: Record<string, { id: string; render?: JSX.Element }> = {};
+const pick = (name: string): { id: string; render?: JSX.Element } => settings[name] ?? { id: name };
+const more = pick("m");
+export function App() {
+  let items = $state(["a"]);
+  return <section><button type="button" class="add" onClick={() => (items = [...items, "b"])}>Add</button>${rows.map((row, at) => `<ul class="list${at}">{items.map((id) => ${row})}</ul>`).join("")}${beside}</section>;
+}
+export const kept = more.id;
+`,
+  "src/pages/index.tsx": 'import { App } from "../components/app";\nexport default () => <main><App /></main>;\n',
+});
+
+export const rowOfChosen = (name: string): string => (name === "Unsettled" ? '<Row key={id} render={more.render} id={"Unsettled-" + id}>{id}</Row>' : `<${name} key={id} id={"${name}-" + id}>{id}</${name}>`);
+export const givenBeside = '<div class="beside"><Row id="s" render={<b>x</b>}>s</Row><Early id="t" render={<b>y</b>}>t</Early><Clicked id="u" render={<b>z</b>}>u</Clicked></div>';

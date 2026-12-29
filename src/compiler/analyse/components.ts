@@ -224,9 +224,11 @@ function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): vo
     work.failed.tags.add(opening.getStart());
     return;
   }
-  if (fact.rootless || placeOf(work, component.fn)?.apart.includes(opening.getStart()) === true) {
+  const place = placeOf(work, component.fn);
+  const isThrough = place?.through.includes(opening.getStart()) === true;
+  if (isThrough || place?.apart.includes(opening.getStart()) === true) {
     setRootless(component, opening);
-    component.syntax.apart = !fact.rootless;
+    component.syntax.apart = !isThrough;
     return;
   }
   const load = findJsxAttribute(opening, "load");

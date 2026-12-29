@@ -5,7 +5,7 @@ import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
 import { main } from "../src/cli/main.ts";
 import { devFiles } from "./helpers/dev-site.ts";
-import { asRow, filesOf, returned, returnedFiles, rows, shapeFiles, shapes } from "./helpers/row-props.ts";
+import { asRow, chosenAway, chosenFiles, chosenRows, filesOf, givenBeside, returned, returnedFiles, rowOfChosen, rows, shapeFiles, shapes } from "./helpers/row-props.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const made: string[] = [];
@@ -149,5 +149,30 @@ test("a component that only returns the one that reads the prop hands on that a 
     const list = new RegExp(`<ul class="${name}">.*?</ul>`).exec(page)?.[0] ?? "";
     assert.equal(list.includes('value="ONE"'), name !== "Side", name);
     assert.match(list, /<template data-t="[^"]*"><li.* data-p-\w+="\[null\]"/, `${name}: the row to come waits for its value`);
+  }
+});
+
+describe("a row whose component returns several elements only where it is given a prop", { concurrency: false }, () => {
+  for (const [name, beside] of [["and no use gives it", ""], ["and another use gives it", givenBeside]] as const) {
+    test(`builds where the row gives none, ${name}`, async () => {
+      const root = written("row-props-chosen-sides", chosenFiles(chosenRows.map(rowOfChosen), beside));
+      assert.deepEqual(await check(root), { code: 0, text: "" });
+      assert.deepEqual((await build({ root })).diagnostics, []);
+      const page = readFileSync(join(root, "dist", "index.html"), "utf8");
+      for (const row of chosenRows) assert.match(page, new RegExp(`<ul class="list\\d"><li id="${row}-a"`), row);
+    });
+  }
+
+  test("may have a `load` there", async () => {
+    const root = written("row-props-chosen-load", chosenFiles([], '<Clicked id="u" load="visible">u</Clicked>'));
+    assert.deepEqual((await build({ root })).diagnostics, []);
+  });
+
+  for (const [row, message] of Object.entries(chosenAway)) {
+    test(`is refused where the row gives it: ${row}`, async () => {
+      const { diagnostics } = await build({ root: written("row-props-chosen-away", chosenFiles([row])) });
+      assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1300"]);
+      assert.match(diagnostics[0]?.message ?? "", message);
+    });
   }
 });

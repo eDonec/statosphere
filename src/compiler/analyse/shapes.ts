@@ -23,6 +23,7 @@ import {
   type JsxElement,
   type JsxFragment,
   jsxAttributeName,
+  type JsxTagged,
   type JsxSelfClosingElement,
   jsxTagName,
   mapCallbackOf,
@@ -50,14 +51,66 @@ export type Shape =
   // `nested` is one that a provider or another component holds, so the component around it is not the one that returns it.
   | { kind: "component"; target: Target; at: number; nested: boolean; holds: Shape; given: Given };
 
-// What a use says of a prop in its text: that it counts as true or not, or is a prop of the component that writes the use. `open` is a use with a spread.
+// What a use says of a prop in its text: that it counts as true or not, that this is not told, or that it is a prop of the component that writes the use. `open` is a use with a spread.
 export interface Given {
-  props: ReadonlyMap<string, "yes" | "no" | { prop: string }>;
+  props: ReadonlyMap<string, "yes" | "no" | "maybe" | { prop: string }>;
   open: boolean;
 }
 
 // Nothing, a text or several things, at least at times.
 const none: Shape = { kind: "none" };
+
+const truth = (value: Node | undefined): "yes" | "no" | "maybe" | { prop: string } => {
+  if (value === undefined) return "yes";
+  const node = unwrapAll(value);
+  if (isJsxElement(node) || isJsxSelfClosingElement(node) || isJsxFragment(node) || node.kind === SyntaxKind.TrueKeyword) return "yes";
+  if (node.kind === SyntaxKind.FalseKeyword) return "no";
+  if (isStringLiteral(node)) return node.text === "" ? "no" : "yes";
+  if (isNumericLiteral(node)) return Number(node.text) === 0 ? "no" : "yes";
+  const prop = propAt(node);
+  return prop === undefined || hasDefault(node) ? "maybe" : { prop };
+};
+export const givenIn = (node: JsxElement | JsxSelfClosingElement): Given => {
+  const { properties } = openingOf(node).attributes;
+  const props = new Map<string, "yes" | "no" | "maybe" | { prop: string }>();
+  let open = false;
+  for (const entry of properties) {
+    if (isJsxAttribute(entry)) props.set(jsxAttributeName(entry), truth(attributeValue(entry)));
+    else {
+      props.clear();
+      open = true;
+    }
+  }
+  const [only, second] = isJsxElement(node) ? significant(node.children) : [];
+  if (only !== undefined) props.set("children", truth(second === undefined && isJsxExpression(only.node) ? only.node.expression : undefined));
+  return { props, open };
+};
+
+// What a use says of a prop, or undefined where its text does not.
+export type Known = (prop: string) => "yes" | "no" | "absent" | undefined;
+
+export const knownIn = ({ props, open }: Given, outer: Known): Known => (prop) => {
+  const given = props.get(prop);
+  if (typeof given === "object") return outer(given.prop);
+  return given === "maybe" ? undefined : (given ?? (open ? undefined : "absent"));
+};
+
+export function meets({ prop, is, spare }: PropTest, known: Known): boolean | undefined {
+  const value = known(prop);
+  if (value === undefined || (value === "absent" && spare)) return undefined;
+  if (is === "yes") return value === "yes";
+  if (is === "no") return value !== "yes";
+  return (value === "absent") === (is === "absent");
+}
+
+// The results of a component that may be something other than one element, each with what its props have to be for the build to choose it.
+export type Several = readonly (readonly PropTest[])[];
+
+// The first of them that this use comes to for certain. What the text does not settle, the build finds in the finished page.
+export const severalAt = (several: Several, opening: JsxTagged): readonly PropTest[] | undefined => {
+  const known = knownIn(givenIn(isJsxElement(opening.parent) && opening.parent.openingElement === opening ? opening.parent : (opening as JsxSelfClosingElement)), () => undefined);
+  return several.find((tests) => tests.every((test) => meets(test, known) === true));
+};
 
 export function shapesOf(tree: SourceFile, fn: ComponentFunction, of: (node: Node) => Origin[]): Shape[] {
   const pattern = fn.parameters[0]?.name;
@@ -86,33 +139,6 @@ export function shapesOf(tree: SourceFile, fn: ComponentFunction, of: (node: Nod
     if (value !== undefined) return shape(value, true);
     return opening.attributes.properties.some((entry) => !isJsxAttribute(entry) && holdsChildren(unwrapAll(entry.expression))) ? { kind: "children" } : none;
   };
-  const truth = (value: Node | undefined): "yes" | "no" | { prop: string } | undefined => {
-    if (value === undefined) return "yes";
-    const node = unwrapAll(value);
-    if (isJsxElement(node) || isJsxSelfClosingElement(node) || isJsxFragment(node) || node.kind === SyntaxKind.TrueKeyword) return "yes";
-    if (node.kind === SyntaxKind.FalseKeyword) return "no";
-    if (isStringLiteral(node)) return node.text === "" ? "no" : "yes";
-    if (isNumericLiteral(node)) return Number(node.text) === 0 ? "no" : "yes";
-    const prop = propAt(node);
-    return prop === undefined || hasDefault(node) ? undefined : { prop };
-  };
-  const givenBy = (node: JsxElement | JsxSelfClosingElement): Given => {
-    const { properties } = openingOf(node).attributes;
-    const props = new Map<string, "yes" | "no" | { prop: string }>();
-    let open = false;
-    const add = (name: string, value: Node | undefined): void => {
-      const found = truth(value);
-      if (found === undefined) open = true;
-      else props.set(name, found);
-    };
-    for (const entry of properties) {
-      if (isJsxAttribute(entry)) add(jsxAttributeName(entry), attributeValue(entry));
-      else open = true;
-    }
-    const [only, second] = isJsxElement(node) ? significant(node.children) : [];
-    if (only !== undefined) add("children", second === undefined && isJsxExpression(only.node) ? only.node.expression : undefined);
-    return { props, open };
-  };
   const when = (tests: readonly PropTest[], found: Shape): Shape => (tests.length === 0 ? found : { kind: "when", tests, guard: false, shape: found });
   const shape = (given: Node, nested: boolean): Shape => {
     const node = unwrapAll(isJsxExpression(given) && given.expression !== undefined ? given.expression : given);
@@ -136,7 +162,7 @@ export function shapesOf(tree: SourceFile, fn: ComponentFunction, of: (node: Nod
     if (isHostTag(opening)) return element(node);
     const tag = jsxTagName(opening);
     const target: Target | undefined = isHeldTag(tree, opening) ? { held: tag } : isIdentifier(opening.tagName) ? (importedAs(tree, tag) ?? { local: tag }) : undefined;
-    return target === undefined ? none : { kind: "component", target, at: opening.getStart(), nested, holds: held(node), given: givenBy(node) };
+    return target === undefined ? none : { kind: "component", target, at: opening.getStart(), nested, holds: held(node), given: givenIn(node) };
   };
   return rootLeaves(fn).map(({ node, guard }) => {
     const tests = testsAt(fn, guard && isBinaryExpression(node) ? node.right : node);

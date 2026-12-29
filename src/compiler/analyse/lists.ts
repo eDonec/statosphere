@@ -1,5 +1,7 @@
 import ss1131 from "../diagnostics/ss1131.ts";
 import ss1300 from "../diagnostics/ss1300.ts";
+import type { PropTest } from "./forms.ts";
+import { severalAt } from "./shapes.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1301 from "../diagnostics/ss1301.ts";
 import ss1310, { type RowProblem } from "../diagnostics/ss1310.ts";
@@ -195,6 +197,13 @@ function nameOfResult(result: Node | undefined): string {
   return "an expression";
 }
 
+// The props by which this use makes a component choose a result that is no one element.
+function chosenIn(tests: readonly PropTest[]): string {
+  const names = [...new Set(tests.flatMap(({ prop, is, spare }) => ((is === "yes" || is === "given") && !spare ? [prop] : [])))];
+  if (names.length === 0) return "";
+  return `, which is given ${names.map((name) => `\`${name}\``).join(" and ")} here`;
+}
+
 const short = (node: Node): string => {
   const [first = "", ...more] = node.getText().split("\n");
   return more.length === 0 ? first : `${first.trimEnd()} …`;
@@ -244,9 +253,10 @@ function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client:
     reportAt(work, ss1310, result, { kind: "given", text: result.getText() });
     return undefined;
   }
-  if (!isElement || (!isHost && (client ? fact === undefined || (fact.rootless && fact.liveness === "live") : written === undefined))) {
+  const several = client && isElement && fact?.liveness === "live" ? severalAt(fact.several, openingOf(result)) : undefined;
+  if (!isElement || (!isHost && (client ? fact === undefined || several !== undefined : written === undefined))) {
     if (isElement && isFailedTag(work, openingOf(result))) return undefined;
-    reportAt(work, ss1300, result ?? callback, nameOfResult(result), isElement);
+    reportAt(work, ss1300, result ?? callback, `${nameOfResult(result)}${isElement && several !== undefined ? chosenIn(several) : ""}`, isElement);
     return undefined;
   }
   const opening = openingOf(result);
