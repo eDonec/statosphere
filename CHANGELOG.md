@@ -42,6 +42,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - In Safari a click counts when a text under the pointer is written between the press and the release, wherever it stands, as with a label that follows the press. 0.8.2 did this for rows, for the children of a component and for a prop that follows state. A text costs 33 bytes more for a number and 46 for a string; two or more in one component share a function.
 - A text that something else has split, wrapped or put a comment beside shows the new value everywhere.
 - A component that uses others hundreds of times builds faster.
+- A text that follows state may be a `string` in one case and a `number` in another, `{textOf ? textOf(count) : count}` or `{count ?? ""}`. It was `SS1900`.
 - The build report and `stato explain` name a context among the captures of a component, `basket { unit }`. The name was empty.
 - The fix of `SS1900` for state that is read in a function given to a component names the prop: `children({ …, n })` between the tags. It always said `render({ …, ...rest })`.
 - The fix of `SS1900` for a text that is a string in some cases and a number in others is one that builds, `{String(count ?? "")}`. It began with `{count ?? ""}`, which is refused too, also where that was what stood there.

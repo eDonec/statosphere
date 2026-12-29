@@ -505,6 +505,7 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>, names: Nam
       // Class names and styles of both sides are joined to one text.
       if (binding.mix?.join !== undefined) binding.shape = "string";
       if (binding.target.kind === "property" && type !== undefined) binding.shape = work.input.queries.givenShape(type);
+      if (binding.target.kind === "text" && binding.shape === "general" && type !== undefined && work.input.queries.names(type, undefined)) binding.shape = "string";
       const { target, shape } = binding;
       if (target.kind === "text" && found.inRow !== undefined && !isRowText(work, node, type)) return;
       if (target.kind === "text" && (isArrowFunction(unwrap(node)) || isFunctionExpression(unwrap(node)))) {
