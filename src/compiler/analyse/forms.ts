@@ -1,23 +1,37 @@
 import {
   aliasedName,
   attributeValue,
+  type CaseBlock,
+  type CaseOrDefaultClause,
   componentFunctions,
   declarationAround,
   importedAs,
+  isArrayLiteralExpression,
+  isArrowFunction,
+  isAssignmentOperator,
   isBinaryExpression,
   isBindingElement,
+  isBlock,
+  isCaseBlock,
+  isCaseClause,
   isConditionalExpression,
+  isDefaultClause,
   isElementAccessExpression,
+  isFunctionExpression,
+  isFunctionLikeDeclaration,
   isHostTag,
   isIfStatement,
   isPrefixUnaryExpression,
   isIdentifier,
   isJsxAttribute,
+  isJsxElementLike,
   isJsxSpreadAttribute,
+  isNumericLiteral,
   isObjectBindingPattern,
   isObjectLiteralExpression,
   isParameterDeclaration,
   isPropertyAccessExpression,
+  isReturnStatement,
   isStringLiteral,
   isVariableDeclaration,
   entryOf,
@@ -33,8 +47,11 @@ import {
   providedContext,
   type RootLeaf,
   type SourceFile,
+  type Statement,
+  type SwitchStatement,
   SyntaxKind,
   unwrapAll,
+  walk,
 } from "../ts/nodes.ts";
 
 export type Named = { local: string } | { specifier: string; name: string };
@@ -155,46 +172,154 @@ function isSpare(given: Node, initialOf: (id: Node & { text: string }) => Node |
 
 
 // The props a use has to give for the build to reach this place: `render` in `render ? <Part … /> : …`.
-export const propsNeeded = (fn: Node, place: Node): string[] => [...new Set(testsAt(fn, place).flatMap(({ prop, is, spare }) => (is === "yes" && !spare ? [prop] : [])))];
+export const propsNeeded = (fn: Node, place: Node): string[] => [...new Set(testsAt(fn, place).tests.flatMap(({ prop, is, spare }) => (is === "yes" && !spare ? [prop] : [])))];
 
-// What a prop has to be for a value to be chosen: one that counts as true, one that does not, given at all, or not given.
+// What a prop has to be for a result to be chosen. `yes` and `no` ask whether it counts as true, `same` and `other` whether it is `value`, `none` and `some` whether it is `null` or not given.
 export interface PropTest {
   prop: string;
-  is: "yes" | "no" | "given" | "absent";
-  // It has a default, which stands for one that is not given.
+  is: "yes" | "no" | "same" | "other" | "none" | "some";
+  value?: string;
+  // It has a default, which stands for one that is not given, and what that is where the text shows it.
   spare: boolean;
+  fallback?: string;
+  // The code that reads the value of the prop, where a component asks for one that it hands on.
+  read?: string;
 }
 
-export function testsAt(fn: Node, place: Node): PropTest[] {
+// The tests on the way to a place, and whether they are all that decides.
+export interface Tests {
+  tests: readonly PropTest[];
+  sure: boolean;
+}
+
+// A value as text: a literal as written in JSON, or `{}` for any other that counts as true.
+export function literalText(given: Node): string | undefined {
+  const node = unwrapAll(given);
+  if (isStringLiteral(node)) return JSON.stringify(node.text);
+  if (isNumericLiteral(node)) return String(Number(node.text));
+  if (node.kind === SyntaxKind.TrueKeyword) return "true";
+  if (node.kind === SyntaxKind.FalseKeyword) return "false";
+  if (node.kind === SyntaxKind.NullKeyword) return "null";
+  if (isIdentifier(node) && node.text === "undefined") return "undefined";
+  return isJsxElementLike(node) || isArrowFunction(node) || isFunctionExpression(node) || isObjectLiteralExpression(node) || isArrayLiteralExpression(node) ? "{}" : undefined;
+}
+
+const falsy: ReadonlySet<string> = new Set(['""', "0", "false", "null", "undefined"]);
+const missing: ReadonlySet<string> = new Set(["null", "undefined"]);
+
+export function holdsFor({ is, value }: Pick<PropTest, "is" | "value">, given: string): boolean {
+  if (is === "yes" || is === "no") return falsy.has(given) === (is === "no");
+  if (is === "none" || is === "some") return missing.has(given) === (is === "none");
+  return (given === value) === (is === "same");
+}
+
+const opposite = { yes: "no", no: "yes", same: "other", other: "same", none: "some", some: "none" } as const;
+
+export const contrary = (test: PropTest): PropTest => ({ ...test, is: opposite[test.is] });
+
+// Statements that may run what they hold several times, or leave it.
+const unsettling: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.ForStatement, SyntaxKind.ForInStatement, SyntaxKind.ForOfStatement, SyntaxKind.WhileStatement, SyntaxKind.DoStatement, SyntaxKind.TryStatement, SyntaxKind.LabeledStatement]);
+
+const ends = (statement: Node | undefined): boolean =>
+  statement !== undefined && (isReturnStatement(statement) || statement.kind === SyntaxKind.ThrowStatement || (isBlock(statement) && ends(statement.statements.at(-1))) || (isIfStatement(statement) && ends(statement.thenStatement) && ends(statement.elseStatement)));
+
+const mayReturn = (node: Node): boolean => {
+  let found = false;
+  walk(node, (child) => {
+    if (isFunctionLikeDeclaration(child)) return false;
+    if (isReturnStatement(child)) found = true;
+    return !found;
+  });
+  return found;
+};
+
+export function testsAt(fn: Node, place: Node): Tests {
   const found: PropTest[] = [];
+  let sure = true;
+  const add = (test: Node, holds: boolean): void => {
+    if (!trueWhen(test, holds, found)) sure = false;
+  };
+  const passes = (before: Node): void => {
+    if (isIfStatement(before) && before.elseStatement === undefined && ends(before.thenStatement)) add(before.expression, false);
+    else if (mayReturn(before)) sure = false;
+  };
   for (let node = place; node !== fn && node.parent !== undefined; node = node.parent) {
     const { parent } = node;
-    if (isConditionalExpression(parent) && parent.condition !== node) trueWhen(parent.condition, parent.whenTrue === node, found);
-    if (isIfStatement(parent) && parent.expression !== node) trueWhen(parent.expression, parent.thenStatement === node, found);
-    if (isBinaryExpression(parent) && parent.right === node && parent.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken) trueWhen(parent.left, true, found);
+    if (isConditionalExpression(parent) && parent.condition !== node) add(parent.condition, parent.whenTrue === node);
+    else if (isIfStatement(parent) && parent.expression !== node) add(parent.expression, parent.thenStatement === node);
+    else if (isBinaryExpression(parent) && parent.right === node && parent.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken) add(parent.left, true);
+    else if (isBlock(parent) || isCaseClause(parent) || isDefaultClause(parent)) parent.statements.slice(0, parent.statements.indexOf(node as Statement)).forEach(passes);
+    else if (isCaseBlock(parent)) {
+      if (!switchTests(parent, node, found)) sure = false;
+    } else if (unsettling.has(parent.kind)) sure = false;
   }
+  const names = new Set(found.map(({ prop }) => prop));
+  if (names.size > 0 && isAnyAssigned(fn, names)) return { tests: [], sure: false };
+  return { tests: found, sure };
+}
+
+// The props object is never assigned to in part, so only a name taken from it counts.
+function isAnyAssigned(fn: Node, props: ReadonlySet<string>): boolean {
+  let found = false;
+  walk(fn, (node) => {
+    if (isBinaryExpression(node) && isAssignmentOperator(node.operatorToken.kind) && props.has(propAt(node.left) ?? "")) found = true;
+    return !found;
+  });
   return found;
 }
 
-export function trueWhen(test: Node, holds: boolean, found: PropTest[]): void {
-  const node = unwrapAll(test);
-  if (isPrefixUnaryExpression(node) && node.operator === SyntaxKind.ExclamationToken) {
-    trueWhen(node.operand, !holds, found);
-    return;
-  }
-  if (isBinaryExpression(node) && node.operatorToken.kind === (holds ? SyntaxKind.AmpersandAmpersandToken : SyntaxKind.BarBarToken)) {
-    trueWhen(node.left, holds, found);
-    trueWhen(node.right, holds, found);
-    return;
-  }
-  const prop = propAt(node);
-  if (prop !== undefined) found.push({ prop, is: holds ? "yes" : "no", spare: hasDefault(node) });
+// Each side of a `switch` on a prop, where every one before ends and none has two labels.
+function switchTests(block: CaseBlock, clause: Node, found: PropTest[]): boolean {
+  const { clauses } = block;
+  const at = clauses.indexOf(clause as CaseOrDefaultClause);
+  if (clauses.slice(0, -1).some(({ statements }) => !ends(statements.at(-1)))) return false;
+  const test = (one: Node, is: "same" | "other"): boolean => {
+    const value = isCaseClause(one) ? literalText(one.expression) : undefined;
+    const made = value === undefined || value === "{}" ? undefined : testOf((block.parent as SwitchStatement).expression, { is, value });
+    if (made !== undefined) found.push(made);
+    return made !== undefined;
+  };
+  const chosen = clauses[at];
+  if (chosen !== undefined && isCaseClause(chosen)) return test(chosen, "same");
+  return clauses.filter((other) => other !== chosen).every((other) => test(other, "other"));
 }
 
-export function hasDefault(node: Node): boolean {
+export function testOf(given: Node, test: Pick<PropTest, "is" | "value">): PropTest | undefined {
+  const node = unwrapAll(given);
+  const prop = propAt(node);
+  return prop === undefined ? undefined : { prop, ...test, ...defaultOf(node), read: node.getText() };
+}
+
+// Adds what the props have to be for the test to come out so, and says whether that is all of it.
+export function trueWhen(test: Node, holds: boolean, found: PropTest[]): boolean {
+  const node = unwrapAll(test);
+  if (isPrefixUnaryExpression(node) && node.operator === SyntaxKind.ExclamationToken) return trueWhen(node.operand, !holds, found);
+  let made = testOf(node, { is: holds ? "yes" : "no" });
+  if (isBinaryExpression(node)) {
+    const { kind } = node.operatorToken;
+    if (kind === (holds ? SyntaxKind.AmpersandAmpersandToken : SyntaxKind.BarBarToken)) {
+      const left = trueWhen(node.left, holds, found);
+      return trueWhen(node.right, holds, found) && left;
+    }
+    const isEqual = kind === SyntaxKind.EqualsEqualsEqualsToken || kind === SyntaxKind.EqualsEqualsToken;
+    const isLoose = kind === SyntaxKind.EqualsEqualsToken || kind === SyntaxKind.ExclamationEqualsToken;
+    if (!isEqual && !isLoose && kind !== SyntaxKind.ExclamationEqualsEqualsToken) return false;
+    const [asked, literal] = literalText(node.left) === undefined ? [node.left, literalText(node.right)] : [node.right, literalText(node.left)];
+    if (literal === undefined || literal === "{}" || (isLoose && !missing.has(literal))) return false;
+    made = testOf(asked, isLoose ? { is: isEqual === holds ? "none" : "some" } : { is: isEqual === holds ? "same" : "other", value: literal });
+  }
+  if (made !== undefined) found.push(made);
+  return made !== undefined;
+}
+
+export function defaultOf(node: Node): Pick<PropTest, "spare" | "fallback"> {
   const parameter = isIdentifier(node) ? declarationAround(node) : undefined;
-  if (parameter === undefined || !isParameterDeclaration(parameter) || !isObjectBindingPattern(parameter.name)) return parameter !== undefined && isParameterDeclaration(parameter) && parameter.initializer !== undefined;
-  return parameter.initializer !== undefined || parameter.name.elements.some(({ name, initializer }) => initializer !== undefined && name !== undefined && isIdentifier(name) && name.text === (node as { text?: string }).text);
+  if (parameter === undefined || !isParameterDeclaration(parameter)) return { spare: false };
+  if (parameter.initializer !== undefined) return { spare: true };
+  const element = isObjectBindingPattern(parameter.name) ? parameter.name.elements.find(({ name }) => name !== undefined && isIdentifier(name) && name.text === (node as { text?: string }).text) : undefined;
+  if (element?.initializer === undefined) return { spare: false };
+  const fallback = literalText(element.initializer);
+  return { spare: true, ...(fallback !== undefined && { fallback }) };
 }
 
 const isEmpty = ({ components, elements, props }: Held): boolean => components.length + elements.length + props.length === 0;
@@ -228,33 +353,51 @@ export interface HeldValues<Value> {
   together: readonly ReadonlyMap<string, number>[];
 }
 
+// The places of the results of a component that share an element in some uses only.
+export const splitAt = (place: { split: ReadonlyMap<number, { place: number }> } | undefined): number[] => [...(place?.split.values() ?? [])].map((split) => split.place);
+
+// One result of a component that is a tag, with its place among all of them.
+export interface Leafed<Leaf> {
+  leaf: Leaf;
+  tags: readonly string[];
+  place: number;
+}
+
 export interface Form<Leaf, Value> {
   leaf: Leaf;
   picks: readonly { tag: string; value: Value }[];
+  // For a leaf that shares the element of the component it returns in some uses only: whether this is for the others.
+  apart?: boolean;
 }
 
 // Each element a component may return, once for every value of the tags in it that are chosen in the build.
 // A tag that only ever holds names of elements needs no form for each: one element is written with the name it has.
 // Of several such tags, only the values that some use of the component gives together make a form.
-export function formsOf<Leaf, Value extends object>(leaves: readonly { leaf: Leaf; tags: readonly string[] }[], values: HeldValues<Value> | undefined): Form<Leaf, Value>[] {
-  return leaves.flatMap(({ leaf, tags }): Form<Leaf, Value>[] => {
-    const chosen = tags.filter((tag) => values?.tags.get(tag)?.some((value) => !("element" in value)) === true);
-    const valuesOf = (tag: string): readonly Value[] => values?.tags.get(tag) ?? [];
-    const [only] = chosen;
-    if (only === undefined) return [{ leaf, picks: [] }];
-    if (chosen.length === 1) return valuesOf(only).map((value) => ({ leaf, picks: [{ tag: only, value }] }));
-    const places = new Map((values?.together ?? []).flatMap((together) => {
-      const found = chosen.map((tag) => together.get(tag));
-      return found.includes(undefined) ? [] : [[found.join(), found as number[]] as const];
-    }));
-    const sorted = [...places.values()].sort((one, other) => one.reduce((order, place, index) => order || place - (other[index] ?? 0), 0));
-    if (sorted.length === 0) sorted.push(chosen.map(() => 0));
-    return sorted.map((found) => ({ leaf, picks: chosen.map((tag, index) => ({ tag, value: valuesOf(tag)[found[index] ?? 0] as Value })) }));
+// `split` holds the places of the leaves that are compiled twice, with a root they share and with one of their own.
+export function formsOf<Leaf, Value extends object>(leaves: readonly Leafed<Leaf>[], values: HeldValues<Value> | undefined, split: readonly number[]): Form<Leaf, Value>[] {
+  return leaves.flatMap((leaf) => {
+    const forms = pickedForms(leaf, values);
+    return split.includes(leaf.place) ? [false, true].flatMap((apart) => forms.map((form) => ({ ...form, apart }))) : forms;
   });
 }
 
-export function rootedLeaves(tree: SourceFile, leaves: readonly RootLeaf[]): { leaf: RootLeaf; tags: readonly string[] }[] {
-  return leaves.filter(({ element }) => element !== undefined).map((leaf) => ({ leaf, tags: heldTagsIn(tree, leaf.node) }));
+function pickedForms<Leaf, Value extends object>({ leaf, tags }: Leafed<Leaf>, values: HeldValues<Value> | undefined): Form<Leaf, Value>[] {
+  const chosen = tags.filter((tag) => values?.tags.get(tag)?.some((value) => !("element" in value)) === true);
+  const valuesOf = (tag: string): readonly Value[] => values?.tags.get(tag) ?? [];
+  const [only] = chosen;
+  if (only === undefined) return [{ leaf, picks: [] }];
+  if (chosen.length === 1) return valuesOf(only).map((value) => ({ leaf, picks: [{ tag: only, value }] }));
+  const places = new Map((values?.together ?? []).flatMap((together) => {
+    const found = chosen.map((tag) => together.get(tag));
+    return found.includes(undefined) ? [] : [[found.join(), found as number[]] as const];
+  }));
+  const sorted = [...places.values()].sort((one, other) => one.reduce((order, place, index) => order || place - (other[index] ?? 0), 0));
+  if (sorted.length === 0) sorted.push(chosen.map(() => 0));
+  return sorted.map((found) => ({ leaf, picks: chosen.map((tag, index) => ({ tag, value: valuesOf(tag)[found[index] ?? 0] as Value })) }));
+}
+
+export function rootedLeaves(tree: SourceFile, leaves: readonly RootLeaf[]): Leafed<RootLeaf>[] {
+  return leaves.flatMap((leaf, place) => (leaf.element === undefined ? [] : [{ leaf, tags: heldTagsIn(tree, leaf.node), place }]));
 }
 
 // The first form is the component as it would be alone, so it keeps the name.

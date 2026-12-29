@@ -1,7 +1,6 @@
 import ss1131 from "../diagnostics/ss1131.ts";
 import ss1300 from "../diagnostics/ss1300.ts";
-import type { PropTest } from "./forms.ts";
-import { severalAt } from "./shapes.ts";
+import { chosenIn, severalAt } from "./shapes.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1301 from "../diagnostics/ss1301.ts";
 import ss1310, { type RowProblem } from "../diagnostics/ss1310.ts";
@@ -195,13 +194,6 @@ function nameOfResult(result: Node | undefined): string {
   if (isJsxFragment(result)) return "a fragment";
   if (isJsxElementLike(result)) return `the component \`<${jsxTagName(openingOf(result as SideElement))}>\``;
   return "an expression";
-}
-
-// The props by which this use makes a component choose a result that is no one element.
-function chosenIn(tests: readonly PropTest[]): string {
-  const names = [...new Set(tests.flatMap(({ prop, is, spare }) => ((is === "yes" || is === "given") && !spare ? [prop] : [])))];
-  if (names.length === 0) return "";
-  return `, which is given ${names.map((name) => `\`${name}\``).join(" and ")} here`;
 }
 
 const short = (node: Node): string => {

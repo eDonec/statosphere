@@ -107,6 +107,7 @@ export interface ComponentModel {
   // Which of the things it may return this is compiled for. The first one has the plain name.
   form: number;
   picks: readonly TagPick[];
+  split: SplitRoot | undefined;
   // The build chooses between more than one, or the value of a tag.
   chosen: boolean;
   // Nothing in this form is live, so it is written as in a static component.
@@ -151,6 +152,12 @@ export interface Core {
   name: string;
   live: boolean;
   forms: number;
+}
+
+// A root that is the element of the component it returns, or in the uses where `when`, code of the build, is true, one of its own.
+export interface SplitRoot {
+  when: string;
+  own: boolean;
 }
 
 // The value of a tag in the form that is compiled: the component `key` names, or an element.

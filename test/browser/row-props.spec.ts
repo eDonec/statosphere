@@ -3,7 +3,7 @@ import { build } from "../../src/build/index.ts";
 import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
 import { type DevProject, openDev } from "../helpers/dev.ts";
 import { devFiles } from "../helpers/dev-site.ts";
-import { chosenFiles, chosenRows, filesOf, givenBeside, handedElsewhere, handedFiles, returned, returnedFiles, rowOfChosen, rows, shapeFiles, shapes } from "../helpers/row-props.ts";
+import { chosenFiles, chosenRows, filesOf, givenBeside, bothWays, handedElsewhere, testedFiles, testedNames, handedFiles, returned, returnedFiles, rowOfChosen, rows, shapeFiles, shapes } from "../helpers/row-props.ts";
 import { removeSite, writeSite } from "../helpers/site.ts";
 
 const all = Object.values(rows).filter(({ refused }) => refused === undefined);
@@ -227,4 +227,73 @@ for (const kind of ["build", "dev"] as const) {
       }
     });
   }
+}
+
+for (const kind of ["build", "dev"] as const) {
+  test(`a component runs on its own element in one use and beside a template in another, in a ${kind}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", ({ message }) => errors.push(message));
+    const site = `row-both-ways-${kind}-${process.pid}`;
+    const root = writeSite(site, { ...devFiles, ...bothWays });
+    if (kind === "build") expect((await build({ root })).diagnostics).toEqual([]);
+    const server = kind === "dev" ? await openDev(root) : await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+    try {
+      await page.goto(server.url);
+      await expect(page.locator("section")).toHaveAttribute("data-enhanced", "");
+      await expect(page.locator(".wide > template")).toHaveCount(3);
+      await expect(page.locator(".small template")).toHaveCount(0);
+      await expect(page.locator(".small > #small")).toHaveCount(1);
+      for (const id of ["wide", "small", "kept"]) {
+        for (const name of [`.own-${id}`, `.outer-${id}`]) {
+          await page.locator(name).click();
+          await expect(page.locator(name)).toHaveText("1");
+        }
+      }
+      for (const id of ["middle", "follows"]) {
+        await page.locator(`.own-${id}`).click();
+        await expect(page.locator(`.own-${id}`)).toHaveText("1");
+      }
+      await page.locator(".own-panel").click();
+      await expect(page.locator(".own-panel")).toHaveText("1");
+      await page.locator(".change").click();
+      for (const id of ["wide", "kept", "panel"]) await expect(page.locator(`.${id} b`)).toHaveText("second");
+      await expect(page.locator("#follows b")).toHaveText("second");
+      await expect(page.locator("#small")).toHaveCount(0);
+      await page.locator(".change").click();
+      await expect(page.locator("#small b")).toHaveText("second");
+      await page.locator(".outer-small").click();
+      await expect(page.locator(".outer-small")).toHaveText("2");
+      expect(errors).toEqual([]);
+    } finally {
+      await server.close();
+      removeSite(site);
+    }
+  });
+
+  test(`a row and a side take the handler of a component that chooses by a test of a prop, in a ${kind}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", ({ message }) => errors.push(message));
+    const site = `row-tested-${kind}-${process.pid}`;
+    const root = writeSite(site, { ...devFiles, ...testedFiles(true, true) });
+    if (kind === "build") expect((await build({ root })).diagnostics.filter(({ severity }) => severity === "error")).toEqual([]);
+    const server = kind === "dev" ? await openDev(root) : await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+    try {
+      await page.goto(server.url);
+      await expect(page.locator("section")).toHaveAttribute("data-enhanced", "");
+      await page.locator(".add").click();
+      await page.locator(".toggle").click();
+      await page.locator(".toggle").click();
+      for (const name of testedNames) {
+        await expect(page.locator(`.${name} > li`)).toHaveText(["a", "b"]);
+        for (const row of [`#${name}-b`, `.side-${name} > li`]) {
+          await page.locator(row).dispatchEvent("click");
+          await expect(page.locator(row)).toHaveClass("clicked");
+        }
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await server.close();
+      removeSite(site);
+    }
+  });
 }

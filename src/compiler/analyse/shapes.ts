@@ -12,9 +12,8 @@ import {
   isJsxAttribute,
   isJsxElement,
   isJsxExpression,
-  isNumericLiteral,
-  isStringLiteral,
   propAt,
+  propsBase,
   isJsxFragment,
   isJsxSelfClosingElement,
   isObjectBindingPattern,
@@ -36,7 +35,7 @@ import {
   SyntaxKind,
   unwrapAll,
 } from "../ts/nodes.ts";
-import { hasDefault, isHeldTag, type PropTest, testsAt, trueWhen } from "./forms.ts";
+import { contrary, defaultOf, holdsFor, isHeldTag, type PropTest, type Tests, testOf, testsAt, trueWhen, literalText } from "./forms.ts";
 import type { Origin, Target } from "./passes.ts";
 
 // What stands in the page where a component writes its result, as far as the text says.
@@ -44,73 +43,122 @@ export type Shape =
   | { kind: "none" }
   | { kind: "either"; of: readonly Shape[] }
   // The build comes to it only where the props pass the tests. With `guard`, what is written where they do not is nothing.
-  | { kind: "when"; tests: readonly PropTest[]; guard: boolean; shape: Shape }
+  | { kind: "when"; tests: readonly PropTest[]; sure: boolean; guard: boolean; shape: Shape }
   | { kind: "children" }
   // One element, or a value that the text does not show and that the build takes for one. Its component marks it where it takes a handler or one of these values follows state.
   | { kind: "one"; marked: boolean; reads: readonly Origin[] }
   // `nested` is one that a provider or another component holds, so the component around it is not the one that returns it.
   | { kind: "component"; target: Target; at: number; nested: boolean; holds: Shape; given: Given };
 
-// What a use says of a prop in its text: that it counts as true or not, that this is not told, or that it is a prop of the component that writes the use. `open` is a use with a spread.
+// A prop of the component that writes the use, with the code that reads it.
+type Handed = Pick<PropTest, "prop" | "spare" | "fallback"> & { read: string };
+
+// What a use says of its props in its text. `rest` is a spread of the props of the component around it, and `open` one of anything else.
 export interface Given {
-  props: ReadonlyMap<string, "yes" | "no" | "maybe" | { prop: string }>;
+  props: ReadonlyMap<string, string | Handed | undefined>;
+  rest: { read: string; except: readonly string[] } | undefined;
   open: boolean;
 }
 
 // Nothing, a text or several things, at least at times.
 const none: Shape = { kind: "none" };
 
-const truth = (value: Node | undefined): "yes" | "no" | "maybe" | { prop: string } => {
-  if (value === undefined) return "yes";
+const givenValue = (value: Node | undefined): string | Handed | undefined => {
+  if (value === undefined) return "true";
   const node = unwrapAll(value);
-  if (isJsxElement(node) || isJsxSelfClosingElement(node) || isJsxFragment(node) || node.kind === SyntaxKind.TrueKeyword) return "yes";
-  if (node.kind === SyntaxKind.FalseKeyword) return "no";
-  if (isStringLiteral(node)) return node.text === "" ? "no" : "yes";
-  if (isNumericLiteral(node)) return Number(node.text) === 0 ? "no" : "yes";
   const prop = propAt(node);
-  return prop === undefined || hasDefault(node) ? "maybe" : { prop };
+  return prop === undefined ? literalText(node) : { prop, read: node.getText(), ...defaultOf(node) };
 };
+
 export const givenIn = (node: JsxElement | JsxSelfClosingElement): Given => {
   const { properties } = openingOf(node).attributes;
-  const props = new Map<string, "yes" | "no" | "maybe" | { prop: string }>();
+  const props = new Map<string, string | Handed | undefined>();
+  let rest: Given["rest"];
   let open = false;
   for (const entry of properties) {
-    if (isJsxAttribute(entry)) props.set(jsxAttributeName(entry), truth(attributeValue(entry)));
-    else {
-      props.clear();
-      open = true;
+    if (isJsxAttribute(entry)) {
+      props.set(jsxAttributeName(entry), givenValue(attributeValue(entry)));
+      continue;
     }
+    const base = propsBase(unwrapAll(entry.expression));
+    if (base === undefined || rest !== undefined) open = true;
+    else rest = { read: base.name, except: base.except };
+    for (const name of props.keys()) if (base?.except.includes(name) !== true) props.set(name, undefined);
   }
   const [only, second] = isJsxElement(node) ? significant(node.children) : [];
-  if (only !== undefined) props.set("children", truth(second === undefined && isJsxExpression(only.node) ? only.node.expression : undefined));
-  return { props, open };
+  if (only !== undefined) props.set("children", second === undefined && isJsxExpression(only.node) ? givenValue(only.node.expression) : "{}");
+  return { props, rest, open };
 };
 
-// What a use says of a prop, or undefined where its text does not.
-export type Known = (prop: string) => "yes" | "no" | "absent" | undefined;
-
-export const knownIn = ({ props, open }: Given, outer: Known): Known => (prop) => {
-  const given = props.get(prop);
-  if (typeof given === "object") return outer(given.prop);
-  return given === "maybe" ? undefined : (given ?? (open ? undefined : "absent"));
+const valueIn = ({ props, rest, open }: Given, prop: string): string | Handed | undefined => {
+  if (props.has(prop)) return props.get(prop);
+  if (open) return undefined;
+  return rest === undefined || rest.except.includes(prop) ? "undefined" : { prop, read: `${rest.read}[${JSON.stringify(prop)}]`, spare: false };
 };
 
-export function meets({ prop, is, spare }: PropTest, known: Known): boolean | undefined {
-  const value = known(prop);
-  if (value === undefined || (value === "absent" && spare)) return undefined;
-  if (is === "yes") return value === "yes";
-  if (is === "no") return value !== "yes";
-  return (value === "absent") === (is === "absent");
+// What a use says of a prop, as `literalText` writes it, or undefined where its text does not.
+export type Known = (prop: string) => string | undefined;
+
+export const knownIn = (given: Given, outer: Known): Known => (prop) => {
+  const found = valueIn(given, prop);
+  if (typeof found !== "object") return found;
+  const value = outer(found.prop);
+  return value === "undefined" && found.spare ? found.fallback : value;
+};
+
+export function meets(test: PropTest, known: Known): boolean | undefined {
+  const value = known(test.prop);
+  const settled = value === "undefined" && test.spare ? test.fallback : value;
+  return settled === undefined ? undefined : holdsFor(test, settled);
 }
 
-// The results of a component that may be something other than one element, each with what its props have to be for the build to choose it.
-export type Several = readonly (readonly PropTest[])[];
+// A result of a component that is something other than one element, with what its props have to be for the build to choose it. Without `sure`, something else decides too.
+export type Results = readonly Tests[];
+
+// The test that the component around a use can make of its own props, whether the text settles it, or what leaves it open: what the use gives, or a default of the other component.
+export function testIn(test: PropTest, given: Given): PropTest | boolean | "use" | "default" {
+  const found = valueIn(given, test.prop);
+  if (found === undefined) return "use";
+  if (typeof found === "string") return meets(test, () => found) ?? "default";
+  if (test.spare && test.fallback === undefined) return "default";
+  const fallback = found.spare ? found.fallback : test.fallback;
+  const read = test.spare ? `(${found.read} === undefined ? ${test.fallback} : ${found.read})` : found.read;
+  return { prop: found.prop, is: test.is, ...(test.value !== undefined && { value: test.value }), spare: found.spare || test.spare, ...(fallback !== undefined && { fallback }), read };
+}
+
+const written: Readonly<Record<PropTest["is"], (read: string, value: string) => string>> = {
+  yes: (read) => read,
+  no: (read) => `!${read}`,
+  same: (read, value) => `${read} === ${value}`,
+  other: (read, value) => `${read} !== ${value}`,
+  none: (read) => `${read} == null`,
+  some: (read) => `${read} != null`,
+};
+
+export const testText = ({ is, read = "", value = "" }: PropTest): string => written[is](read, value);
+
+// Whether two tests of one use can both hold, as far as the values they name tell.
+export const isPossible = (tests: readonly PropTest[]): boolean => {
+  const same = tests.filter(({ is }) => is === "same");
+  return tests.every((test) => same.every((one) => one.prop !== test.prop || holdsFor(test, one.value ?? "")) && !tests.some((one) => one.prop === test.prop && one.is === contrary(test).is && one.value === test.value));
+};
+
+const useOf = (opening: JsxTagged): JsxElement | JsxSelfClosingElement => (isJsxElement(opening.parent) && opening.parent.openingElement === opening ? opening.parent : (opening as JsxSelfClosingElement));
 
 // The first of them that this use comes to for certain. What the text does not settle, the build finds in the finished page.
-export const severalAt = (several: Several, opening: JsxTagged): readonly PropTest[] | undefined => {
-  const known = knownIn(givenIn(isJsxElement(opening.parent) && opening.parent.openingElement === opening ? opening.parent : (opening as JsxSelfClosingElement)), () => undefined);
-  return several.find((tests) => tests.every((test) => meets(test, known) === true));
+export const severalAt = (several: Results, opening: JsxTagged): readonly PropTest[] | undefined => {
+  const known = knownIn(givenIn(useOf(opening)), () => undefined);
+  return several.find(({ tests, sure }) => sure && tests.every((test) => meets(test, known) === true))?.tests;
 };
+
+// What this use gives to come to such a result, for an error.
+export function chosenIn(tests: readonly PropTest[]): string {
+  const names = (wanted: readonly PropTest["is"][]): string[] => [...new Set(tests.flatMap(({ prop, is, spare }) => (wanted.includes(is) && !spare ? [`\`${prop}\``] : [])))];
+  const given = names(["yes", "some", "same"]);
+  const missed = names(["no", "none", "other"]).filter((name) => !given.includes(name));
+  if (given.length + missed.length === 0) return "";
+  return `, which is ${[...(given.length === 0 ? [] : [`given ${given.join(" and ")}`]), ...(missed.length === 0 ? [] : [`without ${missed.join(" and ")}`])].join(", ")} here`;
+}
 
 export function shapesOf(tree: SourceFile, fn: ComponentFunction, of: (node: Node) => Origin[]): Shape[] {
   const pattern = fn.parameters[0]?.name;
@@ -139,22 +187,25 @@ export function shapesOf(tree: SourceFile, fn: ComponentFunction, of: (node: Nod
     if (value !== undefined) return shape(value, true);
     return opening.attributes.properties.some((entry) => !isJsxAttribute(entry) && holdsChildren(unwrapAll(entry.expression))) ? { kind: "children" } : none;
   };
-  const when = (tests: readonly PropTest[], found: Shape): Shape => (tests.length === 0 ? found : { kind: "when", tests, guard: false, shape: found });
+  const when = ({ tests, sure }: Tests, found: Shape): Shape => (tests.length === 0 && sure ? found : { kind: "when", tests, sure, guard: false, shape: found });
   const shape = (given: Node, nested: boolean): Shape => {
     const node = unwrapAll(isJsxExpression(given) && given.expression !== undefined ? given.expression : given);
     if (isChildren(node)) return { kind: "children" };
     if (isJsxFragment(node)) return inside(node);
     const sideOf = (test: Node, holds: boolean, side: Node): Shape => {
       const tests: PropTest[] = [];
-      trueWhen(test, holds, tests);
-      return when(tests, shape(side, true));
+      const sure = trueWhen(test, holds, tests);
+      return when({ tests, sure }, shape(side, true));
     };
     if (isConditionalExpression(node)) return { kind: "either", of: [sideOf(node.condition, true, node.whenTrue), sideOf(node.condition, false, node.whenFalse), { kind: "one", marked: false, reads: of(node.condition) }] };
     if (isBinaryExpression(node) && (node.operatorToken.kind === SyntaxKind.QuestionQuestionToken || node.operatorToken.kind === SyntaxKind.BarBarToken)) {
-      const prop = propAt(node.left);
-      if (prop === undefined || hasDefault(unwrapAll(node.left))) return { kind: "either", of: [shape(node.left, true), shape(node.right, true)] };
-      const [left, right] = node.operatorToken.kind === SyntaxKind.BarBarToken ? (["yes", "no"] as const) : (["given", "absent"] as const);
-      return { kind: "either", of: [when([{ prop, is: left, spare: false }], shape(node.left, true)), when([{ prop, is: right, spare: false }], shape(node.right, true))] };
+      if (propAt(node.left) === undefined) return { kind: "either", of: [shape(node.left, true), shape(node.right, true)] };
+      const [left, right] = node.operatorToken.kind === SyntaxKind.BarBarToken ? (["yes", "no"] as const) : (["some", "none"] as const);
+      const side = (is: PropTest["is"], given: Node): Shape => {
+        const test = testOf(node.left, { is });
+        return when({ tests: test === undefined ? [] : [test], sure: test !== undefined }, shape(given, true));
+      };
+      return { kind: "either", of: [side(left, node.left), side(right, node.right)] };
     }
     if (!isJsxElement(node) && !isJsxSelfClosingElement(node)) return isIdentifier(node) && node.text === "undefined" ? none : isIdentifier(node) || isPropertyAccessExpression(node) || (isCallExpression(node) && mapCallbackOf(node) === undefined) ? { kind: "one", marked: false, reads: of(node) } : none;
     const opening = openingOf(node);
@@ -167,6 +218,6 @@ export function shapesOf(tree: SourceFile, fn: ComponentFunction, of: (node: Nod
   return rootLeaves(fn).map(({ node, guard }) => {
     const tests = testsAt(fn, guard && isBinaryExpression(node) ? node.right : node);
     const found = guard && isBinaryExpression(node) ? shape(node.right, false) : isReturnStatement(node) ? none : shape(node, false);
-    return guard ? { kind: "when", tests, guard, shape: found } : when(tests, found);
+    return guard ? { kind: "when", ...tests, guard, shape: found } : when(tests, found);
   });
 }

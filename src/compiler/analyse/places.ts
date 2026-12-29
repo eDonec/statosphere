@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { fieldPlace, isFunctionFact, makesLive, withMoves } from "./facts.ts";
-import type { PropTest } from "./forms.ts";
-import { type Known, knownIn, meets, type Several, type Shape } from "./shapes.ts";
+import { contrary, type PropTest, type Tests } from "./forms.ts";
+import { type Given, isPossible, type Known, knownIn, meets, type Results, type Shape, testIn, testText } from "./shapes.ts";
 import { type Find, isFixedTest, isWhole, type LiveUse, type ModulePasses, type Origin, type Reached, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
@@ -21,11 +21,13 @@ export interface Place {
   // It may stand in a side itself, at any depth, so its effects stop while that side is hidden.
   hideable: boolean;
   // Where it writes no element that could be its root.
-  several: Several;
+  several: Results;
   // Where the tags stand that it returns and that may write something other than one element of their own.
   apart: readonly number[];
   // Those that it hands on to a live component which has no element of its own for what it is given there.
   through: readonly number[];
+  // Those that write one element of their own in some uses of this component only, by where they stand.
+  split: ReadonlyMap<number, Split>;
   // It may stand whole in a row of a client list, at any depth, and leave the page for good with it.
   rowed: boolean;
   // Something in it has to end then, and something in it asks for an id.
@@ -37,6 +39,14 @@ export interface Place {
   behind: ReadonlyMap<string, string>;
   // Its props that hold a function which it, or a component it hands them to, calls in the build.
   calls: ReadonlySet<string>;
+}
+
+// The result of a component that has a template of its own where `when`, code that reads its props, is true. `place` is its number among all results.
+export interface Split {
+  place: number;
+  when: string;
+  // The tag is one of `apart`, or else of `through`.
+  apart: boolean;
 }
 
 export type Places = ReadonlyMap<string, Place>;
@@ -165,31 +175,46 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     const values = tag === undefined ? undefined : tags.get(file)?.get(name)?.get(tag);
     return values === undefined ? [target] : values.flatMap((value) => ("file" in value ? [value] : []));
   };
-  // Whether a result is one element that no component has marked. `held` tells it of what a use puts between the tags.
-  const isOne = (key: string, shape: Shape, nested: boolean, held: () => boolean, seen: readonly string[], known: Known): boolean => {
+  type Found = { tests: readonly (PropTest & { of?: string })[]; sure: boolean; open?: boolean };
+  // Puts what the component around a use has to be given in the place of what the use gives. `open` is a result that the text of the use leaves open.
+  const handedOn = (found: readonly Found[], to: string, key: string, given: Given): Found[] =>
+    found.flatMap((result): Found[] => {
+      const tests: Found["tests"][number][] = [];
+      let { sure, open = false } = result;
+      for (const test of result.tests) {
+        const own = test.of === to ? testIn(test, given) : test;
+        if (own === false) return [];
+        if (typeof own === "object") tests.push(test.of === to ? { ...own, of: key } : own);
+        else if (own !== true) sure = false;
+        if (own === "use") open = true;
+      }
+      return isPossible(tests) ? [{ tests, sure, open }] : [];
+    });
+  const beside = (tests: Tests, found: readonly Found[], key: string): Found[] => found.map((result) => ({ ...result, tests: [...tests.tests.map((test) => ({ ...test, of: key })), ...result.tests], sure: tests.sure && result.sure }));
+  const always: Found = { tests: [], sure: true };
+  // The results that are something other than one element which no component has marked. `held` tells those of what a use puts between the tags.
+  const othersOf = (key: string, shape: Shape, nested: boolean, held: () => Found[], seen: readonly string[]): Found[] => {
     const [file = "", name = ""] = key.split("\n");
-    if (shape.kind === "none") return false;
-    if (shape.kind === "either") return shape.of.every((side) => isOne(key, side, nested, held, seen, known));
+    if (shape.kind === "none") return [always];
+    if (shape.kind === "either") return shape.of.flatMap((side) => othersOf(key, side, nested, held, seen));
     if (shape.kind === "when") {
-      const found = shape.tests.map((test) => meets(test, known));
-      if (found.includes(false)) return !shape.guard;
-      return (!shape.guard || (found.length > 0 && found.every((one) => one === true))) && isOne(key, shape.shape, nested, held, seen, known);
+      const missed = shape.tests.length === 0 ? [{ tests: [], sure: false }] : shape.tests.map((test) => ({ tests: [contrary(test)], sure: shape.sure }));
+      return [...(shape.guard ? missed.flatMap((tests) => beside(tests, [always], key)) : []), ...beside(shape, othersOf(key, shape.shape, nested, held, seen), key)];
     }
     if (shape.kind === "children") return held();
-    if (shape.kind === "one") return !isLiveKey(key) || (!shape.marked && !isMoving(file, name, { when: shape.reads }));
-    return heldBy(file, name, shape.target).every((target) => {
+    if (shape.kind === "one") return !isLiveKey(key) || (!shape.marked && !isMoving(file, name, { when: shape.reads })) ? [] : [always];
+    const targets = heldBy(file, name, shape.target);
+    return targets.flatMap((target) => {
       const to = targetOf(file, target);
-      if (to === undefined) return true;
-      if (isLiveKey(to)) return !nested && !shape.nested;
-      const [other = "", component = ""] = to.split("\n");
+      if (to === undefined) return [];
+      if (isLiveKey(to)) return nested || shape.nested ? [always] : [];
       // One that returns itself ends at another of its results, which is looked at beside it.
-      return seen.includes(to) || (modules.get(other)?.shapes.get(component) ?? []).every((inner) => isOne(to, inner, nested || shape.nested, () => isOne(key, shape.holds, true, held, seen, known), [...seen, to], knownIn(shape.given, known)));
+      if (seen.includes(to)) return [];
+      const inner = resultsOf(to).flatMap((result) => othersOf(to, result, nested || shape.nested, () => othersOf(key, shape.holds, true, held, seen), [...seen, to]));
+      return handedOn(inner, to, key, shape.given).map((result) => (targets.length === 1 ? result : { ...result, sure: false }));
     });
   };
-  const apart = new Map<string, readonly number[]>();
-  const shared = new Map<string, ReadonlySet<string | undefined>>();
-  const several = new Map<string, Several>([...rootless].map((key) => [key, [[]]]));
-  const through = new Map<string, Set<number>>();
+  const several = new Map<string, Map<string, Tests>>([...rootless].map((key) => [key, new Map([["", always]])]));
   // The components whose element another one never takes for its own, as pairs of the two.
   const parted = new Set<string>();
   const isNeverGiven = neverGiven((key) => {
@@ -200,49 +225,85 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     const { instance = false, built = false } = module?.traits.get(name) ?? {};
     return (use !== undefined && hasOwn(file, use)) || (instance && !built);
   });
-  const knownOf = (key: string): Known => (prop) => (isNeverGiven(key, prop) ? "absent" : undefined);
+  const knownOf = (key: string): Known => (prop) => (isNeverGiven(key, prop) ? "undefined" : undefined);
   const canBe = (key: string, tests: readonly PropTest[], known: Known = () => undefined): boolean => tests.every((test) => meets(test, (prop) => known(prop) ?? knownOf(key)(prop)) !== false);
-  const addSeveral = (key: string, found: Several): void => {
-    const all = new Map([...(several.get(key) ?? []), ...found].map((tests) => [JSON.stringify(tests), tests]));
-    if (all.size > 0) several.set(key, [...all.values()]);
+  const addSeveral = (key: string, { tests, sure }: Tests): void => {
+    if (!canBe(key, tests) || !isPossible(tests)) return;
+    const named = new Map(tests.map(({ prop, is, value, spare, fallback }) => [[prop, is, value].join(), { prop, is, ...(value !== undefined && { value }), spare, ...(fallback !== undefined && { fallback }) }]));
+    const found = several.get(key) ?? new Map<string, Tests>();
+    several.set(key, found.set([sure, ...[...named.keys()].sort()].join("\n"), { tests: [...named.values()], sure }));
   };
-  const chosenBy = (shape: Shape): readonly PropTest[] => (shape.kind === "when" && !shape.guard ? shape.tests : []);
   const resultsOf = (key: string): readonly Shape[] => {
     const [file = "", name = ""] = key.split("\n");
     return modules.get(file)?.shapes.get(name) ?? [];
   };
+  const componentsIn = (key: string) =>
+    resultsOf(key).flatMap((shape, place) => {
+      const inner = shape.kind === "when" ? shape.shape : shape;
+      return inner.kind === "component" ? [{ shape: inner, place, chosen: shape.kind === "when" ? shape : always }] : [];
+    });
+  interface Leaf {
+    key: string;
+    at: number;
+    place: number;
+    apart: boolean;
+    always: boolean;
+    when: Set<string>;
+  }
+  const leaves = new Map<string, Leaf>();
+  // A result with no element of its own there has a template, in each use or in those that pass the tests.
+  const part = (key: string, { shape, place, chosen }: ReturnType<typeof componentsIn>[number], found: readonly Found[], apart: boolean): void => {
+    for (const { tests, sure, open } of found) {
+      if (!canBe(key, tests)) continue;
+      const isParted = sure || open === true;
+      addSeveral(key, { tests: [...chosen.tests, ...tests], sure: chosen.sure && isParted });
+      if (!isParted) continue;
+      const id = `${key}\n${shape.at}`;
+      const leaf = leaves.get(id) ?? { key, at: shape.at, place, apart, always: false, when: new Set() };
+      if (tests.length === 0) leaf.always = true;
+      else leaf.when.add(tests.map(testText).join(" && "));
+      leaves.set(id, leaf);
+    }
+  };
+  const isAlways = (key: string, { at }: { at: number }): boolean => leaves.get(`${key}\n${at}`)?.always === true;
+  const shared = new Map<string, ReadonlySet<string | undefined>>();
   for (const [file, { shapes }] of modules) {
-    for (const [name, found] of shapes) {
+    for (const name of shapes.keys()) {
       const key = keyOf(file, name);
       if (!isLiveKey(key)) continue;
-      const components = found.flatMap((shape) => {
-        const inner = shape.kind === "when" ? shape.shape : shape;
-        return inner.kind === "component" ? [{ shape: inner, tests: chosenBy(shape) }] : [];
-      });
-      const unsure = components.filter(({ shape }) => !isOne(key, shape, false, () => false, [key], () => undefined));
-      if (unsure.length === 0) continue;
-      apart.set(key, unsure.map(({ shape }) => shape.at));
-      shared.set(key, new Set(components.filter((one) => !unsure.includes(one)).flatMap(({ shape }) => heldBy(file, name, shape.target)).map((target) => targetOf(file, target))));
-      addSeveral(key, unsure.map(({ tests }) => tests).filter((tests) => canBe(key, tests)));
+      const components = componentsIn(key);
+      for (const one of components) {
+        const found = othersOf(key, one.shape, false, () => [always], [key]);
+        part(key, one, found.map((result) => (result.sure ? result : { ...result, open: true })), true);
+      }
+      if (components.some(({ shape }) => isAlways(key, shape))) shared.set(key, new Set(components.filter(({ shape }) => !isAlways(key, shape)).flatMap(({ shape }) => heldBy(file, name, shape.target)).map((target) => targetOf(file, target))));
     }
   }
   // One that returns another has no element of its own where that one has none, for what it is given there.
-  for (let size = -1, count = 0; size !== count; ) {
-    size = count;
+  const size = (): number => [...several.values()].reduce((all, found) => all + found.size, leaves.size) + [...leaves.values()].reduce((all, leaf) => all + leaf.when.size + (leaf.always ? 1 : 0), 0);
+  for (let before = -1; before !== size(); ) {
+    before = size();
     for (const { key, to } of returned) {
       const inner = to === undefined ? undefined : several.get(to);
       if (to === undefined || inner === undefined) continue;
       const [file = "", name = ""] = key.split("\n");
-      const uses = resultsOf(key).flatMap((shape) => {
-        const use = shape.kind === "when" ? shape.shape : shape;
-        return use.kind === "component" && heldBy(file, name, use.target).some((target) => targetOf(file, target) === to) ? [{ tests: chosenBy(shape), given: use.given, at: use.at }] : [];
-      });
-      const reaching = uses.filter(({ given }) => inner.some((tests) => canBe(to, tests, knownIn(given, knownOf(key)))));
-      if (reaching.length === uses.length) parted.add(`${key}\n${to}`);
-      if (reaching.length > 0) through.set(key, new Set([...(through.get(key) ?? []), ...reaching.map(({ at }) => at)]));
-      addSeveral(key, uses.length === 0 ? [[]] : reaching.map(({ tests }) => tests).filter((tests) => canBe(key, tests)));
+      const uses = componentsIn(key).filter(({ shape }) => heldBy(file, name, shape.target).some((target) => targetOf(file, target) === to));
+      if (uses.length === 0) addSeveral(key, always);
+      for (const use of uses) {
+        const { given } = use.shape;
+        const reached = [...inner.values()].filter(({ tests }) => canBe(to, tests, knownIn(given, knownOf(key))));
+        const found = handedOn(reached.map(({ tests, sure }) => ({ tests: tests.map((test) => ({ ...test, of: to })), sure })), to, key, given);
+        part(key, use, found, false);
+      }
+      if (uses.every(({ shape }) => isAlways(key, shape))) parted.add(`${key}\n${to}`);
     }
-    count = [...several.values()].reduce((all, { length }) => all + length, 0);
+  }
+  const settled = new Map<string, { apart: number[]; through: number[]; split: Map<number, Split> }>();
+  for (const { key, at, place, apart, always: isOwn, when } of [...leaves.values()].sort((one, other) => one.at - other.at)) {
+    const found = settled.get(key) ?? { apart: [], through: [], split: new Map() };
+    if (!isOwn) found.split.set(at, { place, when: [...when].sort().join(" || "), apart });
+    else (apart ? found.apart : found.through).push(at);
+    settled.set(key, found);
   }
   const late = new Map<string, string>();
   const roots = new Map<string, readonly string[]>();
@@ -372,9 +433,9 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     }
   }
   const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...behind.keys(), ...[...calls].filter(([key, props]) => props.size > 0 && late.has(key)).map(([key]) => key), ...inner, ...late.keys(), ...unfed.keys(), ...deep, ...holds, ...several.keys(), ...apart.keys(), ...through.keys(), ...ends, ...ids, ...controls.keys(), ...[...hideable].filter(isTold)])) {
+  for (const key of new Set([...behind.keys(), ...[...calls].filter(([key, props]) => props.size > 0 && late.has(key)).map(([key]) => key), ...inner, ...late.keys(), ...unfed.keys(), ...deep, ...holds, ...several.keys(), ...settled.keys(), ...ends, ...ids, ...controls.keys(), ...[...hideable].filter(isTold)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), lateBy: late.get(key), unfed: unfed.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), several: several.get(key) ?? [], apart: apart.get(key) ?? [], through: [...(through.get(key) ?? [])].sort((a, b) => a - b), rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map(), behind: behind.get(key) ?? new Map(), calls: calls.get(key) ?? new Set() }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), lateBy: late.get(key), unfed: unfed.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), several: [...(several.get(key)?.values() ?? [])], ...(settled.get(key) ?? { apart: [], through: [], split: new Map() }), rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map(), behind: behind.get(key) ?? new Map(), calls: calls.get(key) ?? new Set() }));
   }
   return byFile;
 }

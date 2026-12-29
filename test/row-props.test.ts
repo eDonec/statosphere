@@ -5,7 +5,7 @@ import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
 import { main } from "../src/cli/main.ts";
 import { devFiles } from "./helpers/dev-site.ts";
-import { asRow, chosenAway, chosenFiles, chosenRows, filesOf, givenBeside, handedElsewhere, handedFiles, returned, returnedFiles, rowOfChosen, rows, shapeFiles, shapes } from "./helpers/row-props.ts";
+import { asRow, chosenAway, chosenFiles, chosenRows, filesOf, givenBeside, handedElsewhere, testedFiles, testedNames, handedFiles, returned, returnedFiles, rowOfChosen, rows, shapeFiles, shapes } from "./helpers/row-props.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const made: string[] = [];
@@ -168,6 +168,12 @@ describe("a row whose component returns several elements only where it is given 
     assert.deepEqual((await build({ root })).diagnostics, []);
   });
 
+  test("is refused a `load` where it gives several, with the prop", async () => {
+    const { diagnostics } = await build({ root: written("row-props-chosen-load-away", chosenFiles([], '<Clicked id="u" render={<b>x</b>} load="visible">u</Clicked>')) });
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+    assert.match(diagnostics[0]?.message ?? "", /on `<Clicked>`, which is given `render` here and has no element of its own then,/);
+  });
+
   for (const [row, message] of Object.entries(chosenAway)) {
     test(`is refused where the row gives it: ${row}`, async () => {
       const { diagnostics } = await build({ root: written("row-props-chosen-away", chosenFiles([row])) });
@@ -184,6 +190,21 @@ describe("a side whose component hands on to one that returns several elements o
       assert.deepEqual(await check(root), { code: 0, text: "" });
       assert.deepEqual((await build({ root })).diagnostics, []);
       assert.match(readFileSync(join(root, "dist", "index.html"), "utf8"), /<div class="side"><button type="button" class="trigger"[^>]*>Goes<\/button><\/div>/);
+    });
+  }
+});
+
+describe("a component that chooses its result by any plain test of a prop", { concurrency: false }, () => {
+  for (const [name, isBeside, handler] of [["alone", false, false], ["beside a use that comes to several elements", true, false], ["beside such a use with a handler", true, true]] as const) {
+    test(`is a row and a side where its use comes to one element, ${name}`, async () => {
+      const root = written("row-props-tested", testedFiles(handler, isBeside));
+      assert.deepEqual(await check(root), { code: 0, text: "" });
+      assert.deepEqual((await build({ root })).diagnostics.filter(({ severity }) => severity === "error"), []);
+      const page = readFileSync(join(root, "dist", "index.html"), "utf8");
+      for (const tested of testedNames) {
+        assert.match(page, new RegExp(`<ul class="${tested}"[^>]*><li id="${tested}-a"`), tested);
+        assert.match(page, new RegExp(`<ul class="side-${tested}"[^>]*><li `), tested);
+      }
     });
   }
 });

@@ -46,7 +46,7 @@ import { type ComponentSyntax, type ComponentWork, contains, type HostElement, l
 import { isFailedTag, isInFailedCall } from "./failed.ts";
 import { factOf, mayGive } from "./load.ts";
 import { givenTo } from "./live-props.ts";
-import { formsOf, rootedLeaves, propsNeeded } from "./forms.ts";
+import { formsOf, rootedLeaves, propsNeeded, splitAt } from "./forms.ts";
 import type { ComponentFact } from "./facts.ts";
 import type { Place } from "./places.ts";
 import { reflectedBy, usesShared } from "./shared.ts";
@@ -142,14 +142,17 @@ function chooseForm(work: Work, component: ComponentWork): void {
   }
   const leaves = rootLeaves(fn);
   const rooted = rootedLeaves(work.input.tree, leaves);
-  const forms = formsOf(rooted, work.input.tags?.get(functionNameOf(fn) ?? "default"));
+  const forms = formsOf(rooted, work.input.tags?.get(functionNameOf(fn) ?? "default"), component.live ? splitAt(placeOf(work, fn)) : []);
   component.forms = Math.max(1, forms.length);
   component.form = Math.min(work.form, component.forms - 1);
   const form = forms[component.form];
   const first = leaves[0]?.node;
   syntax.returned = form?.leaf.node ?? (first === undefined || isReturnStatement(first) ? undefined : first);
   if (form === undefined) return;
-  component.chosen = leaves.length > 1 || form.picks.length > 0;
+  const element = form.leaf.element;
+  const split = element === undefined ? undefined : placeOf(work, fn)?.split.get(openingOf(element).getStart());
+  if (split !== undefined && form.apart !== undefined) component.split = { when: split.when, own: form.apart };
+  component.chosen = leaves.length > 1 || form.picks.length > 0 || component.split !== undefined;
   for (const { leaf } of rooted) if (leaf !== form.leaf) work.hidden.add(leaf.node);
   work.needs.set(fn, propsNeeded(fn, form.leaf.node));
   if (component.chosen) component.bare = leaves.filter(({ element }) => element === undefined).map(({ node, guard }) => ({ range: rangeOf(node), guard, empty: isReturnStatement(node) }));
@@ -226,9 +229,10 @@ function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): vo
   }
   const place = placeOf(work, component.fn);
   const isThrough = place?.through.includes(opening.getStart()) === true;
-  if (isThrough || place?.apart.includes(opening.getStart()) === true) {
+  const split = component.split?.own === true ? place?.split.get(opening.getStart()) : undefined;
+  if (isThrough || split !== undefined || place?.apart.includes(opening.getStart()) === true) {
     setRootless(component, opening);
-    component.syntax.apart = !isThrough;
+    component.syntax.apart = split?.apart ?? !isThrough;
     return;
   }
   const load = findJsxAttribute(opening, "load");
@@ -305,6 +309,7 @@ export function findComponents(work: Work): void {
       forms: 1,
       picks: [],
       facts: new Map(),
+      split: undefined,
       chosen: false,
       idle: false,
       bare: [],
