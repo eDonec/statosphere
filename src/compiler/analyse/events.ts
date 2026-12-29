@@ -58,7 +58,7 @@ import {
 import type { Type } from "../ts/queries.ts";
 import ss1131 from "../diagnostics/ss1131.ts";
 import type { Names } from "./captures.ts";
-import { assignmentOf, changesState, pushedName } from "./classify.ts";
+import { assignmentOf, changesState, pushedName, readMask } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, isWithin, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { readsFailed } from "./failed.ts";
@@ -421,7 +421,7 @@ export function findGiven(work: Work, names: Names): void {
       const inner = unwrap(value);
       const resource = refreshOf(names, inner);
       const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && givenIn(work, attribute).functions.includes(inner));
-      const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function" } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
+      const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function", reads: readMask(component, names, value) } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
       if (!isHandlerName(prop)) checkFunction(work, component, names, attribute, value);
       const before = beforeAt(component, opening, prop);
       add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source, ...(before !== undefined && { before, ...(!isHandlerName(prop) && { wins: true }) }) });

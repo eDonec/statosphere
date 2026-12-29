@@ -165,16 +165,21 @@ export function Beside({ textOf }: Given) {
   return <div class="beside"><button type="button" onClick={() => (said = textOf(5))}>Say</button><q>{said}</q><Said textOf={textOf} /></div>;
 }
 function Said({ textOf }: Given) { return <u title="said">{textOf(4)}</u>; }
+function Tell({ textOf }: Given) {
+  let told = $state("");
+  return <span><button type="button" onClick={() => (told = textOf(9))}>Tell</button><q>{told}</q></span>;
+}
+export const Later = ({ mark }: { mark: string }) => <p class="later"><Tell textOf={(n) => mark + n} /></p>;
 export function Listed({ textOf }: Given) {
   let rows = $state([1]);
   return <div class="listed"><button type="button" onClick={() => (rows = [...rows, rows.length + 1])}>Add</button><ol>{rows.map((row) => <li key={row}><Said textOf={textOf} /></li>)}</ol></div>;
 }
 `;
 export const earlyPage = `
-import { Beside, Control, Handed, Helped, Lines, Listed, Maybe, Rows, Side, Spread } from "../early";
+import { Beside, Control, Handed, Helped, Later, Lines, Listed, Maybe, Rows, Side, Spread } from "../early";
 export default function Page() {
   let mark = $state("a");
   let helped = $state([1]);
-  return <main><button type="button" onClick={() => (mark += "b")}>Mark</button><button type="button" onClick={() => (helped = [...helped, 2])}>Help</button><Helped textOf={(n) => mark + n} />{helped.map((one) => <Helped key={one} textOf={(n) => mark + one + n} />)}<Lines textOf={(n) => mark + n} /><Maybe first="x" textOf={(n) => mark + n} last={8} /><Maybe first="y" textOf={null} last={9} /><Control textOf={(n) => mark + n} /><Rows textOf={(n) => mark + n} /><Side textOf={(n) => mark + n} /><Handed textOf={(n) => mark + n} /><section class="spread"><Spread textOf={(n) => mark + n} /></section><Listed textOf={(n) => mark + n} /><Beside textOf={(n) => mark + n} /></main>;
+  return <main><button type="button" onClick={() => (mark += "b")}>Mark</button><button type="button" onClick={() => (helped = [...helped, 2])}>Help</button><Helped textOf={(n) => mark + n} />{helped.map((one) => <Helped key={one} textOf={(n) => mark + one + n} />)}<Lines textOf={(n) => mark + n} /><Maybe first="x" textOf={(n) => mark + n} last={8} /><Maybe first="y" textOf={null} last={9} /><Control textOf={(n) => mark + n} /><Rows textOf={(n) => mark + n} /><Side textOf={(n) => mark + n} /><Handed textOf={(n) => mark + n} /><section class="spread"><Spread textOf={(n) => mark + n} /></section><Listed textOf={(n) => mark + n} /><Beside textOf={(n) => mark + n} /><Later mark={mark} /></main>;
 }
 `;

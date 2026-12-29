@@ -105,6 +105,15 @@ for (const kind of ["build", "dev"] as const) {
       await expect(page.locator(".maybe output")).toHaveText(["ab8,x!,8", "null,y!,9"]);
     });
 
+    test("a function that reads a prop of the component that gives it", async ({ page }) => {
+      await page.goto(new URL("/early/", server?.url ?? dev?.url).href);
+      for (const said of ["a9", "ab9"]) {
+        await page.locator(".later button").click();
+        await expect(page.locator(".later q")).toHaveText(said);
+        await press(page, "Mark");
+      }
+    });
+
     test("in a handler", async ({ page }) => {
       await page.locator(".told").click();
       await expect(page.locator(".told")).toHaveText("Canada");

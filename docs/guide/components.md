@@ -116,6 +116,6 @@ export function Toggle({ as: Tag = Button, children }: { as?: typeof Button | "a
 
 Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source. A function works too: `return render({ ...rest, "aria-pressed": on, children })`, given as `render={(props) => <a {...props} />}`.
 
-`<div>{children({ payload })}</div>` gives state to a function between the tags, `<Root>{({ payload }) => <p>{payload ?? "none"}</p>}</Root>`. It returns one element. State of the page around it is `SS1900`: pass it in the object. `typeof children === "function"` tells it from plain children.
+`<div>{children({ payload })}</div>` gives state to a function between the tags, `<Root>{({ payload }) => <p>{payload ?? "none"}</p>}</Root>`. It returns one element. State of the component around it is `SS1900`, and so is `textOf(payload)` with a function of that component: pass it in the object. `typeof children === "function"` tells it from plain children.
 
 To add attributes, state and handlers to an element that the user gives, `render={<a href="/x" />}`, see `stato guide slot`.

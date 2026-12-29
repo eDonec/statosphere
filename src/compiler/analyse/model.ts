@@ -242,7 +242,8 @@ export interface Given {
   before?: string;
   wins?: true;
   // Of an expression, `settled` says that the build knows whether it gives a handler, because no condition in it reads state.
-  source: { kind: "function" } | { kind: "refresh"; resource: string } | { kind: "expression"; settled: boolean } | { kind: "given"; prop: string };
+  // A function has the states it reads.
+  source: { kind: "function"; reads: number } | { kind: "refresh"; resource: string } | { kind: "expression"; settled: boolean } | { kind: "given"; prop: string };
 }
 
 // Consumers assign the state of a field, and only read one that is an expression of the provider.

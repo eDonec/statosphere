@@ -243,8 +243,8 @@ const isPlain = (block: FlushBlock): boolean => block.mask === undefined;
 
 export const passesDown = (component: ComponentModel): boolean => component.gives.length > 0 || component.bindings.some(({ target }) => target.kind === "pass");
 
-// Code that runs after a delivery, in a handler or a getter of one, may read a prop, which then has to be kept.
-const readsLater = ({ handlers, gives }: ComponentModel): boolean => handlers.some(({ source }) => source.kind !== "given") || gives.some(({ source }) => source.kind === "expression");
+// Code that runs after a delivery, in a handler, a getter of one or a function that is given, may read a prop, which then has to be kept.
+const readsLater = ({ handlers, gives }: ComponentModel): boolean => handlers.some(({ source }) => source.kind !== "given") || gives.some(({ source }) => source.kind === "expression" || (source.kind === "function" && source.reads !== 0));
 
 export function receivesInPlace(component: ComponentModel): boolean {
   return component.passive && component.channels.length === 0 && !readsLater(component) && component.conditionals.every(({ each }) => each === "one") && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0) && component.receives.every(({ spare }) => spare !== true);

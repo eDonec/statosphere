@@ -205,6 +205,20 @@ function handedOn(fn: Node, name: string): string {
   return isJsxAttribute(given.parent) ? `: \`${given.parent.name.getText()}({ …, ...rest })\`` : `: \`children({ …, ${name} })\``;
 }
 
+// The name of a function that the browser would call: with a value that changes there, or in a handler.
+function calledLater(names: Names, id: Node, inside: Node, props: Node | undefined): string | undefined {
+  const member = wrapped(id).parent;
+  const called = props?.getText() === id.getText() && isPropertyAccessExpression(member) ? member : id;
+  const call = wrapped(called).parent;
+  if (!isCallExpression(call) || unwrap(call.expression) !== called) return undefined;
+  const follows = [...identifiersIn(call)].some((one) => names.get(one)?.own?.kind === "state" || names.get(one)?.own?.kind === "derived");
+  const later = follows || functionAncestors(id, inside).some((fn) => {
+    const given = wrapped(fn).parent.parent;
+    return given !== undefined && isJsxAttribute(given) && isHandlerProp(jsxAttributeName(given));
+  });
+  return !later ? undefined : isPropertyAccessExpression(called) ? called.name.text : called.getText();
+}
+
 // A function that a tag is given has a script of its own, so nothing that changes in the component around it reaches it.
 export function checkPlaced(work: Work, names: Names): void {
   const placed = work.components.filter(({ fn }) => isPlacedFunction(fn));
@@ -218,13 +232,15 @@ export function checkPlaced(work: Work, names: Names): void {
     const owner = owners.findLast(({ fn }) => contains(fn, inner.fn) && fn.getStart() <= start && start < fn.end);
     const own = owner?.syntax.own.get(start);
     const key = `${inner.name}\n${start}`;
-    if (owner === undefined || own === undefined || own.kind === "failed" || refused.has(key)) continue;
+    const around = owner ?? work.components.findLast(({ fn }) => contains(fn, inner.fn) && fn !== inner.fn && fn.getStart() <= start && start < fn.end);
+    if (around === undefined || own?.kind === "failed" || refused.has(key)) continue;
+    const name = own === undefined ? calledLater(names, node, inner.fn, around.fn.parameters[0]?.name) : node.getText();
+    if (name === undefined) continue;
     refused.add(key);
-    const name = node.getText();
     reportForm(
       work,
       node,
-      `\`${name}\` of \`${owner.name}\`, read in a function that another component calls,`,
+      `\`${name}\` of \`${around.name}\`, read in a function that another component calls,`,
       "The function is a component of its own with its own script, which sees what the build knows there and nothing that changes in the browser.",
       `Give \`${name}\` to the component that calls the function, as an attribute, and let that component pass it on in the object${handedOn(inner.fn, name)}. Or make a component of the part that needs it, with the state in it.`,
     );
