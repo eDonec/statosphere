@@ -222,6 +222,38 @@ export function walk(root: Node, visit: (node: Node) => boolean | undefined): vo
   step(root);
 }
 
+const endsWithSemicolon: ReadonlySet<SyntaxKind> = new Set([
+  SyntaxKind.VariableStatement,
+  SyntaxKind.ExpressionStatement,
+  SyntaxKind.ReturnStatement,
+  SyntaxKind.ThrowStatement,
+  SyntaxKind.BreakStatement,
+  SyntaxKind.ContinueStatement,
+  SyntaxKind.DebuggerStatement,
+  SyntaxKind.ImportDeclaration,
+  SyntaxKind.ExportDeclaration,
+  SyntaxKind.ExportAssignment,
+  SyntaxKind.TypeAliasDeclaration,
+]);
+
+function lastStatementOf(statement: Node): Node {
+  const { elseStatement, thenStatement, statement: body } = statement as { elseStatement?: Node; thenStatement?: Node; statement?: Node };
+  const inner = elseStatement ?? thenStatement ?? (statement.kind === SyntaxKind.DoStatement ? undefined : body);
+  return inner === undefined ? statement : lastStatementOf(inner);
+}
+
+// The statements that only a line break separates from the next one.
+export function openStatements(root: Node): Node[] {
+  const { text } = root.getSourceFile();
+  const found: Node[] = [];
+  walk(root, (node) => {
+    const { statements = [] } = node as { statements?: readonly Node[] };
+    for (const statement of statements.slice(0, -1).map(lastStatementOf)) if (endsWithSemicolon.has(statement.kind) && text[statement.end - 1] !== ";") found.push(statement);
+    return undefined;
+  });
+  return found;
+}
+
 export function isWrapper(node: Node): boolean {
   return (
     isParenthesizedExpression(node) ||
