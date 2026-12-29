@@ -74,7 +74,7 @@ export interface DevSite {
   packages(): readonly string[];
   update(changes: FileChanges): Promise<readonly DevChange[]>;
   render(route: Route, params: Readonly<Record<string, string>>, options?: { entry?: string; explain?: boolean }): Promise<RenderedPage | undefined>;
-  file(route: Route): Promise<{ ok: true; body: string | Uint8Array } | { ok: false; errors: readonly ShownError[] }>;
+  file(route: Route, params: Readonly<Record<string, string>>): Promise<{ ok: true; body: string | Uint8Array } | { ok: false; errors: readonly ShownError[] } | undefined>;
   check(report: CheckReport): string | undefined;
   close(): Promise<void>;
 }
@@ -426,10 +426,11 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         }
       }),
 
-    file: (route) =>
+    file: (route, params) =>
       serial(async () => {
         try {
-          return { ok: true, body: await renderer.file(route) };
+          const body = await renderer.file(route, params);
+          return body === undefined ? undefined : { ok: true, body };
         } catch (error) {
           return { ok: false, errors: shownOf(await mapped(error)) };
         }

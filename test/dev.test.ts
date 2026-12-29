@@ -116,6 +116,17 @@ const files: Readonly<Record<string, string>> = {
     "}",
     "",
   ].join("\n"),
+  "src/items.ts": 'export const items = ["one"];\n',
+  "src/pages/posts/[id].json.ts": [
+    'import { items } from "../../items.ts";',
+    "export const paths = () => items.map((id) => ({ params: { id }, props: { text: id.toUpperCase() } }));",
+    "export default ({ params, props, site, routes }: { params: { id: string }; props: { text: string }; site: string; routes: { url: string }[] }) =>",
+    "  JSON.stringify([params.id, props.text, site, routes.map((route) => route.url)]);",
+    "",
+  ].join("\n"),
+  "src/pages/posts/[...rest].json.ts": 'export const paths = () => [{ params: { rest: "late" } }];\nexport default () => "rest";\n',
+  "src/pages/docs/[...path]/edit.tsx": 'export const paths = () => [{ params: { path: "a/b" } }];\nexport default ({ params }: { params: { path: string } }) => <main><p id="path">{params.path}</p></main>;\n',
+  "src/pages/docs/[...path]/meta.json.ts": 'export const paths = () => [{ params: { path: "a/b" } }];\nexport default ({ params }: { params: { path: string } }) => params.path;\n',
   "src/pages/posts/[id].tsx": [
     'import { calls, token } from "../../data.ts";',
     "export function paths() {",
@@ -183,6 +194,29 @@ describe("the dev server", () => {
     assert.equal((await text(project, "/posts/two/")).status, 404);
     assert.equal((await text(project, "/%2e%2e/stato.config.ts")).status, 404);
     assert.equal((await text(project, "/src/pages/index.tsx")).status, 404);
+  });
+
+  test("serves the files of a non-HTML route with a param, and an edit to its data changes them", async () => {
+    const one = await text(project, "/posts/one.json");
+    assert.deepEqual([one.status, one.headers.get("content-type")], [200, "application/json"]);
+    assert.deepEqual(JSON.parse(one.body).slice(0, 2), ["one", "ONE"]);
+    assert.ok(JSON.parse(one.body)[3].includes("/posts/one/"));
+    assert.equal((await text(project, "/posts/two.json")).status, 404);
+    assert.equal((await text(project, "/posts/one.json/")).status, 404);
+    assert.equal((await text(project, "/posts/late.json")).body, "rest");
+    await project.after(() => project.edit("src/items.ts", '["one"]', '["one", "two"]'));
+    assert.equal(JSON.parse((await text(project, "/posts/two.json")).body)[1], "TWO");
+    await project.after(() => project.edit("src/items.ts", '["one", "two"]', '["one"]'));
+    assert.equal((await text(project, "/posts/two.json")).status, 404);
+  });
+
+  test("serves a page and a file with a catch-all that is not last", async () => {
+    const page = await text(project, "/docs/a/b/edit/");
+    assert.deepEqual([page.status, byId(page.body, "path")], [200, "a/b"]);
+    const file = await text(project, "/docs/a/b/meta.json");
+    assert.deepEqual([file.status, file.body], [200, "a/b"]);
+    assert.equal((await text(project, "/docs/a/edit/")).status, 404);
+    assert.equal((await text(project, "/docs/a/meta.json")).status, 404);
   });
 
   test("?nojs has no script of the compiler's and forbids the rest", async () => {

@@ -8,6 +8,8 @@ export function guideCommand(code: DiagnosticCode): string {
   return `npx statosphere guide ${code}`;
 }
 
+export const built = (file: string): "page" | "file" => (file.endsWith(".tsx") ? "page" : "file");
+
 const indent = (text: string): string =>
   text
     .split("\n")
