@@ -127,6 +127,22 @@ describe("client code that imports what a component module re-exports", () => {
     for (const more of ['import { list as given } from "./list.ts";\nexport { given };', 'import { size as given } from "./list.ts";\ngiven.label = "x";\nexport { given };']) assert.deepEqual((await built("reexport-changed", from(more))).codes, []);
   });
 
+  test("gets each import that a module passes on beside one that it changes", async () => {
+    for (const [imports, from, changed] of [
+      ["{ list, size as given }", "{ list, given }", "list.push(1)"],
+      ["list, { size as given }", "{ list, given }", "list.push(1)"],
+      ["given, { list }", "{ list, given }", "list.push(1)"],
+      ["given, * as all", "{ all, given }", "all.list.push(1)"],
+    ] as const) {
+      const files = { "src/list.ts": "export const list: number[] = [];\nexport const size = 'size of ';\nexport default list;\n", "src/other.tsx": other(`import ${imports} from "./list.ts";\n${changed};\nexport ${from};`) };
+      const { codes } = await built("reexport-beside", { ...files, "src/pages/index.tsx": page('import { Other as Box, given } from "../other.tsx";', "String(given)") });
+      assert.deepEqual(codes, [], imports);
+    }
+    const taken = { "src/other.tsx": other("export let { a, given } = { a: 1, given: 'size of ' };\na = 2;") };
+    assert.deepEqual((await built("reexport-beside", { ...taken, "src/pages/index.tsx": page('import { Other as Box, given } from "../other.tsx";', "given") })).codes, []);
+    await assert.rejects(built("reexport-beside", { ...taken, "src/pages/index.tsx": page('import { Other as Box, a } from "../other.tsx";', "String(a)") }), /`a` is changed by `a = 2;` in line 2/);
+  });
+
   for (const [what, exported, reason] of [
     ["an enum", 'export enum Color { Red = "red" }', "`Color` is an `enum`"],
     ["an enum of a list", 'enum Own { Red = "red" }\nexport { Own as Color };', "`Color` is an `enum`"],

@@ -183,6 +183,8 @@ export function changedAtLoad(work: Work, names: Names): Changes {
   });
 
   const aliases = aliasesIn(tree);
+  // A name that is given another value somewhere may no longer stand for the first one.
+  const moved = new Set(identifiersIn(tree).filter((id) => assignmentOf(id) !== undefined).map((id) => names.get(id)?.declaration?.start));
   const { text } = tree;
   const add = (at: number, property: string | undefined, quoted: Node): void => {
     let shown = quoted;
@@ -204,7 +206,8 @@ export function changedAtLoad(work: Work, names: Names): Changes {
     const seen = new Set<Node>();
     for (let from: Identifier | undefined = id; from !== undefined && !seen.has(from); ) {
       seen.add(from);
-      const value = aliases.get(names.get(from)?.declaration?.start ?? -1);
+      const declared: number = names.get(from)?.declaration?.start ?? -1;
+      const value: Node | undefined = moved.has(declared) ? undefined : aliases.get(declared);
       from = value === undefined ? undefined : baseOf(value);
       const source = from === undefined ? undefined : bundledAt(from);
       if (source !== undefined) add(source, undefined, quoted);
