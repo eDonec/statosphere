@@ -9,7 +9,7 @@ import { build } from "../src/build/index.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { copySite, removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
-const ceilings = { counter: 300, stylesFirst: 50, tabs: 450, ambientVideo: 400, signup: 450, stepper: 300, badge: 150, props: 150, context: 150, scopes: 350, deep: 150, turn: 250, pause: 200, store: 250, persist: 500, table: 1200, entry: 200, lazyEntry: 900, branchEntry: 200, reconcile: 1400, text: 120, safeUrl: 150, resource: 350 };
+const ceilings = { counter: 300, stylesFirst: 50, tabs: 450, ambientVideo: 400, signup: 450, stepper: 300, badge: 150, props: 150, context: 150, scopes: 350, deep: 150, turn: 250, pause: 200, style: 300, store: 250, persist: 500, table: 1200, entry: 200, lazyEntry: 900, branchEntry: 200, reconcile: 1400, text: 120, safeUrl: 150, resource: 350 };
 
 function staticImports(source: string): string[] {
   return [...source.matchAll(/(?:\bfrom|\bimport)\s*"([^"]+)"/g)].map((match) => match[1] as string);
@@ -178,6 +178,7 @@ describe("the ceilings of SPEC 25.1 on the browser helpers", () => {
     ["deep", "deep", ceilings.deep],
     ["turn", "turn", ceilings.turn],
     ["pause", "pause", ceilings.pause],
+    ["style", "style", ceilings.style],
     ["provide, consume", "context", ceilings.context],
     ["provide, consume, scope", "context-scopes", ceilings.scopes],
     ["store", "store", ceilings.store],

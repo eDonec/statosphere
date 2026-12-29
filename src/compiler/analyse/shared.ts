@@ -35,7 +35,6 @@ import {
   moduleConstants,
   namespaceImports,
   type Node,
-  propAt,
   providedContext,
   runeOf,
   unwrap,

@@ -127,7 +127,7 @@ A component in a row:
 - keeps its state for as long as its key is in the list;
 - may do what it does elsewhere: take children, handlers and a spread of the props, hold conditions and components, call `$ref` and `$id`. It takes no `load` and may not hold itself;
 - ends its effects and requests when its item leaves the list, but not what `$client` started;
-- costs least when given only text and numbers, with no condition, component or spread in it.
+- costs least when given only text and numbers, with no condition, component or spread in it, and `$derived` for a plain `const`.
 
 ## Rows of components, and lists in rows
 

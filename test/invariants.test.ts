@@ -386,6 +386,10 @@ function g(): Promise<Missing> { return new Promise((done) => setTimeout(done, 1
     assert.deepEqual(freeNames(new Map([["a.ts", sound], ["b.ts", "export const n = a;"]])), ["b.ts: a"]);
     assert.deepEqual(freeNames(new Map([["page.ts", `export default [${pageNames.join(", ")}];`]])), []);
     assert.throws(() => freeNames(new Map([["c.ts", "a?\n.b"]])), /c\.ts/);
+    assert.deepEqual(freeNames(new Map([["c.ts", "const a = 1; export { a, lost as b, type Kind }; export { c } from \"./c.ts\";"], ["d.ts", "Object.is(k, 1); let k = 0;"], ["e.js", "const a = 1, c = 2; export default a<lost>(c);"]])), ["c.ts: lost", "d.ts: k", "e.js: lost"]);
+    const named = new Map([["f.ts", "export const n = history.value + location.href;"], ["g.ts", "history.back();"]]);
+    assert.deepEqual(freeNames(named), []);
+    assert.deepEqual(freeNames(named, new Map([["f.ts", new Set(["history"])]])), ["f.ts: history"]);
   });
 
   test("every URL attribute a fixture's client code sets goes through safeUrl", () => {

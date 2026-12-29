@@ -14,6 +14,7 @@ function once(value: string, isName: boolean, write: (value: string) => string):
 
 // Written again with the address it has, a frame loads and a video starts from its beginning.
 const loads: ReadonlySet<string> = new Set(["src", "data", "poster"]);
+export const isOrderedStyle = (target: BindingTarget): boolean => target.kind === "style" && target.form === "ordered";
 
 export const mediaFlag = ({ media }: BindingTarget & { kind: "url" }): string => (media ? "1" : "0");
 
@@ -69,6 +70,7 @@ export function bindingStatement(
       if (target.form === "string" && shape !== "string") return unsupported(target, shape);
       return html ? `${element}.className = ${value}` : `${element}.setAttribute("class", ${value})`;
     case "style": {
+      if (target.form === "ordered") return `$style(${element}, ${value})`;
       if (target.form === "string") {
         if (shape === "string") return `${element}.style.cssText = ${value}`;
         return shape === "general" ? absentOrSet(`${element}.removeAttribute("style")`, (v) => `${element}.style.cssText = ${v}`) : unsupported(target, shape);

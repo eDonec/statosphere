@@ -1,3 +1,4 @@
+import { chosenIn, severalAt } from "./shapes.ts";
 import { readsBuiltContext } from "./shared.ts";
 import ss1210 from "../diagnostics/ss1210.ts";
 import {
@@ -79,7 +80,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
   const forms = component.live ? component.forms : 1;
-  return { ...(forms > 1 && { forms }), kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenByAny(work, component.fn)), file: work.input.file, name: component.name, calls: [...(component.place?.calls ?? [])].sort(), generics: genericProps(component.fn), leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late, rootless: component.rootless || placeOf(work, component.fn)?.rootless === true, ends: component.place?.ends === true, ids: component.place?.ids === true, again: placeOf(work, component.fn)?.again === true, asked: placeOf(work, component.fn)?.asked ?? [], always: placeOf(work, component.fn)?.always ?? [], runs: placeOf(work, component.fn)?.runs ?? [] };
+  return { ...(forms > 1 && { forms }), kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenByAny(work, component.fn)), file: work.input.file, name: component.name, calls: [...(component.place?.calls ?? [])].sort(), generics: genericProps(component.fn), leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late, several: placeOf(work, component.fn)?.several ?? (component.rootless ? [{ tests: [], sure: true }] : []), ends: component.place?.ends === true, ids: component.place?.ids === true, again: placeOf(work, component.fn)?.again === true, asked: placeOf(work, component.fn)?.asked ?? [], always: placeOf(work, component.fn)?.always ?? [], runs: placeOf(work, component.fn)?.runs ?? [] };
 }
 
 export function checkLoad(work: Work): void {
@@ -97,12 +98,14 @@ export function checkLoad(work: Work): void {
     }
     if (load === undefined) continue;
     const fact = factOf(work, opening);
-    if (fact?.rootless === true && fact.liveness === "live") {
+    const several = fact?.liveness === "live" ? severalAt(fact.several, opening) : undefined;
+    if (several !== undefined) {
+      const chosen = chosenIn(several);
       reportForm(
         work,
         load,
-        `The \`load\` attribute on \`<${tag}>\`, which has no element of its own,`,
-        "It returns a provider, and nothing of a provider can come into view or be touched. The components inside it read what it provides, so it starts with the page.",
+        `The \`load\` attribute on \`<${tag}>\`${chosen === "" ? ", which has no element of its own" : `${chosen} and has no element of its own then`},`,
+        "It returns a provider or several elements there, and nothing of those can come into view or be touched. The components inside it read what it provides, so it starts with the page.",
         `Remove \`load\`, or write it on a component inside \`<${tag}>\` that uses no live context.`,
       );
       continue;

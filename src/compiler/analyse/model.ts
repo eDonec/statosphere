@@ -138,6 +138,7 @@ export interface ComponentModel {
   // Which of the things it may return this is compiled for. The first one has the plain name.
   form: number;
   picks: readonly TagPick[];
+  split: SplitRoot | undefined;
   // The build chooses between more than one, or the value of a tag.
   chosen: boolean;
   // Nothing in this form is live, so it is written as in a static component.
@@ -187,6 +188,12 @@ export interface Core {
   forms: number;
   // It may stand on the element again, further in.
   again: boolean;
+}
+
+// A root that is the element of the component it returns, or in the uses where `when`, code of the build, is true, one of its own.
+export interface SplitRoot {
+  when: string;
+  own: boolean;
 }
 
 // The value of a tag in the form that is compiled: the component `key` names, or an element.
@@ -394,6 +401,8 @@ export interface DerivedRead {
 
 export interface ClientFunction {
   name: string;
+  // The states it reads, also through what it calls.
+  reads: number;
   declaration: Range;
   keyword: string | undefined;
   values: readonly { range: Range; shorthand: boolean }[];
@@ -520,12 +529,20 @@ export type BindingTarget =
   | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
+  // Entries of which a later one may decide over an earlier one, so they are written together, in the order of the object.
+  | { kind: "style"; form: "ordered"; entries: readonly StyleEntry[] }
   | { kind: "text"; edited?: true }
   // `hidden` is the slot that takes what the element has: a projection sets it on its row.
   | { kind: "pass"; slot: number; text: string | undefined; hidden?: number }
   | { kind: "part"; prop: string | undefined; text?: string };
 
 export type Shape = "string" | "number" | "boolean" | "general";
+
+export interface StyleEntry {
+  property: string;
+  value: Range;
+  mask: number;
+}
 
 export interface ClassEntry {
   name: string | undefined;

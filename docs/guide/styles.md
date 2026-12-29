@@ -77,6 +77,9 @@ export function Progress() {
 }
 ```
 
+- Of two entries that set the same side, the later one wins, on the page and after each change: write `margin` before `"margin-top"`. An entry that is `undefined` or `""` sets nothing.
+- Keep `!important` out of a value that follows state, and write it in the CSS. A script sets it only on entries that share a side.
+
 ## Images, fonts and other files
 
 - `import poster from "./poster.jpg"` gives the address of the file, with a hash in its name. Use it in `<img src={poster} alt="…" width="640" height="360" />` or in client code.

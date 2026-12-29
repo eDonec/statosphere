@@ -1,6 +1,6 @@
 import { decodeReferences } from "../html-tables.ts";
 import { sideOf } from "../analyse/branches.ts";
-import type { ClientList, ComponentModel, GivenMember, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
+import type { Binding, ClientList, ComponentModel, GivenMember, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
 import { borrowsTemplate, hasInstances, listsIn } from "../analyse/rows.ts";
 import { contains, isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
@@ -170,7 +170,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     ),
   );
   const bindings = live.flatMap((component) => [...component.bindings, ...listsIn(component).flatMap((list) => list.bindings)]);
-  const bound = bindings.filter(({ held }) => held === undefined).map(({ expression }) => expression);
+  const bound = bindings.filter(({ held }) => held === undefined).flatMap((binding) => writtenIn(binding).map(({ range }) => range));
   const inRows = live.flatMap((component) => listsIn(component)).flatMap(({ conditionals }) => conditionals);
   const ownerAt = (node: Node): ComponentModel | undefined => {
     const at = node.getStart();
@@ -308,7 +308,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       const component = ownerAt(node);
       if (component === undefined) return undefined;
       const found = [
-        ...component.bindings.map(({ expression, mask }) => ({ range: expression, mask })),
+        ...component.bindings.flatMap(writtenIn),
         ...[...component.conditionals, ...component.projections, ...component.lists].map(({ site, mask }) => ({ range: site, mask })),
       ];
       return arrivedTest(component, found.filter(({ range }) => isAt(node, range)).reduce((all, { mask }) => all | mask, 0));
@@ -339,6 +339,11 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     markerOf: (marker: number, side: Node) => markerOf(ownerOf(side), marker),
     isMarked: (marker: number, side: Node) => listsIn(ownerOf(side)).some((list) => list.elements.some((element) => element.marker === marker && isFoundByMarker(ownerOf(side), list, marker))),
   };
+}
+
+// Entries of a style that are written together stand in the page one by one.
+function writtenIn({ target, expression, mask }: Binding): { range: Range; mask: number }[] {
+  return target.kind === "style" && target.form === "ordered" ? target.entries.map((entry) => ({ range: entry.value, mask: entry.mask })) : [{ range: expression, mask }];
 }
 
 export function emitServer(input: EmitServerInput): EmitServerResult {
@@ -461,11 +466,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const out = createSplice(source);
   const helpers = new Set<string>(objects.size === 0 ? [] : ["$keep"]);
   const models = input.model?.components ?? [];
-  let live = liveParts(models.filter(({ picks }) => picks.length === 0), out, helpers, source, input.model);
-  let shown = models.filter(({ picks }) => picks.length === 0);
+  const isPicked = ({ picks, split }: ComponentModel): boolean => picks.length > 0 || split !== undefined;
+  let shown = models.filter((component) => !isPicked(component));
+  let live = liveParts(shown, out, helpers, source, input.model);
   // The forms of a root that holds a tag chosen in the build, by where that root starts.
   const picked = new Map<number, ComponentModel[]>();
-  for (const component of models) if (component.picks.length > 0) picked.set(component.root.start, [...(picked.get(component.root.start) ?? []), component]);
+  for (const component of models) if (isPicked(component)) picked.set(component.root.start, [...(picked.get(component.root.start) ?? []), component]);
   const bare = models.filter((component) => component.form === 0 && (formsAt.get(component.fn.start) ?? []).some(isOwned)).flatMap((component) => component.bare);
   // The forms that no use comes to with something that follows state, where another form has such a use.
   const lost = models.filter((component) => !models.some((other) => other.root.start === component.root.start && isOwned(other)) && (formsAt.get(component.fn.start) ?? []).some(isOwned)).map(({ root }) => root);
@@ -678,6 +684,24 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
 
   const writeForms = (node: Node, forms: readonly ComponentModel[]): void => {
+    const own = forms.filter(({ split }) => split?.own === true);
+    const [first] = own;
+    if (first?.split === undefined) {
+      writePicked(node, forms);
+      return;
+    }
+    out.insert(`(${first.split.when} ? `);
+    writePicked(node, own);
+    out.insert(" : ");
+    writePicked(node, forms.filter((form) => !own.includes(form)));
+    out.insert(")");
+  };
+
+  const writePicked = (node: Node, forms: readonly ComponentModel[]): void => {
+    if (forms[0]?.picks.length === 0) {
+      inForm(forms[0], node);
+      return;
+    }
     e.helpers.add("$which");
     const calls = (forms[0]?.picks ?? []).map(({ tag }, index) => {
       const keys = [...new Set(forms.map(({ picks }) => picks[index]?.key ?? ""))];

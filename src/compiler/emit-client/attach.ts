@@ -78,9 +78,9 @@ function captureRewrites(component: ComponentModel, capture: Capture, reads: rea
   return reads.flatMap((read) => {
     const text = source.slice(read.start, read.end);
     if (text === local) return [];
-    const [gap = "", next] = text.includes("?.") ? (/^((?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*)(.)/.exec(source.slice(read.end))?.slice(1) ?? []) : [];
-    // Nothing may stand between the two characters of `?.`.
-    const joined = next === "." && gap !== "" ? [replace({ start: read.end, end: read.end + gap.length }, "")] : [];
+    const [gap = "", next] = text.includes("?.") ? (/^((?:[\s!]|\/\/.*|\/\*[\s\S]*?\*\/)*)(.)/.exec(source.slice(read.end))?.slice(1) ?? []) : [];
+    // Nothing may stand between the two characters of `?.`, and a `!` ends no chain.
+    const joined = (next === "." && gap !== "") || (next === "[" && gap.includes("!")) ? [replace({ start: read.end, end: read.end + gap.length }, "")] : [];
     return [replace(read, next === "." ? `${local}?` : next === "[" ? `${local}?.` : local), ...joined];
   });
 }

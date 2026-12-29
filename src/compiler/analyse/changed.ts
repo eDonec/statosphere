@@ -8,7 +8,6 @@ import {
   isElementAccessExpression,
   isExportAssignment,
   isFunctionLikeDeclaration,
-  isIdentifier,
   isImportDeclaration,
   isNamespaceImport,
   isObjectBindingPattern,

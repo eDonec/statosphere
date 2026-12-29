@@ -434,6 +434,12 @@ function writeRowBinding(fill: Fill, index: number, depth: string): void {
     return;
   }
   const value = `$v${index}`;
+  if (target.kind === "style" && target.form === "ordered") {
+    out.insert(`${depth}${value} = $style(${el}, `);
+    writeValue(out, component, source, binding);
+    out.insert(`, ${value});\n`);
+    return;
+  }
   out.insert(`${depth}if (${value} !== (${value} = `);
   writeValue(out, component, source, binding);
   if (target.kind !== "url") {

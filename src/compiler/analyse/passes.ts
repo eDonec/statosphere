@@ -242,6 +242,12 @@ export interface FunctionField {
   readers: ReadonlySet<string>;
 }
 
+// Whether no use on the site that starts an instance gives a component this prop. Told only of the props that choose what a component returns.
+export interface Reached {
+  // `hasOwn` tells of a component that has client code in every use.
+  neverGiven: (hasOwn: (key: string) => boolean) => (key: string, prop: string) => boolean;
+}
+
 export interface SitePasses {
   live: ReadonlyMap<string, Followed>;
   contexts: ReadonlyMap<string, ReadonlyMap<string, ContextMoves>>;
@@ -1320,7 +1326,7 @@ function unusedIn(modules: ReadonlyMap<string, ModulePasses>, find: Find): Reado
   return new Set([...modules].flatMap(([file, { asks }]) => (imported.has(file) ? [...asks.keys()].map((own) => `${file}\n${own}`).filter((key) => !named.has(key)) : [])));
 }
 
-export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: Find): SitePasses {
+export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: Find): SitePasses & Reached {
   interface Edge extends Pass {
     file: string;
     // Empty for the elements a tag may hold.
@@ -1455,29 +1461,35 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   const reachedBy = (file: string, target: Target): Candidate[] => ("held" in target ? [] : "file" in target ? [target] : resolveNamed(modules, find, file, target));
   // Every prop that some use may give a component. One that is handed around as a value may be given anything.
   const may = new Map<string, Set<string>>([...modules].flatMap(([file, { values }]) => values.flatMap((value) => reachedBy(file, value)).filter(isComponent).map((found) => [keyOf(found.file, found.name), new Set(asked)] as const)));
+  const values: ReadonlySet<string> = new Set(may.keys());
   const handedBy = ({ except, rename }: GivenSpread, names: Iterable<string>): string[] => [...names].flatMap((name) => (except.includes(name) ? [] : (renamed(name, rename) ?? [])));
-  const heldIn = (key: string, spread: GivenSpread): string[] => handedBy(spread, spread.own ? (may.get(key) ?? []) : asked);
-  const isGiven = (key: string, name: string, handed: Pass["handed"]): boolean => handed.every((prop) => prop.name !== name || may.get(key)?.has(prop.from) === true);
-  for (let changed = asked.size > 0; changed; ) {
-    changed = false;
-    for (const [file, { gives }] of modules) {
-      for (const [name, gifts] of gives) {
-        const key = keyOf(file, name);
-        for (const { target, names, spreads, handed } of gifts) {
-          const held = "local" in target ? tags.get(file)?.get(name)?.get(target.local) : undefined;
-          const given = [...names.filter((one) => asked.has(one) && isGiven(key, one, handed)), ...spreads.flatMap((spread) => heldIn(key, spread))];
-          for (const to of held ?? reachedBy(file, target)) {
-            if (!isComponent(to)) continue;
-            const known = may.get(keyOf(to.file, to.name)) ?? new Set<string>();
-            const { size } = known;
-            for (const one of given) known.add(one);
-            may.set(keyOf(to.file, to.name), known);
-            if (known.size > size) changed = true;
+  const heldIn = (key: string, spread: GivenSpread, from: ReadonlyMap<string, ReadonlySet<string>> = may): string[] => handedBy(spread, spread.own ? (from.get(key) ?? []) : asked);
+  const isGiven = (key: string, name: string, handed: Pass["handed"], from: ReadonlyMap<string, ReadonlySet<string>> = may): boolean => handed.every((prop) => prop.name !== name || from.get(key)?.has(prop.from) === true);
+  // Adds what each use gives, with what the component around it hands on, until nothing is new.
+  const hand = (all: Map<string, Set<string>>, counts: (key: string, to: string) => boolean): void => {
+    for (let changed = asked.size > 0; changed; ) {
+      changed = false;
+      for (const [file, { gives }] of modules) {
+        for (const [name, gifts] of gives) {
+          const key = keyOf(file, name);
+          for (const { target, names, spreads, handed } of gifts) {
+            const held = "local" in target ? tags.get(file)?.get(name)?.get(target.local) : undefined;
+            const given = [...names.filter((one) => asked.has(one) && isGiven(key, one, handed, all)), ...spreads.flatMap((spread) => heldIn(key, spread, all))];
+            for (const found of held ?? reachedBy(file, target)) {
+              if (!isComponent(found) || !counts(key, keyOf(found.file, found.name))) continue;
+              const to = keyOf(found.file, found.name);
+              const known = all.get(to) ?? new Set<string>();
+              const { size } = known;
+              for (const one of given) known.add(one);
+              all.set(to, known);
+              if (known.size > size) changed = true;
+            }
           }
         }
       }
     }
-  }
+  };
+  hand(may, () => true);
   // What makes a value follow: the place that gives it to this component, or `ownState` for its state, a store and a live context.
   const causeOf = (key: string, file: string, needs: readonly string[], origins: readonly Origin[], handler = false): string | undefined => {
     for (const origin of origins) {
@@ -1944,5 +1956,16 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   }
   for (const [file, { roots }] of modules) for (const [name, { targets }] of roots) for (const target of targets) if ("held" in target) chosen.add(`${keyOf(file, name)}\n${target.held}`);
   const needed = new Map([...tags].map(([file, components]) => [file, new Map([...components].map(([name, held]) => [name, new Map([...held].filter(([tag]) => chosen.has(`${keyOf(file, name)}\n${tag}`) && !unknown.has(`${keyOf(file, name)}\n${tag}`)))]))]));
-  return { live: byFile, contexts: moves, givers, written: inRows, unused, doubted, gets, always: new Map([...browserCalls].map(([key, names]) => [key, new Set([...names].filter((name) => isAlways(key, name)))])), runs, asked: new Map([...browserCalls].filter(([key]) => !key.startsWith("context\n"))), tags: needed, together: followTogether(modules, find, tags, needed) };
+  // A component starts with the one that returns it, whatever it is given itself.
+  const starts = new Set([...modules].flatMap(([file, { roots }]) => [...roots].flatMap(([name, { targets }]) => targets.flatMap((target) => ("held" in target ? (tags.get(file)?.get(name)?.get(target.held) ?? []) : reachedBy(file, target))).filter(isComponent).map((to) => `${keyOf(file, name)}\n${keyOf(to.file, to.name)}`))));
+  const neverGiven: Reached["neverGiven"] = (hasOwn) => {
+    const given = new Map<string, Set<string>>();
+    for (const key of new Set([...may.keys(), ...live.keys()])) {
+      const uses = [...(live.get(key)?.values() ?? [])].flatMap((follow) => [...follow.given]);
+      given.set(key, hasOwn(key) || values.has(key) ? new Set(may.get(key)) : new Set(uses.includes("*") ? asked : uses.flatMap((use) => use.split(" ").filter((one) => one !== ""))));
+    }
+    hand(given, (key, to) => (hasOwn(key) || live.has(key)) && starts.has(`${key}\n${to}`));
+    return (key, prop) => asked.has(prop) && given.get(key)?.has(prop) !== true;
+  };
+  return { live: byFile, contexts: moves, givers, written: inRows, unused, doubted, gets, always: new Map([...browserCalls].map(([key, names]) => [key, new Set([...names].filter((name) => isAlways(key, name)))])), runs, asked: new Map([...browserCalls].filter(([key]) => !key.startsWith("context\n"))), tags: needed, together: followTogether(modules, find, tags, needed), neverGiven };
 }
