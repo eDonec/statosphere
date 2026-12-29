@@ -1152,7 +1152,9 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         continue;
       }
       const prop = work.input.part === undefined && capture.scope === "instance" ? optionalPropAt(node) : undefined;
-      if (prop !== undefined && type !== undefined && queries.callable(type)) {
+      // The state of a prop reads its first value from the capture, so that one cannot be dropped.
+      const holdsState = capture.scope === "instance" && component.states.some((state) => state.capture === capture.slot);
+      if (prop !== undefined && type !== undefined && queries.callable(type) && !holdsState) {
         takeAbsent(component, capture, prop);
         continue;
       }
@@ -1209,7 +1211,7 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
             continue;
           }
           const { path = "", type: inner = undefined, kind = undefined } = queries.obstacle(type, true) ?? {};
-          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind, contextBehind(found));
+          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind, contextBehind(found), holdsState ? "state" : undefined);
         }
       }
     }
