@@ -9,6 +9,7 @@ import type { Diagnostic } from "../diagnostics/index.ts";
 import { hasVariant } from "../reexports.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
+  calledTags,
   elementTags,
   isBinaryExpression,
   isJsxAttribute,
@@ -705,7 +706,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     e.helpers.add("$which");
     const calls = (forms[0]?.picks ?? []).map(({ tag }, index) => {
       const keys = [...new Set(forms.map(({ picks }) => picks[index]?.key ?? ""))];
-      return { keys, text: `$which(${pickText(node, tag)}, [${keys.map(literal).join(", ")}], $file, ${positionOf(node)})` };
+      const test = forms.map(({ picks }) => picks[index]?.test).find((one) => one !== undefined);
+      const held = test === undefined ? pickText(node, tag) : test === "given" ? `${pickText(node, tag)} || ""` : `typeof ${pickText(node, tag)} === "function" ? ${pickText(node, tag)} : ""`;
+      const called = jsxOpenings(node).find((opening) => calledTags.has(opening) && jsxTagName(opening) === tag);
+      const call = called === undefined ? "" : `, [${literal(forms[0]?.name ?? "")}, ${literal(tag)}, ${called.getStart()}, ${called.end}]`;
+      return { keys, text: `$which(${held}, [${keys.map(literal).join(", ")}], $file, ${positionOf(node)}${call})` };
     });
     // The first test of several forms refuses a value that none of them has, unless a second tag stands behind it.
     const first = forms.length > 1 && calls.length === 1 ? [] : calls;
@@ -813,7 +818,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
         const key = literal(`${file}#${name}`);
         e.helpers.add("$named");
         if (!isDeclared) out.insert(isInside(node) ? "(($outer: RenderContext) => $named(" : "$named(");
+        // A function in the blank row of a list is a component of its own, which gets its values from the one that calls it.
+        const outer = { skeleton: e.skeleton, side: e.side, itemless: e.itemless };
+        Object.assign(e, { skeleton: undefined, side: undefined, itemless: undefined });
         emitNode(node);
+        Object.assign(e, outer);
         out.insert(isDeclared ? ` $named(${node.name?.text}, ${key});` : isInside(node) ? `, ${key}))($ctx)` : `, ${key})`);
       });
       if (run !== undefined) return run;

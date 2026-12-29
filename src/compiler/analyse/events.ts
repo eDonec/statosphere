@@ -398,6 +398,7 @@ export function findGiven(work: Work, names: Names): void {
         if (!givenIn(work, attribute).written && (fact !== undefined || !givenIn(work, attribute).props.some(isFollowed))) return;
         const tag = jsxTagName(opening);
         if (fact === undefined) refuseUnknownTag(work, attribute, opening, "A handler passed to");
+        if (fact?.picks?.includes(prop) === false) return;
         const slot = slotUses.get(opening);
         if (slot !== undefined) {
           refuse(

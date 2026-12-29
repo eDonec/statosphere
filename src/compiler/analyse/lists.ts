@@ -480,6 +480,8 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       if (isJsxElement(inner) || isJsxSelfClosingElement(inner) || isJsxFragment(inner)) {
         model.places = true;
         walk(inner, visit);
+      } else if (isPlacedFunction(inner)) {
+        if (checkRowValue(work, value) === "reported") reported = true;
       } else if (isRead(value)) {
         if (checkRowValue(work, value) === "reported") reported = true;
         else reading.add(given);
@@ -531,6 +533,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       else if (inner === "reported") reported = true;
       else if (inner !== undefined) bindings.push(...inner);
       else if (checkRowValue(work, node.expression) === "reported") reported = true;
+      else if (isPlacedFunction(unwrapAll(node.expression))) return false;
       else keep(node, hostOf(node));
       return false;
     }

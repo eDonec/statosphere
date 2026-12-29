@@ -18,15 +18,19 @@ import {
   isDefaultClause,
   isElementAccessExpression,
   isFunctionExpression,
+  isFunctionLikeDeclaration,
+  isTypeOfExpression,
   isFunctionDeclaration,
   placedFunctions,
-  isFunctionLikeDeclaration,
   isHostTag,
   isIfStatement,
   isPrefixUnaryExpression,
   isIdentifier,
   isJsxAttribute,
   isJsxElementLike,
+  isJsxElement,
+  isJsxExpression,
+  significant,
   isJsxSpreadAttribute,
   isNumericLiteral,
   isObjectBindingPattern,
@@ -351,7 +355,10 @@ export function handsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
   const space = isPropertyAccessExpression(tagName) && isIdentifier(tagName.expression) ? namespaceImports(tree).find(({ local }) => local === (tagName.expression as { text?: string }).text) : undefined;
   const to = space !== undefined && isPropertyAccessExpression(tagName) ? { specifier: space.specifier, name: tagName.name.text } : (importedAs(tree, tag) ?? { local: tag });
   const written = opening.attributes.properties.filter(isJsxAttribute).map(jsxAttributeName);
-  return opening.attributes.properties.flatMap((attribute): Hand[] => {
+  const [child, second] = isJsxElement(opening.parent) ? significant(opening.parent.children) : [];
+  const inside = child !== undefined && second === undefined && isJsxExpression(child.node) ? child.node.expression : undefined;
+  const between: Hand[] = inside === undefined || isEmpty(heldBy(tree, inside)) ? [] : [{ to, prop: "children", held: heldBy(tree, inside), at: opening.getStart() }];
+  return [...between, ...opening.attributes.properties.flatMap((attribute): Hand[] => {
     if (isJsxSpreadAttribute(attribute)) {
       const base = propsBase(attribute.expression);
       return base === undefined ? [] : [{ to, prop: "", held: { components: [], elements: [], props: [], sure: false, spare: false }, at: opening.getStart(), except: [...base.except, ...(base.rename?.from === undefined && base.rename?.to === undefined ? written : [])], ...(base.rename !== undefined && { rename: base.rename }) }];
@@ -361,7 +368,7 @@ export function handsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
     const held = heldBy(tree, value);
     const isNamed = isIdentifier(unwrapAll(value)) || isPropertyAccessExpression(unwrapAll(value));
     return isEmpty(held) && !isNamed ? [] : [{ to, prop: jsxAttributeName(attribute), held, at: opening.getStart() }];
-  });
+  })];
 }
 
 // The attributes that hold markup, which a component may write or add to.
@@ -389,48 +396,102 @@ export interface HeldValues<Value> {
 // The places of the results of a component that share an element in some uses only.
 export const splitAt = (place: { split: ReadonlyMap<number, { place: number }> } | undefined): number[] => [...(place?.split.values() ?? [])].map((split) => split.place);
 
-// One result of a component that is a tag, with its place among all of them.
-export interface Leafed<Leaf> {
-  leaf: Leaf;
-  tags: readonly string[];
-  place: number;
-}
+// A use that gives the tag no value: the build does not come to it.
+export type NoValue = { none: TagTest };
 
 export interface Form<Leaf, Value> {
   leaf: Leaf;
-  picks: readonly { tag: string; value: Value }[];
+  picks: readonly { tag: string; value: Value | NoValue }[];
   // For a leaf that shares the element of the component it returns in some uses only: whether this is for the others.
   apart?: boolean;
+}
+
+// One result of a component that is a tag, with its place among all of them.
+export interface TaggedLeaf<Leaf> {
+  leaf: Leaf;
+  tags: readonly string[];
+  place: number;
+  // The tags that stand behind a test of their own value, and what it asks.
+  tested: Readonly<Record<string, TagTest>>;
+}
+
+export type TagTest = "function" | "given";
+
+// `typeof children === "function" ? children({ … }) : children`, or `as ? <Tag /> : null`.
+function askedOf(tag: string, given: Node): TagTest | undefined {
+  const isTag = (node: Node): boolean => unwrapAll(node).getText() === tag;
+  const test = unwrapAll(given);
+  if (isTag(test)) return "given";
+  if (!isBinaryExpression(test)) return undefined;
+  const { kind } = test.operatorToken;
+  const isFunction = (kind === SyntaxKind.EqualsEqualsEqualsToken || kind === SyntaxKind.EqualsEqualsToken) && isTypeOfExpression(test.left) && isTag(test.left.expression) && isStringLiteral(test.right) && test.right.text === "function";
+  return isFunction ? "function" : undefined;
+}
+
+// Whether a condition only asks whether the tag has a value, which a form settles.
+export function isSettledSide(opening: JsxTagged, node: Node): boolean {
+  if (isConditionalExpression(node)) return askedOf(jsxTagName(opening), node.condition) !== undefined;
+  return isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken && askedOf(jsxTagName(opening), node.left) !== undefined;
+}
+
+function tagTestOf(opening: JsxTagged): TagTest | undefined {
+  const tag = jsxTagName(opening);
+  const asks = (given: Node): TagTest | undefined => {
+    const test = unwrapAll(given);
+    const isBoth = isBinaryExpression(test) && test.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken;
+    return isBoth ? (asks(test.left) ?? asks(test.right)) : askedOf(tag, test);
+  };
+  for (let node: Node = opening; node.parent !== undefined && !isFunctionLikeDeclaration(node); node = node.parent) {
+    const { parent } = node;
+    const isSide = (isConditionalExpression(parent) && parent.whenTrue === node) || (isBinaryExpression(parent) && parent.right === node && parent.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken);
+    const found = isSide ? asks(isConditionalExpression(parent) ? parent.condition : (parent as unknown as { left: Node }).left) : undefined;
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+function testedIn(root: Node, tags: readonly string[]): Record<string, TagTest> {
+  const openings = jsxOpenings(root);
+  return Object.fromEntries(tags.flatMap((tag) => {
+    const tests = openings.filter((opening) => jsxTagName(opening) === tag).map(tagTestOf);
+    const [first] = tests;
+    return first !== undefined && tests.every((test) => test === first) ? [[tag, first]] : [];
+  }));
 }
 
 // Each element a component may return, once for every value of the tags in it that are chosen in the build.
 // A tag that only ever holds names of elements needs no form for each: one element is written with the name it has.
 // Of several such tags, only the values that some use of the component gives together make a form.
 // `split` holds the places of the leaves that are compiled twice, with a root they share and with one of their own.
-export function formsOf<Leaf, Value extends object>(leaves: readonly Leafed<Leaf>[], values: HeldValues<Value> | undefined, split: readonly number[]): Form<Leaf, Value>[] {
+export function formsOf<Leaf, Value extends object>(leaves: readonly TaggedLeaf<Leaf>[], values: HeldValues<Value> | undefined, split: readonly number[]): Form<Leaf, Value>[] {
   return leaves.flatMap((leaf) => {
     const forms = pickedForms(leaf, values);
     return split.includes(leaf.place) ? [false, true].flatMap((apart) => forms.map((form) => ({ ...form, apart }))) : forms;
   });
 }
 
-function pickedForms<Leaf, Value extends object>({ leaf, tags }: Leafed<Leaf>, values: HeldValues<Value> | undefined): Form<Leaf, Value>[] {
-  const chosen = tags.filter((tag) => values?.tags.get(tag)?.some((value) => !("element" in value)) === true);
-  const valuesOf = (tag: string): readonly Value[] => values?.tags.get(tag) ?? [];
+function pickedForms<Leaf, Value extends object>({ leaf, tags, tested }: TaggedLeaf<Leaf>, values: HeldValues<Value> | undefined): Form<Leaf, Value>[] {
+  const isEmptyTag = (tag: string): boolean => tested[tag] !== undefined && (values?.tags.get(tag) ?? []).length === 0;
+  const chosen = tags.filter((tag) => values?.tags.get(tag)?.some((value) => !("element" in value)) === true || isEmptyTag(tag));
+  const valuesOf = (tag: string): readonly (Value | NoValue)[] => [...(values?.tags.get(tag) ?? []), ...(tested[tag] === undefined ? [] : [{ none: tested[tag] }])];
   const [only] = chosen;
   if (only === undefined) return [{ leaf, picks: [] }];
   if (chosen.length === 1) return valuesOf(only).map((value) => ({ leaf, picks: [{ tag: only, value }] }));
   const places = new Map((values?.together ?? []).flatMap((together) => {
-    const found = chosen.map((tag) => together.get(tag));
+    const found = chosen.map((tag) => together.get(tag) ?? (tested[tag] === undefined ? undefined : valuesOf(tag).length - 1));
     return found.includes(undefined) ? [] : [[found.join(), found as number[]] as const];
   }));
   const sorted = [...places.values()].sort((one, other) => one.reduce((order, place, index) => order || place - (other[index] ?? 0), 0));
-  if (sorted.length === 0) sorted.push(chosen.map(() => 0));
-  return sorted.map((found) => ({ leaf, picks: chosen.map((tag, index) => ({ tag, value: valuesOf(tag)[found[index] ?? 0] as Value })) }));
+  if (sorted.length === 0) sorted.push(chosen.map((tag) => Math.max(0, valuesOf(tag).length - 1)));
+  return sorted.map((found) => ({ leaf, picks: chosen.map((tag, index) => ({ tag, value: valuesOf(tag)[found[index] ?? 0] as Value | NoValue })) }));
 }
 
-export function rootedLeaves(tree: SourceFile, leaves: readonly RootLeaf[]): Leafed<RootLeaf>[] {
-  return leaves.flatMap((leaf, place) => (leaf.element === undefined ? [] : [{ leaf, tags: heldTagsIn(tree, leaf.node), place }]));
+export function rootedLeaves(tree: SourceFile, leaves: readonly RootLeaf[]): TaggedLeaf<RootLeaf>[] {
+  return leaves.flatMap((leaf, place) => {
+    if (leaf.element === undefined) return [];
+    const tags = heldTagsIn(tree, leaf.node);
+    return [{ leaf, tags, place, tested: testedIn(leaf.node, tags) }];
+  });
 }
 
 // The first form is the component as it would be alone, so it keeps the name.

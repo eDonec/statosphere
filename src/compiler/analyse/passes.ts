@@ -406,6 +406,7 @@ function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of
   const constants = new Map(moduleConstants(tree).map(({ name, value }) => [name, value]));
   const imports = valueImports(tree);
   const namespaces = namespaceImports(tree);
+  const makers = inJsx ? undefined : placedFunctions(tree);
 
   const declarationOf = declarationsIn(fn);
   const memberOf = (id: Identifier): string | undefined => (isPropertyAccessExpression(id.parent) && id.parent.expression === id ? id.parent.name.text : undefined);
@@ -484,8 +485,20 @@ function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of
     if (isPropertyAccessExpression(inner)) return isChain(inner.expression);
     return isCallExpression(inner) && isPropertyAccessExpression(inner.expression) && links.has(inner.expression.name.text) && isChain(inner.expression.expression);
   };
+  // What a function that makes JSX declares and reads for itself is its own, as in any component.
+  const isOwnOfMaker = (id: Identifier): boolean => {
+    let maker: Node | undefined = id;
+    while (maker !== undefined && maker !== fn && makers?.has(maker) !== true) maker = maker.parent as Node | undefined;
+    if (makers === undefined || maker === undefined || maker === fn) return false;
+    const { end } = maker;
+    const start = maker.getStart();
+    const name = declarationOf(id);
+    const isInside = (node: Node | undefined): boolean => node !== undefined && node.getStart() >= start && node.end <= end;
+    return isInside(name) || (isCallExpression(id.parent) && runeOf(id.parent) !== undefined && id.parent.arguments.includes(id));
+  };
   const read = (node: Node, seen: Set<Node>): Origin[] =>
     identifiersIn(node).flatMap((id) => {
+      if (isOwnOfMaker(id)) return [];
       for (let outer: Node = id; outer !== node; ) {
         outer = outer.parent;
         if (!inJsx && isJsx(outer)) return [];

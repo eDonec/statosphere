@@ -143,6 +143,7 @@ export {
   isAssignmentOperator,
   isClassLikeDeclaration,
   isFunctionLikeDeclaration,
+  isTypeOfExpression,
   isConditionalExpression,
   isDeleteExpression,
   isExportAssignment,
@@ -874,15 +875,25 @@ export function functionIn(value: Node | undefined, imported: ReadonlySet<string
   return { written: functions.length > 0, props, functions, unknown, isValue, rest };
 }
 
+// Whether a value is a prop of a function written in the component, which is a component of its own.
+function isOfPlaced(value: Node, fn: ComponentFunction): boolean {
+  let base = unwrapAll(value);
+  while (isPropertyAccessExpression(base)) base = unwrapAll(base.expression);
+  let owner: Node | undefined = isIdentifier(base) ? declarationAround(base) : undefined;
+  while (owner !== undefined && owner !== fn && !isPlacedFunction(owner)) owner = owner.parent as Node | undefined;
+  return owner !== undefined && owner !== fn;
+}
+
 // The `on*` props that the client code of a component calls, or that are the handler of a host element, with how each is read. The value of a provider is client code where `isLive` says so of its context.
 export function handlerProps(fn: ComponentFunction, isLive: (context: string) => boolean = () => false): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
   if (fn.parameters[0] === undefined) return found;
   const roots = new Set<Node>();
+  const ownHandlerAt = (node: Node | undefined): string | undefined => (node !== undefined && isOfPlaced(node, fn) ? undefined : handlerAt(node));
   walk(fn, (node) => {
     if (isTsJsxAttribute(node) && isHandlerName(jsxAttributeName(node))) {
       const value = attributeValue(node);
-      const prop = isHostTag(node.parent.parent as JsxTagged) ? handlerAt(value) : undefined;
+      const prop = isHostTag(node.parent.parent as JsxTagged) ? ownHandlerAt(value) : undefined;
       if (value !== undefined && prop !== undefined) found.set(prop, unwrapAll(value).getText());
       else if (value !== undefined) roots.add(value);
     }
@@ -893,7 +904,7 @@ export function handlerProps(fn: ComponentFunction, isLive: (context: string) =>
       const literal = value === undefined ? undefined : unwrap(value);
       for (const entry of literal !== undefined && isObjectLiteralExpression(literal) ? literal.properties : []) {
         const field = entryOf(entry)?.value;
-        const prop = field === undefined ? undefined : handlerAt(field);
+        const prop = field === undefined ? undefined : ownHandlerAt(field);
         if (field !== undefined && prop !== undefined) found.set(prop, unwrapAll(field).getText());
       }
     }
@@ -906,7 +917,7 @@ export function handlerProps(fn: ComponentFunction, isLive: (context: string) =>
       if (declaration === undefined) continue;
       if (isFunctionDeclaration(declaration) || (isVariableDeclaration(declaration) && isFunctionValue(declaration.initializer))) roots.add(declaration);
       const read = isPropertyAccessExpression(id.parent) && id.parent.expression === id ? id.parent : id;
-      const prop = isCallExpression(read.parent) && read.parent.expression === read ? handlerAt(read) : undefined;
+      const prop = isCallExpression(read.parent) && read.parent.expression === read ? ownHandlerAt(read) : undefined;
       if (prop !== undefined) found.set(prop, read.getText());
     }
   }

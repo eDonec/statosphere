@@ -1,7 +1,8 @@
 import { foreignElements } from "../html-tables.ts";
-import { isJsxElement, isJsxExpression, isJsxSelfClosingElement, isMapCallback, type Node, providedContext } from "../ts/nodes.ts";
+import { isJsxElement, isJsxElementLike, isJsxExpression, isJsxSelfClosingElement, isHostTag, isMapCallback, type JsxTagged, type Node, providedContext, unwrapAll } from "../ts/nodes.ts";
 import { hostElementOf, isFunctionLike } from "./components.ts";
 import { attempt, type ComponentWork, contains, type HostElement, rangeOf, refuse, rootedComponents, type Work } from "./index.ts";
+import { isSettledSide } from "./forms.ts";
 import { failedIn } from "./failed.ts";
 import type { ClientListForm } from "./lists.ts";
 import type { MarkedElement } from "./model.ts";
@@ -54,8 +55,10 @@ interface Place {
 export function placeOf(work: Work, component: ComponentWork, element: Node): Place {
   const root = component.syntax.rootElement as HostElement;
   if (element === root) return { count: "one", scope: undefined, each: "one" };
+  const own = isJsxElement(element) || isJsxSelfClosingElement(element) ? (openingOf(element) as JsxTagged) : undefined;
+  const isSettled = (node: Node): boolean => own !== undefined && !isHostTag(own) && isSettledSide(own, node);
   // The provider that is the root writes its children once.
-  const isOnce = (node: Node): boolean => hostElementOf(work, node) !== undefined || (component.rootless && isJsxElement(node) && providedContext(node.openingElement) !== undefined);
+  const isOnce = (node: Node): boolean => hostElementOf(work, node) !== undefined || isSettled(node) || (isJsxExpression(node) && node.expression !== undefined && (isJsxElementLike(node.expression) || isSettled(unwrapAll(node.expression)))) || (component.rootless && isJsxElement(node) && providedContext(node.openingElement) !== undefined);
   const sites = branchSites(component);
   const above = (node: Node): Node => (sites.get(node) ?? node).parent;
   let count: "one" | "many" = "one";

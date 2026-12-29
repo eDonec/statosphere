@@ -1,10 +1,10 @@
 # Components for others to use
 
-What a component for others may return and take: roots without an element, values that a page controls, another element.
+Roots without an element, values that a page controls, another element.
 
 ## A root with no element
 
-A component whose parts the page writes itself, such as `<Pop>` with `<PopTrigger>` and `<PopContent>`, returns a context provider.
+A component whose parts the page writes itself, such as `<Pop>` below, returns a context provider.
 
 ```tsx src/components/pop.tsx
 import type { Children } from "statosphere";
@@ -45,7 +45,7 @@ export function PopContent({ children }: { children: Children }) {
 }
 ```
 
-- Such a root may take any prop: `children`, a value that follows state, a handler, and `open?: boolean` that is not given. It may use them in the value of the provider and in what stands beside `{children}`, and pass them on to components there. It may have state and effects.
+- Such a root may take any prop: `children`, a value that follows state, a handler, and `open?: boolean` that is not given. It may use them in the value of the provider and beside `{children}`. It may have state and effects.
 - Whether a prop is given is known in the build, so `(open !== undefined || onOpenChange) && …` is decided for each use. A `<Pop>` that nobody controls ships no script.
 - It takes no `load`, and needs an element around it as a side of a condition, as a row of a list, and directly in `<html>`.
 
@@ -56,7 +56,7 @@ You cannot know whether a page passes a constant or its state. Write the compone
 - Parts read `const pop = $use(PopContext)` and `pop.open`, or `const { open } = $use(PopContext)`. For a field that follows, a pattern has plain names only, and `{ ...pop.attributes }` as a spread is refused: write the attributes out.
 - For the first value only, `let first = $state(open ?? defaultOpen);` and never assign it. It costs nothing where no client code reads it, and `use={spin.with({ first })}` takes it. In a branch or a row, compute from it with `$derived`.
 - An `if` or a call in the body runs once, in the build. It may read a first value, but not a prop that follows state (`SS1104`).
-- `{children ? children(open) : ""}` takes a function between the tags. Only the build calls it, so a use that gives one needs a value that does not change.
+- `{children ? children(open) : ""}` is called by the build alone, so its value must not change.
 
 ## Another element in place of its own
 
@@ -70,7 +70,7 @@ export function Press({ href, children, ...props }: ButtonProps & { href?: strin
 }
 ```
 
-A condition on what the build knows, an early `return null` and several `return`s are fine. Each is compiled for itself, and takes only what the uses that reach it give.
+A condition on what the build knows, an early `return null` and several `return`s are fine. Each takes only what the uses that reach it give.
 
 ```tsx src/pages/index.tsx
 import { Pop, PopContent, PopTrigger } from "../components/pop";
@@ -116,6 +116,8 @@ export function Toggle({ as: Tag = Button, children }: { as?: typeof Button | "a
 
 Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source. A function works too: `return render({ ...rest, "aria-pressed": on, children })`, given as `render={(props) => <a {...props} />}`.
 
+`<div>{children({ payload })}</div>` gives state to a function between the tags, `<Root>{({ payload }) => <p>{payload ?? "none"}</p>}</Root>`. It returns one element. State of the page around it is `SS1900`: pass it in the object. `typeof children === "function"` tells it from plain children.
+
 ## Add to an element that the user gives
 
 ```tsx
@@ -131,4 +133,4 @@ export function Toggle({ render, children, ...rest }: Given) {
 export const Bold = () => <Toggle render={<a href="#bold" class="link" />}>Bold</Toggle>;
 ```
 
-`<Slot>` adds to the given element. Classes and styles are joined, both handlers run, the element's first, and its other attributes win. `...rest` brings what it has.
+`<Slot>` adds to the given element. Classes and styles are joined, both handlers run, the element's first, and its other attributes win.

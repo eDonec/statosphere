@@ -216,9 +216,9 @@ export function checkPlaced(work: Work, names: Names): void {
     reportForm(
       work,
       node,
-      `\`${name}\` of \`${owner.name}\`, read in a function that makes the root of another component,`,
+      `\`${name}\` of \`${owner.name}\`, read in a function that another component calls,`,
       "The function is a component of its own with its own script, which sees what the build knows there and nothing that changes in the browser.",
-      `Give \`${name}\` to the component that calls the function, as an attribute, and let that component pass it on in the object: \`render({ …, ...rest })\`.`,
+      `Give \`${name}\` to the component that calls the function, as an attribute, and let that component pass it on in the object: \`render({ …, ...rest })\`. Or make a component of the part that needs it, with the state in it.`,
     );
   }
 }

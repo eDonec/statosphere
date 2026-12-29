@@ -37,6 +37,8 @@ import {
   SyntaxKind,
   significant,
   unwrap,
+  isCallExpression,
+  propAt,
   walk,
   attributeValue,
   optionalPropAt,
@@ -512,6 +514,16 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>, names: Nam
         );
       }
       if (target.kind === "text" && shape !== "string" && shape !== "number") {
+        const call = unwrap(node);
+        if (isCallExpression(call) && propAt(call.expression) !== undefined && type !== undefined && work.input.queries.rendersHtml(type)) {
+          refuse(
+            work,
+            node,
+            `\`${node.getText()}\`, which makes elements from what follows state,`,
+            "The function that is given is a component of its own, and the entries of the object it is called with are its props. The compiler has to see their names.",
+            `Call it with one object, written out: \`{${call.expression.getText()}({ name: … })}\`.`,
+          );
+        }
         const text = isConditionalExpression(node) || isBinaryExpression(node) ? `(${node.getText()})` : node.getText();
         refuse(
           work,
