@@ -63,6 +63,12 @@ for (const kind of ["build", "dev"] as const) {
       release();
       await expect(page.locator("form")).toHaveAttribute("data-enhanced", "");
     };
+    const started = async (page: Page): Promise<void> => {
+      await page.waitForLoadState("load");
+      const eager = page.locator('[data-c]:not(section:has(h2, h3), section:has(h2, h3) *, [aria-label="Draft"])').filter({ hasNotText: /-b$/ });
+      await expect(eager.first()).toBeVisible();
+      await expect(eager.and(page.locator(":not([data-enhanced])"))).toHaveCount(0);
+    };
     const field = (page: Page, label: string) => page.getByLabel(label, { exact: true });
     const type = async (page: Page, label: string, text: string): Promise<void> => {
       await field(page, label).click();
@@ -134,7 +140,7 @@ for (const kind of ["build", "dev"] as const) {
 
     test("a control waits for a parent that starts later", async ({ page }) => {
       await page.goto(url());
-      await page.waitForLoadState("networkidle");
+      await started(page);
       await field(page, "Lazy").evaluate((input: { value: string }) => {
         input.value = "typed";
       });
@@ -156,7 +162,7 @@ for (const kind of ["build", "dev"] as const) {
           });
         }
       });
-      await page.waitForLoadState("networkidle");
+      await started(page);
       for (const label of ["Lazy", "Between"]) await expect(field(page, label)).toHaveValue("typed");
       await page.locator("h2").hover();
       await expect(page.locator(".lazy")).toHaveText("typed");
@@ -173,7 +179,7 @@ for (const kind of ["build", "dev"] as const) {
 
     test("a control that cannot hold the bound value, and that nobody touched, calls nothing", async ({ page }) => {
       await early(page, async () => {});
-      await page.waitForLoadState("networkidle");
+      await started(page);
       await page.evaluate("void dispatchEvent(new Event('pageshow'))");
       await expect(field(page, "Level")).toHaveValue("35");
       await expect(page.locator(".untouched")).toHaveText("|b");
@@ -187,7 +193,7 @@ for (const kind of ["build", "dev"] as const) {
       await expect(page.locator(".ticks")).toHaveText("false|true");
       await page.getByText("Untick").click();
       await expect(page.locator(".ticks")).toHaveText("false|false");
-      await page.waitForLoadState("networkidle");
+      await started(page);
       await page.evaluate("void dispatchEvent(new Event('pageshow'))");
       await expect(page.locator(".ticks")).toHaveText("false|false");
       await expect(field(page, "Tick 2")).not.toBeChecked();
@@ -198,7 +204,7 @@ for (const kind of ["build", "dev"] as const) {
         await field(page, "kept-b").click();
         await field(page, "put-b").click();
       });
-      await page.waitForLoadState("networkidle");
+      await started(page);
       await expect(field(page, "kept-b")).toBeChecked();
       await expect(field(page, "put-b")).toBeChecked();
       await page.setViewportSize({ width: 1600, height: 700 });
@@ -210,7 +216,7 @@ for (const kind of ["build", "dev"] as const) {
 
     test("text typed in a component that has not started is kept, whatever another one wrote before it starts", async ({ page }) => {
       await page.goto(url());
-      await page.waitForLoadState("networkidle");
+      await started(page);
       await type(page, "Draft", "typed");
       await page.getByText("Wipe").click();
       await expect(field(page, "Draft")).toHaveValue("typed");
@@ -222,17 +228,20 @@ for (const kind of ["build", "dev"] as const) {
 
     test("a handler that throws at the start leaves a component that works", async ({ page }) => {
       await early(page, () => type(page, "Throws", "early"));
-      await page.waitForLoadState("networkidle");
+      await started(page);
       expect(errors.splice(0)).toEqual([expect.stringContaining("refused")]);
       await field(page, "Throws").fill("later");
       await expect(page.locator(".throws")).toHaveText("later|InputEvent");
+    });
+
+    test("the handler of `input` gets an `InputEvent`", async ({ page }) => {
       await early(page, () => type(page, "Throws", "x"));
       await expect(page.locator(".throws")).toHaveText("x|InputEvent");
     });
 
     test("what the browser puts back after a visit elsewhere reaches the handlers", async ({ page }) => {
       await page.goto(url());
-      await page.waitForLoadState("networkidle");
+      await started(page);
       await type(page, "Plain", "kept");
       await type(page, "Name", "ab");
       await type(page, "Mail", "cd");
