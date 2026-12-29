@@ -3,9 +3,17 @@ export const $given = (): never => {
 };
 
 export function refuseFunction(prop: string, file: string, position: string): never {
-  throw new Error(`${file}:${position}: The prop \`${prop}\` holds a function the build cannot send to the browser. Write the handler in the component that passes it, such as \`${prop}={() => …}\`.`);
+  throw new Error(`${file}:${position}: The prop \`${prop}\` holds a function the build cannot send to the browser. Write it in the component that passes it, such as \`${prop}={(…) => …}\`.`);
+}
+
+const sent = new WeakSet<object>();
+
+// Notes a function that the client code of the component gives as well.
+export function $gives<Value>(value: Value): Value {
+  if (typeof value === "function") sent.add(value);
+  return value;
 }
 
 export function $takes(given: Readonly<Record<string, unknown>>, file: string, position: string): void {
-  for (const [prop, value] of Object.entries(given)) if (typeof value === "function" && value !== $given) refuseFunction(prop, file, position);
+  for (const [prop, value] of Object.entries(given)) if (typeof value === "function" && value !== $given && !sent.has(value)) refuseFunction(prop, file, position);
 }

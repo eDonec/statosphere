@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { fieldPlace, isFunctionFact, makesLive, withMoves } from "./facts.ts";
+import { fieldPlace, isFunctionAt, makesLive, withMoves } from "./facts.ts";
 import type { Shape } from "./shapes.ts";
 import { type Find, isFixedTest, isWhole, type LiveUse, type ModulePasses, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
 
@@ -11,6 +11,8 @@ export interface Place {
   written: ReadonlySet<number>;
   // No tag of the site names it, so what it calls is not looked for.
   unused: boolean;
+  // The props that its client code reads, or may.
+  asked: readonly string[];
   inner: boolean;
   // It is static itself, and stands between a live component and the one it returns.
   linked: boolean;
@@ -125,7 +127,7 @@ function followControls(modules: ReadonlyMap<string, ModulePasses>, targetOf: (f
   return found;
 }
 
-export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Find, { live: followed, contexts, tags, givers, written, unused }: SitePasses): ReadonlyMap<string, Places> {
+export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Find, { live: followed, contexts, tags, givers, written, unused, asked }: SitePasses): ReadonlyMap<string, Places> {
   const modules = withTags(given, tags);
   const targetOf = (file: string, target: Target): string | undefined => {
     if ("local" in target) return keyOf(file, target.local);
@@ -145,7 +147,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   const inRow = (file: string, name: string, { row, ...use }: Pick<Use, "row" | "whole" | "inner">, to: string | undefined): boolean => isMoving(file, name, { when: row }) && (to === undefined || isWhole(modules, find, use, to));
   const inner = new Set<string>();
   const isLive = (file: string, name: string, { live, uses, handlers, contexts: read }: LiveUse): boolean =>
-    live || givers.has(keyOf(file, name)) || read.some((context) => isFollowed(file, name, context)) || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, name, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)));
+    live || givers.has(keyOf(file, name)) || read.some((context) => isFollowed(file, name, context)) || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, name, use)) || handlers.some(({ specifier, name }) => isFunctionAt((head) => find(specifier, head, file), name));
   // A static one passes its children on, and may well give the one element that its parent shares.
   const rootless = new Set([...modules].flatMap(([file, module]) => [...module.rootless].flatMap(([name, use]) => (isLive(file, name, use) ? [keyOf(file, name)] : []))));
   const returned = [...modules].flatMap(([file, module]) => [...module.roots].flatMap(([name, { targets }]) => targets.map((target) => ({ key: keyOf(file, name), to: targetOf(file, target) }))));
@@ -253,9 +255,9 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   const ends = reach((file, name) => traitsOf(file, name)?.ends === true || traitsOf(file, name)?.uses.some((use) => isShared(file, name, use)) === true || modules.get(file)?.lives.get(name)?.contexts.some((context) => isFollowed(file, name, context)) === true);
   const ids = reach((file, name) => traitsOf(file, name)?.ids === true);
   const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...givers, ...written.keys(), ...unused, ...inner, ...late, ...deep, ...holds, ...rootless, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
+  for (const key of new Set([...givers, ...written.keys(), ...unused, ...asked.keys(), ...inner, ...late, ...deep, ...holds, ...rootless, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map() }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map() }));
   }
   return byFile;
 }

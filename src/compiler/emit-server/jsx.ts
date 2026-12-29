@@ -90,6 +90,8 @@ export interface LiveParts {
   // The name of the live component whose root the tag is, as code.
   rootOf(opening: JsxTagged): string | undefined;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
+  // Whether it gives a function that the build and the browser call.
+  isShared(attribute: JsxAttribute): boolean;
   isSettled(attribute: JsxAttribute): boolean;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   // The root of a form in which nothing is live, which carries the mark of a parent.
@@ -758,6 +760,11 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
           for (const found of functions) e.givenFor.add(found);
           writeValue(e, attribute);
         } else e.out.insert("$given");
+      } else if (e.live?.isShared(attribute) === true) {
+        e.helpers.add("$gives");
+        e.out.insert("$gives(");
+        writeValue(e, attribute);
+        e.out.insert(")");
       } else writeValue(e, attribute);
     }
   }

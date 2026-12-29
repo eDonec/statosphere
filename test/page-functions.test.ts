@@ -60,14 +60,13 @@ describe("a function that a page gives to a component", () => {
   const moving = '<button type="button" onClick={() => (one = { code: "FR", name: "France" })}>x</button>';
   const state = "let one = $state(all[0] as Country);";
 
-  it("is refused where it changes state, where a call gives it, and with a start before the one that gives it", async () => {
+  it("is refused where it changes state and with a start before the one that gives it", async () => {
     const refused: readonly [string, string, RegExp, RegExp][] = [
       ["changes", '<Direct value={one} textOf={(it) => { one = it; return it.name; }} />', /^A function that changes state, given as `textOf` to `<Direct>`,/, /`onTextOf`/],
-      ["call", "<Direct value={one} textOf={write(1)} /><Direct value={one} textOf={nameOf} />", /^A call in the place of the function `textOf` of `<Direct>`,/, /textOf=\{\(value\) => …\}/],
       ["eager", '<Direct value={one} load="eager" textOf={nameOf} />', /^`load="eager"` on `<Direct>`,/, /Leave `load` out/],
     ];
     for (const [name, body, message, fix] of refused) {
-      const { result } = await built(`refused-${name}`, only(moving + body, state, "const write = (size: number) => (one: Country) => one.name.slice(size);"));
+      const { result } = await built(`refused-${name}`, only(moving + body, state));
       deepEqual(result.diagnostics.map(({ code, file }) => `${code} ${file}`), ["SS1900 src/pages/index.tsx"], name);
       match(result.diagnostics[0]?.message ?? "", message);
       match(result.diagnostics[0]?.fix ?? "", fix);

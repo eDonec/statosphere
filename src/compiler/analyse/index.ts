@@ -32,6 +32,7 @@ import {
   hiding,
   walk,
   valueImports,
+  namespaceImports,
 } from "../ts/nodes.ts";
 import type { Queries, Type } from "../ts/queries.ts";
 import type { SourceRoot } from "../source-packages.ts";
@@ -42,8 +43,8 @@ import { buildCaptures, type CapturedFields, checkCaptureTypes, findClientJsx, t
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
-import { type Facts, isFunctionFact, type SharedFact, isFollowed, type ComponentFact } from "./facts.ts";
-import { delegateLoops, findGiven, findHandlers } from "./events.ts";
+import { type Facts, functionPaths, type SharedFact, isFollowed, type ComponentFact } from "./facts.ts";
+import { delegateLoops, findGiven, findHandlers, refuseUnfollowed, givenInRows, unfollowedIn } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { isInFailedCall, spreadFailure } from "./failed.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
@@ -553,6 +554,17 @@ export function retryOnce(work: Work, step: () => void): void {
   }
 }
 
+function unfollowedStep(work: Work): void {
+  const found = unfollowedIn(work);
+  const nodes = found.map(({ node }) => node);
+  if (nodes.length === 0) return;
+  retryOnce(work, () => {
+    const types = typesOf(work, nodes, () => []);
+    work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
+    refuseUnfollowed(work, types, found);
+  });
+}
+
 function typesStep(
   work: Work,
   captureNodes: readonly Node[],
@@ -561,12 +573,14 @@ function typesStep(
   names: Names,
 ): void {
   const rendered = new Map(liveComponents(work).map((component) => [component, renderedNodes(work, component)]));
-  const nodes = [...captureNodes, ...bindingNodes, ...liveComponents(work).flatMap(({ syntax }) => [...syntax.passed.keys()]), ...props.values(), ...[...rendered.values()].flat(), ...work.keyless.flatMap(({ item, fields }): readonly Node[] => (item === undefined ? fields : [item]))];
+  const unfollowed = unfollowedIn(work);
+  const nodes = [...captureNodes, ...bindingNodes, ...liveComponents(work).flatMap(({ syntax }) => [...syntax.passed.keys()]), ...props.values(), ...unfollowed.map(({ node }) => node), ...[...rendered.values()].flat(), ...work.keyless.flatMap(({ item, fields }): readonly Node[] => (item === undefined ? fields : [item]))];
   retryOnce(work, () => {
     const types = typesOf(work, nodes, () => (work.components.some(({ forms }) => forms > 1) ? hiding(new Set(), () => nodesTypesStepMayAsk(work)) : []));
     work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
     checkCaptureTypes(work, types, checkControls(work, types));
     checkPassed(work, types, names);
+    refuseUnfollowed(work, types, unfollowed);
     setShapes(work, types);
     setKeyFixes(work, types);
     if (hasErrors(work)) return;
@@ -641,7 +655,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     derive: new Set(),
     components: [],
     shared: new Map(),
-    functions: new Set(valueImports(input.tree).filter(({ specifier, name }) => isFunctionFact(input.facts?.get(specifier)?.get(name))).map(({ local }) => local)),
+    functions: new Set([...valueImports(input.tree).flatMap(({ local, specifier, name }) => functionPaths(input.facts?.get(specifier)?.get(name), local)), ...namespaceImports(input.tree).flatMap(({ local, specifier }) => [...(input.facts?.get(specifier) ?? [])].flatMap(([name, fact]) => functionPaths(fact, `${local}.${name}`)))]),
     refAttributes: [],
     diagnostics: [],
     failed: noFailures(),
@@ -654,7 +668,7 @@ function analyseWork(work: Work): Analysis {
   const { input } = work;
   const finish = (): Analysis => ({
     source: input.tree.text,
-    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },
+    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], rowGives: givenInRows(work), follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },
     diagnostics: explainFollowed(work),
     facts: input.facts,
   });
@@ -665,6 +679,7 @@ function analyseWork(work: Work): Analysis {
   run(findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad);
   run(readLiveProps, readState, readConsumers, readLifecycle, readRefs, checkReserved, checkStyleNames);
   if (liveComponents(work).length === 0) {
+    run(() => unfollowedStep(work));
     run(placeStaticRefs, () => {
       if (work.module.stores.length === 0) return;
       const nodes = candidates(work);

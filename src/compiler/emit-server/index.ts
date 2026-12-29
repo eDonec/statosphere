@@ -129,7 +129,7 @@ function isFoundByMarker(component: ComponentModel, list: ClientList, marker: nu
   return isPassed(component, marker) || component.handlers.some(({ element, delegated }) => delegated && element === marker) || (marker !== list.root && sideOf(list, marker) !== marker);
 }
 
-function liveParts(components: readonly ComponentModel[], out: Splice, helpers: Set<string>, source: string): LiveParts | undefined {
+function liveParts(components: readonly ComponentModel[], out: Splice, helpers: Set<string>, source: string, rowGives: readonly number[] = []): LiveParts | undefined {
   const live = components.filter((component) => component.live);
   const idle = new Set(components.filter((component) => component.idle && isOwned(component)).map(({ root }) => root.start));
   if (live.length + idle.size === 0) return undefined;
@@ -177,6 +177,10 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       const found = marked.get(opening.getStart());
       const passed = found !== undefined && isPassed(found[0], found[1].marker);
       return found === undefined || !passed ? undefined : { test: ownTest(found[0]), pieces: markerParts(out, helpers, found[0], found[1], source, isSideComponent(found[0], found[1].marker) ? "data-r" : "data-o") };
+    },
+    isShared(attribute: JsxAttribute) {
+      const value = attributeValue(attribute);
+      return rowGives.includes(attribute.getStart()) || (value !== undefined && live.some(({ gives }) => gives.some(({ prop, value: given }) => !isHandlerProp(prop) && isAt(value, given))));
     },
     isSettled(attribute: JsxAttribute) {
       const value = attributeValue(attribute);
@@ -310,7 +314,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   for (const component of input.model?.components ?? []) if (component.live || component.idle) formsAt.set(component.fn.start, [...(formsAt.get(component.fn.start) ?? []), component]);
   const takenOf = (fn: Node): [string, string][] => {
     if (!isComponentFunction(fn, { pageModule: true })) return [];
-    const read = (formsAt.get(fn.getStart()) ?? []).flatMap(({ takes }) => takes).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined || !isHandlerProp(prop) ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
+    const read = (formsAt.get(fn.getStart()) ?? []).flatMap(({ takes }) => takes).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
     return [...new Map([...read, ...handlerProps(fn)])].sort(([one], [other]) => (one < other ? -1 : 1));
   };
   const usedText = (fn: Node): string => {
@@ -385,7 +389,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const out = createSplice(source);
   const helpers = new Set<string>();
   const models = input.model?.components ?? [];
-  let live = liveParts(models.filter(({ picks }) => picks.length === 0), out, helpers, source);
+  let live = liveParts(models.filter(({ picks }) => picks.length === 0), out, helpers, source, input.model?.rowGives);
   let shown = models.filter(({ picks }) => picks.length === 0);
   // The forms of a root that holds a tag chosen in the build, by where that root starts.
   const picked = new Map<number, ComponentModel[]>();
@@ -548,7 +552,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const inForm = (component: ComponentModel, node: Node): void => {
     const before = { live, shown, tags: e.tags };
     shown = [component];
-    live = liveParts(shown, out, helpers, source);
+    live = liveParts(shown, out, helpers, source, input.model?.rowGives);
     const element = new Map(component.picks.filter(({ key }) => !key.includes("#")).map(({ tag, key }) => [tag, [key]]));
     e.live = live;
     e.tags = e.tags.map((use) => {

@@ -8,11 +8,14 @@ const inside = (chain: string, path: string, inner: string | undefined): string 
 const ss1131 = {
   code: "SS1131",
   severity: "error",
-  message: (chain: string, type: string, path: string, inner: string | undefined, _context?: string, given?: boolean) =>
-    given === true
+  message: (chain: string, type: string, path: string, inner: string | undefined, context?: string, given?: boolean | "function") =>
+    given === "function"
+      ? `The compiler cannot find the function that \`${chain}\` is, given to \`<${context}>\` as \`${path}\`.\nThe browser calls it too, and has only a function that is written in place, or named by a constant, a member of a constant object or an import.`
+      : given === true
       ? `The ${chain} is given \`${type}\`, which cannot be written into the page as JSON.\nIt is declared \`unknown\` and follows state, so each use says what the browser gets.`
       : `Client code reads \`${chain}\`, whose type \`${type}\` cannot be written into the page as JSON.${inside(chain, path, inner)}\nCaptured values are serialised into the HTML and parsed back in the browser.`,
-  fix: (chain: string, _type: string, path: string, inner: string | undefined, context?: string, given?: boolean) => {
+  fix: (chain: string, _type: string, path: string, inner: string | undefined, context?: string, given?: boolean | "function") => {
+    if (given === "function") return chain.startsWith("...") ? `Give it by its name, beside the rest: \`${path}={…}\`.` : `Write one in place that calls it, \`${path}={(value) => ${chain}(value)}\`, and make it at module scope if a component makes it.`;
     if (given === true) return "Pass a string, number, boolean, array or plain object, with a type that says so; convert other values first, such as `date.toISOString()`.";
     if (context !== undefined) {
       const name = chain.split(".").at(-1);
@@ -22,6 +25,6 @@ const ss1131 = {
     if (inner === "undefined") return `Give \`${chain}${path}\` a value in every case, such as \`""\` or \`null\`.`;
     return "Read a string, number, boolean, array or plain object; convert other values in the component body first.";
   },
-} satisfies DiagnosticDefinition<[chain: string, type: string, path: string, inner: string | undefined, context?: string, given?: boolean]>;
+} satisfies DiagnosticDefinition<[chain: string, type: string, path: string, inner: string | undefined, context?: string, given?: boolean | "function"]>;
 
 export default ss1131;

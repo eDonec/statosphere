@@ -23,6 +23,8 @@ export interface ModuleModel {
   clientOnlyImports: readonly Range[];
   // The imports known to be functions, which a component may take as handlers.
   functions: readonly string[];
+  // Where a row that writes a component in place gives it a function, which the build may call as well.
+  rowGives: readonly number[];
   stores: readonly StoreModel[];
   contexts: readonly ContextModel[];
   // The types this module declares, which tell the dev client whether a value from before an edit still fits.

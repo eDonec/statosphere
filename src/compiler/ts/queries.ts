@@ -34,6 +34,10 @@ export interface Queries {
   names(type: Type, field?: string): boolean;
   // Whether it is a function, or a function that may be missing.
   callable(type: Type): boolean;
+  // Whether a value of the type, or the member of it with this name, may be a function.
+  mayCall(type: Type, member?: string): boolean;
+  // Whether the type says nothing: `any`, or an error type.
+  loose(type: Type): boolean;
   // `unknown`, or arrays of it.
   open(type: Type): boolean;
   // A function that may be absent.
@@ -241,6 +245,14 @@ export function createQueries(session: Session): Queries {
       if ((type.flags & TypeFlags.Union) === 0) return (type.flags & TypeFlags.Unknown) !== 0 || isOpenArray(type);
       const present = (about(type).members ?? []).filter(({ flags }) => (flags & (TypeFlags.Null | TypeFlags.Undefined)) === 0);
       return present.length > 0 && present.every(isOpenArray);
+    },
+    loose: (type) => (type.flags & TypeFlags.Any) !== 0,
+    mayCall(type, name) {
+      current();
+      const may = (inner: Type): boolean => ((inner.flags & TypeFlags.Union) !== 0 ? (about(inner).members ?? []).some(may) : callableType(inner));
+      if (name === undefined) return may(type);
+      const every = (type.flags & TypeFlags.Union) !== 0 ? (about(type).members ?? []) : (type.flags & TypeFlags.Intersection) !== 0 ? (about(type).parts ?? []) : [type];
+      return every.some((one) => one.isObjectType() && about(one).object?.members.some((member) => member.name === name && may(member.type)) === true);
     },
     maybeCallable(type) {
       current();
