@@ -493,7 +493,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const reached = new Set([file, ...imports]);
       const placed = [...places].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { inner, linked, late, deep, holds, hideable, rowed, ends, ids, controls, early, filled }]) => [component, inner, linked, late, deep, holds, hideable, rowed, ends, ids, early, filled, ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { inner, linked, late, deep, holds, hideable, rowed, ends, ids, controls, heard, filled }]) => [component, inner, linked, late, deep, holds, hideable, rowed, ends, ids, heard, filled, ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
       });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
@@ -920,8 +920,8 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const partOf = (path: string, part: string, resolveDir: string): OnLoadResult => {
     const file = toRootPath(root, path);
     const whole = options.models().get(file);
-    const { hideable, filled } = whole?.model.components.find(({ name }) => name === part) ?? {};
-    const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable, filled });
+    const { hideable, filled, met } = whole?.model.components.find(({ name }) => name === part) ?? {};
+    const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable, filled, met });
     options.diagnostics.push(...diagnostics);
     partReads.set(file, new Set([...(partReads.get(file) ?? []), ...model.clientReads]));
     if (diagnostics.some(({ severity }) => severity === "error")) return stub(part);

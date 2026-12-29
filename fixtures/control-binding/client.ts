@@ -108,7 +108,7 @@ export function $Order($root) {
     if (count !== (count = +$e1.value)) $dirty |= 2;
     if (gift !== (gift = $e2.checked)) $dirty |= 4;
     if (extra !== (extra = $e5.value)) $dirty |= 32;
-    if ($meet([
+    if ($meet(() => [
       ...Array.from($on3 ? [$e3] : [], ($el) => {
         return [$el, note, ["input", $h3]];
       }),
@@ -116,7 +116,7 @@ export function $Order($root) {
         const name = $el.dataset.v;
         return [$el, plan === name, ["change", $h4]];
       }),
-    ], () => $flush($dirty |= 256))) $dirty &= -257;
+    ], false, () => $flush($dirty |= 256))) $dirty &= -257;
     else $dirty |= 256;
     $flush();
   };

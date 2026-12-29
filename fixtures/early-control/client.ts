@@ -1,6 +1,7 @@
 import { reconcile as $reconcile } from "stato:helper/reconcile";
 import { push as $push, receive as $receive } from "stato:helper/props";
-import { meet as $meet, meetRow as $meetRow, ready as $ready, wake as $wake } from "stato:helper/early";
+import { meet as $meet, meetRow as $meetRow } from "stato:helper/early";
+import { ready as $ready, wake as $wake } from "stato:helper/wake";
 import { consume as $consume, provide as $provide } from "stato:helper/context";
 import { store as $store } from "stato:helper/store";
 export function $Box($root) {
@@ -24,7 +25,7 @@ export function $Box($root) {
   });
   const $sync = () => {
     if ($ready($root, $sync)) {
-      $meet([
+      $meet(() => [
         [$root, checked, ["change", $h0]],
       ]);
       $dirty |= 1;
@@ -95,9 +96,9 @@ export function $Item($root) {
   $y0.add($flush);
   const $sync = () => {
     $pull();
-    if ($meet([
+    if ($meet(() => [
       [$root, group.value === value, ["change", $h0]],
-    ], () => $flush($dirty |= 1))) $dirty &= -2;
+    ], false, () => $flush($dirty |= 1))) $dirty &= -2;
     else $dirty |= 1;
     $flush();
   };
@@ -125,10 +126,11 @@ export function $Rows($root) {
       }
     };
     let $b0;
-    if ($row.isConnected) $meetRow(() => [[$e1, $b0, ["change", $h0]]]);
+    let $met = 1;
+    if ($row.isConnected) $meetRow(() => [[$e1, $b0, ["change", $h0]]], ($v) => ($met = $v));
     return (row) => {
       $b0 = row.on;
-      $e1.checked = $b0;
+      if ($met) $e1.checked = $b0;
     };
   };
   const $list0 = $reconcile($t0, () => list, $k0, $fill0);

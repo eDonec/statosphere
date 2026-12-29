@@ -52,6 +52,7 @@ import {
 } from "../ts/nodes.ts";
 import { isControl } from "./controls.ts";
 import { type Fact, handlerImports, isFunctionFact, livenessOf, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
+import { controlHandlers, controlValues, type Feed, type Gift } from "./heard.ts";
 import { links } from "./lists.ts";
 import { keepsInstance, rowRoot } from "./parts.ts";
 import { isWholeUse, takesUnnamed } from "./rows.ts";
@@ -152,8 +153,7 @@ export interface ModulePasses {
   takes: ReadonlyMap<string, readonly string[] | undefined>;
   // For each component, the props it gives to a form control as they are, each with the attribute. A spread may hold both.
   controls: ReadonlyMap<string, ReadonlyMap<string, string>>;
-  // The components that may hold a control with a handler for what is typed.
-  early: ReadonlySet<string>;
+  feeds: ReadonlyMap<string, readonly Feed[]>;
   imports: readonly string[];
 }
 
@@ -357,12 +357,43 @@ function controlsOf(tree: SourceFile, fn: ComponentFunction): Map<string, string
   return found;
 }
 
-// An element that may get a `value` or `checked`, and a handler for its change.
-function hearsControl(tree: SourceFile, fn: ComponentFunction): boolean {
-  return jsxOpenings(fn).some((opening) => {
-    const names = opening.attributes.properties.map((property) => (isJsxAttribute(property) ? jsxAttributeName(property) : isJsxSpreadAttribute(property) && propsBase(property.expression) !== undefined ? "*" : ""));
-    if (!names.some((name) => /^(?:value|checked|\*)$/i.test(name)) || !names.some((name) => /^(?:on(?:input|change)(?:capture)?|\*)$/i.test(name))) return false;
-    return isHostTag(opening) ? isControl(jsxTagName(opening), "value") : tagValue(tree, fn, opening) !== undefined;
+const isControlTag = (tree: SourceFile, fn: ComponentFunction, opening: JsxTagged): boolean => {
+  if (isHostTag(opening)) return isControl(jsxTagName(opening), "value");
+  let found = false;
+  walk(tagValue(tree, fn, opening) ?? opening.tagName, (node) => {
+    found ||= isStringLiteral(node) && isControl(node.text, "value");
+    return undefined;
+  });
+  return found;
+};
+
+function feedsOf(tree: SourceFile, fn: ComponentFunction): Feed[] {
+  let origins: ReturnType<typeof originsIn> | undefined;
+  const fromOf = (value: Node | undefined, isHandler: boolean): string[] => {
+    if (value === undefined || isStringLiteral(value)) return [""];
+    origins ??= originsIn(tree, fn);
+    const found = origins.of(value);
+    const props = [...new Set(found.flatMap((origin) => (origin.kind === "prop" && (!isHandler || isHandlerProp(origin.name)) ? [origin.name] : [])))];
+    return props.length === 0 || found.some(({ kind }) => kind !== "prop") ? [...props, ""] : props;
+  };
+  return jsxOpenings(fn).flatMap((opening): Feed[] => {
+    const { properties } = opening.attributes;
+    const control = isControlTag(tree, fn, opening);
+    if (!control && isHostTag(opening)) return [];
+    const targets = targetsOf(tree, fn, opening);
+    if (!control && targets.length === 0) return [];
+    const gifts = properties.flatMap((property): Gift[] => {
+      if (isJsxSpreadAttribute(property)) {
+        const base = propsBase(property.expression);
+        return [{ name: "*", from: [], ...(base && { except: base.except }) }];
+      }
+      if (!isJsxAttribute(property)) return [];
+      const written = jsxAttributeName(property);
+      const name = control ? ([...controlValues, ...controlHandlers].find((each) => each.toLowerCase() === written.toLowerCase()) ?? written) : written;
+      if (isHostTag(opening) && name === written && ![...controlValues, ...controlHandlers].includes(name)) return [];
+      return [{ name, from: fromOf(attributeValue(property), isHandlerProp(name)) }];
+    });
+    return [{ control, targets, gifts }];
   });
 }
 
@@ -608,7 +639,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
   const uses = new Map<string, readonly Use[]>();
   const traits = new Map<string, Traits>();
   const controls = new Map<string, ReadonlyMap<string, string>>();
-  const early = new Set<string>();
+  const feeds = new Map<string, readonly Feed[]>();
   const traitOf = traitsOf(tree);
   walk(tree, (node) => {
     if (!isComponentFunction(node, { pageModule: true })) return undefined;
@@ -624,7 +655,8 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     traits.set(own, traitOf(node));
     const controlled = parameter === undefined ? undefined : controlsOf(tree, node);
     if (controlled !== undefined && controlled.size > 0) controls.set(own, controlled);
-    if (hearsControl(tree, node)) early.add(own);
+    const fed = feedsOf(tree, node);
+    if (fed.length > 0) feeds.set(own, [...(feeds.get(own) ?? []), ...fed]);
     const tucked = parameter === undefined ? [] : tucksOf(tree, node);
     if (tucked.length > 0) tucks.set(own, tucked);
     const placed = slotsOf(tree, node, placing.get(node) ?? []);
@@ -647,7 +679,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { roots: rootsOf(tree), components, takes, tucks, slots, uses, traits, controls, early, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
+  return { roots: rootsOf(tree), components, takes, tucks, slots, uses, traits, controls, feeds, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
 }
 
 export type Find = (specifier: string, name: string, importer: string) => Fact | undefined;

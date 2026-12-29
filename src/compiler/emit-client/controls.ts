@@ -35,6 +35,11 @@ export function meetingHelpers(components: readonly ComponentModel[]): Readonly<
   return {
     meet: components.some((component) => ownMeets(component).length > 0),
     meetRow: components.some(({ controls, lists }) => listsIn({ lists }).some(({ bindings }) => controls.meets.some(({ binding }) => bindings.includes(binding)))),
+  };
+}
+
+export function wakingHelpers(components: readonly ComponentModel[]): Readonly<Record<string, boolean>> {
+  return {
     ready: components.some((component) => waitsForGiver(component) && (meetsControls(component) || component.controls.wakes.length > 0)),
     wake: components.some(({ controls }) => controls.wakes.length > 0),
   };
@@ -60,7 +65,7 @@ export function writeMeets(out: Splice, component: ComponentModel, source: strin
 }
 
 function writeMeetings(out: Splice, component: ComponentModel, source: string, depth: string, later: string | undefined): void {
-  out.insert("$meet([\n");
+  out.insert("$meet(() => [\n");
   for (const meeting of ownMeets(component)) {
     const { binding } = meeting;
     const side = sideOf(component, binding.element);
@@ -81,7 +86,7 @@ function writeMeetings(out: Splice, component: ComponentModel, source: string, d
     writeValue(out, component, source, binding);
     out.insert(`, ${runsOf(component, meeting, needsFlush(component))}];\n${depth}}),\n`);
   }
-  out.insert(`${depth.slice(indent.length)}]${later === undefined ? "" : `, ${later}`})`);
+  out.insert(`${depth.slice(indent.length)}]${later === undefined ? "" : `, false, ${later}`})`);
 }
 
 export function writeRowMeets(out: Splice, component: ComponentModel, source: string, list: ClientList, row: string, depth: string): void {
@@ -91,7 +96,7 @@ export function writeRowMeets(out: Splice, component: ComponentModel, source: st
   for (const handler of new Set(meets.flatMap(({ handlers }) => handlers))) writeMet(out, component, source, handler, flush, depth);
   out.insert(`${depth}let ${meets.map(({ binding }) => boundName(list, binding)).join(", ")};\n`);
   const items = meets.map((meeting) => `[${meeting.binding.element === list.root || meeting.binding.element === -1 ? row : lookupName(meeting.binding.element)}, ${boundName(list, meeting.binding)}, ${runsOf(component, meeting, flush)}]`);
-  out.insert(`${depth}if (${row}.isConnected) $meetRow(() => [${items.join(", ")}]);\n`);
+  out.insert(`${depth}let $met = 1;\n${depth}if (${row}.isConnected) $meetRow(() => [${items.join(", ")}], ($v) => ($met = $v));\n`);
 }
 
 export const boundName = ({ bindings }: ClientList, binding: Binding): string => `$b${bindings.indexOf(binding)}`;
@@ -118,7 +123,7 @@ function writeMeetSync(out: Splice, component: ComponentModel, source: string, d
   const inner = waits ? depth + indent : depth;
   if (waits) out.insert(`${depth}if ($ready(${linkOf(component)}, ${component.controls.wakes.length > 0 ? "() => ($sync(), $pass())" : "$sync"})) {\n`);
   const met = ownMeets(component);
-  const mayWait = met.some(({ radio }) => radio);
+  const mayWait = met.some(({ waits }) => waits);
   if (met.length > 0) {
     out.insert(`${inner}${mayWait ? "if (" : ""}`);
     writeMeetings(out, component, source, inner + indent, mayWait ? `() => $flush($dirty |= ${written})` : undefined);

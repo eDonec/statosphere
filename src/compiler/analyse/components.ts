@@ -215,6 +215,7 @@ export function findComponents(work: Work): void {
       holds: part === undefined && placeOf(work, node)?.holds === true,
       hideable: part === undefined ? placeOf(work, node)?.hideable === true : work.input.hideable === true,
       filled: (part === undefined ? placeOf(work, node)?.filled : work.input.filled) !== false,
+      met: (part === undefined ? placeOf(work, node)?.heard?.met : work.input.met) !== false,
       place: part === undefined ? placeOf(work, node) : undefined,
       ends: false,
       starts: [],

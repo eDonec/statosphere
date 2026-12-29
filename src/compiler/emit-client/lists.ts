@@ -434,7 +434,7 @@ function writeRowBinding(fill: Fill, index: number, depth: string): void {
       out.insert(`${depth}${bound} = `);
       writeValue(out, component, source, binding);
       const statement = bindingStatement(target, shape, html, el, bound);
-      out.insert(`;\n${depth}${statement}${statement.endsWith("}") ? "" : ";"}\n`);
+      out.insert(`;\n${depth}if ($met) ${statement}${statement.endsWith("}") ? "" : ";"}\n`);
       return;
     }
     writeStatement(out, component, source, binding, el, depth, html);

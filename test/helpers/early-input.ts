@@ -93,8 +93,8 @@ export function Rows() {
       <ul>
         {list.map((row) => (
           <li key={row.id}>
-            <input aria-label={\`Row \${row.id}\`} value={row.text} onInput={(event) => change(row.id, { text: event.currentTarget.value })} />
-            <input type="checkbox" aria-label={\`Done \${row.id}\`} checked={row.done} onChange={() => change(row.id, { done: !row.done })} />
+            <input name={\`row-\${row.id}\`} aria-label={\`Row \${row.id}\`} value={row.text} onInput={(event) => change(row.id, { text: event.currentTarget.value })} />
+            <input type="checkbox" name={\`done-\${row.id}\`} aria-label={\`Done \${row.id}\`} checked={row.done} onChange={() => change(row.id, { done: !row.done })} />
             <Field aria-label={\`Part \${row.id}\`} value={row.text} onInput={(event) => change(row.id, { text: event.currentTarget.value })} />
           </li>
         ))}

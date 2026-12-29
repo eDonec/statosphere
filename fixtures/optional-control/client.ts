@@ -1,5 +1,6 @@
 import { push as $push, receive as $receive } from "stato:helper/props";
-import { meet as $meet, ready as $ready, wake as $wake } from "stato:helper/early";
+import { meet as $meet } from "stato:helper/early";
+import { ready as $ready, wake as $wake } from "stato:helper/wake";
 export function $Field($root) {
   const [$p0] = JSON.parse($root.dataset.p);
   let $l_disabled = $root;
@@ -26,7 +27,7 @@ export function $Field($root) {
   });
   const $sync = () => {
     if ($ready($root, $sync)) {
-      $meet([
+      $meet(() => [
         [$root, value, ["input", $h0]],
       ]);
       $dirty |= 2;
@@ -182,11 +183,6 @@ export function $Form($root) {
     onInput: (event) => $flush((($dirty |= 1, text = event.currentTarget.value))),
   };
   $wake($e0);
-  $wake($e1);
-  $wake($e2);
-  $wake($e3);
-  $wake($e4);
-  $wake($e5);
   $e8.addEventListener("click", () => {
     try {
       ($dirty |= 4, busy = !busy); ($dirty |= 2, level++);

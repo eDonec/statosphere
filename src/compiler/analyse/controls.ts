@@ -1,11 +1,11 @@
 import ss1142 from "../diagnostics/ss1142.ts";
-import { findJsxAttribute, isIdentifier, isJsxElement, isStringLiteral, type JsxTagged, jsxOpenings, type Node, optionalPropAt, unwrap } from "../ts/nodes.ts";
+import { findJsxAttribute, isHostTag, isIdentifier, isJsxAttribute, isJsxElement, isJsxSpreadAttribute, isStringLiteral, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, optionalPropAt, rootTagOf, unwrap } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import { sideOf } from "./branches.ts";
 import type { Names } from "./captures.ts";
 import { type ComponentWork, liveComponents, reportAt, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
-import type { Binding, ControlRead, Meeting, Range } from "./model.ts";
+import type { Binding, ControlRead, Handler, Meeting, Range } from "./model.ts";
 import { listsIn } from "./rows.ts";
 import { emptyStart, rowsAround } from "./starts.ts";
 import { isHostElement } from "./tags.ts";
@@ -56,6 +56,14 @@ const openingOf = (element: Node): JsxTagged => (isJsxElement(element) ? element
 
 const mayBeRadio = (element: Node, { target }: Binding): boolean => target.kind === "property" && target.name === "checked" && (inputType(openingOf(element)) ?? "radio") === "radio";
 
+const pickedValues = /^(?:range|color|date|time|month|week)/;
+
+function mayBeTyped(element: Node, { target }: Binding, handlers: readonly Handler[]): boolean {
+  if (target.kind !== "property" || target.name !== "value" || handlers.some(({ event }) => event !== "change")) return false;
+  const opening = openingOf(element);
+  return !(isHostTag(opening) && jsxTagName(opening) === "select") && !pickedValues.test(inputType(opening) ?? "text");
+}
+
 // A visitor, or a browser that restores the page, can change what this control holds.
 function isEditable(component: ComponentWork, binding: Binding): boolean {
   if (binding.target.kind !== "property" || binding.target.name === "checked") return true;
@@ -97,7 +105,7 @@ function meetingsOf(component: ComponentWork, bindings: readonly Binding[]): Mee
       direct.add(handler);
       handler.delegated = false;
     }
-    return [{ binding, radio: mayBeRadio(element as Node, binding), handlers: handlers.sort((one, other) => Number(one.event === "change") - Number(other.event === "change")) }];
+    return [{ binding, waits: mayBeRadio(element as Node, binding) || mayBeTyped(element as Node, binding, handlers), handlers: handlers.sort((one, other) => Number(one.event === "change") - Number(other.event === "change")) }];
   });
 }
 
@@ -117,10 +125,14 @@ function wakesOf(work: Work, component: ComponentWork): number[] {
   const given = new Set([...component.gives.map(({ element }) => element), ...component.bindings.filter(({ target }) => target.kind === "pass").map(({ element }) => element), ...listsIn(component).flatMap(({ bindings }) => bindings).filter(({ target }) => target.kind === "pass").map(({ element }) => element)]);
   if (given.size === 0) return [];
   const { marked } = component.syntax;
+  const root = rootTagOf(component.fn);
   return jsxOpenings(component.fn).flatMap((opening) => {
-    if (isHostElement(work.tags, opening) || factOf(work, opening)?.early !== true) return [];
-    const marker = marked.get(opening) ?? marked.get(opening.parent) ?? -1;
-    return given.has(marker) ? [marker] : [];
+    const heard = isHostElement(work.tags, opening) ? [] : (factOf(work, opening)?.heard ?? []);
+    const isGiven = heard.includes("") || (heard.length > 0 && opening.attributes.properties.some((property) => isJsxSpreadAttribute(property) || (isJsxAttribute(property) && heard.includes(jsxAttributeName(property)))));
+    if (!isGiven) return [];
+    const { parent } = opening;
+    const marker = marked.get(isJsxElement(parent) && parent.openingElement === opening ? parent : opening) ?? (opening === root ? -1 : undefined);
+    return marker !== undefined && given.has(marker) ? [marker] : [];
   });
 }
 
@@ -140,7 +152,7 @@ export function findControls(work: Work, names: Names): void {
     for (const [binding, { control, element }] of component.syntax.bindingFor) {
       if (control === true && isJsxElement(element)) binding.mask |= contentsMask(component, { start: element.openingElement.end, end: element.end });
     }
-    const meets = meetingsOf(component, [...others, ...inLists]).filter(({ binding }) => isRendered(work, component, component.syntax.bindingFor.get(binding)?.element as Node));
+    const meets = !component.met ? [] : meetingsOf(component, [...others, ...inLists]).filter(({ binding }) => isRendered(work, component, component.syntax.bindingFor.get(binding)?.element as Node));
     const ownBit = ownBitOf(component);
     if (written !== 0 && ownBit !== 0 && (component.effects.some(({ mask }) => mask !== 0) || writesUnarrived(component, written, others))) {
       for (const binding of others) binding.mask |= ownBit;

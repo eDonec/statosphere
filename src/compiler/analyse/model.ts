@@ -97,6 +97,8 @@ export interface ComponentModel {
   hideable: boolean;
   // Its rows may be in the page when its script runs.
   filled: boolean;
+  // Some use gives a control in it both a value and a handler.
+  met: boolean;
   // It may stand in a row of a client list and holds work that ends with the row.
   ends: boolean;
   // The state whose first value is read from a live prop, so the browser computes it where the build had none.
@@ -162,8 +164,8 @@ export interface Controls {
 // A control that is written, and the handlers on it that take what a visitor did before the script.
 export interface Meeting {
   binding: Binding;
-  // The control may be a radio button, which waits for the others of its group.
-  radio: boolean;
+  // It may be left alone at the start: a radio button for the one of its group that was chosen, a field with only `change` for the browser.
+  waits: boolean;
   handlers: readonly Handler[];
 }
 

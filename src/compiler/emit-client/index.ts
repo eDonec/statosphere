@@ -1,7 +1,7 @@
 import type { ModuleModel } from "../analyse/model.ts";
 import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
-import { meetingHelpers } from "./controls.ts";
+import { meetingHelpers, wakingHelpers } from "./controls.ts";
 import { coreImports, writeAttach } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
 import { needsFlush } from "./flush.ts";
@@ -47,6 +47,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   out.insert(helperImport("rows", { drop: lists.some(({ ends }) => ends), fresh: lists.some(({ ids }) => ids) }));
   out.insert(helperImport("pause", { pause: live.some(pauses) }));
   out.insert(helperImport("early", meetingHelpers(live)));
+  out.insert(helperImport("wake", wakingHelpers(live)));
   out.insert(helperImport("context", { consume: channels.some(({ kind }) => kind === "context"), provide: provides }));
   out.insert(storeHelpers(model.stores, provides));
   if (live.length === 0 && model.clientScope.length === 0) {

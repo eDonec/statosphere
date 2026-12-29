@@ -4,7 +4,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
-- What a visitor types, ticks or chooses before the script starts, or what the browser puts back after a visit elsewhere, is kept where a control is bound to a prop, an expression, a context or the item of a row. Its `onInput` or `onChange` runs once with the control as `currentTarget`. Until now only a control bound to a state variable of its own component kept it.
+- What a visitor types, ticks or chooses before the script starts, or what the browser puts back after a visit elsewhere, is kept where a control is bound to a prop, an expression, a context or the item of a row. Its `onInput` and `onChange` run once at the start, with the control as `currentTarget`; only handlers on the control itself count, and a text field that still has the focus leaves `onChange` to the browser. In a row of a list, what the browser puts back reaches the state only where the control has a `name` of its own. Until now only a control bound to a state variable of its own component kept anything.
 - A component that uses others hundreds of times builds faster.
 
 ## 0.8.2 (2026-12-29)
