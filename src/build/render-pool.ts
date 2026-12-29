@@ -110,12 +110,13 @@ export function openLane(timeoutMs: number, nextId: () => number): Lane {
         return;
       }
       const id = nextId();
+      const limit = payload.kind === "load" ? defaultRenderTimeoutMs : timeoutMs;
       const timer = setTimeout(() => {
         pending = undefined;
-        stopped = `its render worker was stopped after ${label} took longer than ${timeoutMs} ms.`;
-        reject(new Error(`${label} took longer than ${timeoutMs} ms.`));
+        stopped = `its render worker was stopped after ${label} took longer than ${limit} ms.`;
+        reject(new Error(`${label} took longer than ${limit} ms.`));
         void worker.terminate();
-      }, timeoutMs);
+      }, limit);
       pending = { id, label, timer, resolve, reject };
       worker.postMessage({ ...payload, id });
     });
