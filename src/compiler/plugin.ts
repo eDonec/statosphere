@@ -133,6 +133,7 @@ export interface ClientPluginOptions {
   assetsBySource?: Map<string, string>;
   sourceMaps?: boolean;
   devUrl?: string;
+  isDrawnAhead?: boolean;
   removable?: boolean;
   // The modules of which a page starts one component later than another.
   split?(): ReadonlySet<string>;
@@ -800,6 +801,8 @@ const ownFile = fileURLToPath(import.meta.url);
 
 const besideCompiler = (...path: readonly string[]): string => `${resolve(dirname(ownFile), "..", ...path)}${extname(ownFile)}`;
 
+const storesDrawnAhead = 'import { drawnAhead as $drawnAhead } from "stato:helper/drawn-ahead";\n$drawnAhead();\n';
+
 function helperFile(name: string): string {
   const file = besideCompiler("client", name);
   if (!/^[a-z-]+$/.test(name) || statSync(file, { throwIfNoEntry: false })?.isFile() !== true) {
@@ -982,7 +985,8 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     if (contents === undefined) {
       const isSplit = names !== undefined && own !== undefined;
       const { code, ranges } = names !== undefined && own === undefined ? { code: emitWhole({ sourceText: source, model }), ranges: [] } : emitClient({ sourceText: source, model, ...(isSplit ? { split: { names, own } } : {}) });
-      contents = options.sourceMaps === true ? withSourceMap(basename(path), source, code, ranges) : code;
+      const text = options.isDrawnAhead === true && code.includes("$persist(") ? `${code}\n${storesDrawnAhead}` : code;
+      contents = options.sourceMaps === true ? withSourceMap(basename(path), source, text, ranges) : text;
       variants.set(own, contents);
     }
     return { contents, loader: "ts", resolveDir };

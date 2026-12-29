@@ -9,7 +9,7 @@ import { isVisitsFile, parseCommandLine } from "../src/cli/args.ts";
 import { main } from "../src/cli/main.ts";
 import { loadConfig } from "../src/config/load.ts";
 import { checkFolders, validateConfig } from "../src/config/validate.ts";
-import { defineConfig } from "../src/index.ts";
+import { type Config, defineConfig } from "../src/index.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -221,6 +221,16 @@ test("scripts, entry and speculation take their own values, and an inline script
   refusal({ site, entry: "none" }, "entry");
   refusal({ site, speculation: "yes" }, "speculation");
   refusal({ site, scripts: "inline", entry: "file" }, "entry");
+});
+
+test("speculation takes a mode, and paths to leave out", () => {
+  const site = "https://example.com";
+  assert.equal(validateConfig({ site, speculation: "prerender" }).speculation, "prerender");
+  for (const speculation of [{ mode: "prefetch" }, { mode: "prerender", except: ["/logout/", "/go/*", "/"] }, { mode: "prerender", except: [] }]) {
+    assert.deepEqual(validateConfig(defineConfig({ site, speculation } as Config)).speculation, speculation);
+  }
+  for (const speculation of ["prefetch", null, [], {}, { mode: "eager" }, { except: ["/a/"] }, { mode: "prerender", paths: [] }, { mode: "prerender", except: "/a/" }]) refusal({ site, speculation }, "speculation");
+  for (const path of ["logout", "//a", "https://example.com/a", "/a?b", "/a#b", "/a b", "/a\\b", 1]) refusal({ site, speculation: { mode: "prerender", except: [path] } }, "speculation");
 });
 
 test("load takes a margin and a timeout, and a key left out keeps its default", () => {

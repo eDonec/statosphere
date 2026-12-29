@@ -240,7 +240,7 @@ export default defineConfig({
 | `redirects`      | `{}`          | Map of old path to new path or URL                                                                       |
 | `links`          | `"error"`     | What to do about a broken internal link: `"error"`, `"warn"`, `"off"`                                    |
 | `load`           | see 10.3      | `{ visibleMargin, idleTimeout }`: a margin in the syntax of `IntersectionObserver`'s `rootMargin` (lengths in `px` or `%`), and a whole number of milliseconds of at least 0 |
-| `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links: one inline rule on every page, for links under `base`, at `moderate` eagerness. A build only |
+| `speculation`    | `false`       | Emit Speculation Rules so supporting browsers prefetch same-site links: one inline rule on every page, for links under `base`, at `moderate` eagerness. `"prerender"` also lets them draw the page ahead, and `{ mode, except }` leaves links out ([section 17.11](#1711-pages-drawn-ahead)). A build only |
 | `esbuildPlugins` | `[]`          | Extra esbuild plugins, for CSS preprocessing, asset loaders and modules they write ([section 16.1](#161-shape)). They run after the StatoSphere plugin |
 | `workers`        | `"auto"`      | The most render workers a build opens, a whole number of at least 1. `"auto"` allows one per processor less one ([section 17.1](#171-steps)) |
 | `library`        | none          | Builds a library instead of a site: `{ entries, mount }` ([section 17.8](#178-libraries)) |
@@ -2040,6 +2040,23 @@ This is a tool for editors. Client code of a site may import `statosphere/mount`
 - The element may be in another document of the same origin, such as the frame an editor draws its canvas in. Client chunks, and the wrappers that record what they set up, run in the window of that document: `document`, `window` and media queries are those of the frame, and the editor's own window is not changed. A script of the library, loaded once into the document from `assets`, does this, so a policy that allows scripts from there is enough.
 - When that document is replaced, its mounts are gone, and the editor mounts again.
 
+### 17.11 Pages drawn ahead
+
+`speculation` ([5.3](#53-statoconfigts)) takes one of these:
+
+| Value | Rules in the page |
+| --- | --- |
+| `false` (default) | None |
+| `true` | `prefetch`: the browser fetches the HTML of a link under `base` when the visitor is about to follow it |
+| `"prerender"` | `prefetch` and `prerender` for the same links: a browser that can also draws the page, hidden, with its scripts running. One that will not still fetches it |
+| `{ mode: "prefetch" \| "prerender", except: ["/logout/", "/go/*"] }` | As the mode says, without the links to these paths |
+
+- **What is left out.** With `"prerender"` or an object, in both rules: a link with `download`, one with `rel="nofollow"`, one that starts with `#`, and those of `except`. A path of `except` is written without `base`, as in `redirects`; a `*` stands for any text, and `/logout/` stands for `/logout` too, with any query. `true` leaves nothing out.
+- **Scripts run before the visitor is there.** Components start as on any page: `$effect`, `$client`, timers, requests, and `load="idle"` and `{ media }` do not wait. `load="visible"` and animation frames do, because the browser draws no frame of a hidden page. Code that is meant for a visitor waits for `prerenderingchange` while `document.prerendering` is true. That wait is the author's: to hold every effect back would take away what makes the page fast.
+- **State that changes in between.** The page before may change a store after the next one was drawn. One with `persist: "local"` follows by the `storage` event. The browser sends none for `"session"`, so with this mode the page gets a `storage` event of its own without a key, as after a `clear()`, when it is shown. A persisted store reads its storage again on it, and so may a listener of the author's. The `reflect` script ([13.3](#133-stores)) runs again too. Without this mode no page and no chunk holds a byte of it. What an author's own script read from storage or a cookie stays as it was.
+- The rules are one inline script, hashed as before ([17.6](#176-content-security-policy)). The eagerness is `moderate`. How many pages are kept, and that none is drawn with little memory or a visitor who saves data, is up to the browser.
+- Dev writes no rules.
+
 ## 18. Dev server
 
 ### 18.1 Architecture
@@ -2071,7 +2088,7 @@ The transform is the same. These are the only differences:
 | State values are frozen ([8.2](#82-state))          | Not frozen              |
 | Entry is a served file that includes the dev client | Inline or hashed entry  |
 | No CSP hashes; a permissive dev policy              | Hashed policy           |
-| No speculation rules                                | Written with `speculation: true` |
+| No speculation rules                                | Written with `speculation` |
 | Budgets are reported by `?explain`                  | Budgets warn (`SS2060`) |
 
 `stato preview` serves a real build, for checking anything on the right-hand side.
@@ -2451,6 +2468,7 @@ Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 by
 | `pause` helper, which pauses effects in a hidden side         | 200 bytes      |
 | Live context helper                                           | 150 bytes      |
 | Store helper, without and with `persist`                      | 250, 500 bytes |
+| `drawnAhead` helper, beside `persist` with `speculation: "prerender"`; to be confirmed by the owner | 140 bytes |
 | `$resource`, inline cost per use                              | 350 bytes      |
 
 A component's size is the byte length of its entry file plus every chunk that file imports statically. `Stepper` and `Badge` are measured as their entry file alone, because the channel they share has a row of its own. An entry's size is the byte length of the text inside its `<script>` element.
@@ -3018,6 +3036,7 @@ Decided on 2026-12-28, for a port of shadcn/ui, whose owner had authorised exten
 - **A module split for a late component.** Two components of one file met in one chunk, so a late one came with the first script when the other was there. Splitting every module would change the files of every site for nothing, so only a module of which some page starts a component late is split ([10.3](#103-load-strategies)). Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
 - **`load={{ interact: id }}`** ([10.3](#103-load-strategies)). The behaviour of a select stands on the list, which is hidden until the trigger is used, so none of the other values fits it. It replays nothing, as `"interact"`. The events are heard on the document, since the triggers of a component library stand in branches and rows that come later. The root is watched beside the trigger, or a popup that opens another way would stay dead without a word. Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
 - **No file that only passes a name on.** Where the code of a component is in a chunk that others share, its entry file held nothing but `import` and `export`. The page entry now imports the name from the chunk itself, and a table `H` names the export of the late ones. A library and dev keep the files, since their addresses are used by others. The budget `component` ([25.2](#252-site-budgets)) measures the components that have a file, as it measured only the short file before. Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
+- **`speculation: "prerender"`** ([17.11](#1711-pages-drawn-ahead)). A page that is only fetched ahead still has to be parsed, styled and painted after the click. It is a value of its own, since it runs the scripts of pages that may never be opened. Decided by the coordinator of the port on 2026-12-29, each to be confirmed by the owner: components start as usual while the page is hidden; `except`, `rel="nofollow"`, `download` and `#` links are left out of both rules, because a fetch alone can sign a visitor out, and `true` stays as it was; `moderate` is the only eagerness; a persisted store and the `reflect` script read the storage again when the page is shown.
 - **All chunks of a late component at once** ([10.3](#103-load-strategies)). A form in a dialog had chunks five imports deep and took 2.9 s to be ready at 400 ms of latency. `modulepreload` for them would fetch them for every visitor. Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
 - **A style name in camel case is refused.** `style={{ backgroundColor: x }}` compiled and did nothing ([7.3](#73-attribute-values)). Turning it into `background-color` was the other way: it would give two spellings of each name.
 - **A `style` or a `class` without a value** is no attribute, as `title` and `data-*` have it.

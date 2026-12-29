@@ -17,6 +17,7 @@ import { markWritten } from "../compiler/plugin-modules.ts";
 import { createSiteResolve, type SiteResolve } from "../compiler/site-resolve.ts";
 import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
+import { isDrawnAhead } from "./speculation.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { sourceRootOf } from "../config/library.ts";
 import { byCodeUnit } from "../router/routes.ts";
@@ -182,6 +183,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           plainUrls: config.base === "/" && config.urls === "directory",
           srcDir: sourceRootOf(config, root),
           library: options.library ?? false,
+          isDrawnAhead: !dev && isDrawnAhead(config.speculation),
           removable: mount,
           diagnostics,
           assets,

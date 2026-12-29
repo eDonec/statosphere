@@ -29,7 +29,7 @@ export default defineConfig({
 | `redirects` | `{}` | Old path to new path or address |
 | `links` | `"error"` | A broken internal link: `"error"`, `"warn"` or `"off"` |
 | `load` | `{ visibleMargin: "200px", idleTimeout: 2000 }` | How early `load="visible"` and `"idle"` start |
-| `speculation` | `false` | `true` lets browsers fetch linked pages ahead |
+| `speculation` | `false` | `true` lets browsers fetch linked pages ahead, `"prerender"` also draw them: `guide hosting` |
 | `budgets` | `{ component: 2048, pageJs: 15360, pageHtml: 153600, captures: 20480 }` | Bytes after gzip. A larger one is the warning `SS2060`. `pageJs` compresses the start scripts of a page as one text; sent as separate files they are more |
 | `target` | `"es2022"` | The JavaScript the browser code may use |
 | `esbuildPlugins` | `[]` | esbuild plugins for CSS, other files and [modules they write](#modules-a-plugin-writes) |

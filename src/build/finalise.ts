@@ -15,7 +15,7 @@ export interface FinaliseOptions {
   preloads: readonly string[];
   entry: Entry | undefined;
   csp?: CspDirectives | false;
-  speculation?: string;
+  speculation?: { rules: string; isDrawnAhead: boolean };
   document?: string;
 }
 
@@ -42,10 +42,6 @@ function entryScript(entry: Entry): string {
 
 export const policyTag = (policy: string): string => `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(policy)}">`;
 
-// `base` is a path prefix, and a pattern reads the characters below as its own.
-const speculationRules = (base: string): string =>
-  JSON.stringify({ prefetch: [{ where: { href_matches: `${base.replace(/[\\*+?:(){}]/g, "\\$&")}*` }, eagerness: "moderate" }] }).replaceAll("<", "\\u003c");
-
 export function finalisePage(html: string, usage: Usage, options: FinaliseOptions): FinaliseResult {
   const at = html.indexOf(`>${headToken}`) + 1 || -1;
   const missing = options.layout === undefined ? "layout" : missingPart(html, at);
@@ -64,8 +60,8 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
       },
     };
   }
-  const reflect = reflectScript(usage.reflected);
-  const rules = options.speculation === undefined ? "" : speculationRules(options.speculation);
+  const reflect = reflectScript(usage.reflected, options.speculation?.isDrawnAhead);
+  const rules = options.speculation?.rules ?? "";
   const policy = pagePolicy(options.csp ?? false, usage.inline, [reflect, inlineOf(options.entry), rules].filter((text) => text !== ""));
   const links = [
     ...options.stylesheets.map((href) => `<link rel="stylesheet" href="${escapeAttribute(href)}">`),

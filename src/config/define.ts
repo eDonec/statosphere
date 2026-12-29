@@ -23,6 +23,9 @@ interface CommonConfig {
   esbuildPlugins?: readonly Plugin[];
 }
 
+export type SpeculationMode = "prefetch" | "prerender";
+export type Speculation = boolean | "prerender" | { mode: SpeculationMode; except?: readonly string[] };
+
 export interface SiteConfig extends CommonConfig {
   site: string;
   base?: string;
@@ -35,7 +38,7 @@ export interface SiteConfig extends CommonConfig {
   budgets?: Partial<Budgets>;
   redirects?: Readonly<Record<string, string>>;
   links?: "error" | "warn" | "off";
-  speculation?: boolean;
+  speculation?: Speculation;
   workers?: number | "auto";
 }
 

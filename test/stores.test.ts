@@ -126,5 +126,21 @@ describe("a store in the build", () => {
     assert.deepEqual(run(reflected, { t: '[1,{"a":{"toString":1},"b":"z"}]' }), { "data-b": "z" });
   });
 
+  test("on a page that is drawn ahead the script runs again when the page is shown, and takes away what no longer holds", () => {
+    const stored: Record<string, string> = { theme: '[2,{"mode":"dark","dense":true}]' };
+    const set: Record<string, string> = {};
+    let shown = (): void => assert.fail("nothing waits");
+    const documentElement = { setAttribute: (name: string, value: string) => (set[name] = value), removeAttribute: (name: string) => delete set[name] };
+    const addEventListener = (event: string, listener: () => void): void => {
+      if (event === "prerenderingchange") shown = listener;
+    };
+    const document = { documentElement, addEventListener };
+    runInNewContext(reflectScript(theme, true), { self: { localStorage: { getItem: (key: string) => stored[key] ?? null } }, JSON, document });
+    assert.deepEqual(set, { "data-theme": "dark", "data-dense": "", "data-wide": "" });
+    stored.theme = '[2,{"mode":"blue","dense":false,"wide":false}]';
+    shown();
+    assert.deepEqual(set, { "data-theme": "blue" });
+  });
+
   test("a page that mirrors nothing gets no script", () => assert.equal(reflectScript([]), ""));
 });

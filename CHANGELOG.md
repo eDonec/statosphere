@@ -2,6 +2,10 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- `speculation: "prerender"` lets Chromium draw a linked page before the click, not only fetch it. `speculation: { mode, except }` leaves out paths, and so do `rel="nofollow"`, `download` and links on the same page. A persisted store reads its storage again when such a page is shown. `true` and `false` write what they did.
+
 ## 0.8.4 (2026-12-29)
 
 - To change: a component with a `load` now takes along what stands in its markup. A live component or a behaviour inside was in the first script and worked at once; now its script comes with that of the outer one, and it starts straight after it.

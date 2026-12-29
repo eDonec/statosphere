@@ -15,6 +15,7 @@ import { buildClient, type ClientBuild } from "./client-graph.ts";
 import { buildCss } from "./css-graph.ts";
 import { pageEntry } from "./entry.ts";
 import { pagePolicy, styleAttributeWarning } from "./csp.ts";
+import { isDrawnAhead, speculationRules } from "./speculation.ts";
 import { type Entry, finalisePage, policyTag } from "./finalise.ts";
 import { type HostFile, hostFiles } from "./host-files.ts";
 import { inlineScript } from "./inline.ts";
@@ -157,6 +158,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const rootLayout = rootLayoutOf(config, root, routes);
     const expectedLayout = `${toRootPath(root, join(root, config.srcDir, "pages"))}/_layout.tsx`;
     const linked = new Set<string>();
+    const speculation = { rules: speculationRules(config.speculation, prefix), isDrawnAhead: isDrawnAhead(config.speculation) };
     const pages: { url: string; file: string; source: string; html: string; policy: string | undefined; links: readonly Link[]; report: PageReport }[] = [];
     const finaliseDiagnostics: Diagnostic[] = [];
     const renderDiagnostics = markWritten(rendered.flatMap((page) => page.usage.diagnostics), server.models);
@@ -178,7 +180,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         preloads: inline ? [] : config.entry === "file" ? eager : preloads,
         entry,
         csp: config.csp,
-        ...(config.speculation ? { speculation: prefix } : {}),
+        speculation,
       });
       const filesOf = (urls: readonly string[]) => urls.flatMap((url) => chunkFiles.get(url) ?? []);
       const script = typeof entry === "object" && "classic" in entry ? pageScript(entry.classic, []) : pageScript(text, filesOf(eager), filesOf(lazy));
