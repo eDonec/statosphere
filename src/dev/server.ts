@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
-import { setImmediate } from "node:timers/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import { devPolicy } from "../build/csp.ts";
@@ -35,6 +35,7 @@ export interface DevServer {
 }
 
 const entriesKept = 200;
+const lookGapMs = 50;
 const maxReportBytes = 16384;
 const noStore = { "Cache-Control": "no-store" };
 const html = { ...noStore, "Content-Type": "text/html; charset=utf-8" };
@@ -109,10 +110,12 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
   };
 
   let looking: Promise<void> | undefined;
+  let looked = -lookGapMs;
   const look = (): Promise<void> => {
-    looking ??= setImmediate().then(() => {
+    looking ??= delay(Math.max(0, looked + lookGapMs - performance.now())).then(() => {
       looking = undefined;
       watcher.look();
+      looked = performance.now();
     });
     return looking;
   };

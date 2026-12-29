@@ -4,6 +4,7 @@ import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { build } from "../src/build/index.ts";
 import { createModelCache } from "../src/compiler/analyse/cache.ts";
@@ -341,9 +342,17 @@ describe("the dev server", () => {
       assert.equal((await text(project, "/nothing/")).status, 404);
       const one = reads.mock.callCount();
       assert.ok(one > 0);
-      const all = await Promise.all(Array.from({ length: 40 }, (_, at) => text(project, `/nothing/${at}/`)));
+      const from = performance.now();
+      const all = await Promise.all(
+        Array.from({ length: 40 }, async (_, at) => {
+          await delay(at * 3);
+          return text(project, `/nothing/${at}/`);
+        }),
+      );
       assert.ok(all.every(({ status }) => status === 404));
-      assert.ok(reads.mock.callCount() - one <= one * 20, `${reads.mock.callCount() - one} reads against ${one}`);
+      const looks = (reads.mock.callCount() - one) / one;
+      const spent = performance.now() - from;
+      assert.ok(looks <= 1 + spent / 50, `${looks} looks in ${spent} ms`);
     } finally {
       reads.mock.restore();
       syncBuiltinESMExports();
