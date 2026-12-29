@@ -358,7 +358,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const pages = new Set(options.pages ?? options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
   const siblings = options.siblings ?? createSiblingCache(() => true);
-  const aliases = createAliases(session);
+  const aliases = createAliases(root, session);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
   const facts = new Map<string, { text: string; found: ModuleFacts }>();
   const files = new Map<string, string>();
@@ -662,7 +662,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (from === undefined) return undefined;
     const claimed = await options.siteResolve.claim(specifier, from);
     if (claimed !== undefined) return claimed.found && fileAt(claimed.found);
-    const sibling = options.siteResolve.standard() ? siblings.find(specifier, besideImporter(from)) : undefined;
+    const beside = besideImporter(from);
+    const sibling = options.siteResolve.standard() ? siblings.find(aliases.asRelative(specifier, beside) ?? specifier, beside) : undefined;
     if (sibling !== undefined) return sibling;
     const resolved = await build.resolve(specifier, { kind: "import-statement", importer: from.path, namespace: from.namespace, resolveDir: from.resolveDir, pluginData: from.pluginData });
     const unread = configErrors(resolved.errors);
@@ -802,7 +803,7 @@ const stub = (part: string) => ({ contents: `export const $${part} = () => {};\n
 
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
-  const aliases = createAliases(session);
+  const aliases = createAliases(root, session);
   const byId = new Map(options.components.map((component) => [component.id, component]));
   const emitted = new WeakMap<Analysis, string>();
   build.onStart(() => options.siteResolve?.forget());

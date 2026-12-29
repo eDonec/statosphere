@@ -1,10 +1,12 @@
 import { existsSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import type { PathAliases, Session } from "./ts/session.ts";
 
 export interface Aliases {
   // Where `paths` of the config nearest to the importer lead an import, in the order they are tried, or nothing where no pattern fits.
   targets(specifier: string, importer: string): readonly string[] | undefined;
+  // The import as a relative one, for a file of the site that its first target names.
+  asRelative(specifier: string, importer: string): string | undefined;
   // The file with that very name.
   file(specifier: string, importer: string): string | undefined;
   configOf(importer: string): string | undefined;
@@ -25,7 +27,7 @@ export function targetsOf({ paths, from, baseUrl }: PathAliases, specifier: stri
   return targets.length === 0 ? undefined : targets;
 }
 
-export function createAliases(session: Session): Aliases {
+export function createAliases(root: string, session: Session): Aliases {
   const configs = new Map<string, string | undefined>();
   const nearest = (folder: string): string | undefined => {
     if (configs.has(folder)) return configs.get(folder);
@@ -46,6 +48,12 @@ export function createAliases(session: Session): Aliases {
   return {
     targets,
     configOf,
+    asRelative(specifier, importer) {
+      const [first] = configOf(importer) === resolve(root, "tsconfig.json") ? (targets(specifier, importer) ?? []) : [];
+      if (first === undefined) return undefined;
+      const path = relative(dirname(importer), first).split(sep).join("/");
+      return path.startsWith("../") ? path : `./${path}`;
+    },
     file: (specifier, importer) => (isInstalled(importer) ? undefined : targets(specifier, importer)?.find(isFile)),
   };
 }

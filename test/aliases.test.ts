@@ -46,17 +46,25 @@ describe("the aliases of a site", () => {
       "node_modules/kit/src/c.css": "",
     });
     session = openSession(join(root, "tsconfig.json"));
-    aliases = createAliases(session);
+    aliases = createAliases(root, session);
   });
   after(() => {
     session.close();
     removeSite("aliases");
   });
 
+  test("come with the config it extends, and lead from the folder of the importer", () => {
+    assert.equal(aliases.asRelative("~/a", join(root, "src/deep/x.tsx")), "../a");
+    assert.equal(aliases.asRelative("~/deep/b", join(root, "src/x.tsx")), "./deep/b");
+    assert.equal(aliases.asRelative("words", join(root, "src/x.tsx")), undefined);
+    assert.equal(aliases.asRelative("./a", join(root, "src/x.tsx")), undefined);
+  });
+
   test("are those of the nearest config, which counts for a file and not in node_modules", () => {
     assert.equal(aliases.file("@/c.css", join(root, "kit/src/x.tsx")), join(root, "kit/src/c.css"));
     assert.equal(aliases.file("@/none.css", join(root, "kit/src/x.tsx")), undefined);
     assert.equal(aliases.file("~/deep/b.css", join(root, "kit/src/x.tsx")), undefined);
+    assert.equal(aliases.asRelative("@/c", join(root, "kit/src/x.tsx")), undefined);
     assert.equal(aliases.file("@/c.css", join(root, "node_modules/kit/src/x.tsx")), undefined);
   });
 });

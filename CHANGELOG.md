@@ -7,6 +7,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A site from `create-stato-site` can import from `src/` with `@/`, as in `import { Card } from "@/components/card"`.
 - A package that a library of the workspace imports is found from the library, as Node does. It was looked up from the site, so with pnpm the build stopped with "Cannot find package". One that is not installed for the library, such as a peer dependency of a linked library, is still found from the site. A linked library with a `node_modules` of its own now uses its own copy in the build too, as it did in the browser: a package that keeps something in memory for both, such as a registry, has two instances. Make it a peer dependency that is not installed for the library, or link both to one folder.
 - `import "@/styles.css"` finds a stylesheet by the `paths` of `tsconfig.json`. The build stopped with "Cannot find module".
+- A dev server starts as fast for a site that imports its own modules by an alias of `paths`, such as `@/`, as for one that imports them by path. A large site waited five times as long.
 
 ## 0.7.0 (2026-12-29)
 

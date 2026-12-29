@@ -57,6 +57,19 @@ async function editOf(name: string, files: Readonly<Record<string, string>>, edi
 
 const page = (from: (index: number) => string): string => `${many.map((index) => `import { C${index} } from "${from(index)}";`).join("\n")}\nexport default function Page() {\n  return <main>${many.map((index) => `<C${index} />`).join("")}</main>;\n}\n`;
 
+test("an edit asks no more for a site that imports by an alias than for one that imports by a path", async () => {
+  const files = (to: (path: string) => string) => ({
+    "tsconfig.json": JSON.stringify({ ...JSON.parse(devFiles["tsconfig.json"] ?? "{}"), compilerOptions: { ...JSON.parse(devFiles["tsconfig.json"] ?? "{}").compilerOptions, paths: { "@/*": ["./src/*"] } } }),
+    "src/lib/word.ts": 'export const word = "w";\n',
+    ...Object.fromEntries(many.map((index) => [`src/parts/c${index}.tsx`, `import { word } from "${to("lib/word")}";\nexport const C${index} = () => <p>{word}</p>;\n`])),
+    "src/pages/index.tsx": page((index) => to(`parts/c${index}`)),
+  });
+  const plain = await editOf("import-counts-plain", files((path) => `../${path}`), "src/parts/c3.tsx");
+  const alias = await editOf("import-counts-alias", files((path) => `@/${path}`), "src/parts/c3.tsx");
+  assert.deepEqual(alias, plain);
+  assert.ok(plain.asked < 70 && plain.looked < 20, JSON.stringify(plain));
+});
+
 test("an edit of a module of a library asks nothing for what its other modules import", async () => {
   const found = await editOf(
     "import-counts-kit",
