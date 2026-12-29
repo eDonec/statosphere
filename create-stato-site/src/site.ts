@@ -77,6 +77,7 @@ function tsconfig({ style, tests }: Choices): string {
       moduleResolution: "bundler",
       strict: true,
       skipLibCheck: true,
+      paths: { "@/*": ["./src/*"] },
     },
   });
 }

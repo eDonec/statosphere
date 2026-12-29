@@ -853,8 +853,10 @@ unless an entry says it is open.
     resolution: it answers only imports between the build's own hash-named
     modules, with the URL Node would give, and leaves the rest to Node. It
     saves about 30 ms of file system calls after an edit that renames 41
-    modules, on Windows. If Node changes the function, the hook can be taken
-    out and only that time is lost.
+    modules, on Windows.
+*   **After M15**: The same hook gives Node the file that a package of a
+    library is imported from (SPEC.md 16.1). A build of a site that uses such
+    a library needs it, so it can no longer be taken out.
 
 ### Alternative L: A discovery pass so both builds run in parallel
 
@@ -1989,6 +1991,7 @@ the place where they are written.
 | `src/compiler/site-resolve.ts`      | M2 | Records the `onResolve` callbacks of the site's plugins and asks them about one import, so that an import no plugin claims is found on disk; asks their `onLoad` callbacks for the text of a module, and lets the compiler replace what they give esbuild |
 | `src/compiler/plugin-modules.ts`    | after M15 | The modules the site's plugins write: their paths, their texts, the folder their imports start from, whether each is compiled and under which name TypeScript has it (SPEC.md 16.1) |
 | `src/compiler/reexports.ts`         | after M15 | Leads an import of the client graph past the re-exports of a client variant to the module that declares the name (SPEC.md 16.4) |
+| `src/compiler/package-from.ts`      | after M15 | How a server module names a package that a file outside the site imports, and how the render worker reads that (SPEC.md 16.1) |
 | `src/compiler/source-packages.ts`   | M7 | Which files belong to a source package, the name of a module inside one, and the file an import of one leads to (SPEC.md 16.1). The ids, the plugin and the dev server ask it |
 | `src/compiler/plugin.ts`            | M0 | The esbuild plugin: picks the variant by build mode, defines the virtual modules, strips CSS imports from the server and client graphs and records them; resolves imported assets to hashed URLs (SPEC.md 15.2) with esbuild's `file` loader for `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, `.mp4`, `.webm`, `.mp3` and `.pdf`, other types being the job of `esbuildPlugins`; keeps packages external in the server build (SPEC.md 17.1); sets `$dev` to `false` in builds so esbuild removes its branches (SPEC.md 18.2); from M7 compiles source packages marked `"statosphere": true` |
 | `src/compiler/diagnostics/print.ts` | M10 | Prints a diagnostic from a line and a column, with no source, for `renderPage` |
@@ -2149,7 +2152,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/build/css-graph.ts`    | M0 | The CSS build, the site-wide order, and each page's subset                                                 |
 | `src/build/protocol.ts`     | M0 | The message types between the main process and a render worker, including the usage record                 |
 | `src/build/worker.ts`       | M0 | The worker's entry: imports the newest render entry by its file URL, reports `SS2002`, answers `paths`, `render` and `renderFile`; since M9 registers the resolve hook of `module-resolve.ts` |
-| `src/build/module-resolve.ts` | M9 | The resolve hook of a render worker: finds the build's own modules from their names, without asking the disk |
+| `src/build/module-resolve.ts` | M9 | The resolve hook of a render worker: finds the build's own modules from their names, without asking the disk, and gives Node the file that a package of a library is imported from |
 | `src/build/render-pool.ts`  | M0 | Starts and ends workers. A build grows from one worker up to the config's `workers`; dev uses one, through `src/dev/renderer.ts`, which holds the recycle rules. A free worker takes the next waiting route, and all pages of a dynamic route go to the worker that ran its `paths`. Turns a worker crash or a 30-second timeout in a build into a build error naming the route. Reports `SS2003`. (The recycle limits rest on the spike's memory figures; the 30 seconds is a starting value.) |
 | `src/build/paths-store.ts`  | M0 | Runs inside the worker: keeps each route's `paths` result by reference together with the page module that produced it, and reuses it while that module is still the one the render entry exports; reports the time of a `paths` call over 100 ms |
 | `src/render/css.ts`         | M6 | Whether an entry of a `style` object is one whole declaration (SPEC.md 7.3) |
@@ -2249,6 +2252,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/dev.test.ts`                 | M2 | The change classifier; `paths` results reused while the page module is unchanged and rerun when it or one of its imports changes; a class instance in a stored result passes `instanceof` after an edit elsewhere; a content file change recycles the worker |
 | `test/surface.test.ts`             | M9 | What importers see of an edit and what they do not; a warm dev site gives what a new one gives after each kind of edit |
 | `test/module-resolve.test.ts`      | M9 | The resolve hook of the render worker |
+| `test/library-packages.test.ts`    | after M15 | The packages a library of a workspace imports, in the layout pnpm leaves |
 | `test/lint-rule.test.ts`           | M5 | The custom lint rule reports a side effect and module-level state, and accepts the two allowed `WeakMap`s |
 | `test/config.test.ts`              | M0 | Defaults, unknown keys, wrong types; flag parsing                                                      |
 | `test/hosting.test.ts`             | M7 | The policy, redirects, the manifest, `--emit`, `entry: "file"`, inline scripts, speculation and budgets, on built sites |

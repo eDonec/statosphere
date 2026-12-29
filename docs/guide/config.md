@@ -18,7 +18,7 @@ export default defineConfig({
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `site` | required | The address of the site, without a path. Used for `url.href`, the sitemap and redirects |
-| `base` | `"/"` | The folder the site is served from, such as `"/docs/"`. Links in the HTML get it by themselves |
+| `base` | `"/"` | The folder the site is served from, such as `"/docs/"`. Links in the HTML get it by themselves, and so does the `action` of a form: write the address of another server whole, as in `action="https://api.example.com/send"` |
 | `urls` | `"directory"` | `"directory"` writes `about/index.html`. `"file"` writes `about.html`, for hosts that know no folders |
 | `srcDir`, `outDir`, `publicDir` | `"src"`, `"dist"`, `"public"` | Folders |
 | `assetsDir` | `"_stato"` | The folder in the output for scripts, CSS and imported files |

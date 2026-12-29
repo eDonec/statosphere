@@ -10,6 +10,8 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - `style` and `class` may follow state and be `undefined`, `null` or `false`: the element then has no such attribute. It was `SS1900`.
 - A condition that reads only whether a handler is given, `{onPick !== undefined ? <b>{n}</b> : <i>{n}</i>}`, is one that the build knows. It was `SS1900`. The error of a text whose type is no text now names what it follows, and the parent that passes it.
 - `onClick={(event) => onPick?.(event, id)}` on an element ships no script where a use of the component does not give `onPick` and it has nothing else to do.
+- A site from `create-stato-site` can import from `src/` with `@/`, as in `import { Card } from "@/components/card"`.
+- A package that a library of the workspace imports is found from the library, as Node does. It was looked up from the site, so with pnpm the build stopped with "Cannot find package". One that is not installed for the library, such as a peer dependency of a linked library, is still found from the site.
 
 ## 0.7.0 (2026-12-29)
 

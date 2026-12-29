@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { build } from "../src/build/index.ts";
 import { serverModuleResolver } from "../src/build/module-resolve.ts";
+import { importedFrom } from "../src/compiler/package-from.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const folder = "file:///site/node_modules/.cache/statosphere/";
@@ -25,6 +27,57 @@ test("a module of the build is found from its name alone", () => {
   assert.equal(ask("../../card-12345678.mjs", parent).url, `${folder}src/card-12345678.mjs`);
   assert.equal(ask("./my page-12345678.mjs", parent).url, `${folder}src/pages/posts/my%20page-12345678.mjs`);
   assert.deepEqual(asked, []);
+});
+
+test("a package asked for from a file outside is looked up from there", () => {
+  const asked: unknown[] = [];
+  const resolve = serverModuleResolver(folder);
+  const parents = [
+    ["/work/packages/my kit#1/src/a.tsx", "file:///work/packages/my%20kit%231/src/a.tsx"],
+    ["/site/node_modules/kit/a.tsx", "file:///site/node_modules/kit/a.tsx"],
+  ] as const;
+  for (const [file] of parents) {
+    for (const specifier of ["pkg/sub", "#own"]) {
+      const written = importedFrom(specifier, file, "/site/node_modules/.cache/statosphere/");
+      assert.doesNotMatch(written, /\/site\/|\/\/|^\//);
+      resolve(written, { parentURL: `${folder}a-12345678.mjs`, conditions: ["import"], importAttributes: { type: "json" } }, (name, context) => {
+        asked.push([name, context?.parentURL, context?.conditions, context?.importAttributes]);
+        return { url: "file:///found" };
+      });
+    }
+  }
+  assert.deepEqual(asked, parents.flatMap(([, url]) => ["pkg/sub", "#own"].map((name) => [name, url, ["import"], { type: "json" }])));
+});
+
+test("a package that only the site has is found from the site, and the first error stays where no one has it", () => {
+  const root = writeSite("module-resolve-order", {
+    "web/node_modules/peer/package.json": '{ "name": "peer" }',
+    "web/node_modules/both/package.json": '{ "name": "both" }',
+    "kit/node_modules/both/package.json": '{ "name": "both" }',
+    "kit/a.tsx": "",
+  });
+  try {
+    const cache = join(root, "web/node_modules/.cache/statosphere/");
+    const site = pathToFileURL(cache).href;
+    const library = pathToFileURL(join(root, "kit/a.tsx")).href;
+    const resolve = serverModuleResolver(site);
+    const asked = (specifier: string): string[] => {
+      const parents: string[] = [];
+      const find = () =>
+        resolve(importedFrom(specifier, join(root, "kit/a.tsx"), cache), { parentURL: `${site}a-12345678.mjs`, conditions: [], importAttributes: {} }, (_, context) => {
+          parents.push(context?.parentURL ?? "");
+          if (context?.parentURL === library) throw new Error("not found from the library");
+          return { url: "file:///found" };
+        });
+      if (specifier === "peer/sub") assert.equal(find().url, "file:///found");
+      else assert.throws(find, /not found from the library/);
+      return parents;
+    };
+    assert.deepEqual(asked("peer/sub"), [library, site]);
+    for (const specifier of ["both", "neither", "#peer", "@/own"]) assert.deepEqual(asked(specifier), [library]);
+  } finally {
+    removeSite("module-resolve-order");
+  }
 });
 
 test("everything else is left to Node", () => {
