@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs, { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
@@ -333,6 +334,24 @@ describe("the dev server", () => {
       project.remove("src/pages/later.tsx");
     });
     assert.equal((await text(project, "/posts/two.json")).status, 404);
+  });
+
+  test("a new page is found when the system never tells of it", async (t) => {
+    const watch = t.mock.method(fs, "watch", () => Object.assign(new EventEmitter(), { close: () => {} }));
+    syncBuiltinESMExports();
+    const deaf = await openDev(writeSite("dev-deaf", files));
+    try {
+      assert.ok(watch.mock.callCount() > 0);
+      deaf.write("src/components/word.tsx", 'export const word = "heard";\n');
+      deaf.write("src/pages/heard.tsx", 'import { word } from "../components/word.tsx";\nexport default function Page() {\n  return <main>{word}</main>;\n}\n');
+      const { status, body } = await text(deaf, "/heard/");
+      assert.deepEqual([status, body.includes("<main>heard</main>")], [200, true]);
+    } finally {
+      watch.mock.restore();
+      syncBuiltinESMExports();
+      await deaf.close();
+      removeSite("dev-deaf");
+    }
   });
 
   test("many requests for nothing at once share a look at the disk", async (t) => {
