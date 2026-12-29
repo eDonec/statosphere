@@ -8,7 +8,7 @@ State, derived values, conditions, form controls and props that follow state.
 - Assign to change it, only in handlers, effects, `$client` and functions these call.
 - Replace, never mutate: `rows = [...rows, row]`, `user = { ...user, name }`. `push`, `sort`, `splice` and `user.name = …` are `SS1102`.
 - `const y = $derived(expression)` takes an expression, not a function: `$derived(total(rows, rate))`. Read by three bindings or by rows, it is computed once per change and kept, so never change its value in place: write `shown.toReversed()` or `[...shown]`.
-- `$state<string>()` begins as `undefined`.
+- `$state<string>()` is `undefined`.
 - A `$state` made from a prop takes its first value only.
 
 ## What client code may read
@@ -110,7 +110,7 @@ export function Volume() {
 }
 ```
 
-- Such a prop is read-only (`SS1141`). To change it, give a handler too: `npx statosphere guide events`.
+- It is read-only (`SS1141`). To change it, give a handler too: `npx statosphere guide events`.
 - Destructure it in the parameter, not in the body, read `props.value`, or pass `{...props}` and `{...rest}` on in JSX.
 - Its default is a literal.
 - `children` may hold state of the parent. The child cannot read `children` in client code.
