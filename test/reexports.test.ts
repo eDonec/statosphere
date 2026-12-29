@@ -85,6 +85,50 @@ describe("client code that imports what a component module re-exports", () => {
     });
   }
 
+  const store = "export const cart = $store({ n: 3 });\nexport function start(): void {\n  cart.n = 9;\n}\nexport const LIMIT = 'size of ';\n";
+  const reader = (from: string): string => page(`import { Box } from "../box.tsx";\nimport { cart, LIMIT, start } from "${from}";`, "(start(), LIMIT + cart.n)");
+  const kit = { "node_modules/kit/package.json": JSON.stringify({ name: "kit", type: "module", statosphere: true, exports: { ".": "./src/index.ts" } }), "node_modules/kit/src/theme.ts": store };
+  for (const [what, from, files] of [
+    ["`export *`", "../stores/index.ts", { "src/stores/cart.ts": store, "src/stores/index.ts": 'export * from "./cart.ts";\n' }],
+    ["its names", "../stores/index.ts", { "src/stores/cart.ts": store, "src/stores/index.ts": 'export { cart, LIMIT, start } from "./cart.ts";\n' }],
+    ["a folder", "../stores", { "src/stores/cart.ts": store, "src/stores/index.ts": 'export * from "./cart";\n' }],
+    ["the index of a kit", "kit", { ...kit, "node_modules/kit/src/index.ts": 'export * from "./theme.ts";\n' }],
+  ] as const) {
+    test(`gets what a store module exports, through ${what}`, async () => {
+      const { codes, code } = await built("reexport-store", { "src/box.tsx": box(""), "src/pages/index.tsx": reader(from), ...files });
+      assert.deepEqual(codes, []);
+      assert.equal(once(code), 1, code);
+    });
+  }
+
+  test("gets each value that the client variant has, beside one that it leaves out", async () => {
+    const pair = { "src/other.tsx": other("export let size = 'size of ', two = 2;\ntwo = 3;") };
+    const { codes, code } = await built("reexport-pair", { ...pair, "src/pages/index.tsx": page('import { Other as Box, size } from "../other.tsx";', "size") });
+    assert.deepEqual(codes, []);
+    assert.equal(once(code), 1, code);
+    await assert.rejects(built("reexport-pair", { ...pair, "src/pages/index.tsx": page('import { Other as Box, two } from "../other.tsx";', "String(two)") }), /`two` is in line 1 of src\/other\.tsx.*`two = 3;` in line 2 changes as the module loads/s);
+  });
+
+  for (const [what, exported, reason] of [
+    ["an enum", 'export enum Color { Red = "red" }', "`Color` is an `enum`"],
+    ["an enum of a list", 'enum Own { Red = "red" }\nexport { Own as Color };', "`Color` is an `enum`"],
+    ["a namespace", 'export namespace Color {\n  export const Red = "red";\n}', "`Color` is a `namespace`"],
+    ["a call", 'const make = () => ({ Red: "red" });\nexport const Color = make();', "`Color` is made by a call as the module loads"],
+    ["an import", 'import { size } from "./size.ts";\nexport const Color = { Red: size };', "`Color` reads `size`, which is imported"],
+    ["a value of the build", 'export const Color = { Red: process.env.HOME };', "`Color` reads `process`"],
+  ] as const) {
+    test(`says why the browser does not have ${what}, and builds with the fix`, async () => {
+      const files = { "src/index.ts": 'export { Color } from "./other.tsx";\n', "src/other.tsx": other(exported), "src/pages/index.tsx": both('import { Box } from "../box.tsx";\nimport { Color } from "../index.ts";', "String(Color.Red)"), "src/box.tsx": box("") };
+      await assert.rejects(built("reexport-reason", files), (error: Error) => {
+        assert.ok(error.message.includes(`No matching export in "src/other.tsx" for import "Color"`) && error.message.includes(reason), error.message);
+        return true;
+      });
+      if (what === "a value of the build") return;
+      const { codes } = await built("reexport-reason", { ...files, "src/color.ts": exported, "src/other.tsx": other(""), "src/index.ts": 'export { Color } from "./color.ts";\n' });
+      assert.deepEqual(codes, []);
+    });
+  }
+
   test("asks for no value where a module reads only the type of one", async () => {
     const help = 'import { kept, size } from "./box.tsx";\nexport const help = (): typeof size => String(kept);\n';
     const { codes, code } = await built("reexport-type", {

@@ -1,8 +1,7 @@
-import type { OnResolveArgs, PluginBuild, ResolveResult } from "esbuild";
-import type { ModuleModel } from "./analyse/model.ts";
+import type { OnResolveArgs, PartialMessage, PluginBuild, ResolveResult } from "esbuild";
+import type { LeftOut, ModuleModel } from "./analyse/model.ts";
 import { Asking, Following } from "./site-resolve.ts";
-import { exportedComponents, exportEdges, exportNodes, identifiersIn, type SourceFile, valueImports } from "./ts/nodes.ts";
-import { isWithin, rangeOf } from "./analyse/index.ts";
+import { exportedComponents, exportEdges, identifiersIn, importedAt, type SourceFile, valueImports } from "./ts/nodes.ts";
 
 export interface ClientModule {
   file: string;
@@ -25,8 +24,8 @@ interface Found {
   name: string;
   // Whether a client variant, which has no re-export, stands on the way.
   isLeftOut: boolean;
-  // The module whose client variant does not have the name either, though the module exports it.
-  without?: string;
+  // Why the client variant it ends in does not have the name either.
+  without?: { file: string; left: LeftOut };
 }
 
 const compiled = /^(?:stato:|statosphere(?:\/|$))|\.css$/;
@@ -36,10 +35,23 @@ const isVariant = (model: ModuleModel | undefined): boolean => model !== undefin
 
 export const hasVariant = (model: ModuleModel): boolean => model.stores.length > 0 || model.components.some(({ live }) => live);
 
-function lacks({ tree, model }: ClientModule, name: string): boolean {
-  if (model === undefined || !hasVariant(model) || exportedComponents(tree).has(name)) return false;
-  const nodes = exportNodes(tree, name).map(rangeOf);
-  return nodes.length > 0 && ![...model.clientScope, ...model.clientExports.flat()].some((kept) => nodes.some((node) => isWithin(kept, node)));
+// Such an export of a module, unless it is a component, which client code never reads as a value. A store module with no JSX is written whole.
+function leftOutOf({ tree, model }: ClientModule, name: string): LeftOut | undefined {
+  if (model === undefined || !hasVariant(model) || !isVariant(model) || exportedComponents(tree).has(name)) return undefined;
+  return model.leftOut.find((one) => one.name === name);
+}
+
+function explain(file: string, { name, line, reason, movable }: LeftOut): string {
+  const what = name === "default" ? "The default export" : `\`${name}\``;
+  const fix = movable ? `Move ${name === "default" ? "it" : what} to a module that holds no component, which the browser gets as it is written, or read the value in a component body.` : "Read the value in a component body, or pass it on as a prop.";
+  return `No matching export in "${file}" for import "${name}"\n\n${what} is in line ${line} of ${file}, a module that holds a component. The browser gets only what can run there alone, and ${name === "default" ? "this" : what} ${reason}.\n\nFix:  ${fix}`;
+}
+
+function placeOf({ file, tree }: ClientModule, specifier: string, name: string): PartialMessage["location"] {
+  const at = importedAt(tree, specifier, name)?.getStart();
+  if (at === undefined) return null;
+  const before = tree.text.slice(0, at).split("\n");
+  return { file, line: before.length, column: Buffer.byteLength(before.at(-1) ?? ""), lineText: (tree.text.split("\n")[before.length - 1] ?? "").trimEnd() };
 }
 
 const keyOf = ({ path, namespace, suffix }: ResolveResult): string => `${namespace}:${path}${suffix}`;
@@ -74,7 +86,8 @@ export function setupReexports(build: PluginBuild, { moduleAt, errorSource }: Re
     if (module === undefined || seen.has(at)) return undefined;
     seen.add(at);
     const { own, names, stars } = exportEdges(module.tree);
-    if (own.has(name)) return { target, name, isLeftOut: false, ...(lacks(module, name) ? { without: module.file } : {}) };
+    const left = names.some(({ exported }) => exported === name) ? undefined : leftOutOf(module, name);
+    if (left !== undefined || own.has(name)) return { target, name, isLeftOut: false, ...(left === undefined ? {} : { without: { file: module.file, left } }) };
     const isLeftOut = isVariant(module.model);
     const named = names.filter(({ exported }) => exported === name).map(({ specifier, imported }) => ({ specifier, imported }));
     const outside: string[] = [];
@@ -105,11 +118,10 @@ export function setupReexports(build: PluginBuild, { moduleAt, errorSource }: Re
     if (target === undefined || moduleAt(targets.get(target) as ResolveResult) === undefined) return undefined;
     const found = await Promise.all([...names].map(async (name) => ({ name, at: await follow(target, name, new Set()) })));
     // esbuild takes a name that is missing behind a re-export for a type, and drops it.
-    const missing = found.filter(({ at }) => at?.without !== undefined && at.target !== target);
-    if (missing.length > 0) {
+    if (found.some(({ at }) => at?.without !== undefined)) {
       const values = reads ?? identifiersIn(importer.tree).map(({ text }) => text);
       const read = valueImports(importer.tree).filter(({ specifier, local }) => specifier === args.path && values.includes(local));
-      const errors = missing.filter(({ name }) => read.some((one) => one.name === name)).map(({ at }) => ({ pluginName: errorSource, text: `No matching export in "${at?.without}" for import "${at?.name}"` }));
+      const errors = found.flatMap(({ name, at }) => (at?.without !== undefined && read.some((one) => one.name === name) ? [{ pluginName: errorSource, text: explain(at.without.file, at.without.left), location: placeOf(importer, args.path, name) }] : []));
       if (errors.length > 0) return { errors };
     }
     if (!found.some(({ at }) => at?.isLeftOut)) return undefined;

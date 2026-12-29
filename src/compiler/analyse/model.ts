@@ -17,6 +17,8 @@ export interface ModuleModel {
   clientReads: readonly string[];
   clientScope: readonly Range[];
   clientExports: readonly (readonly Range[])[];
+  // The exports that the client variant does not have, or not with their value.
+  leftOut: readonly LeftOut[];
   clientOnlyImports: readonly Range[];
   // The imports known to be functions, which a component may take as handlers.
   functions: readonly string[];
@@ -24,6 +26,15 @@ export interface ModuleModel {
   contexts: readonly ContextModel[];
   // The types this module declares, which tell the dev client whether a value from before an edit still fits.
   types: readonly Range[];
+}
+
+export interface LeftOut {
+  name: string;
+  line: number;
+  // What it is or does, after its name: "is computed with `await`".
+  reason: string;
+  // Whether the browser can have it from a module without a component.
+  movable: boolean;
 }
 
 export interface StoreModel {

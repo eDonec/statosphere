@@ -13,13 +13,24 @@ const row =
 const refused: Readonly<Record<string, readonly [source: string, name: string, statement: string, line: number]>> = {
   assigned: [`let size = 1;\nsize = 2;\n${own("size")}`, "size", "size = 2;", 2],
   after: [`let size = 1;\n${own("size")}size += 1;\n`, "size", "size += 1;", 7],
-  condition: [`let size = 1;\nif (Date.now() > 0) size = 2;\n${own("size")}`, "size", "if (Date.now() > 0) size = 2;", 2],
-  filled: [`const map = new Map<string, number>();\nfor (const key of ["a"]) {\n  map.set(key, 1);\n}\n${own("map.size")}`, "map", 'for (const key of ["a"]) {', 2],
+  condition: [`let size = 1;\nif (Date.now() > 0) size = 2;\n${own("size")}`, "size", "size = 2;", 2],
+  filled: [`const map = new Map<string, number>();\nfor (const key of ["a"]) {\n  map.set(key, 1);\n}\n${own("map.size")}`, "map", "map.set(key, 1);", 3],
   callback: [`const list: number[] = [];\n[1, 2].forEach((one) => list.push(one));\n${own("list.length")}`, "list", "[1, 2].forEach((one) => list.push(one));", 2],
   called: [`const list: number[] = [];\nfunction add() {\n  list.push(1);\n}\nconst fill = () => add();\nfill();\n${own("list.length")}`, "list", "fill();", 6],
   through: [`let size = 1;\nsize = 2;\nconst twice = () => size * 2;\n${own("twice()")}`, "size", "size = 2;", 2],
   field: [`const config = { size: 1 };\nconfig.size = 2;\n${own("config.size")}`, "config", "config.size = 2;", 2],
   bound: [`const list: number[] = [];\nlist.push(1);\nexport function Own() {\n  let on = $state(false);\n  return <p title={on ? String(list.length) : ""} onClick={() => { on = true; }}>x</p>;\n}\n`, "list", "list.push(1);", 2],
+  item: [`const items = [{ n: 0 }];\nfor (const item of items) item.n = 1;\n${own("items.length")}`, "items", "item.n = 1;", 2],
+  each: [`const items = [{ n: 0 }];\nitems.forEach((item) => {\n  item.n = 1;\n});\n${own("items.length")}`, "items", "item.n = 1;", 3],
+  alias: [`const lists = { all: [0] };\nconst alias = lists.all;\nalias.push(1);\n${own("lists.all.length")}`, "lists", "alias.push(1);", 3],
+  aliased: [`const list = [0];\nconst alias = list;\nlist.push(1);\n${own("alias.length")}`, "list", "list.push(1);", 3],
+  property: [`function fmt(n: number) {\n  return n;\n}\nfmt.step = 2;\n${own("fmt(fmt.step)")}`, "fmt", "fmt.step = 2;", 4],
+  inside: [`function fmt(n: number) {\n  return n + fmt.step;\n}\nfmt.step = 2;\n${own("fmt(1)")}`, "fmt", "fmt.step = 2;", 4],
+  namespace: [`import * as all from "./shared.ts";\nall.shared.push(1);\n${own("all.shared.length")}`, "all", "all.shared.push(1);", 2],
+  second: [`let one = 1, two = 2;\ntwo = 3;\n${own("one + two")}`, "two", "two = 3;", 2],
+  params: [`const query = new URLSearchParams();\nquery.append("a", "b");\n${own("query.toString().length")}`, "query", 'query.append("a", "b");', 2],
+  untyped: [`const list = JSON.parse("{}");\nlist.add(1);\n${own("list.size")}`, "list", "list.add(1);", 2],
+  warmed: [`let cache: number | undefined;\nfunction get() {\n  cache ??= 7;\n  return cache;\n}\nget();\n${own("get()")}`, "cache", "get();", 6],
   imported: [`import { shared } from "./shared.ts";\nshared.push(1);\n${own("shared.length")}`, "shared", "shared.push(1);", 2],
 };
 const kept: Readonly<Record<string, string>> = {
@@ -31,11 +42,21 @@ const kept: Readonly<Record<string, string>> = {
   beside: `let one = 1, two = 2;\ntwo = 3;\n${own("one")}`,
   called: `const list: number[] = [];\nfunction fill() {\n  let at = 0;\n  at += 1;\n  list.push(at);\n}\nfill();\n${own("n + 1")}`,
   projection: `const items = [{ id: "a", text: "A" }];\nitems.push({ id: "b", text: "B" });\nexport function Own() {\n  let word = $state("");\n  return <div><input value={word} onInput={(event) => { word = event.currentTarget.value; }} /><ul>{items.filter((item) => item.text.includes(word)).map((item) => <li key={item.id}>{item.text}</li>)}</ul></div>;\n}\n`,
+  "fixed-final": `const map = new Map([["a", 1]]);\n${own("map.size")}`,
+  "fixed-imported": `import { changed } from "./changed.ts";\n${own("changed.length")}`,
+  "fixed-local": `import { shared } from "./shared.ts";\nshared.push(1);\n${own("held", "const held = shared.length;")}`,
+  window: `let width = 0;\nif (typeof window !== "undefined") width = 1;\nif (typeof document === "undefined") {\n} else width = 2;\ntypeof window !== "undefined" && (width = 3);\n${own("width")}`,
+  listener: `let width = 0;\nprocess.on("exit", () => {\n  width = 1;\n});\n${own("width")}`,
+  label: `function fmt(n: number) {\n  return n;\n}\nfmt.label = "x";\nclass Shape {\n  static count = 0;\n  size = 7;\n}\nShape.count = 1;\n${own("fmt(new Shape().size)")}`,
+  importedLabel: `import { twice } from "./shared.ts";\ntwice.label = "x";\n${own("twice(1)")}`,
+  otherOfNamespace: `import * as all from "./shared.ts";\nall.shared.push(1);\n${own("all.twice(1)")}`,
+  noChange: `const calc = { add: (a: number, b: number) => a + b, set: (n: number) => n };\nvoid calc.add(1, 2);\nvoid calc.set(1);\n${own("calc.add(1, 2)")}`,
+  shadowedCall: `const list: number[] = [];\nfunction fill() {\n  list.push(1);\n}\n{\n  const fill = () => 0;\n  fill();\n}\n[() => 0].forEach((fill) => fill());\n${own("list.length")}`,
   made: `const make = () => {\n  const list: number[] = [];\n  list.push(1);\n  return list;\n};\nconst list = make();\n${own("list.length")}`,
 };
 
 const files = Object.fromEntries([["row.tsx", row], ...Object.entries(refused).map(([key, [source]]) => [`refused-${key}.tsx`, source]), ...Object.entries(kept).map(([key, source]) => [`kept-${key}.tsx`, source])]);
-const emitter = openEmitter(name, { ...files, "shared.ts": "export const shared: number[] = [];\n" });
+const emitter = openEmitter(name, { ...files, "changed.ts": "export const changed: number[] = [];\nchanged.push(1);\n", "shared.ts": "export const shared: number[] = [];\nexport function twice(n: number) {\n  return n * 2;\n}\ntwice.label = '';\n" });
 after(() => {
   emitter.close();
   removeSite(name);
@@ -53,6 +74,13 @@ for (const key of Object.keys(kept)) {
     assert.deepEqual(emitter.emit(`kept-${key}.tsx`).diagnostics, []);
   });
 }
+test("what the fix advises is not refused", () => {
+  const { diagnostics } = emitter.emit("refused-filled.tsx");
+  assert.match(diagnostics[0]?.fix ?? "", /^Declare it with its final value, `const map = …;`, or let a function make it: `const map = make\(\);`\.$/);
+  assert.match(emitter.emit("refused-imported.tsx").diagnostics[0]?.fix ?? "", /^Write the change in the module that declares `shared`, .* if that module holds no component, or read what you need of the value into a local in the component body\.$/);
+  for (const key of ["fixed-final", "made", "fixed-imported", "fixed-local"]) assert.deepEqual(emitter.emit(`kept-${key}.tsx`).diagnostics, [], key);
+});
+
 test("so is a row of a component", () => {
   const { diagnostics } = emitter.part("row.tsx", "Row");
   assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1134"]);

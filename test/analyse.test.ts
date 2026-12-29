@@ -907,7 +907,7 @@ function workOf(file: string, pageModule = false): Work {
     diagnostics: [],
     failed: noFailures(),
     keyless: [],
-    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
+    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], leftOut: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
   };
 }
 
