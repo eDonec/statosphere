@@ -39,7 +39,7 @@ import type { NameInfo, Names } from "./captures.ts";
 import { assignmentOf, holdsJsx, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { passedTo } from "./live-props.ts";
-import { isBuildState, isFirstValue } from "./first.ts";
+import { isBuildState, isFirstValue, isStill } from "./first.ts";
 import { failNames, isInFailedCall } from "./failed.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { DerivedConstant, Range, StateVariable } from "./model.ts";
@@ -166,7 +166,7 @@ export function readState(work: Work): void {
         reportMisplaced(work, call);
         continue;
       }
-      if (!component.live || isBuildState(call)) continue;
+      if (!component.live || isBuildState(call) || (!component.late && isStill(call))) continue;
       const initialiser = argument === undefined ? { start: call.end - 1, end: call.end - 1 } : rangeOf(argument);
       if (rune === "$state") {
         const state = {
@@ -488,7 +488,7 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
       if (own.kind === "state" && own.state.origin !== undefined && [...component.syntax.initials.values()].some((initial) => contains(initial, node))) return undefined;
       const declaration = plainDeclaration(region, node);
       if (declaration !== undefined) {
-        if (declaration.initializer !== undefined && isBuildState(unwrap(declaration.initializer))) return undefined;
+        if (declaration.initializer !== undefined && isStill(unwrap(declaration.initializer))) return undefined;
         if (own.kind === "state" && isFirst(component, own.state)) return undefined;
         if (!reported.has(declaration)) {
           reported.add(declaration);

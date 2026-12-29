@@ -502,7 +502,7 @@ files["model/captures.tsx"] = box(
     "let m = $state(0);",
     "return (",
     "  <div>",
-    "    <button onClick={() => (m = p.name.length)}>{m}</button>",
+    "    <button onClick={() => (m = p.name.length)} onBlur={() => (n = \"\")}>{m}</button>",
     "    <i onClick={() => console.log(user.address.city, user.name.toUpperCase(), n)}>i</i>",
     "    <b onClick={() => console.log(items.map(String), whole.a, whole)}>b</b>",
     "  </div>",

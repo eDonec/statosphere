@@ -6,8 +6,13 @@ import {
   isCallExpression,
   isComponentFunction,
   isConditionalExpression,
+  isHandlerProp,
+  isHostTag,
   isIdentifier,
   isJsxAttribute,
+  isJsxElement,
+  isJsxExpression,
+  isJsxSpreadAttribute,
   isLiveSyntax,
   isNumericLiteral,
   isParameterDeclaration,
@@ -17,6 +22,7 @@ import {
   isStringLiteral,
   isVariableDeclaration,
   jsxAttributeName,
+  jsxOpenings,
   type JsxTagged,
   moduleConstants,
   type Node,
@@ -52,13 +58,40 @@ export function isFirstValue(declaration: VariableDeclaration): boolean {
 }
 
 // One that only plain constants and the providers of contexts of the build read is a value of the build.
-export function isBuildState(node: Node): boolean {
+export const isBuildState = (node: Node): boolean => isReadBy(node, isBuildRead);
+
+// One that no other component is given is no state either: the page shows what the build wrote, and client code that reads it captures the value.
+export const isStill = (node: Node): boolean => isReadBy(node, (id) => isBuildRead(id) || isOwnRead(id));
+
+function isReadBy(node: Node, test: (id: Identifier) => boolean): boolean {
   if (runeOf(node) !== "$state") return false;
   let declaration = node.parent;
   while (unwrap(declaration) === node) declaration = declaration.parent;
   if (!isVariableDeclaration(declaration) || !isFirstValue(declaration)) return false;
   const reads = readsOf(declaration);
-  return reads.length > 0 && reads.every(isBuildRead);
+  return reads.length > 0 && reads.every(test);
+}
+
+// The control of a page may hold another value than the build wrote, so `value` and `checked` keep their state.
+function isOwnRead(id: Identifier): boolean {
+  let own: boolean | undefined;
+  for (let node: Node = id.parent; !isComponentFunction(node, { pageModule: true }); node = node.parent) {
+    if (node.kind === SyntaxKind.SourceFile) return false;
+    if (isJsxAttribute(node)) {
+      const name = jsxAttributeName(node);
+      const isHost = isHostTag(node.parent.parent as JsxTagged);
+      if (!isHost && !(own === true && isHandlerProp(name))) return false;
+      if (own === undefined && ["key", "load", "ref", "use", "value", "checked"].includes(name.toLowerCase())) return false;
+      own ??= true;
+    } else if (isJsxExpression(node) && own === undefined) {
+      if (isJsxAttribute(node.parent)) continue;
+      if (!isJsxElement(node.parent) || !isHostTag(node.parent.openingElement) || jsxOpenings(node).length > 0) return false;
+      own = true;
+    } else if (isJsxSpreadAttribute(node) && own === undefined) return false;
+    else if (isFunctionLike(node)) own ??= true;
+    else if (isCallExpression(node) && ["$state", "$derived", "$resource"].includes(runeOf(node) ?? "")) return false;
+  }
+  return own === true;
 }
 
 function isBuildRead(id: Identifier): boolean {
@@ -76,7 +109,7 @@ function isBuildProvider(opening: JsxTagged): boolean {
   return shared?.kind === "context" && !shared.live;
 }
 
-export const isLiveNode = (node: Node, onHost: (opening: JsxTagged) => boolean, imported?: ReadonlySet<string>): boolean => isLiveSyntax(node, onHost, imported) && !isBuildState(node);
+export const isLiveNode = (node: Node, onHost: (opening: JsxTagged) => boolean, imported?: ReadonlySet<string>): boolean => isLiveSyntax(node, onHost, imported) && !isStill(node);
 
 const settling = new Set([
   SyntaxKind.AmpersandAmpersandToken,

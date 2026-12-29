@@ -289,6 +289,57 @@ function Shown() {
   });
 });
 
+describe("a first value that nothing assigns", () => {
+  const box = (body: string, use = '<Box value="zzz" />', outer = ""): string => `function Box({ value, start = "a" }: { value?: string; start?: string }) {\n  let first = $state(value ?? start);\n  let n = $state(0);\n  ${body}\n}\nfunction Show({ text }: { text: string }) {\n  return <i>{text}</i>;\n}\nexport function App() {\n  ${outer}return <main>${use}</main>;\n}\n`;
+  const count = "<button onClick={() => (n += 1)}>{n}</button>";
+  const props = (name: string): string[] => [...htmlOf(name).matchAll(/ data-p="([^"]*)"/g)].map(([, text = ""]) => text.replaceAll("&quot;", '"'));
+
+  test("is not in the page's data where no client code reads it", async () => {
+    const result = await built("still", box(`return <p title={first} class={[first === "a" && "x"]}>{first}<b>{first.length}</b>${count}</p>;`));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("still"), /<p title="zzz"[^>]* data-c="\w+">zzz<b/);
+    assert.deepEqual(props("still"), []);
+  });
+
+  test("makes nothing live", async () => {
+    const result = await built("still-alone", box("void n;\n  return <p title={first}>{first}</p>;").replace("  let n = $state(0);\n  void n;\n", ""));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("still-alone"), /<p title="zzz">zzz<\/p>/);
+    assert.doesNotMatch(htmlOf("still-alone"), /<script|data-c/);
+  });
+
+  test("keeps the value of the build where the page passes state", async () => {
+    const result = await built("still-followed", box(`return <p title={first} lang={value}>${count}</p>;`, "<Box value={at} /><button onClick={() => (at = \"b\")}>b</button>", 'let at = $state("q");\n  '));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("still-followed"), /<p title="q" lang="q"/);
+    assert.ok(props("still-followed").every((text) => text === '[["q"]]'), props("still-followed").join());
+  });
+
+  for (const [name, body, data] of [
+    ["is captured once where client code reads it", `return <p title={first} onClick={() => console.log(first, first)}>${count}</p>;`, '["zzz"]'],
+    ["stays state in a control, which the browser may restore", `return <p><input value={first} />${count}</p>;`, '["zzz"]'],
+  ] as const) {
+    test(name, async () => {
+      const id = `still-${name.split(" ")[1]}`;
+      const result = await built(id, box(body));
+      assert.deepEqual(result.diagnostics, []);
+      assert.deepEqual(props(id), [data]);
+    });
+  }
+
+  test("is given to another component as before", async () => {
+    const result = await built("still-given", box(`return <p><Show text={first} />${count}</p>;`));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("still-given"), /<i[^>]*>zzz<\/i>/);
+  });
+
+  test("waits for its value in a side that the build hides", async () => {
+    const result = await built("still-late", box(`return <p title={first}>${count}</p>;`, "<button onClick={() => (at = \"b\")}>b</button>{at && <Box value={at} />}", 'let at = $state("");\n  '));
+    assert.deepEqual(result.diagnostics, []);
+    assert.deepEqual(props("still-late"), ['[null,"a"]']);
+  });
+});
+
 describe("an only child", () => {
   const hostile = '</p><script>alert(1)</script><img src=x onerror=alert(1)> &amp; "';
   const escaped = "&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt; &amp;amp; \"";

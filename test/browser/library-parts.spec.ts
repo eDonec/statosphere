@@ -29,7 +29,7 @@ export function Began() {
 }
 `,
   "src/components/pop.tsx": `import type { Children } from "statosphere";
-const Id = $context<string>();
+const Id = $context<{ id: string; begins: boolean }>();
 function Opening({ id, open, onOpenChange }: { id: string; open?: boolean; onOpenChange?: (open: boolean) => void }) {
   $effect(() => {
     const popup = document.getElementById(id)!;
@@ -40,17 +40,17 @@ function Opening({ id, open, onOpenChange }: { id: string; open?: boolean; onOpe
   });
   return <span hidden />;
 }
-export function Pop({ open, onOpenChange, children }: { open?: boolean; onOpenChange?: (open: boolean) => void; children: Children }) {
+export function Pop({ open, defaultOpen = false, onOpenChange, children }: { open?: boolean; defaultOpen?: boolean; onOpenChange?: (open: boolean) => void; children: Children }) {
   const id = $id();
-  return <Id.Provider value={id}>{children}{(open !== undefined || onOpenChange) && <Opening id={id} open={open} onOpenChange={onOpenChange} />}</Id.Provider>;
+  return <Id.Provider value={{ id, begins: open === undefined && defaultOpen }}>{children}{(open !== undefined || onOpenChange) && <Opening id={id} open={open} onOpenChange={onOpenChange} />}</Id.Provider>;
 }
 export function PopTrigger({ children }: { children: Children }) {
-  const id = $use(Id);
+  const { id } = $use(Id);
   return <button type="button" popovertarget={id}>{children}</button>;
 }
 export function PopContent({ children }: { children: Children }) {
-  const id = $use(Id);
-  return <div popover="manual" id={id}>{children}</div>;
+  const { id, begins } = $use(Id);
+  return <div popover="manual" id={id} data-begins={String(begins)}>{children}</div>;
 }
 `,
   "src/components/part.tsx": `import type { Children } from "statosphere";
@@ -81,7 +81,7 @@ export function Demo() {
       <output class="size">{size ?? "none"}</output>
       <button type="button" onClick={() => (size = null)}>Clear</button>
       <button type="button" onClick={() => (open = !open)}>Outside</button>
-      <Pop open={open} onOpenChange={(next) => (open = next)}><PopTrigger>Inside</PopTrigger><PopContent>Held text</PopContent></Pop>
+      <Pop open={open} defaultOpen onOpenChange={(next) => (open = next)}><PopTrigger>Inside</PopTrigger><PopContent>Held text</PopContent></Pop>
       <output class="open">{String(open)}</output>
       <Press active={on} onClick={() => (on = !on)}>Press</Press>
       <Press title="slot" active render={<Title>Title</Title>} />
@@ -94,7 +94,7 @@ export default () => <main><Demo /></main>;
 `,
   "src/pages/still.tsx": `import { Press, Title } from "../components/part.tsx";
 import { Pop, PopContent, PopTrigger } from "../components/pop.tsx";
-export default () => <main><Pop><PopTrigger>Open</PopTrigger><PopContent>Text</PopContent></Pop><Press title="slot" render={<Title>Title</Title>} /></main>;
+export default () => <main><Pop defaultOpen><PopTrigger>Open</PopTrigger><PopContent>Text</PopContent></Pop><Press title="slot" render={<Title>Title</Title>} /></main>;
 `,
 };
 
@@ -141,6 +141,7 @@ async function drive(on: Page): Promise<void> {
   await expect(on.locator(".open")).toHaveText("false");
   await button(on, "Inside").click();
   await expect(on.locator(".open")).toHaveText("true");
+  await expect(on.getByText("Held text")).toHaveAttribute("data-begins", "false");
 
   await button(on, "Press").click();
   await expect(button(on, "Press")).toHaveAttribute("aria-pressed", "true");
@@ -155,6 +156,7 @@ test("the parts of a library follow what a page gives their root", async ({ page
 test("a use that gives no state and no handler has no script", () => {
   const html = readFileSync(`${root}/dist/still/index.html`, "utf8");
   expect(html).not.toMatch(/<script|data-c=/);
+  expect(html).toContain('data-begins="true"');
   expect(html).toContain('<b>part</b><h3 title="slot"');
 });
 

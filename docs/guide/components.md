@@ -54,7 +54,7 @@ export function PopContent({ children }: { children: Children }) {
 You cannot know whether a page passes a constant or its state. Write the component once, as above: a `const` made from a prop, and a field of the context, follow the state of the uses that give some. The other uses stay static.
 
 - Parts read `const pop = $use(PopContext)` and `pop.open`, or `const { open } = $use(PopContext)`. For a field that follows, a pattern has plain names only, and `{ ...pop.attributes }` as a spread is refused: write the attributes out.
-- For the first value only, `let first = $state(open ?? defaultOpen);` and never assign it. It costs nothing.
+- For the first value only, `let first = $state(open ?? defaultOpen);` and never assign it. It costs nothing where no client code reads it.
 - An `if` or a call in the body runs once, in the build. It may read a first value, but not a prop that follows state (`SS1104`).
 
 ## Another element in place of its own
