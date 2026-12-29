@@ -27,6 +27,13 @@ export interface CompilerDiagnostic {
   message: string;
 }
 
+// The `paths` of a config with what it extends. `baseUrl` is one more place that esbuild looks in.
+export interface PathAliases {
+  paths: Readonly<Record<string, readonly string[]>>;
+  from: string;
+  baseUrl?: string;
+}
+
 export interface Session {
   files(): readonly string[];
   tree(file: string): SourceFile;
@@ -47,6 +54,7 @@ export interface Session {
   provides(file: string): boolean;
   // Makes such modules part of the project under the file names given, or no longer where there is none.
   include(files: ReadonlyMap<string, string | undefined>): void;
+  aliases(configFile: string): PathAliases;
   close(): void;
 }
 
@@ -105,6 +113,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
   const provided = new Map<string, Provided>();
   const included = new Map<string, { name: string; text: string }>();
   const dropped = new Set<string>();
+  const aliases = new Map<string, PathAliases>();
 
   const nameOf = (file: string): string | undefined => {
     const found = included.get(file);
@@ -361,6 +370,14 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       }
       if (changed.length === 1 || state === undefined) return;
       run(changed, (current) => advance(current, { fileSystem: layerOf(current.api), fileNotifications: { changed } }));
+    },
+    aliases(configFile) {
+      const known = aliases.get(configFile);
+      if (known !== undefined) return known;
+      const { paths = {}, pathsBasePath, baseUrl } = run([configFile], ({ api }) => api.parseConfigFile(configFile)).options as { paths?: Record<string, string[]>; pathsBasePath?: string; baseUrl?: string };
+      const found = { paths, from: baseUrl ?? pathsBasePath ?? dirname(configFile), ...(baseUrl === undefined ? {} : { baseUrl }) };
+      aliases.set(configFile, found);
+      return found;
     },
     close() {
       if (closed) return;

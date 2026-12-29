@@ -96,7 +96,7 @@ describe("the files of a new site", () => {
 for (const starter of starters) {
   test(`the starter ${starter} passes stato check and builds, with an import from "@/"`, () => {
     const name = `create-${starter}`;
-    const alias = { "src/lib/word.ts": 'export const word: "found" = "found";\n', "src/pages/alias.tsx": 'import { word } from "@/lib/word";\nexport default function Alias() {\n  const found: "found" = word;\n  return <p>{found}</p>;\n}\n' };
+    const alias = { "src/lib/word.css": ".found { color: red; }\n", "src/lib/word.ts": 'export const word: "found" = "found";\n', "src/pages/alias.tsx": 'import { word } from "@/lib/word";\nimport "@/lib/word.css";\nexport default function Alias() {\n  const found: "found" = word;\n  return <p>{found}</p>;\n}\n' };
     const root = writeSite(name, { ...Object.fromEntries(siteFiles(choices({ starter, tests: false }))), ...alias });
     try {
       for (const command of ["check", "build"]) {
@@ -106,6 +106,8 @@ for (const starter of starters) {
       }
       assert.equal(/<script/.test(readFileSync(join(root, "dist", "index.html"), "utf8")), starter !== "static");
       assert.match(readFileSync(join(root, "dist", "alias", "index.html"), "utf8"), /<p>found<\/p>/);
+      const styles = [...readFileSync(join(root, "dist", "alias", "index.html"), "utf8").matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(([, path = ""]) => readFileSync(join(root, "dist", path), "utf8"));
+      assert.match(styles.join(), /\.found\b/);
     } finally {
       removeSite(name);
     }

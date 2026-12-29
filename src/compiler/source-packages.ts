@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { build } from "esbuild";
-import { onlyTheSiteHas, packageNameOf } from "./package-from.ts";
+import { onlyTheSiteHas as onlyOnDisk, packageNameOf } from "./package-from.ts";
 
 interface SourcePackage {
   name: string;
@@ -49,10 +49,19 @@ export function sourcePackageOf(file: string): SourcePackage | undefined {
   return name === undefined || dir === undefined ? undefined : { name, dir };
 }
 
+export const packageFolderOf = (file: string): string | undefined => nearestTo(dirname(file))?.dir;
+
 // Whether Node may find other packages from a file than from the folder of the site.
 export function isOutside(root: string, file: string): boolean {
   const inside = relative(root, file);
   return isAbsolute(inside) || inside.startsWith(`..${sep}`) || nearestTo(dirname(file))?.dir !== nearestTo(root)?.dir;
+}
+
+// As what is installed was at the start of this rebuild. A folder above a file of the site is never missed by it.
+export function onlyTheSiteHas(specifier: string, importer: string, root: string): boolean {
+  const inside = relative(root, importer);
+  if (!isAbsolute(inside) && !inside.startsWith(`..${sep}`)) return false;
+  return onlyOnDisk(specifier, importer, root, (name, folder) => installedFrom(folder, name) !== undefined);
 }
 
 export function modulePath(srcDir: SourceRoot, path: string): string {
