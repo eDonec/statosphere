@@ -243,7 +243,8 @@ function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client:
   const isElement = result !== undefined && (isJsxElement(result) || isJsxSelfClosingElement(result));
   const isHost = isElement && isHostElement(work.tags, openingOf(result));
   const fact = isElement && !isHost ? factOf(work, openingOf(result)) : undefined;
-  const written = elementOfComponent(work, fact);
+  const found = isElement && !client ? elementOfComponent(work, fact, openingOf(result)) : undefined;
+  const written = found === undefined || "given" in found ? undefined : found;
   if (client && isGivenCall(result)) {
     reportAt(work, ss1310, result, { kind: "given", text: result.getText() });
     return undefined;
@@ -251,7 +252,7 @@ function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client:
   const several = client && isElement && fact?.liveness === "live" ? severalAt(fact.several, openingOf(result)) : undefined;
   if (!isElement || (!isHost && (client ? fact === undefined || several !== undefined : written === undefined))) {
     if (isElement && isFailedTag(work, openingOf(result))) return undefined;
-    reportAt(work, ss1300, result ?? callback, `${nameOfResult(result)}${isElement && several !== undefined ? chosenIn(several) : ""}`, isElement);
+    reportAt(work, ss1300, result ?? callback, `${nameOfResult(result)}${isElement && several !== undefined ? chosenIn(several) : ""}`, isElement, found !== undefined && "given" in found ? jsxAttributeName(found.given) : undefined);
     return undefined;
   }
   const opening = openingOf(result);
@@ -266,7 +267,21 @@ function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client:
       written?.file,
     );
   }
-  const spreads = client ? [] : (written === undefined ? opening : openingOf(written.element)).attributes.properties.filter(isJsxSpreadAttribute);
+  const { slotted } = written ?? {};
+  const own = slotted === undefined ? undefined : openingOf(slotted.element).attributes.properties.find((given) => isJsxSpreadAttribute(given) || jsxAttributeName(given as JsxAttribute).toLowerCase() === "hidden");
+  if (own !== undefined) {
+    const isObject = isJsxSpreadAttribute(own);
+    reportForm(
+      work,
+      own,
+      `A ${isObject ? "spread" : "`hidden`"} attribute on the element that \`<${jsxTagName(opening)}>\` gives \`<Slot>\` as the row of a projection, which sets \`hidden\`,`,
+      isObject ? "The object could hold one too." : "The projection hides the rows it leaves out with this attribute.",
+      isObject ? `Write out the attributes that \`${own.getText()}\` holds.` : "Leave the row out in the list, `.filter((item) => …)`, or put `hidden` on an element inside the row.",
+      slotted?.isGiven === true ? undefined : written?.file,
+    );
+  }
+  const top = written === undefined ? opening : openingOf(written.element);
+  const spreads = client ? [] : top.attributes.properties.filter(isJsxSpreadAttribute).filter(({ expression }) => slotUses.get(top)?.value !== expression);
   const passes = projection !== undefined && opening.attributes.properties.filter(isJsxAttribute).some((given) => !isGiven(work, projection.component, given) && readsState(projection.component, projection.names, given));
   const spread = spreads.find((each) => written === undefined || hiddenThrough(work, opening, each, fact, written.fn, passes) !== "free");
   if (spread === undefined && spreads.length > 0 && fact?.hidden !== undefined) projection?.component.syntax.hiding.add(opening);

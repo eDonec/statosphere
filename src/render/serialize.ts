@@ -1,7 +1,7 @@
 import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { innerCaptures, ownLoad } from "../compiler/html-tables.ts";
-import { nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, reportOnce, settlePlace, stateOf, takePlace, waitsOf } from "./context.ts";
+import { hasRoot, nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, refuseLoad, reportOnce, settlePlace, stateOf, takePlace, waitsOf } from "./context.ts";
 import { escapeAttribute, join, map, passing, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
 import { byteLength, inert } from "./tokens.ts";
@@ -178,11 +178,16 @@ function writtenRoot(ctx: RenderContext, id: string, json: string | undefined, l
 }
 
 // What `$k` writes on the element of a component that has a `load` and nothing to start itself.
-export const settled = (ctx: RenderContext, html: string): string =>
-  settlePlace(ctx, html, ({ id, load = "" }, waits) => {
+export function settled(ctx: RenderContext, html: string): string {
+  if (!hasRoot(ctx, html)) {
+    const { top, loose } = scan(html);
+    if (top.length > 1 || (top.length === 1 && loose)) return refuseLoad(ctx);
+  }
+  return settlePlace(ctx, html, ({ id, load = "" }, waits) => {
     stateOf(ctx).place(id, load, nameIn(ctx));
     return ` data-c="${id}" data-l="${escapeAttribute(load)}"${waits.size === 0 ? "" : ` data-w="${[...waits].join(" ")}"`}`;
   });
+}
 
 const behaviourText = (id: string, data: string | undefined, load: string | undefined): string =>
   ` data-u="${id}"${data === undefined ? "" : ` ${innerCaptures(id)}="${data}"`}${load === undefined ? "" : ` ${ownLoad(id)}="${load}"`}`;
@@ -255,7 +260,9 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
       const fail = (reason: string): never => {
         throw new Error(`${file}: \`${component}\` is a live component and returns \`<${name}>\`, ${reason}`);
       };
-      if (tag === undefined || top.length > 1 || loose || !closed) return fail("which gives something other than one HTML element. The element is where the instance lives, and what takes a handler or state that a use passes: write one around it, or pass neither in this use.");
+      const isOne = tag !== undefined && top.length === 1 && !loose && closed;
+      if (!isOne && load !== undefined) return refuseLoad(ctx);
+      if (!isOne) return fail("which gives something other than one HTML element. The element is where the instance lives, and what takes a handler or state that a use passes: write one around it, or pass neither in this use.");
       const held = tag.attributes.get("data-c");
       if (held !== undefined && !stateOf(ctx).behaviours.has(held)) return fail("whose element is already the root of another live component. An element is the root of one instance, so write one around it.");
       if ([...inner, outer?.id ?? id].some((own) => ["data-r", "data-t"].some((attribute) => tag.attributes.get(attribute)?.replace(/\.?[0-9]+$/, "") === own))) {

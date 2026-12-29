@@ -26,7 +26,9 @@ export interface HeadEntry {
 interface Names {
   readonly name: string;
   readonly above: Names | undefined;
-  readonly load?: string | undefined;
+  readonly waits?: ReadonlySet<string>;
+  // Whether the component above hands it the `load` of its own use.
+  readonly handed?: boolean;
   // The module of the component, once it runs.
   file?: string;
 }
@@ -276,7 +278,9 @@ export function enter(ctx: RenderContext, name: string, load: string | undefined
   const { page, names, root, provided, scopes, template, waits } = frameOf(ctx);
   const isEager = load === "eager" && outer === undefined;
   if (load !== undefined && load !== "eager") page.late = true;
-  return new Frame(page, { name, above: names, load }, isEager ? undefined : root, provided, outer, scopes, template, outer === undefined ? undefined : waits, inRow);
+  const own = outer === undefined ? new Set<string>() : waits;
+  const handed = load !== undefined && (outer !== undefined || (names?.waits === waits && root?.waits !== waits));
+  return new Frame(page, { name, above: names, waits: own, handed }, isEager ? undefined : root, provided, outer, scopes, template, own, inRow);
 }
 
 function provide(ctx: RenderContext, given: Omit<Provided, "above">): RenderContext {
@@ -335,6 +339,12 @@ export function takePlace(ctx: RenderContext, id: string, load: string | undefin
   waitsOf(ctx, false);
   frame.root = { id, load: load ?? root.load, waits: frame.waits };
   return load ?? root.load;
+}
+
+// Whether the component of this frame wrote a root, or a place that may become one.
+export function hasRoot(ctx: RenderContext, html: string): boolean {
+  const { root, waits } = frameOf(ctx);
+  return root?.waits === waits && (root.place === undefined || html.includes(placeToken));
 }
 
 export function settlePlace(ctx: RenderContext, html: string, write: (root: Root, waits: ReadonlySet<string>) => string): string {
@@ -430,10 +440,11 @@ function isOpen({ scopes, provided }: Frame, id: string): boolean {
   return found?.outside === false;
 }
 
-// A component that hands its `load` on to the one it returns has the same strategy, so the use is the outermost of those.
-function refuseLoad(names: Names | undefined): never {
+// A component may hand its `load` on to the one it returns, so the use is the outermost of those.
+export function refuseLoad(ctx: RenderContext): never {
+  const { names } = frameOf(ctx);
   let use = names;
-  while (use?.above !== undefined && use.above.load === use.load) use = use.above;
+  while (use?.handed === true && use.above !== undefined) use = use.above;
   const tag = use?.name ?? "";
   const author = use?.above;
   const what = `The \`load\` attribute on \`<${tag}>\`${author === undefined ? "" : ` in \`<${author.name}>\``}, which ${use === names ? "" : `comes to \`<${names?.name}>\` and `}has no element of its own in this use,`;
@@ -449,7 +460,7 @@ export function $anchor(names: string | undefined, attributes: Html, { html }: H
     const frame = frameOf(at);
     const { page, names, root, provided, scopes, template } = frame;
     if (root?.waits === frame.waits) {
-      if (root.load !== undefined) refuseLoad(names);
+      if (root.load !== undefined) refuseLoad(at);
       root.isAnchor = true;
     }
     const again = ids.filter((id) => isOpen(frame, id));
