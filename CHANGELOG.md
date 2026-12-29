@@ -5,7 +5,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 ## Unreleased
 
 - A large site builds faster: each module of the server build is compiled once, where it was read twice, and the constants of a module are looked up once. On the documentation of a component library, 1000 modules, this takes the compiler half the processor time, 14 seconds for 31.
-- `renderTimeoutMs` counts from a worker that is ready. The time that a slow machine took to load the site counted too, so a short limit could fail a page that never ran.
+- The 30 seconds that a page may take to render no longer include the time that a worker takes to load the site, so a slow machine or a module that loads slowly does not fail a page that never ran.
 
 ## 0.8.3 (2026-12-29)
 

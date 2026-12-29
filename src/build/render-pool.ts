@@ -110,7 +110,7 @@ export function openLane(timeoutMs: number, nextId: () => number): Lane {
         return;
       }
       const id = nextId();
-      const limit = payload.kind === "load" ? defaultRenderTimeoutMs : timeoutMs;
+      const limit = payload.kind === "load" ? Math.max(defaultRenderTimeoutMs, timeoutMs) : timeoutMs;
       const timer = setTimeout(() => {
         pending = undefined;
         stopped = `its render worker was stopped after ${label} took longer than ${limit} ms.`;
