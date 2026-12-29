@@ -22,6 +22,7 @@ import {
   groups,
   renamings,
   slotUses,
+  type SlotUse,
   type Child,
   type Expression,
   attributeValue,
@@ -378,7 +379,9 @@ function writeName(e: ServerEmit, opening: JsxTagged, names: readonly string[]):
   const at = tagName.getStart();
   e.helpers.add("$n");
   e.out.insert("$n(");
-  e.out.copy(at, tagName.end);
+  const slot = slotUses.get(opening);
+  if (slot === undefined) e.out.copy(at, tagName.end);
+  else e.emitNode(slot.value);
   e.out.insert(`, [${names.map(literal).join(", ")}], $file, ${positionOf(tagName)})`);
 }
 
@@ -387,9 +390,11 @@ function contentPieces(
   node: JsxElement | JsxSelfClosingElement,
   opening: JsxTagged,
   tag: string,
-  children: readonly Child[],
+  between: readonly Child[],
   pieces: Piece[],
 ): void {
+  const slot = slotUses.get(opening);
+  const children = slot === undefined ? between : [];
   const skipsHandlers = e.live?.skipsHandlers(opening) === true;
   const use = findJsxAttribute(opening, "use");
   const held = valueElements.has(tag) ? heldValue(opening) : undefined;
@@ -406,8 +411,8 @@ function contentPieces(
   const written: Piece[] = takesChildren ? [] : pieces;
   if (spread !== undefined) {
     const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || property === use || isWritten(property));
-    const urls = given.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []));
-    const writeGiven = (): void => writeSpread(e, tag, spread, given, [...own.map(jsxAttributeName), ...urls.map(({ prop }) => prop)]);
+    const urls = slot !== undefined ? [] : given.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []));
+    const writeGiven = (): void => slot !== undefined ? writeSlot(e, tag, opening, slot, spread, given, between) : writeSpread(e, tag, spread, given, [...own.map(jsxAttributeName), ...urls.map(({ prop }) => prop)]);
     const uses = (use !== undefined && own.includes(use)) ? [] : useEntries(e, opening);
     const later: Piece[] = urls.map(({ prop, text }) => () => {
       e.helpers.add("$url");
@@ -555,6 +560,39 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
   });
   for (const name of new Set(names.flatMap((name) => (/^on/i.test(name) ? [name] : [name, name.toLowerCase()])))) e.out.insert(`, ${propertyKey(name)}: undefined`);
   e.out.insert(` }, ${contextOf(e)}, $file, ${spread.getStart()}, ${positionOf(spread)}`);
+}
+
+function writeMerge(e: ServerEmit, slot: SlotUse, opening: JsxTagged): void {
+  e.out.insert(`, ${slot.base ?? "undefined"}, ${slot.prop === undefined ? "undefined" : literal(slot.prop)}, `);
+  e.emitNode(slot.value);
+  e.out.insert(`, $file, ${positionOf(opening)})`);
+}
+
+// The attributes of a `<Slot>` whose element is no component, under those that the element has of its own.
+function writeSlot(e: ServerEmit, tag: string, opening: JsxTagged, slot: SlotUse, spread: Node, given: readonly (JsxAttribute | JsxSpreadAttribute)[], children: readonly Child[]): void {
+  e.helpers.add("$slot");
+  e.out.insert(`${literal(tag)}, $slot({`);
+  const entries: (() => void)[] = given.filter((property) => !isJsxSpreadAttribute(property) || property.expression !== slot.value).map((property) => () => {
+    if (isJsxSpreadAttribute(property)) {
+      e.out.insert("...");
+      e.emitNode(property.expression);
+      return;
+    }
+    checkName(e, property);
+    e.out.insert(`${propertyKey(jsxAttributeName(property))}: `);
+    writeValue(e, property);
+  });
+  if (children.length > 0) entries.push(() => {
+    e.out.insert("children: ");
+    writeGivenChildren(e, children);
+  });
+  entries.forEach((entry, index) => {
+    e.out.insert(index === 0 ? " " : ", ");
+    entry();
+  });
+  e.out.insert(entries.length === 0 ? "}" : " }");
+  writeMerge(e, slot, opening);
+  e.out.insert(`, ${contextOf(e)}, $file, ${spread.getStart()}, ${positionOf(spread)}`);
 }
 
 // What goes with the children `$w` finds in the object.
@@ -803,9 +841,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
   }
   e.out.insert(count === 0 ? "}" : " }");
   if (slot !== undefined) {
-    e.out.insert(`, ${slot.base ?? "undefined"}, ${slot.prop === undefined ? "undefined" : literal(slot.prop)}, `);
-    e.emitNode(slot.value);
-    e.out.insert(`, $file, ${positionOf(opening)})`);
+    writeMerge(e, slot, opening);
   }
   const core = e.live?.core(opening);
   const own = e.live?.own(opening);

@@ -31,7 +31,12 @@ export function writeValue(out: Splice, component: ComponentModel, source: strin
   const { target, mix } = binding;
   if (mix !== undefined) {
     out.insert(mix.join === undefined ? `(${mix.own} ?? ` : `[${mix.join === ";" ? "" : `${mix.own}, `}`);
-    if (mix.value === undefined) writeValue(out, component, source, { ...binding, mix: undefined });
+    if (mix.value === undefined) {
+      const isBare = binding.held !== undefined || mix.join !== undefined;
+      if (!isBare) out.insert("(");
+      writeValue(out, component, source, { ...binding, mix: undefined });
+      if (!isBare) out.insert(")");
+    }
     else out.insert(mix.value);
     out.insert(mix.join === undefined ? ")" : `${mix.join === ";" ? `, ${mix.own}` : ""}].filter(Boolean).join(${JSON.stringify(mix.join)})`);
     return;

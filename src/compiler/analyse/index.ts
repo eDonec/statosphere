@@ -2,6 +2,7 @@ import type { Written } from "../plugin-modules.ts";
 import type { Diagnostic, DiagnosticDefinition } from "../diagnostics/index.ts";
 import ss1900 from "../diagnostics/ss1900.ts";
 import {
+  madeNodes,
   isInterfaceDeclaration,
   isTypeAliasDeclaration,
   type ComponentFunction,
@@ -50,6 +51,7 @@ import { checkControls, findControls } from "./controls.ts";
 import { isInFailedCall, spreadFailure } from "./failed.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
+import { problemsOf } from "../ts/elements.ts";
 import { checkLiveProps, checkPassed, explainFollowed, type HeldProps, keepLiveProps, passedTo, type PassSyntax, readLiveProps, resolveProps, setPassive } from "./live-props.ts";
 import { type FieldWork, type ChannelWork, readConsumers, resolveShared, sharedNames } from "./shared.ts";
 import { readStores } from "./stores.ts";
@@ -536,8 +538,8 @@ function strip(component: ComponentWork): ComponentModel {
 // What is asked for is kept, because the steps after it and the other forms of a component ask for the same nodes.
 export function typesOf(work: Work, nodes: readonly Node[], more: () => readonly Node[]): ReadonlyMap<Node, Type> {
   const { fetched, input } = work;
-  if (fetched?.generation === input.session.generation() && nodes.every((node) => fetched.types.has(node))) return fetched.types;
-  const asked = [...new Set([...nodes, ...more()])];
+  if (fetched?.generation === input.session.generation() && nodes.every((node) => fetched.types.has(node) || madeNodes.has(node))) return fetched.types;
+  const asked = [...new Set([...nodes, ...more()])].filter((node) => !madeNodes.has(node));
   const answers = input.session.types(asked);
   const types = new Map(asked.map((node, index) => [node, answers[index] as Type]));
   work.fetched = { generation: input.session.generation(), types };
@@ -674,6 +676,10 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
   };
 }
 
+function reportGiven(work: Work): void {
+  for (const { node, what, why, fix } of problemsOf(work.input.tree)) reportForm(work, node, what, why, fix);
+}
+
 function analyseWork(work: Work): Analysis {
   const { input } = work;
   const finish = (): Analysis => ({
@@ -686,7 +692,7 @@ function analyseWork(work: Work): Analysis {
     for (const step of steps) stage(work, () => step(work));
   };
   work.shared = sharedNames(work);
-  run(findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad);
+  run(reportGiven, findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad);
   run(readLiveProps, readState, readConsumers, readLifecycle, readRefs, checkReserved, checkStyleNames);
   if (liveComponents(work).length === 0) {
     run(() => unfollowedStep(work));

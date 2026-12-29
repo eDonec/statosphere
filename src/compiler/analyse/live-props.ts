@@ -42,6 +42,9 @@ import {
   unwrap,
   walk,
   unwrapAll,
+  type JsxElement,
+  type JsxSelfClosingElement,
+  openingOf,
 } from "../ts/nodes.ts";
 import { assignmentOf, bindingAt, isClientCode, regionOf } from "./classify.ts";
 import type { NameInfo, Names } from "./captures.ts";
@@ -422,9 +425,17 @@ export function ownOf(component: ComponentWork, opening: JsxTagged): HeldProps |
   return spread === undefined ? undefined : heldBy(component, spread);
 }
 
-export const mixOf = (name: string, { local }: StateVariable, value?: string): Mix => {
+// What the build reads for a live prop that a spread of the props holds.
+export function readOfHeld(component: ComponentWork, { base }: HeldProps, state: StateVariable, name: string): { prop: string; text: string } {
+  const prop = component.receives.find((entry) => entry.state === state)?.prop ?? name;
+  return { prop, text: /^[A-Za-z_$][\w$]*$/.test(prop) ? `${base}.${prop}` : `${base}[${JSON.stringify(prop)}]` };
+}
+
+export const mixOf = (component: ComponentWork, own: HeldProps, name: string, value?: string): Mix | undefined => {
+  const state = own.states.get(name);
+  if (state === undefined) return undefined;
   const join = name === "class" ? " " : name === "style" ? ";" : undefined;
-  return { own: local as string, ...(join !== undefined && { join }), ...(value !== undefined && { value }) };
+  return { own: state.local as string, text: readOfHeld(component, own, state, name).text, ...(join !== undefined && { join }), ...(value !== undefined && { value }) };
 };
 
 export interface HeldProps {
@@ -467,7 +478,7 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
   const spreads = opening.attributes.properties.filter(isJsxSpreadAttribute);
   const all = spreads.flatMap((spread) => heldBy(component, spread) ?? []);
   const held = all.find((found) => found.states.size > 0);
-  const own = ownOf(component, opening)?.states;
+  const own = ownOf(component, opening);
   const others = all.filter(({ spread }) => slotUses.get(opening)?.value !== spread.expression);
   const first = reading[0] ?? held?.spread;
   if (first === undefined) return undefined;
@@ -518,15 +529,14 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
       const written = attributes.find((attribute) => jsxAttributeName(attribute) === name);
       if (written !== undefined) checkBefore(work, component, written, spreads);
       const value = written === undefined ? undefined : attributeValue(written);
-      if (value !== undefined) component.syntax.passed.set(value, `prop \`${name}\` of \`<${tag}>\``);
-      return written ?? others.map(({ states }) => states.get(name)).find((state) => state !== undefined) ?? own?.get(name);
+      if (value !== undefined && !isStringLiteral(value)) component.syntax.passed.set(value, `prop \`${name}\` of \`<${tag}>\``);
+      return written ?? others.map(({ states }) => states.get(name)).find((state) => state !== undefined) ?? own?.states.get(name);
     }),
     mixes: own === undefined ? undefined : fact.live.map((name) => {
-      const state = own.get(name);
       const isBoth = attributes.some((attribute) => jsxAttributeName(attribute) === name) || others.some(({ states }) => states.has(name));
-      return state === undefined || !isBoth ? undefined : mixOf(name, state);
+      return isBoth ? mixOf(component, own, name) : undefined;
     }),
-    reads: own === undefined ? 0 : fact.live.reduce((mask, name) => mask | (1 << (own.get(name)?.bit ?? 31)), 0) & ~(1 << 31),
+    reads: own === undefined ? 0 : fact.live.reduce((mask, name) => mask | (1 << (own.states.get(name)?.bit ?? 31)), 0) & ~(1 << 31),
   };
 }
 
@@ -609,6 +619,7 @@ export function keepLiveProps(work: Work, names: Names): void {
     });
     let absent = 0;
     for (const [binding, { control, expression }] of component.syntax.bindingFor) {
+      if (binding.mix !== undefined && ((binding.mask & others) !== 0 || isInBranch(expression))) kept |= binding.mask;
       if (isLoose(binding)) absent |= binding.mask;
       else if (control === true) kept |= binding.mask;
       else if (binding.held !== undefined && ((binding.mask & others) !== 0 || isInBranch(expression))) kept |= binding.mask;
@@ -640,7 +651,10 @@ function nameOf(component: ComponentWork, names: Names, state: StateVariable): N
     return undefined;
   });
   if (found !== undefined) return found;
-  for (const [{ held }, { value }] of component.syntax.bindingFor) if (held !== undefined && held.local === state.local) return value;
+  for (const [{ held, mix }, { value, element }] of component.syntax.bindingFor) {
+    if (held !== undefined && held.local === state.local) return value;
+    if (mix?.own === state.local) return ownOf(component, openingOf(element as JsxElement | JsxSelfClosingElement))?.spread.expression;
+  }
   return undefined;
 }
 

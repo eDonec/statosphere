@@ -57,6 +57,8 @@ export interface Session {
   name(file: string, functions: readonly string[]): void;
   // Which uses in a file give an element that the component adds to.
   give(file: string, places: readonly GivenPlace[]): void;
+  // Takes back what every call of the two above said.
+  forgetUses(): void;
   changed(files: readonly string[], moved?: readonly string[]): void;
   // Gives the text of a module that no file holds, or takes it back; says whether that is new. Such a module has a tree, and types once it is included.
   provide(file: string, module: { text: string; loader: keyof typeof scriptKinds } | undefined): boolean;
@@ -374,6 +376,10 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     name(file, names) {
       if (names.length === 0) functions.delete(file);
       else functions.set(file, names);
+    },
+    forgetUses() {
+      functions.clear();
+      places.clear();
     },
     changed(files, moved = []) {
       if (files.length + moved.length === 0) return;

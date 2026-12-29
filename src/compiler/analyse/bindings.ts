@@ -251,8 +251,9 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const tags = hostNames(work.tags, opening) ?? [];
         const control = oneAnswer(work, opening, (name) => isControl(name, lower), `\`${lower}\` bound to state`);
         if (control === undefined) return;
-        const own = ownOf(component, opening)?.states.get(name);
-        const mix = own === undefined ? undefined : mixOf(name, own);
+        const given = ownOf(component, opening);
+        const own = given?.states.get(name);
+        const mix = given === undefined ? undefined : mixOf(component, given, name);
         if (mix !== undefined && (control || (lower === "style" && isObjectLiteralExpression(unwrap(value))))) {
           refuse(
             work,

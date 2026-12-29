@@ -29,7 +29,7 @@ import {
   SyntaxKind,
 } from "typescript/ast";
 import { showSlots } from "./elements.ts";
-import { calledTags, declarationAround, isHostTag, isJsxElementLike, isNamedAsComponent, significant, unwrapAll, walk } from "./nodes.ts";
+import { calledTags, madeNodes, declarationAround, isHostTag, isJsxElementLike, isNamedAsComponent, significant, unwrapAll, walk } from "./nodes.ts";
 
 const shorthands = new WeakMap<Node, Node>();
 const seen = new WeakSet<SourceFile>();
@@ -63,6 +63,7 @@ export function make(kind: SyntaxKind, at: Node, fields: Loose, children: readon
     ...fields,
   } as unknown as Node;
   for (const child of children) setParent(child, node);
+  madeNodes.add(node);
   return node;
 }
 

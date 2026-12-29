@@ -1,6 +1,13 @@
 import {
   isBinaryExpression,
   isBindingElement,
+  isCallExpression,
+  isIfStatement,
+  isJsxClosingElement,
+  isJsxOpeningElement,
+  isPrefixUnaryExpression,
+  isPropertyAccessExpression,
+  isTypeOfExpression,
   isConditionalExpression,
   isIdentifier,
   isJsxAttribute,
@@ -42,6 +49,7 @@ import {
   restOf,
   significant,
   slotUses,
+  isWrapper,
   unwrapAll,
 } from "./nodes.ts";
 
@@ -145,6 +153,38 @@ function readOf(given: Node, problems: SlotProblem[]): { value: Node; prop: Node
   return undefined;
 }
 
+// Whether a name is only asked for, handed on as an attribute or used as a tag, none of which writes it into the page.
+function isHandled(name: Node): boolean {
+  let node = name;
+  for (let { parent } = node; ; parent = node.parent) {
+    if (groups.has(node) || isJsxAttribute(parent.parent ?? parent) || isJsxOpeningElement(parent) || isJsxSelfClosingElement(parent) || isJsxClosingElement(parent) || isPrefixUnaryExpression(parent) || isTypeOfExpression(parent)) return true;
+    if (isConditionalExpression(parent) && parent.condition === node) return true;
+    if (isIfStatement(parent) && parent.expression === node) return true;
+    if (isCallExpression(parent)) return parent.expression === node || parent.expression.getText() === "Boolean";
+    if (isBinaryExpression(parent)) {
+      const { kind } = parent.operatorToken;
+      if (equalities.has(kind) || (kind === SyntaxKind.AmpersandAmpersandToken && parent.left === node)) return true;
+    }
+    else if (!isWrapper(parent) && !isConditionalExpression(parent)) return false;
+    node = parent;
+  }
+}
+
+function misplaced(fn: Node, prop: string): SlotProblem[] {
+  return identifiersIn(fn).flatMap((id): SlotProblem[] => {
+    const read = isPropertyAccessExpression(id.parent) && id.parent.expression === id ? id.parent : id;
+    if (propAt(read) !== prop || isBindingElement(read.parent) || isHandled(read)) return [];
+    return [{
+      node: read,
+      what: `\`${prop}\` placed as markup in a component that gives it to \`<Slot>\`,`,
+      why: "`<Slot>` adds to the element, and in this second place it would lack what is added.",
+      fix: `Write \`${prop}\` only in \`of\`, and what this place is to show as a prop of its own.`,
+    }];
+  });
+}
+
+const equalities: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.EqualsEqualsToken, SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken]);
+
 // `<Slot of={render} title="a">` is `<render title="a" {...what the given element has}>` for every stage.
 export function showSlots(tree: SourceFile): void {
   if (!/\bSlot\b/.test(tree.text) || !/["']statosphere["']/.test(tree.text)) return;
@@ -174,6 +214,7 @@ export function showSlots(tree: SourceFile): void {
       });
       continue;
     }
+    if (name !== undefined && base !== undefined) problems.push(...misplaced(base.of, name));
     const spread = spreadOf(found.value, of);
     const written = [...opening.attributes.properties.filter((one) => one !== of), spread];
     const attributes = make(SyntaxKind.JsxAttributes, opening.attributes, { properties: written }, written);
@@ -283,7 +324,9 @@ function giveElement(tree: SourceFile, opening: JsxTagged, attributeGiven: JsxAt
   if (children !== undefined && significant(children).length > 0) {
     const fragment = make(SyntaxKind.JsxFragment, node, { children }, [...children]);
     own.push(attribute(ownName("children", prop), node, make(SyntaxKind.JsxExpression, node, { expression: fragment }, [fragment])));
-    undo.push(() => children.forEach((child) => setParent(child, node)));
+    undo.push(() => {
+      for (const child of children) setParent(child, node);
+    });
   }
   elementTags.set(tagName, { whole: node, attributes: [] });
   replace(given, tagName);

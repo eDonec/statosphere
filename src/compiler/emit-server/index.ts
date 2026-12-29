@@ -628,8 +628,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       out.insert(tagText(node), node.getStart());
       return;
     }
-    e.helpers.add("$own");
-    out.insert(`$own(${tagText(node)}, {`);
+    e.helpers.add("$spare");
+    out.insert(`$spare(${tagText(node)}, {`);
     attributes.forEach((attribute, index) => {
       out.insert(index === 0 ? " " : ", ");
       if (isJsxAttribute(attribute)) {

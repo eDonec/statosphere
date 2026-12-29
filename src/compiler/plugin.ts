@@ -410,9 +410,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
 
   const findFollowed = async (): Promise<Site> => {
     const modules = new Map<string, ModulePasses>();
-    for (const path of named.keys()) session.name(path, []);
+    session.forgetUses();
     named.clear();
-    for (const path of shown.keys()) session.give(path, []);
     shown.clear();
     const asked = new Map<string, Promise<boolean>>();
     const isWritten = (path: string): Promise<boolean> => {

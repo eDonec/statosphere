@@ -473,6 +473,8 @@ export interface Binding {
 // What a given element has of its own under the same name. It wins, or for a class or a style given as text stands beside the other.
 export interface Mix {
   own: string;
+  // As in `Binding.held`: what the build reads.
+  text: string;
   join?: " " | ";";
   // The text that a `<Slot>` writes, where that follows nothing.
   value?: string;

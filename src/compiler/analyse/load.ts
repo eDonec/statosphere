@@ -18,6 +18,7 @@ import {
   runeOf,
   type SourceFile,
   walk,
+  slotUses,
 } from "../ts/nodes.ts";
 import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, splitFollowed, usedAsShared } from "./facts.ts";
 import { placeOf } from "./components.ts";
@@ -91,7 +92,7 @@ export function checkLoad(work: Work): void {
       continue;
     }
     if (isFailedTag(work, opening)) continue;
-    if (use !== undefined) {
+    if (use !== undefined && !slotUses.has(opening)) {
       reportForm(work, use, "The `use` attribute on a component", "A behaviour runs on one element, and a component may write any.", `Write it on an element around the component: \`<div ${use.getText()}><${tag} … /></div>\`, or on the element inside \`${tag}\`.`);
     }
     if (load === undefined) continue;

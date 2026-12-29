@@ -5,8 +5,9 @@ export { $anchor, $f, $get, $inner, $o, $p, $rests, $x, createContext, finish, t
 export { $select, $textarea } from "./controls.ts";
 export { $given, $gives, $only, $takes } from "./handlers.ts";
 export { $head } from "./head.ts";
-export { $apart, $as, $at, $bare, $e, $h, $held, $j, $k, $lost, $m, $n, $named, $nl, $own, $r, $slot, $t, $which, $y, Html, type Part, write } from "./html.ts";
+export { $apart, $at, $bare, $e, $h, $held, $j, $k, $lost, $m, $n, $named, $nl, $r, $t, $which, $y, Html, type Part, write } from "./html.ts";
 export { $list, $row, $rows } from "./list.ts";
+export { $as, $slot, $spare } from "./slot.ts";
 export { $s, $w, $without } from "./spread.ts";
 export { $reflects, $store } from "./store.ts";
 export { $c, $d, $from, $island, $l, $maybe, $pick, $q, $v, serialise } from "./serialize.ts";

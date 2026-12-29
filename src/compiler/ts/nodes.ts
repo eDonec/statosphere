@@ -439,6 +439,9 @@ export interface SlotUse {
   base: string | undefined;
 }
 
+// Nodes that no source file holds, which have no type of their own.
+export const madeNodes = new WeakSet<Node>();
+
 export const slotUses = new WeakMap<Node, SlotUse>();
 export const groups = new WeakMap<Node, PropsBase>();
 // The new names of what an object holds that is spread on a given element.

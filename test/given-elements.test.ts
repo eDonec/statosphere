@@ -1,0 +1,140 @@
+import { deepEqual, equal, match, rejects } from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+import { build } from "../src/build/index.ts";
+import { devFiles } from "./helpers/dev-site.ts";
+import { removeSite, writeSite } from "./helpers/site.ts";
+
+const props = `{ render?: JSX.Element; children?: Children } & Omit<JSX.IntrinsicElements["button"], "children">`;
+
+const siteOf = (parts: string, page: string): Record<string, string> => ({
+  ...devFiles,
+  "src/parts.tsx": `import { type Children, Slot } from "statosphere";
+type Props = ${props};
+${parts}
+`,
+  "src/pages/index.tsx": `import * as parts from "../parts.tsx";
+const { Part } = parts;
+${page}
+`,
+});
+
+const plain = `export function Part({ render, children, ...rest }: Props) {
+  return <Slot of={render ?? <button type="button" />} {...rest} data-part>{children}</Slot>;
+}`;
+const live = `export function Part({ render, children, ...rest }: Props) {
+  let on = $state(false);
+  return <Slot of={render ?? <button type="button" />} {...rest} aria-pressed={on} onClick={() => (on = !on)}>{children}</Slot>;
+}`;
+const page = (use: string): string => `export default () => <main>${use}</main>;`;
+
+let count = 0;
+async function built<T>(files: Record<string, string>, read: (root: string, diagnostics: Awaited<ReturnType<typeof build>>["diagnostics"]) => T): Promise<T> {
+  const site = `given-elements-${process.pid}-${count++}`;
+  const root = writeSite(site, { ...files, "src/pages/index.tsx": (files["src/pages/index.tsx"] as string).replace(/import \* as parts from "(.*)";\nconst \{ (.*) \} = parts;/, 'import { $2 } from "$1";') });
+  try {
+    return read(root, (await build({ root })).diagnostics);
+  } finally {
+    removeSite(site);
+  }
+}
+
+const mainOf = (files: Record<string, string>): Promise<string> =>
+  built(files, (root, diagnostics) => {
+    deepEqual(diagnostics, []);
+    return /<main>(.*)<\/main>/s.exec(readFileSync(`${root}/dist/index.html`, "utf8"))?.[1] ?? "";
+  });
+
+describe("an element given to a component that adds to it", () => {
+  const written: readonly [name: string, parts: string, use: string, html: string][] = [
+    ["none", plain, "<Part>a</Part>", `<button data-part="" type="button">a</button>`],
+    ["a plain element", plain, `<Part render={<a href="#x" class="own" />} class="use">a</Part>`, `<a class="own use" data-part="" href="#x">a</a>`],
+    ["an element with its own children", plain, `<Part render={<a href="#x">own</a>}>a</Part>`, `<a data-part="" href="#x">own</a>`],
+    ["an element with a style", plain, `<Part render={<i style="top: 1px" />} style="left: 0">a</Part>`, `<i style="left: 0;top: 1px" data-part="">a</i>`],
+    ["an own attribute that is undefined", plain, `<Part render={<i title={undefined} />} title="use">a</Part>`, `<i title="use" data-part="">a</i>`],
+    ["the default of the parameter", `export function Part({ render = <b title="spare" />, children, ...rest }: Props) {
+  return <Slot of={render} {...rest}>{children}</Slot>;
+}`, "<Part>a</Part>", `<b title="spare">a</b>`],
+    ["a function", plain, `<Part render={(given: object) => <em {...given} id="f" />}>a</Part>`, `<em data-part="" id="f">a</em>`],
+    ["another prop name", `export function Inner({ as, children, ...rest }: Omit<Props, "render"> & { as?: JSX.Element }) {
+  return <Slot of={as ?? <b />} {...rest}>{children}</Slot>;
+}
+export function Part({ render, children }: Props) {
+  return <Inner as={render} title="part">{children}</Inner>;
+}`, `<Part render={<a href="#x" />}>a</Part>`, ""],
+    ["another prop name, with the rest", `export function Inner({ as, children, ...rest }: Omit<Props, "render"> & { as?: JSX.Element }) {
+  return <Slot of={as ?? <b />} {...rest}>{children}</Slot>;
+}
+export function Part({ render, children, ...rest }: Props) {
+  return <Inner as={render} title="part" id={rest.id}>{children}</Inner>;
+}`, `<Part id="p" render={<a href="#x" class="own" />}>a</Part><Part>b</Part>`, `<a title="part" id="p" href="#x" class="own">a</a><b title="part">b</b>`],
+    ["two <Slot>s in a choice of the root", `export function Part({ render, children, href, ...rest }: Props & { href?: string }) {
+  return href ? <Slot of={render ?? <a />} href={href} {...rest}>{children}</Slot> : <Slot of={render ?? <button type="button" />} {...rest}>{children}</Slot>;
+}`, `<Part href="#x">a</Part><Part>b</Part><Part render={<i id="i" />}>c</Part>`, `<a href="#x">a</a><button type="button">b</button><i id="i">c</i>`],
+  ];
+  for (const [name, parts, use, html] of written) {
+    if (html === "") continue;
+    it(`writes ${name}, with no script`, async () => {
+      equal(await mainOf(siteOf(parts, page(use))), html);
+    });
+  }
+
+  const refused: readonly [name: string, parts: string, page: string, message: RegExp, fix: RegExp][] = [
+    ["a choice in `of`", plain.replace(`render ?? <button type="button" />`, `rest.id ? <a href="#x" /> : <button type="button" />`), page("<Part>a</Part>"), /choice between elements in the `of`/, /return rest\.id \? <Slot of=\{<a href="#x" \/>\}/],
+    ["a fragment in `of`", plain.replace(`render ?? <button type="button" />`, "<><b /></>"), page("<Part>a</Part>"), /A fragment in the `of`/, /of=\{render \?\? </],
+    ["no `of`", plain.replace(` of={render ?? <button type="button" />}`, ""), page("<Part>a</Part>"), /`<Slot>` without `of`/, /<Slot of=/],
+    ["a handler on the default", plain.replace(`<button type="button" />`, `<button onClick={() => undefined} />`), page("<Part>a</Part>"), /The handler `onClick` on the element/, /Write it on `<Slot>`/],
+    ["children in the default", plain.replace(`<button type="button" />`, "<button>x</button>"), page("<Part>a</Part>"), /Children on the element/, /Write it on `<Slot>`/],
+    ["a component without the rest", `export function Part({ render }: Props) {\n  return <Slot of={render ?? <b />} title="a" />;\n}`, page("<Part>a</Part>"), /does not take the rest of its props/, /\.\.\.rest/],
+    ["`load` on the given element", live, page(`<Part render={<Part load="idle" />}>a</Part>`), /`load` on the element given as `render`/, /<Part load="idle"/],
+    ["a fragment given", plain, page("<Part render={<><b /></>}>a</Part>"), /A fragment given as `render` to `<Part>`/, /render=\{<a/],
+    ["a choice given", plain, `const x = 1 as number;\n${page(`<Part render={x > 0 ? <a href="#a" /> : <b />}>a</Part>`)}`, /A choice of elements given as `render` to `<Part>`/, /x > 0 \? <Part render=/],
+    ["an element by a name", plain, `const link = <a href="#a" />;\n${page("<Part render={link}>a</Part>")}`, /`link`, a name for an element, given as `render`/, /render=\{<a/],
+    ["a component between that does not take the rest", `${plain.replace("function Part", "function Inner")}
+export function Part({ render, children }: Props) {
+  return <Inner render={render}>{children}</Inner>;
+}`, page(`<Part render={<a href="#x" />}>a</Part>`), /`render`, passed to `<Inner>` by a component that does not take the rest/, /<Inner render=\{render\} \{\.\.\.rest\}>/],
+    ["the prop placed as markup too", plain.replace("{children}</Slot>", "{render}{children}</Slot>"), page(`<Part render={<a href="#x" />}>a</Part>`), /`render` placed as markup/, /only in `of`/],
+  ];
+  for (const [name, parts, text, message, fix] of refused) {
+    it(`refuses ${name}, and says what to write`, async () => {
+      const [found, ...more] = await built(siteOf(parts, text), (_, diagnostics) => diagnostics);
+      equal(found?.code, "SS1900", JSON.stringify(found));
+      match(found?.message ?? "", message);
+      match(found?.fix ?? "", fix);
+      deepEqual(more, []);
+    });
+  }
+
+  const behaviours = (use: string): Record<string, string> => ({
+    ...siteOf(`import focusable from "./focusable.client.ts";
+import hover from "./hover.client.ts";
+export function Button({ children, focusableWhenDisabled, ...rest }: Omit<Props, "render"> & { focusableWhenDisabled?: boolean }) {
+  return <button type="button" {...rest} use={focusableWhenDisabled ? focusable : rest.use}>{children}</button>;
+}
+export function Part({ render, children, openOnHover, ...rest }: Props & { openOnHover?: boolean }) {
+  return <Slot of={render ?? <button type="button" />} {...rest} use={openOnHover ? hover : undefined}>{children}</Slot>;
+}`, ""),
+    "src/hover.client.ts": "export default (_: HTMLElement) => {};\n",
+    "src/focusable.client.ts": "export default (_: HTMLElement) => {};\n",
+    "src/pages/index.tsx": `import focusable from "../focusable.client.ts";\nimport { Button, Part } from "../parts.tsx";\n${page(use)}\n`,
+  });
+
+  it("refuses a behaviour on both, as a trigger that opens on hover and an element with one of its own have", async () => {
+    await rejects(built(behaviours("<Part openOnHover render={<i use={focusable} />}>a</Part>"), () => undefined), /src\/parts\.tsx:\d+:\d+: Both the element in `render` and this `<Slot>` have a behaviour in `use`.*Leave `use` out on one of them/s);
+  });
+
+  it("refuses a behaviour that a component does not put on its element, as `openOnHover` with `focusableWhenDisabled`", async () => {
+    await rejects(built(behaviours("<Part openOnHover render={<Button focusableWhenDisabled />}>a</Part>"), () => undefined), /src\/parts\.tsx:\d+:\d+: This `<Slot>` gives its element a behaviour in `use`.*leave `use` out on one of the two.*\?\? rest\.use/s);
+  });
+
+  it("starts a behaviour of either on the one element", async () => {
+    match(await mainOf(behaviours("<Part openOnHover render={<Button />}>a</Part>")), /^<button type="button" data-c="[^"]+">a<\/button>$/);
+    match(await mainOf(behaviours("<Part render={<Button focusableWhenDisabled />}>a</Part>")), /^<button type="button" data-c="[^"]+">a<\/button>$/);
+    match(await mainOf(behaviours("<Part openOnHover>a</Part>")), /^<button type="button" data-c="[^"]+">a<\/button>$/);
+  });
+
+  it("refuses a component that stands twice on one element", async () => {
+    await rejects(mainOf(siteOf(live, page(`<Part render={<Part render={<a href="#x" />} />}>a</Part>`))), /`Part` stands twice on one element/);
+  });
+});

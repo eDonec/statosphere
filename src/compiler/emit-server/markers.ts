@@ -187,7 +187,7 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
       return;
     }
     const state = component.states.find((s) => s.capture === capture.slot);
-    const held = state && component.bindings.find((binding) => binding.held?.local === state.local)?.held;
+    const held = state && component.bindings.flatMap(({ held, mix }) => [...(held?.local === state.local ? [held] : []), ...(mix !== undefined && mix.own === state.local ? [mix] : [])])[0];
     if (state === undefined) {
       writeCapture(out, helpers, source, capture);
       return;
