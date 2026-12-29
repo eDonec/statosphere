@@ -2,7 +2,7 @@ import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2004, { type MissingPart } from "../compiler/diagnostics/ss2004.ts";
 import type { CspDirectives } from "../config/define.ts";
 import { escapeAttribute } from "../render/html.ts";
-import { scan } from "../render/scan.ts";
+import { scan, type Tag } from "../render/scan.ts";
 import { headToken } from "../render/tokens.ts";
 import { pagePolicy } from "./csp.ts";
 import type { Usage } from "./protocol.ts";
@@ -41,12 +41,16 @@ function stylesFirst({ entry, stylesheets }: FinaliseOptions, html: string): str
   return waits && (stylesheets.length > 0 || linksStylesheet(html)) ? "document.currentScript.remove()" : "";
 }
 
+const linkForm = /<link(?=[\s/])(?:"[^"]*"|'[^']*'|[^>"'])*>/gi;
+
+function isStylesheetLink({ name, attributes, inert, within }: Tag): boolean {
+  const rel = (attributes.get("rel") ?? "").toLowerCase().split(/\s+/);
+  return name === "link" && rel.includes("stylesheet") && !rel.includes("alternate") && !inert && within.every((outer) => outer.name !== "noscript");
+}
+
 function linksStylesheet(html: string): boolean {
-  if (!/stylesheet/i.test(html)) return false;
-  return scan(html).tags.some(({ name, attributes, inert, within }) => {
-    const rel = (attributes.get("rel") ?? "").toLowerCase().split(/\s+/);
-    return name === "link" && rel.includes("stylesheet") && !rel.includes("alternate") && !inert && within.every((outer) => outer.name !== "noscript");
-  });
+  if (!(html.match(linkForm) ?? []).some((link) => /stylesheet/i.test(link))) return false;
+  return scan(html, isStylesheetLink).tags.some(isStylesheetLink);
 }
 
 function atEndOfBody(html: string, text: string): string {

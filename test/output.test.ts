@@ -904,7 +904,8 @@ describe("the page entry, preloads and script bytes", () => {
     const own = '<link href="/own.css" rel="preload StyleSheet">';
     assert.ok(pageWith([], "entry", own).endsWith(waits));
     assert.ok(pageWith([], "entry", "", "</body></html>", own).endsWith(waits));
-    for (const head of ['<link rel="alternate stylesheet" href="/a.css">', '<link rel="preload" as="style" href="/a.css">', `<noscript>${own}</noscript>`, `<template>${own}</template>`, `<!--${own}-->`, `<script>"${own.replaceAll('"', "'")}"</script>`]) {
+    assert.ok(pageWith([], "entry", `<!--${own}--><link title="a > b" rel="stylesheet" href="/own.css">`).endsWith(waits));
+    for (const head of ['<link rel="alternate stylesheet" href="/a.css">', '<link rel="preload" as="style" href="/a.css">', `<noscript>${own}</noscript>`, `<template>${own}</template>`, `<!--${own}-->`, `<meta content='${own}'>`, '<style>@import "/a.css";</style>', `<script>"${own.replaceAll('"', "'")}"</script>`]) {
       assert.doesNotMatch(pageWith([], "entry", head), /currentScript/, head);
     }
     assert.doesNotMatch(pageWith([], undefined, own), /currentScript/);
