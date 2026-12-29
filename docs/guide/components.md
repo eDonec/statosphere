@@ -114,21 +114,4 @@ export function Toggle({ as: Tag = Button, children }: { as?: typeof Button | "a
 }
 ```
 
-Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source.
-
-## Let the user choose the element
-
-```tsx
-import type { Children } from "statosphere";
-
-type Given = { children?: Children; "aria-pressed"?: boolean; onClick?: () => void };
-
-const Button = ({ children, ...rest }: Given) => <button {...rest}>{children}</button>;
-
-export function Toggle({ as: Tag = Button, children }: { as?: typeof Button | "a"; children?: Children }) {
-  let on = $state(false);
-  return <Tag aria-pressed={on} onClick={() => (on = !on)}>{children}</Tag>;
-}
-```
-
 Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source. A function works too: `return render({ ...rest, "aria-pressed": on, children })`, given as `render={(props) => <a {...props} />}`.

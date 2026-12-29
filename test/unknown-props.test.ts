@@ -5,7 +5,7 @@ import { devFiles } from "./helpers/dev-site.ts";
 import { writeSite } from "./helpers/site.ts";
 import { items, page } from "./helpers/unknown-props.ts";
 
-const from: Record<string, string> = { Field: "holder", Holder: "holder", Reader: "holder", Hearing: "holder", Counted: "counted", Listed: "listed", Told: "told", Over: "over", Item: "item", Pair: "pair", Keyed: "keyed", Shown: "shown", Loose: "loose", Through: "through" };
+const from: Record<string, string> = { Field: "holder", Holder: "holder", Reader: "holder", Hearing: "holder", Counted: "counted", Listed: "listed", Told: "told", Over: "over", Item: "item", Pair: "pair", Keyed: "keyed", Shown: "shown", Loose: "loose", Through: "through", Made: "made", Saying: "made", Around: "made" };
 const built = async (name: string, files: Record<string, string>) => {
   const result = await build({ root: writeSite(`unknown-${name}`, { ...devFiles, ...items, ...files }) });
   return result.diagnostics.map(({ code, file, message }) => ({ at: `${code} ${file}`, message }));
@@ -31,6 +31,9 @@ describe("a prop declared unknown", () => {
       ["date", `${n} const own = $derived(new Date(n));`, "<Told value={own} />", /`Date/],
       ["passed-on", `${n} const own = $derived(new Date(n));`, "<Over value={own} />", /`Date/],
       ["beside", n, "<Counted value={new Date(0)} count={n} /><Counted value={n} count={n} />", /`Date`/],
+      ["computed", `${n} const own = $derived(new Date(n));`, "<Made value={own} />", /`Date/],
+      ["called", `${n} const own = $derived(new Date(n));`, "<Saying value={own} />", /`Date/],
+      ["computed-inside", `${n} const own = $derived(new Date(n));`, "<Around value={own} />", /`Date/],
       ["array", `${n} const own = $derived([new Date(n)]);`, "<Listed values={own} />", /`Date/],
       ["field", `${n} const own = $derived(new Date(n));`, "<Holder value={own}><Hearing /></Holder>", /`Date/],
       ["field-read", `${n} const own = $derived(new Date(n));`, "<Holder value={own}><Reader /></Holder>", /`Date/],

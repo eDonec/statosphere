@@ -2,6 +2,11 @@ const keyOf = "const keyOf = (value: unknown): string => (typeof value === \"obj
 
 export const items: Record<string, string> = {
   "src/item.tsx": `${keyOf}\nexport const Item = ({ value = null }: { value?: unknown }) => <p class="item" data-key={keyOf(value)}>item</p>;`,
+  "src/made.tsx": `${keyOf}
+export const Made = ({ value }: { value: unknown }) => { const text = keyOf(value); return <p>{text}</p>; };
+export const Saying = ({ value }: { value: unknown }) => { const say = (): string => keyOf(value); return <p>{say()}</p>; };
+export const Around = ({ value }: { value: unknown }) => <section><Made value={value} /></section>;
+`,
   "src/told.tsx": `${keyOf}
 export const Told = ({ value }: { value?: unknown }) => {
   let told = $state("");

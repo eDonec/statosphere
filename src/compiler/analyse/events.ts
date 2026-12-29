@@ -136,6 +136,11 @@ function refuseOtherNames(work: Work, component: ComponentWork, names: Names): v
     if (own?.kind === "function" && own.fn.client) {
       const name = jsxAttributeName(node);
       if (pushedName(work, component, names, node) !== undefined) return undefined;
+      const opening = node.parent.parent as JsxTagged;
+      if (factOf(work, opening)?.calls.includes(name) === true && changesState(component, names, own.fn.fn)) {
+        attempt(() => refuseChanges(work, given as Node, name, jsxTagName(opening)));
+        return undefined;
+      }
       reportForm(
         work,
         node,
@@ -172,6 +177,16 @@ function isSettled(work: Work, names: Names, attribute: JsxAttribute, value: Nod
   return settled;
 }
 
+function refuseChanges(work: Work, value: Node, prop: string, tag: string): never {
+  refuse(
+    work,
+    value,
+    `A function that changes state, given as \`${prop}\` to \`<${tag}>\`,`,
+    `The build calls \`${prop}\` too, to write the first HTML, and has no state to change.`,
+    `Give it under a name for an event, \`on${prop.charAt(0).toUpperCase()}${prop.slice(1)}\`, which only the browser calls.`,
+  );
+}
+
 // The build calls a function under another name than `on*` as well, to write the first HTML.
 function checkFunction(work: Work, component: ComponentWork, names: Names, attribute: JsxAttribute, value: Node): void {
   const opening = attribute.parent.parent as JsxTagged;
@@ -179,15 +194,7 @@ function checkFunction(work: Work, component: ComponentWork, names: Names, attri
   const inner = unwrap(value);
   const own = isIdentifier(inner) ? names.get(inner)?.own : undefined;
   const body = own?.kind === "function" ? own.fn.fn : value;
-  if (changesState(component, names, body)) {
-    refuse(
-      work,
-      value,
-      `A function that changes state, given as \`${prop}\` to \`<${tag}>\`,`,
-      `The build calls \`${prop}\` too, to write the first HTML, and has no state to change.`,
-      `Give it under a name for an event, \`on${prop.charAt(0).toUpperCase()}${prop.slice(1)}\`, which only the browser calls.`,
-    );
-  }
+  if (changesState(component, names, body)) refuseChanges(work, value, prop, tag);
   const load = findJsxAttribute(opening, "load");
   const strategy = load === undefined ? undefined : attributeValue(load);
   if (strategy !== undefined && isStringLiteral(strategy) && strategy.text === "eager") {

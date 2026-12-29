@@ -388,23 +388,27 @@ function writePart({ out, component, source, list, gated }: Fill, binding: Bindi
   const [given, next] = [`$a${part.marker}`, `$f${part.marker}`];
   const followed = gated ? props.filter(({ mask }) => follows(list, mask)) : [];
   const kept = (prop: Binding): string => `$v${list.bindings.indexOf(prop)}`;
+  const writeGiven = ({ target, expression }: Binding): void => {
+    if (target.kind === "part" && target.text !== undefined) out.insert(target.text);
+    else copyCode(out, component, source, expression);
+  };
   const inner = followed.length > 0 ? depth + indent : depth;
   if (followed.length > 0) {
     out.insert(`${depth}if ($now < 0`);
     for (const prop of followed) {
       out.insert(` | ${kept(prop)} !== (${kept(prop)} = `);
-      copyCode(out, component, source, prop.expression);
+      writeGiven(prop);
       out.insert(")");
     }
     out.insert(") {\n");
   }
   out.insert(`${inner}const ${given} = { ${part.literals.map(({ name, text }) => `${keyOf(name)}: ${text}, `).join("")}`);
   props.forEach((prop, at) => {
-    const { target, expression } = prop;
+    const { target } = prop;
     if (target.kind !== "part" || target.prop === undefined) return;
     out.insert(`${at === 0 ? "" : ", "}${keyOf(target.prop)}: `);
     if (followed.includes(prop)) out.insert(kept(prop));
-    else copyCode(out, component, source, expression);
+    else writeGiven(prop);
   });
   const started = part.started ? `, $kept${list.marker}, $row${part.consumes ? ", $root" : ""}` : "";
   out.insert(` };\n${inner}${next} ? ${next}(${given}) : (${next} = ${part.local}(${element}, ${given}${started}));\n`);
