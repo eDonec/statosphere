@@ -496,10 +496,13 @@ export function keepLiveProps(work: Work, names: Names): void {
       const found = bindingAt(component, region.expression, id);
       return found !== undefined && (found.list !== undefined || found.clientList !== undefined || found.inRow !== undefined || found.control === true || (found.reads & others) !== 0);
     };
+    // With no code of its own that runs, a function is called only from what a delivery writes, when the props have come.
+    const quiet = component.derived.length + component.lists.length + component.projections.length + component.handlers.length + component.effects.length + component.clients.length + component.resources.length + component.refs.length + component.channels.length + component.gives.length === 0 && live.length === component.states.length;
+    const isAwaited = (id: Node): boolean => quiet && component.syntax.bodyFunctions.some(({ client, statement }) => client && contains(statement, id));
     let kept = 0;
     ownNodes(component.fn, (node) => {
       const own = names.get(node)?.own;
-      if (own === undefined || !early(node)) return undefined;
+      if (own === undefined || !early(node) || isAwaited(node)) return undefined;
       if (own.kind === "state") kept |= 1 << own.state.bit;
       if (own.kind === "derived") kept |= own.derived.mask;
       if (own.kind === "function") kept |= own.fn.reads;

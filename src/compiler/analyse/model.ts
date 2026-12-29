@@ -345,6 +345,8 @@ export interface DerivedRead {
 
 export interface ClientFunction {
   name: string;
+  // The states it reads, also through what it calls.
+  reads: number;
   declaration: Range;
   keyword: string | undefined;
   values: readonly { range: Range; shorthand: boolean }[];

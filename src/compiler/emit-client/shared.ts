@@ -244,13 +244,20 @@ export function receivesInPlace(component: ComponentModel): boolean {
   return component.passive && component.channels.length === 0 && !readsLater(component) && component.conditionals.every(({ each }) => each === "one") && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
 }
 
+// The functions of the component stand before `$receive`, outside the scope of the names it takes.
+const isReadOutside = ({ clientFunctions }: ComponentModel, { bit }: StateVariable): boolean => clientFunctions.some(({ reads }) => (reads & (1 << bit)) !== 0);
+
 // JSON has no `undefined`, which the default of a prop needs.
 const isPassedOn = (component: ComponentModel, { local }: StateVariable): boolean => local !== undefined && component.bindings.some(({ held, target }) => held?.local === local && target.kind === "pass");
 
 export function writeLiveState(out: Splice, component: ComponentModel): void {
-  if (receivesInPlace(component)) return;
+  const inPlace = receivesInPlace(component);
   for (const { state } of component.receives) {
-    if (state === undefined) continue;
+    if (state === undefined || (inPlace && !isReadOutside(component, state))) continue;
+    if (inPlace) {
+      out.insert(`${indent}let ${localOf(state)};\n`, state.declaration.start);
+      continue;
+    }
     const start = state.capture === undefined ? (hasDirty(component) ? " = $root" : "") : ` = $p${state.capture}${isPassedOn(component, state) ? " ?? void 0" : ""}`;
     out.insert(`${indent}let ${localOf(state)}${start};\n`, state.declaration.start);
   }
@@ -278,19 +285,23 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
   if (receives.every(({ state }) => state === undefined)) return;
   const inPlace = receivesInPlace(component);
   const two = indent.repeat(2);
+  // A condition in the same body has `$n0` for the side that comes next.
+  const taken = (state: StateVariable, slot: number): string => (!inPlace ? `$n${slot}` : isReadOutside(component, state) ? `$g${slot}` : localOf(state));
   const last = receives.reduce((found, { state }, slot) => (state === undefined ? found : slot), 0);
   out.insert(`${indent}$receive(${linkOf(component)}, ([`);
   receives.slice(0, last + 1).forEach(({ state, fallback }, slot) => {
     if (slot > 0) out.insert(", ");
     if (state === undefined) return;
-    out.insert(inPlace ? localOf(state) : `$n${slot}`);
+    out.insert(taken(state, slot));
     if (fallback === undefined) return;
     out.insert(" = ");
     out.copy(fallback.start, fallback.end);
   });
   out.insert(takesNodes(component) ? "], [$node = $root, $more] = $root.childNodes) => {\n" : "]) => {\n");
-  if (inPlace) writeBlocks(out, component, source, component.flush.blocks, "$mask", two);
-  else {
+  if (inPlace) {
+    for (const [slot, { state }] of receives.entries()) if (state !== undefined && isReadOutside(component, state)) out.insert(`${two}${localOf(state)} = ${taken(state, slot)};\n`);
+    writeBlocks(out, component, source, component.flush.blocks, "$mask", two);
+  } else {
     receives.forEach(({ state }, slot) => {
       if (state === undefined) return;
       const local = localOf(state);

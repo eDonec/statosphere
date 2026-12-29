@@ -894,6 +894,7 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       const keyword = keywordOf(fn.statement);
       component.clientFunctions.push({
         name: fn.name,
+        reads: fn.reads,
         declaration: rangeOf(keyword === undefined ? fn.statement : fn.declaration),
         keyword,
         values: [],
