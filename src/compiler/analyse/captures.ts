@@ -487,6 +487,15 @@ function idsIn(work: Work, component: ComponentWork): Found[] {
   });
 }
 
+// Whether the build called the function that a use gives, or the browser writes the text.
+function writtenIn(component: ComponentWork): Found[] {
+  return component.syntax.bindings.flatMap(({ written }): Found[] => {
+    if (written === undefined) return [];
+    const range = rangeOf(written.test);
+    return [{ first: range.start, node: undefined, capture: { scope: "instance", element: undefined, expression: range, reads: [], offset: range.start, shape: "general", pick: undefined, optional: false, built: true, written: written.side } }];
+  });
+}
+
 // Client code that reads the array behind a source the build cuts would get a second copy of it, with the rows left out.
 function checkPartialRead(work: Work, names: Names, partial: readonly Identifier[], id: Identifier): void {
   const name = names.get(id);
@@ -625,7 +634,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     }
   }
 
-  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built), ...idsIn(work, component)];
+  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built), ...idsIn(work, component), ...writtenIn(component)];
   for (const [state, argument] of syntax.initials) {
     if (isLiteralInitialiser(argument) || isUndefined(names, argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
     const variable = envIn(component, names, argument, new Set());

@@ -91,20 +91,40 @@ const hasSetter = ({ fields }: Channel): boolean => fields.some(({ state }) => s
 
 export const storesValues = (component: ComponentModel): boolean => component.channels.some((channel) => channel.kind === "provider" && hasSetter(channel));
 
+// A value that is made again only when a state it reads has changed, also for a read between a change and its flush.
+export function writeKeyed(out: Splice, component: ComponentModel, name: string, mask: number, from: number, write: () => void): void {
+  const sources = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0).map(({ name: read, local, origin }, at) => ({ key: `$k${at}_${name}`, read: origin === "context" ? read.replace(".", "?.") : (local ?? read) }));
+  out.insert(`${indent}let ${[`$c_${name}`, ...sources.map(({ key }) => key)].join(", ")};\n`, from);
+  const same = sources.length === 0 ? "" : `(${sources.map(({ key, read }) => `Object.is(${key}, ${key} = ${read})`).join(" & ")}) && `;
+  out.insert(`${indent}const $d_${name} = () => (${same}$c_${name} || ($c_${name} = [`);
+  write();
+  out.insert("]))[0];\n");
+}
+
 export function writeProviders(out: Splice, component: ComponentModel, source: string): void {
   const provided = component.channels.map((channel, at) => ({ ...channel, at })).filter(({ kind }) => kind === "provider");
   if (provided.length === 0) return;
   const two = indent.repeat(2);
   const dirty = hasDirty(component);
   for (const { at } of provided) out.insert(`${indent}const $y${at} = new Set(${heard(component).includes(component.channels[at] as Channel) ? "[$flush]" : ""});\n`);
+  for (const { id, fields } of provided) {
+    for (const { name, value, mask, fresh } of fields) {
+      if (fresh === undefined || value === undefined) continue;
+      writeKeyed(out, component, `${id}_${name}`, mask, value.start, () => {
+        copyCode(out, component, source, value);
+        if (fresh === "named") out.insert(".bind()");
+      });
+    }
+  }
   out.insert(`${indent}$provide($root, {\n`);
   for (const { id, fields, at } of provided) {
     const stores = fields.some(({ state }) => state !== undefined);
     out.insert(`${two}${id}: ${stores ? "$store(" : ""}{\n`);
-    for (const { name, state, value } of fields) {
+    for (const { name, state, value, fresh } of fields) {
       if (value !== undefined) {
         out.insert(`${two}${indent}get ${name}() { return `, value.start);
-        copyCode(out, component, source, value);
+        if (fresh === undefined) copyCode(out, component, source, value);
+        else out.insert(`$d_${id}_${name}()`);
         out.insert("; },\n");
       }
       if (state === undefined) continue;

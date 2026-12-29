@@ -59,14 +59,21 @@ export function isFirstValue(declaration: VariableDeclaration): boolean {
 }
 
 // Whether a value comes from a prop that a parent makes follow state, which has none yet where the build hides the component.
-export function readsFollowed(node: Node, isFollowed: (prop: string) => boolean, seen: ReadonlySet<Node> = new Set()): boolean {
+export function readsFollowed(node: Node, isFollowed: (prop: string) => boolean): boolean {
+  return readsSource(node, (id, source) => {
+    const prop = isParameterDeclaration(source) ? (propAt(id) ?? propAt(id.parent)) : "";
+    return prop === undefined || (prop !== "" && isFollowed(prop));
+  });
+}
+
+// Whether a value comes, by itself or through the constants it is made of, from a parameter of the component or a `$use` that passes the test.
+export function readsSource(node: Node, test: (id: Identifier, source: Node) => boolean, seen: ReadonlySet<Node> = new Set()): boolean {
   return identifiersIn(node).some((id) => {
     const found = declarationAround(id);
     if (found === undefined || seen.has(found)) return false;
-    if (isVariableDeclaration(found)) return found.initializer !== undefined && readsFollowed(found.initializer, isFollowed, new Set([...seen, found]));
-    if (!isParameterDeclaration(found) || !isComponentFunction(found.parent, { pageModule: true })) return false;
-    const prop = propAt(id) ?? propAt(id.parent);
-    return prop === undefined || isFollowed(prop);
+    if (isVariableDeclaration(found) && found.initializer !== undefined && runeOf(unwrap(found.initializer)) === "$use") return test(id, found);
+    if (isVariableDeclaration(found)) return found.initializer !== undefined && readsSource(found.initializer, test, new Set([...seen, found]));
+    return isParameterDeclaration(found) && isComponentFunction(found.parent, { pageModule: true }) && test(id, found);
   });
 }
 
@@ -91,7 +98,7 @@ function isOwnRead(id: Identifier): boolean {
       const name = jsxAttributeName(node);
       const isHost = isHostTag(node.parent.parent as JsxTagged);
       if (!isHost && !(own === true && isHandlerProp(name))) return false;
-      if (own === undefined && ["key", "load", "ref", "use", "value", "checked"].includes(name.toLowerCase())) return false;
+      if (own === undefined && ["key", "load", "ref", "value", "checked"].includes(name.toLowerCase())) return false;
       own ??= true;
     } else if (isJsxExpression(node) && own === undefined) {
       if (isJsxAttribute(node.parent)) continue;

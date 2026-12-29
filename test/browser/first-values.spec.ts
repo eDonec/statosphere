@@ -181,7 +181,7 @@ function Value({ children, ...props }: Omit<JSX.IntrinsicElements["span"], "chil
 }
 function Moving() {
   let value = $state<number | null>(50);
-  return <section><button type="button" onClick={() => (value = value === null ? 10 : value + 1)}>more</button><Progress value={value}><Value id="moving" /></Progress></section>;
+  return <section><button type="button" onClick={() => (value = value === null ? 10 : value + 1)}>more</button><Progress value={value}><Value id="moving" /></Progress><Progress value={3}><Value id="beside" title={\`at-\${value}\`}>{(text) => \`in all \${text}\`}</Value></Progress></section>;
 }
 function Bare() {
   let value = $state(1);
@@ -203,6 +203,8 @@ for (const kind of kinds) {
       await expect(page.locator("#moving")).toHaveText("51%");
       await expect(page.locator(".bar").first()).toHaveAttribute("aria-valuenow", "51");
       await expect(page.locator("#own")).toHaveText("3% of 3");
+      await expect(page.locator("#beside")).toHaveText("in all 3%");
+      await expect(page.locator("#beside")).toHaveAttribute("title", "at-51");
       if (kind === "build") for (const id of ["own", "none", "still"]) await expect(page.locator(`#${id}`)).not.toHaveAttribute("data-c");
     });
   });
@@ -363,6 +365,119 @@ for (const kind of kinds) {
       expect(await shown()).toEqual(expected("a"));
       await page.locator("#handler").click();
       expect(await shown()).toEqual(expected("z"));
+    });
+  });
+}
+
+const calledPage = `type Told = (value: string) => string;
+function Share({ id, value, label, children }: { id: string; value: number; label?: string; children?: Told }) {
+  const text = $derived(\`\${value}%\`);
+  return <b id={id} title={label}>{children ? children(text) : text}</b>;
+}
+function Mid({ children, ...props }: { id: string; value: number; label?: string; children?: Told }) {
+  return <p><Share {...props}>{children}</Share></p>;
+}
+function Tone({ id, tone }: { id: string; tone?: string }) {
+  return <p id={id} data-given={tone !== undefined}><input value={tone} aria-label={id} /></p>;
+}
+function Demo() {
+  let n = $state(1);
+  let label = $state("a");
+  return (
+    <section>
+      <button type="button" id="more" onClick={() => { n += 1; label += "x"; }}>more</button>
+      <Share id="moving" value={n} />
+      <Share id="fixed" value={5} label={label}>{(text) => \`of \${text}\`}</Share>
+      <Mid id="mid-moving" value={n} />
+      <Mid id="mid-fixed" value={6} label={label}>{(text) => \`of \${text}\`}</Mid>
+      {n > 1 && <p><Share id="late" value={7} label={label}>{(text) => \`of \${text}\`}</Share></p>}
+      {n > 1 && <div><Mid id="mid-late" value={8} label={label}>{(text) => \`of \${text}\`}</Mid></div>}
+      <Tone id="tone" tone={label} />
+      <Tone id="free" />
+    </section>
+  );
+}
+export default function Page() {
+  return <main><Demo /></main>;
+}
+`;
+
+for (const kind of kinds) {
+  test(`the text that a given function made stays while the rest of its component follows, in a ${kind}`, async ({ page }) => {
+    await onSite("called-props", kind, page, calledPage, async () => {
+      const fixed = async (label: string): Promise<void> => {
+        for (const [id, text] of [["fixed", "of 5%"], ["mid-fixed", "of 6%"], ...(label === "a" ? [] : [["late", "of 7%"], ["mid-late", "of 8%"]])] as [string, string][]) {
+          await expect(page.locator(`#${id}`)).toHaveText(text);
+          await expect(page.locator(`#${id}`)).toHaveAttribute("title", label);
+        }
+      };
+      await expect(page.locator("#free")).not.toHaveAttribute("data-given");
+      for (const [n, label] of [[1, "a"], [2, "ax"], [3, "axx"]] as const) {
+        if (n > 1) await page.locator("#more").click();
+        await fixed(label);
+        for (const id of ["moving", "mid-moving"]) await expect(page.locator(`#${id}`)).toHaveText(`${n}%`);
+        await expect(page.locator("#tone input")).toHaveValue(label);
+        await expect(page.locator("#tone")).toHaveAttribute("data-given", "");
+        await expect(page.locator("#free")).not.toHaveAttribute("data-given");
+      }
+    });
+  });
+}
+
+const fieldPage = `const List = $context<{ items: string[]; textOf: (word: string) => string; named: (word: string) => string }>({ items: [], textOf: String, named: String });
+function Text() {
+  const { textOf } = $use(List);
+  return <p id="text">{textOf("a")}</p>;
+}
+function Named() {
+  const list = $use(List);
+  const both = $derived(list.named("b") + list.items.length);
+  return <p id="named" title={both}>{both}</p>;
+}
+function Effect() {
+  const { items, textOf } = $use(List);
+  let seen = $state("");
+  $effect(() => {
+    seen = items.map(textOf).join(" ");
+  });
+  return <p id="effect"><b>{items.join("")}</b> <output>{seen}</output></p>;
+}
+function Hand() {
+  const list = $use(List);
+  let log = $state("-");
+  return <button type="button" id="hand" onClick={() => (log = list.textOf("h"))}>{log}</button>;
+}
+function Demo() {
+  let n = $state(1);
+  const named = (word: string): string => word + n;
+  return (
+    <List.Provider value={{ items: ["x", "y", "z"].filter((_, at) => at < n), textOf: (word) => word + n, named }}>
+      <section>
+        <button type="button" id="more" onClick={() => (n += 1)}>more</button>
+        <Text /><Named /><Effect /><Hand />
+      </section>
+    </List.Provider>
+  );
+}
+export default function Page() {
+  return <main><Demo /></main>;
+}
+`;
+
+for (const kind of kinds) {
+  test(`a function and a new object in a context follow the state they read, in a ${kind}`, async ({ page }) => {
+    await onSite("fields", kind, page, fieldPage, async () => {
+      for (const n of [1, 2, 3]) {
+        if (n > 1) await page.locator("#more").click();
+        const items = ["x", "y", "z"].slice(0, n);
+        await expect(page.locator("#text")).toHaveText(`a${n}`);
+        await expect(page.locator("#named")).toHaveText(`b${n}${n}`);
+        await expect(page.locator("#named")).toHaveAttribute("title", `b${n}${n}`);
+        await expect(page.locator("#effect b")).toHaveText(items.join(""));
+        await expect(page.locator("#effect output")).toHaveText(items.map((item) => `${item}${n}`).join(" "));
+        await page.locator("#hand").click();
+        await expect(page.locator("#hand")).toHaveText(`h${n}`);
+      }
     });
   });
 }

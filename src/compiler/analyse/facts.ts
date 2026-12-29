@@ -1,5 +1,10 @@
 import {
   type BindingElement,
+  isHandlerProp,
+  jsxAttributeName,
+  isPropertyAssignment,
+  isShorthandPropertyAssignment,
+  isFunctionDeclaration,
   isStringLiteral,
   isVariableDeclaration,
   declarationAround,
@@ -31,6 +36,7 @@ import {
   jsxOpenings,
   givesComponents,
   isIdentifier,
+  isBindingElement,
   isImportDeclaration,
   jsxTagName,
   topLevelNames,
@@ -48,7 +54,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { isLiveNode } from "./first.ts";
-import { ownNodes } from "./components.ts";
+import { isFunctionLike, ownNodes } from "./components.ts";
 import { formsOf, handsOf, heldBy, type HeldValues, isHeldTag, rootedLeaves } from "./forms.ts";
 import type { ContextMoves, Follow, SitePasses } from "./passes.ts";
 import type { TagValues } from "./index.ts";
@@ -73,6 +79,8 @@ export interface ComponentFact {
   shared: boolean;
   built: boolean;
   late: boolean;
+  // The props that hold a function which the build calls, there or in a component that is handed it.
+  calls: readonly string[];
   rootless: boolean;
   hollow: boolean;
   // How many forms it has, where it chooses its root in the build.
@@ -116,7 +124,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type OwnComponent = Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "rootless" | "hollow" | "forms" | "ends" | "ids"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
+type OwnComponent = Omit<ComponentFact, "calls" | "file" | "live" | "handlers" | "late" | "rootless" | "hollow" | "forms" | "ends" | "ids"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
 
 type Own = RefusedFact | FunctionFact | OwnComponent | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
@@ -190,6 +198,44 @@ export function consumedBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlyS
     return undefined;
   });
   return found;
+}
+
+// Of the fields a component reads, those that it reads in a pass over the page, and not in a handler alone.
+export function writtenBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlySet<string>> {
+  const found = new Map<string, Set<string>>();
+  walk(fn, (node) => {
+    const [argument] = runeOf(node) === "$use" && isCallExpression(node) ? node.arguments : [];
+    if (argument === undefined || !isIdentifier(argument)) return undefined;
+    const name = isVariableDeclaration(node.parent) ? node.parent.name : undefined;
+    const fields = found.get(argument.text) ?? new Set<string>();
+    found.set(argument.text, fields);
+    if (name === undefined) {
+      fields.add("*");
+      return undefined;
+    }
+    for (const id of identifiersIn(fn)) {
+      if (id.parent === name || id === name || (isBindingElement(id.parent) && id.parent.name === id) || declarationAround(id) !== node.parent || !isWritten(fn, id)) continue;
+      const elements = isObjectBindingPattern(name) ? name.elements.filter((element) => element.name !== undefined && isIdentifier(element.name) && element.name.text === id.text) : undefined;
+      for (const field of elements?.map(patternField) ?? fieldRead(id) ?? []) fields.add(field);
+    }
+    return undefined;
+  });
+  return found;
+}
+
+function isWritten(fn: ComponentFunction, id: Node, seen: ReadonlySet<Node> = new Set()): boolean {
+  for (let node = id; node !== fn; node = node.parent) {
+    const { parent } = node;
+    if (isJsxAttribute(parent) && (isHandlerProp(jsxAttributeName(parent)) || ["ref", "use"].includes(jsxAttributeName(parent)))) return false;
+    if (isPropertyAssignment(parent) && parent.initializer === node && isIdentifier(parent.name) && isHandlerProp(parent.name.text)) return false;
+    if (isShorthandPropertyAssignment(parent) && isIdentifier(parent.name) && isHandlerProp(parent.name.text)) return false;
+    if (isCallExpression(parent) && parent.expression !== node && runeOf(parent) === "$client") return false;
+    const name = isFunctionDeclaration(node) ? node.name : isFunctionLike(node) && isVariableDeclaration(parent) ? parent.name : undefined;
+    if (name === undefined || !isIdentifier(name)) continue;
+    const declared = name.parent;
+    return !seen.has(declared) && identifiersIn(fn).some((read) => read !== name && read.text === name.text && declarationAround(read) === declared && isWritten(fn, read, new Set([...seen, declared])));
+  }
+  return true;
 }
 
 export const patternFields = (name: Node): string[] => (isObjectBindingPattern(name) ? name.elements.map(patternField) : ["*"]);
@@ -420,7 +466,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact, local);
     };
     const shared = fact.shared || fact.contexts.some(({ name, fields }) => fields.some((field) => fieldPlace(movesOf?.(from, name), field) !== undefined)) || uses.some(reads((read, local) => makesLive(read, fact.consumes.get(local))));
-    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, rootless: place?.rootless === true, hollow: place?.hollow === true, ends: place?.ends === true, ids: place?.ids === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
+    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), rootless: place?.rootless === true, hollow: place?.hollow === true, ends: place?.ends === true, ids: place?.ids === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);

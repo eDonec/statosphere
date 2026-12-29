@@ -292,6 +292,14 @@ describe("what a build refuses in use and load", () => {
     );
   });
 
+  const first = (use: string, given: string): string => `import spin from "../spin.client.ts";\nfunction Leaf({ n }: { n: number }) {\n  let first = $state(n);\n  return <div title={String(n)}><p use={spin.with({ n: ${given} })}>x</p></div>;\n}\nfunction App() {\n  let n = $state(3);\n  return <section onClick={() => (n += 1)}>${use}</section>;\n}`;
+
+  test("a prop that follows state, where the first value of it is one of the build", async () => {
+    assert.equal(await failure("behaviour-follows", first("<Leaf n={n} />", "n"), "<App />"), "SS1900 src/pages/index.tsx");
+    assert.equal(await failure("behaviour-first", first("<Leaf n={n} />", "first"), "<App />"), "");
+    assert.equal(await failure("behaviour-late", first("{n > 3 && <Leaf n={n} />}", "first"), "<App />"), "SS1900 src/pages/index.tsx");
+  });
+
   test("props JSON cannot hold", async () => {
     assert.equal(await failure("behaviour-props", 'import spin from "../spin.client.ts";', "<p use={spin.with({ n: Number.NaN })} />"), "SS2020 src/pages/index.tsx");
   });

@@ -1,7 +1,9 @@
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
+import ss2070 from "../compiler/diagnostics/ss2070.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, type Part } from "./html.ts";
 import { byteLength } from "./tokens.ts";
@@ -288,11 +290,20 @@ export function $rests(ctx: RenderContext, context: Context): boolean {
   return found === undefined || found.outside || found.still === true;
 }
 
+// The script reads a field that is a function, and this instance has no provider to take one from.
+export function $still(ctx: RenderContext, value: unknown, file: string, start: number, context: string, field: string, place: string): unknown {
+  if (typeof value !== "function") return value;
+  const args = ["a function", "", { component: nameIn(ctx), context, field, place }] as const;
+  reportOnce(ctx, { file, start, end: start, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  return null;
+}
+
 // A use gives a function that only the build can call, and what the function takes changes in the browser.
-export function $both(ctx: RenderContext, file: string, position: string, prop: string, reads: string): never {
+export function $both(ctx: RenderContext, file: string, start: number, end: number, prop: string, reads: string): never {
   const names: string[] = [];
-  for (let at = frameOf(ctx).names; at !== undefined; at = at.above) names.push(`\`<${at.name}>\``);
-  throw new Error(`${file}:${position}: ${names.join(" in ")} is given \`${prop}\`, a function that the build calls with \`${reads}\`, and that follows state there. The browser has no copy of what the function makes. Leave the function out of this use, or give the component around it a value that does not change.`);
+  for (let at = frameOf(ctx).names; at !== undefined; at = at.above) names.unshift(at.name);
+  const args = [names, prop, reads] as const;
+  throw new RenderProblem({ file, start, end, code: ss2070.code, severity: ss2070.severity, message: ss2070.message(...args), fix: ss2070.fix(...args) });
 }
 
 export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string): unknown {

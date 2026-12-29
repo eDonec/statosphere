@@ -35,7 +35,7 @@ import type { NameInfo, Names } from "./captures.ts";
 import { ownNodes } from "./components.ts";
 import { refuseBuildAttribute } from "./bindings.ts";
 import { failNames, isFailedTag } from "./failed.ts";
-import { attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
+import { contains, attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
 import { fieldPlace, type SharedFact, splitFollowed } from "./facts.ts";
 import type { Binding, StateVariable } from "./model.ts";
@@ -466,7 +466,6 @@ export function keepLiveProps(work: Work, names: Names): void {
       }
       return false;
     };
-    const isLoose = (binding: Binding): boolean => binding.target.kind === "property" && binding.target.optional === true && binding.held === undefined;
     const loose = new Set([...component.syntax.bindingFor].flatMap(([binding, { expression }]) => (isLoose(binding) ? [expression] : [])));
     const early = (id: Node): boolean => {
       const region = regionOf(component, id);
@@ -495,13 +494,27 @@ export function keepLiveProps(work: Work, names: Names): void {
     for (const state of live) {
       const bit = 1 << state.bit;
       if (((kept | absent) & bit) === 0) continue;
-      if ((kept & bit) === 0) state.absent = true;
+      if ((kept & bit) === 0 && !isReadElsewhere(component, names, state)) state.absent = true;
       const at = nameOf(component, names, state);
       if (at === undefined) continue;
       state.initialiser = rangeOf(at);
       component.syntax.initials.set(state, at);
     }
   }
+}
+
+const isLoose = (binding: Binding): boolean => binding.target.kind === "property" && binding.target.optional === true && binding.held === undefined;
+
+// Code beside the control may tell `undefined` from the `null` that stands for it in the page.
+function isReadElsewhere(component: ComponentWork, names: Names, state: StateVariable): boolean {
+  const loose = [...component.syntax.bindingFor].flatMap(([binding, { control, value, expression }]) => (control === true && isLoose(binding) ? [value ?? expression] : []));
+  let found = false;
+  ownNodes(component.fn, (node) => {
+    const own = names.get(node)?.own;
+    if (own?.kind === "state" && own.state === state && !contains(component.fn.parameters[0] as Node, node)) found ||= !loose.some((place) => contains(place, node));
+    return undefined;
+  });
+  return found;
 }
 
 function nameOf(component: ComponentWork, names: Names, state: StateVariable): Node | undefined {

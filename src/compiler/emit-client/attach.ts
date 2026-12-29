@@ -13,7 +13,7 @@ import { islandText, orderNames, writeListFunctions } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeEnd, writeFirstEffects, writePause } from "./effects.ts";
 import { writeGiven, writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
-import { keepsSends, liveRewrites, passesDown, receivesInPlace, waits, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
+import { keepsSends, liveRewrites, passesDown, receivesInPlace, waits, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeKeyed, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
 import { keptStates, memberLocal, writeResources } from "./resource.ts";
 
 export const indent = "  ";
@@ -252,11 +252,7 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
     if (derived.kept) {
       const [name] = derived.names;
       if (derived.keyed) {
-        const sources = component.states.filter(({ bit }) => (derived.mask & (1 << bit)) !== 0).map(({ name: read, local, origin }, at) => ({ key: `$k${at}_${name}`, read: origin === "context" ? read.replace(".", "?.") : (local ?? read) }));
-        out.insert(`${indent}let ${[`$c_${name}`, ...sources.map(({ key }) => key)].join(", ")};\n`, derived.declaration.start);
-        out.insert(`${indent}const $d_${name} = () => ((${sources.map(({ key, read }) => `Object.is(${key}, ${key} = ${read})`).join(" & ")}) && $c_${name} || ($c_${name} = [`);
-        copyCode(out, component, source, derived.expression);
-        out.insert("]))[0];\n");
+        writeKeyed(out, component, name as string, derived.mask, derived.declaration.start, () => copyCode(out, component, source, derived.expression));
         continue;
       }
       out.insert(`${indent}let $c_${name};\n${indent}const $d_${name} = () => ($c_${name} ||= [`, derived.declaration.start);

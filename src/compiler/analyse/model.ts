@@ -168,6 +168,10 @@ export interface ChannelField {
   state: StateVariable | undefined;
   value: Range | undefined;
   mask: number;
+  // Its expression makes a new object or function at each read, and a reader compares what it reads while it writes. `named` is a function of the component.
+  fresh?: "made" | "named" | undefined;
+  // Of a consumer: where it calls the field or gives it to an element as a handler, and the provider that makes it follow.
+  called?: { start: number; place: string };
 }
 
 export interface Channel {
@@ -453,6 +457,9 @@ export interface ClassEntry {
 // A call of a function that a use gives, which the build alone makes. The rest is what may not follow state in that use.
 export interface BuiltCall {
   call: Range;
+  // Tells in the build whether this instance is given the function. Then nothing that `mask` names moves in it.
+  test: string;
+  mask: number;
   prop: string;
   given: readonly string[];
   owned: boolean;
@@ -466,6 +473,10 @@ export interface Binding {
   shape: Shape;
   mask: number;
   held?: { prop: string; text: string; local: string };
+  // Where the child is given a function that the build calls, it needs the value in a branch that is hidden too: always, or where this prop is one.
+  called?: true | string;
+  // The condition by which the build may have written this text itself.
+  unless?: Range;
 }
 
 export interface Handler {
@@ -504,6 +515,8 @@ export interface Capture {
   built: boolean;
   // The call of `$id()` in a constant that follows a prop, which the build makes once, before the constant.
   id?: true;
+  // A condition that the build settles for each use: whether it wrote the text itself, on the side named here.
+  written?: "yes" | "no";
   // A use may give no value, which is written as `null`.
   absent?: true;
 }

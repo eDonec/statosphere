@@ -245,6 +245,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     branch: (expression: Node) => [...live.flatMap((component) => component.conditionals), ...inRows].find(({ site }) => isAt(expression, site)),
     isInRow: (conditional) => inRows.includes(conditional),
     urlsOf: (spread: Node) => bindings.flatMap(({ held, target, expression }) => (held !== undefined && target.kind === "url" && isAt(spread, expression) ? [held] : [])),
+    calledAt: (expression: Node) => bindings.find((binding) => binding.held === undefined && isAt(expression, binding.expression))?.called,
     isBinding: (expression: Node) => bound.some((range) => isAt(expression, range)),
     mark: (marker: number, side: Node) => {
       const component = ownerOf(side);
@@ -447,11 +448,16 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     out.insert(")");
   };
 
-  const isLateDerived = (argument: Node): boolean =>
-    input.model?.components.some((component) => {
-      const reads = lateMask(component);
-      return component.live && component.late && component.derived.some(({ expression, mask }) => (mask & reads) !== 0 && isAt(argument, expression));
-    }) === true;
+  const lateDerived = (argument: Node): string | undefined => {
+    for (const component of input.model?.components ?? []) {
+      const found = component.derived.find(({ expression }) => isAt(argument, expression));
+      const late = (found?.mask ?? 0) & lateMask(component);
+      if (!component.live || !component.late || late === 0) continue;
+      const tests = [...new Set(component.built.filter(({ mask }) => (late & ~mask) === 0).map(({ test }) => test))];
+      return tests.length === 0 ? "$got" : `($got || ${tests.join(" || ")})`;
+    }
+    return undefined;
+  };
 
   const emitFirst = (argument: Node): void => {
     const waits = input.model?.components.some(({ starts }) => starts.some(({ initialiser }) => isAt(argument, initialiser))) === true;
@@ -496,10 +502,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     }
     if ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression)) {
       const argument = node.arguments[0];
-      if (argument !== undefined && rune === "$derived" && isLateDerived(argument)) {
+      const late = argument === undefined || rune !== "$derived" ? undefined : lateDerived(argument);
+      if (argument !== undefined && late !== undefined) {
         const empty = isVariableDeclaration(node.parent) && isIdentifier(node.parent.name) ? "null" : "[]";
         return () => {
-          out.insert("$got ? ");
+          out.insert(`${late} ? `);
           emitNode(argument);
           out.insert(` : ${empty}`);
         };
@@ -546,12 +553,15 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
 
   const bindingInBranch = (node: Node): (() => void) | undefined => {
     if (live?.isBinding(node) !== true) return undefined;
+    const called = live.calledAt(node);
+    if (called === true) return undefined;
+    const wanted = called === undefined ? "" : ` || ${called}`;
     const guard = guardOf(e, node);
     if (e.side !== "off" && guard === undefined) return undefined;
     const label = isShorthandPropertyAssignment(node) ? `${node.name.getText()}: ` : "";
-    if (e.side === "off") return () => out.insert(`${label}null`);
+    if (e.side === "off" && wanted === "") return () => out.insert(`${label}null`);
     return () => {
-      out.insert(`${label}${guard} ? `);
+      out.insert(`${label}${e.side === "off" ? "false" : guard}${wanted} ? `);
       emitPlain(node);
       out.insert(" : null");
     };
@@ -627,7 +637,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
         if (tests.length === 0) return;
         e.helpers.add("$both");
         if (built.contexts.length > 0) e.helpers.add("$rests");
-        out.insert(` : $both($ctx, $file, ${positionOf(node)}, ${literal(built.prop)}, ${literal(built.given.join("`, `"))}))`);
+        out.insert(` : $both($ctx, $file, ${node.getStart()}, ${node.end}, ${literal(built.prop)}, ${literal(built.given.join("`, `"))}))`);
       };
     }
     const forms = picked.get(node.getStart());

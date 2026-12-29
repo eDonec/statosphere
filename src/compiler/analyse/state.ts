@@ -122,7 +122,7 @@ function isRuneCall(node: Node): node is CallExpression {
   return rune === "$resource" || ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression));
 }
 
-function runeCalls(component: ComponentWork): CallExpression[] {
+export function runeCalls(component: ComponentWork): CallExpression[] {
   const calls: CallExpression[] = [];
   ownNodes(component.fn, (node) => {
     if (isRuneCall(node)) calls.push(node);

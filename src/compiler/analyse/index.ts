@@ -49,7 +49,7 @@ import { isInFailedCall, spreadFailure } from "./failed.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
 import { checkLiveProps, explainFollowed, type HeldProps, keepLiveProps, passedTo, type PassSyntax, readLiveProps, resolveProps, setPassive } from "./live-props.ts";
-import { type FieldWork, type ChannelWork, readConsumers, resolveShared, sharedNames } from "./shared.ts";
+import { mayBeFresh, setFresh, refuseLateFirsts, type FieldWork, type ChannelWork, readConsumers, resolveShared, sharedNames } from "./shared.ts";
 import { readStores } from "./stores.ts";
 import { setIds } from "./ids.ts";
 import { type ClientListForm, type ClientListWork, type ListForm, setKeyFixes, setProjections } from "./lists.ts";
@@ -198,8 +198,9 @@ export interface BindingSyntax {
   reads: number;
   value?: Node;
   parts?: readonly Node[] | undefined;
-  // The side of the text that is no call of the build.
+  // The side of the text that is no call of the build, and what the build chooses by.
   rest?: Node;
+  written?: { test: Node; side: "yes" | "no" };
   branch?: BranchForm | undefined;
   list?: ListForm | undefined;
   clientList?: ClientListForm;
@@ -556,13 +557,15 @@ function typesStep(
   props: ReadonlyMap<ComponentWork, Node>,
 ): void {
   const rendered = new Map(liveComponents(work).map((component) => [component, renderedNodes(work, component)]));
-  const nodes = [...captureNodes, ...bindingNodes, ...props.values(), ...[...rendered.values()].flat(), ...work.keyless.flatMap(({ item, fields }): readonly Node[] => (item === undefined ? fields : [item]))];
+  const provided = mayBeFresh(work);
+  const nodes = [...captureNodes, ...bindingNodes, ...props.values(), ...provided, ...[...rendered.values()].flat(), ...work.keyless.flatMap(({ item, fields }): readonly Node[] => (item === undefined ? fields : [item]))];
   retryOnce(work, () => {
     const types = typesOf(work, nodes, () => (work.components.some(({ forms }) => forms > 1) ? hiding(new Set(), () => nodesTypesStepMayAsk(work)) : []));
     work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
     checkCaptureTypes(work, types, checkControls(work, types));
     setShapes(work, types);
     setKeyFixes(work, types);
+    setFresh(work, provided, types);
     if (hasErrors(work)) return;
     const typeOf = (node: Node): Type => types.get(node) as Type;
     setNested(work, new Map([...props].map(([component, node]) => [component, typeOf(node)])), new Map([...rendered].map(([component, found]) => [component, found.map(typeOf)])));
@@ -657,7 +660,7 @@ function analyseWork(work: Work): Analysis {
   };
   work.shared = sharedNames(work);
   run(findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad);
-  run(readLiveProps, readState, readConsumers, readLifecycle, readRefs, checkReserved, checkStyleNames);
+  run(readLiveProps, readState, readConsumers, refuseLateFirsts, readLifecycle, readRefs, checkReserved, checkStyleNames);
   if (liveComponents(work).length === 0) {
     run(placeStaticRefs, () => {
       if (work.module.stores.length === 0) return;

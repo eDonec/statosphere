@@ -436,7 +436,7 @@ function jsxPlace(work: Work, expression: JsxExpression): "child" | "host-attrib
 }
 
 // `children ? children(value) : value`, where only the build can call what a use gives, so the browser has the other side alone.
-function builtText(work: Work, component: ComponentWork, names: Names, expression: JsxExpression): { rest: Node | undefined } | undefined {
+function builtText(work: Work, component: ComponentWork, names: Names, expression: JsxExpression): { rest: Node | undefined; written: BindingSyntax["written"] } | undefined {
   const parent = expression.parent;
   if (expression.expression === undefined || !isJsxElement(parent) || !isHostElement(work.tags, parent.openingElement)) return undefined;
   const value = unwrap(expression.expression);
@@ -459,11 +459,11 @@ function builtText(work: Work, component: ComponentWork, names: Names, expressio
   const owned = sources.some((source) => {
     if (source?.received === undefined) return false;
     const follow = source.received.prop === undefined ? undefined : given?.get(source.received.prop);
-    return follow === undefined || isReached(follow, [prop]);
+    return follow === undefined || (follow.echo !== true && isReached(follow, [prop]));
   });
   const contexts = [...new Set(sources.flatMap((source) => (source?.channel === undefined ? [] : [source.channel.context ?? source.channel.name])))];
-  component.built.push({ call: rangeOf(call), prop, given: call.arguments.map((argument) => argument.getText()), owned, contexts });
-  return { rest: sides.length === 1 ? undefined : sides[1 - at] };
+  component.built.push({ call: rangeOf(call), test: `typeof ${call.expression.getText()} === "function"`, mask, prop, given: call.arguments.map((argument) => argument.getText()), owned, contexts });
+  return isConditionalExpression(value) && sides.length === 2 ? { rest: sides[1 - at], written: { test: value.condition, side: at === 0 ? "yes" : "no" } } : { rest: undefined, written: undefined };
 }
 
 function styleParts(component: ComponentWork, names: Names, expression: JsxExpression): Node[] | undefined {
@@ -639,7 +639,7 @@ function sharedReads(component: ComponentWork, derived: DerivedConstant): Derive
 
 const computing: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.CallExpression, SyntaxKind.NewExpression, SyntaxKind.TaggedTemplateExpression, SyntaxKind.SpreadElement, SyntaxKind.SpreadAssignment]);
 
-function computes(node: Node): boolean {
+export function computes(node: Node): boolean {
   let found = false;
   walk(node, (inner) => {
     if (runeOf(inner) === "$id") return false;
@@ -848,9 +848,9 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       }
       const built = work.input.part === undefined ? builtText(work, component, names, expression) : undefined;
       if (built !== undefined) {
-        const { rest } = built;
+        const { rest, written } = built;
         const reads = rest === undefined ? 0 : readsOf([rest]);
-        if (rest !== undefined && reads !== 0) syntax.bindings.push({ expression, element: hostOf(expression), reads, parts: [rest], rest });
+        if (rest !== undefined && reads !== 0) syntax.bindings.push({ expression, element: hostOf(expression), reads, parts: [rest], rest, ...(written !== undefined && { written }) });
         return;
       }
       syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });

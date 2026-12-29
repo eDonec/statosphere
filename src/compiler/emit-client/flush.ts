@@ -76,7 +76,9 @@ function isName(component: ComponentModel, source: string, { expression, held }:
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
   const statement = keptText(component, binding, el, valueSlot) ?? bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding));
   const parts = statement.split(valueSlot);
-  out.insert(depth);
+  const { unless } = binding;
+  const written = unless === undefined ? undefined : component.captures.find((capture) => capture.written !== undefined && capture.expression.start === unless.start);
+  out.insert(`${depth}${written === undefined ? "" : `if (!$p${written.slot}) `}`);
   parts.forEach((part, at) => {
     if (at > 0) writeValue(out, component, source, binding);
     out.insert(part);
