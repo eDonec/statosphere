@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { build } from "../src/build/index.ts";
 import { serverModuleResolver } from "../src/build/module-resolve.ts";
+import { importedFrom } from "../src/compiler/package-from.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const folder = "file:///site/node_modules/.cache/statosphere/";
@@ -25,6 +26,26 @@ test("a module of the build is found from its name alone", () => {
   assert.equal(ask("../../card-12345678.mjs", parent).url, `${folder}src/card-12345678.mjs`);
   assert.equal(ask("./my page-12345678.mjs", parent).url, `${folder}src/pages/posts/my%20page-12345678.mjs`);
   assert.deepEqual(asked, []);
+});
+
+test("a package asked for from a file outside is looked up from there", () => {
+  const asked: unknown[] = [];
+  const resolve = serverModuleResolver(folder);
+  const parents = [
+    ["/work/packages/my kit#1/src/a.tsx", "file:///work/packages/my%20kit%231/src/a.tsx"],
+    ["/site/node_modules/kit/a.tsx", "file:///site/node_modules/kit/a.tsx"],
+  ] as const;
+  for (const [file] of parents) {
+    for (const specifier of ["pkg/sub", "#own"]) {
+      const written = importedFrom(specifier, file, "/site/node_modules/.cache/statosphere/");
+      assert.doesNotMatch(written, /\/site\/|\/\/|^\//);
+      resolve(written, { parentURL: `${folder}a-12345678.mjs`, conditions: ["import"], importAttributes: { type: "json" } }, (name, context) => {
+        asked.push([name, context?.parentURL, context?.conditions, context?.importAttributes]);
+        return { url: "file:///found" };
+      });
+    }
+  }
+  assert.deepEqual(asked, parents.flatMap(([, url]) => ["pkg/sub", "#own"].map((name) => [name, url, ["import"], { type: "json" }])));
 });
 
 test("everything else is left to Node", () => {

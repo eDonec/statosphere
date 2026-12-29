@@ -123,4 +123,5 @@ A package with `"statosphere": true` in its `package.json` ships `.tsx` files, n
 
 - The site imports `my-kit/notice` for `src/notice.tsx`. In the kit, modules import each other and their CSS by path, as in a site. `./*` above names `.tsx` files only: add an entry for each other kind of file that sites import.
 - A folder beside the site is installed with `npm install ../my-kit`, and shares the site's copy of `statosphere`. The kit has no build and no config. The `check` and `build` of the site cover what it uses of the kit. For your code editor give the kit a `tsconfig.json` as for a site.
+- What the kit imports goes into the `dependencies` of the kit. It is looked for from the kit's own folder, so a site in the same workspace needs none of it, and may have another version. `statosphere` alone is always the site's.
 - Any other package is used as it is: only plain functions, no components.

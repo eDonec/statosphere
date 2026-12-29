@@ -20,7 +20,8 @@ import { emitPart, partPrefix } from "./emit-client/parts.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
 import { Asking, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
-import { forgetPackages, modulePath, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
+import { importedFrom } from "./package-from.ts";
+import { forgetPackages, isOutside, modulePath, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import type { CopiedRange } from "./splice.ts";
 import { allImports, holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
@@ -101,6 +102,8 @@ export interface ServerPluginOptions {
   cache?: ModelCache<Compiled>;
   siblings?: SiblingCache;
   written?: ReadonlyMap<string, string>;
+  // Where the server modules are run from. Left out where they are only written, by a library or for a test.
+  runsIn?: string;
 }
 
 export interface LiveComponent {
@@ -586,7 +589,11 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     });
     if (path === undefined) packages.delete(key);
     if (unread.length > 0) return { errors: unread };
-    return path === undefined ? undefined : { path };
+    if (path !== undefined) return { path };
+    if (options.runsIn === undefined || !["import-statement", "dynamic-import"].includes(kind) || /^(?:statosphere(?:\/|$)|[a-z][a-z\d+.-]*:)/i.test(specifier) || isBuiltin(specifier) || !isOutside(root, importer)) return undefined;
+    const own = await build.resolve(specifier, { kind, importer: from, namespace, resolveDir, pluginData: new Asking(pluginData) });
+    // An import of the package's own name for another keeps that name, which Node looks up in the same place.
+    return own.external && (own.path === specifier || specifier.startsWith("#")) ? { path: importedFrom(specifier, importer, options.runsIn), external: true, sideEffects: own.sideEffects } : undefined;
   });
 
   build.onLoad({ filter: assetFilter, namespace: "file" }, (args) =>
