@@ -54,6 +54,8 @@ import {
   valueImports,
   walk,
   wrapped,
+  holderOf,
+  usedOf,
 } from "../ts/nodes.ts";
 import { isLiveNode } from "./first.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
@@ -195,9 +197,11 @@ export function consumedBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlyS
     if (argument === undefined || !isIdentifier(argument)) return undefined;
     const fields = found.get(argument.text) ?? new Set<string>();
     found.set(argument.text, fields);
-    const holder = wrapped(node).parent;
+    const holder = holderOf(node);
     const name = isVariableDeclaration(holder) ? holder.name : undefined;
-    if (name !== undefined && isIdentifier(name)) {
+    const field = isVariableDeclaration(holder) ? usedOf(holder.initializer)?.field : undefined;
+    if (field !== undefined) fields.add(field);
+    else if (name !== undefined && isIdentifier(name)) {
       for (const id of identifiersIn(fn)) if (id !== name && id.text === name.text && declarationAround(id) === holder) for (const field of fieldRead(id) ?? ["?"]) fields.add(field);
     } else for (const field of name === undefined ? ["*"] : patternFields(name)) fields.add(field);
     return undefined;
@@ -211,12 +215,13 @@ export function writtenBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlySe
   walk(fn, (node) => {
     const [argument] = runeOf(node) === "$use" && isCallExpression(node) ? node.arguments : [];
     if (argument === undefined || !isIdentifier(argument)) return undefined;
-    const holder = wrapped(node).parent;
+    const holder = holderOf(node);
     const name = isVariableDeclaration(holder) ? holder.name : undefined;
     const fields = found.get(argument.text) ?? new Set<string>();
     found.set(argument.text, fields);
-    if (name === undefined) {
-      fields.add("*");
+    const field = isVariableDeclaration(holder) ? usedOf(holder.initializer)?.field : undefined;
+    if (name === undefined || field !== undefined) {
+      fields.add(field ?? "*");
       return undefined;
     }
     for (const id of identifiersIn(fn)) {

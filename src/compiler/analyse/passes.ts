@@ -63,6 +63,7 @@ import {
   valueImports,
   waitsForSide,
   walk,
+  usedOf,
 } from "../ts/nodes.ts";
 import { isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
@@ -355,10 +356,10 @@ function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of
     const declaration = declaring(name);
     if (declaration === parameter) return testOf(id, propOf(id, name));
     const variable = isVariableDeclaration(declaration) ? declaration : undefined;
-    const used = variable?.initializer === undefined ? undefined : unwrapAll(variable.initializer);
-    const context = used !== undefined && runeOf(used) === "$use" && isCallExpression(used) ? used.arguments[0] : undefined;
+    const used = usedOf(variable?.initializer);
+    const context = used?.call.arguments[0];
     if (variable !== undefined && context !== undefined && isIdentifier(context)) {
-      const fields = isIdentifier(variable.name) ? (fieldRead(id) ?? []) : [fieldNamed(name, variable)];
+      const fields = used?.field !== undefined ? [used.field] : isIdentifier(variable.name) ? (fieldRead(id) ?? []) : [fieldNamed(name, variable)];
       return outside(context).map((origin) => (origin.kind === "context" || origin.kind === "import" ? { ...origin, fields } : origin));
     }
     if (seen.has(declaration)) return [];

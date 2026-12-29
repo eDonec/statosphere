@@ -211,7 +211,11 @@ export function leaves(component: ComponentModel): string[] {
 export function sharedRewrites(component: ComponentModel): Rewrite[] {
   return component.channels.flatMap(({ name, writes, picked = [] }, at) => [
     ...writes.map(({ range, field }): Rewrite => ({ ...range, write: (out) => out.insert(`$x${at}.${field}`, range.start) })),
-    ...picked.map(({ range, shorthand, field }): Rewrite => ({ ...range, write: (out) => out.insert(`${shorthand ? `${field}: ` : ""}${name}.${field}`, range.start) })),
+    ...picked.map(({ range, shorthand, field, local, fallback }): Rewrite => {
+      if (local === undefined) return { ...range, write: (out) => out.insert(name, range.start) };
+      const read = `${name}.${field}`;
+      return { ...range, write: (out) => out.insert(`${shorthand ? `${local}: ` : ""}${fallback === undefined ? read : `(${read} === undefined ? ${fallback} : ${read})`}`, range.start) };
+    }),
   ]);
 }
 

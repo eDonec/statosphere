@@ -642,7 +642,8 @@ const computing: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.CallExpression, S
 export function computes(node: Node): boolean {
   let found = false;
   walk(node, (inner) => {
-    if (runeOf(inner) === "$id") return false;
+    const rune = runeOf(inner);
+    if (rune === "$id" || rune === "$use") return false;
     found ||= computing.has(inner.kind) || isFunctionLike(inner);
     return found ? false : undefined;
   });

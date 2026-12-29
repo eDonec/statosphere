@@ -26,6 +26,9 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A frame, an `<embed>`, an `<object>` or a video whose `src` or `data` follows state no longer loads again when the state changes and the address stays the same: `<iframe src={step > 3 ? "/b.html" : "/a.html"}>` loaded `/a.html` at every step.
 - Fixed: an attribute that is on or off, such as `data-open={flags[name]}` or `inert={flags[name]}`, turned on in the browser where its value was missing, although the page had it off. A key that a `Record<string, boolean>` lacks has the type `boolean`, so nothing said so.
 - A click in a large set of tabs, options or panels that share a context costs the browser less: Chromium gave every hidden part a new style, although only two had changed.
+- A pattern on `$use` may rename a field that follows state and give it a default that is a literal: `const { size: own, mark = "none" } = $use(Box)`. It was `SS1900`.
+- A constant may take a field where it reads the context, `const off = $use(Slot)?.attributes.disabled`, in place of two lines. It was `SS1900`.
+- The advice of `SS1900` on a text that can be empty names a form that builds for a number too: `{String(count ?? "")}`.
 
 ## 0.9.0 (2026-12-29)
 
