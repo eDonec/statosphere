@@ -109,15 +109,19 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     if (pages.size > entriesKept) pages.delete(Math.min(...pages.keys()));
   };
 
-  let looking: Promise<void> | undefined;
-  let looked = -lookGapMs;
+  // A request waits for a look that starts after it came, since one that runs may be past the file it asks for.
+  let nextLook: Promise<void> | undefined;
+  let lookAgain: Promise<unknown> = Promise.resolve();
   const look = (): Promise<void> => {
-    looking ??= delay(Math.max(0, looked + lookGapMs - performance.now())).then(() => {
-      looking = undefined;
-      watcher.look();
-      looked = performance.now();
+    nextLook ??= lookAgain.then(() => {
+      nextLook = undefined;
+      const from = performance.now();
+      const looked = watcher.look();
+      const rest = (): Promise<void> => delay(Math.max(lookGapMs, performance.now() - from), undefined, { ref: false });
+      lookAgain = looked.then(rest, rest);
+      return looked;
     });
-    return looking;
+    return nextLook;
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse, port: number): Promise<void> => {

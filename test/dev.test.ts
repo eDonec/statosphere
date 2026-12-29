@@ -346,8 +346,23 @@ describe("the dev server", () => {
       deaf.write("src/pages/heard.tsx", 'import { word } from "../components/word.tsx";\nexport default function Page() {\n  return <main>{word}</main>;\n}\n');
       const { status, body } = await text(deaf, "/heard/");
       assert.deepEqual([status, body.includes("<main>heard</main>")], [200, true]);
+
+      const { readdir } = fs.promises;
+      let late: ReturnType<typeof text> | undefined;
+      t.mock.method(fs.promises, "readdir", async (dir: string, options: { withFileTypes: true }) => {
+        const found = await readdir(dir, options);
+        if (late === undefined && dir === join(deaf.root, "src/pages")) {
+          deaf.write("src/pages/late.tsx", "export default function Page() {\n  return <main>late</main>;\n}\n");
+          late = text(deaf, "/late/");
+          await delay(50);
+        }
+        return found;
+      });
+      syncBuiltinESMExports();
+      assert.equal((await text(deaf, "/nothing/")).status, 404);
+      assert.equal((await late)?.status, 200, "a page written while a look runs");
     } finally {
-      watch.mock.restore();
+      t.mock.restoreAll();
       syncBuiltinESMExports();
       await deaf.close();
       removeSite("dev-deaf");
@@ -355,7 +370,7 @@ describe("the dev server", () => {
   });
 
   test("many requests for nothing at once share a look at the disk", async (t) => {
-    const reads = t.mock.method(fs, "readdirSync");
+    const reads = t.mock.method(fs.promises, "readdir");
     syncBuiltinESMExports();
     try {
       assert.equal((await text(project, "/nothing/")).status, 404);
@@ -375,6 +390,39 @@ describe("the dev server", () => {
     } finally {
       reads.mock.restore();
       syncBuiltinESMExports();
+    }
+  });
+
+  test("a page does not wait for the looks that requests for nothing start", async () => {
+    const many = Array.from({ length: 2000 }, (_, at) => [`content/d${at % 40}/e${at % 7}/f${at}.md`, `# ${at}\n`]);
+    const large = await openDev(writeSite("dev-large", { ...files, ...Object.fromEntries(many) }));
+    const wait = async (path: string, status: number): Promise<number> => {
+      const waits: number[] = [];
+      let on = true;
+      const others = Array.from({ length: 4 }, async (_, client) => {
+        for (let at = 0; on; at += 1) {
+          assert.equal((await text(large, `${path}?${client}-${at}`)).status, status);
+          await delay(5);
+        }
+      });
+      for (let at = 0; at < 40; at += 1) {
+        const from = performance.now();
+        assert.equal((await text(large, "/")).status, 200);
+        waits.push(performance.now() - from);
+        await delay(10);
+      }
+      on = false;
+      await Promise.all(others);
+      return waits.sort((a, b) => a - b)[36] ?? 0;
+    };
+    try {
+      await wait("/", 200);
+      const found = await wait("/", 200);
+      const missed = await wait("/nothing/", 404);
+      assert.ok(missed < found * 4, `${missed} ms beside misses, ${found} ms beside pages`);
+    } finally {
+      await large.close();
+      removeSite("dev-large");
     }
   });
 
