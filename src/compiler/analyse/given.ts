@@ -16,6 +16,7 @@ import {
   isFunctionLikeDeclaration,
   isIdentifier,
   isIfStatement,
+  isNewExpression,
   isParameterDeclaration,
   isPropertyAccessExpression,
   isSourceFile,
@@ -29,7 +30,7 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
-import { assignmentOf, isPureWrite } from "./classify.ts";
+import { assignmentOf, isCallee, isPureWrite } from "./classify.ts";
 import { contains } from "./index.ts";
 
 interface Given {
@@ -164,7 +165,7 @@ function endsBefore({ node, isPure }: Given, all: readonly Given[], at: Node): n
   return isGiven ? choice.getStart() : undefined;
 }
 
-function reaching(all: readonly Given[], at: Node): { values: Given[]; isWhole: boolean } {
+function reaching(all: readonly Given[], at: Node): { values: Given[]; from: number } {
   const ends = all.map((given) => endsBefore(given, all, at)).filter((end) => end !== undefined);
   const from = Math.max(-1, ...ends);
   const values = all.filter(({ node }) => {
@@ -172,9 +173,31 @@ function reaching(all: readonly Given[], at: Node): { values: Given[]; isWhole: 
     if (start === from) return true;
     const fn = around(node, isFunctionLikeDeclaration);
     if (start < from || (fn !== undefined && !contains(fn, at))) return false;
-    return start < at.getStart() || around(node, (outer) => loops.has(outer.kind) && outer.getStart() > from && contains(outer, at)) !== undefined;
+    return start < at.getStart() || loopWith(node, at, from) !== undefined;
   });
-  return { values, isWhole: ends.length > 0 };
+  return { values, from };
+}
+
+const loopWith = (node: Node, at: Node, from: number): Node | undefined => around(node, (outer) => loops.has(outer.kind) && outer.getStart() > from && contains(outer, at));
+
+const functionsAround = (node: Node): Node[] => {
+  const fn = around(node, isFunctionLikeDeclaration);
+  return fn === undefined ? [] : [fn, ...functionsAround(fn)];
+};
+
+// Whether a function may run later than where it stands or is called: its name is used as a value, a function that calls it is stored, or it has no name and is no argument of a call.
+function isStored(fn: Node, seen: Set<Node> = new Set()): boolean {
+  if (seen.has(fn)) return false;
+  seen.add(fn);
+  let whole = fn;
+  while (isWrapper(whole.parent)) whole = whole.parent;
+  const { parent } = whole;
+  const named = isFunctionDeclaration(fn) ? fn : isVariableDeclaration(parent) ? parent : undefined;
+  if (named === undefined) return !isCallExpression(parent) && !isNewExpression(parent);
+  const { name } = named;
+  const scope = around(named, isSequence);
+  if (name === undefined || !isIdentifier(name) || scope === undefined) return true;
+  return identifiersIn(scope).some((id) => id.text === name.text && (!isCallee(id) || functionsAround(id).some((outer) => isStored(outer, seen))));
 }
 
 const eitherSide: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.QuestionQuestionToken, SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionEqualsToken, SyntaxKind.BarBarEqualsToken]);
@@ -207,9 +230,20 @@ export function aliasesIn(tree: Node, names: Names): (place: Place) => readonly 
   const valuesAt = ({ id, root, call }: Place): readonly Given[] => {
     const at = names.get(id)?.declaration?.start;
     const all = (at === undefined ? undefined : given.get(at)) ?? [];
-    if (call === undefined || at === undefined || !contains(root, id) || (root.getStart() <= at && at < root.end)) return reaching(all, id).values;
-    const inside = reaching(all.filter(({ node }) => contains(root, node)), id);
-    return inside.isWhole ? inside.values : [...inside.values, ...reaching(all.filter(({ node }) => !contains(root, node)), call).values];
+    const split = call === undefined || at === undefined || !contains(root, id) || (root.getStart() <= at && at < root.end) ? undefined : call;
+    const isInside = ({ node }: Given): boolean => split === undefined || contains(root, node);
+    const inside = reaching(all.filter(isInside), id);
+    const outside = split === undefined || inside.from >= 0 ? [] : reaching(all.filter((one) => !isInside(one)), split).values;
+    const values = [...inside.values, ...outside];
+    if (all.length === values.length || !functionsAround(id).some((fn) => inside.from < fn.getStart() && isStored(fn))) return values;
+    // A stored function also sees what the name is given after it, or in another round of a loop around both.
+    const isLate = (one: Given): boolean => {
+      const place = isInside(one) || split === undefined ? id : split;
+      const fn = around(one.node, isFunctionLikeDeclaration);
+      if (fn !== undefined && !contains(fn, id) && !contains(fn, place)) return false;
+      return one.node.getStart() > (place === id ? inside.from : place.getStart()) || loopWith(one.node, place, at ?? -1) !== undefined;
+    };
+    return all.filter((one) => values.includes(one) || isLate(one));
   };
   return (place) => {
     const found = new Set<Identifier>();
