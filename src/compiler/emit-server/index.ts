@@ -693,7 +693,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       writePicked(node, forms);
       return;
     }
-    out.insert(`(${first.split.when} ? `);
+    // With a `load` it has the element that the page gives it, or none, which the build refuses.
+    out.insert(`($load === undefined && (${first.split.when}) ? `);
     writePicked(node, own);
     out.insert(" : ");
     writePicked(node, forms.filter((form) => !own.includes(form)));

@@ -168,10 +168,18 @@ describe("a row whose component returns several elements only where it is given 
     assert.deepEqual((await build({ root })).diagnostics, []);
   });
 
-  test("is refused a `load` where it gives several, with the prop", async () => {
+  test("is refused a `load` where the page has several for it", async () => {
     const { diagnostics } = await build({ root: written("row-props-chosen-load-away", chosenFiles([], '<Clicked id="u" render={<b>x</b>} load="visible">u</Clicked>')) });
     assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
-    assert.match(diagnostics[0]?.message ?? "", /on `<Clicked>`, which is given `render` here and has no element of its own then,/);
+    assert.match(diagnostics[0]?.message ?? "", /on `<Clicked>` in `<App>`, which has no element of its own in this use,/);
+  });
+
+  test("names the use with the `load`, and not one around it that has the same", async () => {
+    const { "src/components/app.tsx": app = "", ...others } = chosenFiles([], '<Box load="visible"><i>y</i></Box>');
+    const box = `import { Clicked } from "./chosen";\nimport type { Children } from "statosphere";\nexport function Box({ children }: { children?: Children }) { return <div onClick={() => console.log("box")}><Clicked id="u" render={<b>x</b>} load="visible">u</Clicked>{children}</div>; }\n`;
+    const { diagnostics } = await build({ root: written("row-props-chosen-load-inside", { ...others, "src/components/box.tsx": box, "src/components/app.tsx": `import { Box } from "./box";\n${app}` }) });
+    assert.deepEqual(diagnostics.map(({ code, file }) => [code, file]), [["SS1900", "src/components/box.tsx"]]);
+    assert.match(diagnostics[0]?.message ?? "", /on `<Clicked>` in `<Box>`,/);
   });
 
   for (const [row, message] of Object.entries(chosenAway)) {

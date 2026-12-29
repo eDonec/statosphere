@@ -1,5 +1,5 @@
 import { rootlessLoad } from "../rootless-load.ts";
-import { chosenIn, severalAt } from "./shapes.ts";
+import { severalAt } from "./shapes.ts";
 import { readsBuiltContext } from "./shared.ts";
 import ss1210 from "../diagnostics/ss1210.ts";
 import {
@@ -99,15 +99,9 @@ export function checkLoad(work: Work): void {
     }
     if (load === undefined) continue;
     const fact = factOf(work, opening);
-    const several = fact?.liveness === "live" ? severalAt(fact.several, opening) : undefined;
-    if (several !== undefined) {
-      const chosen = chosenIn(several);
-      reportForm(
-        work,
-        load,
-        `The \`load\` attribute on \`<${tag}>\`${chosen === "" ? ", which has no element of its own" : `${chosen} and has no element of its own then`},`,
-        ...rootlessLoad(tag),
-      );
+    // Where the props decide, the finished page tells whether the use comes to one element all the same.
+    if (fact?.liveness === "live" && severalAt(fact.several, opening)?.length === 0) {
+      reportForm(work, load, `The \`load\` attribute on \`<${tag}>\`, which has no element of its own,`, ...rootlessLoad(tag));
       continue;
     }
     const liveness = fact?.liveness;
