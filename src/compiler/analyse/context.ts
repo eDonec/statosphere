@@ -52,7 +52,7 @@ function readDeclaration(work: Work, call: CallExpression): void {
   }
   const name = declaration.name.text;
   const fact = work.shared.get(name);
-  work.module.contexts.push({ name, id: live && fact?.kind === "context" ? contextId(work.input, fact) : "", call: rangeOf(call) });
+  work.module.contexts.push({ name, id: fact?.kind === "context" && fact.live ? contextId(work.input, fact) : "", call: rangeOf(call) });
 }
 
 function checkUse(work: Work, call: CallExpression): void {

@@ -258,6 +258,32 @@ export const Page = () => <main><Draw.Provider value={made}>${names.map((form) =
     assert.deepEqual(shown, { ...Object.fromEntries(names.map((form) => [form, ' data-c="-" data-l="visible" <b data-c="" data-w="-">'])), plain: " " });
   });
 
+  test("waits for the late one around a provider that has no element", async () => {
+    const tones = `import type { Children } from "statosphere";
+const Tone = $context.live<{ tone: string }>();
+ function Tones({ children }: { children?: Children }) {
+  let tone = $state("low");
+  return <Tone.Provider value={{ tone }}>{children}</Tone.Provider>;
+}
+ function Read({ id }: { id: string }) {
+  const shared = $use(Tone);
+  return <button type="button" id={id} onClick={() => (shared.tone += "+")}>{shared.tone}</button>;
+}
+function Ends() {
+  let tone = $state("own");
+  return <Tone.Provider value={{ tone }}><Read id="ends" /></Tone.Provider>;
+}
+export function Toned() {
+  let n = $state(0);
+  return <section id="toned"><i onClick={() => (n += 1)}>{n}</i><Tones><Read id="toned-read" /></Tones><Ends /></section>;
+}
+`;
+    const { html } = await built("nested-load-rootless", months(), { "src/components/tones.tsx": tones, "src/pages/index.tsx": 'import { Toned } from "../components/tones";\nexport default () => <main><Toned load="visible" /></main>;\n' });
+    const [late] = /(?<=<section id="toned" data-c=")[a-z]+/.exec(html) ?? [];
+    assert.deepEqual([...html.matchAll(/data-w="([^"]*)"/g)].map(([, id]) => id), [late, late, late, late]);
+    assert.equal(html.match(/<template data-c="[a-z]+" data-w=/g)?.length, 2);
+  });
+
   test("gives the `load` to a behaviour that a spread brings to the element of such a component", async () => {
     const bar = `import mark from "../mark.client";
 type Given = { load?: never; name: string; label: string; onPick?: (e: Event) => void; use?: typeof mark; children?: string };

@@ -13,12 +13,14 @@ const nothing: LiveParts = {
   after: () => [],
   mayBePlace: () => false,
   core: () => undefined,
+  anchor: () => undefined,
   skipsHandlers: () => true,
   rootOf: () => undefined,
   island: () => false,
   isSettled: () => false,
   own: () => undefined,
   inRow: () => undefined,
+  isIdle: () => false,
   rowMark: () => undefined,
   bare: () => undefined,
   borrows: () => false,
@@ -33,6 +35,7 @@ const nothing: LiveParts = {
   isInRow: () => false,
   urlsOf: () => [],
   isBinding: (expression) => isFilled(expression) && !isStyle(expression),
+  calledAt: () => undefined,
   mark: () => undefined,
   late: () => false,
   holds: () => false,
@@ -65,6 +68,6 @@ export function writeSkeleton(e: ServerEmit, part: RowPart, tree: SourceFile): v
     out.insert("}");
   };
   emitJsx({ file: part.file, out, helpers: e.helpers, diagnostics: [], headNames: new Set(), tags: [], headTargets: [], live: nothing, side: "off", skeleton: true,
-    treeOf: e.treeOf, emitNode, givenFor: new Set(), functions: new Set() }, element);
+    treeOf: e.treeOf, emitNode, givenFor: new Set(), stillOf: () => undefined, functions: new Set() }, element);
   e.out.insert(`(($file: string) => ($ctx.used($file), ${out.finish().text}))(${literal(part.file)})`);
 }

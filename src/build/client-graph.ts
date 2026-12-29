@@ -47,7 +47,7 @@ function entryName(component: LiveComponent, all: readonly LiveComponent[]): str
     return all.some((other) => other !== component && chunkName(other.file) === name) ? `${name}_${component.id.toLowerCase()}` : name;
   }
   const shared = all.filter((other) => other.file === component.file).length > 1;
-  return shared ? `${name}_${component.name.toLowerCase()}` : name;
+  return shared ? `${name}_${component.name.toLowerCase().replace("$$", "-")}` : name;
 }
 
 function staticImports(metafile: Metafile, from: string): string[] {

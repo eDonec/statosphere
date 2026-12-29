@@ -2,7 +2,7 @@ import { sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
 import { borrowsTemplate, hasInstances, listsIn } from "../analyse/rows.ts";
-import { rangeOf, refusalOf } from "../analyse/index.ts";
+import { contains, isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
 import { initialOf } from "../analyse/resource.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
@@ -10,6 +10,9 @@ import {
   attributeValue,
   type CallExpression,
   type ComponentFunction,
+  componentFunctions,
+  declarationAround,
+  identifiersIn,
   isAwaitExpression,
   isBlock,
   isCallExpression,
@@ -27,18 +30,21 @@ import {
   type JsxAttribute,
   type JsxTagged,
   type Node,
+  providedContext,
   runeOf,
   type SourceFile,
   headImportNames,
+  isVariableStatement,
   openStatements,
   importsTestHelpers,
+  unwrap,
   unwrapAll,
   walk,
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { markerParts, maxSent, ownTest, rootPart, rootTest, sentBit, unmarkedTest, writeOuter } from "./markers.ts";
+import { idName, isOwned, markerParts, maxSent, ownTest, parametersOf, rootPart, rootTest, sentBit, stillParameter, stillTest, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -48,6 +54,8 @@ export interface EmitServerInput {
   pageModule?: boolean;
   rootLayout?: boolean;
   library?: boolean;
+  // The components of the module that a tag of a live component may hold.
+  named?: readonly string[];
   treeOf(file: string): SourceFile;
 }
 
@@ -125,9 +133,10 @@ function isFoundByMarker(component: ComponentModel, list: ClientList, marker: nu
   return isPassed(component, marker) || component.handlers.some(({ element, delegated }) => delegated && element === marker) || (marker !== list.root && sideOf(list, marker) !== marker);
 }
 
-function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<string>, source: string): LiveParts | undefined {
-  const live = model?.components.filter((component) => component.live) ?? [];
-  if (live.length === 0) return undefined;
+function liveParts(components: readonly ComponentModel[], out: Splice, helpers: Set<string>, source: string): LiveParts | undefined {
+  const live = components.filter((component) => component.live);
+  const idle = new Set(components.filter((component) => component.idle && isOwned(component)).map(({ root }) => root.start));
+  if (live.length + idle.size === 0) return undefined;
   const roots = new Map<number, ComponentModel>(live.map((component) => [component.root.start, component]));
   const elementsOf = (component: ComponentModel): MarkedElement[] => [...component.elements, ...listsIn(component).flatMap(({ elements }) => elements)];
   const marked = new Map<number, [ComponentModel, MarkedElement]>(
@@ -150,6 +159,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const at = opening.getStart();
       const root = roots.get(at);
       if (root !== undefined) return rootPart(out, helpers, root, source);
+      if (idle.has(at)) return [() => out.insert('$own ?? ""')];
       const found = marked.get(at);
       return found === undefined ? [] : markerParts(out, helpers, found[0], found[1], source);
     },
@@ -160,6 +170,12 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     core(opening: JsxTagged) {
       const root = roots.get(isJsxOpeningElement(opening) ? opening.parent.getStart() : opening.getStart());
       return root?.core === undefined ? undefined : () => writeOuter(out, helpers, root, source);
+    },
+    anchor(node: Node) {
+      const root = roots.get(node.getStart());
+      if (root === undefined || !root.rootless || !isAt(node, root.root)) return undefined;
+      const ids = root.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
+      return { ids: [root.id, ...ids].join(" "), still: root.passive ? stillTest(root) : undefined, pieces: rootPart(out, helpers, root, source) };
     },
     skipsHandlers(opening: JsxTagged): boolean {
       const at = opening.getStart();
@@ -185,6 +201,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       }
       return undefined;
     },
+    isIdle: (opening: JsxTagged) => idle.has(opening.getStart()),
     rowMark(opening: JsxTagged) {
       const [component, element] = marked.get(opening.getStart()) ?? [];
       if (component === undefined || element === undefined || !component.projections.some((list) => list.component && list.element === element.marker)) return undefined;
@@ -193,7 +210,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     },
     bare(node: Node) {
       const component = ownerAt(node);
-      return component?.passive === true ? unmarkedTest(component) : undefined;
+      return component?.passive === true ? stillTest(component) : undefined;
     },
     rootOf(opening: JsxTagged) {
       const root = roots.get(opening.getStart());
@@ -215,7 +232,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     island: (opening: JsxTagged) => !["never", "late"].includes(roots.get(opening.getStart())?.island ?? "never"),
     provided(node: Node): readonly string[] {
       const root = roots.get(node.getStart());
-      return root === undefined || !isAt(node, root.root) ? [] : root.channels.filter(({ kind }) => kind === "provider").map(({ name }) => name);
+      return root === undefined || !isAt(node, root.root) ? [] : root.channels.filter(({ kind, around }) => kind === "provider" && !around).map(({ name }) => name);
     },
     projection(expression: Node): [Projection, number] | undefined {
       const inner = unwrapAll(expression);
@@ -236,6 +253,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     branch: (expression: Node) => [...live.flatMap((component) => component.conditionals), ...inRows].find(({ site }) => isAt(expression, site)),
     isInRow: (conditional) => inRows.includes(conditional),
     urlsOf: (spread: Node) => bindings.flatMap(({ held, target, expression }) => (held !== undefined && target.kind === "url" && isAt(spread, expression) ? [held] : [])),
+    calledAt: (expression: Node) => bindings.find((binding) => binding.held === undefined && isAt(expression, binding.expression))?.called,
     isBinding: (expression: Node) => bound.some((range) => isAt(expression, range)),
     mark: (marker: number, side: Node) => {
       const component = ownerOf(side);
@@ -297,26 +315,26 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const inParameter = new Set<Node>();
   const { inTests, outside, outermost } = jsxOutsideComponents(tree, file, new Set(components), diagnostics);
   const notesOutside = input.library === true || (components.length > 0 && imports.length > 0);
-  const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
+  const formsAt = new Map<number, ComponentModel[]>();
+  for (const component of input.model?.components ?? []) if (component.live || component.idle) formsAt.set(component.fn.start, [...(formsAt.get(component.fn.start) ?? []), component]);
   const takenOf = (fn: Node): [string, string][] => {
     if (!isComponentFunction(fn, { pageModule: true })) return [];
-    const read = (liveStarts.get(fn.getStart())?.takes ?? []).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
+    const read = (formsAt.get(fn.getStart()) ?? []).flatMap(({ takes }) => takes).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
     return [...new Map([...read, ...handlerProps(fn)])].sort(([one], [other]) => (one < other ? -1 : 1));
   };
   const usedText = (fn: Node): string => {
-    const { reflects = [] } = liveStarts.get(fn.getStart()) ?? {};
+    const { reflects = [] } = formsAt.get(fn.getStart())?.[0] ?? {};
     const taken = takenOf(fn);
     const takes = taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ");
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
     return `$ctx.used($file)${taken.length === 0 || at === undefined ? "" : `, $takes({ ${takes} }, $file, ${positionOf(at)})`}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
+  let resting = false;
   for (const fn of components) {
-    const component = liveStarts.get(fn.getStart());
-    const island = component?.island;
-    // `$k` gives what it has by position, whatever the component asks for, so `$data` stands behind it all.
-    const all = data(island) !== "" || component?.late === true;
-    const own = all || (component !== undefined && (component.receives.length + component.takes.length > 0 || component.inRows)) ? `, $own?: string${all ? ", $got = true" : ""}` : "";
-    const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(island)}`;
+    const forms = formsAt.get(fn.getStart()) ?? [];
+    const still = stillParameter(forms);
+    if (still !== "") resting = true;
+    const context = forms.length === 0 ? "$ctx: RenderContext" : parametersOf(forms, `${data(forms.find(({ island }) => island !== "never")?.island)}${still}`);
     const params = fn.parameters;
     const first = params[0];
     if (first?.dotDotDotToken !== undefined) {
@@ -375,7 +393,28 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
 
   const out = createSplice(source);
   const helpers = new Set<string>();
-  const live = liveParts(input.model, out, helpers, source);
+  const models = input.model?.components ?? [];
+  let live = liveParts(models.filter(({ picks }) => picks.length === 0), out, helpers, source);
+  let shown = models.filter(({ picks }) => picks.length === 0);
+  // The forms of a root that holds a tag chosen in the build, by where that root starts.
+  const picked = new Map<number, ComponentModel[]>();
+  for (const component of models) if (component.picks.length > 0) picked.set(component.root.start, [...(picked.get(component.root.start) ?? []), component]);
+  const bare = models.filter((component) => component.form === 0 && (formsAt.get(component.fn.start) ?? []).some(isOwned)).flatMap((component) => component.bare);
+  // The forms that no use comes to with something that follows state, where another form has such a use.
+  const lost = models.filter((component) => !models.some((other) => other.root.start === component.root.start && isOwned(other)) && (formsAt.get(component.fn.start) ?? []).some(isOwned)).map(({ root }) => root);
+  const calls = models.flatMap(({ built }) => built);
+  const ids = new Set(models.flatMap(({ captures }) => captures.flatMap(({ id, expression }) => (id === true ? [expression.start] : []))));
+  if (ids.size > 0) {
+    walk(tree, (node) => {
+      if (!ids.has(node.getStart()) || runeOf(node) !== "$id") return undefined;
+      let statement: Node = node;
+      while (!isVariableStatement(statement)) statement = statement.parent;
+      insert(statement.getStart(), `const ${idName(node.getStart())} = $ctx.id(); `);
+      return undefined;
+    });
+  }
+  const checked = new Set<Node>();
+  const wrapped = new Set<Node>();
   const e: ServerEmit = {
     file,
     out,
@@ -389,9 +428,18 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     treeOf: (path) => (path === file ? tree : input.treeOf(path)),
     emitNode: (node) => emitNode(node),
     givenFor: new Set(),
+    stillOf(opening) {
+      const name = providedContext(opening);
+      if (name === undefined || input.model?.follows.includes(name.getText()) !== true) return undefined;
+      // A provider may stand around the root as well as inside it.
+      const component = shown.find(({ live, root }) => live && (isWithin(root, rangeOf(opening)) || isWithin(rangeOf(opening.parent), root)));
+      const provides = component?.channels.some(({ kind, context }) => kind === "provider" && context === name.getText()) === true;
+      return component === undefined || !provides ? "true" : component.passive ? stillTest(component) : undefined;
+    },
     functions: new Set(input.model?.functions),
   };
-  if (input.model?.components.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
+  if (models.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
+  if (resting) e.helpers.add("$rests");
   if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
   if (input.model?.components.some(({ reflects }) => reflects.length > 0)) e.helpers.add("$reflects");
   if (input.model?.components.some(({ island }) => island !== "never")) e.helpers.add("$island");
@@ -408,11 +456,16 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     out.insert(")");
   };
 
-  const isLateDerived = (argument: Node): boolean =>
-    input.model?.components.some((component) => {
-      const reads = lateMask(component);
-      return component.live && component.late && component.derived.some(({ expression, mask }) => (mask & reads) !== 0 && isAt(argument, expression));
-    }) === true;
+  const lateDerived = (argument: Node): string | undefined => {
+    for (const component of input.model?.components ?? []) {
+      const found = component.derived.find(({ expression }) => isAt(argument, expression));
+      const late = (found?.mask ?? 0) & lateMask(component);
+      if (!component.live || !component.late || late === 0) continue;
+      const tests = [...new Set(component.built.filter(({ mask }) => (late & ~mask) === 0).map(({ test }) => test))];
+      return tests.length === 0 ? "$got" : `($got || ${tests.join(" || ")})`;
+    }
+    return undefined;
+  };
 
   const emitFirst = (argument: Node): void => {
     const waits = input.model?.components.some(({ starts }) => starts.some(({ initialiser }) => isAt(argument, initialiser))) === true;
@@ -449,6 +502,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     }
     const rune = runeOf(node);
     if (rune === "$id") {
+      if (ids.has(node.getStart())) return () => out.insert(idName(node.getStart()));
       return () => {
         e.readsContext = true;
         out.insert("$ctx.id()");
@@ -456,10 +510,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     }
     if ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression)) {
       const argument = node.arguments[0];
-      if (argument !== undefined && rune === "$derived" && isLateDerived(argument)) {
+      const late = argument === undefined || rune !== "$derived" ? undefined : lateDerived(argument);
+      if (argument !== undefined && late !== undefined) {
         const empty = isVariableDeclaration(node.parent) && isIdentifier(node.parent.name) ? "null" : "[]";
         return () => {
-          out.insert("$got ? ");
+          out.insert(`${late} ? `);
           emitNode(argument);
           out.insert(` : ${empty}`);
         };
@@ -504,20 +559,121 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     else run();
   };
 
+  const readsItem = (value: Node): boolean => {
+    const callbacks = e.itemless ?? [];
+    if (callbacks.length === 0 || isFunctionLikeDeclaration(unwrap(value))) return false;
+    return identifiersIn(value).some((id) => {
+      const declared = declarationAround(id);
+      return declared !== undefined && callbacks.some((callback) => contains(callback, declared)) && !contains(value, declared);
+    });
+  };
+
   const bindingInBranch = (node: Node): (() => void) | undefined => {
     if (live?.isBinding(node) !== true) return undefined;
+    const isItemless = readsItem(node);
+    const called = isItemless ? undefined : live.calledAt(node);
+    if (called === true) return undefined;
+    const wanted = called === undefined ? "" : ` || ${called}`;
     const guard = guardOf(e, node);
     if (e.side !== "off" && guard === undefined) return undefined;
     const label = isShorthandPropertyAssignment(node) ? `${node.name.getText()}: ` : "";
-    if (e.side === "off") return () => out.insert(`${label}null`);
+    if (e.side === "off" && wanted === "") return () => out.insert(`${label}null`);
     return () => {
-      out.insert(`${label}${guard} ? `);
+      out.insert(`${label}${e.side === "off" ? "false" : guard}${wanted} ? `);
       emitPlain(node);
       out.insert(" : null");
     };
   };
 
+  const inForm = (component: ComponentModel, node: Node): void => {
+    const before = { live, shown, tags: e.tags };
+    shown = [component];
+    live = liveParts(shown, out, helpers, source);
+    const element = new Map(component.picks.filter(({ key }) => !key.includes("#")).map(({ tag, key }) => [tag, [key]]));
+    e.live = live;
+    e.tags = e.tags.map((use) => {
+      const found = isWithin(component.fn, { start: use.opening, end: use.opening }) ? component.picks.find(({ tag }) => use.tag === tag) : undefined;
+      return found === undefined ? use : { ...use, names: element.get(found.tag) };
+    });
+    emitNode(node);
+    live = before.live;
+    shown = before.shown;
+    e.live = live;
+    e.tags = before.tags;
+  };
+
+  const writeForms = (node: Node, forms: readonly ComponentModel[]): void => {
+    e.helpers.add("$which");
+    const calls = (forms[0]?.picks ?? []).map(({ tag }, index) => {
+      const keys = [...new Set(forms.map(({ picks }) => picks[index]?.key ?? ""))];
+      return { keys, text: `$which(${tag}, [${keys.map(literal).join(", ")}], $file, ${positionOf(node)})` };
+    });
+    // The first test of several forms refuses a value that none of them has, unless a second tag stands behind it.
+    const first = forms.length > 1 && calls.length === 1 ? [] : calls;
+    out.insert(`(${first.map(({ text }) => `${text}, `).join("")}`);
+    // Of two tags, each may hold a value that is known and that no use was seen to give beside the other.
+    const isOpen = calls.length > 1 && forms.length < calls.reduce((all, { keys }) => all * keys.length, 1);
+    forms.forEach((form, at) => {
+      const isTested = isOpen || at < forms.length - 1;
+      if (isTested) out.insert(`${form.picks.map(({ key }, index) => `${calls[index]?.text} === ${calls[index]?.keys.indexOf(key)}`).join(" && ")} ? `);
+      inForm(form, node);
+      if (isTested) out.insert(" : ");
+    });
+    if (isOpen) {
+      e.helpers.add("$apart");
+      out.insert(`$apart({ ${(forms[0]?.picks ?? []).map(({ tag }) => `${literal(tag)}: ${tag}`).join(", ")} }, $file, ${positionOf(node)})`);
+    }
+    out.insert(")");
+  };
+
+  const once = (node: Node, write: () => void): (() => void) | undefined => {
+    if (wrapped.has(node)) return undefined;
+    return () => {
+      wrapped.add(node);
+      write();
+      wrapped.delete(node);
+    };
+  };
+
   const rewriteOf = (node: Node): (() => void) | undefined => {
+    if (!checked.has(node) && lost.some((root) => isAt(node, root))) {
+      return () => {
+        checked.add(node);
+        e.helpers.add("$lost");
+        out.insert(`($lost($own, $file, ${positionOf(node)}), `);
+        emitNode(node);
+        out.insert(")");
+      };
+    }
+    const built = checked.has(node) ? undefined : calls.find(({ call }) => isAt(node, call));
+    if (built !== undefined) {
+      return () => {
+        checked.add(node);
+        const tests = [...(built.owned ? ["!$own"] : []), ...built.contexts.map((context) => `$rests($ctx, ${context})`)];
+        if (tests.length > 0) out.insert(`(${tests.join(" && ")} ? `);
+        emitNode(node);
+        if (tests.length === 0) return;
+        e.helpers.add("$both");
+        if (built.contexts.length > 0) e.helpers.add("$rests");
+        out.insert(` : $both($ctx, $file, ${node.getStart()}, ${node.end}, ${literal(built.prop)}, ${literal(built.given.join("`, `"))}))`);
+      };
+    }
+    const forms = picked.get(node.getStart());
+    if (forms !== undefined && isAt(node, (forms[0] as ComponentModel).root)) {
+      const run = once(node, () => writeForms(node, forms));
+      if (run !== undefined) return run;
+    }
+    const nothing = bare.find(({ range }) => isAt(node, range));
+    if (nothing !== undefined) {
+      const run = once(node, () => {
+        e.helpers.add("$bare");
+        out.insert(`${nothing.empty ? "return " : ""}$bare($own, `);
+        if (nothing.empty) out.insert("undefined");
+        else emitNode(node);
+        out.insert(`${nothing.guard ? ', "guard"' : ""})${nothing.empty ? ";" : ""}`);
+      });
+      if (run !== undefined) return run;
+    }
     if (e.givenFor.has(node)) return () => out.insert("$given");
     const conditional = live?.branch(node);
     if (conditional !== undefined) return () => writeRowBranch(e, node, conditional);
@@ -562,6 +718,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
 
   emitRange(0, source.length, tree);
+  const declared = componentFunctions(tree);
+  for (const name of [...(input.named ?? [])].filter((name) => declared.has(name)).sort()) {
+    e.helpers.add("$named");
+    out.insert(`\n$named(${name}, ${literal(`${file}#${name}`)});`);
+  }
   const body = out.finish();
 
   const names = [...e.helpers].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));

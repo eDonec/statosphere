@@ -15,7 +15,6 @@ import {
   isJsxOpeningElement,
   isJsxSelfClosingElement,
   isJsxSpreadAttribute,
-  isLiveSyntax,
   isPropertyAccessExpression,
   isPropertyAssignment,
   type JsxTagged,
@@ -27,8 +26,9 @@ import {
   significant,
   walk,
 } from "../ts/nodes.ts";
+import { isLiveNode } from "./first.ts";
 import type { TagKind, Type } from "../ts/queries.ts";
-import { contains, liveComponents, reportAt, retryOnce, type Work } from "./index.ts";
+import { contains, liveComponents, reportAt, retryOnce, typesOf, type Work } from "./index.ts";
 import { isFailedTag } from "./failed.ts";
 import type { TagUse } from "./model.ts";
 
@@ -72,13 +72,13 @@ function mayBeLive({ input: { tree, followed, places }, shared }: Work): boolean
   let found = (followed?.size ?? 0) > 0 || (places?.size ?? 0) > 0 || [...shared.values()].some((fact) => fact.kind === "store" || fact.live);
   walk(tree, (node) => {
     if (found) return false;
-    if (isLiveSyntax(node, () => true)) found = true;
+    if (isLiveNode(node, () => true)) found = true;
     return undefined;
   });
   return found;
 }
 
-function nodesTypesStepMayAsk(work: Work): Node[] {
+export function nodesTypesStepMayAsk(work: Work): Node[] {
   const { tree, pageModule } = work.input;
   const found: Node[] = [...identifiersIn(tree)];
   walk(tree, (node) => {
@@ -101,7 +101,7 @@ export function insideHead(work: Work, opening: JsxTagged): boolean {
   return headImportNames(work.input.tree).has(jsxTagName(parent.openingElement));
 }
 
-function checkMembers(work: Work, opening: JsxTagged): void {
+export function checkMembers(work: Work, opening: JsxTagged): void {
   oneAnswer(work, opening, (tag) => voidElements.has(tag), "children and the closing tag");
   if (isJsxOpeningElement(opening) && isJsxElement(opening.parent) && significant(opening.parent.children).length > 0) {
     oneAnswer(work, opening, (tag) => (rawTextElements.has(tag) ? tag : ""), "the text inside them");
@@ -136,26 +136,18 @@ function nameTags(work: Work, openings: readonly JsxTagged[], types: ReadonlyMap
     const type = asked[index] as Type;
     const kind = kinds[index] as TagKind;
     const at = opening.getStart();
-    if (kind === "component") return { opening: at, names: undefined };
-    if (kind !== "other" && kind.every((name) => elementName.test(name))) return { opening: at, names: kind };
+    if (kind === "component" || kind === "either") return { opening: at, tag: jsxTagName(opening), names: undefined };
+    if (typeof kind !== "string" && kind.every((name) => elementName.test(name))) return { opening: at, tag: jsxTagName(opening), names: kind };
     if (!isFailedTag(work, opening)) reportTag(work, opening, { kind: "type", type: session.typeToString(type) });
     work.failed.tags.add(at);
-    return { opening: at, names: undefined };
+    return { opening: at, tag: jsxTagName(opening), names: undefined };
   });
 }
 
 export function findTags(work: Work): void {
-  const { session } = work.input;
   const openings = variableTags(work);
   if (openings.length === 0) return;
-  const later = mayBeLive(work) ? nodesTypesStepMayAsk(work) : [];
-  const nodes = [...new Set<Node>([...openings.map((opening) => opening.tagName), ...later])];
-  retryOnce(work, () => {
-    const answers = session.types(nodes);
-    const types = new Map(nodes.map((node, index) => [node, answers[index] as Type]));
-    work.fetched = { generation: session.generation(), types };
-    nameTags(work, openings, types);
-  });
+  retryOnce(work, () => nameTags(work, openings, typesOf(work, openings.map((opening) => opening.tagName), () => (mayBeLive(work) ? nodesTypesStepMayAsk(work) : []))));
   for (const opening of openings) if (isHostElement(work.tags, opening)) checkMembers(work, opening);
 }
 

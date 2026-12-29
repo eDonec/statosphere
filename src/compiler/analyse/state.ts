@@ -7,6 +7,7 @@ import ss1105 from "../diagnostics/ss1105.ts";
 import {
   type CallExpression,
   type Identifier,
+  identifiersIn,
   isArrayBindingPattern,
   isBinaryExpression,
   isBindingElement,
@@ -16,9 +17,11 @@ import {
   isDeleteExpression,
   isElementAccessExpression,
   isIdentifier,
+  isIfStatement,
   isObjectBindingPattern,
   isParenthesizedExpression,
   isPropertyAccessExpression,
+  isReturnStatement,
   isVariableDeclaration,
   isVariableDeclarationList,
   isVariableStatement,
@@ -27,19 +30,25 @@ import {
   NodeFlags,
   type PropertyAccessExpression,
   runeOf,
+  unwrap,
   SyntaxKind,
   type VariableDeclaration,
   walk,
+  wrapped,
 } from "../ts/nodes.ts";
-import type { NameInfo } from "./captures.ts";
-import { assignmentOf, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
-import { ownNodes } from "./components.ts";
+import type { NameInfo, Names } from "./captures.ts";
+import { assignmentOf, holdsJsx, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
+import { isFunctionLike, ownNodes } from "./components.ts";
+import { givenTo, passedTo } from "./live-props.ts";
+import { isFirstValue, isStill, readsFollowed } from "./first.ts";
 import { failNames, isInFailedCall } from "./failed.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
-import type { DerivedConstant, StateVariable } from "./model.ts";
+import type { DerivedConstant, Range, StateVariable } from "./model.ts";
 import { readResource } from "./resource.ts";
+import { readOnlyFix } from "./shared.ts";
 
-export const accessOf = (id: Node, state: StateVariable): Node => (state.local === undefined ? id : id.parent);
+export const accessOf = (id: Node, { local, origin, name }: StateVariable): Node =>
+  local === undefined || (origin === "context" && !name.startsWith(`${(id as { text?: string }).text}.`)) ? id : wrapped(id).parent;
 
 export function declarationOf(call: CallExpression): VariableDeclaration | undefined {
   let node: Node = call;
@@ -115,7 +124,7 @@ function isRuneCall(node: Node): node is CallExpression {
   return rune === "$resource" || ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression));
 }
 
-function runeCalls(component: ComponentWork): CallExpression[] {
+export function runeCalls(component: ComponentWork): CallExpression[] {
   const calls: CallExpression[] = [];
   ownNodes(component.fn, (node) => {
     if (isRuneCall(node)) calls.push(node);
@@ -144,6 +153,7 @@ export function readState(work: Work): void {
     return undefined;
   });
   for (const component of work.components) {
+    if (component.live) readPlain(work, component);
     for (const call of runeCalls(component)) {
       if (runeOf(call) === "$resource") {
         attempt(() => readResource(work, component, call));
@@ -158,7 +168,7 @@ export function readState(work: Work): void {
         reportMisplaced(work, call);
         continue;
       }
-      if (!component.live) continue;
+      if (!component.live || (work.input.part === undefined && isStill(call) && !(argument !== undefined && isWaiting(work, component, argument)))) continue;
       const initialiser = argument === undefined ? { start: call.end - 1, end: call.end - 1 } : rangeOf(argument);
       if (rune === "$state") {
         const state = {
@@ -170,33 +180,60 @@ export function readState(work: Work): void {
         };
         component.states.push(state);
         if (argument !== undefined) component.syntax.initials.set(state, argument);
+        if (argument !== undefined && isWaiting(work, component, argument)) component.syntax.waiting.add(state);
         component.syntax.own.set(declaration.getStart(), { kind: "state", state });
         continue;
       }
-      const pattern = attempt(() => derivedNames(work, declaration));
-      if (pattern === undefined) {
-        failNames([component], declaration);
-        continue;
-      }
-      const { names, accessors, at } = pattern;
-      const derived: DerivedConstant = {
-        names,
-        accessors,
-        declaration: rangeOf(declaration),
-        expression: initialiser,
-        mask: 0,
-        inlined: false,
-        shared: [],
-        kept: false,
-        outside: [],
-        mixed: [],
-        reads: [],
-      };
-      component.derived.push(derived);
-      component.syntax.derivedCalls.set(derived, call);
-      for (const node of at) component.syntax.own.set(node.getStart(), { kind: "derived", derived, initialiser: call });
+      addDerived(work, component, declaration, argument, initialiser, call);
     }
   }
+}
+
+function addDerived(work: Work, component: ComponentWork, declaration: VariableDeclaration, argument: Node | undefined, expression: Range, initialiser: Node): void {
+  const pattern = attempt(() => derivedNames(work, declaration));
+  if (pattern === undefined) {
+    failNames([component], declaration);
+    return;
+  }
+  const { names, accessors, at } = pattern;
+  const derived: DerivedConstant = { names, accessors, declaration: rangeOf(declaration), expression, mask: 0, inlined: false, shared: [], kept: false, keyed: false, outside: [], mixed: [], reads: [] };
+  component.derived.push(derived);
+  component.syntax.derivedCalls.set(derived, { arguments: argument === undefined ? [] : [argument] });
+  for (const node of at) component.syntax.own.set(node.getStart(), { kind: "derived", derived, initialiser });
+}
+
+function readPlain(work: Work, component: ComponentWork): void {
+  if (work.derive.size === 0) return;
+  ownNodes(component.fn, (node) => {
+    if (isVariableDeclaration(node) && node.initializer !== undefined && work.derive.has(node.getStart())) addDerived(work, component, node, node.initializer, rangeOf(node.initializer), node.initializer);
+    return undefined;
+  });
+}
+
+// A component cannot know that a page gives it state, so a plain constant made from its live props alone follows them as a `$derived` does.
+function followsProps(work: Work, component: ComponentWork, declaration: VariableDeclaration, names: Names): boolean {
+  const { initializer: value, name } = declaration;
+  if (value === undefined || component.late || keyword(declaration) !== "const" || !atTopLevel(component, declaration) || holdsJsx(value)) return false;
+  if (!isIdentifier(name) && (!isObjectBindingPattern(name) || name.elements.some(({ propertyName, initializer, dotDotDotToken, name: inner }) => propertyName !== undefined || initializer !== undefined || dotDotDotToken !== undefined || inner === undefined || !isIdentifier(inner)))) return false;
+  return identifiersIn(value).every((id) => {
+    const own = names.get(id)?.own;
+    if (own?.kind === "derived") return work.derive.has(own.derived.declaration.start);
+    if (own?.kind === "resource" || own?.kind === "refresh") return false;
+    return own?.kind !== "state" || own.state.origin === "live" || isFollowedField(component, own);
+  });
+}
+
+const isFollowedField = (component: ComponentWork, own: NameInfo["own"]): boolean =>
+  own?.kind === "state" && own.state.origin === "context" && component.channels.some((channel) => channel.followed !== undefined && channel.fields.some(({ state }) => state === own.state));
+
+const isWaiting = (work: Work, component: ComponentWork, value: Node): boolean =>
+  component.late && readsFollowed(value, (prop) => givenTo(work, component.fn)?.get(prop)?.handler === false);
+
+export function isFirst(component: ComponentWork, state: StateVariable): boolean {
+  const initial = component.syntax.initials.get(state);
+  if (initial === undefined || component.syntax.waiting.has(state) || state.origin !== undefined) return false;
+  const declaration = declarationOf(initial.parent as CallExpression);
+  return declaration !== undefined && isFirstValue(declaration);
 }
 
 export function checkStateCount(work: Work): void {
@@ -267,7 +304,8 @@ export function reportMutating(work: Work, call: CallExpression, callee: Propert
   reportAt(work, ss1102, call, undefined, `\`${method}\``, fix);
 }
 
-function mutation(work: Work, id: Node, name: string): { range: Node; method: string; fix: string } | undefined {
+// The member that `rows.push(x)`, `delete box.n` or `box.n += 1` changes in place, with how deep it stands.
+function changedIn(id: Node): { node: Node; depth: number } | undefined {
   let node = id;
   let depth = 0;
   for (let parent = node.parent; ; parent = node.parent) {
@@ -277,9 +315,19 @@ function mutation(work: Work, id: Node, name: string): { range: Node; method: st
   }
   if (depth === 0) return undefined;
   const call = node.parent;
+  const isCalled = isPropertyAccessExpression(node) && isCallExpression(call) && call.expression === node && mutatingMethods.has(node.name.text);
+  return isCalled || isDeleteExpression(call) || assignmentOf(node) !== undefined ? { node, depth } : undefined;
+}
+
+export const isChangedInPlace = (id: Node): boolean => changedIn(id) !== undefined;
+
+function mutation(work: Work, id: Node, name: string): { range: Node; method: string; fix: string } | undefined {
+  const changed = changedIn(id);
+  if (changed === undefined) return undefined;
+  const { node, depth } = changed;
+  const call = node.parent;
   if (isPropertyAccessExpression(node) && isCallExpression(call) && call.expression === node) {
     const method = node.name.text;
-    if (!mutatingMethods.has(method)) return undefined;
     const fix = depth === 1 ? methodFix(work, name, method, call) : `${name} = <a new value>;`;
     return { range: call, method: `\`${method}\``, fix };
   }
@@ -305,6 +353,15 @@ function memberFix(work: Work, changed: Node, resource: string | undefined): str
   const copied = method === "sort" ? `toSorted(${argumentsText(work, changed as CallExpression)})` : method === "reverse" ? "toReversed()" : undefined;
   if (callee !== undefined && copied !== undefined) return `${source(work, callee.expression)}.${copied}`;
   return `Keep what the component changes in a \`$state\` of its own${resource === undefined ? "" : `, or call \`${resource}.refresh()\` for new data`}.`;
+}
+
+function replacingFix(work: Work, component: ComponentWork, node: Node, state: StateVariable, { range, fix }: { range: Node; fix: string }, inBody: boolean): string {
+  const { origin, local, name } = state;
+  if (origin === "live") return memberFix(work, range, undefined);
+  if (origin === undefined && local !== undefined) return memberFix(work, range, (node as Identifier).text);
+  const readOnly = origin === "context" ? readOnlyFix(work, component, state, name, inBody) : undefined;
+  if (readOnly !== undefined || !inBody) return readOnly ?? fix;
+  return `${origin === undefined ? "Make it part of the first value, `$state(…)`, or do" : "Do"} it in a handler: \`${fix}\``;
 }
 
 function givesValueOf(parent: Node, node: Node): boolean {
@@ -334,6 +391,40 @@ function plainDeclaration(region: Region, id: Identifier): VariableDeclaration |
 }
 
 // What the author can do about a read of state that is in none of the places state is read from.
+const holdsReturn = (statement: Node): boolean => {
+  let found = false;
+  walk(statement, (node) => {
+    if (isFunctionLike(node)) return false;
+    found ||= isReturnStatement(node);
+    return !found;
+  });
+  return found;
+};
+
+// Whether a name is read by what chooses between the things a component may return.
+function choosesRoot({ fn, chosen }: ComponentWork, id: Node): boolean {
+  if (!chosen) return false;
+  for (let inner = id; inner !== fn && !isFunctionLike(inner); inner = inner.parent) {
+    const { parent } = inner;
+    if (isIfStatement(parent) && parent.expression === inner) return holdsReturn(parent);
+    if (isConditionalExpression(parent) ? parent.condition !== inner : !isBinaryExpression(parent) || parent.left !== inner) continue;
+    let outer: Node = parent;
+    while (isConditionalExpression(outer.parent) || isBinaryExpression(outer.parent) || isParenthesizedExpression(outer.parent)) outer = outer.parent;
+    if (outer.parent === fn || isReturnStatement(outer.parent)) return true;
+  }
+  return false;
+}
+
+function refuseRoot(work: Work, component: ComponentWork, node: Identifier): never {
+  return refuse(
+    work,
+    node,
+    `A root that \`${component.name}\` chooses by \`${node.text}\`${passedTo(work, component.fn, node.text) || ", which follows state,"}`,
+    "The root is where the instance lives, so the browser cannot change it. Only a condition that the build knows can choose it.",
+    `Return one element in every case, and choose inside it or hide it: \`<div hidden={…}>\`, or \`<div>{… ? <p>…</p> : <p>…</p>}</div>\`.`,
+  );
+}
+
 function refuseRead(work: Work, component: ComponentWork, node: Identifier, region: Region): never {
   const { failed } = component.syntax;
   const what = `A read of \`${node.text}\` in this position`;
@@ -405,10 +496,9 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
       const name = own.kind === "state" ? own.state.name : node.text;
       if (own.kind === "state") {
         const access = accessOf(node, own.state);
-        const { origin, local } = own.state;
         const changed = mutation(work, access, name);
         if (changed !== undefined) {
-          reportAt(work, ss1102, changed.range, name, changed.method, origin === "live" ? memberFix(work, changed.range, undefined) : origin === undefined && local !== undefined ? memberFix(work, changed.range, node.text) : changed.fix);
+          reportAt(work, ss1102, changed.range, name, changed.method, replacingFix(work, component, node, own.state, changed, isServer(region)));
           return undefined;
         }
         if (region.kind === "failed") return undefined;
@@ -423,8 +513,11 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
       if (own.kind === "state" && own.state.origin !== undefined && [...component.syntax.initials.values()].some((initial) => contains(initial, node))) return undefined;
       const declaration = plainDeclaration(region, node);
       if (declaration !== undefined) {
+        if (declaration.initializer !== undefined && isStill(unwrap(declaration.initializer))) return undefined;
+        if (own.kind === "state" && isFirst(component, own.state)) return undefined;
         if (!reported.has(declaration)) {
           reported.add(declaration);
+          if (followsProps(work, component, declaration, names)) work.derive.add(declaration.getStart());
           const declared = source(work, declaration.name);
           const initialiser = source(work, declaration.initializer);
           reportAt(work, ss1105, declaration, declared, name, initialiser);
@@ -432,7 +525,9 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
         }
         return undefined;
       }
+      if (choosesRoot(component, node)) return refuseRoot(work, component, node);
       const statement = region.kind === "body" && !region.nested ? region.statement : undefined;
+      if (statement !== undefined && own.kind === "state" && isFirst(component, own.state)) return undefined;
       if (statement !== undefined && !isVariableStatement(statement)) {
         if (!reported.has(statement)) {
           reported.add(statement);

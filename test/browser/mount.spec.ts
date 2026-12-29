@@ -70,6 +70,54 @@ test.describe("what a mount shows", () => {
     expect(await errors(page)).toEqual([]);
   });
 
+  test("a provider with no element of its own passes on state of its parent, before and after an update", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Holder", { note: "one" }))');
+    await expect(async () => {
+      await page.locator(".held-button").click();
+      await expect(page.locator(".held-state")).toHaveText("true", { timeout: 200 });
+    }).toPass();
+    await run(page, 'await mounts[0].update({ note: "one" })');
+    await expect(page.locator(".held-state")).toHaveText("true");
+    await run(page, 'await mounts[0].update({ note: "two" })');
+    await expect(page.locator(".holder h3")).toHaveText("two");
+    await expect(page.locator(".held-state")).toHaveText("false");
+    await page.locator(".held-button").click();
+    await expect(page.locator(".held-state")).toHaveText("true");
+    expect(await errors(page)).toEqual([]);
+  });
+
+  test("the parts of a component without an element follow the value of its parent, before and after an update", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Chooser", { note: "one" }))');
+    const parts = page.locator(".picked");
+    await expect(async () => {
+      await page.locator(".pick").click();
+      await expect(parts.first()).toHaveText(/^a!+$/, { timeout: 200 });
+    }).toPass();
+    await expect(parts.nth(1)).toHaveText("none");
+    await run(page, 'await mounts[0].update({ note: "two" })');
+    await expect(parts).toHaveText(["a", "none"]);
+    await expect(parts.first()).toHaveAttribute("title", "two");
+    await page.locator(".pick").click();
+    await expect(parts).toHaveText(["a!", "none"]);
+    expect(await errors(page)).toEqual([]);
+  });
+
+  test("a root and a tag chosen in the build are chosen for each mount, and again by an update", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Chosen", {}))');
+    await expect(page.locator(".hint")).toHaveCount(0);
+    await expect(async () => {
+      await page.locator(".loud").click();
+      await expect(page.locator(".quietly")).not.toHaveText("plain 0", { timeout: 200 });
+    }).toPass();
+    await run(page, 'await mounts[0].update({ note: "now" })');
+    await expect(page.locator(".hint")).toHaveText("now 0");
+    await page.locator(".quietly").click();
+    await page.locator(".loud").click();
+    await expect(page.locator(".hint")).toHaveText("now 2");
+    await expect(page.locator(".loud")).toHaveText("press 2");
+    expect(await errors(page)).toEqual([]);
+  });
+
   test("a component that waits for its strategy starts after the context around it, however slow that is", async ({ page }) => {
     await page.route(/shared_tonebox/, async (route) => {
       await new Promise((done) => setTimeout(done, 400));

@@ -2,6 +2,7 @@ import type { Assignment, ComponentModel, Resource, StateVariable } from "../ana
 import { memberOf } from "../analyse/resource.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent } from "./attach.ts";
+import { keepsSends } from "./shared.ts";
 import { hasDirty, needsFlush, writeAssignment } from "./flush.ts";
 
 type Member = Resource["reads"][number]["member"];
@@ -30,7 +31,7 @@ function writeMember(out: Splice, component: ComponentModel, resource: Resource,
   const assignment: Assignment = { range: at, mask, form: "set", name, target: at, operator: "", value: undefined, used: false, late: false, toggles: false, interrupted: false };
   const write = (): void => out.insert(`${name} = ${value}`, at.start);
   out.insert(depth);
-  if (hasDirty(component)) writeAssignment(out, component, assignment, write);
+  if (hasDirty(component) || keepsSends(component)) writeAssignment(out, component, assignment, write);
   else write();
   out.insert(";\n");
 }

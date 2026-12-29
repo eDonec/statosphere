@@ -28,8 +28,10 @@ export const doctype = "<!doctype html>";
 function missingPart(html: string, at: number): Exclude<MissingPart, "layout"> | undefined {
   if (!/^<html[\s/>]/.test(html)) return "html";
   if (at === -1) return "head";
-  if (!html.includes("<body", at + headToken.length)) return "body";
-  return undefined;
+  const body = html.indexOf("<body", at + headToken.length);
+  if (body === -1) return "body";
+  const around = html.slice(0, html.indexOf("<head")) + html.slice(html.indexOf("</head>", at), body);
+  return around.includes("<template") ? "outside" : undefined;
 }
 
 const inlineOf = (entry: Entry | undefined): string => (typeof entry === "string" ? entry : entry !== undefined && "classic" in entry ? entry.classic : "");

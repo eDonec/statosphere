@@ -1,12 +1,13 @@
 import type { ComponentModel, ModuleModel } from "../analyse/model.ts";
 import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
-import { coreImports, writeAttach } from "./attach.ts";
+import { coreForms, coreImports, writeAttach, writeIdle } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
 import { needsFlush } from "./flush.ts";
 import { partImports } from "./parts.ts";
 import { pauses } from "./effects.ts";
 import { copyWithStores, helperImport, storeHelpers } from "./stores.ts";
+import { storesValues } from "./shared.ts";
 import { fillsText } from "./lists.ts";
 
 export const devModule = "stato:dev";
@@ -48,7 +49,7 @@ function splitImports({ sourceText, model, split }: EmitClientInput, component: 
   const { core } = component;
   return [
     names.length === 0 ? "" : `import { ${names.join(", ")} } from ${from(model.file, "")};\n`,
-    core?.live === true && core.file === model.file ? `import { $${core.name} } from ${from(model.file, core.name)};\n` : "",
+    ...(core?.file === model.file ? coreForms(component, model.file) : []).map(({ exported }) => `import { ${exported} } from ${from(model.file, exported.slice(1))};\n`),
   ].join("");
 }
 
@@ -79,7 +80,8 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   out.insert(helperImport("rows", { drop: lists.some(({ ends }) => ends), fresh: lists.some(({ ids }) => ids) }));
   out.insert(helperImport("pause", { pause: live.some(pauses) }));
   out.insert(helperImport("context", { consume: channels.some(({ kind }) => kind === "context"), provide: provides }));
-  out.insert(storeHelpers(!isOwn ? model.stores : [], provides));
+  out.insert(helperImport("context-scopes", { scope: live.some(({ rootless }) => rootless) }));
+  out.insert(storeHelpers(!isOwn ? model.stores : [], live.some(storesValues)));
   if (all.length === 0 && model.clientScope.length === 0) {
     let start = 0;
     for (const { call } of [...model.contexts].sort((one, other) => one.call.start - other.call.start)) {
@@ -110,6 +112,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
     if (index > 0 || before > 0) out.insert("\n");
     writeAttach(out, component, source, model);
   });
+  for (const component of model.components) if (component.idle && component.inner && (split === undefined || component.name === split.own)) writeIdle(out, component);
   const { text, ranges } = out.finish();
   return { code: text, ranges };
 }

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { docsLink } from "../src/compiler/diagnostics/print.ts";
 import { definitions } from "../src/compiler/diagnostics/index.ts";
-import { dateOf, guideFiles, linksOf, missingFrom, notesOf, unpublished, versionOf } from "../scripts/release-check.ts";
+import { dateOf, draftsOf, guideFiles, linksOf, missingFrom, notesOf, reportOf, unpublished, versionOf } from "../scripts/release-check.ts";
 import { repoRoot } from "./helpers/site.ts";
 
 const read = (path: string): string => readFileSync(join(repoRoot, path), "utf8").replaceAll("\r\n", "\n");
@@ -41,10 +41,43 @@ describe("the release check", () => {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
       const links = new Map([["SS1001", `${base}/ss1001`], ["SS1002", `${base}/gone`], ["SS1003", `${base}/ss1003`]]);
-      assert.deepEqual(await unpublished(links), [`SS1002  ${base}/gone  404`, `SS1003  ${base}/ss1003  does not name SS1003`]);
+      assert.deepEqual([...(await unpublished(links))], [[`${base}/gone`, `SS1002  ${base}/gone  404`], [`${base}/ss1003`, `SS1003  ${base}/ss1003  does not name SS1003`]]);
     } finally {
       server.close();
     }
+  });
+});
+
+describe("the pages that wait for their publication", () => {
+  const page = "https://statosphere.dev/diagnostics/ss2070";
+  const file = "https://www.statosphere.dev/docs/tutorial examples/guides/tutorial/site/a.ts";
+  const gaps = new Map([[page, `SS2070  ${page}  404`], [file, "the tutorial does not show a.ts"]]);
+
+  test("a gap on the list is a warning, and the output is the notes and nothing more", () => {
+    const { out, warnings } = reportOf("1.2.3", "Notes.", gaps, [page, file]);
+    assert.equal(out, "Notes.\n");
+    assert.equal(warnings.length, 1);
+    for (const gap of gaps.values()) assert.ok(warnings[0]?.includes(gap));
+    assert.deepEqual(reportOf("1.2.3", "Notes.", new Map(), []), { out: "Notes.\n", warnings: [] });
+  });
+
+  test("a gap that is not on the list stops the release and is the only one named", () => {
+    const refused = (drafts: string[], named: RegExp, silent: RegExp): void =>
+      assert.throws(() => reportOf("1.2.3", "Notes.", gaps, drafts), ({ message }: Error) => /^The site is not ready for 1\.2\.3:/.test(message) && named.test(message) && !silent.test(message));
+    refused([file], /SS2070/, /a\.ts/);
+    refused([page], /a\.ts/, /SS2070/);
+    refused([page, "https://www.statosphere.dev/docs/tutorial"], /a\.ts/, /SS2070/);
+  });
+
+  test("an entry that is published by now is named, and does not stop the release", () => {
+    const { out, warnings } = reportOf("1.2.3", "Notes.", new Map(), [page]);
+    assert.equal(out, "Notes.\n");
+    assert.deepEqual(warnings, [`Take it off the list in docs/drafts.md, it is published or not checked: ${page}`]);
+  });
+
+  test("the list has one address in each entry, and no other text counts", () => {
+    assert.deepEqual(draftsOf(`# Drafts\n\nSee https://example.com/a.\n\n- ${page}\n- ${file}\n- a word\n`), [page, file]);
+    for (const link of draftsOf(read("docs/drafts.md"))) assert.match(link, /^https:\/\/(www\.)?statosphere\.dev\/\S+( examples\/guides\/\S+)?$/);
   });
 });
 

@@ -15,12 +15,12 @@ const press = "export const Press = ({ onPress }: { onPress?: () => void }) => <
 const imports = 'import { undo, SALE } from "./shared-actions.ts";\nimport { redo as again } from "./shared-index.ts";\nimport leave from "./shared-actions.ts";\n';
 
 const refused: readonly (readonly [string, string, RegExp])[] = [
-  ["a tag the compiler cannot follow", box("<Any onClick={() => count++} />", "const Any = Button;"), /A handler passed to `<Any>`, a tag whose component the compiler cannot find,/],
+  ["a tag the compiler cannot follow", box("<Any onClick={() => count++} />", "const Any = [Button][0]!;"), /A handler passed to `<Any>`, a tag whose component the compiler cannot find,/],
   ["a prop of another name", child("{ pick }: { pick: () => void }", "<p>{String(pick)}</p>", "pick={go}").replace("return <div>", "const go = () => { text = \"c\"; };\n  return <div><i onClick={go} />"), /A client function passed as `pick`, a prop whose name does not start with `on`,/],
   ["a default", child("{ onPick = () => {} }: { onPick?: () => void }", "<p onClick={onPick}>x</p>", "onPick={() => {}}"), /A default of the handler `onPick`/],
   ["a default that no parent replaces", 'export function Child({ onPick = () => {} }: { onPick?: () => void }) {\n  return <p onClick={onPick}>x</p>;\n}\n', /A default of the handler `onPick` is not supported/],
-  ["one passed on to a tag the compiler cannot follow", child("{ onPick }: { onPick?: () => void }", "<div><Any onClick={onPick} /></div>", "onPick={() => {}}", "const Any = Button;") + button, /A handler passed to `<Any>`, a tag whose component the compiler cannot find,/],
-  ["one held by a spread on such a tag", child(rest, "<div><Any {...rest} /></div>", "onClick={() => {}}", "const Any = Button;") + button, /A handler passed to `<Any>`, a tag whose component/],
+  ["one passed on to a tag the compiler cannot follow", child("{ onPick }: { onPick?: () => void }", "<div><Any onClick={onPick} /></div>", "onPick={() => {}}", "const Any = [Button][0]!;") + button, /A handler passed to `<Any>`, a tag whose component the compiler cannot find,/],
+  ["one held by a spread on such a tag", child(rest, "<div><Any {...rest} /></div>", "onClick={() => {}}", "const Any = [Button][0]!;") + button, /A handler passed to `<Any>`, a tag whose component/],
   ["a rest that holds one, used as a value", child(rest, "<p>{Object.keys(rest).length}</p>", "onClick={() => {}}"), /A use of `rest` other than `rest.name` and `{...rest}`/],
   ["a call by the build", child("{ onPick }: { onPick?: () => void }", "<p>x</p>", "onPick={() => {}}", "onPick?.();"), /A use of the handler `onPick` in a call that the build makes/],
   ["a call by the build that hands it on", child("props: { onPick: (n: number) => boolean }", "<p>{[1].filter(props.onPick).length}</p>", "onPick={() => true}"), /A use of the handler `onPick` in a call that the build makes/],

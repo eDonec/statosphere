@@ -36,6 +36,6 @@ export function Panel({ as: Box = "section" }: { as?: "section" | "div" }, $ctx:
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $k(Heading, { isH1: true, id: "top", children: $h("Top") }), $k(Heading, { isH1: false, id: "next", children: $h("Next") }), $k(List, { items: ["a", "b"] }), $k(List, { as: "ol", items: ["c"] }), $k(Rule, { tags: { line: "hr" } }), $k(Late, { as: "p", text: Promise.resolve("later") }), $k(Panel, {}), "</main>")
+    $h("<main>", $k(Heading, { isH1: true, id: "top", children: "Top" }), $k(Heading, { isH1: false, id: "next", children: "Next" }), $k(List, { items: ["a", "b"] }), $k(List, { as: "ol", items: ["c"] }), $k(Rule, { tags: { line: "hr" } }), $k(Late, { as: "p", text: Promise.resolve("later") }), $k(Panel, {}), "</main>")
   );
 }

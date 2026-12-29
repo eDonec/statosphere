@@ -12,6 +12,8 @@ import {
   isBinaryExpression,
   isConditionalExpression,
   isIdentifier,
+  isArrowFunction,
+  isFunctionExpression,
   isJsxAttribute,
   isJsxElement,
   isJsxExpression,
@@ -30,7 +32,11 @@ import {
   significant,
   unwrap,
   walk,
+  attributeValue,
+  optionalPropAt,
 } from "../ts/nodes.ts";
+import { isFunctionLike } from "./components.ts";
+import { factOf } from "./load.ts";
 import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
 import { callsMask, maskOf } from "./classify.ts";
@@ -41,7 +47,7 @@ import { failedIn, readsFailed } from "./failed.ts";
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
 import { listsIn } from "./rows.ts";
-import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
+import type { Binding, BindingTarget, ClassEntry, Shape, StateVariable } from "./model.ts";
 import { isState, passedTo } from "./live-props.ts";
 import { stateOf } from "./resource.ts";
 import { holdBindings, refuseFileValue } from "./spreads.ts";
@@ -76,17 +82,19 @@ export function checkStyleNames(work: Work): void {
   });
 }
 
-export function refuseBuildAttribute(work: Work, attribute: JsxAttribute): never {
+export function refuseBuildAttribute(work: Work, attribute: JsxAttribute, read?: { waiting?: StateVariable | undefined; prop?: string | undefined }): never {
   const name = jsxAttributeName(attribute);
   return refuse(
     work,
     attribute,
     `State read in the \`${name}\` attribute, which only the build evaluates,`,
-    name === "key" ? "The build writes the key once, and it names the same component for as long as it exists." : name === "use" ? "A behaviour starts once, with the values the build gives it." : "The build decides when a script starts, before there is any state.",
+    name === "key" ? "The build writes the key once, and it names the same component for as long as it exists." : name === "use" ? `A behaviour starts once, with the values the build gives it${read?.waiting === undefined ? "" : `, and \`${read.waiting.name}\` may have none there: its component may stand in a branch or a row that is shown later`}.` : "The build decides when a script starts, before there is any state.",
     name === "load"
       ? 'Write one of the literals, such as `load="visible"`. To show something later, put a condition around it: `{open && <Panel />}`.'
       : name === "use"
-        ? "Give the behaviour values that do not change, or follow the state in `$effect(() => { … })` with a `$ref` to the element."
+        ? read?.waiting !== undefined
+          ? "Keep the part in the page from the start and hide it: `<div hidden={!open}>` in the place of `{open && <div>}`. Or run the code in `$effect(() => { … })` with a `$ref` to the element."
+          : `${read?.prop === undefined ? "Give the behaviour values that do not change" : `Where the first value is enough, keep it, \`let first = $state(${read.prop});\`, and give \`first\` to the behaviour`}, or follow the state in \`$effect(() => { … })\` with a \`$ref\` to the element.`
         : "Take the key from a value of the build, such as `key={item.id}`.",
   );
 }
@@ -140,26 +148,48 @@ function classEntries(work: Work, value: Node): ClassEntry[] | undefined {
   });
 }
 
-function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, target: BindingTarget, value: Node, mask: number): void {
-  const binding: Binding = { element: -1, target, expression: rangeOf(value), shape: "general", mask };
+function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, target: BindingTarget, value: Node, mask: number, called?: true | string): void {
+  const binding: Binding = { element: -1, target, expression: rangeOf(value), shape: "general", mask, ...(found.written !== undefined && { unless: rangeOf(found.written.test) }), ...(called !== undefined && { called }) };
   (found.inRow?.model.bindings ?? component.bindings).push(binding);
   component.syntax.bindingFor.set(binding, { ...found, value });
   nodes.push(value);
 }
 
-function addPass(component: ComponentWork, nodes: Node[], found: BindingSyntax, attribute: JsxAttribute, value: Node): void {
+function addPass(work: Work, component: ComponentWork, nodes: Node[], found: BindingSyntax, attribute: JsxAttribute, value: Node): void {
   const attributes = found.pass?.attributes ?? [];
   const given = attributes.flatMap((entry, slot) => (entry === undefined || isState(entry) ? [] : [{ entry, slot }]));
   const isExpression = (entry: JsxAttribute): boolean => entry.initializer !== undefined && isJsxExpression(entry.initializer);
+  const opening = attribute.parent.parent as JsxTagged;
+  const called = calledIn(work, component, opening);
   const isFirst = given.find(({ entry }) => isExpression(entry))?.entry === attribute;
   for (const { entry, slot } of given) {
-    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: undefined }, value, found.reads);
+    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: undefined }, value, found.reads, called);
     else if (isFirst && !isExpression(entry)) {
       const binding: Binding = { element: -1, target: { kind: "pass", slot, text: literalText(entry) }, expression: rangeOf(entry), shape: "general", mask: found.reads };
       (found.inRow?.model.bindings ?? component.bindings).push(binding);
       component.syntax.bindingFor.set(binding, { ...found, value: entry });
     }
   }
+}
+
+function calledIn(work: Work, component: ComponentWork, opening: JsxTagged): true | string | undefined {
+  const calls = factOf(work, opening)?.calls ?? [];
+  if (calls.length === 0) return undefined;
+  const { parent } = opening;
+  const inner = isJsxElement(parent) && parent.openingElement === opening ? significant(parent.children) : [];
+  const child = inner.length === 1 ? inner[0]?.node : undefined;
+  const values = [
+    ...opening.attributes.properties.flatMap((attribute) => (isJsxAttribute(attribute) && calls.includes(jsxAttributeName(attribute)) ? [attributeValue(attribute)] : [])),
+    ...(calls.includes("children") && child !== undefined && isJsxExpression(child) ? [child.expression] : []),
+  ];
+  const tests: string[] = [];
+  for (const value of values) {
+    if (value === undefined) continue;
+    const node = unwrap(value);
+    if (isFunctionLike(node) || component.syntax.bodyFunctions.some(({ name }) => isIdentifier(node) && name === node.text)) return true;
+    if (optionalPropAt(node) !== undefined) tests.push(node.getText());
+  }
+  return tests.length === 0 ? undefined : tests.map((test) => `typeof ${test} === "function"`).join(" || ");
 }
 
 function styleEntries(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, value: ObjectLiteralExpression): void {
@@ -233,10 +263,10 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         return;
       }
       checkScript(work, expression);
-      const value = expression.expression as Expression;
+      const value = (found.rest ?? expression.expression) as Expression;
       const parent = expression.parent;
       if (found.pass !== undefined) {
-        addPass(component, nodes, found, parent as JsxAttribute, value);
+        addPass(work, component, nodes, found, parent as JsxAttribute, value);
         return;
       }
       if (found.part !== undefined) {
@@ -247,7 +277,12 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const opening = parent.parent.parent as JsxTagged;
         const name = jsxAttributeName(parent);
         const lower = name.toLowerCase();
-        if (name === "use" || name === "load") refuseBuildAttribute(work, parent);
+        if (name === "use" || name === "load") {
+          const read = component.states.filter(({ bit }) => (found.reads & (1 << bit)) !== 0);
+          const [state] = read;
+          const prop = component.receives.some((received) => received.state === state) ? state?.name : undefined;
+          refuseBuildAttribute(work, parent, { waiting: read.find((one) => component.syntax.waiting.has(one)), prop });
+        }
         const tags = hostNames(work.tags, opening) ?? [];
         const control = oneAnswer(work, opening, (name) => isControl(name, lower), `\`${lower}\` bound to state`);
         if (control === undefined) return;
@@ -353,13 +388,23 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
       if (binding.target.kind === "property" && type !== undefined) binding.shape = work.input.queries.givenShape(type);
       const { target, shape } = binding;
       if (target.kind === "text" && found.inRow !== undefined && !isRowText(work, node, type)) return;
+      if (target.kind === "text" && (isArrowFunction(unwrap(node)) || isFunctionExpression(unwrap(node)))) {
+        refuse(
+          work,
+          node,
+          "A function that reads state, written between the tags,",
+          "What stands between tags and follows state is a text that the browser writes, and a function is none.",
+          "Give it as an attribute, which the component gets as a live prop: `<Value children={(value) => …} />`.",
+        );
+      }
       if (target.kind === "text" && shape !== "string" && shape !== "number") {
+        const text = isConditionalExpression(node) || isBinaryExpression(node) ? `(${node.getText()})` : node.getText();
         refuse(
           work,
           node,
           "A text binding whose type is not `string` or `number`",
           `The browser writes this text itself${causeOf(work, component, binding)}, and \`${node.getText()}\` has the type \`${type === undefined ? "unknown" : work.input.session.typeToString(type)}\`.`,
-          `Make a text of it: \`{${node.getText()} ?? ""}\` where it can be empty, \`{String(${node.getText()})}\` for any other value, or \`{test ? "yes" : "no"}\` for a boolean.`,
+          `Make a text of it: \`{${text} ?? ""}\` where it can be empty, \`{String(${node.getText()})}\` for any other value, or \`{test ? "yes" : "no"}\` for a boolean.`,
         );
       }
       const optional = shape === "general" && type !== undefined && work.input.queries.plain(type);

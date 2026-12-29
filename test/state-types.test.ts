@@ -16,6 +16,8 @@ const reads: readonly (readonly [string, string, string])[] = [
   ["let x = $state<string | null>(null)", "x && x.length", 'number | "" | null'],
   ["let x: { a: number } | null = $state(null)", "x && x.a", "number | null"],
   ["let x: number | undefined = $state(1)", "x", "number | undefined"],
+  ["let x = $state<string | undefined>()", "x", "string | undefined"],
+  ["let x = $state<string>()", "x", "string | undefined"],
   ['let x: Word = $state("a")', 'x === "b"', "boolean"],
   ['let x: Word = $state("a")', "x", "Word"],
   ['let x = $state<Word>("a")', "x", "Word"],
@@ -65,7 +67,7 @@ const narrowed: readonly (readonly [string, string, string])[] = [
   ["let x = $state(false)", "x && (x)", "true"],
 ];
 const wrong: readonly (readonly [string, string, string?])[] = [
-  ["let x = $state<string | undefined>()", "Expected 1 arguments, but got 0.", "string | undefined"],
+  ["let x: string = $state<string>()", "Type 'string | undefined' is not assignable to type 'string'."],
   ["let x: string = $state(1)", "Type 'number' is not assignable to type 'string'."],
   ["let x = $state<string>(1)", "Argument of type 'number' is not assignable to parameter of type 'string'.", "string"],
   ['let x = $state<Word>("c")', "Argument of type '\"c\"' is not assignable to parameter of type 'Word'."],

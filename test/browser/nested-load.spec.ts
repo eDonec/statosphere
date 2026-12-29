@@ -101,6 +101,23 @@ export function Nest() {
   let n = $state(0);
   return <div id="nest"><output>{n}</output><Frame load="visible"><Day day={7} onPick={(day) => (n = day)} /></Frame></div>;
 }
+const Tone = $context.live<{ tone: string }>();
+export function Tones({ children }: { children?: Children }) {
+  let tone = $state("low");
+  return <Tone.Provider value={{ tone }}>{children}</Tone.Provider>;
+}
+export function Read({ id }: { id: string }) {
+  const shared = $use(Tone);
+  return <button type="button" id={id} onClick={() => (shared.tone += "+")}>{shared.tone}</button>;
+}
+function Ends() {
+  let tone = $state("own");
+  return <Tone.Provider value={{ tone }}><Read id="ends" /></Tone.Provider>;
+}
+export function Toned() {
+  let n = $state(0);
+  return <section id="toned"><i onClick={() => (n += 1)}>{n}</i><Tones><Read id="toned-read" /></Tones><Ends /></section>;
+}
 export function Fold() {
   let open = $state(false);
   return <div id="fold"><button type="button" id="open" onClick={() => (open = !open)}>open</button>{open && <Month id="folded" />}</div>;
@@ -124,7 +141,7 @@ export function Reader() {
 }
 `;
 const page = (jsx: string): string =>
-  `import { Count, Deep, Fold, Group, Host, Lines, Many, Menu, Month, Nest, Notes, Pick, Rows, Shown, Sizes } from "../components/parts";\nvoid [Count, Deep, Fold, Group, Host, Lines, Many, Menu, Shown, Month, Nest, Notes, Pick, Rows, Sizes];\nexport default function Page() {\n  return <main>${jsx}</main>;\n}\n`;
+  `import { Count, Deep, Fold, Group, Host, Lines, Many, Menu, Month, Nest, Notes, Pick, Rows, Shown, Sizes, Toned } from "../components/parts";\nvoid [Count, Deep, Fold, Group, Host, Lines, Many, Menu, Shown, Month, Nest, Notes, Pick, Rows, Sizes, Toned];\nexport default function Page() {\n  return <main>${jsx}</main>;\n}\n`;
 const far = '<div style="height: 3000px">Far above</div>';
 const files: Readonly<Record<string, string>> = {
   ...devFiles,
@@ -174,6 +191,7 @@ export default () => <main style="padding-top: 20rem"><button type="button" id="
   "src/pages/menus.tsx": page('<Notes /><Count id="eager" /><Menu id="menu" load="visible" />'),
   "src/pages/rows.tsx": page('<Rows load="interact" />'),
   "src/pages/lines.tsx": page('<Lines load="interact" />'),
+  "src/pages/toned.tsx": page('<Toned load="interact" />'),
   "src/pages/nest.tsx": page('<Nest load="interact" />'),
   "src/pages/child.tsx": page('<Count id="never" load={{ media: "(max-width: 1px)" }}><Count id="child" /></Count>'),
   "src/pages/context.tsx": page('<Sizes load="interact"><Pick /><Many /><Count id="beside" /></Sizes>'),
@@ -232,6 +250,19 @@ for (const where of ["build", "dev"] as const) {
     page.evaluate(`void new MutationObserver(() => document.querySelector(${JSON.stringify(target)}).click()).observe(document.querySelector(${JSON.stringify(root)}), { attributeFilter: ["data-enhanced"] })`);
 
   test.describe(where, () => {
+    test("a provider with no element in a late component starts before what reads it", async ({ page }) => {
+      const { errors } = await open(page, "toned/");
+      await page.waitForTimeout(200);
+      await asleep(page, "#toned-read");
+      await page.locator("#toned").hover();
+      await started(page, "#ends");
+      await page.locator("#toned-read").click();
+      await expect(page.locator("#toned-read")).toHaveText("low+");
+      await page.locator("#ends").click();
+      await expect(page.locator("#ends")).toHaveText("own+");
+      expect(errors).toEqual([]);
+    });
+
     test("what stands in a late component is fetched with it and takes a click straight after its start", async ({ page }) => {
       const { scripts, errors } = await open(page);
       if (where === "build") expect(scripts).toEqual([]);

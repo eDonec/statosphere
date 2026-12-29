@@ -20,6 +20,7 @@ What stands in the place of each React habit.
 | `onChange` on a text input | `onInput`. `onChange` is the browser's: it fires when the field is left |
 | `onDoubleClick` | `onDblClick` |
 | `dangerouslySetInnerHTML` | `{raw(html)}` with `raw` from `statosphere`, at build time only |
+| `children` as a function or a string | The same: `<Value>{(n) => …}</Value>`, called by the build |
 | `<Link to="/about">` | `<a href="/about/">` |
 | `React.memo`, `forwardRef`, `StrictMode`, portals | Nothing. They are not needed |
 | `lazy(() => import(…))` | `<Chart load="visible" />` |

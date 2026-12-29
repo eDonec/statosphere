@@ -13,13 +13,19 @@ import {
   type FunctionExpression,
   type Identifier,
   identifiersIn,
+  isArrowFunction,
   isAwaitExpression,
+  isExpressionStatement,
+  isJsxExpression,
+  isBinaryExpression,
   isElementAccessExpression,
   isExportSpecifier,
   isEnumDeclaration,
   exportsOf,
   declarationIn,
   ranExports,
+  declarationAround,
+  isCallExpression,
   isIdentifier,
   isHandlerProp,
   isImportDeclaration,
@@ -47,12 +53,14 @@ import {
   type VariableDeclaration,
   walk,
   runeOf,
+  wrapped,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
 import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { type Change, changedAtLoad, changeOf, type Changes, changeWithin } from "./changed.ts";
+import { isTested } from "./facts.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import {
   attempt,
@@ -68,6 +76,7 @@ import {
   type Work,
 } from "./index.ts";
 import { fieldsOfItems, holdsIsland, namesOfSource } from "./lists.ts";
+import type { ChannelWork } from "./shared.ts";
 import { declaresStore } from "./stores.ts";
 import { innerLoop } from "./markers.ts";
 import type { Capture, ComponentModel, LeftOut, Range, Shape, StateVariable } from "./model.ts";
@@ -346,8 +355,8 @@ function reportJsx(work: Work, component: ComponentWork, root: Node): void {
 // JSX that a handler, an effect or a fetcher would make in the browser. That of a client function is found once the function is known to be one.
 export function findClientJsx(work: Work): void {
   for (const component of liveComponents(work)) {
-    const { handlers, gives, lifecycle } = component.syntax;
-    const roots = [...handlers.map(({ value }) => value), ...gives.map(({ value }) => value), ...lifecycle.map(({ fn }) => fn), ...component.resources.map(({ fn }) => fn.fn)];
+    const { handlers, gives, provided, lifecycle } = component.syntax;
+    const roots = [...handlers.map(({ value }) => value), ...[...gives, ...provided].map(({ value }) => value), ...lifecycle.map(({ fn }) => fn), ...component.resources.map(({ fn }) => fn.fn)];
     for (const root of roots) if (root !== undefined) reportJsx(work, component, root);
   }
 }
@@ -379,6 +388,7 @@ interface Found {
   node: Node | undefined;
   fields?: CapturedFields | undefined;
   state?: StateVariable;
+  channel?: ChannelWork;
 }
 
 function fieldsRead(reads: readonly Read[], depth: number): CapturedFields | undefined {
@@ -423,7 +433,7 @@ function isIndexOf(loop: ArrowFunction | FunctionExpression, start: number): boo
 
 function chainCaptures(groups: Iterable<Read[]>, scope: Capture["scope"]): Found[] {
   const found: Found[] = [];
-  const base = { scope, element: undefined, shape: "general" as const, pick: undefined, built: false };
+  const base = { scope, element: undefined, shape: "general" as const, pick: undefined, optional: false, built: false };
   for (const reads of groups) {
     const chains: Read[] = [];
     for (const read of [...reads].sort((a, b) => a.path.length - b.path.length)) {
@@ -470,8 +480,52 @@ function builtSources(work: Work, component: ComponentWork, names: Names, source
     const items = group.map((source) => fieldsOfItems(work, component, names, source));
     const whole = items.some((fields) => fields === undefined);
     const reads = group.map(rangeOf);
-    const capture = { scope: "instance" as const, element: undefined, expression: rangeOf(node), reads, offset: node.getStart(), shape: "general" as const, pick: undefined, built: true };
+    const capture = { scope: "instance" as const, element: undefined, expression: rangeOf(node), reads, offset: node.getStart(), shape: "general" as const, pick: undefined, optional: false, built: true };
     return [{ first: node.getStart(), capture, node, fields: whole ? undefined : { each: true, reads: items.flatMap((fields) => fields ?? []) } }];
+  });
+}
+
+// `const own = id ?? $id()` runs again in the browser, which has no ids to give.
+function idsIn(work: Work, component: ComponentWork): Found[] {
+  return component.derived.filter(({ declaration, reads }) => work.derive.has(declaration.start) && reads.length > 0).flatMap((derived) => {
+    const calls: Node[] = [];
+    walk(component.syntax.derivedCalls.get(derived)?.arguments[0] as Node, (node) => {
+      if (isFunctionLike(node)) return false;
+      if (runeOf(node) === "$id") calls.push(node);
+      return undefined;
+    });
+    return calls.map((node): Found => {
+      const range = rangeOf(node);
+      return { first: range.start, node, capture: { scope: "instance", element: undefined, expression: range, reads: [range], offset: range.start, shape: "general", pick: undefined, optional: false, built: true, id: true } };
+    });
+  });
+}
+
+// Whether the build called the function that a use gives, or the browser writes the text.
+function writtenIn(component: ComponentWork): Found[] {
+  return component.syntax.bindings.flatMap(({ written }): Found[] => {
+    if (written === undefined) return [];
+    const range = rangeOf(written.test);
+    return [{ first: range.start, node: undefined, capture: { scope: "instance", element: undefined, expression: range, reads: [], offset: range.start, shape: "general", pick: undefined, optional: false, built: true, written: written.side } }];
+  });
+}
+
+// A context that is followed has its provider in its name, so what else the browser asks of it is written by the build: whether it is there at all, and a field that nothing follows.
+function askedOf(asked: readonly Identifier[]): Found[] {
+  const groups = new Map<string, Node[]>();
+  for (const id of asked) {
+    const text = isTested(id) ? `${id.text} && 1` : `${id.text} ? ${id.text}.${(wrapped(id).parent as PropertyAccessExpression).name.text} : null`;
+    groups.set(text, [...(groups.get(text) ?? []), isTested(id) ? id : wrapped(id).parent]);
+  }
+  return [...groups].map(([text, nodes]): Found => {
+    const [node] = nodes as [Node];
+    const range = rangeOf(node);
+    const isField = isPropertyAccessExpression(node);
+    const isExact = nodes.some((read) => {
+      const { parent } = wrapped(read);
+      return isBinaryExpression(parent) && [SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind);
+    });
+    return { first: range.start, node: isField ? node : undefined, capture: { scope: "instance", element: undefined, expression: range, reads: nodes.map(rangeOf), offset: range.start, shape: "general", pick: undefined, optional: !isField && isExact, built: true, text } };
   });
 }
 
@@ -513,6 +567,7 @@ function reportClientIds(work: Work, component: ComponentWork): void {
   const starts = work.input.part === undefined ? [] : [...initials.values()];
   ownNodes(component.fn, (node) => {
     if (runeOf(node) !== "$id" || failedIn(component, node)) return undefined;
+    if (idsIn(work, component).some((found) => found.node === node)) return undefined;
     if (!isClientRegion(component, regionOf(component, node), node) && !starts.some((start) => contains(start, node))) return undefined;
     const inRow = bindings.some(({ clientList }) => clientList?.site !== undefined && contains(clientList.site, node));
     reportForm(
@@ -537,6 +592,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
   const instance = new Map<number, Read[]>();
   const iteration = new Map<Node, Map<number, Read[]>>();
   const secrets = new Set<number>();
+  const asked: Identifier[] = [];
   const sources = [...new Set(syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [list.source])))];
   const plain = sources.flatMap((source) => {
     let base = source;
@@ -582,6 +638,13 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       }
       continue;
     }
+    if (name.class === "instance" && syntax.consumers.has(key) && component.channels.some(({ kind, name: read }) => kind === "context" && read === id.text)) {
+      const around = wrapped(id).parent;
+      if (isTested(id) || (isPropertyAccessExpression(around) && (around.expression !== id || isCallee(around)))) {
+        asked.push(id);
+        continue;
+      }
+    }
     if (name.class !== "iteration") {
       const source = sources.includes(chain) ? { items: fieldsOfItems(work, component, names, chain) } : undefined;
       addGrouped(instance, key, { id, chain, path, key: computed, ...(source && { source }) });
@@ -612,9 +675,9 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     }
   }
 
-  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built)];
+  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built), ...idsIn(work, component), ...writtenIn(component), ...askedOf(asked)];
   for (const [state, argument] of syntax.initials) {
-    if (isLiteralInitialiser(argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
+    if (isLiteralInitialiser(argument) || isUndefined(names, argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
     const variable = envIn(component, names, argument, new Set());
     if (variable !== undefined) {
       reportAt(work, ss1132, argument, state.name, variable);
@@ -624,11 +687,17 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const isHeld = isJsxSpreadAttribute(argument.parent);
     found.push({
       first: argument.getStart(),
-      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, built: false, ...(state.absent && { absent: true }) },
+      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, optional: false, built: false, ...(state.absent && { absent: true }) },
       node: isHeld ? undefined : argument,
       state,
     });
     if (isHeld) syntax.unbounded = true;
+  }
+  for (const channel of component.channels) {
+    if (channel.kind !== "context" || channel.followed === undefined) continue;
+    const at = { start: channel.fields[0]?.state?.declaration.start ?? 0, end: channel.fields[0]?.state?.declaration.start ?? 0 };
+    const capture = { scope: "instance" as const, element: undefined, expression: at, reads: [], offset: at.start, shape: "general" as const, pick: undefined, optional: false, built: true };
+    found.push({ first: Number.POSITIVE_INFINITY, capture, node: undefined, channel });
   }
   const keep = (entries: Found[], element: Node | undefined): void => {
     entries.sort((a, b) => a.first - b.first);
@@ -640,6 +709,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       if (element !== undefined) syntax.captureElements.set(capture, element);
       if (element !== undefined) return;
       if (entry.state !== undefined) entry.state.capture = slot;
+      if (entry.channel !== undefined) entry.channel.capture = slot;
     });
   };
   keep(found, undefined);
@@ -929,7 +999,7 @@ export function setIslands(work: Work): void {
           work,
           component.syntax.rootElement as HostElement,
           "A component with a projection whose root cannot hold a `<script>`",
-          "The data of the list stands in a `<script>` of data inside the root, and this root is an element that takes none, or a text.",
+          "The data of the list stands in a `<script>` of data inside the root, and this root is an element that takes none, a provider or a text.",
           `Put an element around what \`${component.name}\` returns: \`<div>…</div>\`.`,
         );
       }
@@ -948,6 +1018,8 @@ function withoutIndexes(work: Work, types: ReadonlyMap<Node, Type>, read: Captur
   return read === undefined || reads === undefined || reads.some(({ path, key }) => path.length === 0 && key === undefined) ? undefined : { each: read.each, reads };
 }
 
+const isUndefined = (names: Names, node: Node): boolean => isIdentifier(node) && node.text === "undefined" && names.get(node)?.class !== "local" && names.get(node)?.class !== "instance";
+
 // A handler that no parent gives and only a condition reads. It is known by its type alone, since a value of the build may have such a name.
 function takeAbsent(component: ComponentWork, capture: Capture, prop: string): void {
   const shorthands = new Set(identifiersIn(component.fn).flatMap((id) => (isShorthandPropertyAssignment(id.parent) ? [id.getStart()] : [])));
@@ -956,7 +1028,25 @@ function takeAbsent(component: ComponentWork, capture: Capture, prop: string): v
   component.captures.splice(component.captures.indexOf(capture), 1);
   component.syntax.captureNodes.delete(capture);
   for (const later of component.captures) if (later.scope === "instance" && later.slot > capture.slot) later.slot -= 1;
-  for (const state of component.states) if (state.capture !== undefined && state.capture > capture.slot) state.capture -= 1;
+  for (const holder of [...component.states, ...component.channels]) if (holder.capture !== undefined && holder.capture > capture.slot) holder.capture -= 1;
+}
+
+// The context whose value a name holds, or the name before a field.
+function contextBehind(node: Node): string | undefined {
+  const inner = unwrap(node);
+  const id = isPropertyAccessExpression(inner) ? inner.expression : inner;
+  const declaration = isIdentifier(id) ? declarationAround(id) : undefined;
+  const given = declaration !== undefined && isVariableDeclaration(declaration) && declaration.initializer !== undefined ? unwrap(declaration.initializer) : undefined;
+  return given !== undefined && runeOf(given) === "$use" && isCallExpression(given) ? given.arguments[0]?.getText() : undefined;
+}
+
+// Whether it is called for what it does, so that nothing takes what it returns.
+function isCalledAsStep(node: Node): boolean {
+  if (!isCallee(node)) return false;
+  let call = node.parent;
+  while (!isCallExpression(call)) call = call.parent;
+  const { parent } = call;
+  return isExpressionStatement(parent) || (isArrowFunction(parent) && isJsxExpression(parent.parent));
 }
 
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
@@ -978,18 +1068,23 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
       for (const found of checked) {
         const type = types.get(found);
         if (type === undefined) continue;
-        const verdict = capture.absent === true && queries.givenShape(type) !== "general" ? "yes" : queries.serialisable(type, read !== undefined);
-        if (read === undefined) capture.shape = queries.shape(type);
+        const isAbsent = capture.absent === true && queries.givenShape(type) !== "general";
+        const verdict = isAbsent ? "yes" : queries.serialisable(type, true);
+        if (read === undefined) capture.optional = !isAbsent && verdict === "yes" && queries.serialisable(type) !== "yes";
+        if (read === undefined) capture.shape = capture.optional ? "general" : queries.shape(type);
         if (verdict === "yes") {
           if (capture.scope === "instance" && !queries.bounded(type)) component.syntax.unbounded = true;
           continue;
         }
         const chain = tree.text.slice(found.getStart(), found.end);
         if (verdict === "promise") reportAt(work, ss1002, found, chain);
-        else if (verdict === "html") reportAt(work, ss1003, found, chain);
+        else if (verdict === "html") {
+          const { path = "" } = queries.obstacle(type, true) ?? {};
+          reportAt(work, ss1003, found, chain, path);
+        }
         else {
-          const { path = "", type: inner = undefined } = queries.obstacle(type, read !== undefined) ?? {};
-          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner));
+          const { path = "", type: inner = undefined, kind = undefined } = queries.obstacle(type, true) ?? {};
+          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind, contextBehind(found), isCalledAsStep(found));
         }
       }
     }

@@ -11,7 +11,7 @@ import {
   isJsxSelfClosingElement,
   isMapCallback,
   isPropertyAccessExpression,
-  isShorthandPropertyAssignment,
+  isShorthandRead,
   type JsxAttribute,
   type JsxTagged,
   jsxAttributeName,
@@ -160,7 +160,7 @@ export function placeRefs(work: Work, siteOf: (id: Node) => DeclarationSite | un
     const component = work.components.findLast(({ fn }) => contains(fn, id)) as ComponentWork;
     if (failedIn(component, id) || work.failed.refs.has(ref.name)) continue;
     if (component.live && component.refs.includes(ref) && isClientCode(regionOf(component, id))) {
-      ref.reads.push({ range: rangeOf(id), shorthand: isShorthandPropertyAssignment(id.parent) });
+      ref.reads.push({ range: rangeOf(id), shorthand: isShorthandRead(id) });
     } else reportAt(work, ss1111, id, ref.name);
   }
   for (const component of work.components) {

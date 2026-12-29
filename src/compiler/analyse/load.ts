@@ -11,7 +11,7 @@ import {
   isIdentifier,
   isJsxSpreadAttribute,
   type JsxTagged,
-  rootTagOf,
+  rootTagsOf,
   jsxOpenings,
   jsxTagName,
   runeOf,
@@ -19,9 +19,10 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, splitFollowed, usedAsShared } from "./facts.ts";
+import { placeOf } from "./components.ts";
 import { isFailedTag } from "./failed.ts";
-import { reportAt, reportForm, type Work } from "./index.ts";
-import { givenTo } from "./live-props.ts";
+import { contains, reportAt, reportForm, type Work } from "./index.ts";
+import { givenByAny } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
 
 function holdsState(tree: SourceFile): boolean {
@@ -51,7 +52,7 @@ export function readsFacts(tree: SourceFile, follows: boolean): boolean {
   const local = componentFunctions(tree);
   return [...local].some(([name, fn]) => {
     const isLive = livenessOf(fn, local) !== "static";
-    return (isLive && rootTagOf(fn) !== undefined) || ((tags.has(name) || isLive) && givesOf(fn).from.length > 0);
+    return (isLive && rootTagsOf(fn).length > 0) || ((tags.has(name) || isLive) && givesOf(fn).from.length > 0);
   });
 }
 
@@ -63,6 +64,8 @@ export function mayGive(work: Work, fn: ComponentFunction): boolean {
 export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefined {
   const { tree, facts } = work.input;
   const { tagName } = opening;
+  const picked = work.components.find(({ facts: held, fn }) => held.size > 0 && contains(fn, opening))?.facts.get(jsxTagName(opening));
+  if (picked !== undefined) return picked;
   if (!isIdentifier(tagName)) return undefined;
   const declared = declaredNames(tree).filter((name) => name.text === tagName.text);
   if (declared.length !== 1) return undefined;
@@ -73,7 +76,8 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   }
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
-  return { kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenTo(work, component.fn)), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late, ends: component.place?.ends === true, ids: component.place?.ids === true };
+  const forms = component.live ? component.forms : 1;
+  return { ...(forms > 1 && { forms }), kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenByAny(work, component.fn)), file: work.input.file, name: component.name, calls: [...(component.place?.calls ?? [])].sort(), leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late, rootless: component.rootless || placeOf(work, component.fn)?.rootless === true, hollow: component.place?.hollow === true, ends: component.place?.ends === true, ids: component.place?.ids === true };
 }
 
 export function checkLoad(work: Work): void {
@@ -90,7 +94,18 @@ export function checkLoad(work: Work): void {
       reportForm(work, use, "The `use` attribute on a component", "A behaviour runs on one element, and a component may write any.", `Write it on an element around the component: \`<div ${use.getText()}><${tag} … /></div>\`, or on the element inside \`${tag}\`.`);
     }
     if (load === undefined) continue;
-    const liveness = factOf(work, opening)?.liveness;
+    const fact = factOf(work, opening);
+    if (fact?.rootless === true && fact.liveness === "live") {
+      reportForm(
+        work,
+        load,
+        `The \`load\` attribute on \`<${tag}>\`, which has no element of its own,`,
+        "It returns a provider, and nothing of a provider can come into view or be touched. The components inside it read what it provides, so it starts with the page.",
+        `Remove \`load\`, or write it on a component inside \`<${tag}>\` that uses no live context.`,
+      );
+      continue;
+    }
+    const liveness = fact?.liveness;
     if (liveness === undefined) {
       reportForm(
         work,

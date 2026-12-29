@@ -2,6 +2,80 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## 0.9.0 (2026-12-29)
+
+### Breaking: a field of a context that is given state follows it
+
+A field of a `$context` that a page or a component gives from state now follows that state. In 0.8 the reader kept the first value for good, and nothing said so:
+
+```tsx
+function Slider({ value, off = false }: { value: number; off?: boolean }) {
+  return <div><Drawing.Provider value={{ value, off }}><Parts /></Drawing.Provider></div>;
+}
+function Parts() {
+  const { value, ...rest } = $use(Drawing);
+  return <><i>{value}</i><b>{String(rest.off)}</b></>;
+}
+```
+
+With `<Slider value={at} />` and `at` in state, `<i>` stayed at the first number. Now the build stops, because the browser cannot follow `...rest`, nor a component with two root elements. Where the value should follow, read each field by its name and return one element:
+
+```tsx
+function Parts() {
+  const drawing = $use(Drawing);
+  return <p><i>{drawing.value}</i><b>{String(drawing.off)}</b></p>;
+}
+```
+
+Where only the first value is meant, say so in the provider, and `Parts` stays as it was:
+
+```tsx
+let first = $state(value);
+return <div><Drawing.Provider value={{ value: first, off }}><Parts /></Drawing.Provider></div>;
+```
+
+A reader that now follows gets a script of its own, also where its page had none for it. The error names the provider and each use between it and the state. What it can be about:
+
+- `SS1900`, a reader that uses the context as a whole: hands it to a function or a component, `label(slot)`, takes names out of it later, `const { title } = slot`, or renames, gives a default or goes deeper in the pattern of `$use`, or writes `slot["title"]`, `slot ?? other` or `Boolean(slot)`. Read `slot.title` by name, and hand on what is needed. For the test, write `!!slot`.
+- `SS1900`, a text that may be empty, `{slot?.title}` or `{slot && slot.title}` on a context that may be `null`: write `{slot?.title ?? ""}`.
+- `SS1900`, a reader that returns another element, or nothing, by the field: `if (!menu.open) return null`. Return one element and choose inside it, or hide it, `<div hidden={!menu.open}>`.
+- `SS1900`, a reader that takes `...rest`, spreads the field on an element, `{...slot.attributes}`, or shows it as markup: read what it needs by name, `title={slot.title}`, and make a text of a value that may be `undefined`, `{slot.label ?? ""}`.
+- `SS1104`, a reader that tests the field in a statement, `if (!slot.open) throw …`: the body runs only in the build. Test it in the markup, `{slot.open ? … : …}`, or in an `$effect`.
+- `SS1131`, a reader that calls a function of the context with a value that follows, `slot.format(slot.size)`, where the function itself reads no state: give what it makes as a field, `value={{ size, text: format(size) }}`.
+- `SS1001`, a reader with two root elements, a fragment or text at its root: put one element around them.
+- `SS1301`, a reader that makes a list from the field without a `key`: `<li key={item.id}>`.
+- `SS1400`, a provider whose value is no object literal, or holds a spread that follows state or stands after a field that does: write each field out, also one that may be absent, `value={{ open, memory: kept }}`.
+- `SS1131`, `SS1105` and `SS1003`, a value given as one name, `value={offer}`: each of its fields then counts as following when one does, a function or JSX in it too. Write the object in place, `value={{ attributes, children }}`, so that only what follows is followed.
+- `SS1900`, `let first = $state(menu.open)` from a field that follows, in a component that stands in a branch or a row shown later: write `const first = $derived(menu.open);`, or keep the part in the page from the start, `<div hidden={!open}>` in the place of `{open && <div>}`.
+
+### Changes
+
+- A live component may return a context provider: `return <Menu.Provider value={{ open }}>{children}</Menu.Provider>`. It adds no element to the page. Such roots nest, stand beside each other and in a branch. It was `SS1001`.
+- A field of a live provider may be any expression: a prop that follows state, a `$derived`, a handler prop, a function. It is read-only for readers, and an assignment is `SS1900`. It was `SS1400`.
+- A field of a `$context` that follows state is followed by its readers. They kept the first value before, with no error. The value is then an object literal, and that field is read as `name.field` or by its plain name in a pattern. A rename, a default or a rest in that pattern, a bare `name`, a statement that reads it and another form of value, which compiled and went stale, are now errors that name the provider and the use. Fields that follow nothing, and their readers, compile as before.
+- A function in a field of a context follows the state it reads, `value={{ textOf: (item) => item.name + n }}`: the components that call it while they write the page write again. Read in handlers alone, it costs nothing. One that reads no state cannot be called by a component that the browser runs (`SS1131`): give what it makes as a field, `value={{ text: show(value) }}`.
+- A field that makes a new object at each read, `value={{ shown: items ?? [] }}`, a choice between two literals or a `$derived` that filters a list, is made once until what it reads changes. So is one that calls something, `value={{ id: value + next() }}`. A reader with an effect that assigns state would never come to rest otherwise.
+- A text that follows a field of a context keeps its text node, as one that follows a prop does, so a press that changes it keeps its click in Safari.
+- `use={behaviour.with({ first })}` takes a first value, `let first = $state(open)`. It was `SS1900`.
+- A plain `const` that a component makes from a prop follows the state a page passes. It was `SS1105`. `let first = $state(value)` that nothing assigns keeps the first value, also for a constant made from it. Where such a constant calls something, as in `const own = id ?? next()`, all that read it get one value, which is made again only when what it reads has changed. `const own = id ?? $id()` keeps the id of the page; in a `$derived` the call stays `SS1900`.
+- A live component may choose what it returns by a condition the build knows: `return render ? <Slot render={render} /> : <span {...props} />`, an early `return null`, several `return`s. Each is compiled for itself and takes what the uses that reach it give, and a use in which nothing is live ships no script. It was `SS1001` or `SS1900`.
+- A tag that a parent chooses works in a live component: `as: Tag = Button` with components, and `as ?? Button` where `as` may be `"a"` too. It was `SS1001`, `SS1013` or, with a cast, an error of the render. A name is in lower case: `"Object"` and `"SCRIPT"` are errors.
+- An only child that is one expression reaches the component as its value, as with `children={…}`: a string can be split, a function called, and `null`, `""` and `false` tested. Literal text alone is a string. It was always markup, so a function printed its source. In a `<style>` or `<script>` that a component writes around its `children`, a string is now written unescaped. A component that tests `children` now sees `<FieldError>{undefined}</FieldError>` as empty.
+- A component whose root is a live component, with captured values and markup around its children, stopped the build with `Cannot create property 'write' on string ' '`.
+- A row of a list held in state that is several elements, given by the component that is the row, is an error. The page was built, and its rows broke. A function of the parent that is called in such a row, `{children(item)}`, is one `SS1310` that says how to write it.
+- `let first = $state(value ?? start)` that nothing assigns costs a live component nothing: it is no longer in `data-p` and has no binding, unless client code reads it, a control shows it or another component is given it.
+- A component may ask whether a prop is given, `open === undefined && defaultOpen`: where the state a page passes is never `undefined`, the answer is fixed for each use and costs no script.
+- `{onPick && <button onClick={() => onPick(value)}>…</button>}`, where `onPick` is a handler prop and the element reads state, compiles. It was `SS1900`, about a text.
+- An error in a component that only a page makes live names every use between, up to the one that holds the state.
+- `{children ? children(value) : value}`, where a page gives `children` as a function and another page passes a `value` that follows state, builds: the build calls the function and the browser writes the text. It was `SS1131` at every use. A use that has both is the new error `SS2070`, which names it. Where another prop of the use follows, such as a class, the text of the build stays and the class follows.
+- Client code may read a value that can be `undefined`: an optional prop with no default, `{ open }: { open?: boolean }`, and `$state<string | undefined>(undefined)`, or `$state<string>()` for short. It arrives as `undefined`. It was `SS1131`.
+- A chain that a formatter breaks after `?.`, `data?.rows` and `.slice(from)` on the next line, builds where client code takes `data?.rows` from the page. It stopped with `Unexpected "."`.
+- The fix in an error is now one that builds, in four places where it did not help:
+  - `SS1102` for a field of a context that its provider computes no longer says to assign it, which is refused. It says to work the value out at the provider, or to give a function too. For a change in the component body, it says that the body runs only in the build.
+  - `SS1131` for a function, and for `unknown` or a type parameter, says what to write.
+  - `SS1003` for a list or an object names the field that may hold JSX.
+  - `SS1900` for props that are copied into an object also offers `{...props}` in JSX.
+
 ## 0.8.4 (2026-12-29)
 
 - To change: a component with a `load` now takes along what stands in its markup. A live component or a behaviour inside was in the first script and worked at once; now its script comes with that of the outer one, and it starts straight after it.

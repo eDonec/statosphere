@@ -1,7 +1,7 @@
 import { inTemplate, nameIn, type RenderContext, stateOf, templateOf } from "./context.ts";
 import { add, escapeAttribute, type Html, join, later, map, type Part } from "./html.ts";
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
-import { scan } from "./scan.ts";
+import { type Scan, scan } from "./scan.ts";
 import type { Island } from "./serialize.ts";
 
 export interface Row {
@@ -66,10 +66,23 @@ type Given = readonly [marker: string, where: string];
 
 function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[], once: readonly Given[], ids: boolean, position: string): Part {
   const part = join(skeleton.map(({ html }) => html));
-  if (typeof part === "string") return part;
   const place = `${file}:${start}`;
+  const fail = (what: string, fix: string): never => {
+    throw new Error(`${file}:${position}: The list of \`<${nameIn(ctx)}>\` ${what} ${fix}`);
+  };
+  const checkRow = ({ top, loose }: Scan): void => {
+    if (position !== "" && skeleton.length === 1 && (top.length !== 1 || loose)) {
+      fail(`has rows that are ${loose ? "text" : top.length === 0 ? "nothing" : `${top.length} elements`}, given by the component that is the row.`, "The browser shows and moves a row as one element: write that element in the callback, `<li key={item.id}>…</li>`, and the component inside it.");
+    }
+  };
+  if (typeof part === "string") {
+    checkRow(scan(part));
+    return part;
+  }
   const checked = map(part, (html) => {
-    const { tags } = scan(html);
+    const found = scan(html);
+    checkRow(found);
+    const { tags } = found;
     if (tags.some(({ attributes }) => attributes.has("data-c"))) stateOf(ctx).branches = true;
     for (const [marker, where] of once) {
       const written = (...names: readonly string[]): number => tags.filter(({ attributes }) => names.some((name) => attributes.get(name) === marker)).length;

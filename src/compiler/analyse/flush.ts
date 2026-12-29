@@ -1,4 +1,5 @@
 import { sideOf } from "./branches.ts";
+import { isComputedConstant } from "./classify.ts";
 import { type ComponentWork, liveComponents, type Work } from "./index.ts";
 import { hasInstances, listsIn } from "./rows.ts";
 import type { Binding, ConditionalBlock, FlushBlock } from "./model.ts";
@@ -83,7 +84,7 @@ export function planFlush(work: Work): void {
     const masks = new Set([...component.bindings, ...component.conditionals, ...component.projections, ...component.lists].map(({ mask }) => mask));
     const reentrant = movesRunHandlers(component);
     const selects = component.lists.some(({ given, mask }) => (mask & ~given) !== 0);
-    const masked = masks.size > 1 || reentrant || selects || (component.receives.length > 0 && !(component.passive && component.lists.length + component.projections.length === 0)) || component.effects.some((effect) => effect.mask !== 0) || component.derived.some(({ mixed }) => mixed.length > 0);
+    const masked = masks.size > 1 || reentrant || selects || (component.receives.length > 0 && !(component.passive && component.lists.length + component.projections.length === 0)) || component.effects.some((effect) => effect.mask !== 0) || component.derived.some((derived) => derived.mixed.length > 0 || isComputedConstant(work, component, derived));
     for (const list of listsIn(component)) {
       const { elements, bindings, conditionals, lists } = list;
       list.fill = blocksOf({ elements, bindings, conditionals, projections: [], lists, syntax: component.syntax }, undefined, false);

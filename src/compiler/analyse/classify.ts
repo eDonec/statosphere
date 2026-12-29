@@ -1,5 +1,10 @@
 import ss1031 from "../diagnostics/ss1031.ts";
 import {
+  calledProp,
+  runeOf,
+  isJsxElement,
+  isConditionalExpression,
+  absenceTest,
   attributeValue,
   type ComponentFunction,
   type Identifier,
@@ -26,6 +31,7 @@ import {
   isPrefixUnaryExpression,
   isPropertyAssignment,
   isShorthandPropertyAssignment,
+  isShorthandRead,
   isSpreadAssignment,
   isSpreadElement,
   isVariableDeclaration,
@@ -55,6 +61,7 @@ import {
   type BindingSyntax,
   type BodyFunction,
   type ComponentWork,
+  type Own,
   contains,
   guarded,
   type GivenSyntax,
@@ -63,21 +70,20 @@ import {
   isWithin,
   leave,
   liveComponents,
-  type Own,
   rangeOf,
   refuse,
   reportAt,
   reportForm,
-  type Work,
-} from "./index.ts";
+  type Work } from "./index.ts";
 import { failedIn } from "./failed.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
 import { partForm } from "./parts.ts";
-import { heldBy, isGiven, isState, passOf } from "./live-props.ts";
+import { isReached } from "./passes.ts";
+import { givenTo, heldBy, isGiven, isState, passOf } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
 import { listsIn } from "./rows.ts";
-import { isProviderValue } from "./shared.ts";
+import { checkBuiltProvider, holdsFunction, isProviderValue, settleProvided } from "./shared.ts";
 import { accessOf, derivedNames, keyword } from "./state.ts";
 import { isHostElement } from "./tags.ts";
 
@@ -85,6 +91,7 @@ export type Region =
   | { kind: "handler"; handler: HandlerSyntax; node: Node; nested: boolean }
   | { kind: "handler-value"; handler: HandlerSyntax }
   | { kind: "given"; given: GivenSyntax; nested: boolean }
+  | { kind: "provided"; nested: boolean }
   | { kind: "lifecycle"; entry: LifecycleSyntax; nested: boolean }
   | { kind: "function"; fn: BodyFunction; nested: boolean }
   | { kind: "jsx"; expression: JsxExpression; nested: boolean }
@@ -256,6 +263,7 @@ export function regionOf(component: ComponentWork, node: Node): Region {
     if (handler !== undefined && isFunctionLike(current)) return { kind: "handler", handler, node: current, nested };
     const given = syntax.gives.find(({ value }) => value === current);
     if (given !== undefined) return { kind: "given", given, nested };
+    if (syntax.provided.some(({ value }) => value === current)) return { kind: "provided", nested };
     const entry = syntax.lifecycle.find((l) => l.fn === current);
     if (entry !== undefined) return { kind: "lifecycle", entry, nested };
     const own = functionsOf(component).find((f) => f.fn === current);
@@ -281,7 +289,7 @@ export function regionOf(component: ComponentWork, node: Node): Region {
 // Code that runs in the browser only: a binding and a derived constant also run in the build.
 export function isClientCode(region: Region): boolean {
   if (region.kind === "function") return region.fn.client;
-  return region.kind === "handler" || region.kind === "handler-value" || region.kind === "given" || region.kind === "lifecycle";
+  return region.kind === "handler" || region.kind === "handler-value" || region.kind === "given" || region.kind === "provided" || region.kind === "lifecycle";
 }
 
 // The binding or branch of a JSX expression whose client code holds this node.
@@ -302,13 +310,16 @@ interface Read {
   region: Region;
 }
 
+const isFixedTest = (own: Own, id: Identifier): boolean => own.kind === "state" && own.state.settled === true && absenceTest(id) !== undefined;
+
 function ownReads(component: ComponentWork, names: Names): Read[] {
   const reads: Read[] = [];
   ownNodes(component.fn, (node) => {
     if (!isIdentifier(node)) return undefined;
     const name = names.get(node);
     if (name?.own === undefined) return undefined;
-    reads.push({ id: node, region: regionOf(component, node) });
+    const region = regionOf(component, node);
+    if (!isFixedTest(name.own, node) || isClientCode(region)) reads.push({ id: node, region });
     return undefined;
   });
   return reads;
@@ -320,6 +331,7 @@ export function maskOf(component: ComponentWork, names: Names, root: Node): { re
   for (const id of identifiersIn(root)) {
     const own = names.get(id)?.own;
     if (own === undefined || !contains(component.fn, id)) continue;
+    if (isFixedTest(own, id)) continue;
     if (own.kind === "state" && !isPureWrite(accessOf(id, own.state))) reads |= 1 << own.state.bit;
     else if (own.kind === "derived") reads |= own.derived.mask;
     else if (own.kind === "function") calls.add(own.fn);
@@ -401,7 +413,7 @@ function readLoopConstants(work: Work, component: ComponentWork, names: Map<Node
         const mask = readMask(component, names, initializer);
         if (mask === 0) continue;
         const pattern = derivedNames(work, declaration);
-        const constant: DerivedConstant = { names: pattern.names, accessors: pattern.accessors, declaration: rangeOf(declaration), expression: rangeOf(initializer), mask, inlined: false, shared: [], kept: false, outside: [], mixed: [], reads: [] };
+        const constant: DerivedConstant = { names: pattern.names, accessors: pattern.accessors, declaration: rangeOf(declaration), expression: rangeOf(initializer), mask, inlined: false, shared: [], kept: false, keyed: false, outside: [], mixed: [], reads: [] };
         component.loopConstants.push(constant);
         syntax.derivedCalls.set(constant, { arguments: [initializer] });
         const own: Own = { kind: "derived", derived: constant, initialiser: initializer };
@@ -421,6 +433,37 @@ function jsxPlace(work: Work, expression: JsxExpression): "child" | "host-attrib
   const parent = expression.parent;
   if (!isJsxAttribute(parent)) return "child";
   return isHostElement(work.tags, parent.parent.parent as JsxTagged) ? "host-attribute" : "component-attribute";
+}
+
+// `children ? children(value) : value`, where only the build can call what a use gives, so the browser has the other side alone.
+function builtText(work: Work, component: ComponentWork, names: Names, expression: JsxExpression): { rest: Node | undefined; written: BindingSyntax["written"] } | undefined {
+  const parent = expression.parent;
+  if (expression.expression === undefined || !isJsxElement(parent) || !isHostElement(work.tags, parent.openingElement)) return undefined;
+  const value = unwrap(expression.expression);
+  const sides = isConditionalExpression(value) && readMask(component, names, value.condition) === 0 ? [value.whenTrue, value.whenFalse] : [value];
+  const at = sides.findIndex((side) => calledProp(unwrap(side)) !== undefined);
+  const call = sides[at] === undefined ? undefined : unwrap(sides[at]);
+  const prop = calledProp(call);
+  if (call === undefined || prop === undefined || !isCallExpression(call) || call.arguments.some((argument) => holdsFunction(argument))) return undefined;
+  const mask = readMask(component, names, call);
+  const read = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0);
+  const sources = read.map((state) => {
+    const received = component.receives.find((found) => found.state === state);
+    const channel = component.channels.find(({ followed, fields }) => followed !== undefined && fields.some((field) => field.state === state));
+    return received === undefined && channel === undefined ? undefined : { received, channel };
+  });
+  // A function that follows state is given to the browser, which calls it itself.
+  const isSent = component.receives.some((received) => received.prop === prop && read.some((state) => state === received.state));
+  if (mask === 0 || isSent || sources.length === 0 || sources.includes(undefined)) return undefined;
+  const given = givenTo(work, component.fn);
+  const owned = sources.some((source) => {
+    if (source?.received === undefined) return false;
+    const follow = source.received.prop === undefined ? undefined : given?.get(source.received.prop);
+    return follow === undefined || (follow.echo !== true && isReached(follow, [prop]));
+  });
+  const contexts = [...new Set(sources.flatMap((source) => (source?.channel === undefined ? [] : [source.channel.context ?? source.channel.name])))];
+  component.built.push({ call: rangeOf(call), test: `typeof ${call.expression.getText()} === "function"`, mask, prop, given: call.arguments.map((argument) => argument.getText()), owned, contexts });
+  return isConditionalExpression(value) && sides.length === 2 ? { rest: sides[1 - at], written: { test: value.condition, side: at === 0 ? "yes" : "no" } } : { rest: undefined, written: undefined };
 }
 
 function styleParts(component: ComponentWork, names: Names, expression: JsxExpression): Node[] | undefined {
@@ -554,7 +597,7 @@ function markClientCode(work: Work, component: ComponentWork, names: Names, inRo
     if (own?.kind === "function") markFunction(own.fn);
     else queue.push(value);
   }
-  for (const { value } of syntax.gives) queue.push(value);
+  for (const { value } of [...syntax.gives, ...syntax.provided]) queue.push(value);
   for (const entry of syntax.lifecycle) queue.push(entry.fn);
   for (const { fn } of component.resources) queue.push(fn.fn);
   if (inRow) queue.push(...syntax.initials.values());
@@ -573,7 +616,7 @@ function markClientCode(work: Work, component: ComponentWork, names: Names, inRo
         markFunction(own.fn);
       } else if (own.kind === "derived" && !isPureWrite(id)) {
         const { derived } = own;
-        const read = { range: rangeOf(id), name: derived.names.indexOf(id.text), shorthand: isShorthandPropertyAssignment(id.parent) && !isBindingEntry(work, id.parent) };
+        const read = { range: rangeOf(id), name: derived.names.indexOf(id.text), shorthand: isShorthandRead(id) && !isBindingEntry(work, id.parent) };
         derived.reads = [...derived.reads, read];
         const argument = syntax.derivedCalls.get(derived)?.arguments[0];
         if (argument !== undefined) queue.push(argument);
@@ -596,13 +639,20 @@ function sharedReads(component: ComponentWork, derived: DerivedConstant): Derive
 
 const computing: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.CallExpression, SyntaxKind.NewExpression, SyntaxKind.TaggedTemplateExpression, SyntaxKind.SpreadElement, SyntaxKind.SpreadAssignment]);
 
-function computes(node: Node): boolean {
+export function computes(node: Node): boolean {
   let found = false;
   walk(node, (inner) => {
+    if (runeOf(inner) === "$id") return false;
     found ||= computing.has(inner.kind) || isFunctionLike(inner);
     return found ? false : undefined;
   });
   return found;
+}
+
+// `const own = id ?? next()`: a value of the author's, which stays until what it reads has changed. The first pass of a parent has to tell that too.
+export function isComputedConstant(work: Work, component: ComponentWork, derived: DerivedConstant): boolean {
+  const value = component.syntax.derivedCalls.get(derived)?.arguments[0];
+  return value !== undefined && work.derive.has(derived.declaration.start) && computes(value);
 }
 
 // How often a flush runs a place, where `often` stands for three times or more and for each row, and whether other code runs it.
@@ -683,8 +733,11 @@ export function setInlined(work: Work, names: Names): void {
         component.conditionals.find(({ test }) => conditionsOf(test).some(isRead))?.sides[0]?.marker;
       const once = element === undefined ? component.projections.some(({ list }) => isRead(list)) || listsIn(component).some(({ source }) => isRead(source)) : !hasLoopLocals(component, element);
       const argument = component.syntax.derivedCalls.get(derived)?.arguments[0];
-      const repeats = argument !== undefined && computes(argument) && runs.of(derived).flush >= enough;
-      if (isChain(component, names, derived)) {
+      const { flush, outside: isOutside } = argument !== undefined && computes(argument) ? runs.of(derived) : { flush: 0, outside: false };
+      // The author wrote a constant, so its readers may count on one value until what it is made from changes.
+      const isPlain = work.derive.has(derived.declaration.start);
+      const repeats = isPlain ? isOutside || flush > 1 : flush >= enough;
+      if (isChain(component, names, derived) && !(isPlain && isOutside)) {
         const many = component.elements.find(({ marker }) => marker === element)?.count === "many";
         const shared = sharedReads(component, derived);
         if (derived.reads.every((one) => shared.includes(one) || runs.at(one).flush === 0)) {
@@ -696,6 +749,8 @@ export function setInlined(work: Work, names: Names): void {
       derived.inlined = derived.reads.length === 1 && once && !repeats;
       if (derived.inlined || !repeats) continue;
       derived.kept = true;
+      derived.keyed = isPlain;
+      if (isPlain) continue;
       const outside = derived.reads.filter((one) => runs.at(one).outside);
       derived.mixed = outside.filter((one) => runs.at(one).flush > 0);
       derived.outside = outside.filter((one) => !derived.mixed.includes(one));
@@ -751,13 +806,16 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) attempt(() => {
     const { syntax } = component;
     settleMasks(component, names);
+    settleProvided(work, component, names);
     if (work.input.part === undefined) readLoopConstants(work, component, names);
     const reads = ownReads(component, names);
     if (work.input.part !== undefined) {
       partForm(work, component, names);
     }
     const expressions = new Set<JsxExpression>();
-    for (const { id, region } of work.input.part === undefined ? reads : []) if (region.kind === "jsx" && names.get(id)?.own?.kind !== "given") expressions.add(region.expression);
+    // Whether a handler prop is given is fixed for each use, so a test of one binds nothing.
+    const isFixed = (id: Node, expression: JsxExpression): boolean => names.get(id)?.own?.kind === "given" && jsxPlace(work, expression) !== "component-attribute";
+    for (const { id, region } of work.input.part === undefined ? reads : []) if (region.kind === "jsx" && !isFixed(id, region.expression)) expressions.add(region.expression);
     const rows: ClientListForm[] = [];
     const passes = new Set<JsxTagged>();
     for (const expression of expressions) attempt(() => {
@@ -772,7 +830,8 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       }
       if (expression.expression === undefined) return;
       if (jsxPlace(work, expression) === "component-attribute") {
-        if (!isProviderValue(work, expression.parent as JsxAttribute)) passes.add((expression.parent as JsxAttribute).parent.parent as JsxTagged);
+        if (isProviderValue(work, expression.parent as JsxAttribute)) checkBuiltProvider(work, component, names, expression.parent as JsxAttribute);
+        else passes.add((expression.parent as JsxAttribute).parent.parent as JsxTagged);
         return;
       }
       const readsOf = (nodes: readonly Node[]): number =>
@@ -785,6 +844,13 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       if (list === "reported") return;
       if (list !== undefined) {
         syntax.bindings.push({ expression, element: list.row, reads: readsOf([list.list]), parts: [list.list], list });
+        return;
+      }
+      const built = work.input.part === undefined ? builtText(work, component, names, expression) : undefined;
+      if (built !== undefined) {
+        const { rest, written } = built;
+        const reads = rest === undefined ? 0 : readsOf([rest]);
+        if (rest !== undefined && reads !== 0) syntax.bindings.push({ expression, element: hostOf(expression), reads, parts: [rest], rest, ...(written !== undefined && { written }) });
         return;
       }
       syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });

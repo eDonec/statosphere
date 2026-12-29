@@ -5,10 +5,13 @@ export interface Range {
 
 export interface TagUse {
   opening: number;
+  tag: string;
   names: readonly string[] | undefined;
 }
 
 export interface ModuleModel {
+  // The names of the contexts here that follow state, which the build tells apart from the ones it alone reads.
+  follows: readonly string[];
   file: string;
   tags: readonly TagUse[];
   components: readonly ComponentModel[];
@@ -96,10 +99,22 @@ export interface ComponentModel {
   first: number;
   receives: readonly Received[];
   takes: readonly Taken[];
+  built: readonly BuiltCall[];
   gives: readonly Given[];
   passive: boolean;
   // The component this one returns in place of an element of its own.
   core: Core | undefined;
+  // Which of the things it may return this is compiled for. The first one has the plain name.
+  form: number;
+  picks: readonly TagPick[];
+  // The build chooses between more than one, or the value of a tag.
+  chosen: boolean;
+  // Nothing in this form is live, so it is written as in a static component.
+  idle: boolean;
+  // What the component returns that is no element, component or provider.
+  bare: readonly { range: Range; guard: boolean; empty: boolean }[];
+  // It returns a provider, so an empty template before its children is its root.
+  rootless: boolean;
   // A live component returns this one, so its attach function also takes the object that links it to that one.
   inner: boolean;
   // The build may render it before its live props have a value.
@@ -131,6 +146,13 @@ export interface Core {
   file: string;
   name: string;
   live: boolean;
+  forms: number;
+}
+
+// The value of a tag in the form that is compiled: the component `key` names, or an element.
+export interface TagPick {
+  tag: string;
+  key: string;
 }
 
 export interface Received {
@@ -155,12 +177,34 @@ export interface Given {
   source: { kind: "function" } | { kind: "refresh"; resource: string } | { kind: "expression"; settled: boolean } | { kind: "given"; prop: string };
 }
 
+// Consumers assign the state of a field, and only read one that is an expression of the provider.
+export interface ChannelField {
+  name: string;
+  state: StateVariable | undefined;
+  value: Range | undefined;
+  mask: number;
+  // Its expression makes a new object or function at each read, and a reader compares what it reads while it writes. `named` is a function of the component.
+  fresh?: "made" | "named" | undefined;
+  // Of a consumer: where it calls the field or gives it to an element as a handler, and the provider that makes it follow.
+  called?: { start: number; place: string };
+}
+
 export interface Channel {
   kind: "store" | "context" | "provider";
   name: string;
   id: string | undefined;
-  fields: readonly { name: string; state: StateVariable }[];
+  // It is a provider that stands around the root element.
+  around: boolean;
+  fields: readonly ChannelField[];
+  // The name of a context in this module, which `name` is not where a component reads it.
+  context: string;
+  // The first provider that makes a context of the build follow state.
+  followed: string | undefined;
+  // Of a consumer of such a context: where the build writes the fields it reads if the provider around it follows nothing.
+  capture: number | undefined;
   writes: readonly { range: Range; field: string }[];
+  // The names that a pattern takes from the context, where they are read.
+  picked: readonly { range: Range; shorthand: boolean; field: string }[] | undefined;
 }
 
 // State that starts from what its control holds at attach, and the mask of the other controls, which are written then.
@@ -257,6 +301,8 @@ export interface StateVariable {
   declaration: Range;
   initialiser: Range;
   capture: number | undefined;
+  // A live prop that no use gives as `undefined`, so a test for that is fixed for each use.
+  settled?: boolean;
   absent?: true;
 }
 
@@ -271,6 +317,8 @@ export interface DerivedConstant {
   shared: readonly DerivedRead[];
   // Whether its value stays from one read of a flush to the next. Of its reads, `outside` are in code no flush runs and `mixed` in code that a flush and other code run.
   kept: boolean;
+  // A constant of the author has a new value only where what it reads has, also between two flushes, so it compares that itself.
+  keyed: boolean;
   outside: readonly DerivedRead[];
   mixed: readonly DerivedRead[];
   reads: readonly DerivedRead[];
@@ -421,6 +469,18 @@ export interface ClassEntry {
   value: Range;
 }
 
+// A call of a function that a use gives, which the build alone makes. The rest is what may not follow state in that use.
+export interface BuiltCall {
+  call: Range;
+  // Tells in the build whether this instance is given the function. Then nothing that `mask` names moves in it.
+  test: string;
+  mask: number;
+  prop: string;
+  given: readonly string[];
+  owned: boolean;
+  contexts: readonly string[];
+}
+
 export interface Binding {
   element: number;
   target: BindingTarget;
@@ -428,6 +488,10 @@ export interface Binding {
   shape: Shape;
   mask: number;
   held?: { prop: string; text: string; local: string };
+  // Where the child is given a function that the build calls, it needs the value in a branch that is hidden too: always, or where this prop is one.
+  called?: true | string;
+  // The condition by which the build may have written this text itself.
+  unless?: Range;
 }
 
 export interface Handler {
@@ -460,8 +524,16 @@ export interface Capture {
   shape: Shape;
   // The fields that are kept of the value, or of each of its items; undefined for all of it.
   pick: { each: boolean; fields: Fields } | undefined;
+  // It may be `undefined`, so it is written in an array of its own.
+  optional: boolean;
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
+  // The call of `$id()` in a constant that follows a prop, which the build makes once, before the constant.
+  id?: true;
+  // A condition that the build settles for each use: whether it wrote the text itself, on the side named here.
+  written?: "yes" | "no";
+  // What the build evaluates in the place of the expression.
+  text?: string;
   // A use may give no value, which is written as `null`.
   absent?: true;
 }

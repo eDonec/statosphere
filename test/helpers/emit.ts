@@ -1,8 +1,9 @@
+import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { type Facts, findFact, type Links, linkFacts, moduleFacts } from "../../src/compiler/analyse/facts.ts";
+import { type Facts, findFact, type Links, linkFacts, moduleFacts, handedIn, tagValues } from "../../src/compiler/analyse/facts.ts";
 import { analyse } from "../../src/compiler/analyse/index.ts";
-import { type Followed, followPasses, modulePasses } from "../../src/compiler/analyse/passes.ts";
+import { type Followed, followPasses, heldIn, modulePasses, type SitePasses } from "../../src/compiler/analyse/passes.ts";
 import { followPlaces, type Places } from "../../src/compiler/analyse/places.ts";
 import type { ModuleModel } from "../../src/compiler/analyse/model.ts";
 import type { Diagnostic } from "../../src/compiler/diagnostics/index.ts";
@@ -12,6 +13,7 @@ import { type EmitServerResult, emitServer } from "../../src/compiler/emit-serve
 import { createQueries } from "../../src/compiler/ts/queries.ts";
 import { runtimeImports } from "../../src/compiler/ts/nodes.ts";
 import { openSession, type Session } from "../../src/compiler/ts/session.ts";
+import { freeNames } from "./free-names.ts";
 import { throwRefusal } from "./refusal.ts";
 import { repoRoot, writeSite } from "./site.ts";
 
@@ -51,22 +53,24 @@ function fileOf(specifier: string, importer: string): string | undefined {
   return specifier.startsWith(".") && existsSync(path) ? path : undefined;
 }
 
-const linksOf = (session: Session) => (live: ReadonlyMap<string, Followed>, places: ReadonlyMap<string, Places> = new Map()): Links => ({
+const linksOf = (session: Session) => (live: ReadonlyMap<string, Followed>, places: ReadonlyMap<string, Places> = new Map(), contexts: SitePasses["contexts"] = new Map(), held: Pick<SitePasses, "tags" | "together"> = { tags: new Map(), together: new Map() }): Links => ({
   factsOf: (from) => moduleFacts(session.tree(from)),
   fileOf,
   followedOf: (file, component) => live.get(file)?.get(component),
   placeOf: (file, component) => places.get(file)?.get(component),
+  movesOf: (file, context) => contexts.get(file)?.get(context),
+  tagsOf: (file, component) => heldIn(held, file, component),
 });
 
-export function siteIn(session: Session, root: string, files: readonly string[]): { live: ReadonlyMap<string, Followed>; places: ReadonlyMap<string, Places> } {
+export function siteIn(session: Session, root: string, files: readonly string[]): SitePasses & { places: ReadonlyMap<string, Places> } {
   const links = linksOf(session)(new Map());
   const modules = new Map(files.filter((file) => /\.tsx?$/.test(file)).sort().map((file) => [join(root, file), modulePasses(session.tree(join(root, file)), file)]));
   const find = (specifier: string, name: string, importer: string) => {
     const file = fileOf(specifier, importer);
     return file === undefined ? undefined : findFact(file, name, links);
   };
-  const live = followPasses(modules, find);
-  return { live, places: followPlaces(modules, find, live) };
+  const found = followPasses(modules, find);
+  return { ...found, places: followPlaces(modules, find, found) };
 }
 
 export function openEmitter(name: string, files: Readonly<Record<string, string>>): Emitter {
@@ -74,21 +78,29 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
   const session = openSession(join(root, "tsconfig.json"));
   const queries = createQueries(session);
   const linksTo = linksOf(session);
-  const { live: followed, places } = siteIn(session, root, Object.keys(files));
+  const site = siteIn(session, root, Object.keys(files));
+  const { live: followed, places, contexts, tags } = site;
   const factsOf = (path: string): ReadonlyMap<string, Facts> =>
     new Map(
       runtimeImports(session.tree(path)).flatMap((specifier): [string, Facts][] => {
         const file = fileOf(specifier, path);
-        return file === undefined || !/\.tsx?$/.test(file) ? [] : [[specifier, linkFacts(file, linksTo(followed, places))]];
+        return file === undefined || !/\.tsx?$/.test(file) ? [] : [[specifier, linkFacts(file, linksTo(followed, places, contexts, site))]];
       }),
     );
+  const written = new Map<string, string>();
+  const keep = (path: string, code: string): string => {
+    if (code !== "") written.set(`${path} (${written.size})`, code);
+    return code;
+  };
   return {
     session,
     emit(path, options) {
       const tree = session.tree(join(root, path));
       const file = options?.file ?? path;
       const pageModule = options?.pageModule ?? true;
-      const analysis = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule, dev: options?.dev ?? false, rootLayout: options?.rootLayout ?? false, facts: factsOf(join(root, path)), followed: followed.get(join(root, path)), places: places.get(join(root, path)) });
+      const values = tagValues(join(root, path), site, linksTo(followed, places, contexts, site));
+      const own = new Map([...(values ?? [])].map(([component, held]) => [component, { ...held, tags: new Map([...held.tags].map(([tag, found]) => [tag, found.map((value) => ("fact" in value && value.fact.file === join(root, path) ? { fact: { ...value.fact, file: join(root, file) } } : value))])) }]));
+      const analysis = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule, dev: options?.dev ?? false, rootLayout: options?.rootLayout ?? false, facts: factsOf(join(root, path)), followed: followed.get(join(root, path)), places: places.get(join(root, path)), contexts: contexts.get(join(root, path)), tags: own });
       const failed = analysis.diagnostics.some((d) => d.severity === "error");
       const model = failed ? undefined : analysis.model;
       const server = emitServer({
@@ -98,11 +110,13 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
         model,
         pageModule,
         rootLayout: options?.rootLayout ?? false,
+        named: handedIn(join(root, path), tags),
         treeOf: (other) => session.tree(join(root, other)),
       });
       const client = model !== undefined && (model.stores.length > 0 || model.components.some((c) => c.live))
         ? emitClient({ sourceText: tree.text, model })
         : undefined;
+      keep(path, client?.code ?? "");
       return { server, client, model, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };
     },
     refuse(path, options) {
@@ -112,13 +126,15 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       const tree = session.tree(join(root, path));
       const file = path.split("/").at(-1) as string;
       const { model, diagnostics } = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule: false, facts: factsOf(join(root, path)), part });
-      return { code: diagnostics.some(({ severity }) => severity === "error") ? "" : emitPart({ sourceText: tree.text, model }).code, diagnostics };
+      return { code: diagnostics.some(({ severity }) => severity === "error") ? "" : keep(`${path}#${part}`, emitPart({ sourceText: tree.text, model }).code), diagnostics };
     },
     refusePart(path, name) {
       throwRefusal(this.part(path, name).diagnostics, root);
     },
+    // Every module a test had emitted is read for names that nothing declares.
     close() {
       session.close();
+      assert.deepEqual(freeNames(written), []);
     },
   };
 }

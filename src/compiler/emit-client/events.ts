@@ -1,7 +1,7 @@
 import type { ClientList, ComponentModel, Given, Handler, Range } from "../analyse/model.ts";
 import { passiveEvents } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
-import { anyMarker, copyCode, elementOf, givenRead, indent, lookupName, markerSelector, type Rewrite, readsConstant, readsLoop, trimBlock, writeLoopConstants, writeLoopData, writeLoopLocals } from "./attach.ts";
+import { anyMarker, copyCode, elementOf, givenRead, indent, lookupName, markerSelector, type Rewrite, readsConstant, readsLoop, searchedNode, trimBlock, writeLoopConstants, writeLoopData, writeLoopLocals } from "./attach.ts";
 import { listName } from "./branches.ts";
 import { writeRun } from "./flush.ts";
 import { listOfHandler, writeItem } from "./lists.ts";
@@ -100,7 +100,7 @@ function writeDelegated(out: Splice, component: ComponentModel, source: string, 
   const group = component.handlers.filter((handler) => handler.delegated && handler.event === event);
   const options = listenerOptions(component, event, false, group.every((handler) => handler.passive));
   const find = (sel: string): string => `$ev.composedPath().find(($el) => $el.matches?.(${sel}) && $own($el))`;
-  out.insert(`${indent}$root.addEventListener(${JSON.stringify(event)}, ($ev) => {\n`);
+  out.insert(`${indent}${searchedNode(component)}.addEventListener(${JSON.stringify(event)}, ($ev) => {\n`);
   const [only] = group;
   if (group.length === 1 && only !== undefined) {
     const hit = component.nested ? find(selector(component, only)) : `$ev.target.closest(${selector(component, only)})`;

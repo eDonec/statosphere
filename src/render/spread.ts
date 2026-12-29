@@ -5,13 +5,13 @@ import { $use } from "./behaviour.ts";
 import { type RenderContext, reportOnce } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
 import { $given, refuseFunction } from "./handlers.ts";
-import { $nl, $t, join, type Part, write } from "./html.ts";
+import { $nl, $t, type HeldName, join, type Part, write } from "./html.ts";
 import { $d, type Island } from "./serialize.ts";
 
 type Given = Readonly<Record<string, unknown>>;
 
-function refuse(tag: string, name: string, reason: string, file: string, position: string): never {
-  throw new Error(`${file}:${position}: The spread on this \`<${tag}>\` holds ${name === "children" ? "" : "the attribute "}\`${name}\`. ${reason}.`);
+function refuse(tag: string, name: string, reason: string, file: string, position: string, held = false): never {
+  throw new Error(`${file}:${position}: ${held ? `This tag is written as \`<${tag}>\` and is given` : `The spread on this \`<${tag}>\` holds`} ${name === "children" ? "" : "the attribute "}\`${name}\`. ${reason}.`);
 }
 
 // The object of a spread, which must not hold an attribute that the browser writes from the state before it.
@@ -37,10 +37,10 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     }
     if (/^on/i.test(name) && typeof value === "function") refuseFunction(name, file, position);
     const reason = spreadProblem(name);
-    if (reason !== undefined) refuse(tag, name, reason, file, position);
+    if (reason !== undefined) refuse(tag, name, reason, file, position, own?.held);
     const lower = name.toLowerCase();
     if (lower !== name) {
-      if (Object.hasOwn(given, lower) || cased?.has(lower) === true) refuse(tag, name, `The element has \`${lower}\` too, which is the same attribute in HTML`, file, position);
+      if (Object.hasOwn(given, lower) || cased?.has(lower) === true) refuse(tag, name, `The element has \`${lower}\` too, which is the same attribute in HTML`, file, position, own?.held);
       cased = (cased ?? new Set()).add(lower);
     }
     text += isUrlAttribute(lower, tag) ? $u(lower, value, ctx, file, start, tag) : $a(name, value);
@@ -57,6 +57,8 @@ interface Own {
   data?: Island;
   value?: unknown;
   before?: string;
+  // The element is written for a tag that holds its name, so the author wrote no spread.
+  held?: true;
   // Whether the element is the root of a live component, and the strategy written beside the spread.
   root?: boolean;
   load?: string | undefined;
@@ -78,11 +80,16 @@ export function $w(tag: string, given: Given, ctx: RenderContext, file: string, 
   const children = $t(written ?? given.children);
   const value = own !== undefined && "value" in own ? own.value : valueElements.has(tag) ? given.value : undefined;
   if (written === undefined && children !== "" && (voidElements.has(tag) || rawTextElements.has(tag))) {
-    refuse(tag, "children", voidElements.has(tag) ? "This element has no children" : "Its text is written inside it", file, position);
+    refuse(tag, "children", voidElements.has(tag) ? "This element has no children" : "Its text is written inside it", file, position, own?.held);
   }
   if (tag === "textarea" && children !== "" && ((own !== undefined && "value" in own) || (value !== undefined && value !== null))) {
-    refuse(tag, written === undefined ? "children" : "value", "A `<textarea>` takes its text from `value` or from its children, not from both", file, position);
+    refuse(tag, written === undefined ? "children" : "value", "A `<textarea>` takes its text from `value` or from its children, not from both", file, position, own?.held);
   }
   const inner = contentOf(tag, children, own, value);
   return join([$s(tag, given, ctx, file, start, position, own), ...after, ">", own?.data === undefined ? inner : $d(own.data, inner)]);
+}
+
+// The element that a tag names where the build alone knows that it holds a name.
+export function $tag({ name: tag, file, start, position }: HeldName, props: Given, ctx: RenderContext): Part {
+  return join([`<${tag}`, $w(tag, props, ctx, file, start, position, { held: true }), voidElements.has(tag) ? "" : `</${tag}>`]);
 }

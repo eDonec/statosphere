@@ -14,6 +14,7 @@ import {
   $island,
   $k,
   $l,
+  $lost,
   $list,
   $n,
   $nl,
@@ -672,6 +673,11 @@ describe("the name of a tag held in a variable", () => {
       message: 'src/a.tsx:4:6: The value of this tag is "script", which its type does not allow. It can be "h1" or "h2".',
     });
     assert.throws(() => $n(undefined, ["h1"], "src/a.tsx", "4:6"), /is undefined, which its type does not allow\. It can be "h1"\.$/);
+  });
+
+  test("$lost stops a use that a parent has marked at a form which takes nothing from it", () => {
+    for (const own of [undefined, "", " ", ' data-r="abcd0"']) $lost(own, "src/a.tsx", "4:6");
+    assert.throws(() => $lost(' data-o="abcd0"', "src/a.tsx", "4:6"), /^Error: src\/a\.tsx:4:6: a component around this one passes it state or a handler/);
   });
 
   test("$e writes the name in both tags, around parts that may be promises", async () => {

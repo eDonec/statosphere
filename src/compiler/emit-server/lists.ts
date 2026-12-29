@@ -68,8 +68,9 @@ export function writeRows(e: ServerEmit, expression: Node, list: ClientList): vo
     e.out.insert("$h())");
     return;
   }
-  const outer = e.skeleton;
+  const outer = { skeleton: e.skeleton, itemless: e.itemless };
   e.skeleton = true;
+  e.itemless = [...(e.itemless ?? []), callback];
   const result = resultOf(callback) as Node;
   const rows = list.shapes.length === 0 ? [unwrapAll(result) as JsxNode] : (branchForm(result)?.sides ?? []);
   e.out.insert(orNothing(e, site));
@@ -79,7 +80,7 @@ export function writeRows(e: ServerEmit, expression: Node, list: ClientList): vo
     inSide(e, "off", () => emitJsx(e, row));
   });
   if (rows.length > 1) e.out.insert("]");
-  e.skeleton = outer;
+  Object.assign(e, outer);
   const forms = [list, ...list.shapes];
   const once = forms.filter(({ places }) => places).flatMap(({ elements, conditionals, lists, root }) => {
     const sides = conditionals.flatMap((conditional) => conditional.sides.map(({ marker }) => ({ marker, start: conditional.site.start })));

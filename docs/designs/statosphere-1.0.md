@@ -2032,10 +2032,12 @@ the place where they are written.
 | `src/compiler/analyse/unarrived.ts`    | M15 | Whether a flush at the start would write a live prop that has no value yet, and the bit that keeps it from it |
 | `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state or a handler, over all the modules the pages reach, from syntax alone |
 | `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, or with elements in a side of another one, over all the modules the pages reach |
+| `src/compiler/analyse/first.ts`        | M15 | Which `$state` only keeps the first value of a prop or of a context |
 | `src/compiler/analyse/react.ts`        | M15 | Finds the names of React in a module: `SS1020` |
-| `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
+| `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use`; the provider rule (`SS1400`) is in `analyse/shared.ts` |
 | `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
+| `src/compiler/analyse/forms.ts`        | after M15 | The forms of a component that chooses its root in the build, and the values a tag can hold |
 | `src/compiler/analyse/shared.ts`       | M6 | The fields of stores and live contexts a component reads and assigns, as state variables, and its channels |
 
 #### 6. `src/compiler/emit-server/` and `src/compiler/emit-client/`
@@ -2101,7 +2103,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/lists.ts`                       | 1300, 1301, 1310                           |
 | `analyse/controls.ts`                    | 1142                                       |
 | `analyse/live-props.ts`                  | 1141                                       |
-| `analyse/context.ts`                     | 1400                                       |
+| `analyse/shared.ts`                      | 1400                                       |
 | `analyse/stores.ts`                      | 1420                                       |
 | `render/branch.ts` (at render)           | 1120                                       |
 | `render/context.ts` (at render)          | 2030, 2050                                 |
@@ -2313,6 +2315,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/shared-edges.spec.ts` | M6 | A small site built for real: one page for each fault the reviews of M6 found |
 | `test/browser/configure.spec.ts` | M6 | The configurator of the example site on both hosts: live props, a live context, and no script |
 | `test/browser/shared-state.spec.ts` | M6 | The cart and the theme on both hosts: across pages and tabs, after Back, from an older version, and before the first paint |
+| `test/browser/combinations.spec.ts`, `test/helpers/combinations.ts` | 0.9.0 | Small components made from a seed, of all that can follow: after each change the page is what the build writes for those values |
 | `test/browser/people.spec.ts` | M4 | The people table on both hosts: filter, sort, paginate, reload with a restored control, and no script |
 | `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
 
@@ -2328,7 +2331,7 @@ A diagnostics folder has one of three shapes:
 *   **Single file** (the compile-time codes): `trigger.tsx` and
     `near-miss.tsx`.
 *   **Project** (codes that need several files or config: `SS2001`, `SS2002`,
-    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, from M3 `SS1120`, from M4 `SS2040`, `SS3020` and `SS3030`, and from M7 `SS2060` and `SS3010`): `trigger/` and
+    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, from M3 `SS1120`, from M4 `SS2040`, `SS3020` and `SS3030`, from M7 `SS2060` and `SS3010`, and since 0.9.0 `SS2070`): `trigger/` and
     `near-miss/`, each a small site with its own `stato.config.ts`.
 *   **Browser** (`SS4001` to `SS4006`): `trigger.tsx` and `near-miss.tsx`, run
     by `test/browser/dev-checks.spec.ts` against `stato dev`.

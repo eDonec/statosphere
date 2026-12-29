@@ -11,6 +11,7 @@ import { listFiles } from "../src/build/write.ts";
 import { rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
 import { compilerAttributes, voidElements } from "../src/compiler/html-tables.ts";
 import { runes } from "../src/compiler/ts/nodes.ts";
+import { freeNames, pageNames } from "./helpers/free-names.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
 type Tree = ReadonlyMap<string, Buffer>;
@@ -111,7 +112,9 @@ function markerProblems(html: string): string[] {
     for (const name of ["data-r", "data-t"]) {
       const marker = element.attributes.get(name);
       if (marker === undefined) continue;
-      const roots = element.ancestors.flatMap((ancestor) => [ancestor.attributes.get("data-c") ?? [], (ancestor.attributes.get("data-b") ?? "").split(" ").filter(Boolean)].flat()).reverse();
+      const parents = new Set([undefined, ...element.ancestors]);
+      const before = all.slice(0, all.indexOf(element)).filter((other) => other.tag === "template" && other.attributes.has("data-c") && parents.has(other.ancestors.at(-1)));
+      const roots = [...before, ...element.ancestors].flatMap((ancestor) => [ancestor.attributes.get("data-c") ?? [], (ancestor.attributes.get("data-b") ?? "").split(" ").filter(Boolean)].flat()).reverse();
       const id = roots[0];
       if (!roots.some((root) => new RegExp(`^${root}[0-9]+$`).test(marker))) {
         const of = id === undefined ? "any root" : `"${id}"`;
@@ -177,7 +180,7 @@ function uncheckedUrls(code: string): string[] {
   return [...code.replace(compared, "").matchAll(/\.setAttribute\((?:"(href|src|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
 }
 
-// `data-x` and `data-o` stand on a root alone, and a `data-o` names a root the page opened before it.
+// `data-x` stands on a root alone. A `data-o` may stand where a component has nothing live, and names a root the page opened before it.
 function misplacedShared(html: string): string[] {
   const found: string[] = [];
   const opened = new Set<string>();
@@ -185,9 +188,11 @@ function misplacedShared(html: string): string[] {
     const attributes = new Map([...(tag[2] ?? "").matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'[^']*'|[^\s"'=<>`]+))?/g)].map((attribute) => [(attribute[1] ?? "").toLowerCase(), attribute[2] ?? ""]));
     const root = attributes.get("data-c");
     const owner = attributes.get("data-o");
-    for (const name of ["data-x", "data-o"]) if (attributes.has(name) && root === undefined) found.push(`<${tag[1]} ${name}>`);
-    if (owner !== undefined && !opened.has(owner.replace(/\.?[0-9]+$/, ""))) found.push(`<${tag[1]} data-o> names no root around it`);
-    if (root !== undefined) opened.add(root);
+    const ends = tag[1] === "template" && attributes.get("data-x")?.split(" ").every((id) => id.startsWith("/") && opened.has(id.slice(1)));
+    const isGiven = owner !== undefined && opened.has(owner.replace(/\.?[0-9]+$/, ""));
+    for (const name of ["data-x", "data-o"]) if (attributes.has(name) && root === undefined && !ends && !(name === "data-o" && isGiven)) found.push(`<${tag[1]} ${name}>`);
+    if (owner !== undefined && !isGiven) found.push(`<${tag[1]} data-o> names no root around it`);
+    for (const id of [root ?? [], (attributes.get("data-x") ?? "").split(" ")].flat()) opened.add(id);
   }
   return found;
 }
@@ -332,6 +337,33 @@ describe("the output of examples/site", () => {
     assert.deepEqual(runeCalls("a.$store(1);$stores(2);x$store(3);$store;"), []);
   });
 
+  test("no script of the output, and no client code of a fixture, reads a name that nothing declares", () => {
+    const folder = join(repoRoot, "fixtures");
+    const reviewed = listFiles(folder).filter((path) => /[\\/]client\.ts$/.test(path));
+    const scripts = [...first].filter(([path]) => path.endsWith(".js"));
+    assert.ok(reviewed.length > 50 && scripts.length > 0);
+    assert.deepEqual(freeNames(new Map([...scripts.map(([path, bytes]) => [path, bytes.toString("utf8")] as const), ...reviewed.map((path) => [path, readFileSync(join(folder, path), "utf8")] as const)])), []);
+  });
+
+  test("the scan of names finds one that is read, written, or given as a field, and passes what is declared, imported or of the browser", () => {
+    const lost = `import { $consume } from "stato:helper/context";
+const read = (k: number): boolean => Object.is(k, k = data.value);
+const set = ($v: number): void => { $out |= $v; };
+{ const inner = 1; read(inner); }
+export const all = { read, set, open, was: typeof gone, inner, again: $consume };
+`;
+    assert.deepEqual(freeNames(new Map([["a.ts", lost]])), ["a.ts: $out", "a.ts: data", "a.ts: gone", "a.ts: inner", "a.ts: open"]);
+    const sound = `import type { Kind } from "./kind.ts";
+import { $on } from "stato:helper/events";
+var late = 1;
+export function f(this: Kind, { a = late, ...rest }: Kind) { try { $on(a, rest, arguments, g); } catch (error) { console.error(error); } }
+function g(): Promise<Missing> { return new Promise((done) => setTimeout(done, 1, document.title, location.href)); }
+`;
+    assert.deepEqual(freeNames(new Map([["a.ts", sound], ["b.ts", "export const n = a;"]])), ["b.ts: a"]);
+    assert.deepEqual(freeNames(new Map([["page.ts", `export default [${pageNames.join(", ")}];`]])), []);
+    assert.throws(() => freeNames(new Map([["c.ts", "a?\n.b"]])), /c\.ts/);
+  });
+
   test("every URL attribute a fixture's client code sets goes through safeUrl", () => {
     const folder = join(repoRoot, "fixtures");
     const files = readdirSync(folder)
@@ -465,6 +497,9 @@ describe("the output of examples/site", () => {
       assert.deepEqual(misplacedShared(`<p title="${name}=1">${name}="2"</p>`), []);
     }
     assert.deepEqual(misplacedShared('<i data-c="p" data-x="k l"><b data-c="q" data-o="p1">x</b></i>'), []);
+    assert.deepEqual(misplacedShared('<template data-c="p" data-x="k"></template><template data-x="/p /k"></template>'), []);
+    assert.deepEqual(misplacedShared('<template data-x="/p"></template>'), ["<template data-x>"]);
+    assert.deepEqual(misplacedShared('<i data-c="p"><a data-o="p1">x</a><template data-o="p2"></template></i>'), []);
     assert.deepEqual(misplacedShared('<b data-c="q" data-o="p1">x</b>'), ["<b data-o> names no root around it"]);
     assert.deepEqual(["data-x", "data-o", "data-c", "data-b", "data-d", "data-p", "data-l", "data-w", "data-u", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
   });

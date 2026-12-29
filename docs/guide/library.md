@@ -125,3 +125,20 @@ A package with `"statosphere": true` in its `package.json` ships `.tsx` files, n
 - A folder beside the site is installed with `npm install ../my-kit`, and shares the site's copy of `statosphere`. The kit has no build and no config. The `check` and `build` of the site cover what it uses of the kit. For your code editor give the kit a `tsconfig.json` as for a site.
 - What the kit imports goes into the `dependencies` of the kit. It is looked for from the kit's own folder, so a site in the same workspace needs none of it, and may have another version. A package that each site must choose, such as `shiki`, goes into `peerDependencies`: where it is not installed for the kit, it is found from the site. pnpm installs a peer for a kit of the workspace as well, in the version that fits the kit, and then the kit uses that one. `statosphere` alone is always the site's.
 - Any other package is used as it is: only plain functions, no components.
+
+A component of a kit often lets the page hold its state. Its provider then takes the state and a handler as props, and its parts read both:
+
+```tsx src/components/menu.tsx
+import type { Children } from "statosphere";
+
+export const Menu = $context.live<{ open: boolean; onOpenChange?: (open: boolean) => void }>();
+
+export function MenuRoot({ open, onOpenChange, children }: { open: boolean; onOpenChange?: (open: boolean) => void; children: Children }) {
+  return <Menu.Provider value={{ open, onOpenChange }}>{children}</Menu.Provider>;
+}
+
+export function MenuButton() {
+  const menu = $use(Menu);
+  return <button type="button" aria-expanded={menu.open} onClick={() => menu.onOpenChange?.(!menu.open)}>Menu</button>;
+}
+```

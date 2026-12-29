@@ -164,6 +164,7 @@ export {
   isObjectBindingPattern,
   isObjectLiteralExpression,
   isParenthesizedExpression,
+  isSatisfiesExpression,
   isPostfixUnaryExpression,
   isNumericLiteral,
   isNamespaceImport,
@@ -219,8 +220,22 @@ export type ComponentFunction = FunctionDeclaration | ArrowFunction | FunctionEx
 
 const runeNames: ReadonlySet<string> = new Set(runes);
 
+let hidden: ReadonlySet<Node> = new Set();
+
+// Runs a stage that must not see some nodes: no walk enters them.
+export function hiding<T>(nodes: ReadonlySet<Node>, run: () => T): T {
+  const before = hidden;
+  hidden = nodes;
+  try {
+    return run();
+  } finally {
+    hidden = before;
+  }
+}
+
 export function walk(root: Node, visit: (node: Node) => boolean | undefined): void {
   const step = (node: Node): undefined => {
+    if (hidden.has(node)) return undefined;
     if (visit(node) !== false) node.forEachChild(step);
     return undefined;
   };
@@ -273,6 +288,13 @@ export function unwrapAll(node: Node): Node {
   let inner = node;
   while (isWrapper(inner)) inner = (inner as unknown as { expression: Node }).expression;
   return inner;
+}
+
+// The outermost of the parentheses, `!`, `as` and `satisfies` around a node, which change nothing when the page runs.
+export function wrapped(node: Node): Node {
+  let outer = node;
+  while (isWrapper(outer.parent)) outer = outer.parent;
+  return outer;
 }
 
 export function entryOf(entry: Node): { name: Node; value: Node } | undefined {
@@ -402,6 +424,18 @@ export function propAt(given: Node | undefined): string | undefined {
   return element === undefined ? undefined : keyOfElement(element);
 }
 
+// The prop of `open === undefined`, where the name is one side of the test.
+export function absenceTest(id: Identifier): string | undefined {
+  let node: Node = isPropertyAccessExpression(id.parent) && id.parent.expression === id && propAt(id.parent) !== undefined ? id.parent : id;
+  const prop = propAt(node);
+  if (prop === undefined) return undefined;
+  while (isWrapper(node.parent)) node = node.parent;
+  const { parent } = node;
+  if (!isBinaryExpression(parent) || ![SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind)) return undefined;
+  const other = unwrapAll(parent.left === node ? parent.right : parent.left);
+  return isIdentifier(other) && other.text === "undefined" ? prop : undefined;
+}
+
 // The prop a value stands for alone and with no default, so that it is absent where a use gives none.
 export function optionalPropAt(given: Node | undefined): string | undefined {
   const prop = propAt(given);
@@ -410,6 +444,13 @@ export function optionalPropAt(given: Node | undefined): string | undefined {
   const pattern = isIdentifier(node) ? propsParameter(node)?.name : undefined;
   const element = pattern !== undefined && isObjectBindingPattern(pattern) ? pattern.elements.find((entry) => keyOfElement(entry) === prop) : undefined;
   return element?.initializer === undefined ? prop : undefined;
+}
+
+// The prop of `children(value)`, or of a call of any other that is no handler.
+export function calledProp(node: Node | undefined): string | undefined {
+  if (node === undefined || !isCallExpression(node)) return undefined;
+  const prop = propAt(node.expression);
+  return prop === undefined || isHandlerProp(prop) ? undefined : prop;
 }
 
 export function handlerAt(given: Node | undefined): string | undefined {
@@ -464,8 +505,8 @@ export function handlerIn(attribute: JsxAttribute, imported: ReadonlySet<string>
   return { written: functions.length > 0, props, functions, unknown, isValue };
 }
 
-// The `on*` props that the client code of a component calls, or that are the handler of a host element, with how each is read.
-export function handlerProps(fn: ComponentFunction): ReadonlyMap<string, string> {
+// The `on*` props that the client code of a component calls, or that are the handler of a host element, with how each is read. The value of a provider is client code where `isLive` says so of its context.
+export function handlerProps(fn: ComponentFunction, isLive: (context: string) => boolean = () => false): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
   if (fn.parameters[0] === undefined) return found;
   const roots = new Set<Node>();
@@ -475,6 +516,17 @@ export function handlerProps(fn: ComponentFunction): ReadonlyMap<string, string>
       const prop = isHostTag(node.parent.parent as JsxTagged) ? handlerAt(value) : undefined;
       if (value !== undefined && prop !== undefined) found.set(prop, unwrapAll(value).getText());
       else if (value !== undefined) roots.add(value);
+    }
+    const context = isTsJsxAttribute(node) && jsxAttributeName(node) === "value" ? providedContext(node.parent.parent as JsxTagged) : undefined;
+    if (context !== undefined && isLive(context.getText())) {
+      const value = attributeValue(node as JsxAttribute);
+      if (value !== undefined) roots.add(value);
+      const literal = value === undefined ? undefined : unwrap(value);
+      for (const entry of literal !== undefined && isObjectLiteralExpression(literal) ? literal.properties : []) {
+        const field = entryOf(entry)?.value;
+        const prop = field === undefined ? undefined : handlerAt(field);
+        if (field !== undefined && prop !== undefined) found.set(prop, unwrapAll(field).getText());
+      }
     }
     if (["$effect", "$client", "$resource"].includes(runeOf(node) ?? "")) roots.add(node);
     return undefined;
@@ -583,6 +635,39 @@ export function providedContext(opening: JsxTagged): Node | undefined {
   return isPropertyAccessExpression(tagName) && tagName.name.text === "Provider" ? tagName.expression : undefined;
 }
 
+// Whether a name read here has to be written `name: …` when something else stands for it. A field of a provider is copied without its name.
+export function isShorthandRead(id: Node): boolean {
+  const entry = id.parent;
+  if (!isShorthandPropertyAssignment(entry)) return false;
+  let value: Node = entry.parent;
+  while (isParenthesizedExpression(value.parent)) value = value.parent;
+  const attribute = isJsxExpression(value.parent) ? value.parent.parent : undefined;
+  return attribute === undefined || !isJsxAttribute(attribute) || jsxAttributeName(attribute) !== "value" || providedContext(attribute.parent.parent as JsxTagged) === undefined;
+}
+
+// The host element that is all a provider holds, or the providers directly inside it.
+export function providedElement(opening: JsxTagged): JsxElement | JsxSelfClosingElement | undefined {
+  const { parent } = opening;
+  const [only, second] = isJsxElement(parent) && parent.openingElement === opening ? significant(parent.children) : [];
+  const node = second === undefined ? only?.node : undefined;
+  if (node === undefined || !(isJsxElement(node) || isJsxSelfClosingElement(node))) return undefined;
+  const inner = isJsxElement(node) ? node.openingElement : node;
+  return providedContext(inner) !== undefined ? providedElement(inner) : isHostTag(inner) ? node : undefined;
+}
+
+// The names of the props that the text of a use gives, with `children` where something stands between the tags.
+export function givenNames(opening: JsxTagged): string[] {
+  const { parent } = opening;
+  const names = opening.attributes.properties.filter(isTsJsxAttribute).map(jsxAttributeName);
+  return isJsxElement(parent) && parent.openingElement === opening && significant(parent.children).length > 0 ? [...names, "children"] : names;
+}
+
+// Whether more than one thing stands between the tags.
+export function holdsSeveral(opening: JsxTagged): boolean {
+  const { parent } = opening;
+  return isJsxElement(parent) && parent.openingElement === opening && significant(parent.children).length > 1;
+}
+
 export function isLiveContextCall(call: CallExpression): boolean {
   return isPropertyAccessExpression(call.expression) && call.expression.name.text === "live";
 }
@@ -670,11 +755,13 @@ function exportedValue(statement: Statement): boolean {
   return kinds.includes(SyntaxKind.ExportKeyword) && !kinds.includes(SyntaxKind.DeclareKeyword);
 }
 
+export const isCalling = (node: Node): boolean => isCallExpression(node) || isNewExpression(node) || isTaggedTemplateExpression(node);
+
 export function callsAtLoad(statement: Node): boolean {
   let found = false;
   walk(statement, (node) => {
     if (found || isFunctionLikeDeclaration(node)) return false;
-    if (isCallExpression(node) || isNewExpression(node) || isTaggedTemplateExpression(node) || isDecorator(node)) found = true;
+    if (isCalling(node) || isDecorator(node)) found = true;
     return undefined;
   });
   return found;
@@ -759,25 +846,45 @@ export function ownExports(tree: SourceFile): Map<string, string | Node> {
   return found;
 }
 
-// The tag of a component that another one returns as the whole of its result.
-export function rootTagOf(fn: ComponentFunction): JsxTagged | undefined {
+// One of the things a component may return.
+export interface RootLeaf {
+  // What is returned, or the statement where a `return` has no value.
+  node: Node;
+  // Undefined where it is no element, component or provider.
+  element: JsxElement | JsxSelfClosingElement | undefined;
+  // The whole of an `a && b`, which is returned as it is where `a` counts as false.
+  guard: boolean;
+}
+
+function leavesIn(given: Node): RootLeaf[] {
+  const node = unwrap(given);
+  if (isJsxElement(node) || isJsxSelfClosingElement(node)) return [{ node, element: node, guard: false }];
+  const sides = isConditionalExpression(node)
+    ? [...leavesIn(node.whenTrue), ...leavesIn(node.whenFalse)]
+    : isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken
+      ? [{ node, element: undefined, guard: true }, ...leavesIn(node.right)]
+      : [];
+  return sides.some(({ element }) => element !== undefined) ? sides : [{ node, element: undefined, guard: false }];
+}
+
+export function rootLeaves(fn: ComponentFunction): RootLeaf[] {
   const { body } = fn;
-  if (body === undefined) return undefined;
-  let returned: Node | undefined = isBlock(body) ? undefined : body;
-  let count = 0;
-  if (isBlock(body)) {
-    walk(body, (node) => {
-      if (isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node)) return false;
-      if (isReturnStatement(node)) {
-        count += 1;
-        returned = node.expression;
-      }
-      return undefined;
-    });
-  }
-  const root = returned === undefined || count > 1 ? undefined : unwrap(returned);
-  const opening = root === undefined ? undefined : isJsxElement(root) ? root.openingElement : isJsxSelfClosingElement(root) ? root : undefined;
-  return opening === undefined || isHostTag(opening) ? undefined : opening;
+  if (body === undefined) return [];
+  if (!isBlock(body)) return leavesIn(body);
+  const found: RootLeaf[] = [];
+  walk(body, (node) => {
+    if (isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node)) return false;
+    if (isReturnStatement(node)) found.push(...leavesIn(node.expression ?? node));
+    return undefined;
+  });
+  return found;
+}
+
+export const openingOf = (element: JsxElement | JsxSelfClosingElement): JsxTagged => (isJsxElement(element) ? element.openingElement : element);
+
+// The tags of the components and providers that another component may return as the whole of its result.
+export function rootTagsOf(fn: ComponentFunction): JsxTagged[] {
+  return rootLeaves(fn).flatMap(({ element }) => (element === undefined || isHostTag(openingOf(element)) ? [] : [openingOf(element)]));
 }
 
 export function componentFunctions(tree: SourceFile): Map<string, ComponentFunction> {

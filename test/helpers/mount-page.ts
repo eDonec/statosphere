@@ -169,6 +169,49 @@ export function Adder() {
 export function Shown() {
   return <output class="shown">{cart.count}</output>;
 }
+const Menu = $context<{ open: boolean; onOpenChange?: (open: boolean) => void }>({ open: false });
+function Held({ open, onOpenChange, children }: { open: boolean; onOpenChange?: (open: boolean) => void; children?: JSX.Element }) {
+  return <Menu.Provider value={{ open, onOpenChange }}>{children}</Menu.Provider>;
+}
+function HeldState() {
+  const menu = $use(Menu);
+  return <i class="held-state">{String(menu.open)}</i>;
+}
+function HeldButton() {
+  const menu = $use(Menu);
+  return <button class="held-button" onClick={() => menu.onOpenChange?.(!menu.open)}>toggle</button>;
+}
+export function Chosen({ note = "" }: { note?: string }) {
+  let hits = $state(0);
+  return <section class="chosen"><Hint text={\`\${note} \${hits}\`} show={note !== ""} /><Press as={Loud} text={\`press \${hits}\`} onPress={() => (hits += 1)} /><Press text={\`plain \${hits}\`} onPress={() => (hits += 1)} /></section>;
+}
+function Hint({ text, show }: { text: string; show: boolean }) {
+  if (!show) return null;
+  return <p class="hint">{text}</p>;
+}
+type Key = { text: string; onPress: () => void };
+const Quietly = ({ text, onPress }: Key) => <button type="button" class="quietly" onClick={onPress}>{text}</button>;
+const Loud = ({ text, onPress }: Key) => <b class="loud" onClick={onPress}>{text}</b>;
+function Press({ as: Tag = Quietly, ...rest }: { as?: typeof Quietly } & Key) {
+  return <Tag {...rest} />;
+}
+const Picked = $context<{ first: string; note: string }>();
+function Choice({ value, defaultValue = "none", note, onPick, children }: { value?: string; defaultValue?: string; note: string; onPick?: (next: string) => void; children?: Children }) {
+  const first = value ?? defaultValue;
+  return <Picked.Provider value={{ first, note }}>{children}{onPick && <button type="button" class="pick" onClick={() => onPick(first + "!")}>pick</button>}</Picked.Provider>;
+}
+function PickedShown() {
+  const { first, note } = $use(Picked);
+  return <i class="picked" title={note}>{first}</i>;
+}
+export function Chooser({ note }: { note: string }) {
+  let value = $state("a");
+  return <div><Choice value={value} note={note} onPick={(next) => (value = next)}><PickedShown /></Choice><Choice note={note}><PickedShown /></Choice></div>;
+}
+export function Holder({ note }: { note: string }) {
+  let open = $state(false);
+  return <section class="holder"><h3>{note}</h3><Held open={open} onOpenChange={(next) => (open = next)}><b>{note}</b><HeldButton /><HeldState /></Held></section>;
+}
 `,
 };
 
