@@ -212,6 +212,9 @@ export function $Cards($root) {
   let open = false;
   let n = 0;
   let $dirty = 0;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $l3 = [];
   const $k2 = [...$root.querySelectorAll("[data-t=poen2]")].map(($t2) => {
     const $e2 = $t2.content.firstElementChild;
@@ -229,7 +232,7 @@ export function $Cards($root) {
       }
       if ($on2) {
         if ($m2 & 2) {
-          ($e4.lastChild || $e4).textContent = n;
+          $text($e4, n);
         }
       }
     };
@@ -254,7 +257,7 @@ export function $Cards($root) {
       }
       if ($i5 === 0) {
         if ($m5 & 2) {
-          ($e5.lastChild || $e5).textContent = n;
+          $text($e5, n);
         }
       }
     };
@@ -355,7 +358,7 @@ export function $Picks($root) {
       }
       if ($i2 === 0) {
         if ($m2 & 4) {
-          ($e3.lastChild || $e3).textContent = n;
+          ($e3.childNodes[1] ? $e3 : $e3.lastChild || $e3).textContent = n;
         }
       }
     };

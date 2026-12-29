@@ -37,7 +37,7 @@ export function $Detail($root) {
   const $e1 = [...$root.querySelectorAll("[data-r=klgj1]")].find($own);
   const $flush = () => {
     $e0.forEach(($el) => {
-      ($el.lastChild || $el).textContent = seen;
+      ($el.childNodes[1] ? $el : $el.lastChild || $el).textContent = seen;
     });
   };
   $root.addEventListener("click", () => {

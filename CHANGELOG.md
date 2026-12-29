@@ -15,7 +15,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - In dev, a change of a config that the `tsconfig.json` of a linked package extends counts at the next change.
 - `stato check` reports a spread that holds an attribute bound to state before it, `<p title={text} {...given}>`, where the object is written in the module. Only the build did.
 - Code in the browser can import a default export that is a value, `export default size` or `export default 7`, from a module that holds a component with a script. The build stopped with "No matching export".
-- In Safari a click counts on a row whose texts are written between the press and the release, as on a day of a calendar that takes the focus at the press. The text was put in the page as a new node, and Safari sends no `click` when the old one is gone. The rows of a list in state were right already; now those of a list the build knows are too, and a component that takes its text from a prop that follows state. It costs such a component 15 bytes for a number and 46 for a string.
+- In Safari a click counts on a row whose texts are written between the press and the release, as on a day of a calendar that takes the focus at the press. The text was put in the page as a new node, and Safari sends no `click` when the old one is gone. The rows of a list in state were right already; now those of a list the build knows are too, and so are a component that takes its text from a prop that follows state and a text between the tags of a component, as in `<Button>{open ? "Less" : "More"}</Button>`. A text costs 27 to 33 bytes more for a number and 46 for a string; two or more in one component share a function.
 
 ## 0.8.1 (2026-12-29)
 

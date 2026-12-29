@@ -7,6 +7,7 @@ import { keptStates } from "./resource.ts";
 import { hasControls, meetsControls, metRows } from "./controls.ts";
 import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
+import { takesNodes } from "./lists.ts";
 
 export const partsOf = (list: ClientList): RowPart[] => [list, ...list.shapes].flatMap(({ parts }) => parts);
 
@@ -218,7 +219,7 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
     out.insert(" = ");
     out.copy(fallback.start, fallback.end);
   });
-  out.insert("]) => {\n");
+  out.insert(takesNodes(component) ? "], [$node = $root, $more] = $root.childNodes) => {\n" : "]) => {\n");
   if (inPlace) writeBlocks(out, component, source, component.flush.blocks, "$mask", two);
   else {
     receives.forEach(({ state }, slot) => {

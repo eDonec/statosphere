@@ -80,10 +80,17 @@ export function Cells() {
   const words = $derived([\`first \${n}\`, n > 1 ? "" : "second"]);
   return <div id="cells"><button type="button" onClick={() => (n += 1)}>Set</button>{[0, 1].map((at) => <p contenteditable>{words[at]!}</p>)}{[0, 1].map((at) => <p contenteditable>{n + at}</p>)}</div>;
 }
+
+const Amount = ({ n }: { n: number }) => <b>{n}</b>;
+const Word = ({ n }: { n: number }) => <b>{\`w\${n}\`}</b>;
+export function Foreign() {
+  let n = $state(12);
+  return <div id="foreign"><button type="button" onClick={() => (n += 1)}>Set</button>{[0, 1, 2, 3].map(() => <b>{n}</b>)}{[0, 1, 2, 3].map(() => <b>{\`w\${n}\`}</b>)}<Amount n={n} /><Amount n={n} /><Amount n={n} /><Amount n={n} /><Word n={n} /><Word n={n} /><Word n={n} /><Word n={n} /></div>;
+}
 `,
-  "src/pages/index.tsx": `import { Month, Notes, Labels, Counts, Shown, Sorted, Cells } from "../month.tsx";
+  "src/pages/index.tsx": `import { Month, Notes, Labels, Counts, Shown, Sorted, Cells, Foreign } from "../month.tsx";
 export default function Page() {
-  return <main><Month /><Notes /><Labels /><Counts /><Shown /><Sorted /><Cells /></main>;
+  return <main><Month /><Notes /><Labels /><Counts /><Shown /><Sorted /><Cells /><Foreign /></main>;
 }
 `,
 };
@@ -151,11 +158,32 @@ async function edited(on: Page): Promise<void> {
   expect(await cells.evaluateAll((all) => all.map((element) => (element as unknown as { innerHTML: string }).innerHTML))).toEqual(["first 2", "", "2", "3"]);
 }
 
+async function foreign(on: Page): Promise<void> {
+  const texts = on.locator("#foreign b");
+  await on.evaluate(`document.querySelectorAll("#foreign b").forEach((element, at) => {
+    const text = element.firstChild;
+    if (at % 4 === 0) text.splitText(1);
+    if (at % 4 === 1) element.append(document.createComment("x"));
+    if (at % 4 === 2) element.append(Object.assign(document.createElement("mark"), { textContent: text.data.slice(1) }));
+    if (at % 4 === 2) text.data = text.data.slice(0, 1);
+    if (at % 4 === 3) {
+      const outer = element.insertBefore(document.createElement("font"), text);
+      outer.appendChild(document.createElement("font")).append(text);
+    }
+  })`);
+  expect(await on.evaluate(`[...document.querySelectorAll("#foreign b")].map(({ childNodes }) => childNodes.length).join("")`)).toBe("2221".repeat(4));
+  for (const n of ["13", "14"]) {
+    await on.locator("#foreign button").click();
+    await expect(texts).toHaveText([n, n, n, n, `w${n}`, `w${n}`, `w${n}`, `w${n}`, n, n, n, n, `w${n}`, `w${n}`, `w${n}`, `w${n}`]);
+  }
+}
+
 const parts = [
   ["a press on a day that moves the focus chooses the day, among 42 that are written again", days],
   ["so does a press on a component in a row that takes its text from a prop", components],
   ["a press keeps its click where the text of the row changes with it", changed],
   ["a text of a row that the visitor edited gives way to the state", edited],
+  ["a text of a row that an extension has split, marked or wrapped, or put a comment beside, shows the value", foreign],
 ] as const;
 
 for (const [name, drive] of parts) {
