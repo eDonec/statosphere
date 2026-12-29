@@ -1,7 +1,7 @@
 import { conditionalOf, conditionsOf, initialSide, sideIndex, sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, MarkedElement, Range } from "../analyse/model.ts";
 import { type Splice, writeIndex } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, lookupOf, readsLoop, selectorText, shareLoop, readsConstant, templateSelector, writeLoopConstants, writeLoopData, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, lookupOf, readsConstant, readsLoop, searchedNode, selectorText, shareLoop, templateSelector, writeLoopConstants, writeLoopData, writeLoopLocals } from "./attach.ts";
 import { isCheckable, writeBlocks, writeCheck } from "./flush.ts";
 
 export interface Lookups {
@@ -11,6 +11,8 @@ export interface Lookups {
   used: ReadonlySet<number>;
   // Elements inside the copies of a branch that code outside the copies needs.
   listed: ReadonlySet<number>;
+  // Whether three or more elements are found by the one short function.
+  shares: boolean;
 }
 
 // The nearest conditional around an element that has zero or several copies.
@@ -30,9 +32,10 @@ export function listName(component: ComponentModel, marker: number): string {
 }
 
 export function search(component: ComponentModel, scope: number | undefined, selector: string, many: boolean): string {
-  if (component.deep) return `$deep(${lookupName(scope ?? -1)}, ${selector}, $own)${many ? "" : "[0]"}`;
-  if (!component.nested || (scope !== undefined && !component.mixed)) return `${lookupName(scope ?? -1)}.${many ? "querySelectorAll" : "querySelector"}(${selector})`;
-  return `[...${lookupName(scope ?? -1)}.querySelectorAll(${selector})].${many ? "filter" : "find"}($own)`;
+  const base = scope === undefined ? searchedNode(component) : lookupName(scope);
+  if (component.deep) return `$deep(${base}, ${selector}, $own)${many ? "" : "[0]"}`;
+  if (!component.nested || (scope !== undefined && !component.mixed)) return `${base}.${many ? "querySelectorAll" : "querySelector"}(${selector})`;
+  return `[...${base}.querySelectorAll(${selector})].${many ? "filter" : "find"}($own)`;
 }
 
 const firstMarker = (conditional: Conditional): number => conditional.sides[0]?.marker ?? -1;
@@ -168,7 +171,7 @@ export function writeLookupsIn(look: Lookups, scope: number | undefined, depth: 
     } else if ("marker" in item) {
       const name = lookupName(item.marker);
       const many = item.each === "many";
-      out.insert(`${depth}const ${name} = ${lookupOf(component, item, used)};\n`);
+      out.insert(`${depth}const ${name} = ${lookupOf(component, item, look.shares)};\n`);
       if (listed.has(item.marker)) out.insert(`${depth}$l${item.marker}.push(${many ? "..." : ""}${name});\n`);
     } else if (item.each === "many") {
       writeCopies(look, item, depth);

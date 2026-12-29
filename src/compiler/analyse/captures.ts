@@ -15,6 +15,13 @@ import {
   identifiersIn,
   isAwaitExpression,
   isElementAccessExpression,
+  isExportSpecifier,
+  isEnumDeclaration,
+  exportsOf,
+  declarationIn,
+  ranExports,
+  declarationAround,
+  isCallExpression,
   isIdentifier,
   isHandlerProp,
   isImportDeclaration,
@@ -47,6 +54,7 @@ import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
 import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
+import { type Change, changedAtLoad, changeOf, type Changes, changeWithin } from "./changed.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import {
   attempt,
@@ -62,9 +70,10 @@ import {
   type Work,
 } from "./index.ts";
 import { fieldsOfItems, holdsIsland, namesOfSource } from "./lists.ts";
+import type { ChannelWork } from "./shared.ts";
 import { declaresStore } from "./stores.ts";
 import { innerLoop } from "./markers.ts";
-import type { Capture, ComponentModel, Range, Shape, StateVariable } from "./model.ts";
+import type { Capture, ComponentModel, LeftOut, Range, Shape, StateVariable } from "./model.ts";
 
 export function iterationCaptures(component: ComponentModel, marker: number): Capture[] {
   return component.captures.filter((c) => c.scope === "iteration" && c.element === marker).sort((a, b) => a.slot - b.slot);
@@ -340,8 +349,8 @@ function reportJsx(work: Work, component: ComponentWork, root: Node): void {
 // JSX that a handler, an effect or a fetcher would make in the browser. That of a client function is found once the function is known to be one.
 export function findClientJsx(work: Work): void {
   for (const component of liveComponents(work)) {
-    const { handlers, gives, lifecycle } = component.syntax;
-    const roots = [...handlers.map(({ value }) => value), ...gives.map(({ value }) => value), ...lifecycle.map(({ fn }) => fn), ...component.resources.map(({ fn }) => fn.fn)];
+    const { handlers, gives, provided, lifecycle } = component.syntax;
+    const roots = [...handlers.map(({ value }) => value), ...[...gives, ...provided].map(({ value }) => value), ...lifecycle.map(({ fn }) => fn), ...component.resources.map(({ fn }) => fn.fn)];
     for (const root of roots) if (root !== undefined) reportJsx(work, component, root);
   }
 }
@@ -373,6 +382,7 @@ interface Found {
   node: Node | undefined;
   fields?: CapturedFields | undefined;
   state?: StateVariable;
+  channel?: ChannelWork;
 }
 
 function fieldsRead(reads: readonly Read[], depth: number): CapturedFields | undefined {
@@ -417,7 +427,7 @@ function isIndexOf(loop: ArrowFunction | FunctionExpression, start: number): boo
 
 function chainCaptures(groups: Iterable<Read[]>, scope: Capture["scope"]): Found[] {
   const found: Found[] = [];
-  const base = { scope, element: undefined, shape: "general" as const, pick: undefined, built: false };
+  const base = { scope, element: undefined, shape: "general" as const, pick: undefined, optional: false, built: false };
   for (const reads of groups) {
     const chains: Read[] = [];
     for (const read of [...reads].sort((a, b) => a.path.length - b.path.length)) {
@@ -464,8 +474,33 @@ function builtSources(work: Work, component: ComponentWork, names: Names, source
     const items = group.map((source) => fieldsOfItems(work, component, names, source));
     const whole = items.some((fields) => fields === undefined);
     const reads = group.map(rangeOf);
-    const capture = { scope: "instance" as const, element: undefined, expression: rangeOf(node), reads, offset: node.getStart(), shape: "general" as const, pick: undefined, built: true };
+    const capture = { scope: "instance" as const, element: undefined, expression: rangeOf(node), reads, offset: node.getStart(), shape: "general" as const, pick: undefined, optional: false, built: true };
     return [{ first: node.getStart(), capture, node, fields: whole ? undefined : { each: true, reads: items.flatMap((fields) => fields ?? []) } }];
+  });
+}
+
+// `const own = id ?? $id()` runs again in the browser, which has no ids to give.
+function idsIn(work: Work, component: ComponentWork): Found[] {
+  return component.derived.filter(({ declaration, reads }) => work.derive.has(declaration.start) && reads.length > 0).flatMap((derived) => {
+    const calls: Node[] = [];
+    walk(component.syntax.derivedCalls.get(derived)?.arguments[0] as Node, (node) => {
+      if (isFunctionLike(node)) return false;
+      if (runeOf(node) === "$id") calls.push(node);
+      return undefined;
+    });
+    return calls.map((node): Found => {
+      const range = rangeOf(node);
+      return { first: range.start, node, capture: { scope: "instance", element: undefined, expression: range, reads: [range], offset: range.start, shape: "general", pick: undefined, optional: false, built: true, id: true } };
+    });
+  });
+}
+
+// Whether the build called the function that a use gives, or the browser writes the text.
+function writtenIn(component: ComponentWork): Found[] {
+  return component.syntax.bindings.flatMap(({ written }): Found[] => {
+    if (written === undefined) return [];
+    const range = rangeOf(written.test);
+    return [{ first: range.start, node: undefined, capture: { scope: "instance", element: undefined, expression: range, reads: [], offset: range.start, shape: "general", pick: undefined, optional: false, built: true, written: written.side } }];
   });
 }
 
@@ -507,6 +542,7 @@ function reportClientIds(work: Work, component: ComponentWork): void {
   const starts = work.input.part === undefined ? [] : [...initials.values()];
   ownNodes(component.fn, (node) => {
     if (runeOf(node) !== "$id" || failedIn(component, node)) return undefined;
+    if (idsIn(work, component).some((found) => found.node === node)) return undefined;
     if (!isClientRegion(component, regionOf(component, node), node) && !starts.some((start) => contains(start, node))) return undefined;
     const inRow = bindings.some(({ clientList }) => clientList?.site !== undefined && contains(clientList.site, node));
     reportForm(
@@ -606,9 +642,9 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     }
   }
 
-  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built)];
+  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built), ...idsIn(work, component), ...writtenIn(component)];
   for (const [state, argument] of syntax.initials) {
-    if (isLiteralInitialiser(argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
+    if (isLiteralInitialiser(argument) || isUndefined(names, argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
     const variable = envIn(component, names, argument, new Set());
     if (variable !== undefined) {
       reportAt(work, ss1132, argument, state.name, variable);
@@ -618,11 +654,17 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const isHeld = isJsxSpreadAttribute(argument.parent);
     found.push({
       first: argument.getStart(),
-      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, built: false, ...(state.absent && { absent: true }) },
+      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, optional: false, built: false, ...(state.absent && { absent: true }) },
       node: isHeld ? undefined : argument,
       state,
     });
     if (isHeld) syntax.unbounded = true;
+  }
+  for (const channel of component.channels) {
+    if (channel.kind !== "context" || channel.followed === undefined) continue;
+    const at = { start: channel.fields[0]?.state?.declaration.start ?? 0, end: channel.fields[0]?.state?.declaration.start ?? 0 };
+    const capture = { scope: "instance" as const, element: undefined, expression: at, reads: [], offset: at.start, shape: "general" as const, pick: undefined, optional: false, built: true };
+    found.push({ first: Number.POSITIVE_INFINITY, capture, node: undefined, channel });
   }
   const keep = (entries: Found[], element: Node | undefined): void => {
     entries.sort((a, b) => a.first - b.first);
@@ -634,6 +676,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       if (element !== undefined) syntax.captureElements.set(capture, element);
       if (element !== undefined) return;
       if (entry.state !== undefined) entry.state.capture = slot;
+      if (entry.channel !== undefined) entry.channel.capture = slot;
     });
   };
   keep(found, undefined);
@@ -656,7 +699,11 @@ export const holdsAwait = (root: Node): boolean => awaitIn(root) !== undefined;
 interface Step {
   statement: Statement;
   read: { id: Identifier; origin: Identifier } | undefined;
+  // What an export that none reads leads here by.
+  via?: string;
 }
+
+type Reason = Pick<LeftOut, "reason" | "movable" | "changed">;
 
 function isStatosphere(specifier: string): boolean {
   return specifier === "statosphere" || (specifier.startsWith("statosphere/") && specifier !== "statosphere/mount");
@@ -667,13 +714,25 @@ function noteRead(work: Work, statement: Statement, { text }: Identifier): void 
   if (isImportDeclaration(statement) && !clientReads.includes(text)) clientReads.push(text);
 }
 
-function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): boolean {
+// Marks what client code reads with what that reads in turn. Of an export that none reads it says why the client variant cannot have it.
+function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[], changes: Changes): Reason | undefined {
+  const reported = new Set<Change>();
+  const refuseChanged = (change: Change, { text }: Identifier, origin: Identifier, statement: Statement): void => {
+    if (!reported.has(change)) reportAt(work, ss1134, origin, "", undefined, false, work.input.part, { ...change, name: text, imported: isImportDeclaration(statement) });
+    reported.add(change);
+  };
   for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
-    const { statement, read } = next;
+    const { statement, read, via } = next;
+    const because = (reason: string, movable = true): Reason => ({ reason: via === undefined ? reason : `reads \`${via}\`, which ${reason}`, movable });
+    const change = read && changeOf(changes, names, read.id);
+    if (read !== undefined && change !== undefined) {
+      refuseChanged(change, read.id, read.origin, statement);
+      continue;
+    }
     if (marked.has(statement)) continue;
     marked.add(statement);
     if (isImportDeclaration(statement)) {
-      if (read === undefined) return false;
+      if (read === undefined) return because("is imported");
       const specifier = isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : "";
       const isKnown = work.diagnostics.some(({ code, start }) => code === "SS1031" && start === read.origin.getStart());
       if (isStatosphere(specifier) && !isKnown) {
@@ -689,55 +748,81 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
       continue;
     }
     if (holdsAwait(statement)) {
-      if (read === undefined) return false;
+      if (read === undefined) return because("is computed with `await`", false);
       reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value computed with \`await\`,`, undefined, false, work.input.part);
       continue;
     }
     if (holdsJsx(statement)) {
-      if (read === undefined) return false;
+      if (read === undefined) return because("holds JSX", false);
       reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope declaration that holds JSX`, undefined, true, work.input.part);
       continue;
     }
-    if (read === undefined && callsAtLoad(statement) && !declaresStore(work, statement)) return false;
+    if (read === undefined && callsAtLoad(statement) && !declaresStore(work, statement)) return because("is made by a call as the module loads");
     for (const inner of identifiersIn(statement)) {
       const name = names.get(inner);
       const site = name?.declaration?.start;
       if (name?.class === "node") {
-        if (read === undefined) return false;
+        if (read === undefined) return because(`reads ${nodeName(work, inner, name)}`, false);
         reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value that reads ${nodeName(work, inner, name)},`, undefined, false, work.input.part);
         break;
       }
-      if (name?.class !== "bundled" || site === undefined) continue;
-      if (statement.getStart() <= site && site < statement.end) continue;
+      const seen = changeOf(changes, names, inner);
+      if (read === undefined && seen !== undefined) return { ...because(`reads \`${inner.text}\`, which ${changedBy(seen)}`), changed: true };
+      if (name?.class !== "bundled" || site === undefined || (statement.getStart() <= site && site < statement.end)) {
+        // A function that reads its own property.
+        if (read !== undefined && seen !== undefined) refuseChanged(seen, inner, read.origin, statement);
+        continue;
+      }
       const target = topStatementAt(work, site);
       if (target === undefined) continue;
       if (read !== undefined) noteRead(work, target, inner);
-      queue.push({ statement: target, read: read && { id: inner, origin: read.origin } });
+      queue.push({ statement: target, read: read && { id: inner, origin: read.origin }, via: via ?? inner.text });
     }
   }
-  return true;
+  return undefined;
 }
 
-function markExport(work: Work, names: Names, marked: Set<Statement>, statement: Statement): boolean {
-  if (marked.has(statement)) return true;
+const changedBy = ({ text, line }: Change): string => (text.includes("`") ? `is changed in line ${line} as the module loads` : `is changed by \`${text}\` in line ${line} as the module loads`);
+
+function markExport(work: Work, names: Names, marked: Set<Statement>, statement: Statement, changes: Changes): Reason | undefined {
+  if (marked.has(statement)) return undefined;
   const trial = new Set<Statement>();
-  if (!mark(work, names, trial, [{ statement, read: undefined }])) return false;
-  for (const kept of trial) marked.add(kept);
-  return true;
+  const reason = mark(work, names, trial, [{ statement, read: undefined }], changes);
+  if (reason === undefined) for (const kept of trial) marked.add(kept);
+  return reason;
 }
 
-function reachExports(work: Work, names: Names, marked: Set<Statement>): void {
+function reachExports(work: Work, names: Names, marked: Set<Statement>, changes: Changes): void {
   const { tree } = work.input;
+  const { leftOut } = work.module;
   const exports = moduleExports(tree);
-  for (const statement of exports.declarations) markExport(work, names, marked, statement);
+  const leave = (name: string, at: Node, reason: Reason): void => {
+    leftOut.push({ name, line: tree.text.slice(0, at.getStart()).split("\n").length, ...reason });
+  };
+  const changeIn = (declaration: Statement, name: string): Reason | undefined => {
+    const own = changeWithin(changes, declarationIn(declaration, name) ?? declaration);
+    return own && { reason: changedBy(own), movable: true, changed: true };
+  };
+  for (const statement of exports.declarations) {
+    const reason = markExport(work, names, marked, statement, changes);
+    for (const { name, local } of exportsOf(statement)) {
+      const found = changeIn(statement, local) ?? reason;
+      if (found !== undefined) leave(name, statement, found);
+    }
+  }
   for (const { statement, specifiers } of exports.lists) {
-    const kept = specifiers.filter(({ local }) => {
+    const kept = specifiers.filter(({ local, node }) => {
       const declaration = tree.statements.find((s) => topLevelNames(s).includes(local));
-      return declaration !== undefined && markExport(work, names, marked, declaration);
+      if (declaration === undefined) return false;
+      const reason = markExport(work, names, marked, declaration, changes);
+      const found = changeIn(declaration, local) ?? reason;
+      if (found !== undefined && (!isImportDeclaration(declaration) || found.changed)) leave(isExportSpecifier(node) ? node.name.text : local, declaration, found);
+      return reason === undefined;
     });
     if (kept.length === specifiers.length) marked.add(statement);
     else if (kept.length > 0) work.module.clientExports.push(kept.map(({ node }) => rangeOf(node)));
   }
+  for (const { name, node } of ranExports(tree)) leave(name, node, { reason: isEnumDeclaration(node) ? "is an `enum`" : "is a `namespace`", movable: true });
 }
 
 function storeSteps(work: Work): Step[] {
@@ -750,7 +835,7 @@ function storeSteps(work: Work): Step[] {
 
 export function reachStores(work: Work, names: Names): void {
   if (holdsJsx(work.input.tree)) reach(work, names, []);
-  else mark(work, names, new Set(), storeSteps(work));
+  else mark(work, names, new Set(), storeSteps(work), new Map());
 }
 
 function reach(work: Work, names: Names, start: readonly Identifier[]): void {
@@ -765,7 +850,8 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
   }
   const { part } = work.input;
   if (part === undefined) queue.push(...storeSteps(work));
-  mark(work, names, marked, queue);
+  const changes = changedAtLoad(work, names);
+  mark(work, names, marked, queue, changes);
   if (part !== undefined) {
     const store = [...marked].find((statement) => declaresStore(work, statement));
     if (store !== undefined) {
@@ -779,10 +865,10 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
     }
     const changed = identifiersIn(work.input.tree).find((id) => {
       const at = names.get(id)?.declaration?.start;
-      return at !== undefined && isChanged(id) && [...marked].some((statement) => !isImportDeclaration(statement) && statement.getStart() <= at && at < statement.end && topLevelNames(statement).includes(id.text));
+      return at !== undefined && !changes.has(at) && isChanged(id) && [...marked].some((statement) => !isImportDeclaration(statement) && statement.getStart() <= at && at < statement.end && topLevelNames(statement).includes(id.text));
     });
     if (changed !== undefined) reportForm(work, changed, `A change of \`${changed.text}\`, a module-scope value that the component \`${part}\`, which a client-list row uses, also reads and that has to move to a module of its own,`, "The code of the row is built apart from this module, so each of the two would have a copy that the other does not see.", `Write \`export const ${changed.text} = …;\` in a new module and import it here, or make it a \`$store\` there if the page follows it.`);
-  } else reachExports(work, names, marked);
+  } else reachExports(work, names, marked, changes);
   const sorted = [...marked].sort((a, b) => a.getStart() - b.getStart());
   work.module.clientImports = sorted.filter(isImportDeclaration).map(rangeOf);
   work.module.clientScope = sorted.filter((statement) => !isImportDeclaration(statement)).map(rangeOf);
@@ -880,7 +966,7 @@ export function setIslands(work: Work): void {
           work,
           component.syntax.rootElement as HostElement,
           "A component with a projection whose root cannot hold a `<script>`",
-          "The data of the list stands in a `<script>` of data inside the root, and this root is an element that takes none, or a text.",
+          "The data of the list stands in a `<script>` of data inside the root, and this root is an element that takes none, a provider or a text.",
           `Put an element around what \`${component.name}\` returns: \`<div>…</div>\`.`,
         );
       }
@@ -899,6 +985,8 @@ function withoutIndexes(work: Work, types: ReadonlyMap<Node, Type>, read: Captur
   return read === undefined || reads === undefined || reads.some(({ path, key }) => path.length === 0 && key === undefined) ? undefined : { each: read.each, reads };
 }
 
+const isUndefined = (names: Names, node: Node): boolean => isIdentifier(node) && node.text === "undefined" && names.get(node)?.class !== "local" && names.get(node)?.class !== "instance";
+
 // A handler that no parent gives and only a condition reads. It is known by its type alone, since a value of the build may have such a name.
 function takeAbsent(component: ComponentWork, capture: Capture, prop: string): void {
   const shorthands = new Set(identifiersIn(component.fn).flatMap((id) => (isShorthandPropertyAssignment(id.parent) ? [id.getStart()] : [])));
@@ -907,7 +995,16 @@ function takeAbsent(component: ComponentWork, capture: Capture, prop: string): v
   component.captures.splice(component.captures.indexOf(capture), 1);
   component.syntax.captureNodes.delete(capture);
   for (const later of component.captures) if (later.scope === "instance" && later.slot > capture.slot) later.slot -= 1;
-  for (const state of component.states) if (state.capture !== undefined && state.capture > capture.slot) state.capture -= 1;
+  for (const holder of [...component.states, ...component.channels]) if (holder.capture !== undefined && holder.capture > capture.slot) holder.capture -= 1;
+}
+
+// The context whose value a name holds, or the name before a field.
+function contextBehind(node: Node): string | undefined {
+  const inner = unwrap(node);
+  const id = isPropertyAccessExpression(inner) ? inner.expression : inner;
+  const declaration = isIdentifier(id) ? declarationAround(id) : undefined;
+  const given = declaration !== undefined && isVariableDeclaration(declaration) && declaration.initializer !== undefined ? unwrap(declaration.initializer) : undefined;
+  return given !== undefined && runeOf(given) === "$use" && isCallExpression(given) ? given.arguments[0]?.getText() : undefined;
 }
 
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
@@ -929,18 +1026,23 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
       for (const found of checked) {
         const type = types.get(found);
         if (type === undefined) continue;
-        const verdict = capture.absent === true && queries.givenShape(type) !== "general" ? "yes" : queries.serialisable(type, read !== undefined);
-        if (read === undefined) capture.shape = queries.shape(type);
+        const isAbsent = capture.absent === true && queries.givenShape(type) !== "general";
+        const verdict = isAbsent ? "yes" : queries.serialisable(type, true);
+        if (read === undefined) capture.optional = !isAbsent && verdict === "yes" && queries.serialisable(type) !== "yes";
+        if (read === undefined) capture.shape = capture.optional ? "general" : queries.shape(type);
         if (verdict === "yes") {
           if (capture.scope === "instance" && !queries.bounded(type)) component.syntax.unbounded = true;
           continue;
         }
         const chain = tree.text.slice(found.getStart(), found.end);
         if (verdict === "promise") reportAt(work, ss1002, found, chain);
-        else if (verdict === "html") reportAt(work, ss1003, found, chain);
+        else if (verdict === "html") {
+          const { path = "" } = queries.obstacle(type, true) ?? {};
+          reportAt(work, ss1003, found, chain, path);
+        }
         else {
-          const { path = "", type: inner = undefined } = queries.obstacle(type, read !== undefined) ?? {};
-          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner));
+          const { path = "", type: inner = undefined, kind = undefined } = queries.obstacle(type, true) ?? {};
+          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind, contextBehind(found));
         }
       }
     }

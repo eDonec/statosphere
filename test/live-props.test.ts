@@ -19,14 +19,14 @@ const refused: readonly (readonly [string, string, string])[] = [
   ["a pattern under a live prop", child("{ n: { a } }: { n: { a: string } }", "<b>{a}</b>", "n={count}", "{ a: string }", '{ a: "" }'), "A pattern in place of the name of the live prop `n`"],
   ["a computed default", child("{ n = Date.now() }: { n?: number }"), "A default of the live prop `n` that is not a literal"],
   ["the props object used whole", child("props: { n: number }", "<b>{Object.keys(props).length + props.n}</b>"), "A use of `props` other than `props.name` and `{...props}` in a component with a live prop or a handler"],
-  ["two returns", child("{ n }: { n: number }", "<b>{n}</b>;\n  return <i>{n}</i>"), "A live component with more than one `return`"],
+  ["a root chosen by one", child("{ n }: { n: number }", "n > 1 ? <b>{n}</b> : <i>{n}</i>"), "A root that `Child` chooses by `n`"],
   ["state in a `key` of a component", parent("<Child key={count} n={1} />"), "State read in the `key` attribute, which only the build evaluates,"],
-  ["a tag in a variable", parent("<Any n={count} />", "const Any = Child;"), "State passed to `<Any>`, a tag whose component the compiler cannot find,"],
+  ["a tag in a variable", parent("<Any n={count} />", "const Any = [Child][0]!;"), "State passed to `<Any>`, a tag whose component the compiler cannot find,"],
   ["a spread beside a live value", parent("<Child {...rest} n={count} />"), "A spread beside a prop that follows state"],
 ];
 
 const reported: readonly (readonly [string, string, string])[] = [
-  ["a constant made from it", "export function Child({ n }: { n: number }) {\n  const twice = n * 2;\n  return <b>{twice}</b>;\n}\n", "SS1105"],
+  ["a constant made from it with `let`", "export function Child({ n }: { n: number }) {\n  let twice = n * 2;\n  return <b>{twice}</b>;\n}\n", "SS1105"],
   ["a statement that reads it", "export function Child({ n }: { n: number }) {\n  console.log(n);\n  return <b>{n}</b>;\n}\n", "SS1104"],
   ["no host element at its root", "export function Child({ n }: { n: number }) {\n  return <><b>{n}</b></>;\n}\n", "SS1001"],
 ];
@@ -54,6 +54,7 @@ const ways: readonly (readonly [string, string, boolean])[] = [
   ["a value of the build", box("<Leaf n={3} />"), false],
   ["a build-time context", box("<Leaf n={site} />", "const site = $use(Site);"), false],
   ["a constant of another module", box("<Leaf n={plain.size} />"), false],
+  ["a constant made from a prop nobody passes state to", box("<Leaf n={start} />", "const more = start + 1;", "{ start }: { start: number }"), false],
   ["a prop nobody passes state to", box("<Leaf n={start} />", "", "{ start }: { start: number }"), false],
   ["a parameter with the name of state", box("{[1, 2].map((count) => <Leaf n={count} />)}"), false],
   ["state in a row of a client list", box("<ul>{rows.map((row) => <li key={row.id}><Leaf n={row.id + count} /></li>)}</ul>"), false],
@@ -113,6 +114,7 @@ describe("what a live prop refuses", () => {
     test(`${name} names the parent that passes state`, () => {
       const { diagnostics } = emitter.emit(`reported/${index}/child.tsx`, { pageModule: false });
       assert.deepEqual(diagnostics.map((found) => found.code), [code]);
+      if (code !== "SS1001") assert.match(diagnostics[0]?.fix ?? "", /\nWhere the first value is enough, keep it and read that: `let first = \$state\(n\);`\.$/);
       assert.match(diagnostics[0]?.message ?? "", new RegExp(` The prop \`n\` follows state, because \`<Child n={…}>\` in reported/${index}/user\\.tsx:4:\\d+ passes it\\.$`));
     });
   });

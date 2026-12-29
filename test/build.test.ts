@@ -943,10 +943,19 @@ describe("the build", () => {
     assert.match(css, /^\.u-navy\{color:navy\}\.u-red\{color:red\}/);
   });
 
+  const themed = (html: string): string => `import type { Children } from "statosphere";\nconst Dark = $context.live<{ dark: boolean }>();\nfunction Theme({ children }: { children?: Children }) {\n  let dark = $state(false);\n  $effect(() => { document.title = String(dark); });\n  return <Dark.Provider value={{ dark }}>{children}</Dark.Provider>;\n}\n${layoutOf(html)}`;
+
+  test("a provider with no element of its own inside <body> gives no SS2004", async () => {
+    const root = siteOf("ss2004-theme", { "src/pages/_layout.tsx": themed('<html><head><meta charset="utf-8" /></head><body><Theme>{children}<i /></Theme></body></html>') });
+    assert.deepEqual((await build({ root, workers: 1 })).diagnostics, []);
+  });
+
   for (const [name, layout, reason] of [
     ["no-head", layoutOf("<html><body>{children}</body></html>"), /<head>/],
     ["not-html", layoutOf('<div><head><meta charset="utf-8" /></head><body>{children}</body></div>'), /<html>/],
     ["no-body", layoutOf('<html><head><meta charset="utf-8" /></head><main>{children}</main></html>'), /<body>/],
+    ["a-provider-around-body", themed('<html><head><meta charset="utf-8" /></head><Theme><body>{children}</body></Theme></html>'), /directly in `<html>`/],
+    ["a-provider-around-head", themed('<html><Theme><head><meta charset="utf-8" /></head></Theme><body>{children}</body></html>'), /directly in `<html>`/],
   ] as const) {
     test(`a root layout with ${name.replace("-", " ")} gives SS2004 and writes nothing`, async () => {
       const root = siteOf(`ss2004-${name}`, { "src/pages/_layout.tsx": layout });

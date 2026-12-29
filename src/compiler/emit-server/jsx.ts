@@ -1,3 +1,4 @@
+import { isHeldTag } from "../analyse/forms.ts";
 import type { ClientList, Conditional, Projection, RowPart, TagUse } from "../analyse/model.ts";
 import { rangeOf, refusalOf } from "../analyse/index.ts";
 import { hostNames } from "../analyse/tags.ts";
@@ -47,6 +48,7 @@ import {
 } from "../ts/nodes.ts";
 import { writeBranch } from "./branches.ts";
 import { writeList, writeRows } from "./lists.ts";
+import { writeArguments } from "./markers.ts";
 import { writeSkeleton } from "./parts.ts";
 import { headToken } from "../../render/tokens.ts";
 import { type HeadKey, type HeadTarget, headKey } from "./head.ts";
@@ -55,14 +57,16 @@ export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
 
 export interface ServerEmit {
   skeleton?: boolean;
+  // The callbacks of the rows whose templates are being written, which have no item to read.
+  itemless?: readonly Node[];
   readonly file: string;
   readonly out: Splice;
   readonly helpers: Set<string>;
   readonly diagnostics: Diagnostic[];
   readonly headNames: ReadonlySet<string>;
-  readonly tags: readonly TagUse[];
+  tags: readonly TagUse[];
   readonly headTargets: readonly HeadTarget[];
-  readonly live: LiveParts | undefined;
+  live: LiveParts | undefined;
   treeOf(file: string): SourceFile;
   side: SideState;
   outside?: boolean;
@@ -70,6 +74,8 @@ export interface ServerEmit {
   emitNode(node: Node): void;
   // The functions of the browser that the build writes as `$given`.
   givenFor: Set<Node>;
+  // Of a provider of a context that follows state elsewhere: when its own value stays as the build wrote it.
+  stillOf(opening: JsxTagged): string | undefined;
   functions: ReadonlySet<string>;
 }
 
@@ -79,6 +85,8 @@ export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
   // Writes the attributes of the live component that returns this tag as its root.
   core(opening: JsxTagged): (() => void) | undefined;
+  // The ids and the attributes of the template that stands before what a component with no element of its own returns.
+  anchor(node: Node): { ids: string; still: string | undefined; pieces: readonly Piece[] } | undefined;
   skipsHandlers(opening: JsxTagged): boolean;
   island(opening: JsxTagged): boolean;
   // The name of the live component whose root the tag is, as code.
@@ -86,6 +94,8 @@ export interface LiveParts {
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
   isSettled(attribute: JsxAttribute): boolean;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
+  // The root of a form in which nothing is live, which carries the mark of a parent.
+  isIdle(opening: JsxTagged): boolean;
   rowMark(opening: JsxTagged): readonly Piece[] | undefined;
   // The test for a use that has no root, or nothing for a component that always has one.
   bare(node: Node): string | undefined;
@@ -101,6 +111,8 @@ export interface LiveParts {
   branch(expression: Node): Conditional | undefined;
   isInRow(conditional: Conditional): boolean;
   isBinding(expression: Node): boolean;
+  // Whether the child is given a function that the build calls with the value: always, or by this test.
+  calledAt(expression: Node): true | string | undefined;
   urlsOf(spread: Node): readonly { prop: string; text: string }[];
   // The marker of a side that is a component, and the highest marker inside a side.
   mark(marker: number, side: Node): readonly Piece[] | undefined;
@@ -217,6 +229,13 @@ function writeJsx(e: ServerEmit, node: JsxNode, first: readonly Piece[]): void {
     if (shape !== undefined) e.out.insert(")");
     e.out.insert(", ");
   }
+  const anchor = e.live?.anchor(node);
+  if (anchor !== undefined) {
+    e.helpers.add("$anchor");
+    e.out.insert(`$anchor(${anchor.still === undefined ? "" : `${anchor.still} ? undefined : `}${literal(anchor.ids)}, `);
+    writeCall(e, "$h", anchor.pieces);
+    e.out.insert(", ");
+  }
   const provided = e.live?.provided(node) ?? [];
   if (provided.length > 0) {
     e.helpers.add("$o");
@@ -224,6 +243,7 @@ function writeJsx(e: ServerEmit, node: JsxNode, first: readonly Piece[]): void {
   }
   writeCall(e, "$h", pieces);
   if (provided.length > 0) e.out.insert(")");
+  if (anchor !== undefined) e.out.insert(")");
   if (key !== undefined) e.out.insert(")");
 }
 
@@ -668,6 +688,11 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
   const mark = row?.mark ?? e.live?.rowMark(opening) ?? [];
   const skeleton = row !== undefined && e.side === "off";
   const isMarked = mark.length > 0 || skeleton;
+  const idle = e.live?.isIdle(opening) === true;
+  if (idle) {
+    e.helpers.add("$bare").add("$h").add("$t");
+    e.out.insert("$t($bare($own, $h(");
+  }
   if (isMarked) {
     e.helpers.add("$m");
     e.out.insert("$m([");
@@ -677,12 +702,47 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
   if (skeleton) writeSkeleton(e, row.part, e.treeOf(row.part.file));
   else writeCallOf(e, opening, children, row?.part.instance);
   if (isMarked) e.out.insert(")");
+  if (idle) e.out.insert('), "element"))');
+}
+
+// The string that literal text is, or undefined where the page would not get its references back as they are written.
+function stringOf(text: string): string | undefined {
+  const value = decodeReferences(text);
+  return !value.includes("\uE000") && value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;") === escapeConstant(text, false) ? value : undefined;
+}
+
+// An only child is given as the value it is, unless the browser writes it too.
+function writeGivenChildren(e: ServerEmit, children: readonly Child[]): void {
+  const [only] = children;
+  if (children.length === 1 && only !== undefined) {
+    const text = only.text === undefined ? undefined : stringOf(only.text);
+    if (text !== undefined) {
+      e.out.insert(literal(text));
+      return;
+    }
+    const { node } = only;
+    const value = only.text === undefined && isJsxExpression(node) ? node.expression : undefined;
+    const followed = value !== undefined && [e.live?.branch(value), e.live?.projection(value), e.live?.clientList(value), e.live?.wrapper(node), e.live?.isBinding(value) || undefined].some((found) => found !== undefined);
+    if (value !== undefined && !followed) {
+      e.emitNode(value);
+      return;
+    }
+  }
+  const pieces: Piece[] = [];
+  childrenPieces(e, children, pieces, undefined);
+  writeCall(e, "$h", pieces);
 }
 
 function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child[], inRow = false): void {
   e.helpers.add("$k");
   e.out.insert("$k(");
+  const isHeld = isHeldTag(opening.getSourceFile(), opening);
+  if (isHeld) {
+    e.helpers.add("$held");
+    e.out.insert("$held(");
+  }
   e.out.copy(opening.tagName.getStart(), opening.tagName.end);
+  if (isHeld) e.out.insert(`, $file, ${opening.getStart()}, ${positionOf(opening)})`);
   e.out.insert(", {");
   let count = 0;
   const separate = (): void => e.out.insert(count++ === 0 ? " " : ", ");
@@ -708,35 +768,27 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
   if (children.length > 0) {
     separate();
     e.out.insert("children: ");
-    const pieces: Piece[] = [];
-    childrenPieces(e, children, pieces, undefined);
-    writeCall(e, "$h", pieces);
+    writeGivenChildren(e, children);
   }
   e.out.insert(count === 0 ? "}" : " }");
-  if (load !== undefined) {
-    e.out.insert(", ");
-    writeLoad(e, load);
-  }
-  if (inRow) e.out.insert(', undefined, ""');
   const core = e.live?.core(opening);
-  if (core !== undefined) {
-    e.out.insert(", $load, ");
-    core();
-  }
   const own = e.live?.own(opening);
-  if (own !== undefined) e.out.insert(`${load === undefined ? ", undefined, " : ", "}${own.test}`);
-  own?.pieces.forEach((piece, index) => {
-    if (index > 0) e.out.insert(" + ");
-    if (typeof piece === "string") e.out.insert(literal(piece));
-    else piece();
-  });
   const sent = e.side === "off" ? 0 : (e.live?.sent(opening) ?? 0);
   const fed = fedText(e, opening) ?? (sent === 0 ? undefined : "undefined");
-  if (fed !== undefined) {
-    const given = own !== undefined || core !== undefined ? 2 : load !== undefined ? 1 : 0;
-    e.out.insert(`${", undefined".repeat(2 - given)}, ${fed}`);
-    if (sent !== 0) e.out.insert(`, $load ? undefined : ${sent}`);
-  }
+  const writeOwn = (): void => {
+    e.out.insert(own?.test ?? "");
+    own?.pieces.forEach((piece, index) => {
+      if (index > 0) e.out.insert(" + ");
+      if (typeof piece === "string") e.out.insert(literal(piece));
+      else piece();
+    });
+  };
+  writeArguments(e.out, {
+    ...(load !== undefined ? { $load: () => writeLoad(e, load) } : core !== undefined && { $load: () => e.out.insert("$load") }),
+    ...(inRow ? { $own: () => e.out.insert('""') } : (core !== undefined ? { $own: core } : own !== undefined && { $own: writeOwn })),
+    ...(fed !== undefined && { $got: () => e.out.insert(fed) }),
+  });
+  if (sent !== 0) e.out.insert(`, $load ? undefined : ${sent}`);
   e.out.insert(")");
 }
 
@@ -753,7 +805,8 @@ function writeProvider(e: ServerEmit, opening: JsxTagged, children: readonly Chi
   const pieces: Piece[] = [];
   childrenPieces(e, children, pieces, undefined);
   writeCall(e, "$h", pieces);
-  e.out.insert(`, $file, ${positionOf(opening.tagName)})`);
+  const still = e.stillOf(opening);
+  e.out.insert(`, $file, ${positionOf(opening.tagName)}${still === undefined ? "" : `, ${still}`})`);
 }
 
 function flatten(children: readonly Child[]): Child[] {

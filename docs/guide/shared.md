@@ -8,6 +8,7 @@ Values for a whole page, state shared by components, and stores that last betwee
 | A child changes something of its parent | A handler prop, `onPick` |
 | A value of the build for everything below: language, texts, theme | `$context` |
 | State that several components inside one component read and change | `$context.live` |
+| State of a page that the parts of a component read, while the page changes it | A provider that takes it as a prop |
 | State of components that have no parent in common, or that lasts | `$store` |
 
 All three are declared at module scope. Give a context or a store a file of its own.
@@ -29,11 +30,13 @@ export function Hello() {
 
 `$context<T>(fallback)` gives a value where no provider is above. Without a provider and a fallback the build stops (`SS2050`).
 
+The readers follow a value that follows state, as they do a prop. Write it as an object in place, `value={{ percent }}`, and read `bar.percent` or `{ percent }`. They cannot assign it (`SS1900`).
+
 ## Live context
 
 For parts that a page puts together itself, such as `<Tabs>` with `<Tab>` and `<Panel>` inside, and for anything that may stand on a page twice: each provider has state of its own, while a store is one for the whole page.
 
-The value of the provider is an object of its `$state` variables. What is inside reads and assigns the fields.
+The value of the provider is an object written in place. What is inside reads the fields, and assigns those that are a `$state` of the provider.
 
 ```tsx src/components/configurator.tsx
 import type { Children } from "statosphere";
@@ -65,8 +68,9 @@ export function SizePicker({ sizes }: { sizes: string[] }) {
 }
 ```
 
+- A field may also be a prop, a `$derived`, a handler or a function, and is then read-only: `value={{ open, onOpenChange }}`. `npx statosphere guide library` shows it.
 - Write `const config = $use(Config)` and read `config.size`. No destructuring for a live context.
-- The provider is one element with `<Config.Provider>` inside it, and has no `load`.
+- The component that provides may return `<Config.Provider>` itself, with any children. It then adds no element to the page, only an empty `<template>` before the children, which `:first-child` and `+` in CSS count. It has no `load`, and as a side of a condition or a row of a list it needs an element around it.
 - A consumer must stand inside the provider in the page.
 
 ## Stores

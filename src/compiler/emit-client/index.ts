@@ -2,12 +2,13 @@ import type { ModuleModel } from "../analyse/model.ts";
 import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
 import { meetingImports, wakingHelpers } from "./controls.ts";
-import { coreImports, writeAttach } from "./attach.ts";
+import { coreImports, writeAttach, writeIdle } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
 import { needsFlush } from "./flush.ts";
 import { partImports } from "./parts.ts";
 import { pauses } from "./effects.ts";
 import { copyWithStores, helperImport, storeHelpers } from "./stores.ts";
+import { storesValues } from "./shared.ts";
 import { fillsText } from "./lists.ts";
 
 export const devModule = "stato:dev";
@@ -49,7 +50,8 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   out.insert(meetingImports(live));
   out.insert(helperImport("wake", wakingHelpers(live)));
   out.insert(helperImport("context", { consume: channels.some(({ kind }) => kind === "context"), provide: provides }));
-  out.insert(storeHelpers(model.stores, provides));
+  out.insert(helperImport("context-scopes", { scope: live.some(({ rootless }) => rootless) }));
+  out.insert(storeHelpers(model.stores, live.some(storesValues)));
   if (live.length === 0 && model.clientScope.length === 0) {
     let start = 0;
     for (const { call } of [...model.contexts].sort((one, other) => one.call.start - other.call.start)) {
@@ -81,6 +83,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
       if (index > 0 || before > 0) out.insert("\n");
       writeAttach(out, component, source, model);
     });
+  for (const component of model.components) if (component.idle && component.inner) writeIdle(out, component);
   const { text, ranges } = out.finish();
   return { code: text, ranges };
 }

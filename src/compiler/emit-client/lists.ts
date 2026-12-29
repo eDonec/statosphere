@@ -494,7 +494,7 @@ function writeSwitch(fill: Fill, conditional: Conditional, depth: string): void 
 export const hearName = ({ local }: RowPart): string => `$on_${local.replace(/^\$+/, "")}`;
 
 const keepsNode = (component: ComponentModel, { element, mask }: Binding): boolean =>
-  elementOf(component, element)?.count === "many" || component.states.some(({ origin, bit }) => origin === "live" && (mask & (1 << bit)) !== 0);
+  elementOf(component, element)?.count === "many" || component.states.some(({ origin, bit }) => (origin === "live" || origin === "context") && (mask & (1 << bit)) !== 0);
 
 export function writeTextFunction(out: Splice, component: ComponentModel): void {
   if ((needsFlush(component) || component.dev) && sharesText(component)) out.insert(`${indent}${textFunction}\n`);

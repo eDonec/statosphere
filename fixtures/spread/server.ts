@@ -39,6 +39,6 @@ export default function Page($props: unknown, $ctx: RenderContext) {
   const size = { width: 40, height: 30 };
   const lazy = true;
   return (
-    $h("<main>", $k(Title, { level: "h1", id: "top", children: $h("Spread") }), $k(Button, { type: "submit", title: 'Say "hi" & go', "aria-label": "Send", children: $h("<b>Send</b>") }), $k(Anchor, { to: "/next/", class: "strong" }), "<img", $w("img", { ...size, src: "/a.png", alt: "", ...(lazy ? { loading: "lazy" } : {}) }, $ctx, $file, 1140, "47:12", undefined), $k(Toggle, { label: "Sound", id: "sound", class: "given" }), "</main>")
+    $h("<main>", $k(Title, { level: "h1", id: "top", children: "Spread" }), $k(Button, { type: "submit", title: 'Say "hi" & go', "aria-label": "Send", children: $h("<b>Send</b>") }), $k(Anchor, { to: "/next/", class: "strong" }), "<img", $w("img", { ...size, src: "/a.png", alt: "", ...(lazy ? { loading: "lazy" } : {}) }, $ctx, $file, 1140, "47:12", undefined), $k(Toggle, { label: "Sound", id: "sound", class: "given" }), "</main>")
   );
 }

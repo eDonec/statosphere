@@ -1,12 +1,12 @@
 export { $a, $u, $url } from "./attributes.ts";
 export { $use, BehaviourReference } from "./behaviour.ts";
 export { $b } from "./branch.ts";
-export { $f, $get, $o, $p, $x, createContext, finish, type RenderContext } from "./context.ts";
+export { $anchor, $both, $f, $get, $o, $p, $plain, $rests, $x, createContext, finish, type RenderContext } from "./context.ts";
 export { $select, $textarea } from "./controls.ts";
 export { $given, $takes } from "./handlers.ts";
 export { $head } from "./head.ts";
-export { $at, $e, $h, $j, $k, $m, $n, $nl, $r, $t, $y, Html, type Part, write } from "./html.ts";
+export { $apart, $at, $bare, $e, $h, $held, $j, $k, $lost, $m, $n, $named, $nl, $r, $t, $which, $y, Html, type Part, write } from "./html.ts";
 export { $list, $row, $rows } from "./list.ts";
 export { $s, $w, $without } from "./spread.ts";
 export { $reflects, $store } from "./store.ts";
-export { $c, $d, $island, $l, $pick, $q, $v, serialise } from "./serialize.ts";
+export { $c, $d, $island, $l, $maybe, $pick, $q, $v, serialise } from "./serialize.ts";

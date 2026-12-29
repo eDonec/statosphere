@@ -1,5 +1,6 @@
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
 import { enter, type Outer, type RenderContext, stateOf } from "./context.ts";
+import { $tag } from "./spread.ts";
 import { inert, withoutHeads } from "./tokens.ts";
 
 export class Html {
@@ -112,6 +113,24 @@ export function $j(make: (ctx: RenderContext) => Html | Promise<Html>): Html {
   });
 }
 
+// In lower case alone, as the tables of elements and their attributes are.
+const elementName = /^[a-z][a-z0-9-]*$/;
+
+export interface HeldName {
+  readonly name: string;
+  readonly file: string;
+  readonly start: number;
+  readonly position: string;
+}
+
+// What a tag that is a name in the component holds: a component is called as it is, and the name of an element keeps the place of the tag.
+export function $held(tag: unknown, file: string, start: number, position: string): unknown {
+  if (typeof tag === "function") return tag;
+  if (typeof tag === "string" && elementName.test(tag)) return { name: tag, file, start, position } satisfies HeldName;
+  const given = typeof tag === "string" ? JSON.stringify(tag) : tag === null ? "null" : typeof tag === "object" ? "an object" : String(tag);
+  throw new Error(`${file}:${position}: This tag holds ${given}, and takes a component or the name of an HTML element in lower case.`);
+}
+
 export const $at = Symbol("the render context");
 
 type Helper = (...args: never[]) => Part;
@@ -120,10 +139,50 @@ export function $y(helper: Helper, ...args: readonly unknown[]): Part {
   return (ctx, out) => add(helper(...(args.map((arg) => (arg === $at ? ctx : arg)) as never[])), ctx, out);
 }
 
+// Carries the mark of a parent where nothing here is live: on the element there is, or on a template before what is none.
+export function $bare(own: string | undefined, value: unknown, kind?: "element" | "guard"): unknown {
+  if (own === undefined || own === "" || (kind === "guard" && value instanceof Html)) return value;
+  return new Html(
+    map($t(value), (html) => {
+      const end = kind === "element" ? /^<[^\s/>]+/.exec(html)?.[0].length : undefined;
+      return end === undefined ? `<template${own}></template>${html}` : html.slice(0, end) + own + html.slice(end);
+    }),
+  );
+}
+
+const named = new WeakMap<object, string>();
+
+// Gives a component the name that a tag which may hold it knows it by.
+export function $named(component: object, key: string): void {
+  named.set(component, key);
+}
+
+// The place in `keys` of what a tag holds: a component by its name, or the name of an element.
+export function $which(tag: unknown, keys: readonly string[], file: string, position: string): number {
+  const key = typeof tag === "function" ? named.get(tag) : tag;
+  const found = typeof key === "string" ? keys.indexOf(key) : -1;
+  if (found !== -1) return found;
+  const nameOf = (known: string): string => (known.includes("#") ? `\`${known.split("#")[1]}\`` : JSON.stringify(known));
+  const given = typeof tag === "function" ? `a component that no page or component of the site gives it by name${tag.name === "" ? "" : `, \`${tag.name}\``}` : typeof tag === "string" ? JSON.stringify(tag) : String(tag);
+  throw new Error(`${file}:${position}: This tag holds ${given}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. It has seen ${keys.map(nameOf).join(", ")}.`);
+}
+
+// Two tags of one component hold values that the compiler has seen, and never in one use.
+export function $apart(tags: Readonly<Record<string, unknown>>, file: string, position: string): never {
+  const held = Object.entries(tags).map(([tag, value]) => `\`${tag}\` holds ${typeof value === "function" ? `\`${value.name}\`` : JSON.stringify(value)}`);
+  throw new Error(`${file}:${position}: ${held.join(" and ")}, and the compiler has seen no use that gives them together. Client code of the component around these tags reaches them, so each use has to name the values where it gives them.`);
+}
+
+// A parent reaches the element that carries its mark, and this one has nothing that takes what the parent passes.
+export function $lost(own: string | undefined, file: string, position: string): void {
+  if (own?.includes(" data-o=") === true) throw new Error(`${file}:${position}: a component around this one passes it state or a handler, and the compiler has seen no use with that which comes to this \`return\`. Give the props that lead here by their names where the component is used, not in an object.`);
+}
+
 type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean | number) => unknown;
 
 // `fed` says whether the live props have a value. `sent` has a bit for each of them that the list sends to a built row at its first pass.
 export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean | number, sent?: number): Part {
+  if (typeof tag === "object" && tag !== null) return (ctx, out) => add($tag(tag as HeldName, props as Readonly<Record<string, unknown>>, ctx), ctx, out);
   if (typeof tag !== "function") throw new Error(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
   return (at, out) => {
     const outer = typeof own === "object" ? own : undefined;

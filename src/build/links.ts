@@ -1,6 +1,6 @@
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2010 from "../compiler/diagnostics/ss2010.ts";
-import { decodePath, byCodeUnit, matchRoute, outputFile, type Route, samePath } from "../router/routes.ts";
+import { decodePath, byCodeUnit, matchRoute, outputFile, plainPath, type Route } from "../router/routes.ts";
 import type { Link } from "./protocol.ts";
 
 export interface LinkedPage {
@@ -17,16 +17,25 @@ export interface LinkTargets {
   redirects: readonly string[];
 }
 
-export function linkResolves(href: string, targets: LinkTargets): boolean {
-  const end = href.search(/[?#]/);
-  const path = end === -1 ? href : href.slice(0, end);
+// A site has some hundred paths and links to each from most of its pages, so each path is looked up once.
+export function linkResolver(targets: LinkTargets): (href: string) => boolean {
   const root = targets.base.replace(/\/$/, "");
   const assets = `${root}/${targets.assetsDir}/`;
-  if (path.startsWith(assets)) return targets.written.has(decodePath(path.slice(root.length + 1)));
-  if (targets.redirects.some((from) => samePath(from, path))) return true;
-  if (targets.written.has(decodePath(path.slice(1)))) return true;
-  const page = matchRoute(targets.routes, path);
-  return page !== undefined && targets.written.has(outputFile(page.route, page.params, targets.urls));
+  const redirects = new Set(targets.redirects.map(plainPath));
+  const known = new Map<string, boolean>();
+  const resolves = (path: string): boolean => {
+    if (path.startsWith(assets)) return targets.written.has(decodePath(path.slice(root.length + 1)));
+    if (redirects.has(plainPath(path)) || targets.written.has(decodePath(path.slice(1)))) return true;
+    const page = matchRoute(targets.routes, path);
+    return page !== undefined && targets.written.has(outputFile(page.route, page.params, targets.urls));
+  };
+  return (href) => {
+    const end = href.search(/[?#]/);
+    const path = end === -1 ? href : href.slice(0, end);
+    const found = known.get(path) ?? resolves(path);
+    known.set(path, found);
+    return found;
+  };
 }
 
 export function checkLinks(
@@ -34,10 +43,11 @@ export function checkLinks(
   targets: LinkTargets,
   severity: "error" | "warning",
 ): Diagnostic[] {
+  const resolves = linkResolver(targets);
   const broken = new Map<string, { link: Link; pages: string[] }>();
   for (const page of pages) {
     for (const link of page.links) {
-      if (linkResolves(link.href, targets)) continue;
+      if (resolves(link.href)) continue;
       const key = [link.file, link.start, link.attribute, link.href].join("\0");
       const found = broken.get(key);
       if (found === undefined) broken.set(key, { link, pages: [page.url] });

@@ -8,7 +8,7 @@ import { locatedErrorsOf, printed } from "../cli/commands/build.ts";
 import { buildClient } from "../build/client-graph.ts";
 import type { SiteInfo } from "../build/protocol.ts";
 import { liveRegistry, rootLayoutOf } from "../build/server-graph.ts";
-import { fiveLetterIds } from "../compiler/analyse/ids.ts";
+import { longerIds } from "../compiler/analyse/ids.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { type LiveComponent, renderEntryPath, type ServerRecord, statoPlugin, toRootPath } from "../compiler/plugin.ts";
@@ -168,7 +168,7 @@ function createCompiler(root: string) {
     const site = await siteOf();
     const file = toRootPath(root, path);
     let built = await bundle(site, file);
-    const five = fiveLetterIds(built.live);
+    const five = longerIds(built.live);
     if (five.size > 0) {
       for (const [key, id] of five) ids.set(key, id);
       built = await bundle(site, file);

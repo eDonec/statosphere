@@ -1,7 +1,7 @@
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build as bundle, type BuildContext, type BuildFailure, type BuildOptions, context, type Metafile } from "esbuild";
-import { behaviourOf, fiveLetterIds, idKey } from "../compiler/analyse/ids.ts";
+import { behaviourOf, longerIds, idKey } from "../compiler/analyse/ids.ts";
 import type { ModelCache } from "../compiler/analyse/cache.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
@@ -239,7 +239,7 @@ export function createServerGraph(
   const build = async () => {
     const result = await settleAgain();
     if (record.diagnostics.some((d) => d.severity === "error")) return result;
-    const five = fiveLetterIds(registry(), dev !== undefined);
+    const five = longerIds(registry(), dev !== undefined);
     if (five.size === 0) return result;
     for (const [key, id] of five) ids.set(key, id);
     return settle();

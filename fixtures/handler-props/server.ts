@@ -21,7 +21,7 @@ export function Counter($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   let count = 0;
   return (
-    $h("<div", $c($ctx, "vdir", $file, [], [], $load), ">", $k(Button, { onClick: $given, disabled: count > 2, children: $h("Add") }, undefined, " data-o=\"vdir0\""), "<b data-r=\"vdir1\">", $t(count), "</b></div>")
+    $h("<div", $c($ctx, "vdir", $file, [], [], $load), ">", $k(Button, { onClick: $given, disabled: count > 2, children: "Add" }, undefined, " data-o=\"vdir0\""), "<b data-r=\"vdir1\">", $t(count), "</b></div>")
   );
 }
 
@@ -47,7 +47,7 @@ export function Row({ id, onOpen }: { id: string; onOpen?: (id: string) => void 
 
 export function Gate({ shut, onClick }: { shut: boolean; onClick?: () => void }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file), $takes({ onClick: onClick }, $file, "55:22");
-  return $h("<p", $a("title", shut ? "shut" : "open"), $own === undefined ? "" : $c($ctx, "kmjw", $file, [shut], [1379], $load), $own ?? "", ">", $k(Button, { onClick: shut ? undefined : onClick, children: $h("Go") }, undefined, $own === undefined ? undefined : " data-o=\"kmjw0\""), "</p>");
+  return $h("<p", $a("title", shut ? "shut" : "open"), $own === undefined ? "" : $c($ctx, "kmjw", $file, [shut], [1379], $load), $own ?? "", ">", $k(Button, { onClick: shut ? undefined : onClick, children: "Go" }, undefined, $own === undefined ? undefined : " data-o=\"kmjw0\""), "</p>");
 }
 
 export function Picker({ values }: { values: string[] }, $ctx: RenderContext, $load?: string) {
@@ -60,7 +60,7 @@ export function Picker({ values }: { values: string[] }, $ctx: RenderContext, $l
     $h("<div", $c($ctx, "ktcu", $file, [], [], $load), ">", $t(values.map((value) => (
         $h($k(Choice, { value: value, onPick: $given }, undefined, " data-o=\"ktcu0\""))
       ))), $t(values.map((value) => (
-        $h($k(Button, { onClick: $given, children: $h($t(value)) }, undefined, " data-o=\"ktcu1\"" + $v($ctx, "s", $file, [value], [1870])))
+        $h($k(Button, { onClick: $given, children: value }, undefined, " data-o=\"ktcu1\"" + $v($ctx, "s", $file, [value], [1870])))
       ))), $k(Row, { id: picked, onOpen: $given }, undefined, " data-o=\"ktcu2\""), $k(Gate, { shut: picked === "none", onClick: $given }, undefined, " data-o=\"ktcu3\""), "<b data-r=\"ktcu4\">", $t(picked), "</b></div>")
   );
 }
@@ -68,6 +68,6 @@ export function Picker({ values }: { values: string[] }, $ctx: RenderContext, $l
 export default function Page($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   return (
-    $h("<main", $c($ctx, "ynor", $file, [], [], $load), ">", $k(Counter, {}), $k(Picker, { values: ["a", "b"] }), $k(Button, { class: "plain", children: $h("Static") }), $k(Choice, { value: "alone" }), $k(Detail, { id: "x", onOpen: $given }, undefined, " data-o=\"ynor0\""), $k(Detail, { id: "y" }), "</main>")
+    $h("<main", $c($ctx, "ynor", $file, [], [], $load), ">", $k(Counter, {}), $k(Picker, { values: ["a", "b"] }), $k(Button, { class: "plain", children: "Static" }), $k(Choice, { value: "alone" }), $k(Detail, { id: "x", onOpen: $given }, undefined, " data-o=\"ynor0\""), $k(Detail, { id: "y" }), "</main>")
   );
 }

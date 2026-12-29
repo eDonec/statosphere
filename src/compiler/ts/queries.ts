@@ -7,7 +7,8 @@ export type { Type } from "typescript/sync";
 export type Verdict = "yes" | "html" | "promise" | "no" | "unknown";
 export type Shape = "string" | "number" | "boolean" | "general";
 
-export type TagKind = readonly string[] | "component" | "other";
+// `either` may hold a component or the name of an element.
+export type TagKind = readonly string[] | "component" | "either" | "other";
 
 export interface Queries {
   prime(types: readonly Type[]): void;
@@ -32,6 +33,10 @@ export interface Queries {
   names(type: Type, field?: string): boolean;
   // Whether it is a function, or a function that may be missing.
   callable(type: Type): boolean;
+  // The same for a type that nothing has fetched yet.
+  isFunction(type: Type): boolean;
+  // Whether a method of that name changes the value: one of an array, a `Map`, a `Set` and the like, or any of a type that is not known.
+  changedBy(type: Type, method: string): boolean;
   holdsHtml(type: Type): boolean;
   rendersHtml(type: Type): boolean;
 }
@@ -39,6 +44,8 @@ export interface Queries {
 export interface Obstacle {
   path: string;
   type: Type | undefined;
+  // A function, or a type that says nothing of what the value is: `unknown`, `any` or a type parameter.
+  kind?: "function" | "open";
 }
 
 interface Known {
@@ -50,6 +57,8 @@ interface Known {
 
 const nothing: Known = { members: undefined, parts: undefined, elements: undefined, object: undefined };
 const deepest = 100;
+const arrayChanges: ReadonlySet<string> = new Set(["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin"]);
+const keyedChanges: ReadonlySet<string> = new Set(["set", "add", "append", "delete", "clear", "sort"]);
 const accepted =
   TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.EnumLike;
 const notComponent = TypeFlags.AnyOrUnknown | TypeFlags.StringLike | TypeFlags.Never | TypeFlags.Instantiable;
@@ -143,6 +152,11 @@ export function createQueries(session: Session): Queries {
     return answer;
   };
 
+  const kindOf = (type: Type): Pick<Obstacle, "kind"> => {
+    if ((type.flags & (TypeFlags.AnyOrUnknown | TypeFlags.TypeParameter)) !== 0) return { kind: "open" };
+    return callableType(type) ? { kind: "function" } : {};
+  };
+
   const obstacleIn = (type: Type, property: boolean, path: string, around: readonly number[]): Obstacle | undefined => {
     if (verdict(type, property) === "yes") return undefined;
     if (around.includes(type.id) || endless.has(type.id)) return { path, type: undefined };
@@ -154,13 +168,15 @@ export function createQueries(session: Session): Queries {
     const { members, parts, elements, object } = (type.flags & (TypeFlags.UnionOrIntersection | TypeFlags.Object)) === 0 ? nothing : about(type);
     const same = members ?? parts;
     if (same !== undefined) return firstOf(same, property, () => path);
-    if (elements === undefined && (object === undefined || isForeign(type as ObjectType, object))) return { path, type };
+    if (elements === undefined && (object === undefined || isForeign(type as ObjectType, object))) return { path, type, ...kindOf(type) };
     return (
       firstOf(elements ?? [], false, () => `${path}[]`) ??
       firstOf(object?.members.map((member) => member.type) ?? [], true, (index) => `${path}.${object?.members[index]?.name}`) ??
       firstOf(object?.indexed ?? [], true, () => `${path}[…]`)
     );
   };
+
+  const noValue = TypeFlags.Undefined | TypeFlags.Null | TypeFlags.Void;
 
   const mayBeComponent = (member: Type): boolean => {
     if ((member.flags & notComponent) !== 0 || member.isErrorType()) return false;
@@ -172,9 +188,16 @@ export function createQueries(session: Session): Queries {
     return names.length === members.length ? [...new Set(names)].sort() : undefined;
   };
 
+  const isOpen = (type: Type): boolean => (type.flags & TypeFlags.Instantiable) !== 0 || (session.intersectionMembers(type) ?? []).some(isOpen);
+
   const tagKind = (type: Type): TagKind => {
-    const members = session.unionMembers(type) ?? [type];
-    return literalsOf(members) ?? (members.every(mayBeComponent) ? "component" : "other");
+    const members = (session.unionMembers(type) ?? [type]).flatMap((member): readonly Type[] => {
+      const [constraint] = isOpen(member) ? session.constraints([member]) : [];
+      return constraint === undefined ? [member] : (session.unionMembers(constraint) ?? [constraint]);
+    });
+    const names = members.filter((member) => member.isStringLiteralType());
+    const others = members.filter((member) => !member.isStringLiteralType());
+    return literalsOf(members) ?? (!others.every(mayBeComponent) ? "other" : names.length === 0 ? "component" : others.some(({ flags }) => (flags & noValue) !== 0) ? "other" : "either");
   };
 
   const shapeOf = (type: Type): Shape => {
@@ -215,7 +238,32 @@ export function createQueries(session: Session): Queries {
     return present.length > 0 && present.every(callableType);
   };
 
+  const fetched = <T>(ask: () => T): T => {
+    current();
+    const before = fetching;
+    fetching = true;
+    try {
+      return ask();
+    } finally {
+      fetching = before;
+    }
+  };
+
+  const changedType = (type: Type, method: string): boolean => {
+    if ((type.flags & TypeFlags.AnyOrUnknown) !== 0) return true;
+    const { members, parts, elements, object } = about(type);
+    if (members !== undefined) return members.some((member) => changedType(member, method));
+    if (parts !== undefined) return parts.some((part) => changedType(part, method));
+    if (elements !== undefined) return arrayChanges.has(method);
+    const named = new Set(object?.members.map(({ name }) => name));
+    if (named.has("BYTES_PER_ELEMENT")) return arrayChanges.has(method) || method === "set";
+    if (named.has("setFullYear")) return method.startsWith("set");
+    return named.has("has") && named.has("delete") && keyedChanges.has(method);
+  };
+
   return {
+    isFunction: (type) => fetched(() => callableType(type)),
+    changedBy: (type, method) => fetched(() => changedType(type, method)),
     callable(type) {
       current();
       return callableType(type);

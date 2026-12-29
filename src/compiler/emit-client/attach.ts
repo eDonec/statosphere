@@ -2,6 +2,7 @@ import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { sideOf } from "../analyse/branches.ts";
 import { isPassed, markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, ModuleModel, Range, Ref } from "../analyse/model.ts";
+import { formName } from "../analyse/forms.ts";
 import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
 import { listsIn } from "../analyse/rows.ts";
@@ -13,7 +14,7 @@ import { islandText, orderNames, writeListFunctions, writeTextFunction } from ".
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeEnd, writeFirstEffects, writePause } from "./effects.ts";
 import { writeGiven, writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
-import { keepsSends, liveRewrites, passesDown, receivesInPlace, waits, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
+import { keepsSends, liveRewrites, passesDown, receivesInPlace, waits, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeKeyed, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
 import { keptStates, memberLocal, writeResources } from "./resource.ts";
 
 export const indent = "  ";
@@ -31,6 +32,8 @@ export function captureLocal(component: ComponentModel, capture: Capture, source
   const fromState = component.states.some((state) => state.capture === capture.slot);
   return capture.built || fromState || text.includes(".") ? `$p${capture.slot}` : text;
 }
+
+const given = ({ optional }: Capture, local: string, waits = false): string => (optional && !waits ? `[${local}]` : local);
 
 function replace(range: Range, text: string): Rewrite {
   return { ...range, write: (out) => out.insert(text, range.start) };
@@ -213,7 +216,7 @@ export function writeLoopData(
   }
   const captures = iterationCaptures(component, marker);
   if (!captures.some((c) => c.reads.some(inside))) return;
-  const locals = captures.map((capture) => captureLocal(component, capture, source));
+  const locals = captures.map((capture) => given(capture, captureLocal(component, capture, source)));
   const form = dataVForm(captures.map((c) => c.shape));
   if (form === "s") out.insert(`${depth}const ${locals[0]} = ${el}.dataset.v;\n`);
   else if (form === "n") out.insert(`${depth}const ${locals[0]} = +${el}.dataset.v;\n`);
@@ -223,7 +226,8 @@ export function writeLoopData(
 function writeCaptures(out: Splice, component: ComponentModel, source: string): void {
   const captures = component.captures.filter((capture) => capture.scope === "instance").sort((a, b) => a.slot - b.slot);
   if (captures.length === 0) return;
-  const locals = [...captures.map((capture) => captureLocal(component, capture, source)), ...orderNames(component)];
+  const waiting = component.starts.map(({ capture }) => capture);
+  const locals = [...captures.map((capture) => given(capture, captureLocal(component, capture, source), waiting.includes(capture.slot))), ...orderNames(component)];
   const text = islandText(component);
   if (component.dev && component.island !== "never" && component.island !== "late") out.insert(`${indent}$find(${JSON.stringify(component.id)}, [[-1, ${text.replace(/\.textContent$/, "")}]]);\n`);
   out.insert(`${indent}const [${locals.join(", ")}] = JSON.parse(${text});\n`);
@@ -248,6 +252,10 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
     if (derived.reads.length === 0 || derived.inlined) continue;
     if (derived.kept) {
       const [name] = derived.names;
+      if (derived.keyed) {
+        writeKeyed(out, component, name as string, derived.mask, derived.declaration.start, () => copyCode(out, component, source, derived.expression));
+        continue;
+      }
       out.insert(`${indent}let $c_${name};\n${indent}const $d_${name} = () => ($c_${name} ||= [`, derived.declaration.start);
       copyCode(out, component, source, derived.expression);
       out.insert("])[0];\n");
@@ -267,7 +275,8 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
 export function writeDrops(out: Splice, component: ComponentModel, isMasked: boolean, isRow: boolean, depth: string): void {
   const every = component.states.reduce((all, { bit }) => all | (1 << bit), 0);
   const drops = new Map<number, string[]>();
-  for (const { kept, shared, mask, names } of component.derived) {
+  for (const { kept, keyed, shared, mask, names } of component.derived) {
+    if (keyed) continue;
     if (shared.length === 0 && (!kept || (mask === 0 && !isRow))) continue;
     const by = kept && isMasked && (mask & every) !== every ? mask : 0;
     drops.set(by, [...(drops.get(by) ?? []), `$c_${names[0]} = `]);
@@ -292,7 +301,7 @@ export function selectorText(component: ComponentModel, marker: number): string 
 const isPlainLookup = (component: ComponentModel, { marker, scope, each }: MarkedElement): boolean =>
   scope === undefined && each === "one" && !component.nested && !isPassed(component, marker) && sideOf(component, marker) !== marker;
 
-export function sharesLookup(component: ComponentModel, used: ReadonlySet<number>): boolean {
+function sharesLookup(component: ComponentModel, used: ReadonlySet<number>): boolean {
   return component.elements.filter((element) => used.has(element.marker) && isPlainLookup(component, element)).length >= 3;
 }
 
@@ -300,8 +309,8 @@ export function anyMarker(component: ComponentModel): string {
   return JSON.stringify(selectorText(component, 0)).replace(/0(?=\D*$)/, '" + $n + "');
 }
 
-export function lookupOf(component: ComponentModel, element: MarkedElement, used: ReadonlySet<number>): string {
-  if (isPlainLookup(component, element) && sharesLookup(component, used)) return `$one(${element.marker})`;
+export function lookupOf(component: ComponentModel, element: MarkedElement, shares: boolean): string {
+  if (shares && isPlainLookup(component, element)) return `$one(${element.marker})`;
   return search(component, element.scope, markerSelector(component, element.marker), element.each === "many");
 }
 
@@ -371,6 +380,9 @@ function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]
   return { used, listed };
 }
 
+// What holds the elements of an instance: its root, or what stands around the template of one with no element of its own.
+export const searchedNode = ({ rootless }: ComponentModel): string => (rootless ? "$root.parentNode" : "$root");
+
 function writeLookups(out: Splice, component: ComponentModel, source: string, flush: boolean): void {
   const refs = readRefs(component);
   const { used, listed } = lookups(component, flush, refs);
@@ -379,12 +391,13 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
   if (owned) {
     const above = passesDown(component) || component.projections.some((list) => list.component) || component.conditionals.some(({ sides }) => sides.some((side) => side.component !== undefined));
     const closest = `closest("[data-c=${component.id}]${component.inner ? `,[data-b~=${component.id}]` : ""}")`;
-    const found = `$el.${above ? `parentElement${component.mixed ? "?" : ""}.` : ""}${closest}`;
+    const found = component.rootless ? `$scope($el, "${component.id}")` : `$el.${above ? `parentElement${component.mixed ? "?" : ""}.` : ""}${closest}`;
     out.insert(`${indent}const $own = ($el) => ${component.mixed ? `(${found} ?? $root)` : found} === $root;\n`);
   }
-  if (sharesLookup(component, used)) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);
+  const shares = sharesLookup(component, used);
+  if (shares) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);
   for (const marker of [...listed].sort((a, b) => a - b)) out.insert(`${indent}const $l${marker} = [];\n`);
-  writeLookupsIn({ out, component, source, used, listed }, undefined, indent);
+  writeLookupsIn({ out, component, source, used, listed, shares }, undefined, indent);
   writeRefs(out, component, named);
 }
 
@@ -408,18 +421,44 @@ function writeKept(out: Splice, component: ComponentModel, source: string, types
   out.insert(`${indent}});\n`);
 }
 
-const coreName = ({ name, core }: ComponentModel, file: string): string => (core?.file === file ? `$${core.name}` : `$core_${name}`);
+interface CoreForm {
+  exported: string;
+  local: string;
+}
+
+// The attach functions of the component that another one returns: one for each of its forms.
+function coreForms({ name, core }: ComponentModel, file: string): CoreForm[] {
+  if (core?.live !== true) return [];
+  return Array.from({ length: core.forms }, (_, form) => {
+    const exported = `$${formName(core.name, form)}`;
+    return { exported, local: core.file === file ? exported : `$core_${formName(name, form)}` };
+  });
+}
 
 export function coreImports(components: readonly ComponentModel[], file: string): string {
   return components
-    .filter(({ core }) => core?.live === true && core.file !== file)
-    .map((component) => `import { $${component.core?.name} as ${coreName(component, file)} } from ${JSON.stringify(`${corePrefix}${component.core?.file}`)};\n`)
+    .filter(({ core }) => core?.file !== file)
+    .flatMap((component) => coreForms(component, file).map(({ exported, local }) => `import { ${exported} as ${local} } from ${JSON.stringify(`${corePrefix}${component.core?.file}`)};\n`))
     .join("");
+}
+
+function writeCores(out: Splice, component: ComponentModel, file: string): void {
+  const calls = coreForms(component, file).map(({ local }) => `${local}($root, $core)`);
+  if (calls.length === 0) return;
+  if (calls.length === 1) out.insert(`${indent}${component.removable ? "const $end = " : ""}${calls[0]};\n`);
+  else if (component.removable) out.insert(`${indent}const $ends = [${calls.join(", ")}];\n${indent}const $end = () => $ends.forEach(($each) => $each?.());\n`);
+  else out.insert(calls.map((call) => `${indent}${call};\n`).join(""));
+}
+
+// Nothing of an idle form runs, but a component that returns this one calls all its forms.
+export function writeIdle(out: Splice, component: ComponentModel): void {
+  out.insert(`export function $${component.name}() {}\n`);
 }
 
 export function writeAttach(out: Splice, component: ComponentModel, source: string, { file, types }: ModuleModel): void {
   out.glue(component.fn.start);
   out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}) {\n`);
+  if (component.inner && component.chosen) out.insert(`${indent}if (!$root.matches("[data-c=${component.id}],[data-b~=${component.id}]")) return;\n`);
   if (component.core?.live === true) out.insert(`${indent}const $core = {${component.controls.wakes.includes(-1) ? ' dataset: { o: "" } ' : ""}};\n`);
   if (component.removable) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);
@@ -442,7 +481,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeListFunctions(out, component, source);
   writePull(out, component);
   if (flush && !receivesInPlace(component)) writeFlush(out, component, source);
-  writeProviders(out, component);
+  writeProviders(out, component, source);
   if (component.dev) writeChecks(out, component, source);
   writeMeets(out, component, source);
   writeReceive(out, component, source);
@@ -457,7 +496,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeFirstEffects(out, component, source);
   writePause(out, component, source);
   writeEnd(out, component);
-  if (component.core?.live === true) out.insert(`${indent}${component.removable ? "const $end = " : ""}${coreName(component, file)}($root, $core);\n`);
+  writeCores(out, component, file);
   if (component.removable) writeDispose(out, component);
   out.insert("}\n");
   out.glue(undefined);

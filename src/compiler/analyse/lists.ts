@@ -1,3 +1,4 @@
+import ss1131 from "../diagnostics/ss1131.ts";
 import ss1300 from "../diagnostics/ss1300.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1301 from "../diagnostics/ss1301.ts";
@@ -16,6 +17,7 @@ import {
   isBlock,
   isCallExpression,
   isElementAccessExpression,
+  isFunctionDeclaration,
   isFunctionExpression,
   isIdentifier,
   isJsxElement,
@@ -26,6 +28,7 @@ import {
   isJsxSelfClosingElement,
   isJsxSpreadAttribute,
   isLiteralInitialiser,
+  isMapCallback,
   isObjectBindingPattern,
   isPropertyAccessExpression,
   isReturnStatement,
@@ -196,6 +199,18 @@ const short = (node: Node): string => {
 
 const openingOf = (element: SideElement): JsxTagged => (isJsxElement(element) ? element.openingElement : element);
 
+// `children(item)`, or a call of another prop by its name.
+export function isGivenCall(node: Node | undefined): node is CallExpression {
+  if (node === undefined || !isCallExpression(node) || !isIdentifier(node.expression)) return false;
+  const { text } = node.expression;
+  for (let outer: Node = node; outer.parent !== undefined; outer = outer.parent) {
+    if (!(isFunctionDeclaration(outer) || isArrowFunction(outer) || isFunctionExpression(outer)) || isMapCallback(outer)) continue;
+    const pattern = outer.parameters[0]?.name;
+    if (pattern !== undefined && isObjectBindingPattern(pattern) && declaredNames(pattern).some((name) => name.text === text)) return true;
+  }
+  return false;
+}
+
 // What a component that is the row and puts its own props on its element makes of `hidden`, or undefined for another object.
 function hiddenThrough(work: Work, opening: JsxTagged, spread: JsxSpreadAttribute, fact: ComponentFact | undefined): "free" | (() => void) | undefined {
   const base = propsBase(spread.expression);
@@ -219,7 +234,11 @@ function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client:
   const isHost = isElement && isHostElement(work.tags, openingOf(result));
   const fact = isElement && !isHost ? factOf(work, openingOf(result)) : undefined;
   const written = elementOfComponent(work, fact);
-  if (!isElement || (!isHost && (client ? fact === undefined : written === undefined))) {
+  if (client && isGivenCall(result)) {
+    reportAt(work, ss1310, result, { kind: "given", text: result.getText() });
+    return undefined;
+  }
+  if (!isElement || (!isHost && (client ? fact === undefined || (fact.rootless && fact.liveness === "live") : written === undefined))) {
     if (isElement && isFailedTag(work, openingOf(result))) return undefined;
     reportAt(work, ss1300, result ?? callback, nameOfResult(result), isElement);
     return undefined;
@@ -631,7 +650,10 @@ export function isRowText(work: Work, node: Node, type: Type | undefined): boole
   const verdict = type === undefined ? "unknown" : work.input.queries.serialisable(type, true);
   if (verdict !== "html" && verdict !== "unknown") return true;
   const text = work.input.tree.text.slice(node.getStart(), node.end);
-  reportRow(work, node, { kind: "type", text, type: type === undefined ? "unknown" : work.input.session.typeToString(type) });
+  const given = isGivenCall(unwrap(node));
+  // The function was refused as a value of the page, which is the same mistake.
+  if (given) work.diagnostics.splice(0, Infinity, ...work.diagnostics.filter(({ code, start }) => code !== ss1131.code || start !== node.getStart()));
+  reportRow(work, node, given ? { kind: "given", text } : { kind: "type", text, type: type === undefined ? "unknown" : work.input.session.typeToString(type) });
   return false;
 }
 
@@ -639,7 +661,7 @@ const noScript: ReadonlySet<string> = new Set(["textarea", "title", "option", "c
 
 export function holdsIsland(work: Work, component: ComponentWork): boolean {
   const root = component.syntax.rootElement as SideElement;
-  if (component.core !== undefined || isJsxSelfClosingElement(root) || !component.rootHtml) return false;
+  if (component.core !== undefined || component.rootless || isJsxSelfClosingElement(root) || !component.rootHtml) return false;
   const names = hostNames(work.tags, openingOf(root)) ?? [];
   return !names.some((name) => noScript.has(name) || voidElements.has(name)) && !component.bindings.some(({ element, target }) => element === -1 && target.kind === "text");
 }

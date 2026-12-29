@@ -1,5 +1,5 @@
 import ss1142 from "../diagnostics/ss1142.ts";
-import { findJsxAttribute, isHostTag, isIdentifier, isJsxAttribute, isJsxElement, isJsxSpreadAttribute, isStringLiteral, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, optionalPropAt, rootTagOf, unwrap } from "../ts/nodes.ts";
+import { findJsxAttribute, isHostTag, isIdentifier, isJsxAttribute, isJsxElement, isJsxSpreadAttribute, isStringLiteral, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, optionalPropAt, unwrap } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import { sideOf } from "./branches.ts";
 import type { Names } from "./captures.ts";
@@ -126,7 +126,8 @@ function wakesOf(work: Work, component: ComponentWork): number[] {
   const given = new Set([...component.gives.map(({ element }) => element), ...component.bindings.filter(({ target }) => target.kind === "pass").map(({ element }) => element), ...listsIn(component).flatMap(({ bindings }) => bindings).filter(({ target }) => target.kind === "pass").map(({ element }) => element)]);
   if (given.size === 0) return [];
   const { marked } = component.syntax;
-  const root = rootTagOf(component.fn);
+  const { rootElement } = component.syntax;
+  const root = rootElement && openingOf(rootElement);
   return jsxOpenings(component.fn).flatMap((opening) => {
     const heard = isHostElement(work.tags, opening) ? [] : (factOf(work, opening)?.heard ?? []);
     const isGiven = heard.includes("") || (heard.length > 0 && opening.attributes.properties.some((property) => isJsxSpreadAttribute(property) || (isJsxAttribute(property) && heard.includes(jsxAttributeName(property)))));

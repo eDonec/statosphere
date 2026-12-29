@@ -1,7 +1,9 @@
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
+import ss2070 from "../compiler/diagnostics/ss2070.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, type Part } from "./html.ts";
 import { byteLength } from "./tokens.ts";
@@ -20,6 +22,8 @@ export interface HeadEntry {
 interface Names {
   readonly name: string;
   readonly above: Names | undefined;
+  // The module of the component, once it runs.
+  file?: string;
 }
 
 export class Context {
@@ -39,7 +43,15 @@ interface Provided {
   readonly value: unknown;
   readonly load: string | undefined;
   readonly outside: boolean;
+  // Its value stays as the build wrote it, so the browser has no provider here.
+  readonly still?: boolean;
   readonly above: Provided | undefined;
+}
+
+// The ids of the scopes that are open where something is written: those of the components with no element of their own.
+interface Scopes {
+  readonly ids: readonly string[];
+  readonly above: Scopes | undefined;
 }
 
 export class RenderProblem extends Error {
@@ -69,14 +81,16 @@ class Frame implements RenderContext {
   readonly load: string | undefined;
   readonly provided: Provided | undefined;
   readonly outer: Outer | undefined;
+  readonly scopes: Scopes | undefined;
   readonly template: Template | undefined;
 
-  constructor(page: PageContext, names?: Names, load?: string, provided?: Provided, outer?: Outer, template?: Template) {
+  constructor(page: PageContext, names?: Names, load?: string, provided?: Provided, outer?: Outer, scopes?: Scopes, template?: Template) {
     this.page = page;
     this.names = names;
     this.load = load;
     this.provided = provided;
     this.outer = outer;
+    this.scopes = scopes;
     this.template = template;
   }
 
@@ -92,6 +106,7 @@ class Frame implements RenderContext {
   }
 
   used(file: string): void {
+    if (this.names !== undefined) this.names.file = file;
     this.page.used(file);
   }
 }
@@ -188,6 +203,8 @@ function frameOf(ctx: RenderContext): Frame {
   return ctx;
 }
 
+export const fileOf = (ctx: RenderContext): string => frameOf(ctx).names?.file ?? "";
+
 export function $f(ctx: RenderContext, file: string): string {
   ctx.used(file);
   return "";
@@ -202,20 +219,20 @@ export const nameIn = (ctx: RenderContext): string => frameOf(ctx).names?.name ?
 export const outerOf = (ctx: RenderContext): Outer | undefined => frameOf(ctx).outer;
 
 export function enter(ctx: RenderContext, name: string, load: string | undefined, outer?: Outer): RenderContext {
-  const { page, names, provided, template } = frameOf(ctx);
-  return new Frame(page, { name, above: names }, load, provided, outer, template);
+  const { page, names, provided, scopes, template } = frameOf(ctx);
+  return new Frame(page, { name, above: names }, load, provided, outer, scopes, template);
 }
 
 function provide(ctx: RenderContext, given: Omit<Provided, "above">): RenderContext {
-  const { page, names, load, provided, template } = frameOf(ctx);
-  return new Frame(page, names, load, { ...given, above: provided }, undefined, template);
+  const { page, names, load, provided, scopes, template } = frameOf(ctx);
+  return new Frame(page, names, load, { ...given, above: provided }, undefined, scopes, template);
 }
 
 export const templateOf = (ctx: RenderContext): Template | undefined => frameOf(ctx).template;
 
 export function inTemplate(ctx: RenderContext, template: Template): RenderContext {
-  const { page, names, load, provided } = frameOf(ctx);
-  return new Frame(page, names, load, provided, undefined, template);
+  const { page, names, load, provided, scopes } = frameOf(ctx);
+  return new Frame(page, names, load, provided, undefined, scopes, template);
 }
 
 function contextOf(value: unknown, what: string, file: string, position: string): Context {
@@ -228,11 +245,11 @@ export function $x(name: string, id: string | undefined, ...fallback: readonly u
   return new Context(name, id, fallback);
 }
 
-export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string): Part {
+export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string, still = false): Part {
   const provided = contextOf(context, "What stands before `.Provider`", file, position);
   const { load } = frameOf(ctx);
   if (typeof html === "string") return html;
-  return (at, out) => add(html, provide(at, { context: provided, value, load, outside: false }), out);
+  return (at, out) => add(html, provide(at, { context: provided, value, load, outside: false, still }), out);
 }
 
 export function $o(contexts: readonly Context[], { html }: Html): Html {
@@ -240,14 +257,62 @@ export function $o(contexts: readonly Context[], { html }: Html): Html {
   return new Html((at, out) => add(html, contexts.reduce((ctx, context) => provide(ctx, { context, value: undefined, load: undefined, outside: true }), at), out));
 }
 
+function isOpen({ scopes, provided }: Frame, id: string): boolean {
+  for (let at = scopes; at !== undefined; at = at.above) if (at.ids.includes(id)) return true;
+  let found = provided;
+  while (found !== undefined && (found.context.id !== id || found.still === true)) found = found.above;
+  return found?.outside === false;
+}
+
+// A component with no element of its own: its template, its children, and where the same scope is open around it, the template that ends it.
+export function $anchor(names: string | undefined, attributes: Html, { html }: Html): Html {
+  if (names === undefined) return new Html(html);
+  const ids = names.split(" ");
+  return new Html((at, out) => {
+    const frame = frameOf(at);
+    const { page, names, load, provided, scopes } = frame;
+    const again = ids.filter((id) => isOpen(frame, id));
+    add(["<template", attributes.html, "></template>"], at, out);
+    add(html, new Frame(page, names, load, provided, undefined, { ids, above: scopes }), out);
+    if (again.length > 0) add(`<template data-x="${again.map((id) => `/${id}`).join(" ")}"></template>`, at, out);
+  });
+}
+
+const providerOf = (ctx: RenderContext, wanted: Context): Provided | undefined => {
+  let found = frameOf(ctx).provided;
+  while (found !== undefined && found.context !== wanted) found = found.above;
+  return found;
+};
+
+// Whether a reader here gets a value that never changes: that of a provider that follows nothing, or the fallback.
+export function $rests(ctx: RenderContext, context: Context): boolean {
+  const found = providerOf(ctx, context);
+  return found === undefined || found.outside || found.still === true;
+}
+
+// The script reads a field that is a function, and this instance has no provider to take one from.
+export function $plain(ctx: RenderContext, value: unknown, file: string, start: number, context: string, field: string, place: string): unknown {
+  if (typeof value !== "function") return value;
+  const args = ["a function", "", { component: nameIn(ctx), context, field, place }] as const;
+  reportOnce(ctx, { file, start, end: start, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  return null;
+}
+
+// A use gives a function that only the build can call, and what the function takes changes in the browser.
+export function $both(ctx: RenderContext, file: string, start: number, end: number, prop: string, reads: string): never {
+  const names: string[] = [];
+  for (let at = frameOf(ctx).names; at !== undefined; at = at.above) names.unshift(at.name);
+  const args = [names, prop, reads] as const;
+  throw new RenderProblem({ file, start, end, code: ss2070.code, severity: ss2070.severity, message: ss2070.message(...args), fix: ss2070.fix(...args) });
+}
+
 export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string): unknown {
   const wanted = contextOf(context, "The argument of `$use`", file, position);
   const frame = frameOf(ctx);
-  let found = frame.provided;
-  while (found !== undefined && found.context !== wanted) found = found.above;
+  const found = providerOf(ctx, wanted);
   const at = { file, start, end };
   if (found !== undefined && !found.outside) {
-    if (wanted.id !== undefined && found.load !== undefined) {
+    if (wanted.id !== undefined && found.load !== undefined && found.still !== true) {
       const args = [frame.names?.name ?? "A component", wanted.name, found.load.startsWith("media:") ? `load={{ media: "${found.load.slice(6)}" }}` : `load="${found.load}"`] as const;
       reportOnce(ctx, { ...at, code: ss2030.code, severity: ss2030.severity, message: ss2030.message(...args), fix: ss2030.fix(...args) });
     }

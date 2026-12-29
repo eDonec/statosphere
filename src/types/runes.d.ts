@@ -1,3 +1,4 @@
+declare function $state<T = never>(): T | undefined;
 declare function $state<T = never>(initial: NoInfer<T>): T;
 declare function $state<T, Inferred>(initial: T): NoInfer<T>;
 

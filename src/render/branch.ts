@@ -31,10 +31,13 @@ function foreignPart({ tags }: Scan, side: Side): "marker" | undefined {
     const number = value.slice(owner.length);
     return value.startsWith(owner) && /^[0-9]+$/.test(number) && first <= Number(number) && Number(number) <= side.last;
   };
-  const isFound = ({ attributes, within }: Tag): boolean =>
+  // The template of a component with no element of its own stands before what it holds, not around it.
+  const isOwned = (tag: Tag, id: string): boolean =>
+    tag.within.some(isRootOf(id)) || tags.slice(0, tags.indexOf(tag)).some((other) => other.name === "template" && isRootOf(id)(other) && other.within.every((outer, at) => tag.within[at] === outer));
+  const isFound = (tag: Tag): boolean =>
     ["data-r", "data-t", "data-o"].every((name) => {
-      const marker = attributes.get(name);
-      return marker === undefined || isOwn(marker) || within.some(isRootOf(marker.replace(/\.?[0-9]+$/, "")));
+      const marker = tag.attributes.get(name);
+      return marker === undefined || isOwn(marker) || isOwned(tag, marker.replace(/\.?[0-9]+$/, ""));
     });
   return tags.every(isFound) ? undefined : "marker";
 }

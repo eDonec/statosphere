@@ -1,4 +1,4 @@
-import type { Channel, ClientList, ComponentModel, FlushBlock, RowPart, StateVariable } from "../analyse/model.ts";
+import type { Channel, ChannelField, ClientList, ComponentModel, FlushBlock, RowPart, StateVariable } from "../analyse/model.ts";
 import { hasInstances } from "../analyse/rows.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
@@ -17,8 +17,10 @@ export const holdsInstances = ({ lists }: ComponentModel): boolean => lists.some
 
 const isShared = ({ origin }: StateVariable): boolean => origin === "store" || origin === "context";
 
+const providedFields = ({ channels }: ComponentModel): ChannelField[] => channels.flatMap(({ kind, fields }) => (kind === "provider" ? [...fields] : []));
+
 export function readsInFlush(component: ComponentModel): number {
-  const parts = [...component.bindings, ...component.conditionals, ...component.projections, ...component.lists, ...component.effects];
+  const parts = [...component.bindings, ...component.conditionals, ...component.projections, ...component.lists, ...component.effects, ...providedFields(component)];
   return parts.reduce((all, { mask }) => all | mask, 0);
 }
 
@@ -30,14 +32,23 @@ export function sharedReads(component: ComponentModel): StateVariable[] {
 export const liveReads = (component: ComponentModel): boolean =>
   component.states.some(({ origin, bit }) => origin === "live" && (readsInFlush(component) & (1 << bit)) !== 0);
 
+// What a parent, a context or a store changes here moves the fields that this component provides and that read it.
+const movedMask = ({ states }: ComponentModel): number => states.reduce((all, { origin, bit }) => (origin === undefined ? all : all | (1 << bit)), 0);
+
+const providers = ({ channels }: ComponentModel): number => channels.reduce((all, { kind }, at) => (kind === "provider" ? all | (1 << at) : all), 0);
+
+const toldOf = (component: ComponentModel, bit: number): number => sendsOf(component, 1 << bit) & providers(component);
+
 const sentMask = (component: ComponentModel): number =>
-  [...component.assignments, ...component.controls.reads].reduce((all, { mask }) => all | sendsOf(component, mask), 0);
+  [...component.assignments, ...component.controls.reads].reduce((all, { mask }) => all | sendsOf(component, mask), (sendsOf(component, movedMask(component) | resourceMask(component)) & providers(component)));
+
+const resourceMask = ({ resources }: ComponentModel): number => resources.reduce((all, { bit }) => all | (7 << bit), 0);
 
 export const sends = (component: ComponentModel): boolean => sentMask(component) !== 0;
 
 function heard(component: ComponentModel): Channel[] {
   const reads = sharedReads(component);
-  return component.channels.filter(({ kind, fields }) => (kind === "provider" ? needsFlush(component) : fields.some(({ state }) => reads.includes(state))));
+  return component.channels.filter(({ kind, fields }) => (kind === "provider" ? needsFlush(component) && fields.some(({ state }) => state !== undefined) : fields.some(({ state }) => state !== undefined && reads.includes(state))));
 }
 
 const heardAs = ({ row }: ComponentModel): string => (row ? "$hear" : "$flush");
@@ -62,41 +73,88 @@ export function sharedLocals(component: ComponentModel): string[] {
 export function writeChannels(out: Splice, component: ComponentModel): void {
   const told = heard(component);
   component.channels.forEach((channel, at) => {
-    const { kind, name, id, writes } = channel;
+    const { kind, name, id, writes, capture } = channel;
     if (kind === "provider") return;
-    if (kind === "context") out.insert(`${indent}const ${name} = $consume(${component.row ? "$at" : "$root"}, "${id}");\n`);
+    if (kind === "context") out.insert(`${indent}const ${name} = ${capture === undefined ? "" : `$p${capture} ?? `}$consume(${component.row ? "$at" : "$root"}, "${id}");\n`);
     const readers = told.includes(channel) || writes.length > 0;
     if (!readers) return;
+    if (capture !== undefined) {
+      out.insert(`${indent}const $y${at} = ${name}.$?.[1] ?? new Set();\n`);
+      return;
+    }
     out.insert(`${indent}const [${writes.length > 0 ? `$x${at}` : ""}, $y${at}] = ${name}.$;\n`);
   });
   if (!hasDirty(component)) return;
   for (const { bit } of sharedReads(component)) out.insert(`${indent}let $z${bit} = $root;\n`);
 }
 
-export function writeProviders(out: Splice, component: ComponentModel): void {
+const hasSetter = ({ fields }: Channel): boolean => fields.some(({ state }) => state !== undefined);
+
+export const storesValues = (component: ComponentModel): boolean => component.channels.some((channel) => channel.kind === "provider" && hasSetter(channel));
+
+// A value that is made again only when a state it reads has changed, also for a read between a change and its flush.
+export function writeKeyed(out: Splice, component: ComponentModel, name: string, mask: number, from: number, write: () => void): void {
+  const sources = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0).map(({ name: read, local, origin }, at) => ({ key: `$k${at}_${name}`, read: origin === "context" ? read.replace(".", "?.") : (local ?? read) }));
+  out.insert(`${indent}let ${[`$c_${name}`, ...sources.map(({ key }) => key)].join(", ")};\n`, from);
+  const same = sources.length === 0 ? "" : `(${sources.map(({ key, read }) => `Object.is(${key}, ${key} = ${read})`).join(" & ")}) && `;
+  out.insert(`${indent}const $d_${name} = () => (${same}$c_${name} || ($c_${name} = [`);
+  write();
+  out.insert("]))[0];\n");
+}
+
+export function writeProviders(out: Splice, component: ComponentModel, source: string): void {
   const provided = component.channels.map((channel, at) => ({ ...channel, at })).filter(({ kind }) => kind === "provider");
   if (provided.length === 0) return;
   const two = indent.repeat(2);
   const dirty = hasDirty(component);
-  for (const { at } of provided) out.insert(`${indent}const $y${at} = new Set(${needsFlush(component) ? "[$flush]" : ""});\n`);
+  for (const { at } of provided) out.insert(`${indent}const $y${at} = new Set(${heard(component).includes(component.channels[at] as Channel) ? "[$flush]" : ""});\n`);
+  for (const { id, fields } of provided) {
+    for (const { name, value, mask, fresh } of fields) {
+      if (fresh === undefined || value === undefined) continue;
+      writeKeyed(out, component, `${id}_${name}`, mask, value.start, () => {
+        copyCode(out, component, source, value);
+        if (fresh === "named") out.insert(".bind()");
+      });
+    }
+  }
   out.insert(`${indent}$provide($root, {\n`);
   for (const { id, fields, at } of provided) {
-    out.insert(`${two}${id}: $store({\n`);
-    for (const { name, state } of fields) {
-      const others = component.channels.reduce((all, channel, other) => (other !== at && channel.fields.some((field) => field.state === state) ? all | (1 << other) : all), 0);
+    const stores = fields.some(({ state }) => state !== undefined);
+    out.insert(`${two}${id}: ${stores ? "$store(" : ""}{\n`);
+    for (const { name, state, value, fresh } of fields) {
+      if (value !== undefined) {
+        out.insert(`${two}${indent}get ${name}() { return `, value.start);
+        if (fresh === undefined) copyCode(out, component, source, value);
+        else out.insert(`$d_${id}_${name}()`);
+        out.insert("; },\n");
+      }
+      if (state === undefined) continue;
+      const others = sendsOf(component, 1 << state.bit) & ~(1 << at);
       const marks = [...(dirty ? [`$dirty |= ${1 << state.bit}`] : []), ...(others !== 0 ? [`$out |= ${others}`] : [])];
       const observed = marks.length > 0 && (effectMask(component) & (1 << state.bit)) !== 0;
       const set = observed ? `Object.is(${state.name}, ${state.name} = $v) || (${marks.join(", ")});` : [`${state.name} = $v`, ...marks].map((part) => `${part};`).join(" ");
       out.insert(`${two}${indent}get ${name}() { return ${state.name}; },\n`);
       out.insert(`${two}${indent}set ${name}($v) { ${set} },\n`);
     }
-    out.insert(`${two}}, $y${at}),\n`);
+    out.insert(stores ? `${two}}, $y${at}),\n` : `${two}${indent}$: [, $y${at}],\n${two}},\n`);
   }
   out.insert(`${indent}});\n`);
 }
 
+// The marks a change of one state leaves: for the flush of this component, and for those that read what it provides.
+function marksOf(component: ComponentModel, bit: number): string {
+  const told = toldOf(component, bit);
+  return [...(hasDirty(component) ? [`$dirty |= ${1 << bit}`] : []), ...(told === 0 ? [] : [`$out |= ${told}`])].join(", ");
+}
+
 export function writeSeen(out: Splice, component: ComponentModel, depth: string): void {
-  for (const { bit, name } of sharedReads(component)) out.insert(`${depth}Object.is($z${bit}, $z${bit} = ${name}) || ($dirty |= ${1 << bit});\n`);
+  for (const { bit, name } of sharedReads(component)) out.insert(`${depth}Object.is($z${bit}, $z${bit} = ${name}) || (${marksOf(component, bit)});\n`);
+}
+
+// With no mask to compare for, every pass tells the readers of what is computed from another context or a store.
+export function writeTold(out: Splice, component: ComponentModel, depth: string): void {
+  const told = hasDirty(component) ? 0 : sharedReads(component).reduce((all, { bit }) => all | toldOf(component, bit), 0);
+  if (told !== 0) out.insert(`${depth}$out |= ${told};\n`);
 }
 
 export function writePull(out: Splice, component: ComponentModel): void {
@@ -108,7 +166,7 @@ export function writePull(out: Splice, component: ComponentModel): void {
 
 export function writeMoved(out: Splice, component: ComponentModel): void {
   if (!pulls(component)) return;
-  const seen = sharedReads(component).map(({ bit, name }) => `Object.is($z${bit}, $z${bit} = ${name}) || ($dirty |= ${1 << bit})`);
+  const seen = sharedReads(component).map(({ bit, name }) => `Object.is($z${bit}, $z${bit} = ${name}) || (${marksOf(component, bit)})`);
   out.insert(`${indent}const $pull = () => [${seen.join(", ")}].some(($n) => $n !== true);\n`);
 }
 
@@ -153,7 +211,10 @@ export function leaves(component: ComponentModel): string[] {
 }
 
 export function sharedRewrites(component: ComponentModel): Rewrite[] {
-  return component.channels.flatMap(({ writes }, at) => writes.map(({ range, field }): Rewrite => ({ ...range, write: (out) => out.insert(`$x${at}.${field}`, range.start) })));
+  return component.channels.flatMap(({ name, writes, picked = [] }, at) => [
+    ...writes.map(({ range, field }): Rewrite => ({ ...range, write: (out) => out.insert(`$x${at}.${field}`, range.start) })),
+    ...picked.map(({ range, shorthand, field }): Rewrite => ({ ...range, write: (out) => out.insert(`${shorthand ? `${field}: ` : ""}${name}.${field}`, range.start) })),
+  ]);
 }
 
 export function liveRewrites(component: ComponentModel): Rewrite[] {
@@ -172,7 +233,7 @@ export const passesDown = (component: ComponentModel): boolean => component.give
 const readsLater = ({ handlers, gives }: ComponentModel): boolean => handlers.some(({ source }) => source.kind !== "given") || gives.some(({ source }) => source.kind === "expression");
 
 export function receivesInPlace(component: ComponentModel): boolean {
-  return component.passive && !readsLater(component) && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
+  return component.passive && component.channels.length === 0 && !readsLater(component) && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
 }
 
 // JSON has no `undefined`, which the default of a prop needs.
@@ -225,7 +286,8 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
     receives.forEach(({ state }, slot) => {
       if (state === undefined) return;
       const local = localOf(state);
-      out.insert(hasDirty(component) ? `${two}Object.is(${local}, ${local} = $n${slot}) || ($dirty |= ${1 << state.bit});\n` : `${two}${local} = $n${slot};\n`);
+      const marks = marksOf(component, state.bit);
+      out.insert(marks !== "" ? `${two}Object.is(${local}, ${local} = $n${slot}) || (${marks});\n` : `${two}${local} = $n${slot};\n`);
     });
     writeStarts(out, component, source, two);
     if (needsFlush(component) && (component.dev || liveReads(component) || waits(component))) out.insert(`${two}${meetsControls(component) ? "$on && " : ""}$flush();\n`);

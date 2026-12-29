@@ -3,10 +3,10 @@ import type { DiagnosticDefinition } from "./index.ts";
 const ss1400 = {
   code: "SS1400",
   severity: "error",
-  message: (context: string, field: string | undefined) =>
-    `${field === undefined ? "The value" : `The field \`${field}\` of the value`} of \`<${context}.Provider>\` is not state of this component.\nConsumers read and assign the state behind each field, so the compiler has to see which variable that is.`,
-  fix: (context: string, field: string | undefined) =>
-    `Write an object literal of \`$state\` variables, such as \`<${context}.Provider value={{ ${field ?? "size"} }}>\` with \`let ${field ?? "size"} = $state(…)\`.`,
-} satisfies DiagnosticDefinition<[context: string, field: string | undefined]>;
+  message: (context: string, entry: boolean) =>
+    `${entry ? "This entry in the value" : "The value"} of \`<${context}.Provider>\` ${entry ? "has no name the compiler can read" : "is not an object literal"}.\nReaders in the browser follow the fields one by one, so the compiler has to see the name and the value of each.`,
+  fix: (context: string) =>
+    `Write an object literal with a name for each field, such as \`<${context}.Provider value={{ size, onSizeChange }}>\`. An expression is a field like any other: \`{ label: open ? "Close" : "Open" }\`.`,
+} satisfies DiagnosticDefinition<[context: string, entry: boolean]>;
 
 export default ss1400;
