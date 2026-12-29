@@ -333,6 +333,8 @@ Each starter builds on the one before it. The name of the package and the title 
 
 A site gets the settings its package manager needs: for pnpm, a `pnpm-workspace.yaml` that lets esbuild run its install script; for yarn, `nodeLinker: node-modules` and an empty `yarn.lock`, which keeps the site a project of its own when a folder above it is one. Nothing weakens a check of the package manager: Yarn 4 refuses a package younger than a day, also a new version of `statosphere`. Yarn 4.14 and older versions of Yarn 4 cannot install TypeScript 7, which they patch in a way that fails, so a site needs Yarn 1 or a later Yarn 4: 4.19 works.
 
+The `tsconfig.json` of every site gives `src/` the short name `@/`, so `@/components/card` is `src/components/card.tsx` from any folder.
+
 Every site has an `AGENTS.md` of three lines for coding agents, which names `stato guide`, `stato check` and the tests and says that the compiled code of the package is not documentation, and a `CLAUDE.md` that only includes it. They hold no knowledge of the framework, which would go out of date in the site; `stato guide` does.
 
 With tests, the site has a test for every component and for every page of its build, run by Node's test runner, with `jsdom` for what happens in the browser. Node runs the site and its tests under every package manager.
@@ -2886,6 +2888,7 @@ The answers below belong to Milestone 13. The first four are the owner's (2026-1
 The owner gave the answers below on 2026-12-27.
 
 - **How a site is started.** `npx create-stato-site`, with npm, pnpm, yarn or bun, questions, plain CSS or Tailwind CSS, tests or none, and four starters of growing complexity ([5.5](#55-starting-a-site)).
+- **The short name `@/` in a new site.** `create-stato-site` writes `"paths": { "@/*": ["./src/*"] }` into `tsconfig.json` ([5.5](#55-starting-a-site)). Tools that copy components into a site, such as `init` of `@statosphere/ui-cli`, stop where it is missing. Decided on 2026-12-29 by the coordinator of the shadcn port, to be confirmed by the owner.
 - **Its name on npm.** `create-stato-site`, with no scope, because `npx create-stato-site` and `npm create stato-site` need that name. Other packages keep the scope `@statosphere`.
 - **Its version.** By the owner's decision of 2026-12-27, that of `statosphere`, published from the same tag, so that a site starts with the version its starter was tested with. A version and a tag of its own was the other option.
 - **The DOM of its tests.** By the same decision, `jsdom`. In `happy-dom` 21.0.4 `textContent = 0` gives an empty text and `ariaPressed` sets no attribute, so correct components fail their tests.
