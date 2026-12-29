@@ -225,7 +225,7 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
   const givesOf = givingOf(tree);
   const refused = namesFromReact(tree);
   const functions = exportedFunctions(tree);
-  for (const name of namespaceExports(tree)) facts.set(name, { kind: "giving", callable: false, gives: true, from: [] });
+  for (const { name } of namespaceExports(tree)) facts.set(name, { kind: "giving", callable: false, gives: true, from: [] });
   for (const [name, target] of ownExports(tree)) {
     const found = typeof target === "string" ? sharedAs(target) : undefined;
     if (found !== undefined) facts.set(name, found);

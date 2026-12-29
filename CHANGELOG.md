@@ -2,6 +2,11 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- To change: more changes of a module-scope value by a bare statement are seen, so that code in the browser that reads the value is `SS1134` where it silently had another one than the page: through a name that is assigned again only later or perhaps, `let cur = list; cur.push(1); cur = [];`, through a second name of one import, `import { list, list as again }`, and through `import * as all` beside a named import.
+- A client import of a name that stands for a whole module, `import * as all from "./list"; export { all };` in a module that holds a component with a script, fails with the reason and what to do. It said only "No matching export".
+
 ## 0.8.3 (2026-12-29)
 
 - To change: in a module that holds a component with a script, a module-scope value that a bare statement changes, `let size = 1; size = 2;` or `map.set("a", 1);`, is `SS1134` where code in the browser reads it. The page had 2 and the browser 1. Write the value where it is declared, or let a function make it: `const map = make();`. An export of such a value cannot be imported by code in the browser: move it to a module without a component, with the statement.
