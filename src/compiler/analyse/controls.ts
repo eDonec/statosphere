@@ -105,7 +105,8 @@ function meetingsOf(component: ComponentWork, bindings: readonly Binding[]): Mee
       direct.add(handler);
       handler.delegated = false;
     }
-    return [{ binding, waits: mayBeRadio(element as Node, binding) || mayBeTyped(element as Node, binding, handlers), handlers: handlers.sort((one, other) => Number(one.event === "change") - Number(other.event === "change")) }];
+    const radio = mayBeRadio(element as Node, binding);
+    return [{ binding, radio, waits: radio || mayBeTyped(element as Node, binding, handlers), handlers: handlers.sort((one, other) => Number(one.event === "change") - Number(other.event === "change")) }];
   });
 }
 

@@ -9,6 +9,7 @@ import { copiesAround, listName, sideTest } from "./branches.ts";
 import { metName, writeMet } from "./events.ts";
 import { hasDirty, needsFlush, writeValue } from "./flush.ts";
 import { pulls } from "./shared.ts";
+import { helperImport } from "./stores.ts";
 
 export function hasControls(component: ComponentModel): boolean {
   const { reads, written } = component.controls;
@@ -31,11 +32,13 @@ const ownMeets = ({ controls, lists }: ComponentModel): Meeting[] => {
 
 export const meetsOf = ({ controls }: ComponentModel, { bindings }: ClientList): Meeting[] => controls.meets.filter(({ binding }) => bindings.includes(binding));
 
-export function meetingHelpers(components: readonly ComponentModel[]): Readonly<Record<string, boolean>> {
-  return {
-    meet: components.some((component) => ownMeets(component).length > 0),
-    meetRow: components.some(({ controls, lists }) => listsIn({ lists }).some(({ bindings }) => controls.meets.some(({ binding }) => bindings.includes(binding)))),
-  };
+export function meetingImports(components: readonly ComponentModel[], isRow = false): string {
+  const meetRow = isRow ? components.some(({ controls }) => controls.meets.length > 0) : components.some(({ controls, lists }) => listsIn({ lists }).some(({ bindings }) => controls.meets.some(({ binding }) => bindings.includes(binding))));
+  return [
+    helperImport("early", { meet: meetRow || components.some((component) => ownMeets(component).length > 0) }),
+    helperImport("early-rows", { meetRow }),
+    helperImport("early-radio", { chosen: components.some(({ controls }) => controls.meets.some(({ radio }) => radio)) }),
+  ].join("");
 }
 
 export function wakingHelpers(components: readonly ComponentModel[]): Readonly<Record<string, boolean>> {
@@ -93,7 +96,8 @@ function writeMeetings(out: Splice, component: ComponentModel, source: string, d
     writeValue(out, component, source, binding);
     out.insert(`, ${runsOf(component, meeting, needsFlush(component))}];\n${depth}}),\n`);
   }
-  out.insert(`${depth.slice(indent.length)}]${later === undefined ? "" : `, false, ${later}`})`);
+  const radio = ownMeets(component).some((meeting) => meeting.radio);
+  out.insert(`${depth.slice(indent.length)}]${later === undefined ? "" : `, false, ${later}`}${radio ? ", $chosen" : ""})`);
 }
 
 export function writeRowMeets(out: Splice, component: ComponentModel, source: string, list: ClientList, row: string, depth: string): void {
@@ -103,7 +107,7 @@ export function writeRowMeets(out: Splice, component: ComponentModel, source: st
   for (const handler of new Set(meets.flatMap(({ handlers }) => handlers))) writeMet(out, component, source, handler, flush, depth);
   out.insert(`${depth}let ${meets.map(({ binding }) => boundName(list, binding)).join(", ")};\n`);
   const items = meets.map((meeting) => `[${meeting.binding.element === list.root || meeting.binding.element === -1 ? row : lookupName(meeting.binding.element)}, ${boundName(list, meeting.binding)}, ${runsOf(component, meeting, flush)}]`);
-  out.insert(`${depth}let $met = 1;\n${depth}if (${row}.isConnected) $meetRow(() => [${items.join(", ")}], ($v) => ($met = $v));\n`);
+  out.insert(`${depth}let $met = 1;\n${depth}if (${row}.isConnected) $meetRow($meet, () => [${items.join(", ")}], ($v) => ($met = $v)${meets.some(({ radio }) => radio) ? ", $chosen" : ""});\n`);
 }
 
 export const boundName = ({ bindings }: ClientList, binding: Binding): string => `$b${bindings.indexOf(binding)}`;

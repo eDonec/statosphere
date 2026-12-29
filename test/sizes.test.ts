@@ -9,7 +9,7 @@ import { build } from "../src/build/index.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { copySite, removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
-const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, stepper: 300, badge: 150, props: 150, context: 150, deep: 150, pause: 200, early: 1150, wake: 150, store: 250, persist: 500, table: 1200, entry: 200, lazyEntry: 900, branchEntry: 200, reconcile: 1400, text: 120, safeUrl: 150, resource: 350 };
+const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, stepper: 300, badge: 150, props: 150, context: 150, deep: 150, pause: 200, early: 1150, chosen: 150, wake: 150, store: 250, persist: 500, table: 1200, entry: 200, lazyEntry: 900, branchEntry: 200, reconcile: 1400, text: 120, safeUrl: 150, resource: 350 };
 
 function staticImports(source: string): string[] {
   return [...source.matchAll(/(?:\bfrom|\bimport)\s*"([^"]+)"/g)].map((match) => match[1] as string);
@@ -171,7 +171,8 @@ describe("the ceilings of SPEC 25.1 on the browser helpers", () => {
     ["push, receive", "props", ceilings.props],
     ["deep", "deep", ceilings.deep],
     ["pause", "pause", ceilings.pause],
-    ["meet, meetRow", "early", ceilings.early],
+    ["meet, meetRow", "early, early-rows", ceilings.early],
+    ["chosen", "early-radio", ceilings.chosen],
     ["ready, wake", "wake", ceilings.wake],
     ["provide, consume", "context", ceilings.context],
     ["store", "store", ceilings.store],
@@ -181,7 +182,7 @@ describe("the ceilings of SPEC 25.1 on the browser helpers", () => {
   for (const [name, file, ceiling] of helpers) {
     test(`${name}: its module, bundled alone and minified, is at most ${ceiling} bytes`, async () => {
       const { outputFiles } = await esbuild({
-        stdin: { contents: `export { ${name} } from "./${file}.ts";`, resolveDir: join(repoRoot, "src", "client") },
+        stdin: { contents: file.includes(", ") ? file.split(", ").map((one) => `export * from "./${one}.ts";`).join("\n") : `export { ${name} } from "./${file}.ts";`, resolveDir: join(repoRoot, "src", "client") },
         bundle: true,
         format: "esm",
         minify: true,

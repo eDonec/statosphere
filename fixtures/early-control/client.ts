@@ -1,6 +1,8 @@
 import { reconcile as $reconcile } from "stato:helper/reconcile";
 import { push as $push, receive as $receive } from "stato:helper/props";
-import { meet as $meet, meetRow as $meetRow } from "stato:helper/early";
+import { meet as $meet } from "stato:helper/early";
+import { meetRow as $meetRow } from "stato:helper/early-rows";
+import { chosen as $chosen } from "stato:helper/early-radio";
 import { ready as $ready, wake as $wake } from "stato:helper/wake";
 import { consume as $consume, provide as $provide } from "stato:helper/context";
 import { store as $store } from "stato:helper/store";
@@ -98,7 +100,7 @@ export function $Item($root) {
     $pull();
     if ($meet(() => [
       [$root, group.value === value, ["change", $h0]],
-    ], false, () => $flush($dirty |= 1))) $dirty &= -2;
+    ], false, () => $flush($dirty |= 1), $chosen)) $dirty &= -2;
     else $dirty |= 1;
     $flush();
   };
@@ -127,7 +129,7 @@ export function $Rows($root) {
     };
     let $b0;
     let $met = 1;
-    if ($row.isConnected) $meetRow(() => [[$e1, $b0, ["change", $h0]]], ($v) => ($met = $v));
+    if ($row.isConnected) $meetRow($meet, () => [[$e1, $b0, ["change", $h0]]], ($v) => ($met = $v));
     return (row) => {
       $b0 = row.on;
       if ($met) $e1.checked = $b0;

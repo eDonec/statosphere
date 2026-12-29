@@ -166,6 +166,8 @@ export interface Meeting {
   binding: Binding;
   // It may be left alone at the start: a radio button for the one of its group that was chosen, a field with only `change` for the browser.
   waits: boolean;
+  // It may be a radio button, whose group may hold another one that was chosen.
+  radio: boolean;
   handlers: readonly Handler[];
 }
 
