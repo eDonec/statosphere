@@ -137,7 +137,7 @@ function refuseOtherNames(work: Work, component: ComponentWork, names: Names): v
       const name = jsxAttributeName(node);
       if (pushedName(work, component, names, node) !== undefined) return undefined;
       const opening = node.parent.parent as JsxTagged;
-      if (factOf(work, opening)?.calls.includes(name) === true) {
+      if (factOf(work, opening)?.calls.includes(name) === true && changesState(component, names, own.fn.fn)) {
         attempt(() => refuseChanges(work, given as Node, name, jsxTagName(opening)));
         return undefined;
       }
