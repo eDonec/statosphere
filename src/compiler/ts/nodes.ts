@@ -923,10 +923,10 @@ export function exportedComponents(tree: SourceFile): Map<string, ComponentFunct
 }
 
 // `export * as name from "…"`: what it holds is not followed.
-export function namespaceExports(tree: SourceFile): string[] {
+export function namespaceExports(tree: SourceFile): { name: string; node: Statement }[] {
   return tree.statements.flatMap((statement) => {
     const clause = isExportDeclaration(statement) && !statement.isTypeOnly ? statement.exportClause : undefined;
-    return clause === undefined || isNamedExports(clause) ? [] : [clause.name.text];
+    return clause === undefined || isNamedExports(clause) ? [] : [{ name: clause.name.text, node: statement }];
   });
 }
 
@@ -954,7 +954,7 @@ export function exportEdges(tree: SourceFile): ExportEdges {
       }
     }
   }
-  const own = new Set(namespaceExports(tree));
+  const own = new Set(namespaceExports(tree).map(({ name }) => name));
   const imports = valueImports(tree);
   for (const [exported, target] of ownExports(tree)) {
     const from = typeof target === "string" ? imports.find(({ local }) => local === aliasedName(tree, target)) : undefined;

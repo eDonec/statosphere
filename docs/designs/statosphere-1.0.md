@@ -2029,6 +2029,7 @@ the place where they are written.
 | `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
 | `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component, the state a parent passes to them (`SS1141`) and the handlers it takes, by name, as `props.name` or in a rest |
 | `src/compiler/analyse/changed.ts`      | M15 | The names that a bare top-level statement changes, which the browser would have with an older value (SPEC.md 8.8) |
+| `src/compiler/analyse/given.ts`        | M15 | The names whose value another name may stand for at a place in the code, for `changed.ts`                |
 | `src/compiler/analyse/unarrived.ts`    | M15 | Whether a flush at the start would write a live prop that has no value yet, and the bit that keeps it from it |
 | `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state or a handler, over all the modules the pages reach, from syntax alone |
 | `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, or with elements in a side of another one, over all the modules the pages reach |
