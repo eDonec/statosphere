@@ -29,8 +29,9 @@ export function checkControls(work: Work, types: ReadonlyMap<Node, Type>): Reado
       const { queries } = work.input;
       const shape = target.optional === true ? queries.givenShape(type) : queries.shape(type);
       if (target.name === "checked" ? shape === "boolean" : shape === "string" || shape === "number") continue;
-      reportAt(work, ss1142, value as Node, target.name, work.input.session.typeToString(type));
       const read = component.states.filter(({ name }) => name === unwrap(value as Node).getText());
+      const prop = component.receives.find(({ state }) => state !== undefined && read.includes(state))?.prop;
+      reportAt(work, ss1142, value as Node, target.name, work.input.session.typeToString(type), ...(prop === undefined ? [] : [prop]));
       for (const state of read) {
         const initial = component.syntax.initials.get(state);
         if (initial !== undefined) refused.add(initial);
