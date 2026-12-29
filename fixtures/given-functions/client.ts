@@ -15,10 +15,10 @@ export function $List($root) {
 }
 
 export function $Row($root) {
-  const [$p0, picked] = JSON.parse($root.dataset.p);
+  const [$p0, picked, $p2] = JSON.parse($root.dataset.p);
   let value = $p0;
-  const Root = $consume($root, "kknhmq");
-  const [, $y0] = Root.$;
+  const Root = $p2 ?? $consume($root, "kknhmq");
+  const $y0 = Root.$?.[1] ?? new Set();
   let $z1 = $root;
   let $dirty = 1;
   const $flush = () => {
@@ -29,7 +29,7 @@ export function $Row($root) {
       $root.ariaSelected = value.code === picked;
     }
     if ($mask & 3) {
-      $root.textContent = Root.textOf ? Root.textOf(value) : value.code;
+      ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = Root.textOf ? Root.textOf(value) : value.code;
     }
   };
   $receive($root, ([$n0]) => {
@@ -45,7 +45,7 @@ export function $Row($root) {
 
 export function $Badge($root) {
   $receive($root, ([value]) => {
-    $root.textContent = $root.$given?.textOf ? $root.$given?.textOf(value) : value.code;
+    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = $root.$given?.textOf ? $root.$given?.textOf(value) : value.code;
   });
 }
 

@@ -15,18 +15,18 @@ import { readsFacts } from "./analyse/load.ts";
 import { type Followed, followPasses, heldIn, type ModulePasses, modulePasses, type SitePasses } from "./analyse/passes.ts";
 import { followPlaces, type Places } from "./analyse/places.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
-import { corePrefix, devModule, emitClient } from "./emit-client/index.ts";
+import { corePrefix, devModule, emitClient, emitWhole, ownPrefix } from "./emit-client/index.ts";
 import { emitPart, partPrefix } from "./emit-client/parts.ts";
-import { type ClientModule, setupReexports } from "./reexports.ts";
+import { type ClientModule, hasVariant, setupReexports } from "./reexports.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, folderOf, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
 import { Asking, isAskedAgain, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
-import { type Aliases, createAliases } from "./aliases.ts";
+import { type Aliases, aliasesOf } from "./aliases.ts";
 import { importedFrom, packageNameOf } from "./package-from.ts";
 import { forgetPackages, isOutside, modulePath, onlyTheSiteHas, packageFolderOf, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import type { CopiedRange } from "./splice.ts";
-import { allImports, holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
+import { allImports, holdsComponent, importSpecifierAt, importStatementOf, isAssignable, runtimeImports, topLevelNames } from "./ts/nodes.ts";
 import type { Queries } from "./ts/queries.ts";
 import type { Session } from "./ts/session.ts";
 
@@ -134,6 +134,8 @@ export interface ClientPluginOptions {
   sourceMaps?: boolean;
   devUrl?: string;
   removable?: boolean;
+  // The modules of which a page starts one component later than another.
+  split?(): ReadonlySet<string>;
 }
 
 export interface CssPluginOptions {
@@ -362,7 +364,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const pages = new Set(options.pages ?? options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
   const siblings = options.siblings ?? createSiblingCache(() => true);
-  const aliases = createAliases(root, session);
+  const aliases = aliasesOf(root, session);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
   const facts = new Map<string, { text: string; named: string; found: ModuleFacts }>();
   const named = new Map<string, readonly string[]>();
@@ -521,15 +523,15 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const reached = new Set([file, ...imports]);
       const placed = [...places].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, controls }]) => [component, gives, unused, asked, [...written].sort((a, b) => a - b), inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, gets, inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, controls, behind, calls }]) => [component, gives, unused, asked, always, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, [...behind].sort(([a], [b]) => (a < b ? -1 : 1)), [...calls].sort(), ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
       });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...[...props].map(([prop, { handler, moves, given, settled }]) => [prop, handler, moves === true, settled, ...[...given].sort()])])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...[...props].map(([prop, { handler, moves, given, settled, echo }]) => [prop, handler, moves === true, settled, echo === true, ...[...given].sort()])])])] : [];
       });
       const moving = [...contexts].flatMap(([other, named]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, unread, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...unread].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, unread, written, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...unread].sort(), [...written].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
       });
       return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), String(doubted.has(path)), given].join("\n");
     };
@@ -589,6 +591,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   build.onStart(() => {
     forgetPackages();
     external.clear();
+    aliases.forget();
     direct.clear();
     if (options.siblings === undefined) siblings.clear();
     files.clear();
@@ -714,6 +717,12 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     return from === undefined ? path : besideImporter(from);
   };
 
+  // A stylesheet by its name, or by one that `imports` of package.json or `paths` lead to it.
+  const sheetOf = async (specifier: string, importer: string): Promise<ModuleImport | undefined> => {
+    const path = cssFilter.test(specifier) ? cssPath(specifier, besideOf(importer), root, aliases) : await resolveFile(specifier, importer);
+    return path !== undefined && cssFilter.test(path) ? { kind: "css", file: toRootPath(root, path) } : undefined;
+  };
+
   const clientCss = async (path: string, seen: Set<string>): Promise<ModuleImport[]> => {
     if (seen.has(path)) return [];
     seen.add(path);
@@ -721,8 +730,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (holdsComponent(tree)) return [];
     const found: ModuleImport[] = [];
     for (const specifier of runtimeImports(tree)) {
-      if (cssFilter.test(specifier)) {
-        found.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root, aliases)) });
+      const sheet = await sheetOf(specifier, path);
+      if (sheet !== undefined) {
+        found.push(sheet);
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -755,8 +765,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const records: ModuleImport[] = [];
     const seen = new Set<string>([path]);
     for (const specifier of specifiers) {
-      if (cssFilter.test(specifier)) {
-        records.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root, aliases)) });
+      const sheet = await sheetOf(specifier, path);
+      if (sheet !== undefined) {
+        records.push(sheet);
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -831,14 +842,16 @@ function helperFile(name: string): string {
 }
 
 export const partSuffix = "?part=";
+const ownSuffix = "?own=";
+export const variantSuffix = /\?(?:part|own)=.*$/;
 
 const stub = (part: string) => ({ contents: `export const $${part} = () => {};\nexport const $on_${part} = () => {};`, loader: "js" as const });
 
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
-  const aliases = createAliases(root, session);
+  const aliases = aliasesOf(root, session);
   const byId = new Map(options.components.map((component) => [component.id, component]));
-  const emitted = new WeakMap<Analysis, string>();
+  const emitted = new WeakMap<Analysis, Map<string | undefined, string>>();
   build.onStart(() => options.siteResolve?.forget());
 
   build.onResolve({ filter: /.*/ }, async (args) => {
@@ -889,6 +902,14 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const writtenAt = (file: string): ModuleAddress | undefined => options.models().get(file)?.written?.address;
   build.onResolve({ filter: /^stato:written\// }, (args) => writtenAt(args.path.slice("stato:written/".length)));
 
+  // The names of the module scope of a module whose components are written apart. A name that may be assigned cannot be imported and assigned, so such a module stays whole.
+  const splitNames = (file: string): readonly string[] | undefined => {
+    const model = options.split?.().has(file) === true && writtenAt(file) === undefined ? options.models().get(file)?.model : undefined;
+    if (model === undefined || model.components.filter(({ live }) => live).length < 2) return undefined;
+    const kept = [...session.tree(resolve(root, file)).statements].filter((statement) => model.clientScope.some(({ start, end }) => statement.pos <= start && end <= statement.end));
+    return kept.some(isAssignable) ? undefined : [...new Set(kept.flatMap(topLevelNames))];
+  };
+
   build.onResolve({ filter: /^stato:component\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
   build.onLoad({ filter: /^component\//, namespace: "stato" }, (args) => {
     const component = byId.get(args.path.slice("component/".length));
@@ -898,7 +919,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       contents:
         component.behaviour === true
           ? `import attach from ${JSON.stringify(module)};\nexport default (root) => attach(root, root.dataset.p && JSON.parse(root.dataset.p));\n`
-          : `export { $${component.name} as default } from ${JSON.stringify(module)};\n`,
+          : `export { $${component.name} as default } from ${JSON.stringify(splitNames(component.file) === undefined ? module : `${ownPrefix}${component.file}#${component.name}`)};\n`,
       resolveDir: root,
       loader: "js",
     };
@@ -923,7 +944,16 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return writtenAt(file) === undefined ? { path: resolve(root, file), suffix: `${partSuffix}${name}` } : { path: `written-part/${file}#${name}`, namespace: "stato" };
   });
 
-  build.onResolve({ filter: /^stato:core\// }, ({ path }) => writtenAt(path.slice(corePrefix.length)) ?? { path: resolve(root, path.slice(corePrefix.length)) });
+  const ownAt = (file: string, name: string) => ({ path: resolve(root, file), suffix: `${ownSuffix}${name}` });
+  build.onResolve({ filter: /^stato:own\/.*#/ }, ({ path }) => {
+    const [file = "", name = ""] = path.slice(ownPrefix.length).split("#");
+    return ownAt(file, name);
+  });
+
+  build.onResolve({ filter: /^stato:core\// }, ({ path }) => {
+    const [file = "", name = ""] = path.slice(corePrefix.length).split("#");
+    return writtenAt(file) ?? (splitNames(file) === undefined ? { path: resolve(root, file) } : ownAt(file, name));
+  });
 
   const partReads = new Map<string, Set<string>>();
   const storeModules = new Map<string, Analysis | undefined>();
@@ -974,22 +1004,32 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return { ...partOf(resolve(root, file), part, from?.resolveDir ?? root), pluginData: from?.pluginData };
   });
 
-  const wholeOf = (path: string, resolveDir: string): OnLoadResult | undefined => {
+  const wholeOf = (path: string, resolveDir: string, own?: string): OnLoadResult | undefined => {
     const file = toRootPath(root, path);
     const analysis = options.models().get(file) ?? analyseStores(file, path);
     if (analysis === undefined) return undefined;
     const { model, source } = analysis;
-    if (model.stores.length === 0 && !model.components.some((component) => component.live)) return undefined;
-    let contents = emitted.get(analysis);
+    if (!hasVariant(model)) return undefined;
+    const names = splitNames(file);
+    const variants = emitted.get(analysis) ?? new Map<string | undefined, string>();
+    emitted.set(analysis, variants);
+    let contents = variants.get(own);
     if (contents === undefined) {
-      const { code, ranges } = emitClient({ sourceText: source, model });
+      const isSplit = names !== undefined && own !== undefined;
+      const { code, ranges } = names !== undefined && own === undefined ? { code: emitWhole({ sourceText: source, model }), ranges: [] } : emitClient({ sourceText: source, model, ...(isSplit ? { split: { names, own } } : {}) });
       contents = options.sourceMaps === true ? withSourceMap(basename(path), source, code, ranges) : code;
-      emitted.set(analysis, contents);
+      variants.set(own, contents);
     }
     return { contents, loader: "ts", resolveDir };
   };
 
   setupReexports(build, {
+    errorSource: importErrorSource,
+    scopeOf({ path, namespace, suffix }) {
+      if (namespace !== "file" || suffix !== "" || !isSiteModule(path)) return undefined;
+      const file = toRootPath(root, path);
+      return splitNames(file) === undefined ? undefined : ownAt(file, "");
+    },
     moduleAt({ path: given, namespace }): ClientModule | undefined {
       const isPart = namespace === "stato" && given.startsWith("written-part/");
       const path = isPart ? resolve(root, given.slice("written-part/".length).split("#")[0] ?? "") : placeOf(root, { path: given, namespace, suffix: "" });
@@ -1003,6 +1043,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
 
   build.onLoad({ filter: siteModuleFilter }, ({ path, namespace, suffix }) => {
     if (namespace !== "file" || !isSiteModule(path)) return undefined;
+    if (suffix.startsWith(ownSuffix)) return wholeOf(path, dirname(path), suffix.slice(ownSuffix.length));
     return suffix.startsWith(partSuffix) ? partOf(path, suffix.slice(partSuffix.length), dirname(path)) : wholeOf(path, dirname(path));
   });
 

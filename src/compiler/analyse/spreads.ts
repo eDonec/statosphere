@@ -1,6 +1,7 @@
 import { isMediaUrl, isUrlAttribute, scriptUrls, spreadProblem } from "../html-tables.ts";
-import { isJsxAttribute, isJsxExpression, isJsxSelfClosingElement, isJsxSpreadAttribute, type JsxAttribute, type JsxSpreadAttribute, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, walk } from "../ts/nodes.ts";
-import type { Names } from "./captures.ts";
+import { isIdentifier, isJsxAttribute, isJsxExpression, isJsxSelfClosingElement, isJsxSpreadAttribute, isObjectLiteralExpression, type JsxAttribute, type JsxSpreadAttribute, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, NodeFlags, unwrap, walk } from "../ts/nodes.ts";
+import { keyedValue } from "./bindings.ts";
+import { declaredAt, type Names } from "./captures.ts";
 import { failFunctions, outsideReturn, readMask } from "./classify.ts";
 import { inputType, isControl } from "./controls.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportForm, type Work } from "./index.ts";
@@ -121,6 +122,15 @@ function isPlainOn(work: Work, opening: JsxTagged, name: string): boolean {
   return tags?.every((tag) => !isUrlAttribute(name, tag) && !isControl(tag, name)) === true;
 }
 
+// The names an object holds for certain: one written in the spread, or in a constant of the module or the component.
+function namesIn(work: Work, component: ComponentWork, names: Names, spread: JsxSpreadAttribute): string[] {
+  const given = unwrap(spread.expression);
+  const start = isIdentifier(given) ? names.get(given)?.declaration?.start : undefined;
+  const found = start === undefined ? undefined : declaredAt(component, start, work);
+  const written = found !== undefined && (found.declaration.parent.flags & NodeFlags.Const) !== 0 && isIdentifier(found.declaration.name) ? unwrap(found.initialiser) : given;
+  return isObjectLiteralExpression(written) ? written.properties.flatMap((entry) => keyedValue(entry)?.key ?? []) : [];
+}
+
 export function checkSpreads(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     walk(component.fn, guarded((node) => {
@@ -136,6 +146,11 @@ export function checkSpreads(work: Work, names: Names): void {
         const bound = component.syntax.bindings.some(({ expression }) => (expression.parent as Node) === attribute);
         if (isJsxAttribute(attribute) && bound && !isPlainOn(work, node.parent.parent as JsxTagged, jsxAttributeName(attribute).toLowerCase())) {
           reportForm(work, attribute, "A URL, a `value` or a `checked` bound to state before a spread, which could replace it,", "The browser checks or keeps the value of such an attribute by rules of its own, which an object does not follow.", `Write it after the spread: \`${node.getText()} ${attribute.getText()}\`.`);
+        } else if (isJsxAttribute(attribute) && bound) {
+          const name = jsxAttributeName(attribute);
+          if (namesIn(work, component, names, node).some((held) => held.toLowerCase() === name.toLowerCase())) {
+            reportForm(work, node, `A spread that holds \`${name}\`, which the element binds to state before it,`, "The later value would stand in the page, and the browser would write the earlier one over it.", `Write the attribute after the spread, \`${node.getText()} ${attribute.getText()}\`, or leave \`${name}\` out of the object.`);
+          }
         }
       }
       return undefined;

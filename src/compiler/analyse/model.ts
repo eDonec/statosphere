@@ -9,6 +9,24 @@ export interface TagUse {
   names: readonly string[] | undefined;
 }
 
+export interface GivenMember {
+  range: Range;
+  prop: string;
+  tag: string;
+  names: readonly { base: string; keys: readonly string[] }[];
+}
+
+// A value whose type may hold a function, which each use answers for in the render.
+export interface LooseGiven {
+  range: Range;
+  props: readonly string[];
+  tag: string;
+  spread: boolean;
+  // Where the object that holds it starts, and the prop that this object is, if it is one.
+  base: string;
+  own: boolean;
+}
+
 export interface ModuleModel {
   // The names of the contexts here that follow state, which the build tells apart from the ones it alone reads.
   follows: readonly string[];
@@ -20,19 +38,35 @@ export interface ModuleModel {
   clientReads: readonly string[];
   clientScope: readonly Range[];
   clientExports: readonly (readonly Range[])[];
+  // The exports that the client variant does not have, or not with their value.
+  leftOut: readonly LeftOut[];
   clientOnlyImports: readonly Range[];
   // The imports known to be functions, which a component may take as handlers.
   functions: readonly string[];
   // Where a row that writes a component in place gives it a function, which the build may call as well.
   rowGives: readonly number[];
-  // The functions under another name than `on*` that the build cannot call, because they change state.
-  onlyClient: readonly number[];
+  // Functions that the browser does not call in that use, which passes something else.
+  kept: readonly number[];
+  // The functions given by the name of a member, which code that no text shows may have set again.
+  members: readonly GivenMember[];
+  loose: readonly LooseGiven[];
   // Where the values start that a use gives a prop declared `unknown`, and that JSON may not hold.
   untold: readonly number[];
   stores: readonly StoreModel[];
   contexts: readonly ContextModel[];
   // The types this module declares, which tell the dev client whether a value from before an edit still fits.
   types: readonly Range[];
+}
+
+export interface LeftOut {
+  name: string;
+  line: number;
+  // What it is or does, after its name: "is computed with `await`".
+  reason: string;
+  // Whether the browser can have it from a module without a component.
+  movable: boolean;
+  // Set where a bare statement changes it, so that the module it is imported from has another value.
+  changed?: true;
 }
 
 export interface StoreModel {
@@ -63,6 +97,8 @@ export interface ComponentModel {
   removable: boolean;
   nested: boolean;
   hosts: boolean;
+  // Whether something inside may have a script of its own.
+  mayHold: boolean;
   root: Range;
   rootHtml: boolean;
   states: readonly StateVariable[];
@@ -86,8 +122,13 @@ export interface ComponentModel {
   clients: readonly ClientBody[];
   controls: Controls;
   flush: FlushPlan;
+  // The bit that has only the rows filled that need a pass at the start, where the bits of their list would write a prop that has not arrived.
+  first: number;
   receives: readonly Received[];
   takes: readonly Taken[];
+  // Props that the browser calls only in a use that passes something.
+  unforced: readonly string[];
+  built: readonly BuiltCall[];
   gives: readonly Given[];
   passive: boolean;
   // The component this one returns in place of an element of its own.
@@ -175,6 +216,10 @@ export interface ChannelField {
   state: StateVariable | undefined;
   value: Range | undefined;
   mask: number;
+  // Its expression makes a new object or function at each read, and a reader compares what it reads while it writes. `named` is a function of the component.
+  fresh?: "made" | "named" | undefined;
+  // Of a consumer: where it calls the field or gives it to an element as a handler, and the provider that makes it follow.
+  called?: { start: number; place: string };
 }
 
 export interface Channel {
@@ -307,6 +352,8 @@ export interface DerivedConstant {
   shared: readonly DerivedRead[];
   // Whether its value stays from one read of a flush to the next. Of its reads, `outside` are in code no flush runs and `mixed` in code that a flush and other code run.
   kept: boolean;
+  // A constant of the author has a new value only where what it reads has, also between two flushes, so it compares that itself.
+  keyed: boolean;
   outside: readonly DerivedRead[];
   mixed: readonly DerivedRead[];
   reads: readonly DerivedRead[];
@@ -446,7 +493,7 @@ export type BindingTarget =
   | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
-  | { kind: "text" }
+  | { kind: "text"; edited?: true }
   // `hidden` is the slot that takes what the element has: a projection sets it on its row.
   | { kind: "pass"; slot: number; text: string | undefined; hidden?: number }
   | { kind: "part"; prop: string | undefined };
@@ -458,6 +505,18 @@ export interface ClassEntry {
   value: Range;
 }
 
+// A call of a function that a use gives, which the build alone makes. The rest is what may not follow state in that use.
+export interface BuiltCall {
+  call: Range;
+  // Tells in the build whether this instance is given the function. Then nothing that `mask` names moves in it.
+  test: string;
+  mask: number;
+  prop: string;
+  given: readonly string[];
+  owned: boolean;
+  contexts: readonly string[];
+}
+
 export interface Binding {
   element: number;
   target: BindingTarget;
@@ -465,6 +524,10 @@ export interface Binding {
   shape: Shape;
   mask: number;
   held?: { prop: string; text: string; local: string };
+  // Where the child is given a function that the build calls, it needs the value in a branch that is hidden too: always, or where this prop is one.
+  called?: true | string;
+  // The condition by which the build may have written this text itself.
+  unless?: Range;
 }
 
 export interface Handler {
@@ -503,6 +566,12 @@ export interface Capture {
   open?: { prop: string; place: string | undefined };
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
+  // The call of `$id()` in a constant that follows a prop, which the build makes once, before the constant.
+  id?: true;
+  // A condition that the build settles for each use: whether it wrote the text itself, on the side named here.
+  written?: "yes" | "no";
+  // What the build evaluates in the place of the expression.
+  text?: string;
   // A use may give no value, which is written as `null`.
   absent?: true;
   // A use may give a function, which reaches the browser another way.

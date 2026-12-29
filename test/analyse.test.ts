@@ -896,14 +896,14 @@ function workOf(file: string, pageModule = false): Work {
     components: [],
     shared: new Map(),
     functions: new Set(), untold: [],
+    loose: [],
     refAttributes: [],
     diagnostics: [],
     form: 0,
     hidden: new Set(),
     failed: noFailures(),
     keyless: [],
-    onlyClient: new Set(),
-    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
+    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], leftOut: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
   };
 }
 

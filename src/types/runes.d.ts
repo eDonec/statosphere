@@ -1,9 +1,6 @@
-declare function $state<T, Skipped>(initial: never): T;
-declare function $state<Skips, OneArgument, T = never>(initial: NoInfer<T>): T;
-declare function $state(initial: boolean): boolean;
-declare function $state<T, Inferred>(initial: T & (string | number)): [T] extends [infer Whole] ? Whole : never;
-declare function $state<T>(initial: T): T;
-declare function $state<T>(): T | undefined;
+declare function $state<T = never>(): T | undefined;
+declare function $state<T = never>(initial: NoInfer<T>): T;
+declare function $state<T, Inferred>(initial: T): NoInfer<T>;
 
 declare function $derived<T>(value: T): T;
 

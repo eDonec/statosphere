@@ -35,6 +35,7 @@ import {
   type VariableDeclaration,
   walk,
   isHandlerProp,
+  wrapped,
 } from "../ts/nodes.ts";
 import type { NameInfo, Names } from "./captures.ts";
 import { followsState } from "./passes.ts";
@@ -46,9 +47,10 @@ import { failNames, isInFailedCall } from "./failed.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { DerivedConstant, Range, StateVariable } from "./model.ts";
 import { readResource } from "./resource.ts";
+import { readOnlyFix } from "./shared.ts";
 
 export const accessOf = (id: Node, { local, origin, name }: StateVariable): Node =>
-  local === undefined || (origin === "context" && !name.startsWith(`${(id as { text?: string }).text}.`)) ? id : id.parent;
+  local === undefined || (origin === "context" && !name.startsWith(`${(id as { text?: string }).text}.`)) ? id : wrapped(id).parent;
 
 export function declarationOf(call: CallExpression): VariableDeclaration | undefined {
   let node: Node = call;
@@ -124,7 +126,7 @@ function isRuneCall(node: Node): node is CallExpression {
   return rune === "$resource" || ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression));
 }
 
-function runeCalls(component: ComponentWork): CallExpression[] {
+export function runeCalls(component: ComponentWork): CallExpression[] {
   const calls: CallExpression[] = [];
   ownNodes(component.fn, (node) => {
     if (isRuneCall(node)) calls.push(node);
@@ -168,7 +170,7 @@ export function readState(work: Work): void {
         reportMisplaced(work, call);
         continue;
       }
-      if (!component.live || (isStill(call) && !(argument !== undefined && isWaiting(work, component, argument)))) continue;
+      if (!component.live || (work.input.part === undefined && isStill(call) && !(argument !== undefined && isWaiting(work, component, argument)))) continue;
       const initialiser = argument === undefined ? { start: call.end - 1, end: call.end - 1 } : rangeOf(argument);
       if (rune === "$state") {
         const state = {
@@ -196,7 +198,7 @@ function addDerived(work: Work, component: ComponentWork, declaration: VariableD
     return;
   }
   const { names, accessors, at } = pattern;
-  const derived: DerivedConstant = { names, accessors, declaration: rangeOf(declaration), expression, mask: 0, inlined: false, shared: [], kept: false, outside: [], mixed: [], reads: [] };
+  const derived: DerivedConstant = { names, accessors, declaration: rangeOf(declaration), expression, mask: 0, inlined: false, shared: [], kept: false, keyed: false, outside: [], mixed: [], reads: [] };
   component.derived.push(derived);
   component.syntax.derivedCalls.set(derived, { arguments: argument === undefined ? [] : [argument] });
   for (const node of at) component.syntax.own.set(node.getStart(), { kind: "derived", derived, initialiser });
@@ -304,7 +306,8 @@ export function reportMutating(work: Work, call: CallExpression, callee: Propert
   reportAt(work, ss1102, call, undefined, `\`${method}\``, fix);
 }
 
-function mutation(work: Work, id: Node, name: string): { range: Node; method: string; fix: string } | undefined {
+// The member that `rows.push(x)`, `delete box.n` or `box.n += 1` changes in place, with how deep it stands.
+function changedIn(id: Node): { node: Node; depth: number } | undefined {
   let node = id;
   let depth = 0;
   for (let parent = node.parent; ; parent = node.parent) {
@@ -314,9 +317,19 @@ function mutation(work: Work, id: Node, name: string): { range: Node; method: st
   }
   if (depth === 0) return undefined;
   const call = node.parent;
+  const isCalled = isPropertyAccessExpression(node) && isCallExpression(call) && call.expression === node && mutatingMethods.has(node.name.text);
+  return isCalled || isDeleteExpression(call) || assignmentOf(node) !== undefined ? { node, depth } : undefined;
+}
+
+export const isChangedInPlace = (id: Node): boolean => changedIn(id) !== undefined;
+
+function mutation(work: Work, id: Node, name: string): { range: Node; method: string; fix: string } | undefined {
+  const changed = changedIn(id);
+  if (changed === undefined) return undefined;
+  const { node, depth } = changed;
+  const call = node.parent;
   if (isPropertyAccessExpression(node) && isCallExpression(call) && call.expression === node) {
     const method = node.name.text;
-    if (!mutatingMethods.has(method)) return undefined;
     const fix = depth === 1 ? methodFix(work, name, method, call) : `${name} = <a new value>;`;
     return { range: call, method: `\`${method}\``, fix };
   }
@@ -342,6 +355,15 @@ function memberFix(work: Work, changed: Node, resource: string | undefined): str
   const copied = method === "sort" ? `toSorted(${argumentsText(work, changed as CallExpression)})` : method === "reverse" ? "toReversed()" : undefined;
   if (callee !== undefined && copied !== undefined) return `${source(work, callee.expression)}.${copied}`;
   return `Keep what the component changes in a \`$state\` of its own${resource === undefined ? "" : `, or call \`${resource}.refresh()\` for new data`}.`;
+}
+
+function replacingFix(work: Work, component: ComponentWork, node: Node, state: StateVariable, { range, fix }: { range: Node; fix: string }, inBody: boolean): string {
+  const { origin, local, name } = state;
+  if (origin === "live") return memberFix(work, range, undefined);
+  if (origin === undefined && local !== undefined) return memberFix(work, range, (node as Identifier).text);
+  const readOnly = origin === "context" ? readOnlyFix(work, component, state, name, inBody) : undefined;
+  if (readOnly !== undefined || !inBody) return readOnly ?? fix;
+  return `${origin === undefined ? "Make it part of the first value, `$state(…)`, or do" : "Do"} it in a handler: \`${fix}\``;
 }
 
 function givesValueOf(parent: Node, node: Node): boolean {
@@ -476,10 +498,9 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
       const name = own.kind === "state" ? own.state.name : node.text;
       if (own.kind === "state") {
         const access = accessOf(node, own.state);
-        const { origin, local } = own.state;
         const changed = mutation(work, access, name);
         if (changed !== undefined) {
-          reportAt(work, ss1102, changed.range, name, changed.method, origin === "live" ? memberFix(work, changed.range, undefined) : origin === undefined && local !== undefined ? memberFix(work, changed.range, node.text) : changed.fix);
+          reportAt(work, ss1102, changed.range, name, changed.method, replacingFix(work, component, node, own.state, changed, isServer(region)));
           return undefined;
         }
         if (region.kind === "failed") return undefined;

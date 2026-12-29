@@ -39,17 +39,18 @@ import {
   walk,
   unwrapAll,
 } from "../ts/nodes.ts";
-import { assignmentOf, bindingAt, isClientCode, regionOf } from "./classify.ts";
+import { assignmentOf, bindingAt, isClientCode, isComputedConstant, regionOf } from "./classify.ts";
 import type { NameInfo, Names } from "./captures.ts";
-import { ownNodes, placeOf } from "./components.ts";
+import { isFunctionLike, ownNodes, placeOf } from "./components.ts";
 import { refuseBuildAttribute } from "./bindings.ts";
 import { failNames, isFailedTag } from "./failed.ts";
-import { attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
+import { contains, attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
 import { fieldPlace, type SharedFact, splitFollowed } from "./facts.ts";
 import type { Binding, StateVariable } from "./model.ts";
 import { type Follow, isReached } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
+import { ownBitOf } from "./unarrived.ts";
 import type { Type } from "../ts/queries.ts";
 import { isStarted, keepsInstance, rowRoot } from "./parts.ts";
 import { listsIn } from "./rows.ts";
@@ -98,15 +99,17 @@ export function explainFollowed(work: Work): Diagnostic[] {
     const called = diagnostic.code === "SS1134" ? component?.syntax.gives.find(({ attribute, value }) => !isHandlerName(jsxAttributeName(attribute)) && value.getStart() <= diagnostic.start && diagnostic.start < value.end) : undefined;
     if (called !== undefined) return because(diagnostic, `\`<${jsxTagName(called.attribute.parent.parent as JsxTagged)}>\` calls \`${jsxAttributeName(called.attribute)}\` in the browser too.`);
     if (component === undefined || diagnostic.file !== work.input.file || diagnostic.severity !== "error" || isExplained(diagnostic)) return diagnostic;
-    const { states, receives } = component;
-    const isNamed = ({ name }: StateVariable): boolean => diagnostic.message.includes(`\`${name}\``);
+    const { states, receives, channels, syntax } = component;
+    // A field that a pattern takes is read by its own name.
+    const named = (state: StateVariable): string => channels.find(({ picked, fields }) => picked !== undefined && fields.some((field) => field.state === state))?.fields.find((field) => field.state === state)?.name ?? state.name;
+    const isNamed = (state: StateVariable): boolean => diagnostic.message.includes(`\`${state.name}\``) || diagnostic.message.includes(`\`${named(state)}\``);
+    const waiting = diagnostic.code === "SS1104" || diagnostic.code === "SS1105" ? [...syntax.waiting].find(isNamed) : undefined;
+    if (waiting !== undefined) return { ...diagnostic, message: `${diagnostic.message}${becauseLate(component, waiting.name)}` };
     const code = codeOf(component, diagnostic);
-    const isRead = ({ name }: StateVariable): boolean => holdsName(code, name);
+    const isRead = (state: StateVariable): boolean => holdsName(code, named(state));
     const isOwn = ({ origin }: StateVariable): boolean => origin === undefined;
     // What the text of a page alone gets wrong has nothing to do with who passes state.
     const isAboutState = diagnostic.code === "SS1001" || diagnostic.code > "SS1030";
-    const waiting = diagnostic.code === "SS1105" ? states.find((state) => isNamed(state) && component.syntax.waiting.has(state)) : undefined;
-    if (waiting !== undefined) return because(diagnostic, `\`${waiting.name}\` takes its first value in the browser, because the build may write \`${component.name}\` in a row or a hidden side before there is one.`);
     const candidates = states.some(isNamed) ? states.filter(isNamed) : isAboutState && !states.some((state) => isOwn(state) && isRead(state)) ? states.filter(isRead) : [];
     for (const state of candidates) {
       const found = state.origin === "context" ? followedField(work, component, state) : undefined;
@@ -122,7 +125,11 @@ export function explainFollowed(work: Work): Diagnostic[] {
       return follow.handler || received?.state === undefined ? explained : withFirst(explained, component, received.state.name);
     }
     const [first] = isAboutState && !states.some(isOwn) && !hasOwnCode(component) ? (given?.values() ?? []) : [];
-    return first === undefined ? diagnostic : because(diagnostic, `\`${component.name}\` runs in the browser, because ${said(first.place)} passes it ${first.handler ? "a handler" : "state"}.`);
+    if (first === undefined) {
+      const [read] = isAboutState && !states.some(isOwn) && !hasOwnCode(component) ? states.flatMap((state) => followedField(work, component, state) ?? []) : [];
+      return read === undefined ? diagnostic : because(diagnostic, `\`${component.name}\` runs in the browser, because it reads the field \`${read.field}\`, which follows state because of ${read.place}.`);
+    }
+    return because(diagnostic, `\`${component.name}\` runs in the browser, because ${said(first.place)} passes it ${first.handler ? "a handler" : "state"}.`);
   });
 }
 
@@ -151,9 +158,13 @@ const hasOwnCode = ({ effects, clients, resources, handlers }: ComponentWork): b
 
 function withFirst(diagnostic: Diagnostic, component: ComponentWork, name: string): Diagnostic {
   if (diagnostic.code !== "SS1104" && diagnostic.code !== "SS1105") return diagnostic;
-  const read = diagnostic.code === "SS1105" && component.late ? "write `$derived` over that" : "read that";
-  return { ...diagnostic, fix: `${diagnostic.fix}\nWhere the first value is enough, keep it and ${read}: \`let first = $state(${name});\`.` };
+  if (diagnostic.code === "SS1104" && component.late) return diagnostic;
+  const late = component.late ? becauseLate(component, name) : "";
+  const read = late === "" ? "read that" : "write `$derived` over that";
+  return { ...diagnostic, message: `${diagnostic.message}${late}`, fix: `${diagnostic.fix}\nWhere the first value is enough, keep it and ${read}: \`let first = $state(${name});\`.` };
 }
+
+const becauseLate = ({ name, place }: ComponentWork, value: string): string => ` Such a value is not followed on its own in \`${name}\`, because of ${place?.lateBy}: the build may have no \`${value}\` there.`;
 
 const isLive = ({ origin }: StateVariable): boolean => origin === "live";
 
@@ -230,10 +241,14 @@ const keyOf = ({ propertyName, name, dotDotDotToken }: BindingElement): string |
 
 export const isWrittenIn = (work: Work, opening: JsxTagged): boolean => work.components.some(({ fn }) => placeOf(work, fn)?.written.has(opening.getStart()) === true);
 
+// The browser calls what this tag gives as the prop. Where nothing moves in a use, what the build made stays.
+export const isGotIn = (work: Work, opening: JsxTagged, prop: string): boolean =>
+  factOf(work, opening)?.always.includes(prop) === true || work.components.some(({ fn }) => placeOf(work, fn)?.gets.has(`${opening.getStart()} ${prop}`) === true);
+
 // The function that an attribute may give, where the component it stands on takes one under that name.
 export function givenIn(work: Work, attribute: JsxAttribute): HandlerSource {
   const name = jsxAttributeName(attribute);
-  if (isWrittenIn(work, attribute.parent.parent as JsxTagged) || isHandlerName(name) || factOf(work, attribute.parent.parent as JsxTagged)?.handlers.includes(name) !== true) return handlerIn(attribute, work.functions);
+  if (isWrittenIn(work, attribute.parent.parent as JsxTagged) || isHandlerName(name) || factOf(work, attribute.parent.parent as JsxTagged)?.handlers.includes(name) !== true || !isGotIn(work, attribute.parent.parent as JsxTagged, name)) return handlerIn(attribute, work.functions);
   return functionIn(attributeValue(attribute), work.functions);
 }
 
@@ -255,7 +270,7 @@ export function isGiven(work: Work, component: ComponentWork, attribute: JsxAttr
   const { written, props, isValue } = givenIn(work, attribute);
   const followed = givenTo(work, component.fn);
   if (written || props.some((prop) => followed?.get(prop)?.handler === true)) return true;
-  if (!isHandlerName(jsxAttributeName(attribute))) return !isWrittenIn(work, attribute.parent.parent as JsxTagged) && props.length === 0 && readsValue(attribute) && factOf(work, attribute.parent.parent as JsxTagged)?.handlers.includes(jsxAttributeName(attribute)) === true;
+  if (!isHandlerName(jsxAttributeName(attribute))) return !isWrittenIn(work, attribute.parent.parent as JsxTagged) && props.length === 0 && readsValue(attribute) && isGotIn(work, attribute.parent.parent as JsxTagged, jsxAttributeName(attribute)) && factOf(work, attribute.parent.parent as JsxTagged)?.handlers.includes(jsxAttributeName(attribute)) === true;
   return !isValue && props.length > 0 && propAt(attributeValue(attribute)) === undefined && props.every((prop) => followed?.get(prop) === undefined);
 }
 
@@ -508,7 +523,7 @@ export function checkPassed(work: Work, types: ReadonlyMap<Node, Type>, names: N
   queries.prime(declared.filter((one) => one !== undefined));
   found.forEach(({ node, to, type }, index) => {
     const place = declared[index];
-    if (place !== undefined && (queries.open(place) || isGeneric(work, node))) reportAt(work, ss1131, node, to, session.typeToString(type), "", undefined, undefined, true);
+    if (place !== undefined && (queries.open(place) || isGeneric(work, node))) reportAt(work, ss1131, node, to, session.typeToString(type), "", undefined, undefined, undefined, true);
   });
 }
 
@@ -547,14 +562,14 @@ export function keepLiveProps(work: Work, names: Names): void {
     for (const opening of jsxOpenings(component.fn)) if (!isHostElement(work.tags, opening) && factOf(work, opening)?.late === true) component.fed.push(opening.getStart());
     const live = component.states.filter(isLive);
     if (live.length === 0) continue;
-    const others = ~live.reduce((all, { bit }) => all | (1 << bit), 0);
+    // With no bit to spare, what fills rows or controls at the start marks props too.
+    const others = ownBitOf(component) === 0 ? -1 : ~live.reduce((all, { bit }) => all | (1 << bit), 0);
     const isInBranch = (from: Node): boolean => {
       for (let outer: Node = from.parent; outer !== component.fn; outer = outer.parent) {
         if (component.syntax.bindings.some(({ expression, branch, reads }) => expression === outer && branch !== undefined && (reads & others) !== 0)) return true;
       }
       return false;
     };
-    const isLoose = (binding: Binding): boolean => binding.target.kind === "property" && binding.target.optional === true && binding.held === undefined;
     const loose = new Set([...component.syntax.bindingFor].flatMap(([binding, { expression }]) => (isLoose(binding) ? [expression] : [])));
     const early = (id: Node): boolean => {
       const region = regionOf(component, id);
@@ -573,6 +588,7 @@ export function keepLiveProps(work: Work, names: Names): void {
       if (own.kind === "function") kept |= own.fn.reads;
       return undefined;
     });
+    for (const derived of component.derived) if (isComputedConstant(work, component, derived)) kept |= derived.mask;
     let absent = 0;
     for (const [binding, { control, expression }] of component.syntax.bindingFor) {
       if (isLoose(binding)) absent |= binding.mask;
@@ -582,13 +598,27 @@ export function keepLiveProps(work: Work, names: Names): void {
     for (const state of live) {
       const bit = 1 << state.bit;
       if (state.called === true || ((kept | absent) & bit) === 0) continue;
-      if ((kept & bit) === 0) state.absent = true;
+      if ((kept & bit) === 0 && !isReadElsewhere(component, names, state)) state.absent = true;
       const at = nameOf(component, names, state);
       if (at === undefined) continue;
       state.initialiser = rangeOf(at);
       component.syntax.initials.set(state, at);
     }
   }
+}
+
+const isLoose = (binding: Binding): boolean => binding.target.kind === "property" && binding.target.optional === true && binding.held === undefined;
+
+// Code beside the control may tell `undefined` from the `null` that stands for it in the page.
+function isReadElsewhere(component: ComponentWork, names: Names, state: StateVariable): boolean {
+  const loose = [...component.syntax.bindingFor].flatMap(([binding, { control, value, expression }]) => (control === true && isLoose(binding) ? [value ?? expression] : []));
+  let found = false;
+  ownNodes(component.fn, (node) => {
+    const own = names.get(node)?.own;
+    if (own?.kind === "state" && own.state === state && !contains(component.fn.parameters[0] as Node, node)) found ||= !loose.some((place) => contains(place, node));
+    return undefined;
+  });
+  return found;
 }
 
 function nameOf(component: ComponentWork, names: Names, state: StateVariable): Node | undefined {
@@ -628,8 +658,11 @@ export function setPassive(work: Work): void {
     const follows = channels.filter(({ followed }) => followed !== undefined);
     component.idle = component.chosen && isIdle(component);
     if (component.idle) component.rootless = false;
-    component.passive = !component.idle && (component.core === undefined || component.chosen) && receives.length + takes.length + follows.length > 0 && states.every((state) => isLive(state) || follows.some(({ fields }) => fields.some((field) => field.state === state))) && follows.length === channels.length && component.syntax.provided.every(({ value }) => !holdsFunction(work, value)) && handlers.every(({ source, idle }) => source.kind === "given" || idle === true) && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, resources].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && listsIn(component).every(({ parts }) => parts.every(({ instance, hears }) => !instance && !hears));
-    if (!component.passive) continue;
+    // What it writes is called only where a use of it passes something.
+    const isOptional = placeOf(work, component.fn)?.gives === false;
+    component.passive = !component.idle && (component.core === undefined || component.chosen) && receives.length + takes.length + follows.length > 0 && states.every((state) => isLive(state) || follows.some(({ fields }) => fields.some((field) => field.state === state))) && follows.length === channels.length && component.syntax.provided.every(({ value, field }) => !holdsFunction(work, value) || (isOptional && !isHandlerName(field.name) && isFunctionLike(unwrap(value)))) && handlers.every(({ source, idle }) => source.kind === "given" || idle === true) && component.syntax.gives.every(({ attribute }) => (isOptional && !isHandlerName(jsxAttributeName(attribute))) || !handlerIn(attribute, work.functions).written) && [effects, clients, resources].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && listsIn(component).every(({ parts }) => parts.every(({ instance, hears }) => !instance && !hears));
+    // With a second source, an instance may run although the provider around it follows nothing.
+    if (!component.passive || receives.length + takes.length > 0 || follows.filter(({ kind }) => kind === "context").length > 1) continue;
     component.captures = component.captures.filter(({ slot, scope }) => scope !== "instance" || !channels.some(({ capture }) => capture === slot));
     for (const channel of channels) channel.capture = undefined;
   }

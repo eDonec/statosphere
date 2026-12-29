@@ -41,9 +41,9 @@ describe("a prop declared unknown", () => {
     }
   });
 
-  it("is refused in the provider where the field of a context is given what cannot travel", async () => {
+  it("may hold anything in a field of a context that the browser makes itself", async () => {
     const found = await built("provider", only(`${n} const own = $derived(new Date(n));`, "<Field.Provider value={{ held: own }}><Reader /></Field.Provider>"));
-    equal(found.some(({ at, message }) => at === "SS1131 src/pages/index.tsx" && /^The field `held` of `<Field\.Provider>` is given /.test(message)), true, JSON.stringify(found));
+    deepEqual(found, []);
   });
 
   it("stays unknown inside the component", async () => {

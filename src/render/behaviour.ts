@@ -17,7 +17,7 @@ export class BehaviourReference {
   }
 }
 
-export function $use(ctx: RenderContext, value: unknown, file: string, start: number, position: string, load?: string, onRoot = false): string {
+export function $use(ctx: RenderContext, value: unknown, file: string, start: number, position: string, load?: string, onRoot?: boolean): string {
   if (!(value instanceof BehaviourReference)) {
     const given = value === null ? "null" : typeof value;
     throw new Error(

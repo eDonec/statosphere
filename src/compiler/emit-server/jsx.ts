@@ -57,6 +57,8 @@ export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
 
 export interface ServerEmit {
   skeleton?: boolean;
+  // The callbacks of the rows whose templates are being written, which have no item to read.
+  itemless?: readonly Node[];
   readonly file: string;
   readonly out: Splice;
   readonly helpers: Set<string>;
@@ -82,6 +84,8 @@ export type Piece = string | (() => void);
 
 export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
+  // Whether what `after` gives may write the place of a `load`, which a behaviour in a spread takes over.
+  mayBePlace(opening: JsxTagged): boolean;
   // Writes the attributes of the live component that returns this tag as its root.
   core(opening: JsxTagged): (() => void) | undefined;
   // The ids and the attributes of the template that stands before what a component with no element of its own returns.
@@ -95,7 +99,6 @@ export interface LiveParts {
   isShared(attribute: JsxAttribute): boolean;
   isSettled(attribute: JsxAttribute): boolean;
   // Whether it gives a function under another name than `on*` that changes state, which the build does not call.
-  isOnlyClient(attribute: JsxAttribute): boolean;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   // The root of a form in which nothing is live, which carries the mark of a parent.
   isIdle(opening: JsxTagged): boolean;
@@ -114,6 +117,8 @@ export interface LiveParts {
   branch(expression: Node): Conditional | undefined;
   isInRow(conditional: Conditional): boolean;
   isBinding(expression: Node): boolean;
+  // Whether the child is given a function that the build calls with the value: always, or by this test.
+  calledAt(expression: Node): true | string | undefined;
   urlsOf(spread: Node): readonly { prop: string; text: string }[];
   // The marker of a side that is a component, and the highest marker inside a side.
   mark(marker: number, side: Node): readonly Piece[] | undefined;
@@ -401,6 +406,8 @@ function contentPieces(
   const isSpreadValue = spread !== undefined && valueElements.has(tag) && !isOverSpread;
   const takesChildren = spread !== undefined && (children.length === 0 || isSpreadValue);
   const written: Piece[] = takesChildren ? [] : pieces;
+  const after = e.live?.after(opening) ?? [];
+  const isBefore = spread !== undefined && !takesChildren && !(use !== undefined && own.includes(use)) && e.live?.mayBePlace(opening) === true;
   if (spread !== undefined) {
     const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || property === use || isWritten(property));
     const urls = given.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []));
@@ -411,6 +418,7 @@ function contentPieces(
       e.out.insert(`$url(${literal(prop.toLowerCase())}, ${text}, ${literal(tag)})`);
     });
     for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, later);
+    if (isBefore) later.push(...after);
     if (later.length > 0) uses.push(() => writeLater(e, later));
     if (takesChildren) {
       written.push(writeGiven, () => {
@@ -432,7 +440,7 @@ function contentPieces(
     }
   }
   if (spread === undefined) for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, written);
-  written.push(...(e.live?.after(opening) ?? []));
+  if (!isBefore) written.push(...after);
   if (use !== undefined && (spread === undefined || own.includes(use))) written.push(() => writeUse(e, opening, use));
   if (takesChildren) {
     pieces.push(() => {
@@ -758,10 +766,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
       const { written, functions } = handlerIn(attribute, e.functions);
       const given = attributeValue(attribute);
-      if (e.live?.isOnlyClient(attribute) === true) {
-        e.helpers.add("$only");
-        e.out.insert(`$only(${literal(jsxAttributeName(attribute))}, $file, ${positionOf(attribute)})`);
-      } else if (written) {
+      if (written) {
         e.helpers.add("$given");
         if (e.live?.isSettled(attribute) === true) {
           for (const found of functions) e.givenFor.add(found);
@@ -803,7 +808,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     ...(inRow ? { $own: () => e.out.insert('""') } : (core !== undefined ? { $own: core } : own !== undefined && { $own: writeOwn })),
     ...(fed !== undefined && { $got: () => e.out.insert(fed) }),
   });
-  if (sent !== 0) e.out.insert(`, $load ? undefined : ${sent}`);
+  if (sent !== 0) e.out.insert(`, ${sent}`);
   e.out.insert(")");
 }
 

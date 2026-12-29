@@ -162,6 +162,14 @@ export function ToneText() {
 }
 export const Toned = () => <ToneBox><ToneText /></ToneBox>;
 export const TonedLater = () => <ToneBox><ToneText load="idle" /></ToneBox>;
+export function Tones({ look }: { look: string }) {
+  return <section class={look}><ToneBox><ToneText /></ToneBox></section>;
+}
+export function Looks() {
+  let look = $state("a");
+  return <div onClick={() => (look = "b")}><Tones look={look} /></div>;
+}
+export const TonesLater = () => <Tones look="a" load="interact" />;
 export function Adder() {
   return <button class="adder" onClick={() => cart.count++}>add</button>;
 }

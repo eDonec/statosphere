@@ -1,9 +1,13 @@
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import ss2020, { type Held } from "../compiler/diagnostics/ss2020.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
+import ss2070 from "../compiler/diagnostics/ss2070.ts";
+import { $given, isDeclared } from "./handlers.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, type Part } from "./html.ts";
+import { givenAt } from "./serialize.ts";
 import { byteLength } from "./tokens.ts";
 
 export interface RenderContext {
@@ -39,7 +43,7 @@ export class Context {
 interface Provided {
   readonly context: Context;
   readonly value: unknown;
-  readonly load: string | undefined;
+  readonly root: Root | undefined;
   readonly outside: boolean;
   // Its value stays as the build wrote it, so the browser has no provider here.
   readonly still?: boolean;
@@ -67,6 +71,27 @@ export interface Outer {
   place(html: string, name: string): string;
 }
 
+// The root of a live component, and the ids of the late roots around it that start before it.
+export interface Root {
+  readonly id: string;
+  readonly load: string | undefined;
+  readonly waits: Set<string>;
+  readonly place?: Place;
+  // Whether it is a template before what the component writes, and no element around it.
+  isAnchor?: boolean;
+}
+
+// The place of a component that has a `load` and nothing to start itself. It is written only where something inside waits for it.
+interface Place {
+  readonly above: Root | undefined;
+  isUsed: boolean;
+}
+
+// What stands in a root with no element has nothing around it to find that root by, so it waits for what the root waits for.
+const waitedFor = (root: Root): readonly string[] => (root.isAnchor === true ? [...root.waits] : [root.id]);
+
+const isLate = (root: Root | undefined): root is Root => root !== undefined && (root.load !== undefined || root.waits.size > 0);
+
 // The row template that a component is written for: the lists around it, by their place in the source, and whether its new rows get ids.
 export interface Template {
   readonly lists: readonly string[];
@@ -76,16 +101,21 @@ export interface Template {
 class Frame implements RenderContext {
   readonly page: PageContext;
   readonly names: Names | undefined;
-  readonly load: string | undefined;
+  // The root that the markup rendered here belongs to, which a component changes when it writes its own.
+  root: Root | undefined;
+  readonly waits: Set<string>;
+  readonly inRow: boolean;
   readonly provided: Provided | undefined;
   readonly outer: Outer | undefined;
   readonly scopes: Scopes | undefined;
   readonly template: Template | undefined;
 
-  constructor(page: PageContext, names?: Names, load?: string, provided?: Provided, outer?: Outer, scopes?: Scopes, template?: Template) {
+  constructor(page: PageContext, names?: Names, root?: Root, provided?: Provided, outer?: Outer, scopes?: Scopes, template?: Template, waits = new Set<string>(), inRow = false) {
     this.page = page;
     this.names = names;
-    this.load = load;
+    this.root = root;
+    this.waits = waits;
+    this.inRow = inRow;
     this.provided = provided;
     this.outer = outer;
     this.scopes = scopes;
@@ -117,6 +147,8 @@ interface Captured {
   written: string;
 }
 
+const strategyOf = (load: string): string => load.replace(/:.*/s, load.startsWith("interact:") ? "-by" : "");
+
 class PageContext {
   readonly site: SiteInfo;
   readonly addresses: Addresses;
@@ -136,6 +168,9 @@ class PageContext {
   // The behaviours of the page, and whether one is on the root of a live component.
   readonly behaviours = new Set<string>();
   shared = false;
+  // Whether a root has a `load`, and whether another waits for one.
+  late = false;
+  nested = false;
   holes: Set<string> | undefined;
   readonly inline: { scripts: string[]; styles: string[] } = { scripts: [], styles: [] };
 
@@ -153,10 +188,16 @@ class PageContext {
     this.stylesheets.add(file);
   }
 
-  root(id: string, load: string | undefined, name: string, file: string): void {
+  root(id: string, load: string | undefined, name: string, file: string, waits = false): void {
     const component = this.components.get(id) ?? { loads: new Set(), name, file };
     this.shares(id);
-    component.loads.add(load?.replace(/:.*/s, "") ?? "eager");
+    component.loads.add(load === undefined ? (waits ? "within" : "eager") : strategyOf(load));
+    this.components.set(id, component);
+  }
+
+  place(id: string, load: string, name: string): void {
+    const component = this.components.get(id) ?? { loads: new Set(), name, file: "" };
+    component.loads.add(strategyOf(load));
     this.components.set(id, component);
   }
 
@@ -219,21 +260,87 @@ export const outerOf = (ctx: RenderContext): Outer | undefined => frameOf(ctx).o
 // Whether a live component returns the one that is written here.
 export const $inner = (ctx: RenderContext): boolean => outerOf(ctx) !== undefined;
 
-export function enter(ctx: RenderContext, name: string, load: string | undefined, outer?: Outer): RenderContext {
-  const { page, names, provided, scopes, template } = frameOf(ctx);
-  return new Frame(page, { name, above: names }, load, provided, outer, scopes, template);
+export function enter(ctx: RenderContext, name: string, load: string | undefined, outer?: Outer, inRow = false): RenderContext {
+  const { page, names, root, provided, scopes, template, waits } = frameOf(ctx);
+  const isEager = load === "eager" && outer === undefined;
+  if (load !== undefined && load !== "eager") page.late = true;
+  return new Frame(page, { name, above: names }, isEager ? undefined : root, provided, outer, scopes, template, outer === undefined ? undefined : waits, inRow);
 }
 
 function provide(ctx: RenderContext, given: Omit<Provided, "above">): RenderContext {
-  const { page, names, load, provided, scopes, template } = frameOf(ctx);
-  return new Frame(page, names, load, { ...given, above: provided }, undefined, scopes, template);
+  const { page, names, root, provided, scopes, template } = frameOf(ctx);
+  return new Frame(page, names, root, { ...given, above: provided }, undefined, scopes, template);
+}
+
+// Renders markup where it is placed, as part of the root of the one that wrote it.
+export function asWritten(ctx: RenderContext, author: RenderContext): RenderContext {
+  const { page, names, provided, scopes, template } = frameOf(ctx);
+  return new Frame(page, names, frameOf(author).root, provided, undefined, scopes, template);
+}
+
+// The ids that a root waits for: those its component reads from, and the late root its markup belongs to.
+export function waitsOf(ctx: RenderContext, isBehaviour: boolean): ReadonlySet<string> {
+  const { page, root, waits } = frameOf(ctx);
+  const all = isBehaviour ? new Set<string>() : waits;
+  if (isLate(root)) {
+    for (const id of waitedFor(root)) all.add(id);
+    if (root.place !== undefined) root.place.isUsed = true;
+  }
+  if (all.size > 0) page.nested = true;
+  return all;
+}
+
+// The ids that the root of the component itself waits for, asked before it is written or after.
+export function ownWaits(ctx: RenderContext): ReadonlySet<string> {
+  const { root, waits } = frameOf(ctx);
+  return root?.waits === waits ? waits : waitsOf(ctx, false);
+}
+
+export function ownRoot(ctx: RenderContext, id: string, load: string | undefined): void {
+  const frame = frameOf(ctx);
+  ownWaits(ctx);
+  frame.root = { id, load, waits: frame.waits };
+}
+
+const placeToken = "\uE000w\uE001";
+
+export function $late(ctx: RenderContext, id: string, load: string | undefined, own: string | undefined): string {
+  if (load === undefined || own !== undefined) return "";
+  const frame = frameOf(ctx);
+  frame.root = { id: `-${id}`, load, waits: frame.waits, place: { above: frame.root, isUsed: false } };
+  return placeToken;
+}
+
+// Whether what is written in a component may start before the live root around it, because that one fails to.
+export const mayStartAlone = (ctx: RenderContext): boolean => isLate(frameOf(ctx).root);
+
+// A behaviour on the element of such a component is its script, and takes the place over.
+export function takePlace(ctx: RenderContext, id: string, load: string | undefined): string | undefined {
+  const frame = frameOf(ctx);
+  const { root } = frame;
+  if (root?.place === undefined || root.waits !== frame.waits) return undefined;
+  frame.root = root.place.above;
+  waitsOf(ctx, false);
+  frame.root = { id, load: load ?? root.load, waits: frame.waits };
+  return load ?? root.load;
+}
+
+export function settlePlace(ctx: RenderContext, html: string, write: (root: Root, waits: ReadonlySet<string>) => string): string {
+  if (!html.includes(placeToken)) return html;
+  const frame = frameOf(ctx);
+  const { root } = frame;
+  if (root?.place?.isUsed !== true) return html.replace(placeToken, "");
+  frame.root = root.place.above;
+  const waits = waitsOf(ctx, false);
+  frame.root = root;
+  return html.replace(placeToken, () => write(root, waits));
 }
 
 export const templateOf = (ctx: RenderContext): Template | undefined => frameOf(ctx).template;
 
 export function inTemplate(ctx: RenderContext, template: Template): RenderContext {
-  const { page, names, load, provided, scopes } = frameOf(ctx);
-  return new Frame(page, names, load, provided, undefined, scopes, template);
+  const { page, names, root, provided, scopes } = frameOf(ctx);
+  return new Frame(page, names, root, provided, undefined, scopes, template);
 }
 
 function contextOf(value: unknown, what: string, file: string, position: string): Context {
@@ -248,14 +355,14 @@ export function $x(name: string, id: string | undefined, ...fallback: readonly u
 
 export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string, still = false): Part {
   const provided = contextOf(context, "What stands before `.Provider`", file, position);
-  const { load } = frameOf(ctx);
+  const { root } = frameOf(ctx);
   if (typeof html === "string") return html;
-  return (at, out) => add(html, provide(at, { context: provided, value, load, outside: false, still }), out);
+  return (at, out) => add(html, provide(at, { context: provided, value, root, outside: false, still }), out);
 }
 
 export function $o(contexts: readonly Context[], { html }: Html): Html {
   if (typeof html === "string") return new Html(html);
-  return new Html((at, out) => add(html, contexts.reduce((ctx, context) => provide(ctx, { context, value: undefined, load: undefined, outside: true }), at), out));
+  return new Html((at, out) => add(html, contexts.reduce((ctx, context) => provide(ctx, { context, value: undefined, root: undefined, outside: true }), at), out));
 }
 
 function isOpen({ scopes, provided }: Frame, id: string): boolean {
@@ -271,10 +378,11 @@ export function $anchor(names: string | undefined, attributes: Html, { html }: H
   const ids = names.split(" ");
   return new Html((at, out) => {
     const frame = frameOf(at);
-    const { page, names, load, provided, scopes, template } = frame;
+    const { page, names, root, provided, scopes, template } = frame;
+    if (root?.waits === frame.waits) root.isAnchor = true;
     const again = ids.filter((id) => isOpen(frame, id));
     add(["<template", attributes.html, "></template>"], at, out);
-    add(html, new Frame(page, names, load, provided, undefined, { ids, above: scopes }, template), out);
+    add(html, new Frame(page, names, root, provided, undefined, { ids, above: scopes }, template), out);
     if (again.length > 0) add(`<template data-x="${again.map((id) => `/${id}`).join(" ")}"></template>`, at, out);
   });
 }
@@ -291,15 +399,54 @@ export function $rests(ctx: RenderContext, context: Context): boolean {
   return found === undefined || found.outside || found.still === true;
 }
 
+// The script reads a field that is a function, and this instance has no provider to take one from.
+export function $plain(ctx: RenderContext, value: unknown, file: string, start: number, context: string, field: string, place: string): unknown {
+  if (typeof value !== "function") return value;
+  const args = ["a function", "", nameIn(ctx), undefined, { component: nameIn(ctx), context, field, place }] as const;
+  reportOnce(ctx, { file, start, end: start, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  return null;
+}
+
+// A member of a module object that the browser calls as well, given by one of these names.
+export function $member<Value>(ctx: RenderContext, value: Value, names: readonly (readonly [unknown, ...string[]])[], file: string, start: number, end: number, text: string, tag: string, prop: string): Value {
+  if (typeof value !== "function" || names.some((name) => isDeclared(value, name))) return value;
+  const args = ["a function", "", undefined, undefined, undefined, { text, tag, prop }] as const;
+  reportOnce(ctx, { file, start, end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  return value;
+}
+
+// Leaves out a function that a use gives in an object, which the browser would call and does not have.
+export function $loose<Value>(ctx: RenderContext, value: Value, base: unknown, held: Held, file: string, start: number, end: number): Value {
+  const { props, spread } = held;
+  const at = spread ? (value as Record<string, unknown> | undefined) : { [props[0] as string]: value };
+  const found = props.filter((prop) => typeof at?.[prop] === "function" && at[prop] !== $given);
+  if (found.length === 0) return value;
+  const place = givenAt(spread ? value : base);
+  const args = ["a function", "", nameIn(ctx), undefined, undefined, undefined, { ...held, prop: found[0] as string }] as const;
+  reportOnce(ctx, { file: place?.[0] ?? file, start: place?.[1] ?? start, end: place?.[1] ?? end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  return (spread ? { ...at, ...Object.fromEntries(found.map((prop) => [prop, undefined])) } : undefined) as Value;
+}
+
+// A use gives a function that only the build can call, and what the function takes changes in the browser.
+export function $both(ctx: RenderContext, file: string, start: number, end: number, prop: string, reads: string): never {
+  const names: string[] = [];
+  for (let at = frameOf(ctx).names; at !== undefined; at = at.above) names.unshift(at.name);
+  const args = [names, prop, reads] as const;
+  throw new RenderProblem({ file, start, end, code: ss2070.code, severity: ss2070.severity, message: ss2070.message(...args), fix: ss2070.fix(...args) });
+}
+
 export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string): unknown {
   const wanted = contextOf(context, "The argument of `$use`", file, position);
   const frame = frameOf(ctx);
   const found = providerOf(ctx, wanted);
   const at = { file, start, end };
   if (found !== undefined && !found.outside) {
-    if (wanted.id !== undefined && found.load !== undefined && found.still !== true) {
-      const args = [frame.names?.name ?? "A component", wanted.name, found.load.startsWith("media:") ? `load={{ media: "${found.load.slice(6)}" }}` : `load="${found.load}"`] as const;
-      reportOnce(ctx, { ...at, code: ss2030.code, severity: ss2030.severity, message: ss2030.message(...args), fix: ss2030.fix(...args) });
+    const { root } = found;
+    if (wanted.id !== undefined && isLate(root) && found.still !== true) {
+      const args = [frame.names?.name ?? "A component", wanted.name] as const;
+      const ids = waitedFor(root);
+      if (!frame.inRow) for (const id of ids) frame.waits.add(id);
+      else if (frame.root !== root && !ids.every((id) => frame.root?.waits.has(id) === true)) reportOnce(ctx, { ...at, code: ss2030.code, severity: ss2030.severity, message: ss2030.message(...args), fix: ss2030.fix(...args) });
     }
     return found.value;
   }
@@ -370,6 +517,7 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
       components: components.flatMap(([id, { loads }]) => [...loads].sort(compare).map((load) => ({ id, load }))),
       branches: page.branches,
       shared: page.shared,
+      nested: page.nested,
       stylesheets: [...page.stylesheets].sort(compare),
       head: resolve(head),
       reflected: [...page.reflected].sort(compare),

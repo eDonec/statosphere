@@ -1,9 +1,9 @@
 export { $a, $u, $url } from "./attributes.ts";
 export { $use, BehaviourReference } from "./behaviour.ts";
 export { $b } from "./branch.ts";
-export { $anchor, $f, $get, $inner, $o, $p, $rests, $x, createContext, finish, type RenderContext } from "./context.ts";
+export { $anchor, $both, $f, $get, $inner, $late, $loose, $member, $o, $p, $plain, $rests, $x, createContext, finish, type RenderContext } from "./context.ts";
 export { $select, $textarea } from "./controls.ts";
-export { $given, $gives, $only, $takes } from "./handlers.ts";
+export { $given, $gives, $keep, $kept, $takes } from "./handlers.ts";
 export { $head } from "./head.ts";
 export { $apart, $at, $bare, $e, $h, $held, $j, $k, $lost, $m, $n, $named, $nl, $r, $t, $which, $y, Html, type Part, write } from "./html.ts";
 export { $list, $row, $rows } from "./list.ts";

@@ -34,6 +34,16 @@ export function Shown({ keep }: { keep: Off }) {
   let all = $state(true);
   return <div class="shown"><button type="button" onClick={() => (all = !all)}>all</button><ul>{built.filter((day) => all || keep(day)).map((day) => <li key={day}>{day}</li>)}</ul></div>;
 }
+export function Both({ textOf }: { textOf: (n: number) => string }) {
+  let said = $state("-");
+  return <p class="both"><button type="button" onClick={() => (said = textOf(1))}>{said}</button><b>{textOf(2)}</b></p>;
+}
+export function Plain({ textOf }: { textOf: (n: number) => string }) {
+  return <p class="plain">{textOf(3)}</p>;
+}
+export function Pair({ textOf }: { textOf: (n: number) => string }) {
+  return <div class="pair"><Both textOf={textOf} /><Plain textOf={textOf} /></div>;
+}
 export function Ask({ choose }: { choose: (word: string) => string }) {
   let said = $state("-");
   return <button type="button" class="ask" onClick={() => (said = choose("yes"))}>{said}</button>;
@@ -53,12 +63,13 @@ export function Row({ word, format }: { word: string; format: (word: string) => 
 }
 `,
   "src/components/app.tsx": `import { isLate } from "../late.ts";
-import { Around, Ask, Day, Days, List, Mid, Row, Said, Shown, Watch } from "./days.tsx";
+import { Around, Ask, Both, Day, Days, List, Mid, Pair, Plain, Row, Said, Shown, Watch } from "./days.tsx";
 export function App() {
   let last = $state(2);
   let answer = $state("none");
   let more = $state(false);
   let words = $state(["a"]);
+  const named = (n: number): string => \`named \${n}-\${last}\`;
   return (
     <section>
       <button type="button" class="last" onClick={() => (last += 1)}>{last}</button>
@@ -70,7 +81,13 @@ export function App() {
       <Watch format={(n) => \`\${n}/\${last}\`} />
       <List keep={(day) => day <= last} />
       <Shown keep={(day) => day <= last} />
-      <Ask choose={(word) => { answer = word; return word.toUpperCase(); }} />
+      <Ask choose={(word) => word.toUpperCase() + last} />
+      <button type="button" class="answer" onClick={() => (answer = named(0))}>answer</button>
+      <Both textOf={(n) => \`\${n}-\${last}\`} />
+      <Both textOf={named} />
+      <Plain textOf={(n) => \`\${n}-\${last}\`} />
+      <Plain textOf={named} />
+      <Pair textOf={(n) => \`pair \${n}-\${last}\`} />
       <output>{answer}</output>
       <Around disabled={(day) => day > last}><Day day={2} /></Around>
       <button type="button" class="more" onClick={() => (more = !more)}>more</button>
@@ -111,6 +128,10 @@ const isOff = (on: Page, name: string, off: boolean) => expect(on.locator(`.${na
 async function drive(on: Page): Promise<void> {
   const next = (name: string) => on.locator(`.${name} button`).first().click();
   await expect(on).toHaveTitle("1/2");
+  await expect(on.locator(".plain")).toHaveText(["3-2", "named 3-2", "pair 3-2"]);
+  await expect(on.locator(".both b")).toHaveText(["2-2", "named 2-2", "pair 2-2"]);
+  for (const button of await on.locator(".both button").all()) await button.click();
+  await expect(on.locator(".both button")).toHaveText(["1-2", "named 1-2", "pair 1-2"]);
   for (const [name, off] of [["own", false], ["value", true], ["none", false], ["mid", false]] as const) await isOff(on, name, off);
   for (const name of ["own", "value", "none", "mid"]) {
     await next(name);
@@ -151,9 +172,15 @@ async function drive(on: Page): Promise<void> {
   await expect(on.locator(".day")).toBeEnabled();
   await expect(on.locator(".row")).toHaveText(["a", "bb3"]);
 
+  await expect(on.locator(".plain")).toHaveText(["3-3", "named 3-3", "pair 3-3"]);
+  await expect(on.locator(".both b")).toHaveText(["2-3", "named 2-3", "pair 2-3"]);
+  await expect(on.locator(".both button")).toHaveText(["1-2", "named 1-2", "pair 1-2"]);
+  for (const button of await on.locator(".both button").all()) await button.click();
+  await expect(on.locator(".both button")).toHaveText(["1-3", "named 1-3", "pair 1-3"]);
   await on.locator(".ask").click();
-  await expect(on.locator(".ask")).toHaveText("YES");
-  await expect(on.locator("output")).toHaveText("yes");
+  await expect(on.locator(".ask")).toHaveText("YES3");
+  await on.locator(".answer").click();
+  await expect(on.locator("output")).toHaveText("named 0-3");
   expect(problems).toEqual([]);
 }
 

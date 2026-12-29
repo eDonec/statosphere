@@ -17,7 +17,13 @@ import {
   type Identifier,
   identifiersIn,
   isAwaitExpression,
+  isBinaryExpression,
   isElementAccessExpression,
+  isExportSpecifier,
+  isEnumDeclaration,
+  exportsOf,
+  declarationIn,
+  ranExports,
   isCallExpression,
   isIdentifier,
   isImportDeclaration,
@@ -48,12 +54,15 @@ import {
   runeOf,
   isHandlerName,
   isHandlerProp,
+  wrapped,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
 import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes, placeOf } from "./components.ts";
+import { type Change, changedAtLoad, changeOf, type Changes, changeWithin } from "./changed.ts";
 import { givenTo } from "./live-props.ts";
+import { isTested } from "./facts.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import {
   attempt,
@@ -73,7 +82,7 @@ import { fieldsOfItems, holdsIsland, namesOfSource } from "./lists.ts";
 import type { ChannelWork } from "./shared.ts";
 import { declaresStore } from "./stores.ts";
 import { innerLoop } from "./markers.ts";
-import type { Capture, ComponentModel, Range, Shape, StateVariable } from "./model.ts";
+import type { Capture, ComponentModel, LeftOut, Range, Shape, StateVariable } from "./model.ts";
 
 export function iterationCaptures(component: ComponentModel, marker: number): Capture[] {
   return component.captures.filter((c) => c.scope === "iteration" && c.element === marker).sort((a, b) => a.slot - b.slot);
@@ -271,7 +280,7 @@ interface Declared {
 }
 
 // With `module`, module-scope declarations are followed too.
-function declaredAt(component: ComponentWork, start: number, module?: Work): Declared | undefined {
+export function declaredAt(component: ComponentWork, start: number, module?: Work): Declared | undefined {
   let found: VariableDeclaration | undefined;
   const visit = (node: Node): boolean | undefined => {
     if (found !== undefined) return false;
@@ -510,6 +519,50 @@ function builtSources(work: Work, component: ComponentWork, names: Names, source
   });
 }
 
+// `const own = id ?? $id()` runs again in the browser, which has no ids to give.
+function idsIn(work: Work, component: ComponentWork): Found[] {
+  return component.derived.filter(({ declaration, reads }) => work.derive.has(declaration.start) && reads.length > 0).flatMap((derived) => {
+    const calls: Node[] = [];
+    walk(component.syntax.derivedCalls.get(derived)?.arguments[0] as Node, (node) => {
+      if (isFunctionLike(node)) return false;
+      if (runeOf(node) === "$id") calls.push(node);
+      return undefined;
+    });
+    return calls.map((node): Found => {
+      const range = rangeOf(node);
+      return { first: range.start, node, capture: { scope: "instance", element: undefined, expression: range, reads: [range], offset: range.start, shape: "general", pick: undefined, optional: false, built: true, id: true } };
+    });
+  });
+}
+
+// Whether the build called the function that a use gives, or the browser writes the text.
+function writtenIn(component: ComponentWork): Found[] {
+  return component.syntax.bindings.flatMap(({ written }): Found[] => {
+    if (written === undefined) return [];
+    const range = rangeOf(written.test);
+    return [{ first: range.start, node: undefined, capture: { scope: "instance", element: undefined, expression: range, reads: [], offset: range.start, shape: "general", pick: undefined, optional: false, built: true, written: written.side } }];
+  });
+}
+
+// A context that is followed has its provider in its name, so what else the browser asks of it is written by the build: whether it is there at all, and a field that nothing follows.
+function askedOf(asked: readonly Identifier[]): Found[] {
+  const groups = new Map<string, Node[]>();
+  for (const id of asked) {
+    const text = isTested(id) ? `${id.text} && 1` : `${id.text} ? ${id.text}.${(wrapped(id).parent as PropertyAccessExpression).name.text} : null`;
+    groups.set(text, [...(groups.get(text) ?? []), isTested(id) ? id : wrapped(id).parent]);
+  }
+  return [...groups].map(([text, nodes]): Found => {
+    const [node] = nodes as [Node];
+    const range = rangeOf(node);
+    const isField = isPropertyAccessExpression(node);
+    const isExact = nodes.some((read) => {
+      const { parent } = wrapped(read);
+      return isBinaryExpression(parent) && [SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind);
+    });
+    return { first: range.start, node: isField ? node : undefined, capture: { scope: "instance", element: undefined, expression: range, reads: nodes.map(rangeOf), offset: range.start, shape: "general", pick: undefined, optional: !isField && isExact, built: true, text } };
+  });
+}
+
 // Client code that reads the array behind a source the build cuts would get a second copy of it, with the rows left out.
 function checkPartialRead(work: Work, names: Names, partial: readonly Identifier[], id: Identifier): void {
   const name = names.get(id);
@@ -542,13 +595,38 @@ function checkPartialRead(work: Work, names: Names, partial: readonly Identifier
   }
 }
 
+// The build gives out the ids, so a call in code of the browser has nothing to answer it.
+function reportClientIds(work: Work, component: ComponentWork): void {
+  const { bindings, initials } = component.syntax;
+  const starts = work.input.part === undefined ? [] : [...initials.values()];
+  ownNodes(component.fn, (node) => {
+    if (runeOf(node) !== "$id" || failedIn(component, node)) return undefined;
+    if (idsIn(work, component).some((found) => found.node === node)) return undefined;
+    if (!isClientRegion(component, regionOf(component, node), node) && !starts.some((start) => contains(start, node))) return undefined;
+    const inRow = bindings.some(({ clientList }) => clientList?.site !== undefined && contains(clientList.site, node));
+    reportForm(
+      work,
+      node,
+      inRow ? "`$id()` in a row of a client list" : "`$id()` in code that runs in the browser",
+      "The ids are given out by the build, and the browser has no `$id`.",
+      inRow
+        ? "Make the row, or the element that needs the id, a component of its own with `const id = $id();` in its body. Each new row then gets its own id."
+        : "Write `const id = $id();` in the body of the component and use `id` here.",
+      work.input.part,
+    );
+    return undefined;
+  });
+}
+
 function componentCaptures(work: Work, component: ComponentWork, names: Names, bundled: Identifier[]): void {
   const { syntax } = component;
   for (const { fn, client } of syntax.bodyFunctions) if (client) reportJsx(work, component, fn);
+  reportClientIds(work, component);
   const root = syntax.rootElement as HostElement;
   const instance = new Map<number, Read[]>();
   const iteration = new Map<Node, Map<number, Read[]>>();
   const secrets = new Set<number>();
+  const asked: Identifier[] = [];
   const sources = [...new Set(syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [list.source])))];
   const plain = sources.flatMap((source) => {
     let base = source;
@@ -594,6 +672,13 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       }
       continue;
     }
+    if (name.class === "instance" && syntax.consumers.has(key) && component.channels.some(({ kind, name: read }) => kind === "context" && read === id.text)) {
+      const around = wrapped(id).parent;
+      if (isTested(id) || (isPropertyAccessExpression(around) && (around.expression !== id || isCallee(around)))) {
+        asked.push(id);
+        continue;
+      }
+    }
     if (name.class !== "iteration") {
       const source = sources.includes(chain) ? { items: fieldsOfItems(work, component, names, chain) } : undefined;
       addGrouped(instance, key, { id, chain, path, key: computed, ...(source && { source }) });
@@ -624,7 +709,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     }
   }
 
-  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built)];
+  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built), ...idsIn(work, component), ...writtenIn(component), ...askedOf(asked)];
   for (const [state, argument] of syntax.initials) {
     if (isLiteralInitialiser(argument) || isUndefined(names, argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
     const variable = envIn(component, names, argument, new Set());
@@ -691,7 +776,11 @@ export const holdsAwait = (root: Node): boolean => awaitIn(root) !== undefined;
 interface Step {
   statement: Statement;
   read: { id: Identifier; origin: Identifier } | undefined;
+  // What an export that none reads leads here by.
+  via?: string;
 }
+
+type Reason = Pick<LeftOut, "reason" | "movable" | "changed">;
 
 function isStatosphere(specifier: string): boolean {
   return specifier === "statosphere" || (specifier.startsWith("statosphere/") && specifier !== "statosphere/mount");
@@ -702,13 +791,25 @@ function noteRead(work: Work, statement: Statement, { text }: Identifier): void 
   if (isImportDeclaration(statement) && !clientReads.includes(text)) clientReads.push(text);
 }
 
-function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): boolean {
+// Marks what client code reads with what that reads in turn. Of an export that none reads it says why the client variant cannot have it.
+function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[], changes: Changes): Reason | undefined {
+  const reported = new Set<Change>();
+  const refuseChanged = (change: Change, { text }: Identifier, origin: Identifier, statement: Statement): void => {
+    if (!reported.has(change)) reportAt(work, ss1134, origin, "", undefined, false, work.input.part, { ...change, name: text, imported: isImportDeclaration(statement) });
+    reported.add(change);
+  };
   for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
-    const { statement, read } = next;
+    const { statement, read, via } = next;
+    const because = (reason: string, movable = true): Reason => ({ reason: via === undefined ? reason : `reads \`${via}\`, which ${reason}`, movable });
+    const change = read && changeOf(changes, names, read.id);
+    if (read !== undefined && change !== undefined) {
+      refuseChanged(change, read.id, read.origin, statement);
+      continue;
+    }
     if (marked.has(statement)) continue;
     marked.add(statement);
     if (isImportDeclaration(statement)) {
-      if (read === undefined) return false;
+      if (read === undefined) return because("is imported");
       const specifier = isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : "";
       const isKnown = work.diagnostics.some(({ code, start }) => code === "SS1031" && start === read.origin.getStart());
       if (isStatosphere(specifier) && !isKnown) {
@@ -724,55 +825,81 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
       continue;
     }
     if (holdsAwait(statement)) {
-      if (read === undefined) return false;
+      if (read === undefined) return because("is computed with `await`", false);
       reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value computed with \`await\`,`, undefined, false, work.input.part);
       continue;
     }
     if (holdsJsx(statement)) {
-      if (read === undefined) return false;
+      if (read === undefined) return because("holds JSX", false);
       reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope declaration that holds JSX`, undefined, true, work.input.part);
       continue;
     }
-    if (read === undefined && callsAtLoad(statement) && !declaresStore(work, statement)) return false;
+    if (read === undefined && callsAtLoad(statement) && !declaresStore(work, statement)) return because("is made by a call as the module loads");
     for (const inner of identifiersIn(statement)) {
       const name = names.get(inner);
       const site = name?.declaration?.start;
       if (name?.class === "node") {
-        if (read === undefined) return false;
+        if (read === undefined) return because(`reads ${nodeName(work, inner, name)}`, false);
         reportAt(work, ss1134, read.origin, `\`${read.id.text}\`, a module-scope value that reads ${nodeName(work, inner, name)},`, undefined, false, work.input.part);
         break;
       }
-      if (name?.class !== "bundled" || site === undefined) continue;
-      if (statement.getStart() <= site && site < statement.end) continue;
+      const seen = changeOf(changes, names, inner);
+      if (read === undefined && seen !== undefined) return { ...because(`reads \`${inner.text}\`, which ${changedBy(seen)}`), changed: true };
+      if (name?.class !== "bundled" || site === undefined || (statement.getStart() <= site && site < statement.end)) {
+        // A function that reads its own property.
+        if (read !== undefined && seen !== undefined) refuseChanged(seen, inner, read.origin, statement);
+        continue;
+      }
       const target = topStatementAt(work, site);
       if (target === undefined) continue;
       if (read !== undefined) noteRead(work, target, inner);
-      queue.push({ statement: target, read: read && { id: inner, origin: read.origin } });
+      queue.push({ statement: target, read: read && { id: inner, origin: read.origin }, via: via ?? inner.text });
     }
   }
-  return true;
+  return undefined;
 }
 
-function markExport(work: Work, names: Names, marked: Set<Statement>, statement: Statement): boolean {
-  if (marked.has(statement)) return true;
+const changedBy = ({ text, line }: Change): string => (text.includes("`") ? `is changed in line ${line} as the module loads` : `is changed by \`${text}\` in line ${line} as the module loads`);
+
+function markExport(work: Work, names: Names, marked: Set<Statement>, statement: Statement, changes: Changes): Reason | undefined {
+  if (marked.has(statement)) return undefined;
   const trial = new Set<Statement>();
-  if (!mark(work, names, trial, [{ statement, read: undefined }])) return false;
-  for (const kept of trial) marked.add(kept);
-  return true;
+  const reason = mark(work, names, trial, [{ statement, read: undefined }], changes);
+  if (reason === undefined) for (const kept of trial) marked.add(kept);
+  return reason;
 }
 
-function reachExports(work: Work, names: Names, marked: Set<Statement>): void {
+function reachExports(work: Work, names: Names, marked: Set<Statement>, changes: Changes): void {
   const { tree } = work.input;
+  const { leftOut } = work.module;
   const exports = moduleExports(tree);
-  for (const statement of exports.declarations) markExport(work, names, marked, statement);
+  const leave = (name: string, at: Node, reason: Reason): void => {
+    leftOut.push({ name, line: tree.text.slice(0, at.getStart()).split("\n").length, ...reason });
+  };
+  const changeIn = (declaration: Statement, name: string): Reason | undefined => {
+    const own = changeWithin(changes, declarationIn(declaration, name) ?? declaration);
+    return own && { reason: changedBy(own), movable: true, changed: true };
+  };
+  for (const statement of exports.declarations) {
+    const reason = markExport(work, names, marked, statement, changes);
+    for (const { name, local } of exportsOf(statement)) {
+      const found = changeIn(statement, local) ?? reason;
+      if (found !== undefined) leave(name, statement, found);
+    }
+  }
   for (const { statement, specifiers } of exports.lists) {
-    const kept = specifiers.filter(({ local }) => {
+    const kept = specifiers.filter(({ local, node }) => {
       const declaration = tree.statements.find((s) => topLevelNames(s).includes(local));
-      return declaration !== undefined && markExport(work, names, marked, declaration);
+      if (declaration === undefined) return false;
+      const reason = markExport(work, names, marked, declaration, changes);
+      const found = changeIn(declaration, local) ?? reason;
+      if (found !== undefined && (!isImportDeclaration(declaration) || found.changed)) leave(isExportSpecifier(node) ? node.name.text : local, declaration, found);
+      return reason === undefined;
     });
     if (kept.length === specifiers.length) marked.add(statement);
     else if (kept.length > 0) work.module.clientExports.push(kept.map(({ node }) => rangeOf(node)));
   }
+  for (const { name, node } of ranExports(tree)) leave(name, node, { reason: isEnumDeclaration(node) ? "is an `enum`" : "is a `namespace`", movable: true });
 }
 
 function storeSteps(work: Work): Step[] {
@@ -785,7 +912,7 @@ function storeSteps(work: Work): Step[] {
 
 export function reachStores(work: Work, names: Names): void {
   if (holdsJsx(work.input.tree)) reach(work, names, []);
-  else mark(work, names, new Set(), storeSteps(work));
+  else mark(work, names, new Set(), storeSteps(work), new Map());
 }
 
 function reach(work: Work, names: Names, start: readonly Identifier[]): void {
@@ -800,7 +927,8 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
   }
   const { part } = work.input;
   if (part === undefined) queue.push(...storeSteps(work));
-  mark(work, names, marked, queue);
+  const changes = changedAtLoad(work, names);
+  mark(work, names, marked, queue, changes);
   if (part !== undefined) {
     const store = [...marked].find((statement) => declaresStore(work, statement));
     if (store !== undefined) {
@@ -814,10 +942,10 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
     }
     const changed = identifiersIn(work.input.tree).find((id) => {
       const at = names.get(id)?.declaration?.start;
-      return at !== undefined && isChanged(id) && [...marked].some((statement) => !isImportDeclaration(statement) && statement.getStart() <= at && at < statement.end && topLevelNames(statement).includes(id.text));
+      return at !== undefined && !changes.has(at) && isChanged(id) && [...marked].some((statement) => !isImportDeclaration(statement) && statement.getStart() <= at && at < statement.end && topLevelNames(statement).includes(id.text));
     });
     if (changed !== undefined) reportForm(work, changed, `A change of \`${changed.text}\`, a module-scope value that the component \`${part}\`, which a client-list row uses, also reads and that has to move to a module of its own,`, "The code of the row is built apart from this module, so each of the two would have a copy that the other does not see.", `Write \`export const ${changed.text} = …;\` in a new module and import it here, or make it a \`$store\` there if the page follows it.`);
-  } else reachExports(work, names, marked);
+  } else reachExports(work, names, marked, changes);
   const sorted = [...marked].sort((a, b) => a.getStart() - b.getStart());
   work.module.clientImports = sorted.filter(isImportDeclaration).map(rangeOf);
   work.module.clientScope = sorted.filter((statement) => !isImportDeclaration(statement)).map(rangeOf);
@@ -991,6 +1119,11 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         capture.optional = true;
         continue;
       }
+      if (capture.scope === "instance" && type !== undefined && isContextField(node) && queries.open(type)) {
+        capture.optional = true;
+        component.syntax.unbounded = true;
+        continue;
+      }
       const received = component.receives.find(({ state }) => state !== undefined && component.syntax.initials.get(state) === node)?.prop;
       const named = received ?? (capture.scope === "instance" ? propAt(node) : undefined);
       const open = type !== undefined && named !== undefined && queries.open(type, genericProps(component.fn).includes(named)) ? named : undefined;
@@ -1024,10 +1157,13 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         }
         const chain = tree.text.slice(found.getStart(), found.end);
         if (verdict === "promise") reportAt(work, ss1002, found, chain);
-        else if (verdict === "html") reportAt(work, ss1003, found, chain);
+        else if (verdict === "html") {
+          const { path = "" } = queries.obstacle(type, true) ?? {};
+          reportAt(work, ss1003, found, chain, path);
+        }
         else {
-          const { path = "", type: inner = undefined } = queries.obstacle(type, true) ?? {};
-          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), queries.callable(type) ? contextBehind(found) : undefined);
+          const { path = "", type: inner = undefined, kind = undefined } = queries.obstacle(type, true) ?? {};
+          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind, contextBehind(found));
         }
       }
     }

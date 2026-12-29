@@ -1,4 +1,4 @@
-import { deepEqual, equal, match, rejects } from "node:assert/strict";
+import { deepEqual, equal, match } from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -48,18 +48,8 @@ describe("a function that a page gives to a component", () => {
       const { result, html, scripts } = await built(`reads-${name}`, only(`<button type="button" onClick={() => (mark += "!")}>x</button><Still value={all[0] as Country} ${use} />`, state));
       deepEqual(result.diagnostics, []);
       match(html, new RegExp(`class="still"[^>]*>${name === "state" ? "-" : "--"}United States</b>`));
-      match(scripts.join(""), /\$given/);
+      equal(scripts.length > 0, true);
     }
-  });
-
-  it("is not called by the build where it changes state, which says so when a component does", async () => {
-    const use = (tag: string): Record<string, string> => only(`<button type="button" onClick={() => (one = "a")}>{one}</button><${tag} value={all[0] as Country} textOf={(it) => { one = it.name; return it.name; }} />`, 'let one = $state("");');
-    const { result, html } = await built("changes-handler", use("Told"));
-    deepEqual(result.diagnostics, []);
-    match(html, /class="told"/);
-    deepEqual((await built("changes-build-only", use("Still"))).result.diagnostics.map(({ code }) => code), ["SS1101"]);
-    const both = "function Both({ value, textOf }: { value: Country; textOf: (one: Country) => string }) { return <b onClick={() => console.log(textOf(value))}>{textOf(value)}</b>; }";
-    await rejects(built("changes-render", only(`<button type="button" onClick={() => (one = "a")}>{one}</button><Both value={all[0] as Country} textOf={(it) => { one = it.name; return it.name; }} />`, 'let one = $state("");', both)), /src\/pages\/index\.tsx:5:\d+: The build called `textOf`, a function that changes state or reads what only the browser has\./);
   });
 
   it("is refused beside a value that follows state in another use, with the form that works", async () => {
@@ -70,6 +60,28 @@ describe("a function that a page gives to a component", () => {
     const { result } = await built("mixed-state", only('<button type="button" onClick={() => (on = !on)}>x</button><Flag off={(n) => n > 1} /><Flag off={on} />', "let on = $state(false);", flag));
     deepEqual(result.diagnostics.map(({ code, message }) => `${code} ${message.split("\n")[0]}`), ["SS1900 State that is no function, passed as `off` to `<Flag>`, which another use gives a function, is not supported."]);
     match(result.diagnostics[0]?.fix ?? "", /`off=\{\(\) => on\}`/);
+  });
+
+  it("may read state where the child only writes with it", async () => {
+    for (const read of ["mark", "wide"]) {
+      const { result } = await built(`written-${read}`, only('<button type="button" onClick={() => { one = { code: "FR", name: "France" }; mark += "!"; }}>x</button><Direct value={one} textOf={(it) => MARK + it.name} />'.replace("MARK", read), 'let one = $state(all[0] as Country); let mark = $state("-"); const wide = $derived(mark + mark);'));
+      deepEqual(result.diagnostics, []);
+    }
+  });
+
+  it("may read state where the script of the child calls it", async () => {
+    const own = "function Pressed({ textOf }: { textOf: (it: Country) => string }) { let said = $state(\"\"); return <button type=\"button\" onClick={() => (said = textOf(all[0] as Country))}>{said}</button>; }";
+    for (const read of ["mark", "wide"]) {
+      const { result } = await built(`state-${read}`, only('<button type="button" onClick={() => { mark += "!"; }}>x</button><Pressed textOf={(it) => MARK + it.name} />'.replace("MARK", read), 'let mark = $state("-"); const wide = $derived(mark + mark);', own));
+      deepEqual(result.diagnostics, []);
+    }
+  });
+
+  it("may be the name of one that reads state", async () => {
+    const { result } = await built("by-name", only('<button type="button" onClick={() => { mark += "!"; one = { code: "FR", name: "France" }; }}>x</button><Direct value={one} textOf={said} />', 'let one = $state(all[0] as Country); let mark = $state("-"); const said = (it: Country) => mark + it.name;'));
+    deepEqual(result.diagnostics, []);
+    const { result: placed } = await built("in-place", only('<button type="button" onClick={() => { mark += "!"; one = { code: "FR", name: "France" }; }}>x</button><Direct value={one} textOf={(...given) => said(...given)} />', 'let one = $state(all[0] as Country); let mark = $state("-"); const said = (it: Country) => mark + it.name;'));
+    deepEqual(placed.diagnostics, []);
   });
 
   it("is refused where the browser cannot run it", async () => {

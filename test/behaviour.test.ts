@@ -221,7 +221,7 @@ describe("a behaviour in a spread", () => {
     assert.deepEqual(result.diagnostics, []);
     assert.match((texts["index.html"] ?? "").replace(/data-c="[a-z]{4,5}"/g, "data-c"), /<main><p data-c data-l="idle"><\/p><b data-c data-l="visible">x<\/b><i id="i">x<\/i><\/main>/);
     for (const [name, none] of [["none", '<p load="idle" {...{ id: "x" }} />'], ["removed", '<p use={bar} load="idle" {...{ use: undefined }}>x</p>']] as const) {
-      assert.match(await failure(`spread-load-${name}`, none), /^SS1210 src\/pages\/index\.tsx `load` is on the element `<p>`, which has no `use`/);
+      assert.match(await failure(`spread-load-${name}`, none), /^SS1210 src\/pages\/index\.tsx `load` is on the element `<p>`, and the spread beside it brought no `use` to this page/);
     }
   });
 
@@ -290,6 +290,14 @@ describe("what a build refuses in use and load", () => {
       await failure("behaviour-load", 'import spin from "../spin.client.ts";\nconst when = "later" as "idle";', "<p use={spin} load={when} />"),
       /src\/pages\/index\.tsx:4:30: The value of `load` is "later", which is not a load strategy\./,
     );
+  });
+
+  const first = (use: string, given: string): string => `import spin from "../spin.client.ts";\nfunction Leaf({ n }: { n: number }) {\n  let first = $state(n);\n  return <div title={String(n)}><p use={spin.with({ n: ${given} })}>x</p></div>;\n}\nfunction App() {\n  let n = $state(3);\n  return <section onClick={() => (n += 1)}>${use}</section>;\n}`;
+
+  test("a prop that follows state, where the first value of it is one of the build", async () => {
+    assert.equal(await failure("behaviour-follows", first("<Leaf n={n} />", "n"), "<App />"), "SS1900 src/pages/index.tsx");
+    assert.equal(await failure("behaviour-first", first("<Leaf n={n} />", "first"), "<App />"), "");
+    assert.equal(await failure("behaviour-late", first("{n > 3 && <Leaf n={n} />}", "first"), "<App />"), "SS1900 src/pages/index.tsx");
   });
 
   test("props JSON cannot hold", async () => {

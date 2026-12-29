@@ -1,19 +1,23 @@
 import { sideOf } from "../analyse/branches.ts";
-import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
+import type { ClientList, ComponentModel, GivenMember, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
 import { borrowsTemplate, hasInstances, listsIn } from "../analyse/rows.ts";
-import { isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
+import { contains, isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
 import { initialOf } from "../analyse/resource.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
+import { hasVariant } from "../reexports.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
   attributeValue,
   type CallExpression,
   type ComponentFunction,
   componentFunctions,
+  declarationAround,
+  identifiersIn,
   isAwaitExpression,
   isBlock,
   isCallExpression,
+  isCalledAtOnce,
   isComponentFunction,
   isExpressionStatement,
   isFunctionDeclaration,
@@ -35,15 +39,18 @@ import {
   runeOf,
   type SourceFile,
   headImportNames,
+  isVariableStatement,
+  objectsNamed,
   openStatements,
   importsTestHelpers,
+  unwrap,
   unwrapAll,
   walk,
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { isOwned, markerParts, maxSent, ownTest, parametersOf, rootPart, rootTest, sentBit, stillParameter, stillTest, writeOuter } from "./markers.ts";
+import { idName, isOwned, markerParts, maxSent, ownTest, parametersOf, rootPart, rootTest, sentBit, stillParameter, stillTest, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -132,7 +139,7 @@ function isFoundByMarker(component: ComponentModel, list: ClientList, marker: nu
   return isPassed(component, marker) || component.handlers.some(({ element, delegated }) => delegated && element === marker) || (marker !== list.root && sideOf(list, marker) !== marker);
 }
 
-function liveParts(components: readonly ComponentModel[], out: Splice, helpers: Set<string>, source: string, rowGives: readonly number[] = [], onlyClient: readonly number[] = []): LiveParts | undefined {
+function liveParts(components: readonly ComponentModel[], out: Splice, helpers: Set<string>, source: string, { rowGives, kept }: Pick<ModuleModel, "rowGives" | "kept"> = { rowGives: [], kept: [] }): LiveParts | undefined {
   const live = components.filter((component) => component.live);
   const idle = new Set(components.filter((component) => component.idle && isOwned(component)).map(({ root }) => root.start));
   if (live.length + idle.size === 0) return undefined;
@@ -162,6 +169,10 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       const found = marked.get(at);
       return found === undefined ? [] : markerParts(out, helpers, found[0], found[1], source);
     },
+    mayBePlace(opening: JsxTagged): boolean {
+      const root = roots.get(opening.getStart());
+      return root?.passive === true && root.mayHold;
+    },
     core(opening: JsxTagged) {
       const root = roots.get(isJsxOpeningElement(opening) ? opening.parent.getStart() : opening.getStart());
       return root?.core === undefined ? undefined : () => writeOuter(out, helpers, root, source);
@@ -181,12 +192,10 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       const passed = found !== undefined && isPassed(found[0], found[1].marker);
       return found === undefined || !passed ? undefined : { test: ownTest(found[0]), pieces: markerParts(out, helpers, found[0], found[1], source, isSideComponent(found[0], found[1].marker) ? "data-r" : "data-o") };
     },
-    isOnlyClient(attribute: JsxAttribute) {
-      const value = attributeValue(attribute);
-      return value !== undefined && onlyClient.includes(value.getStart());
-    },
     isShared(attribute: JsxAttribute) {
       const value = attributeValue(attribute);
+      const found = kept.includes(attribute.getStart()) ? marked.get((attribute.parent.parent as JsxTagged).getStart()) : undefined;
+      if (found !== undefined && isPassed(found[0], found[1].marker)) return true;
       return rowGives.includes(attribute.getStart()) || (value !== undefined && live.some(({ gives }) => gives.some(({ prop, value: given }) => !isHandlerProp(prop) && isAt(value, given))));
     },
     isSettled(attribute: JsxAttribute) {
@@ -256,6 +265,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     branch: (expression: Node) => [...live.flatMap((component) => component.conditionals), ...inRows].find(({ site }) => isAt(expression, site)),
     isInRow: (conditional) => inRows.includes(conditional),
     urlsOf: (spread: Node) => bindings.flatMap(({ held, target, expression }) => (held !== undefined && target.kind === "url" && isAt(spread, expression) ? [held] : [])),
+    calledAt: (expression: Node) => bindings.find((binding) => binding.held === undefined && isAt(expression, binding.expression))?.called,
     isBinding: (expression: Node) => bound.some((range) => isAt(expression, range)),
     mark: (marker: number, side: Node) => {
       const component = ownerOf(side);
@@ -304,7 +314,6 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (list === undefined) insertions.set(at, [text]);
     else list.push(text);
   };
-  for (const { end } of openStatements(tree)) insert(end, ";");
   const usedBodies = new Set<Node>();
 
   const components: ComponentFunction[] = [];
@@ -312,6 +321,15 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (isComponentFunction(node, { pageModule: input.pageModule === true })) components.push(node);
     return undefined;
   });
+  const members = input.model?.members ?? [];
+  const loose = input.model?.loose ?? [];
+  const objects = objectsNamed(tree, new Set(members.flatMap(({ names }) => names.map(({ base }) => base))));
+  const isWhole = input.model !== undefined && !hasVariant(input.model);
+  for (const object of objects) {
+    insert(object.getStart(), "$keep(");
+    insert(object.end, isWhole ? ", $file)" : ")");
+  }
+  for (const { end } of openStatements(tree)) insert(end, ";");
   const headNames = headImportNames(tree);
   const diagnostics: Diagnostic[] = [];
   const inParameter = new Set<Node>();
@@ -324,12 +342,14 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const read = (formsAt.get(fn.getStart()) ?? []).flatMap(({ takes }) => takes).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
     return [...new Map([...read, ...handlerProps(fn)])].sort(([one], [other]) => (one < other ? -1 : 1));
   };
+  const check = (taken: readonly [string, string][], at: Node, test = ""): string =>
+    taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${positionOf(at)})`;
   const usedText = (fn: Node): string => {
     const { reflects = [] } = formsAt.get(fn.getStart())?.[0] ?? {};
     const taken = takenOf(fn);
-    const takes = taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ");
+    const loose = new Set((formsAt.get(fn.getStart()) ?? []).flatMap(({ unforced }) => unforced));
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
-    return `$ctx.used($file)${taken.length === 0 || at === undefined ? "" : `, $takes({ ${takes} }, $file, ${positionOf(at)})`}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
+    return `$ctx.used($file)${at === undefined ? "" : check(taken.filter(([prop]) => !loose.has(prop)), at)}${at === undefined ? "" : check(taken.filter(([prop]) => loose.has(prop)), at, "$own === undefined || ")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
   // A function written in a component may be called by the build too, which gives it no render context.
   const isInside = (fn: Node): boolean => !isFunctionDeclaration(fn) && components.some(({ body }) => body !== undefined && body !== (fn as ComponentFunction).body && body.getStart() <= fn.getStart() && fn.end <= body.end);
@@ -378,7 +398,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
           inParameter.add(node);
           return false;
         }
-        return isFunctionLikeDeclaration(node) ? false : undefined;
+        return isFunctionLikeDeclaration(node) && !isCalledAtOnce(node) ? false : undefined;
       });
     }
     const body = fn.body;
@@ -398,9 +418,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   else insert(lastImport.end, `\nconst $file = ${literal(file)};`);
 
   const out = createSplice(source);
-  const helpers = new Set<string>();
+  const helpers = new Set<string>(objects.size === 0 ? [] : ["$keep"]);
   const models = input.model?.components ?? [];
-  let live = liveParts(models.filter(({ picks }) => picks.length === 0), out, helpers, source, input.model?.rowGives, input.model?.onlyClient);
+  let live = liveParts(models.filter(({ picks }) => picks.length === 0), out, helpers, source, input.model);
   let shown = models.filter(({ picks }) => picks.length === 0);
   // The forms of a root that holds a tag chosen in the build, by where that root starts.
   const picked = new Map<number, ComponentModel[]>();
@@ -408,6 +428,17 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const bare = models.filter((component) => component.form === 0 && (formsAt.get(component.fn.start) ?? []).some(isOwned)).flatMap((component) => component.bare);
   // The forms that no use comes to with something that follows state, where another form has such a use.
   const lost = models.filter((component) => !models.some((other) => other.root.start === component.root.start && isOwned(other)) && (formsAt.get(component.fn.start) ?? []).some(isOwned)).map(({ root }) => root);
+  const calls = models.flatMap(({ built }) => built);
+  const ids = new Set(models.flatMap(({ captures }) => captures.flatMap(({ id, expression }) => (id === true ? [expression.start] : []))));
+  if (ids.size > 0) {
+    walk(tree, (node) => {
+      if (!ids.has(node.getStart()) || runeOf(node) !== "$id") return undefined;
+      let statement: Node = node;
+      while (!isVariableStatement(statement)) statement = statement.parent;
+      insert(statement.getStart(), `const ${idName(node.getStart())} = $ctx.id(); `);
+      return undefined;
+    });
+  }
   const checked = new Set<Node>();
   const wrapped = new Set<Node>();
   const e: ServerEmit = {
@@ -426,7 +457,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     stillOf(opening) {
       const name = providedContext(opening);
       if (name === undefined || input.model?.follows.includes(name.getText()) !== true) return undefined;
-      const component = shown.findLast(({ live, root }) => live && isWithin(root, rangeOf(opening)));
+      // A provider may stand around the root as well as inside it.
+      const component = shown.find(({ live, root }) => live && (isWithin(root, rangeOf(opening)) || isWithin(rangeOf(opening.parent), root)));
       const provides = component?.channels.some(({ kind, context }) => kind === "provider" && context === name.getText()) === true;
       return component === undefined || !provides ? "true" : component.passive ? stillTest(component) : undefined;
     },
@@ -451,14 +483,19 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     out.insert(")");
   };
 
-  const isLateDerived = (argument: Node): boolean =>
-    input.model?.components.some((component) => {
-      const reads = lateMask(component);
-      return component.live && component.late && component.derived.some(({ expression, mask }) => (mask & reads) !== 0 && isAt(argument, expression));
-    }) === true;
+  const lateDerived = (argument: Node): string | undefined => {
+    for (const component of input.model?.components ?? []) {
+      const found = component.derived.find(({ expression }) => isAt(argument, expression));
+      const late = (found?.mask ?? 0) & lateMask(component);
+      if (!component.live || !component.late || late === 0) continue;
+      const tests = [...new Set(component.built.filter(({ mask }) => (late & ~mask) === 0).map(({ test }) => test))];
+      return tests.length === 0 ? "$got" : `($got || ${tests.join(" || ")})`;
+    }
+    return undefined;
+  };
 
-  const writeLate = (argument: Node, name: Node): void => {
-    out.insert("$got ? ");
+  const writeLate = (argument: Node, name: Node, late: string): void => {
+    out.insert(`${late} ? `);
     emitNode(argument);
     out.insert(` : ${isIdentifier(name) ? "null" : "[]"}`);
   };
@@ -498,6 +535,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     }
     const rune = runeOf(node);
     if (rune === "$id") {
+      if (ids.has(node.getStart())) return () => out.insert(idName(node.getStart()));
       return () => {
         e.readsContext = true;
         out.insert("$ctx.id()");
@@ -505,8 +543,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     }
     if ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression)) {
       const argument = node.arguments[0];
-      if (argument !== undefined && rune === "$derived" && isLateDerived(argument)) {
-        return () => writeLate(argument, isVariableDeclaration(node.parent) ? node.parent.name : node);
+      const late = argument === undefined || rune !== "$derived" ? undefined : lateDerived(argument);
+      if (argument !== undefined && late !== undefined) {
+        return () => writeLate(argument, isVariableDeclaration(node.parent) ? node.parent.name : node, late);
       }
       return () => (argument === undefined ? out.insert("undefined") : emitFirst(argument));
     }
@@ -548,14 +587,27 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     else run();
   };
 
+  const readsItem = (value: Node): boolean => {
+    const callbacks = e.itemless ?? [];
+    if (callbacks.length === 0 || isFunctionLikeDeclaration(unwrap(value))) return false;
+    return identifiersIn(value).some((id) => {
+      const declared = declarationAround(id);
+      return declared !== undefined && callbacks.some((callback) => contains(callback, declared)) && !contains(value, declared);
+    });
+  };
+
   const bindingInBranch = (node: Node): (() => void) | undefined => {
     if (live?.isBinding(node) !== true) return undefined;
+    const isItemless = readsItem(node);
+    const called = isItemless ? undefined : live.calledAt(node);
+    if (called === true) return undefined;
+    const wanted = called === undefined ? "" : ` || ${called}`;
     const guard = guardOf(e, node);
     if (e.side !== "off" && guard === undefined) return undefined;
     const label = isShorthandPropertyAssignment(node) ? `${node.name.getText()}: ` : "";
-    if (e.side === "off") return () => out.insert(`${label}null`);
+    if (e.side === "off" && wanted === "") return () => out.insert(`${label}null`);
     return () => {
-      out.insert(`${label}${guard} ? `);
+      out.insert(`${label}${e.side === "off" ? "false" : guard}${wanted} ? `);
       emitPlain(node);
       out.insert(" : null");
     };
@@ -564,7 +616,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const inForm = (component: ComponentModel, node: Node): void => {
     const before = { live, shown, tags: e.tags };
     shown = [component];
-    live = liveParts(shown, out, helpers, source, input.model?.rowGives, input.model?.onlyClient);
+    live = liveParts(shown, out, helpers, source, input.model);
     const element = new Map(component.picks.filter(({ key }) => !key.includes("#")).map(({ tag, key }) => [tag, [key]]));
     e.live = live;
     e.tags = e.tags.map((use) => {
@@ -621,9 +673,23 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
         out.insert(")");
       };
     }
+    const built = checked.has(node) ? undefined : calls.find(({ call }) => isAt(node, call));
+    if (built !== undefined) {
+      return () => {
+        checked.add(node);
+        const tests = [...(built.owned ? ["!$own"] : []), ...built.contexts.map((context) => `$rests($ctx, ${context})`)];
+        if (tests.length > 0) out.insert(`(${tests.join(" && ")} ? `);
+        emitNode(node);
+        if (tests.length === 0) return;
+        e.helpers.add("$both");
+        if (built.contexts.length > 0) e.helpers.add("$rests");
+        out.insert(` : $both($ctx, $file, ${node.getStart()}, ${node.end}, ${literal(built.prop)}, ${literal(built.given.join("`, `"))}))`);
+      };
+    }
     const { parent } = node;
-    if (parent !== undefined && isVariableDeclaration(parent) && parent.initializer === node && isLateDerived(node)) {
-      const run = once(node, () => writeLate(node, parent.name));
+    const late = parent !== undefined && isVariableDeclaration(parent) && parent.initializer === node ? lateDerived(node) : undefined;
+    if (parent !== undefined && isVariableDeclaration(parent) && late !== undefined) {
+      const run = once(node, () => writeLate(node, parent.name, late));
       if (run !== undefined) return run;
     }
     const forms = picked.get(node.getStart());
@@ -659,12 +725,32 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (conditional !== undefined) return () => writeRowBranch(e, node, conditional);
     const binding = bindingInBranch(node);
     if (binding !== undefined) return binding;
+    const member = members.find(({ range }) => isAt(node, range));
+    if (member !== undefined) return () => writeMember(node, member);
+    const held = loose.find(({ range }) => isAt(node, range));
+    const run = held === undefined ? undefined : once(node, () => {
+      e.helpers.add("$loose");
+      out.insert("$loose($ctx, ");
+      emitNode(node);
+      const given = { props: held.props, tag: held.tag, spread: held.spread, base: held.base, own: held.own };
+      out.insert(`, ${held.spread ? "undefined" : held.base}, ${JSON.stringify(given)}, $file, ${node.getStart()}, ${node.end})`);
+    });
+    if (run !== undefined) return run;
     if (!usedBodies.has(node)) return plain(node);
     return () => {
       out.insert(`(${usedText(node.parent)}, `);
       emitPlain(node);
       out.insert(")");
     };
+  };
+
+  const writeMember = (node: Node, { names, prop, tag }: GivenMember): void => {
+    e.helpers.add("$member");
+    if (isShorthandPropertyAssignment(node)) out.insert(`${node.getText()}: `);
+    out.insert("$member($ctx, ");
+    out.copy(node.getStart(), node.end);
+    const paths = names.map(({ base, keys }) => `[${[base, ...keys.map(literal)].join(", ")}]`);
+    out.insert(`, [${paths.join(", ")}], $file, ${node.getStart()}, ${node.end}, ${[node.getText(), tag, prop].map(literal).join(", ")})`);
   };
 
   const emitNode = (node: Node): void => {
@@ -702,6 +788,10 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   for (const name of [...(input.named ?? [])].filter((name) => declared.has(name) && ![...placed.values()].includes(name)).sort()) {
     e.helpers.add("$named");
     out.insert(`\n$named(${name}, ${literal(`${file}#${name}`)});`);
+  }
+  if (isWhole && objects.size > 0) {
+    e.helpers.add("$kept");
+    out.insert("\n$kept($file);");
   }
   const body = out.finish();
 

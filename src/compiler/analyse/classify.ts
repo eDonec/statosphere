@@ -1,5 +1,9 @@
 import ss1031 from "../diagnostics/ss1031.ts";
 import {
+  calledProp,
+  runeOf,
+  isJsxElement,
+  isConditionalExpression,
   absenceTest,
   attributeValue,
   type ComponentFunction,
@@ -75,10 +79,11 @@ import { failedIn } from "./failed.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
 import { partForm } from "./parts.ts";
-import { heldBy, isCalled, isGiven, isState, passOf } from "./live-props.ts";
+import { isReached } from "./passes.ts";
+import { givenTo, heldBy, isCalled, isGiven, isState, passOf } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
 import { listsIn } from "./rows.ts";
-import { checkBuiltProvider, isProviderValue, settleProvided } from "./shared.ts";
+import { checkBuiltProvider, holdsFunction, isProviderValue, settleProvided } from "./shared.ts";
 import { accessOf, derivedNames, keyword } from "./state.ts";
 import { isHostElement } from "./tags.ts";
 
@@ -408,7 +413,7 @@ function readLoopConstants(work: Work, component: ComponentWork, names: Map<Node
         const mask = readMask(component, names, initializer);
         if (mask === 0) continue;
         const pattern = derivedNames(work, declaration);
-        const constant: DerivedConstant = { names: pattern.names, accessors: pattern.accessors, declaration: rangeOf(declaration), expression: rangeOf(initializer), mask, inlined: false, shared: [], kept: false, outside: [], mixed: [], reads: [] };
+        const constant: DerivedConstant = { names: pattern.names, accessors: pattern.accessors, declaration: rangeOf(declaration), expression: rangeOf(initializer), mask, inlined: false, shared: [], kept: false, keyed: false, outside: [], mixed: [], reads: [] };
         component.loopConstants.push(constant);
         syntax.derivedCalls.set(constant, { arguments: [initializer] });
         const own: Own = { kind: "derived", derived: constant, initialiser: initializer };
@@ -428,6 +433,37 @@ function jsxPlace(work: Work, expression: JsxExpression): "child" | "host-attrib
   const parent = expression.parent;
   if (!isJsxAttribute(parent)) return "child";
   return isHostElement(work.tags, parent.parent.parent as JsxTagged) ? "host-attribute" : "component-attribute";
+}
+
+// `children ? children(value) : value`, where only the build can call what a use gives, so the browser has the other side alone.
+function builtText(work: Work, component: ComponentWork, names: Names, expression: JsxExpression): { rest: Node | undefined; written: BindingSyntax["written"] } | undefined {
+  const parent = expression.parent;
+  if (expression.expression === undefined || !isJsxElement(parent) || !isHostElement(work.tags, parent.openingElement)) return undefined;
+  const value = unwrap(expression.expression);
+  const sides = isConditionalExpression(value) && readMask(component, names, value.condition) === 0 ? [value.whenTrue, value.whenFalse] : [value];
+  const at = sides.findIndex((side) => calledProp(unwrap(side)) !== undefined);
+  const call = sides[at] === undefined ? undefined : unwrap(sides[at]);
+  const prop = calledProp(call);
+  if (call === undefined || prop === undefined || !isCallExpression(call) || call.arguments.some((argument) => holdsFunction(work, argument))) return undefined;
+  const mask = readMask(component, names, call);
+  const read = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0);
+  const sources = read.map((state) => {
+    const received = component.receives.find((found) => found.state === state);
+    const channel = component.channels.find(({ followed, fields }) => followed !== undefined && fields.some((field) => field.state === state));
+    return received === undefined && channel === undefined ? undefined : { received, channel };
+  });
+  // A function that the page gives, or that follows state, is one that the browser calls itself.
+  const isSent = givenTo(work, component.fn)?.get(prop)?.handler === true || component.receives.some((received) => received.prop === prop && read.some((state) => state === received.state));
+  if (mask === 0 || isSent || sources.length === 0 || sources.includes(undefined)) return undefined;
+  const given = givenTo(work, component.fn);
+  const owned = sources.some((source) => {
+    if (source?.received === undefined) return false;
+    const follow = source.received.prop === undefined ? undefined : given?.get(source.received.prop);
+    return follow === undefined || (follow.echo !== true && isReached(follow, [prop]));
+  });
+  const contexts = [...new Set(sources.flatMap((source) => (source?.channel === undefined ? [] : [source.channel.context ?? source.channel.name])))];
+  component.built.push({ call: rangeOf(call), test: `typeof ${call.expression.getText()} === "function"`, mask, prop, given: call.arguments.map((argument) => argument.getText()), owned, contexts });
+  return isConditionalExpression(value) && sides.length === 2 ? { rest: sides[1 - at], written: { test: value.condition, side: at === 0 ? "yes" : "no" } } : { rest: undefined, written: undefined };
 }
 
 function styleParts(component: ComponentWork, names: Names, expression: JsxExpression): Node[] | undefined {
@@ -603,13 +639,20 @@ function sharedReads(component: ComponentWork, derived: DerivedConstant): Derive
 
 const computing: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.CallExpression, SyntaxKind.NewExpression, SyntaxKind.TaggedTemplateExpression, SyntaxKind.SpreadElement, SyntaxKind.SpreadAssignment]);
 
-function computes(node: Node): boolean {
+export function computes(node: Node): boolean {
   let found = false;
   walk(node, (inner) => {
+    if (runeOf(inner) === "$id") return false;
     found ||= computing.has(inner.kind) || isFunctionLike(inner);
     return found ? false : undefined;
   });
   return found;
+}
+
+// `const own = id ?? next()`: a value of the author's, which stays until what it reads has changed. The first pass of a parent has to tell that too.
+export function isComputedConstant(work: Work, component: ComponentWork, derived: DerivedConstant): boolean {
+  const value = component.syntax.derivedCalls.get(derived)?.arguments[0];
+  return value !== undefined && work.derive.has(derived.declaration.start) && computes(value);
 }
 
 // How often a flush runs a place, where `often` stands for three times or more and for each row, and whether other code runs it.
@@ -706,7 +749,7 @@ export function setInlined(work: Work, names: Names): void {
       derived.inlined = derived.reads.length === 1 && once && !repeats;
       if (derived.inlined || !repeats) continue;
       derived.kept = true;
-      // What it is made from changes in a push alone, which ends in a flush.
+      derived.keyed = isPlain;
       if (isPlain) continue;
       const outside = derived.reads.filter((one) => runs.at(one).outside);
       derived.mixed = outside.filter((one) => runs.at(one).flush > 0);
@@ -801,6 +844,13 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       if (list === "reported") return;
       if (list !== undefined) {
         syntax.bindings.push({ expression, element: list.row, reads: readsOf([list.list]), parts: [list.list], list });
+        return;
+      }
+      const built = work.input.part === undefined ? builtText(work, component, names, expression) : undefined;
+      if (built !== undefined) {
+        const { rest, written } = built;
+        const reads = rest === undefined ? 0 : readsOf([rest]);
+        if (rest !== undefined && reads !== 0) syntax.bindings.push({ expression, element: hostOf(expression), reads, parts: [rest], rest, ...(written !== undefined && { written }) });
         return;
       }
       syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });

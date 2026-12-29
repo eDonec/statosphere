@@ -51,6 +51,7 @@ const roots = createRoots<Instance>({
   holds: (root) => root.isConnected,
   start(root, id, old) {
     const { attach, code = "" } = attachers.get(id) ?? {};
+    if (id.startsWith("-")) root.setAttribute("data-enhanced", "");
     if (attach === undefined) return undefined;
     return { id, code, ...startRecorded(attach, root, old?.record) };
   },
