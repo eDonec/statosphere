@@ -15,7 +15,7 @@ export const pageNames: readonly string[] = (
   "HTMLButtonElement HTMLCanvasElement HTMLDetailsElement HTMLDialogElement HTMLElement HTMLFormElement HTMLImageElement HTMLInputElement HTMLOptionElement HTMLSelectElement HTMLTemplateElement HTMLTextAreaElement Headers Image InputEvent IntersectionObserver KeyboardEvent " +
   "MouseEvent MutationObserver Node NodeFilter PerformanceObserver PointerEvent Range Request ResizeObserver Response SVGElement ShadowRoot SubmitEvent Text TextDecoder TextEncoder ToggleEvent TouchEvent URL URLSearchParams WebSocket Window Worker " +
   "addEventListener alert cancelAnimationFrame cancelIdleCallback clearInterval clearTimeout confirm console crypto customElements dispatchEvent document fetch getComputedStyle history indexedDB innerHeight innerWidth localStorage location matchMedia navigator performance queueMicrotask reportError " +
-  "removeEventListener requestAnimationFrame requestIdleCallback scheduler screen scrollTo sessionStorage setInterval setTimeout structuredClone trustedTypes visualViewport window"
+  "removeEventListener requestAnimationFrame requestIdleCallback scheduler screen scrollTo self sessionStorage setInterval setTimeout structuredClone trustedTypes visualViewport window"
 ).split(" ");
 
 const missing = /^(?:\S*[\\/])?m(\d+)\.js\(\d+,\d+\): error TS(?:2304|2552|2580|2581|2582|2583|2584|2591|2592|2593|18004): .*?'([^']+)'/gm;
