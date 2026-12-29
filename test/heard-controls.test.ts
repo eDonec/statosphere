@@ -24,6 +24,10 @@ export function Search({ query, onQuery, order }: { query?: string; onQuery?: (q
 export function Wrapped(props: JSX.IntrinsicElements["input"]) {
   return <p><Input {...props} /></p>;
 }
+
+export function Shown({ value }: { value?: string }) {
+  return <p><Input value={value} /></p>;
+}
 `;
 
 const cases: readonly (readonly [name: string, woken: number | undefined, uses: string])[] = [
@@ -35,6 +39,8 @@ const cases: readonly (readonly [name: string, woken: number | undefined, uses: 
   ["a control given both", 1, "<Input value={text} onInput={(event) => (text = event.currentTarget.value)} />"],
   ["a wrapped control given both", 1, "<Wrapped value={text} onInput={(event) => (text = event.currentTarget.value)} />"],
   ["a control given both beside one given only a handler", 1, '<Input value={text} onInput={(event) => (text = event.currentTarget.value)} /><Input onInput={() => (text = "")} />'],
+  ["a wrapper that takes only a value, beside a control given both", 2, "<Shown value={text} /><Input value={text} onInput={(event) => (text = event.currentTarget.value)} />"],
+  ["a wrapper that takes only a value", undefined, "<Shown value={text} />"],
   ["a use that gives only the value of the control beside it", 2, '<Search query={text} onQuery={(query) => (text = query)} /><Search order={text} />'],
 ];
 

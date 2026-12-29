@@ -106,7 +106,7 @@ export function Named() {
 
 export function Holder() {
   let calls = $state(0);
-  return <section><h2>Holder</h2><Field label="Held" value={saved.text} onInput={(text) => { calls++; saved.text = text; }} /><p class="held">{\`\${saved.text} \${calls}\`}</p></section>;
+  return <section><h2>Holder</h2><Field load="eager" label="Held" value={saved.text} onInput={(text) => { calls++; saved.text = text; }} /><p class="held">{\`\${saved.text} \${calls}\`}</p></section>;
 }
 
 export function Count() {

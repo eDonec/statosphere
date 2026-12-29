@@ -24,7 +24,7 @@ export interface Feed {
 export interface Heard {
   // Some use gives the control both a value and a handler.
   met: boolean;
-  // The props that hold the value of any control in it, and "" for one the component gives itself. A use that gives one tells it when to write.
+  // The props that hold the value of any control in it that waits for its giver, and "" for one the component gives itself. A use that gives one tells it when to write.
   values: readonly string[];
   // It gives a handler of its own to a control beside a value, so it imports what runs one. Any other component gets that from its giver.
   brings: boolean;
@@ -163,5 +163,18 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
       changed = true;
     }
   }
-  return new Map([...written].map(([key, values]) => [key, { met: shapes.get(key)?.has(3) === true, values: [...values].sort(), brings: brings.has(key), hard: hard.has(key) }]));
+  // One that only hands a value on waits for its own giver, or the control behind it would wait for ever.
+  const waiting = new Map([...written].filter(([key]) => shapes.get(key)?.has(3) === true));
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const { from, to, gifts } of feeds) {
+      const own = waiting.get(from) ?? new Set();
+      const { size } = own;
+      for (const value of flowOf(gifts, to.flatMap((key) => [...(waiting.get(key) ?? [])]))) own.add(value);
+      if (own.size === size) continue;
+      waiting.set(from, own);
+      changed = true;
+    }
+  }
+  return new Map([...new Set([...written.keys(), ...waiting.keys()])].map((key) => [key, { met: shapes.get(key)?.has(3) === true, values: [...(waiting.get(key) ?? [])].sort(), brings: brings.has(key), hard: hard.has(key) }]));
 }

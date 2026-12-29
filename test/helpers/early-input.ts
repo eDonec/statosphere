@@ -57,7 +57,7 @@ function Middle({ value, onText }: { value: string; onText: (text: string) => vo
 
 export function Outer() {
   let text = $state("");
-  return <section><h3>Outer</h3><Middle value={text} onText={(value) => (text = value)} /><p class="outer">{text}</p></section>;
+  return <section><h3>Outer</h3><Middle load="eager" value={text} onText={(value) => (text = value)} /><p class="outer">{text}</p></section>;
 }
 
 export function Branch() {
