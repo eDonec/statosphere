@@ -2,6 +2,11 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A frame, an `<embed>`, an `<object>` or a video whose `src` or `data` follows state no longer loads again when the state changes and the address stays the same: `<iframe src={step > 3 ? "/b.html" : "/a.html"}>` loaded `/a.html` at every step.
+- A click in a large set of tabs, options or panels that share a context or a store costs the browser less: Chromium gave every hidden part a new style, although only two had changed.
+
 ## 0.9.0 (2026-12-29)
 
 - To change: a site gets errors after the update where a `$context` is given state, by a page or through a component of a library, and a component reads that field in a way the browser cannot follow. It built before, and showed the first value for good. The error names the provider, and each use between it and the state.

@@ -53,7 +53,7 @@ export function $Bindings($root) {
     $e20.setAttribute("title", n > 0 ? "a" : "b");
     $e21.textContent = n;
     $e22.setAttribute("href", $safeUrl(n > 0 ? "/on/" : "/off/", 0));
-    $e23.setAttribute("src", $safeUrl(n > 0 ? "/on.png" : "/off.png", 1));
+    { const $u = $safeUrl(n > 0 ? "/on.png" : "/off.png", 1); $u === $e23.getAttribute("src") || $e23.setAttribute("src", $u); }
     { const $u = n > 0 ? "/on/" : null; ($u ?? false) === false ? $e24.removeAttribute("href") : $e24.setAttribute("href", $safeUrl($u === true ? "" : `${$u}`, 0)); }
   };
   $root.addEventListener("click", () => {

@@ -712,7 +712,7 @@ let rows = $state<Row[]>([]);
 - A state variable has its declared type wherever it is read. That is the type written on the variable or in `$state<T>()`, and without one the type of its first value, where `false` gives `boolean`. The first value does not narrow it: after `let name: string | null = $state(null)`, `name` is a `string | null` in the JSX and in a `$derived`. A condition around the read narrows it as usual, `{name && name.length}`.
 - Assigning with `=`, `+=`, `++` and the other assignment operators triggers a flush. Assignment is allowed only in client code (`SS1101`).
 - State is **replaced, never mutated**. `rows.push(x)` and `user.name = "x"` are `SS1102` with the fix in the message (`rows = [...rows, x]`). The check sees mutations written on the state variable itself. One made through an alias, or inside a function the value is passed to, is not caught at compile time; in dev, state values are frozen, deeply through plain objects and arrays, when they are initialised and at the end of each run, so it throws there.
-- Assigning a value that is `Object.is`-equal to the current one does nothing. The compiler emits the check only where an effect could observe the difference: a binding writes the same value to the DOM again, which cannot be seen.
+- Assigning a value that is `Object.is`-equal to the current one does nothing. The compiler emits the check only where an effect could observe the difference: a binding writes the same value to the DOM again, which cannot be seen. The exception is an address that the browser loads, `src`, `data` or `poster`: it is written only when it differs from the attribute, because a frame would load again and a video start from its beginning.
 - An effect could observe the difference when it reads the state variable, directly or through derived constants and client functions. There an assignment compiles to `Object.is(x, <assignment>) || ($dirty |= bit)`, for `=`, the compound operators and the prefix forms. A postfix form whose value is used keeps the old value in a temporary. A destructuring assignment, and the head of a `for…of` or `for…in`, always sets the bit. So does `x = !x`, which no value leaves unchanged, with no check.
 - A component may declare at most 31 state variables (`SS1103`). The flush uses one bit per variable.
 - State cannot be exported, returned or passed to a non-JSX function as a reference. Reading it passes its current value.
@@ -754,12 +754,13 @@ Any JSX attribute value or child expression that reads state, a derived constant
 | `{count}` as an only child               | `el.textContent = c`                                           |
 | `{open && <Panel />}`                    | moves the element in or out ([8.7](#87-conditional-rendering)) |
 
-Bindings write the DOM directly and do not compare against the previous value.
+Bindings write the DOM directly and do not compare against the previous value, except for an address that the browser loads.
 
 The statement is fixed by the attribute, the element and the shape of the expression's static type. `el` is the element and `v` the expression. The type never decides whether an attribute binding compiles; it only allows a shorter statement. `ariaProperties`, `booleanAttributes` and `urlAttributes` are tables in `src/compiler/html-tables.ts`.
 
 | Attribute | Element | Shape | Statement |
 | --------- | ------- | ----- | --------- |
+| `hidden` on a looped element, or following a context or a store | HTML | `boolean` | `el.toggleAttribute("hidden", v)`, which costs the browser nothing where the value stays |
 | `hidden` | HTML | any | `el.hidden = v` |
 | `disabled` | `button`, `input`, `select`, `textarea`, `fieldset`, `optgroup`, `option` | `boolean` | `el.disabled = v` |
 | `tabindex` | HTML | `number` | `el.tabIndex = v` |
@@ -775,8 +776,8 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | `style` | any | `string` | `el.style.cssText = v` |
 | `style` | any | `string` with `undefined`, `null` or `false` | `v == null \|\| v === false ? el.removeAttribute("style") : el.style.cssText = v` |
 | `style`, an object literal | any | per entry | One statement per entry that reads state, in the short form `{ width }` too: `el.style.setProperty(key, value)` for a `string` or `number` value, otherwise `value == null \|\| value === false ? el.style.removeProperty(key) : el.style.setProperty(key, value)` |
-| A URL attribute ([section 21](#21-security)) | any | `string`, `number` | `el.setAttribute(name, safeUrl(v, media))`, where `media` says whether it is a media `src`; a number is passed as its string form |
-| A URL attribute | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, safeUrl(v === true ? "" : v, media))` |
+| A URL attribute ([section 21](#21-security)); `src`, `data` and `poster` only when `el.getAttribute(name)` is not that | any | `string`, `number` | `el.setAttribute(name, safeUrl(v, media))`, where `media` says whether it is a media `src`; a number is passed as its string form |
+| A URL attribute, and the same three only when it differs | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, safeUrl(v === true ? "" : v, media))` |
 | `data-*` or any other name | any | `boolean` | `el.toggleAttribute(name, v)` |
 | `data-*` or any other name | any | `string`, `number` | `el.setAttribute(name, v)` |
 | An `aria-*` name not in `ariaProperties` | any | `string`, `number` | `el.setAttribute(name, v)` |
