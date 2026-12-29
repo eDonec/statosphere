@@ -22,7 +22,7 @@ const user = '\nexport function Page() {\n  let name = $state("a");\n  return <d
 const trigger = (body: string, attributes = ""): string => `function Trigger() {\n  const menu = $use(Menu);\n${body}  return <button type="button"${attributes}>{menu.labels.trigger}</button>;\n}\n`;
 
 const spread = (inner: string): string =>
-  `${imports}function Part({ attributes }: { attributes: Record<string, unknown> }) {\n  return <button type="button" {...attributes} />;\n}\nfunction Inner(props: JSX.IntrinsicElements["button"]) {\n  return <button type="button" {...props} />;\n}\nfunction Press(props: JSX.IntrinsicElements["button"]) {\n  return <div>${inner}</div>;\n}\nexport function Page() {\n  let n = $state(0);\n  return <div><Press title="t" onClick={() => (n += 1)}>{n}</Press></div>;\n}\n`.replace("import type { Children }", "import type { Children, JSX }").replace("{ Children, JSX }", "{ JSX }");
+  `function Part({ attributes }: { attributes: Record<string, unknown> }) {\n  return <button type="button" {...attributes} />;\n}\nfunction Inner(props: JSX.IntrinsicElements["button"]) {\n  return <button type="button" {...props} />;\n}\nfunction Press(props: JSX.IntrinsicElements["button"]) {\n  return <div>${inner}</div>;\n}\nexport function Page() {\n  let n = $state(0);\n  return <div><Press title="t" onClick={() => (n += 1)}>{n}</Press></div>;\n}\n`;
 
 const reads = (type: string, body: string, read: string): string => `export function Show({ value, write }: { value: ${type}; write: (value: string) => string }) {\n  void write;\n${body}  let shown = $state("");\n  return <button type="button" onClick={() => (shown = ${read})}>Show {shown}</button>;\n}\n`;
 
