@@ -1,6 +1,6 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { markerOf } from "../analyse/ids.ts";
-import type { Capture, Channel, ChannelField, ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
+import type { Capture, Channel, ChannelField, ComponentModel, MarkedElement, Picked, Range } from "../analyse/model.ts";
 import { isHandlerName } from "../ts/nodes.ts";
 import type { Splice } from "../splice.ts";
 import { literal, type Piece } from "./jsx.ts";
@@ -204,19 +204,22 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
 }
 
 // The fields a reader needs where the provider around it follows nothing and so has no script.
-function writeResting(out: Splice, helpers: Set<string>, { name, context, fields, picked, takes }: Channel): void {
+function writeResting(out: Splice, helpers: Set<string>, { name, context, fields, picked, takes, absent }: Channel): void {
   helpers.add("$rests");
+  const valueAt = ({ range }: Picked): string => `$get($ctx, ${context}, $file, ${range.start}, ${range.end}, "")`;
   const entryFor = (field: ChannelField): string => {
     const taken = picked?.filter((one) => one.field === field.name) ?? [];
     const local = taken.find((one) => one.local !== undefined)?.local;
     const [call] = taken;
     if (local === undefined && call !== undefined) helpers.add("$get");
-    const read = picked === undefined ? `${name}?.${field.name}` : (local ?? (call === undefined ? field.name : `$get($ctx, ${context}, $file, ${call.range.start}, ${call.range.end}, "")?.${field.name}`));
+    const read = picked === undefined ? `${name}?.${field.name}` : (local ?? (call === undefined ? field.name : `${valueAt(call)}?.${field.name}`));
     if (field.called === undefined) return read === field.name ? read : `${field.name}: ${read}`;
     helpers.add("$plain");
     return `${field.name}: $plain($ctx, ${read}, $file, ${field.called.start}, ${literal(context)}, ${literal(field.name)}, ${literal(field.called.place)})`;
   };
-  out.insert(`$rests($ctx, ${context}${takes === true ? ", true" : ""}) ? { ${fields.map(entryFor).join(", ")} } : null`);
+  const whole = picked?.find(({ local }) => local === undefined);
+  const missing = absent ? `(${picked === undefined ? name : whole === undefined ? "0" : valueAt(whole)}) == null ? 0 : ` : "";
+  out.insert(`$rests($ctx, ${context}${takes === true ? ", true" : ""}) ? ${missing}{ ${fields.map(entryFor).join(", ")} } : null`);
 }
 
 export const maxSent = 28;

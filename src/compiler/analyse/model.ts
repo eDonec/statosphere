@@ -264,6 +264,8 @@ export interface Channel {
   capture: number | undefined;
   // Of such a consumer: whether a field it reads may be a function, which only the provider has.
   takes?: boolean;
+  // A read goes on behind `?.`, as in `box?.size.width`, so where no value is the script needs none either.
+  absent: boolean;
   writes: readonly { range: Range; field: string }[];
   // The names that a pattern takes from the context, where they are read.
   picked: readonly Picked[] | undefined;

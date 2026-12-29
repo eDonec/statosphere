@@ -12,8 +12,18 @@ import {
   isJsxAttribute,
   isJsxElement,
   isJsxExpression,
+  isArrowFunction,
+  isAssignmentOperator,
+  isCalling,
+  isFunctionExpression,
+  isJsxElementLike,
+  isPrefixUnaryExpression,
+  isVariableDeclaration,
+  declarationAround,
   propAt,
   propsBase,
+  runeOf,
+  walk,
   isJsxFragment,
   isJsxSelfClosingElement,
   isObjectBindingPattern,
@@ -51,13 +61,13 @@ export type Shape =
   | { kind: "component"; target: Target; at: number; nested: boolean; holds: Shape; given: Given };
 
 // A prop of the component that writes the use, with the code that reads it.
-type Handed = Pick<PropTest, "prop" | "spare" | "fallback"> & { read: string };
+type Handed = Pick<PropTest, "prop" | "spare" | "fallback" | "local"> & { read: string };
 
 // What a use says of its props in its text. `rest` is a spread of the props of the component around it, and `open` one of anything else.
 export interface Given {
   props: ReadonlyMap<string, string | Handed | undefined>;
   rest: { read: string; except: readonly string[] } | undefined;
-  open: boolean;
+  open: { value: string | undefined } | undefined;
 }
 
 // Nothing, a text or several things, at least at times.
@@ -67,32 +77,64 @@ const givenValue = (value: Node | undefined): string | Handed | undefined => {
   if (value === undefined) return "true";
   const node = unwrapAll(value);
   const prop = propAt(node);
-  return prop === undefined ? literalText(node) : { prop, read: node.getText(), ...defaultOf(node) };
+  return prop === undefined ? (literalText(node) ?? local(codeOf(node))) : { prop, read: node.getText(), ...defaultOf(node) };
 };
+
+const local = (read: string | undefined): Handed | undefined => (read === undefined ? undefined : { prop: `=${read}`, read: `(${read})`, spare: false, local: true });
+
+const changes: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.AwaitExpression, SyntaxKind.YieldExpression, SyntaxKind.DeleteExpression, SyntaxKind.PostfixUnaryExpression, SyntaxKind.ClassExpression]);
+const steps: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.PlusPlusToken, SyntaxKind.MinusMinusToken]);
+
+// The code of a value for the build to ask it a second time, where that does nothing else. Markup and functions, which count as true, are `{}` in it.
+function codeOf(value: Node): string | undefined {
+  const start = value.getStart();
+  let text = value.getText();
+  let isPlain = !isJsxAttribute(value.parent);
+  const cut: Node[] = [];
+  walk(value, (node) => {
+    if (isJsxElementLike(node) || isArrowFunction(node) || isFunctionExpression(node)) {
+      cut.push(node);
+      return false;
+    }
+    const declaration = isIdentifier(node) ? declarationAround(node) : undefined;
+    const rune = declaration !== undefined && isVariableDeclaration(declaration) && declaration.initializer !== undefined ? runeOf(unwrapAll(declaration.initializer)) : undefined;
+    if (isCalling(node) || changes.has(node.kind) || (isPrefixUnaryExpression(node) && steps.has(node.operator)) || (isBinaryExpression(node) && isAssignmentOperator(node.operatorToken.kind)) || (rune !== undefined && rune !== "$state" && rune !== "$derived")) isPlain = false;
+    return isPlain;
+  });
+  for (const node of cut.reverse()) text = `${text.slice(0, node.getStart() - start)}{}${text.slice(node.end - start)}`;
+  return isPlain ? text : undefined;
+}
 
 export const givenIn = (node: JsxElement | JsxSelfClosingElement): Given => {
   const { properties } = openingOf(node).attributes;
   const props = new Map<string, string | Handed | undefined>();
   let rest: Given["rest"];
-  let open = false;
+  let isOpen = false;
+  const spreads: (string | undefined)[] = [];
   for (const entry of properties) {
     if (isJsxAttribute(entry)) {
       props.set(jsxAttributeName(entry), givenValue(attributeValue(entry)));
       continue;
     }
     const base = propsBase(unwrapAll(entry.expression));
-    if (base === undefined || rest !== undefined) open = true;
+    if (base === undefined || rest !== undefined) isOpen = true;
     else rest = { read: base.name, except: base.except };
-    for (const name of props.keys()) if (base?.except.includes(name) !== true) props.set(name, undefined);
+    const code = codeOf(entry.expression);
+    spreads.push(code);
+    for (const [name, before] of props) {
+      if (base?.except.includes(name) === true) continue;
+      const read = typeof before === "object" ? before.read : before;
+      props.set(name, code === undefined || read === undefined ? undefined : local(`({ ${JSON.stringify(name)}: ${read}, ...(${code}) })[${JSON.stringify(name)}]`));
+    }
   }
   const [only, second] = isJsxElement(node) ? significant(node.children) : [];
   if (only !== undefined) props.set("children", second === undefined && isJsxExpression(only.node) ? givenValue(only.node.expression) : "{}");
-  return { props, rest, open };
+  return { props, rest, open: isOpen ? { value: spreads.includes(undefined) ? undefined : `({ ${spreads.map((code) => `...(${code})`).join(", ")} })` } : undefined };
 };
 
 const valueIn = ({ props, rest, open }: Given, prop: string): string | Handed | undefined => {
   if (props.has(prop)) return props.get(prop);
-  if (open) return undefined;
+  if (open !== undefined) return open.value === undefined ? undefined : local(`${open.value}[${JSON.stringify(prop)}]`);
   return rest === undefined || rest.except.includes(prop) ? "undefined" : { prop, read: `${rest.read}[${JSON.stringify(prop)}]`, spare: false };
 };
 
@@ -123,7 +165,7 @@ export function testIn(test: PropTest, given: Given): PropTest | boolean | "use"
   if (test.spare && test.fallback === undefined) return "default";
   const fallback = found.spare ? found.fallback : test.fallback;
   const read = test.spare ? `(${found.read} === undefined ? ${test.fallback} : ${found.read})` : found.read;
-  return { prop: found.prop, is: test.is, ...(test.value !== undefined && { value: test.value }), spare: found.spare || test.spare, ...(fallback !== undefined && { fallback }), read };
+  return { prop: found.prop, is: test.is, ...(test.value !== undefined && { value: test.value }), spare: found.spare || test.spare, ...(fallback !== undefined && { fallback }), read, ...(found.local === true && { local: true }) };
 }
 
 const written: Readonly<Record<PropTest["is"], (read: string, value: string) => string>> = {
@@ -145,17 +187,24 @@ export const isPossible = (tests: readonly PropTest[]): boolean => {
 
 const useOf = (opening: JsxTagged): JsxElement | JsxSelfClosingElement => (isJsxElement(opening.parent) && opening.parent.openingElement === opening ? opening.parent : (opening as JsxSelfClosingElement));
 
+// A prop that leads to a result, and whether the use gives what does or leaves it out.
+interface Chosen {
+  prop: string;
+  isGiven: boolean;
+}
+
 // The first of them that this use comes to for certain. What the text does not settle, the build finds in the finished page.
-export const severalAt = (several: Results, opening: JsxTagged): readonly PropTest[] | undefined => {
+export const severalAt = (several: Results, opening: JsxTagged): readonly Chosen[] | undefined => {
   const known = knownIn(givenIn(useOf(opening)), () => undefined);
-  return several.find(({ tests, sure }) => sure && tests.every((test) => meets(test, known) === true))?.tests;
+  const found = several.find(({ tests, sure }) => sure && tests.every((test) => meets(test, known) === true))?.tests;
+  return found?.map(({ prop, is, spare }) => ({ prop, isGiven: ["yes", "some", "same"].includes(is) ? !spare || known(prop) !== "undefined" : spare && known(prop) !== "undefined" }));
 };
 
 // What this use gives to come to such a result, for an error.
-export function chosenIn(tests: readonly PropTest[]): string {
-  const names = (wanted: readonly PropTest["is"][]): string[] => [...new Set(tests.flatMap(({ prop, is, spare }) => (wanted.includes(is) && !spare ? [`\`${prop}\``] : [])))];
-  const given = names(["yes", "some", "same"]);
-  const missed = names(["no", "none", "other"]).filter((name) => !given.includes(name));
+export function chosenIn(chosen: readonly Chosen[]): string {
+  const names = (wanted: boolean): string[] => [...new Set(chosen.flatMap(({ prop, isGiven }) => (isGiven === wanted ? [`\`${prop}\``] : [])))];
+  const given = names(true);
+  const missed = names(false).filter((name) => !given.includes(name));
   if (given.length + missed.length === 0) return "";
   return `, which is ${[...(given.length === 0 ? [] : [`given ${given.join(" and ")}`]), ...(missed.length === 0 ? [] : [`without ${missed.join(" and ")}`])].join(", ")} here`;
 }

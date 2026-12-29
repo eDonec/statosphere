@@ -317,15 +317,22 @@ const testing: Readonly<Record<string, readonly [body: string, one: string, two:
   Unread: [`const isGroup = kind?.startsWith("g") === true;\n  return isGroup ? ${two} : ${one};`, ' kind="item"', ' kind="group"'],
 };
 export const tested = Object.keys(testing);
+const wrapping: Readonly<Record<string, string>> = {
+  Around: "({ ...props }: Props) {\n  return <Inner {...props} />;\n}",
+  Named: "({ id, render, kind, children, onKeyDown }: Props) {\n  return <Inner onKeyDown={onKeyDown} id={id} render={render} kind={kind}>{children}</Inner>;\n}",
+  Fallen: "({ id, render, kind, children, onKeyDown }: Props) {\n  return <Inner onKeyDown={onKeyDown} id={id} render={render ?? undefined} kind={kind ?? undefined}>{children}</Inner>;\n}",
+  Kept: "({ id, render, kind, children, onKeyDown }: Props) {\n  const given = render;\n  const named = kind;\n  return <Inner onKeyDown={onKeyDown} id={id} render={given} kind={named}>{children}</Inner>;\n}",
+  Made: "({ id, render, kind, children, onKeyDown }: Props) {\n  return <Inner onKeyDown={onKeyDown} id={id} render={render ? <b>made</b> : undefined} kind={kind === \"\" ? undefined : kind}>{children}</Inner>;\n}",
+};
+const wrappers = Object.keys(wrapping);
 // `Unread` and what wraps it give one element or not by a test that is no plain one, so no use may give it several.
 export const testedFiles = (handler: boolean, isBeside: boolean): Record<string, string> => {
   const parts = Object.entries(testing).flatMap(([name, [body]]) => [
     `export function ${name}({ id, render, kind, children, onKeyDown }: Props) {\n  ${body}\n}`,
-    `export function Around${name}({ ...props }: Props) {\n  return <${name} {...props} />;\n}`,
-    `export function Named${name}({ id, render, kind, children, onKeyDown }: Props) {\n  return <${name} onKeyDown={onKeyDown} id={id} render={render} kind={kind}>{children}</${name}>;\n}`,
+    ...wrappers.map((wrapper) => `export function ${wrapper}${name}${wrapping[wrapper]?.replaceAll("Inner", name)}`),
   ]);
-  const names = tested.flatMap((name) => [name, `Around${name}`, `Named${name}`]);
-  const given = (name: string) => testing[name.replace(/^(Around|Named)/, "")] ?? ["", "", ""];
+  const names = testedNames;
+  const given = (name: string) => testing[name.replace(new RegExp(`^(${wrappers.join("|")})`), "")] ?? ["", "", ""];
   const beside = names.filter((name) => !name.endsWith("Unread")).map((name) => `<div class="beside"><${name} id="${name}-beside"${given(name)[2]}${handler ? " onKeyDown={() => (hits += 1)}" : ""}>x</${name}></div>`);
   return {
     "src/components/tested.tsx": `import type { Children } from "statosphere";\ninterface Props { id?: string; render?: JSX.Element; kind?: string; children?: Children; onKeyDown?: () => void }\nconst Two = ({ children }: { children?: Children }) => <><i>two</i>{children}</>;\n${parts.join("\n")}\n`,
@@ -340,7 +347,7 @@ export function App() {
     "src/pages/index.tsx": 'import { App } from "../components/app";\nexport default () => <main><App /></main>;\n',
   };
 };
-export const testedNames = tested.flatMap((name) => [name, `Around${name}`, `Named${name}`]);
+export const testedNames = tested.flatMap((name) => [name, ...wrappers.map((wrapper) => wrapper + name)]);
 
 // A component with state of its own, whose uses come to its own element and to a template, in one page.
 export const bothWays: Readonly<Record<string, string>> = {
