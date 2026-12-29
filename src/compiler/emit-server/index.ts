@@ -293,7 +293,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const { inTests, outside, outermost } = jsxOutsideComponents(tree, file, new Set(components), diagnostics);
   const notesOutside = input.library === true || (components.length > 0 && imports.length > 0);
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
-  const takenOf = (fn: Node): [string, string][] => (isComponentFunction(fn, { pageModule: true }) ? [...handlerProps(fn)] : []);
+  const takenOf = (fn: Node): [string, string][] => {
+    if (!isComponentFunction(fn, { pageModule: true })) return [];
+    const read = (liveStarts.get(fn.getStart())?.takes ?? []).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
+    return [...new Map([...read, ...handlerProps(fn)])].sort(([one], [other]) => (one < other ? -1 : 1));
+  };
   const usedText = (fn: Node): string => {
     const { reflects = [] } = liveStarts.get(fn.getStart()) ?? {};
     const taken = takenOf(fn);

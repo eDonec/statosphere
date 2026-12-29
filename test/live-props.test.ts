@@ -246,6 +246,7 @@ const kept: readonly (readonly [string, string, boolean])[] = [
   ["of components with text", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  return <b>{text}</b>;\n}\n"), true],
   ["of components with children", lists("<Item key={item}><i>{item}</i></Item>", 'import type { Children } from "statosphere";\nfunction Item({ children }: { children: Children }) {\n  return <li>{children}</li>;\n}\n'), true],
   ["with a handler that calls the one it may be given", lists("<li key={item} onClick={() => onPick?.(item)}>{item}<b>{item.length}</b></li>"), true],
+  ["with a condition on a handler that no use gives", lists("<li key={item}>{onPick !== undefined ? <b>{item}</b> : <i>{item}</i>}</li>"), true],
   ["with a condition on a handler that some uses give", lists("<li key={item}>{onPick !== undefined ? <b>{item}</b> : <i>{item}</i>}</li>").replace("items={items}", "items={items} onPick={() => (items = [])}"), true],
   ["with a handler of its own", lists("<li key={item} onClick={() => console.log(item)}>{item}</li>"), false],
   ["of components with a handler", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  return <b onClick={() => console.log(1)}>{text}</b>;\n}\n"), false],

@@ -276,3 +276,36 @@ test("the build refuses a function that no component of the browser holds", () =
   assert.doesNotThrow(() => $takes({ onPick: $given, onClose: undefined }, "a.tsx", "1:2"));
   assert.throws(() => $takes({ onPick: () => {} }, "a.tsx", "1:2"), /^Error: a\.tsx:1:2: The prop `onPick` holds a function the build cannot send to the browser\./);
 });
+
+const given = 'export function List({ items, onPick, tone }: { items: string[]; onPick?: (item: string) => void; tone: string }) {\n  return <ul>{items.map((item) => <li key={item} title={tone}>{onPick !== undefined ? <b>{item}</b> : <i>{item}</i>}</li>)}</ul>;\n}\n';
+const user = (props: string): string => `export function User() {\n  let items = $state<string[]>([]);\n  return <div><button onClick={() => (items = ["a"])}>+</button><List items={items} tone="t" ${props} /></div>;\n}\n`;
+
+describe("a handler that no parent gives, in a row the browser makes", () => {
+  const rows = openEmitter("handler-props-absent", {
+    "named.tsx": given + user(""),
+    "object.tsx": given.replace("{ items, onPick, tone }:", "props:").replace("items.map", "props.items.map").replace("onPick !==", "props.onPick !==").replace("{tone}", "{props.tone}") + user(""),
+    "handed.tsx": `const show = (part: { onPick?: unknown }) => console.log(part);\n${given.replace("<li ", "<li onClick={() => show({ onPick })} ")}${user("")}`,
+    "value.tsx": given.replace("onPick?: (item: string) => void", "onPick?: boolean").replace("onPick !== undefined", "onPick === true") + user("onPick"),
+    "either.tsx": given.replace("(item: string) => void", "string | (() => void)") + user(""),
+    "default.tsx": given.replace("onPick, tone }", "onPick = () => {}, tone }") + user(""),
+  });
+  after(() => rows.close());
+  const emit = (file: string) => rows.emit(file, { pageModule: false });
+
+  test("is absent there as it is in the build, and is not written into the page", () => {
+    for (const file of ["named.tsx", "object.tsx"]) {
+      const { client, server, diagnostics } = emit(file);
+      assert.deepEqual(diagnostics, [], file);
+      assert.match(client?.code ?? "", /\(\$root\.\$given\?\.onPick !== undefined\) \? 0 : 1/);
+      assert.match(client?.code ?? "", /const \[\$p0, (tone|\$p1)\] = JSON\.parse/);
+      assert.match(server.code, /\$takes\(\{ onPick: (props\.)?onPick \}/);
+    }
+  });
+
+  test("keeps its name in an object", () => assert.match(emit("handed.tsx").client?.code ?? "", /show\(\{ onPick: \$root\.\$given\?\.onPick \}\)/));
+
+  test("is told from a value by its type, and refused with a default", () => {
+    assert.doesNotMatch(emit("value.tsx").client?.code ?? "", /\$given/);
+    for (const file of ["either.tsx", "default.tsx"]) assert.deepEqual(emit(file).diagnostics.map(({ code }) => code), ["SS1131"], file);
+  });
+});

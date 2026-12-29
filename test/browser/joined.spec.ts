@@ -28,8 +28,12 @@ export function Cell({ day, note, onPick }: { day: number; note?: string; onPick
   return <p class="cell" onClick={() => onPick?.(day)}>{day}<small>day</small>{note !== undefined && <i>{note}</i>}</p>;
 }
 
-export function Input({ class: name, ...props }: JSX.IntrinsicElements["input"]) {
+export function Input({ class: name, ...props }: { class?: string } & Omit<JSX.IntrinsicElements["input"], "class">) {
   return <input class={name} {...props} />;
+}
+
+export function Lines({ lines, onOpen }: { lines: string[]; onOpen?: (line: string) => void }) {
+  return <ol class="lines">{lines.map((line) => <li key={line}>{onOpen !== undefined ? <b>{line}</b> : <i>{line}</i>}</li>)}</ol>;
 }
 
 export function Demo() {
@@ -45,6 +49,7 @@ export function Demo() {
       <Picks items={items} onPick={(item) => (picked = item)} />
       {[1, 2].map((day) => <Cell day={day} note={tone} onPick={(at) => (picked = String(at))} />)}
       {items.map((item, index) => <Cell key={item} day={index} />)}
+      <Lines lines={items} />
       <output>{picked}</output>
       <button type="button" onClick={() => { items = [...items, "three"]; tone = tone === undefined ? "red" : undefined; text += "b"; }}>Change</button>
     </div>
@@ -56,7 +61,7 @@ const site = {
   ...devFiles,
   "src/components/parts.tsx": parts,
   "src/pages/index.tsx": 'import { Demo } from "../components/parts";\nexport default function Page() {\n  return <main><Demo /><a href="/still/">Still</a></main>;\n}\n',
-  "src/pages/still.tsx": 'import { Cell, Input, Loud, Picks } from "../components/parts";\nexport default function Page() {\n  return <main><Loud value="a" /><Picks items={["one", "two"]} /><Cell day={3} note="n" /><Cell day={4} /><Input aria-label="x" /></main>;\n}\n',
+  "src/pages/still.tsx": 'import { Cell, Input, Loud, Picks } from "../components/parts";\nexport default function Page() {\n  return <main><Loud value="a" /><Picks items={["one", "two"]} /><Cell day={3} note="n" /><Cell day={4} /><Input aria-label="x" /><Lines lines={["l"]} /></main>;\n}\n',
 };
 
 for (const kind of ["build", "dev"] as const) {
@@ -145,6 +150,8 @@ for (const kind of ["build", "dev"] as const) {
       await page.locator(".picks li").nth(1).click();
       await expect(page.locator("output")).toHaveText("three");
       expect(await page.locator(".picks li").evaluateAll((rows) => rows.map((row) => row.innerHTML))).toEqual(["one<b>3</b>", "three<b>5</b>"]);
+      await expect(page.locator(".lines li > i")).toHaveText(["one", "three"]);
+      await expect(page.locator(".lines b")).toHaveCount(0);
       await page.locator(".cell").nth(1).click();
       await expect(page.locator("output")).toHaveText("2");
       expect(await page.locator(".cell").allTextContents()).toEqual(["1day", "2day", "0day", "1day"]);
@@ -155,7 +162,7 @@ for (const kind of ["build", "dev"] as const) {
       const html = readFileSync(join(root, "dist/still/index.html"), "utf8");
       expect(html).not.toContain("<script");
       expect(/<main>(.*)<\/main>/s.exec(html)?.[1]).toBe(
-        '<label>A!<input aria-label="Loud" value="A!" title="A!"></label><ul class="picks"><li>one<b>3</b></li><li>two<b>3</b></li></ul><p class="cell">3<small>day</small><i>n</i></p><p class="cell">4<small>day</small></p><input aria-label="x">',
+        '<label>A!<input aria-label="Loud" value="A!" title="A!"></label><ul class="picks"><li>one<b>3</b></li><li>two<b>3</b></li></ul><p class="cell">3<small>day</small><i>n</i></p><p class="cell">4<small>day</small></p><input aria-label="x"><ol class="lines"><li><i>l</i></li></ol>',
       );
     });
   });

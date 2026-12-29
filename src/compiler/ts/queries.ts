@@ -34,6 +34,8 @@ export interface Queries {
   names(type: Type, field?: string): boolean;
   // Whether a false value of the type may be written as a text, such as `0`.
   written(type: Type): boolean;
+  // Whether it is a function, or a function that may be missing.
+  callable(type: Type): boolean;
   holdsHtml(type: Type): boolean;
   rendersHtml(type: Type): boolean;
 }
@@ -211,12 +213,22 @@ export function createQueries(session: Session): Queries {
   const plainType = (type: Type): boolean =>
     (type.flags & TypeFlags.Union) !== 0 ? (about(type).members ?? []).every(plainType) : (type.flags & (accepted | TypeFlags.Undefined)) !== 0;
 
+  const callableType = (type: Type): boolean => {
+    if ((type.flags & TypeFlags.Union) === 0) return type.isObjectType() && (about(type).object?.signatures ?? 0) > 0;
+    const present = (about(type).members ?? []).filter(({ flags }) => (flags & (TypeFlags.Null | TypeFlags.Undefined)) === 0);
+    return present.length > 0 && present.every(callableType);
+  };
+
   const writtenType = (type: Type): boolean => {
     if ((type.flags & TypeFlags.Union) !== 0) return (about(type).members ?? []).some(writtenType);
     return !type.isObjectType() && (type.flags & (TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.Undefined)) === 0;
   };
 
   return {
+    callable(type) {
+      current();
+      return callableType(type);
+    },
     written(type) {
       current();
       return writtenType(type);
