@@ -1,3 +1,4 @@
+import type { Heard } from "./heard.ts";
 export interface Range {
   start: number;
   end: number;
@@ -164,6 +165,9 @@ export interface ComponentModel {
   holds: boolean;
   // It may stand in a side at any depth, or in a component that does, so its effects stop while it is out of the page.
   hideable: boolean;
+  // Its rows may be in the page when its script runs.
+  filled: boolean;
+  heard: Heard;
   // It may stand in a row of a client list and holds work that ends with the row.
   ends: boolean;
   // The state whose first value is read from a live prop, so the browser computes it where the build had none.
@@ -269,6 +273,19 @@ export interface Channel {
 export interface Controls {
   reads: readonly ControlRead[];
   written: number;
+  meets: readonly Meeting[];
+  // The components that have to know when this one has started, by their markers.
+  wakes: readonly number[];
+}
+
+// A control that is written, and the handlers on it that take what a visitor did before the script.
+export interface Meeting {
+  binding: Binding;
+  // It may be left alone at the start: a radio button for the one of its group that was chosen, a field with only `change` for the browser.
+  waits: boolean;
+  // It may be a radio button, whose group may hold another one that was chosen.
+  radio: boolean;
+  handlers: readonly Handler[];
 }
 
 export interface ControlRead {
@@ -511,6 +528,8 @@ export interface RowPart {
   // It writes what a visitor changes, so every pass that evaluates the list calls it.
   controls: boolean;
   hears: boolean;
+  // It holds a control that a visitor may have changed before the script.
+  met: boolean;
 }
 
 export interface RowParameter {

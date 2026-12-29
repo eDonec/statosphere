@@ -505,6 +505,25 @@ test("a persisted store keeps known fields, follows storage and pageshow, and su
   });
 });
 
+test("the first pass of rows waits for no select that shows the option of the page, and for each that shows another", async ({ page }) => {
+  const options = "<option>a</option><option>b</option>";
+  const chosen = '<option>a</option><option selected>b</option><option>c</option>';
+  const result = await withHelper(
+    page,
+    "early-rows",
+    `<select>${options}</select><select>${chosen}</select><select size="2">${options}</select>`,
+    `return [...document.querySelectorAll("select")].map((el) => {
+       const root = document.createElement("div");
+       el.before(root);
+       root.append(el);
+       const passes = () => { let count = 0; helper.meetRows(() => 0, root, () => (count += 1)); return count; };
+       const first = passes();
+       return [first, ...[...el.options].map((_, index) => { el.selectedIndex = index; return passes(); })];
+     });`,
+  );
+  expect(result).toEqual([[0, 0, 1], [0, 1, 0, 1], [0, 1, 1]]);
+});
+
 test("reflect writes the attribute as an attribute binding would", async ({ page }) => {
   const result = await withHelper(
     page,

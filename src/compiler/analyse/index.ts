@@ -50,6 +50,7 @@ import { type Facts, functionPaths, type SharedFact, isFollowed, type ComponentF
 import { delegateLoops, findGiven, findHandlers, refuseUnfollowed, givenInRows, keptByBuild, membersGiven, noteUntold, objectsGiven, toldBy, unfollowedIn } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { isInFailedCall, spreadFailure } from "./failed.ts";
+import type { Heard } from "./heard.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
 import { problemsOf } from "../ts/elements.ts";
@@ -126,6 +127,8 @@ export interface AnalyseInput {
   contexts?: ReadonlyMap<string, ContextMoves> | undefined;
   // What `places` says of a row variant, which is analysed on its own.
   hideable?: boolean;
+  filled?: boolean;
+  heard?: Heard;
   // The values of the tags of each component that the build chooses, as the whole site gives them.
   tags?: ReadonlyMap<string, TagValues> | undefined;
 }
@@ -324,6 +327,8 @@ export interface ComponentWork {
   deep: boolean;
   holds: boolean;
   hideable: boolean;
+  filled: boolean;
+  heard: Heard;
   form: number;
   forms: number;
   picks: TagPick[];

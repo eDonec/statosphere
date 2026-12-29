@@ -9,6 +9,7 @@ import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelect
 import { writeGivenTo, writeRowListener } from "./events.ts";
 import { bindingStatement, guardsText, mediaFlag, rowUrlLines, textFunction } from "./bindings.ts";
 import { copiesIn, writeShows } from "./branches.ts";
+import { boundName, meetsOf, writeRowMeets, writeRowWake } from "./controls.ts";
 import { hasStarted, partsOf, pulls, receivesInPlace } from "./shared.ts";
 import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
 
@@ -299,7 +300,9 @@ function writeShapeFill(out: Splice, component: ComponentModel, source: string, 
   if (list.ends) out.insert(`${depth}$w${marker}.add($row);\n`);
   const gated = isGated(component, main);
   writeRowState(out, component, list, "$row", depth);
+  writeRowMeets(out, component, source, list, "$row", depth);
   writeKept(out, component, source, list, depth);
+  for (const element of component.controls.wakes) if (list.elements.some(({ marker }) => marker === element)) writeRowWake(out, component, element === list.root ? "$row" : lookupName(element), depth);
   const kept = new Set(list.keeps ? keptParameters(component, list).map((parameter) => list.parameters.indexOf(parameter)) : []);
   out.insert(`${depth}return (`);
   writeParameters(out, list, gated, kept);
@@ -430,6 +433,14 @@ function writeRowBinding(fill: Fill, index: number, depth: string): void {
   }
   const html = isHtml(list, marker);
   if (!keepsValue(binding)) {
+    if (meetsOf(component, list).some((meeting) => meeting.binding === binding)) {
+      const bound = boundName(list, binding);
+      out.insert(`${depth}${bound} = `);
+      writeValue(out, component, source, binding);
+      const statement = bindingStatement(target, shape, html, el, bound);
+      out.insert(`;\n${depth}if (!${el}.$held) ${statement}${statement.endsWith("}") ? "" : ";"}\n`);
+      return;
+    }
     writeStatement(out, component, source, binding, el, depth, html);
     return;
   }

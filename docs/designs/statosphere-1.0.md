@@ -2223,6 +2223,10 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/client/deep.ts`       | M14 | The lookup of a component whose elements may stand in a hidden side of another: it enters templates |
 | `src/client/pause.ts`      | M14 | Runs the cleanups and the effects of a component when a branch hides and shows it |
 | `src/client/style.ts`      | M15 | Writes the entries of a style that share a side in the order of the object |
+| `src/client/early.ts`      | after M15 | Runs the handler of a control for what a visitor did before the script |
+| `src/client/early-hard.ts` | after M15 | What `early` needs for a radio button, a field with only `change` and a control in a row |
+| `src/client/early-rows.ts` | after M15 | Looks for changed controls in the rows of the build, and makes the rows only then |
+| `src/client/wake.ts`       | after M15 | Tells a component when all above it have started, and hands it the function of `early` |
 | `src/client/context.ts`    | M6 | Provider registry and consumer lookup for live contexts, with one `WeakMap`                      |
 | `src/client/store.ts`      | M6 | Store subscription, persistence, versions and migration, storage events                          |
 

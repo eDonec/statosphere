@@ -135,6 +135,24 @@ function isShared(component: ComponentModel, name: string): boolean {
   return component.clientFunctions.some((fn) => fn.name === name && fn.wrapper !== undefined);
 }
 
+const isMet = ({ controls }: ComponentModel, handler: Handler): boolean => controls.meets.some(({ handlers }) => handlers.includes(handler));
+
+export const metName = (component: ComponentModel, handler: Handler, flush: boolean): string => registeredName(component, handler, flush) ?? `$h${component.handlers.indexOf(handler)}`;
+
+// The handler as a function of its event alone, for a control that calls it before a listener could.
+export function writeMet(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, depth: string): void {
+  if (registeredName(component, handler, flush) !== undefined) return;
+  out.insert(`${depth}const ${metName(component, handler, flush)} = `);
+  if (isCopied(component, handler, flush)) {
+    copyCode(out, component, source, (handler.source as { fn: Range }).fn);
+    out.insert(";\n");
+    return;
+  }
+  out.insert("($ev) => {\n");
+  writeBody(out, component, source, { ...handler, delegated: true, list: handler.delegated ? handler.list : undefined }, `${depth}${indent}`, flush, "$ev.currentTarget");
+  out.insert(`${depth}};\n`);
+}
+
 function registeredName(component: ComponentModel, handler: Handler, flush: boolean): string | undefined {
   if (handler.source.kind !== "named" || handler.before !== undefined) return undefined;
   const { name } = handler.source;
@@ -161,7 +179,7 @@ function writeFunction(out: Splice, component: ComponentModel, source: string, h
 }
 
 function writeListener(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, target: string, depth: string): void {
-  const name = registeredName(component, handler, flush);
+  const name = isMet(component, handler) ? metName(component, handler, flush) : registeredName(component, handler, flush);
   out.insert(`${target}.addEventListener(${JSON.stringify(handler.event)}, `);
   if (name === undefined) writeFunction(out, component, source, handler, flush, target, depth);
   else out.insert(name);

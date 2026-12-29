@@ -3,7 +3,7 @@ import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import { copyCode, indent, writeClientFunctions, writeDerived, writeDrops, writeState } from "./attach.ts";
 import { isOrderedStyle, urlCheck } from "./bindings.ts";
-import { controlRead } from "./controls.ts";
+import { controlRead, writeRowMeets } from "./controls.ts";
 import { writeListeners, writeRowHandlers, writeRowListeners } from "./events.ts";
 import { hasDirty, needsFlush, passesValue, usesOld, writeWrappers } from "./flush.ts";
 import { fillsText, hearName, writePartFill, writeRowState, writeRowValues, writeUrlFunction } from "./lists.ts";
@@ -54,6 +54,7 @@ function writeInstance(out: Splice, component: ComponentModel, source: string, l
   const flushes = needsFlush(component);
   const writes = flushes || (props === undefined && list.bindings.length > 0);
   if (writes) {
+    writeRowMeets(out, component, source, list, "$root", indent);
     out.insert(`${indent}const $flush = (${value ? "$v" : ""}) => {\n`);
     writeDrops(out, component, false, true, two);
     writeRowValues(out, component, source, list, "$root", two);
@@ -144,6 +145,7 @@ function writeStarted(out: Splice, component: ComponentModel, source: string, li
   out.insert(`${indent}};\n`);
   const writes = loops || needsFlush(component) || list.bindings.length > 0;
   if (writes) {
+    writeRowMeets(out, component, source, list, "$root", indent);
     writeStartedFlush(out, component, source, list);
     writeReads(out, component);
     out.insert(`${indent}$flush();\n`);

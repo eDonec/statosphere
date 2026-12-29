@@ -542,7 +542,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       const reached = new Set([file, ...imports]);
       const placed = [...places].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, runs, gets, inner, linked, late, unfed, deep, holds, hideable, several, apart, through, split, rowed, ends, ids, again, controls, away, calls }]) => [component, gives, unused, asked, always, runs, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, unfed, deep, holds, hideable, several, apart, through, [...split], rowed, ends, ids, again, away, [...calls].sort(), ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, runs, gets, inner, linked, late, unfed, deep, holds, hideable, several, apart, through, split, rowed, ends, ids, again, controls, away, calls, heard, filled }]) => [component, gives, unused, asked, always, runs, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, unfed, deep, holds, hideable, several, apart, through, [...split], rowed, ends, ids, again, away, [...calls].sort(), heard, filled, ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
       });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
@@ -995,8 +995,8 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const partOf = (path: string, part: string, resolveDir: string): OnLoadResult => {
     const file = toRootPath(root, path);
     const whole = options.models().get(file);
-    const hideable = whole?.model.components.find(({ name }) => name === part)?.hideable === true;
-    const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable });
+    const { hideable, filled, heard } = whole?.model.components.find(({ name }) => name === part) ?? {};
+    const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable, filled, heard });
     options.diagnostics.push(...diagnostics);
     partReads.set(file, new Set([...(partReads.get(file) ?? []), ...model.clientReads]));
     if (diagnostics.some(({ severity }) => severity === "error")) return stub(part);

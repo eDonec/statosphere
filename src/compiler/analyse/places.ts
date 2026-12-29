@@ -1,8 +1,10 @@
 import { basename } from "node:path";
 import { fieldPlace, isFunctionAt, makesLive, withMoves } from "./facts.ts";
+import { followHeard, type Heard } from "./heard.ts";
 import { contrary, type PropTest, type Tests } from "./forms.ts";
 import { type Given, isPossible, type Known, knownIn, meets, type Results, type Shape, testIn, testText } from "./shapes.ts";
 import { type Find, followsState, isFixedTest, isWhole, type LiveUse, type ModulePasses, type Origin, type Reached, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
+import type { StoreField } from "./starts.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
 export interface Place {
@@ -51,6 +53,9 @@ export interface Place {
   again: boolean;
   // Its props that end at a form control as they are given, each with the attribute they set there.
   controls: ReadonlyMap<string, string>;
+  heard: Heard | undefined;
+  // The build may render it other than in the rows of a list that starts empty.
+  filled: boolean;
   // It may be shown later and gives fields that follow state to components, whose first values it brings by then.
   away: boolean;
   // Its props that hold a function which it, or a component it hands them to, calls in the build.
@@ -388,17 +393,31 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   };
   const hide = (to: string | undefined): void => mark(hideable, to);
   const rowed = new Set<string>();
+  const filled = new Set<string>();
+  const isEmpty = (file: string, start: boolean | StoreField): boolean => {
+    if (typeof start === "boolean") return start;
+    const fact = find(start.specifier, start.name, file);
+    return fact?.kind === "store" && fact.empty.includes(start.field);
+  };
   for (const [file, module] of modules) {
-    for (const target of module.loose) hide(target && targetOf(file, target));
+    for (const target of module.loose) {
+      const to = target && targetOf(file, target);
+      hide(to);
+      mark(filled, to);
+    }
     for (const [name, found] of module.uses) {
       const resolved = found.map((use) => ({ ...use, to: use.target && targetOf(file, use.target) }));
       renders.set(keyOf(file, name), resolved.map(({ to }) => to));
       for (const { to, when, within } of resolved) if (isMoving(file, name, { when }) || within.some(({ target, prop }) => isTucked(target && targetOf(file, target), prop))) hide(to);
-      for (const { to, ...use } of resolved) if (inRow(file, name, use, to)) mark(rowed, to);
+      for (const { to, ...use } of resolved) {
+        if (inRow(file, name, use, to)) mark(rowed, to);
+        if (!use.empty.some((start) => isEmpty(file, start))) mark(filled, to);
+      }
     }
   }
   for (const key of hideable) for (const to of renders.get(key) ?? []) hide(to);
   for (const key of rowed) for (const to of renders.get(key) ?? []) mark(rowed, to);
+  const heard = followHeard(modules, keyOf, targetOf, named, rowed);
   // What holds of a component holds of each one that renders it.
   const reach = (holds: (file: string, name: string) => boolean): Set<string> => {
     const found = new Set([...rowed].filter((key) => holds(...(key.split("\n") as [string, string]))));
@@ -459,9 +478,9 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     }
   }
   const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...givers, ...written.keys(), ...unused, ...asked.keys(), ...gets.keys(), ...away, ...[...calls].filter(([key, props]) => props.size > 0 && late.has(key)).map(([key]) => key), ...inner, ...late.keys(), ...unfed.keys(), ...deep, ...holds, ...several.keys(), ...settled.keys(), ...ends, ...ids, ...controls.keys(), ...[...hideable].filter(isTold)])) {
+  for (const key of new Set([...givers, ...written.keys(), ...unused, ...asked.keys(), ...gets.keys(), ...away, ...[...calls].filter(([key, props]) => props.size > 0 && late.has(key)).map(([key]) => key), ...inner, ...late.keys(), ...unfed.keys(), ...deep, ...holds, ...several.keys(), ...settled.keys(), ...ends, ...ids, ...heard.keys(), ...controls.keys(), ...[...hideable].filter(isTold)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), always: [...(always.get(key) ?? [])].sort(), runs: [...(runs.get(key) ?? [])].sort(([one], [other]) => (one < other ? -1 : 1)), gets: gets.get(key) ?? new Set<string>(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), lateBy: late.get(key), unfed: unfed.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), several: [...(several.get(key)?.values() ?? [])], ...(settled.get(key) ?? { apart: [], through: [], split: new Map() }), rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), again: again.has(key), controls: controls.get(key) ?? new Map(), away: away.has(key), calls: calls.get(key) ?? new Set() }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), always: [...(always.get(key) ?? [])].sort(), runs: [...(runs.get(key) ?? [])].sort(([one], [other]) => (one < other ? -1 : 1)), gets: gets.get(key) ?? new Set<string>(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), lateBy: late.get(key), unfed: unfed.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), several: [...(several.get(key)?.values() ?? [])], ...(settled.get(key) ?? { apart: [], through: [], split: new Map() }), rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), again: again.has(key), controls: controls.get(key) ?? new Map(), away: away.has(key), calls: calls.get(key) ?? new Set(), heard: heard.get(key), filled: filled.has(key) }));
   }
   return byFile;
 }

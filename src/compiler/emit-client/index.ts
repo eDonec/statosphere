@@ -2,6 +2,7 @@ import { isPushed } from "../analyse/flush.ts";
 import type { ComponentModel, ModuleModel } from "../analyse/model.ts";
 import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
+import { meetingImports, wakingHelpers } from "./controls.ts";
 import { coreForms, coreImports, takesTurns, writeAttach, writeIdle } from "./attach.ts";
 import { isOrderedStyle, urlCheck } from "./bindings.ts";
 import { needsFlush } from "./flush.ts";
@@ -82,6 +83,8 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   out.insert(helperImport("deep", { deep: live.some(({ deep }) => deep) }));
   out.insert(helperImport("rows", { drop: lists.some(({ ends }) => ends), fresh: lists.some(({ ids }) => ids) }));
   out.insert(helperImport("pause", { pause: live.some(pauses) }));
+  out.insert(meetingImports(live));
+  out.insert(helperImport("wake", wakingHelpers(live)));
   out.insert(helperImport("context", { consume: channels.some(({ kind }) => kind === "context"), provide: provides }));
   out.insert(helperImport("context-scopes", { scope: live.some(({ rootless }) => rootless) }));
   out.insert(storeHelpers(!isOwn ? model.stores : [], live.some(storesValues)));

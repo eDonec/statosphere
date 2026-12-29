@@ -16,6 +16,11 @@ import {
   isBinaryExpression,
   type ComponentFunction,
   componentFunctions,
+  entryOf,
+  isArrayLiteralExpression,
+  isIdentifier,
+  isObjectLiteralExpression,
+  unwrapAll,
   aliasedName,
   type ExportEdges,
   exportEdges,
@@ -37,7 +42,6 @@ import {
   isPropertyAccessExpression,
   jsxOpenings,
   givesComponents,
-  isIdentifier,
   isBindingElement,
   isImportDeclaration,
   jsxTagName,
@@ -55,7 +59,6 @@ import {
   scopesOf,
   type SourceFile,
   SyntaxKind,
-  unwrapAll,
   valueImports,
   walk,
   wrapped,
@@ -109,6 +112,16 @@ export interface ComponentFact {
   runs: readonly (readonly [prop: string, by: string])[];
   // Its props whose type is a type parameter, which each use fills.
   generics: readonly string[];
+  // The props that hold the value of a control in it, where some use gives it a handler too.
+  heard: readonly string[];
+  met: boolean;
+}
+
+// `empty` are the fields that start as an empty array.
+interface StoreFact {
+  kind: "store";
+  reflects: boolean;
+  empty: readonly string[];
 }
 
 // Of a context of the build that follows state, `live` is true too: it has the forms and the browser code of a live one.
@@ -120,7 +133,7 @@ export interface ContextFact {
   moves?: ContextMoves | undefined;
 }
 
-export type SharedFact = ContextFact | { kind: "store"; reflects: boolean };
+export type SharedFact = ContextFact | StoreFact;
 
 // A function that makes JSX, which is a component where a tag is given it.
 interface Making {
@@ -158,9 +171,9 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type OwnComponent = Omit<ComponentFact, "calls" | "file" | "live" | "handlers" | "texts" | "late" | "several" | "again" | "forms" | "ends" | "ids" | "asked" | "always" | "runs"> & Gives & { leaves?: readonly Leafed<undefined>[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
+type OwnComponent = Omit<ComponentFact, "calls" | "file" | "live" | "handlers" | "texts" | "late" | "several" | "again" | "forms" | "ends" | "ids" | "asked" | "always" | "runs" | "heard" | "met"> & Gives & { leaves?: readonly Leafed<undefined>[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
 
-type Own = RefusedFact | (Omit<FunctionFact, "makes"> & { makes?: string }) | OwnComponent | (FunctionsFact & { imports: readonly NamedImport[] }) | (Omit<GivingFact, "makes"> & Gives & { makes?: string; imports?: readonly NamedImport[] }) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
+type Own = RefusedFact | (Omit<FunctionFact, "makes"> & { makes?: string }) | OwnComponent | (FunctionsFact & { imports: readonly NamedImport[] }) | (Omit<GivingFact, "makes"> & Gives & { makes?: string; imports?: readonly NamedImport[] }) | { kind: "context"; live: boolean; name: string } | StoreFact;
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -185,13 +198,23 @@ interface Located {
   own: Own | undefined;
 }
 
+function emptyFields(initial: Node | undefined): string[] {
+  const object = initial === undefined ? undefined : unwrapAll(initial);
+  if (object === undefined || !isObjectLiteralExpression(object)) return [];
+  return object.properties.flatMap((property) => {
+    const entry = entryOf(property);
+    const value = entry === undefined ? undefined : unwrapAll(entry.value);
+    return entry !== undefined && value !== undefined && isIdentifier(entry.name) && isArrayLiteralExpression(value) && value.elements.length === 0 ? [entry.name.text] : [];
+  });
+}
+
 export const withMoves = (fact: ContextFact, moves: ContextMoves | undefined): ContextFact => (moves === undefined ? fact : { ...fact, live: fact.live || moves.followed, moves });
 
-export function sharedOf(value: Node): { kind: "context"; live: boolean } | { kind: "store"; reflects: boolean } | undefined {
+export function sharedOf(value: Node): { kind: "context"; live: boolean } | StoreFact | undefined {
   const rune = runeOf(value);
   if (!isCallExpression(value)) return undefined;
   if (rune === "$context") return { kind: "context", live: isPropertyAccessExpression(value.expression) };
-  if (rune === "$store") return { kind: "store", reflects: /\breflect\b/.test(value.arguments[1]?.getText() ?? "") };
+  if (rune === "$store") return { kind: "store", reflects: /\breflect\b/.test(value.arguments[1]?.getText() ?? ""), empty: emptyFields(value.arguments[0]) };
   return undefined;
 }
 
@@ -540,7 +563,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact, local);
     };
     const shared = fact.shared || fact.contexts.some(({ name, fields }) => fields.some((field) => fieldPlace(movesOf?.(from, name), field, `${from}\n${declared}`) !== undefined)) || uses.some(reads((read, local) => makesLive(read, fact.consumes.get(local), `${from}\n${declared}`)));
-    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), several: place?.several ?? [], again: place?.again === true, ends: place?.ends === true, ids: place?.ids === true, generics: fact.generics, asked: place?.asked ?? [], runs: place?.runs ?? [], always: place?.always ?? [], liveness: shared || place?.gives === true || fact.handlers.some(isFunctionIn) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
+    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), several: place?.several ?? [], again: place?.again === true, ends: place?.ends === true, ids: place?.ids === true, heard: place?.heard?.values ?? [], met: place?.heard?.met === true, generics: fact.generics, asked: place?.asked ?? [], runs: place?.runs ?? [], always: place?.always ?? [], liveness: shared || place?.gives === true || fact.handlers.some(isFunctionIn) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);

@@ -35,9 +35,10 @@ import {
 import { decodeReferences } from "../html-tables.ts";
 import { isFunctionLike } from "./components.ts";
 import type { ComponentFact } from "./facts.ts";
-import { type ComponentWork, type HostElement, rangeOf, refuse, type Work } from "./index.ts";
+import { contains, type ComponentWork, type HostElement, rangeOf, refuse, type Work } from "./index.ts";
 import { type ClientListForm, plainList, rowBindings, whyBuildOnly } from "./lists.ts";
 import type { Names } from "./captures.ts";
+import { isRendered } from "./controls.ts";
 import type { RowPart } from "./model.ts";
 import { holdsJsx } from "./classify.ts";
 import { isHtml } from "./markers.ts";
@@ -254,6 +255,7 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, is
   const started = fact.shared || (live && fn !== undefined && calls(fn, starting));
   const controls = fn !== undefined && holdsAttribute(fn, /^(?:value|checked|open)$/i);
   const hears = live && !started && fn !== undefined && holdsAttribute(fn, /^on/i);
+  const around = work.components.find((component) => contains(component.fn, opening));
   const filled: JsxAttribute[] = [];
   const literals: { name: string; text: string }[] = [];
   for (const attribute of opening.attributes.properties) {
@@ -266,7 +268,7 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, is
       filled.push(attribute);
     } else literals.push({ name, text: literalText(attribute) });
   }
-  return { part: { marker: -1, tag, file, name: fact.name, literals, local: `${live ? "$$" : "$"}${tag}`, instance: started || (fn !== undefined && keepsInstance(fn)), started, consumes, controls, hears }, filled };
+  return { part: { marker: -1, tag, file, name: fact.name, literals, local: `${live ? "$$" : "$"}${tag}`, instance: started || (fn !== undefined && keepsInstance(fn)), started, consumes, controls, hears, met: fact.met && (around === undefined || isRendered(work, around, opening)) }, filled };
 }
 
 export function literalText({ initializer }: JsxAttribute): string {
