@@ -178,6 +178,10 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       const passed = found !== undefined && isPassed(found[0], found[1].marker);
       return found === undefined || !passed ? undefined : { test: ownTest(found[0]), pieces: markerParts(out, helpers, found[0], found[1], source, isSideComponent(found[0], found[1].marker) ? "data-r" : "data-o") };
     },
+    isOnlyClient(attribute: JsxAttribute) {
+      const value = attributeValue(attribute);
+      return value !== undefined && live.some(({ gives }) => gives.some(({ value: given, client }) => client === true && isAt(value, given)));
+    },
     isSettled(attribute: JsxAttribute) {
       const value = attributeValue(attribute);
       return value !== undefined && live.some(({ gives }) => gives.some(({ value: given, source: from }) => from.kind === "expression" && from.settled && isAt(value, given)));

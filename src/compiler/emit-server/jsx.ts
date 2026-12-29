@@ -91,6 +91,8 @@ export interface LiveParts {
   rootOf(opening: JsxTagged): string | undefined;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
   isSettled(attribute: JsxAttribute): boolean;
+  // Whether it gives a function under another name than `on*` that changes state, which the build does not call.
+  isOnlyClient(attribute: JsxAttribute): boolean;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   // The root of a form in which nothing is live, which carries the mark of a parent.
   isIdle(opening: JsxTagged): boolean;
@@ -752,7 +754,10 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     } else {
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
       const { written, functions } = handlerIn(attribute, e.functions);
-      if (written) {
+      if (e.live?.isOnlyClient(attribute) === true) {
+        e.helpers.add("$given");
+        e.out.insert("$given");
+      } else if (written) {
         e.helpers.add("$given");
         if (e.live?.isSettled(attribute) === true) {
           for (const found of functions) e.givenFor.add(found);

@@ -17,6 +17,7 @@ const nothing: LiveParts = {
   rootOf: () => undefined,
   island: () => false,
   isSettled: () => false,
+  isOnlyClient: () => false,
   own: () => undefined,
   inRow: () => undefined,
   isIdle: () => false,

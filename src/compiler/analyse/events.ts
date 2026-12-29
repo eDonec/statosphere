@@ -43,11 +43,11 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
-import { assignmentOf, callsMask, maskOf } from "./classify.ts";
+import { assignmentOf, assignsIn } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { readsFailed } from "./failed.ts";
-import { checkBefore, givenIn, givenTo, heldBy, isGiven, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
+import { checkBefore, givenIn, isCalled, givenTo, heldBy, isGiven, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
 import type { Given, Handler, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
@@ -158,24 +158,25 @@ function isSettled(work: Work, names: Names, attribute: JsxAttribute, value: Nod
   return settled;
 }
 
-// Of a function under another name than `on*`: the build and the browser both call it, and what it makes is not worked out again when state changes.
+// Whether the build may run this too: it assigns nothing, and reads nothing that only the browser has.
+function isForBuild(component: ComponentWork, names: Names, root: Node, seen = new Set<Node>()): boolean {
+  if (seen.has(root)) return true;
+  seen.add(root);
+  return assignsIn(names, root) === 0 && identifiersIn(root).every((id) => {
+    const own = names.get(id)?.own;
+    if (own === undefined || !contains(component.fn, id)) return true;
+    if (own.kind === "function") return isForBuild(component, names, own.fn.fn, seen);
+    return own.kind === "state" || own.kind === "derived" || own.kind === "resource" || (own.kind === "given" && !isHandlerName(own.taken.prop));
+  });
+}
+
+// Of a function under another name than `on*`: the build and the browser both call it.
 function checkFunction(work: Work, component: ComponentWork, names: Names, attribute: JsxAttribute, value: Node): void {
   const opening = attribute.parent.parent as JsxTagged;
   const [tag, prop] = [jsxTagName(opening), jsxAttributeName(attribute)];
   const inner = unwrap(value);
   const own = isIdentifier(inner) ? names.get(inner)?.own : undefined;
   const body = own?.kind === "function" ? own.fn.fn : value;
-  const { calls } = maskOf(component, names, body);
-  const assigned = identifiersIn(body).find((id) => names.get(id)?.own?.kind === "state" && assignmentOf(id) !== undefined);
-  if (assigned !== undefined || callsMask(calls, "assigns") !== 0) {
-    refuse(
-      work,
-      value,
-      `A function that changes state, given as \`${prop}\` to \`<${tag}>\`,`,
-      `The build calls \`${prop}\` too, to write the first HTML, and has no state to change.`,
-      `Give it under a name for an event, \`on${prop.charAt(0).toUpperCase()}${prop.slice(1)}\`, which only the browser calls.`,
-    );
-  }
   const read = identifiersIn(body).find((id) => names.get(id)?.class === "row")?.text;
   if (read !== undefined) {
     refuse(
@@ -252,7 +253,8 @@ export function findGiven(work: Work, names: Names): void {
       const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && givenIn(work, attribute).functions.includes(inner));
       const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function" } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
       if (!isHandlerName(prop)) checkFunction(work, component, names, attribute, value);
-      add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source });
+      const isOnlyClient = isCalled(work, attribute) && !isForBuild(component, names, value);
+      add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source, ...(isOnlyClient && { client: true as const }) });
     });
     refuseUnfollowed(work, component);
     if (component.takes.length === 0) continue;

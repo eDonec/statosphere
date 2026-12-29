@@ -159,6 +159,8 @@ export interface Given {
   list: number | undefined;
   prop: string;
   value: Range;
+  // A function under another name than `on*` that the build cannot call, because it changes state.
+  client?: true;
   // Of an expression, `settled` says that the build knows whether it gives a handler, because no condition in it reads state.
   source: { kind: "function" } | { kind: "refresh"; resource: string } | { kind: "expression"; settled: boolean } | { kind: "given"; prop: string };
 }

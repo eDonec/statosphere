@@ -1,5 +1,5 @@
 export const $given = (): never => {
-  throw new Error("The build called a handler that a component is given. A function under a name such as `onPick` runs in the browser only: call it in a handler, or give one that the build needs a name that does not start with `on`.");
+  throw new Error("The build called a handler that a component is given. A function under a name such as `onPick`, or one that changes state, runs in the browser only: call it in a handler or an effect. One that the build needs changes no state and has a name that does not start with `on`.");
 };
 
 export function refuseFunction(prop: string, file: string, position: string): never {
