@@ -109,6 +109,13 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "none",
   ],
   [
+    "style-name",
+    box(['let colour = $state("red");', "return <p style={{ backgroundColor: colour }}>x</p>;"]),
+    "backgroundColor: colour",
+    "The style name `backgroundColor`",
+    "none",
+  ],
+  [
     "outer-loop",
     box(
       ["let n = $state(0);", "return <div>{rows.map((row) => <ul>{row.cells.map((cell) => <li onClick={() => (n = row.id)}>{cell}</li>)}</ul>)}</div>;"],
@@ -873,6 +880,9 @@ const keylessLists = (count: number): string =>
 files["keyless-one/input.tsx"] = keylessLists(1);
 files["keyless-three/input.tsx"] = keylessLists(3);
 files["crash/error.tsx"] = "export function Box() {\n  let items = $state([1]);\n  return <button onClick={() => items.push(2)}>{items.length}</button>;\n}\n";
+const named = (entries: string): string => `export function Box({ colour }: { colour: string }) {\n  return <p style={{ ${entries} }}>{colour}</p>;\n}\n`;
+files["names/camel.tsx"] = named('backgroundColor: "red", WebkitLineClamp: 2, webkitLineClamp: 2, MozAppearance: "none", msTransform: "none", cssFloat: "left", "fontSize": "1px", backgroundImage: colour, lineHeight: colour');
+files["names/css.tsx"] = named('color: "red", "background-color": "red", "-webkit-line-clamp": 2, "--cardWidth": colour, "--Gap": 1');
 const root = writeSite("analyse-unit", files);
 const session = openSession(join(root, "tsconfig.json"));
 const { live: followed, places } = siteIn(session, root, Object.keys(files).filter((file) => file.startsWith("all/")));
@@ -1779,6 +1789,17 @@ describe("tags held in a variable", () => {
     assert.deepEqual(analyse(inputOf("tags/spread-names.tsx")).diagnostics.map((d) => d.code), ["SS1013"]);
     assert.deepEqual(analyse(inputOf("tags/reserved.tsx")).diagnostics.map((d) => d.code), ["SS1012"]);
   });
+});
+
+describe("the names in `style`", () => {
+  const fixes = (name: string): string[] => analyse(inputOf(`names/${name}.tsx`)).diagnostics.map(({ code, fix }) => `${code} ${/^Write `"(.*?)"`/.exec(fix ?? "")?.[1]}`);
+  test("one in camel case is refused in a static component too, and the fix has the name of CSS", () => {
+    assert.deepEqual(
+      fixes("camel"),
+      ["background-color", "-webkit-line-clamp", "-webkit-line-clamp", "-moz-appearance", "-ms-transform", "float", "font-size", "background-image", "line-height"].map((name) => `SS1900 ${name}`),
+    );
+  });
+  test("a name of CSS and a custom property are kept", () => assert.deepEqual(fixes("css"), []));
 });
 
 describe("one type request per module", () => {

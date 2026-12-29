@@ -6,6 +6,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 - A text that follows state and touches only elements, `<em>{day}<small>note</small></em>`, is written with no `<span>` around it, so `:first-child`, `gap` and `em > span` find what you wrote. The `<span>` stays where it touches other text. The guide says when.
 - `hidden="until-found"` is written as it stands, from a constant, a computed value, a spread and a binding. It was written as `hidden`, so the search of the browser never found the text.
+- A style name in camel case, `style={{ backgroundColor: x }}`, is an error that names the right one, `"background-color"`. It compiled and the browser ignored it. The type of `style` refuses it too, so an editor shows it.
 - `style` and `class` may follow state and be `undefined`, `null` or `false`: the element then has no such attribute. It was `SS1900`.
 - A condition that reads only whether a handler is given, `{onPick !== undefined ? <b>{n}</b> : <i>{n}</i>}`, is one that the build knows. It was `SS1900`. The error of a text whose type is no text now names what it follows, and the parent that passes it.
 - `onClick={(event) => onPick?.(event, id)}` on an element ships no script where a use of the component does not give `onPick` and it has nothing else to do.

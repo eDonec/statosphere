@@ -36,7 +36,7 @@ import type { Queries, Type } from "../ts/queries.ts";
 import type { SourceRoot } from "../source-packages.ts";
 import type { Session } from "../ts/session.ts";
 import { type BranchForm, setConditionals } from "./branches.ts";
-import { checkReserved, findBindings, setShapes } from "./bindings.ts";
+import { checkReserved, checkStyleNames, findBindings, setShapes } from "./bindings.ts";
 import { buildCaptures, type CapturedFields, checkCaptureTypes, findClientJsx, type NameInfo, reachStores, resolveNames, setIslands } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
@@ -547,7 +547,7 @@ export function analyse(input: AnalyseInput): Analysis {
   };
   work.shared = sharedNames(work);
   run(findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad);
-  run(readLiveProps, readState, readConsumers, readLifecycle, readRefs, checkReserved);
+  run(readLiveProps, readState, readConsumers, readLifecycle, readRefs, checkReserved, checkStyleNames);
   if (liveComponents(work).length === 0) {
     run(placeStaticRefs, () => {
       if (work.module.stores.length === 0) return;

@@ -36,7 +36,7 @@ import type { Names } from "./captures.ts";
 import { callsMask, maskOf } from "./classify.ts";
 import { inputType, isControl } from "./controls.ts";
 import { placeInFlush } from "./flush.ts";
-import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, rootedComponents, type Work } from "./index.ts";
+import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
@@ -56,6 +56,23 @@ export function checkReserved(work: Work): void {
     const name = jsxAttributeName(node);
     if (!isReserved(name)) return undefined;
     reportAt(work, ss1012, node.name, name);
+    return undefined;
+  });
+}
+
+const cssName = (name: string): string =>
+  name === "cssFloat" ? "float" : name.replace(/^(?:webkit|moz|ms)(?=[A-Z])/i, "-$&").replace(/(?!^)[A-Z]/g, "-$&").toLowerCase().replace("--", "-");
+
+export function checkStyleNames(work: Work): void {
+  walk(work.input.tree, (node) => {
+    if (!isJsxAttribute(node) || jsxAttributeName(node).toLowerCase() !== "style" || !isHostElement(work.tags, node.parent.parent as JsxTagged)) return undefined;
+    const value = node.initializer !== undefined && isJsxExpression(node.initializer) && node.initializer.expression !== undefined ? unwrap(node.initializer.expression) : undefined;
+    if (value === undefined || !isObjectLiteralExpression(value)) return undefined;
+    for (const entry of value.properties) {
+      const key = keyedValue(entry)?.key ?? "";
+      if (!/^[A-Za-z]*[a-z][A-Z]/.test(key)) continue;
+      reportForm(work, entry, `The style name \`${key}\``, "The names in `style` are those of CSS, and a browser ignores any other.", `Write \`"${cssName(key)}"\`: \`style={{ "${cssName(key)}": … }}\`.`);
+    }
     return undefined;
   });
 }
