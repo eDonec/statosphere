@@ -73,7 +73,7 @@ for (const kind of ["build", "dev"] as const) {
       await press(page, "Mark");
       await expect(page.locator(".listed u")).toHaveText(["ab4", "ab4"]);
       await expect(page.locator(".beside u")).toHaveText("ab4");
-      await page.getByRole("button", { name: "Say" }).click();
+      await page.locator(".beside").getByRole("button", { name: "Say" }).click();
       await expect(page.locator(".beside q")).toHaveText("ab5");
       await expect(page.getByLabel("control")).toHaveValue("ab1");
       expect(await page.locator("ul li").evaluateAll((rows) => rows.map((row) => row.title))).toEqual(["ab1", "ab2", "ab1", "ab2"]);
