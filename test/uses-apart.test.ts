@@ -12,6 +12,7 @@ export const upper = (one: string): string => one.toUpperCase();
 export const make = (mark: number): TextOf => (one) => one + mark;
 export const given = { textOf: make(1) };
 export const Label = ({ value, textOf }: { value: string; other?: string; textOf?: TextOf }) => <p>{textOf ? textOf(value) : value}</p>;
+export function Pressed({ value, textOf }: { value: string; textOf?: TextOf }) { let said = $state(""); return <button type="button" onClick={() => (said = textOf ? textOf(value) : value)}>{said}</button>; }
 export const Wrap = ({ value, textOf }: { value: string; textOf?: TextOf }) => <section><Label value={value} textOf={textOf} /></section>;
 export const Rest = (props: { value: string; textOf?: TextOf }) => <section><Label {...props} /></section>;
 export const Own = ({ value }: { value: string }) => <section><Label value={value} textOf={(one) => one + "!"} /></section>;
@@ -91,9 +92,15 @@ describe("a use that passes no state, beside a page that passes some", () => {
   }
 
   it("is refused in that page alone where a form is not followed", async () => {
-    const { found } = await built("refused", still('<Label value="x" textOf={make(1)} />'), live("<Label value={at} textOf={make(1)} />"));
+    const { found } = await built("refused", still('<Label value="x" textOf={make(1)} />'), live("<Pressed value={at} textOf={make(1)} />"));
     equal(found.length, 1);
     match(found[0] ?? "", /^SS1131 src\/pages\/live\.tsx /);
+  });
+
+  it("takes a form that is not followed where the component only writes with it", async () => {
+    const { found, html } = await built("written", still('<Label value="x" textOf={make(1)} />'), live("<Label value={at} textOf={make(1)} />"));
+    deepEqual(found, []);
+    equal(html.includes("<script"), false);
   });
 
   it("gives a field declared unknown what JSON can hold, with another page and without", async () => {
