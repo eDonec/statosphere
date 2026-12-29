@@ -239,6 +239,7 @@ test("--emit writes the two host files and no stub", async () => {
   assert.equal(read("_redirects"), "/old/ /about/ 301\n");
   assert.equal(existsSync(join(root, "dist", "old")), false);
   const headers = read("_headers");
+  for (const script of inlineScripts(read("index.html"))) assert.ok(headers.includes(hashOf(script)), script);
   assert.match(headers, /^\/_stato\/\*\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
   assert.match(headers, /\n\/about\/\n {2}Cache-Control: no-cache\n {2}Content-Security-Policy: default-src 'self'/);
   assert.match(headers, /\n\/robots\.txt\n {2}Cache-Control: public, max-age=3600\n/);

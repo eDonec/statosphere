@@ -24,7 +24,7 @@ export default defineConfig({
 | `assetsDir` | `"_stato"` | The folder in the output for scripts, CSS and imported files |
 | `css` | `"split"` | `"split"`: CSS for each page. `"site"`: one file |
 | `scripts` | `"modules"` | `"inline"` puts all script in the page, for hosts that send `.js` with a wrong type |
-| `entry` | `"inline"` | `"file"` writes the small script that starts a page to a file, for a policy with no inline script |
+| `entry` | `"inline"` | `"file"` writes the small script that starts a page to a file, for a policy with no inline script. Safari may then start a component before the CSS has arrived |
 | `csp` | a strict policy | Directives to replace or add. `false` for a directive removes it, `csp: false` writes no policy |
 | `redirects` | `{}` | Old path to new path or address |
 | `links` | `"error"` | A broken internal link: `"error"`, `"warn"` or `"off"` |
