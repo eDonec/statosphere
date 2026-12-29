@@ -374,6 +374,7 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
 export interface Links {
   factsOf(file: string): ModuleFacts;
   fileOf(specifier: string, importer: string): string | undefined;
+  // An empty map is of a component that is given nothing and gives a function, which makes it live.
   followedOf(file: string, component: string): ReadonlyMap<string, Follow> | undefined;
   placeOf?(file: string, component: string): Place | undefined;
   movesOf?(file: string, context: string): ContextMoves | undefined;

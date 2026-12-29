@@ -86,6 +86,7 @@ export function nodesTypesStepMayAsk(work: Work): Node[] {
     else if (isElementAccessExpression(node)) found.push(node, node.expression, node.argumentExpression);
     else if (isBindingElement(node) && node.name !== undefined) found.push(node.name);
     else if (isJsxExpression(node) && node.expression !== undefined) found.push(node.expression);
+    else if (isJsxSpreadAttribute(node)) found.push(node.expression);
     else if (isPropertyAssignment(node)) found.push(node.initializer);
     else if (runeOf(node) === "$state" && isCallExpression(node) && node.arguments[0] !== undefined) found.push(node.arguments[0]);
     else if (isComponentFunction(node, { pageModule }) && node.parameters[0] !== undefined) found.push(node.parameters[0]);
