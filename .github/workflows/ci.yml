@@ -59,7 +59,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - uses: docker://public.ecr.aws/docker/library/busybox:1.37.0-musl
+      - uses: docker://mcr.microsoft.com/mirror/docker/library/busybox:1.35-uclibc
         with:
           entrypoint: /bin/cp
           args: /bin/busybox /github/home/busybox
