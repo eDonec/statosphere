@@ -66,6 +66,7 @@ export function bindingStatement(
       if (target.form === "string" && shape !== "string") return unsupported(target, shape);
       return html ? `${element}.className = ${value}` : `${element}.setAttribute("class", ${value})`;
     case "style": {
+      if (target.form === "ordered") return `$style(${element}, ${value})`;
       if (target.form === "string") {
         if (shape === "string") return `${element}.style.cssText = ${value}`;
         return shape === "general" ? absentOrSet(`${element}.removeAttribute("style")`, (v) => `${element}.style.cssText = ${v}`) : unsupported(target, shape);

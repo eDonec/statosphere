@@ -2,6 +2,10 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- Of two entries of a `style` object that set the same side, `{ margin: size, "margin-top": 3 }`, the later one decides after a change too, as in the page. The browser wrote only the one that changed, so the shorthand won. A longer name that becomes `undefined` gives way to the shorthand again. Other styles compile as before.
+
 ## 0.9.0 (2026-12-29)
 
 - To change: a site gets errors after the update where a `$context` is given state, by a page or through a component of a library, and a component reads that field in a way the browser cannot follow. It built before, and showed the first value for good. The error names the provider, and each use between it and the state.

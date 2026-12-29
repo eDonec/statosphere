@@ -1,5 +1,5 @@
 import { sideOf } from "../analyse/branches.ts";
-import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
+import type { Binding, ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
 import { borrowsTemplate, hasInstances, listsIn } from "../analyse/rows.ts";
 import { contains, isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
@@ -146,7 +146,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     ),
   );
   const bindings = live.flatMap((component) => [...component.bindings, ...listsIn(component).flatMap((list) => list.bindings)]);
-  const bound = bindings.filter(({ held }) => held === undefined).map(({ expression }) => expression);
+  const bound = bindings.filter(({ held }) => held === undefined).flatMap((binding) => writtenIn(binding).map(({ range }) => range));
   const inRows = live.flatMap((component) => listsIn(component)).flatMap(({ conditionals }) => conditionals);
   const ownerAt = (node: Node): ComponentModel | undefined => {
     const at = node.getStart();
@@ -265,7 +265,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       if (component?.late !== true) return false;
       const reads = lateMask(component);
       const found = [
-        ...component.bindings.map(({ expression, mask }) => ({ range: expression, mask })),
+        ...component.bindings.flatMap(writtenIn),
         ...[...component.conditionals, ...component.projections, ...component.lists].map(({ site, mask }) => ({ range: site, mask })),
       ];
       return found.some(({ range, mask }) => (mask & reads) !== 0 && isAt(node, range));
@@ -284,6 +284,11 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     markerOf: (marker: number, side: Node) => markerOf(ownerOf(side), marker),
     isMarked: (marker: number, side: Node) => listsIn(ownerOf(side)).some((list) => list.elements.some((element) => element.marker === marker && isFoundByMarker(ownerOf(side), list, marker))),
   };
+}
+
+// Entries of a style that are written together stand in the page one by one.
+function writtenIn({ target, expression, mask }: Binding): { range: Range; mask: number }[] {
+  return target.kind === "style" && target.form === "ordered" ? target.entries.map((entry) => ({ range: entry.value, mask: entry.mask })) : [{ range: expression, mask }];
 }
 
 export function emitServer(input: EmitServerInput): EmitServerResult {

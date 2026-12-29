@@ -33,6 +33,14 @@ export function writeValue(out: Splice, component: ComponentModel, source: strin
     out.insert(binding.held.local);
     return;
   }
+  if (target.kind === "style" && target.form === "ordered") {
+    target.entries.forEach((entry, at) => {
+      out.insert(`${at === 0 ? "{" : ","} ${JSON.stringify(entry.property)}: `);
+      copyCode(out, component, source, entry.value);
+    });
+    out.insert(" }");
+    return;
+  }
   if (target.kind !== "class" || target.form !== "literal") {
     copyCode(out, component, source, binding.expression);
     return;

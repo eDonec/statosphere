@@ -54,6 +54,7 @@ import {
 import type { DeclarationSite } from "../ts/session.ts";
 import { type BranchForm, branchForms, conditionsOf } from "./branches.ts";
 import { awaitIn, type NameInfo, type Names } from "./captures.ts";
+import { orderedStyle } from "./bindings.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import type { LifecycleSyntax } from "./effects.ts";
 import {
@@ -466,13 +467,14 @@ function builtText(work: Work, component: ComponentWork, names: Names, expressio
   return isConditionalExpression(value) && sides.length === 2 ? { rest: sides[1 - at], written: { test: value.condition, side: at === 0 ? "yes" : "no" } } : { rest: undefined, written: undefined };
 }
 
-function styleParts(component: ComponentWork, names: Names, expression: JsxExpression): Node[] | undefined {
+function styleParts(work: Work, component: ComponentWork, names: Names, expression: JsxExpression): Node[] | undefined {
   const parent = expression.parent;
   const value = expression.expression === undefined ? undefined : unwrap(expression.expression);
   if (!isJsxAttribute(parent) || jsxAttributeName(parent).toLowerCase() !== "style" || value === undefined) return undefined;
   if (!isObjectLiteralExpression(value)) return undefined;
   const values = value.properties.map((entry) => entryOf(entry)?.value).filter((entry) => entry !== undefined);
-  return values.length === value.properties.length ? values.filter((entry) => readMask(component, names, entry) !== 0) : undefined;
+  const moves = (entry: Node): boolean => readMask(component, names, entry) !== 0;
+  return values.length === value.properties.length ? (orderedStyle(work, value, moves)?.map((entry) => entry.value) ?? values.filter(moves)) : undefined;
 }
 
 function isBindingEntry(work: Work, entry: Node): boolean {
@@ -853,7 +855,7 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
         if (rest !== undefined && reads !== 0) syntax.bindings.push({ expression, element: hostOf(expression), reads, parts: [rest], rest, ...(written !== undefined && { written }) });
         return;
       }
-      syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(component, names, expression) });
+      syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(work, component, names, expression) });
     });
     if (work.input.part === undefined) {
       for (const opening of jsxOpenings(component.fn)) {

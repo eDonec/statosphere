@@ -2,6 +2,7 @@ import { literalText } from "./parts.ts";
 import ss1012 from "../diagnostics/ss1012.ts";
 import ss1030 from "../diagnostics/ss1030.ts";
 import { ariaProperties, booleanAttributes, isReserved, isMediaUrl, isUrlAttribute, reflectedProperties, scriptUrls } from "../html-tables.ts";
+import { styleNamesMeet } from "../css-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import {
   type Expression,
@@ -39,10 +40,10 @@ import { isFunctionLike } from "./components.ts";
 import { factOf } from "./load.ts";
 import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
-import { callsMask, maskOf } from "./classify.ts";
+import { callsMask, maskOf, readMask } from "./classify.ts";
 import { inputType, isControl, isOptional } from "./controls.ts";
 import { placeInFlush } from "./flush.ts";
-import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
+import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, retryOnce, rootedComponents, typesOf, type Work } from "./index.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
@@ -192,7 +193,29 @@ function calledIn(work: Work, component: ComponentWork, opening: JsxTagged): tru
   return tests.length === 0 ? undefined : tests.map((test) => `typeof ${test} === "function"`).join(" || ");
 }
 
+// The entries that move, and those that share a side with one, where writing one alone would leave the page with the wrong one of two.
+export function orderedStyle(work: Work, object: ObjectLiteralExpression, moves: (value: Node) => boolean): { key: string; value: Node }[] | undefined {
+  const entries = object.properties.flatMap((entry) => keyedValue(entry) ?? []);
+  const moving = new Set(entries.filter(({ value }) => moves(value)));
+  const pairs = moving.size === 0 ? [] : entries.flatMap((first, at) => entries.slice(at + 1).flatMap((then) => ((moving.has(first) || moving.has(then)) && styleNamesMeet(first.key, then.key) ? [[first, then] as const] : [])));
+  const giving = pairs.filter(([first]) => !moving.has(first) && !/!\s*important/i.test(first.value.getText())).map(([, then]) => then.value);
+  const always = new Set<Node>();
+  if (giving.length > 0) retryOnce(work, () => {
+    const types = typesOf(work, giving);
+    work.input.queries.prime(giving.map((node) => types.get(node) as Type));
+    for (const node of giving) if (/^(string|number)$/.test(work.input.queries.shape(types.get(node) as Type))) always.add(node);
+  });
+  const kept = new Set(pairs.filter(([first, then]) => moving.has(first) || !always.has(then.value)).flat());
+  return kept.size === 0 ? undefined : entries.filter((entry) => moving.has(entry) || kept.has(entry));
+}
+
 function styleEntries(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, value: ObjectLiteralExpression): void {
+  const moves = (entry: Node): boolean => (found.inRow === undefined ? readMask(component, names, entry) !== 0 : !isLiteralInitialiser(unwrap(entry)));
+  const ordered = orderedStyle(work, value, moves);
+  if (ordered !== undefined) {
+    add(component, nodes, found, { kind: "style", form: "ordered", entries: ordered.map(({ key: property, value: entry }) => ({ property, value: rangeOf(entry), mask: readMask(component, names, entry) })) }, value, found.reads);
+    return;
+  }
   for (const entry of value.properties) {
     const { key: property, value: initialiser } = keyedValue(entry) ?? refuseStyle(work, entry);
     const read = maskOf(component, names, initialiser);
