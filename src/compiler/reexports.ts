@@ -43,7 +43,7 @@ function leftOutOf({ tree, model }: ClientModule, name: string): LeftOut | undef
 
 function explain(file: string, { name, line, reason, movable }: LeftOut): string {
   const what = name === "default" ? "The default export" : `\`${name}\``;
-  const fix = movable ? `Move ${name === "default" ? "it" : what} to a module that holds no component, which the browser gets as it is written, or read the value in a component body.` : "Read the value in a component body, or pass it on as a prop.";
+  const fix = movable ? `Move ${name === "default" ? "it" : what}, with what it needs, to a module that holds no component, which the browser gets as it is written, or read the value in a component body.` : "Read the value in a component body, or pass it on as a prop.";
   return `No matching export in "${file}" for import "${name}"\n\n${what} is in line ${line} of ${file}, a module that holds a component. The browser gets only what can run there alone, and ${name === "default" ? "this" : what} ${reason}.\n\nFix:  ${fix}`;
 }
 

@@ -106,7 +106,7 @@ describe("client code that imports what a component module re-exports", () => {
     const { codes, code } = await built("reexport-pair", { ...pair, "src/pages/index.tsx": page('import { Other as Box, size } from "../other.tsx";', "size") });
     assert.deepEqual(codes, []);
     assert.equal(once(code), 1, code);
-    await assert.rejects(built("reexport-pair", { ...pair, "src/pages/index.tsx": page('import { Other as Box, two } from "../other.tsx";', "String(two)") }), /`two` is in line 1 of src\/other\.tsx.*`two = 3;` in line 2 changes as the module loads/s);
+    await assert.rejects(built("reexport-pair", { ...pair, "src/pages/index.tsx": page('import { Other as Box, two } from "../other.tsx";', "String(two)") }), /`two` is in line 1 of src\/other\.tsx.*`two` is changed by `two = 3;` in line 2 as the module loads/s);
   });
 
   for (const [what, exported, reason] of [

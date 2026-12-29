@@ -745,7 +745,7 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[], c
   return undefined;
 }
 
-const changedBy = ({ text, line }: Change): string => (text.includes("`") ? `is changed in line ${line} as the module loads` : `\`${text}\` in line ${line} changes as the module loads`);
+const changedBy = ({ text, line }: Change): string => (text.includes("`") ? `is changed in line ${line} as the module loads` : `is changed by \`${text}\` in line ${line} as the module loads`);
 
 function markExport(work: Work, names: Names, marked: Set<Statement>, statement: Statement, changes: Changes): Reason | undefined {
   if (marked.has(statement)) return undefined;
