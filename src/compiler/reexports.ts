@@ -1,7 +1,8 @@
 import type { OnResolveArgs, PluginBuild, ResolveResult } from "esbuild";
 import type { ModuleModel } from "./analyse/model.ts";
 import { Asking, Following } from "./site-resolve.ts";
-import { exportEdges, type SourceFile, valueImports } from "./ts/nodes.ts";
+import { exportedComponents, exportEdges, exportNodes, identifiersIn, type SourceFile, valueImports } from "./ts/nodes.ts";
+import { isWithin, rangeOf } from "./analyse/index.ts";
 
 export interface ClientModule {
   file: string;
@@ -13,6 +14,8 @@ export interface ClientModule {
 }
 
 export interface ReexportOptions {
+  // The name that the command line knows such an error by.
+  errorSource: string;
   // The module at an address, or nothing for one that is no module of the site.
   moduleAt(address: { path: string; namespace: string }): ClientModule | undefined;
 }
@@ -22,6 +25,8 @@ interface Found {
   name: string;
   // Whether a client variant, which has no re-export, stands on the way.
   isLeftOut: boolean;
+  // The module whose client variant does not have the name either, though the module exports it.
+  without?: string;
 }
 
 const compiled = /^(?:stato:|statosphere(?:\/|$))|\.css$/;
@@ -29,9 +34,17 @@ const compiled = /^(?:stato:|statosphere(?:\/|$))|\.css$/;
 // Whether the browser gets the client variant of a module, as `emitClient` decides it.
 const isVariant = (model: ModuleModel | undefined): boolean => model !== undefined && (model.clientScope.length > 0 || model.components.some(({ live }) => live));
 
+export const hasVariant = (model: ModuleModel): boolean => model.stores.length > 0 || model.components.some(({ live }) => live);
+
+function lacks({ tree, model }: ClientModule, name: string): boolean {
+  if (model === undefined || !hasVariant(model) || exportedComponents(tree).has(name)) return false;
+  const nodes = exportNodes(tree, name).map(rangeOf);
+  return nodes.length > 0 && ![...model.clientScope, ...model.clientExports.flat()].some((kept) => nodes.some((node) => isWithin(kept, node)));
+}
+
 const keyOf = ({ path, namespace, suffix }: ResolveResult): string => `${namespace}:${path}${suffix}`;
 
-export function setupReexports(build: PluginBuild, { moduleAt }: ReexportOptions): void {
+export function setupReexports(build: PluginBuild, { moduleAt, errorSource }: ReexportOptions): void {
   // Only what is settled: a plugin that asks esbuild from its own `onResolve` would wait for itself.
   const resolved = new Map<string, string | undefined>();
   const targets = new Map<string, ResolveResult>();
@@ -61,7 +74,7 @@ export function setupReexports(build: PluginBuild, { moduleAt }: ReexportOptions
     if (module === undefined || seen.has(at)) return undefined;
     seen.add(at);
     const { own, names, stars } = exportEdges(module.tree);
-    if (own.has(name)) return { target, name, isLeftOut: false };
+    if (own.has(name)) return { target, name, isLeftOut: false, ...(lacks(module, name) ? { without: module.file } : {}) };
     const isLeftOut = isVariant(module.model);
     const named = names.filter(({ exported }) => exported === name).map(({ specifier, imported }) => ({ specifier, imported }));
     const outside: string[] = [];
@@ -91,6 +104,14 @@ export function setupReexports(build: PluginBuild, { moduleAt }: ReexportOptions
     const target = await resolve(args.path, { path: args.importer, namespace: args.namespace }, args.resolveDir, args.pluginData);
     if (target === undefined || moduleAt(targets.get(target) as ResolveResult) === undefined) return undefined;
     const found = await Promise.all([...names].map(async (name) => ({ name, at: await follow(target, name, new Set()) })));
+    // esbuild takes a name that is missing behind a re-export for a type, and drops it.
+    const missing = found.filter(({ at }) => at?.without !== undefined && at.target !== target);
+    if (missing.length > 0) {
+      const values = reads ?? identifiersIn(importer.tree).map(({ text }) => text);
+      const read = valueImports(importer.tree).filter(({ specifier, local }) => specifier === args.path && values.includes(local));
+      const errors = missing.filter(({ name }) => read.some((one) => one.name === name)).map(({ at }) => ({ pluginName: errorSource, text: `No matching export in "${at?.without}" for import "${at?.name}"` }));
+      if (errors.length > 0) return { errors };
+    }
     if (!found.some(({ at }) => at?.isLeftOut)) return undefined;
     const from = (key: string): string => JSON.stringify(`stato:at/${key}`);
     const lines = found.map(({ name, at }) => (at?.isLeftOut ? `export { ${JSON.stringify(at.name)} as ${JSON.stringify(name)} } from ${from(at.target)};` : `export { ${JSON.stringify(name)} } from ${from(target)};`));

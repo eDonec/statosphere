@@ -2,6 +2,11 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- `export { default } from "./other"`, or a named one, of a value that the browser cannot have fails the build where client code imports it, as a direct import does. It passed, and the script stopped with "c is not defined".
+- To change: a value that a bare statement of its module changes, `export let size = 1; size = 2;`, cannot be imported by client code where the module holds a component with a script. The browser had 1. Write the value where it is declared.
+
 ## 0.8.2 (2026-12-29)
 
 - To change: `$id()` where the browser would run it is `SS1900`: in a handler, an effect, an expression that follows state or a row of a list in state. It compiled, and the script stopped with "$id is not defined". Write `const id = $id();` in the component, or make the row a component.

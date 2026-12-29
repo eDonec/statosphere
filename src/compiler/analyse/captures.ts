@@ -15,6 +15,7 @@ import {
   identifiersIn,
   isAwaitExpression,
   isElementAccessExpression,
+  isExportAssignment,
   isIdentifier,
   isHandlerProp,
   isImportDeclaration,
@@ -36,6 +37,7 @@ import {
   type Node,
   type PropertyAccessExpression,
   SyntaxKind,
+  type SourceFile,
   type Statement,
   topLevelNames,
   unwrap,
@@ -667,7 +669,21 @@ function noteRead(work: Work, statement: Statement, { text }: Identifier): void 
   if (isImportDeclaration(statement) && !clientReads.includes(text)) clientReads.push(text);
 }
 
-function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): boolean {
+// The module-scope names that a bare statement changes, which is never in the client variant.
+function changedAtLoad(tree: SourceFile): ReadonlySet<string> {
+  const found = new Set<string>();
+  for (const statement of tree.statements) {
+    if (topLevelNames(statement).length > 0 || isExportAssignment(statement) || isFunctionLike(statement)) continue;
+    walk(statement, (node) => {
+      if (isFunctionLike(node)) return false;
+      if (isIdentifier(node) && isChanged(node)) found.add(node.text);
+      return undefined;
+    });
+  }
+  return found;
+}
+
+function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[], changed?: ReadonlySet<string>): boolean {
   for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
     const { statement, read } = next;
     if (marked.has(statement)) continue;
@@ -699,6 +715,7 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
       continue;
     }
     if (read === undefined && callsAtLoad(statement) && !declaresStore(work, statement)) return false;
+    if (read === undefined && changed !== undefined && topLevelNames(statement).some((name) => changed.has(name))) return false;
     for (const inner of identifiersIn(statement)) {
       const name = names.get(inner);
       const site = name?.declaration?.start;
@@ -718,10 +735,10 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
   return true;
 }
 
-function markExport(work: Work, names: Names, marked: Set<Statement>, statement: Statement): boolean {
+function markExport(work: Work, names: Names, marked: Set<Statement>, statement: Statement, changed: ReadonlySet<string>): boolean {
   if (marked.has(statement)) return true;
   const trial = new Set<Statement>();
-  if (!mark(work, names, trial, [{ statement, read: undefined }])) return false;
+  if (!mark(work, names, trial, [{ statement, read: undefined }], changed)) return false;
   for (const kept of trial) marked.add(kept);
   return true;
 }
@@ -729,11 +746,12 @@ function markExport(work: Work, names: Names, marked: Set<Statement>, statement:
 function reachExports(work: Work, names: Names, marked: Set<Statement>): void {
   const { tree } = work.input;
   const exports = moduleExports(tree);
-  for (const statement of exports.declarations) markExport(work, names, marked, statement);
+  const changed = changedAtLoad(tree);
+  for (const statement of exports.declarations) markExport(work, names, marked, statement, changed);
   for (const { statement, specifiers } of exports.lists) {
     const kept = specifiers.filter(({ local }) => {
       const declaration = tree.statements.find((s) => topLevelNames(s).includes(local));
-      return declaration !== undefined && markExport(work, names, marked, declaration);
+      return declaration !== undefined && markExport(work, names, marked, declaration, changed);
     });
     if (kept.length === specifiers.length) marked.add(statement);
     else if (kept.length > 0) work.module.clientExports.push(kept.map(({ node }) => rangeOf(node)));

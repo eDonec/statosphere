@@ -717,6 +717,17 @@ export function ownExports(tree: SourceFile): Map<string, string | Node> {
 }
 
 // The tag of a component that another one returns as the whole of its result.
+// Where a module writes an export of that name: its declaration, a specifier of a list or `export default`.
+export function exportNodes(tree: SourceFile, name: string): Node[] {
+  const { declarations, lists } = moduleExports(tree);
+  const isDefault = ({ modifiers }: { modifiers?: readonly Node[] }): boolean => modifiers?.some(({ kind }) => kind === SyntaxKind.DefaultKeyword) === true;
+  return [
+    ...declarations.filter((statement) => (isDefault(statement as { modifiers?: readonly Node[] }) ? name === "default" : topLevelNames(statement).includes(name))),
+    ...lists.flatMap(({ specifiers }) => specifiers.map(({ node }) => node).filter((node) => isExportSpecifier(node) && node.name.text === name)),
+    ...tree.statements.filter((statement) => name === "default" && isExportAssignment(statement) && !statement.isExportEquals),
+  ];
+}
+
 export function rootTagOf(fn: ComponentFunction): JsxTagged | undefined {
   const { body } = fn;
   if (body === undefined) return undefined;

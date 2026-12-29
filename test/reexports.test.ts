@@ -68,6 +68,47 @@ describe("client code that imports what a component module re-exports", () => {
     }
   });
 
+  const other = (value: string): string => box(value).replace("Box", "Other");
+  const made = "const make = (): string => 'made';\nexport const size = make();\nexport default size;\nexport const kept = 7;\n";
+  const both = (imports: string, call: string): string => page(`import { Other } from "../other.tsx";\n${imports}`, call).replace("return <Example />", 'return <main><Other id="o" /><Example /></main>');
+  for (const [what, reexport, imports] of [
+    ["by its name", 'export { size } from "./other.tsx";', 'import { Box, size } from "../box.tsx";'],
+    ["the default", 'export { default } from "./other.tsx";', 'import size, { Box } from "../box.tsx";'],
+    ["through `export *`", 'export * from "./other.tsx";', 'import { Box, size } from "../box.tsx";'],
+  ] as const) {
+    test(`fails the build for a value that the client variant leaves out, ${what}`, async () => {
+      const files = { "src/other.tsx": other(made), "src/pages/index.tsx": both(imports, "size") };
+      const text = /No matching export in "src\/other\.tsx" for import "(?:size|default)"/;
+      await assert.rejects(built("reexport-without", { "src/box.tsx": box(reexport), ...files }), text);
+      const plain = { "src/box.ts": `${reexport}\nexport { Box } from "./whole.tsx";\n`, "src/whole.tsx": box("") };
+      await assert.rejects(built("reexport-without", { ...files, ...plain, "src/pages/index.tsx": both(imports, "size").replace("box.tsx", "box.ts") }), text);
+    });
+  }
+
+  test("asks for no value where a module reads only the type of one", async () => {
+    const help = 'import { kept, size } from "./box.tsx";\nexport const help = (): typeof size => String(kept);\n';
+    const { codes, code } = await built("reexport-type", {
+      "src/other.tsx": other(made),
+      "src/box.tsx": box('export { kept, size } from "./other.tsx";'),
+      "src/help.ts": help,
+      "src/pages/index.tsx": both('import { Box } from "../box.tsx";\nimport { help } from "../help.ts";', "help()"),
+    });
+    assert.deepEqual(codes, []);
+    assert.doesNotMatch(code, /made/);
+  });
+
+  test("fails the build for a value that a bare statement of its module changes", async () => {
+    for (const change of ["size = 2;", "if (process.env.WIDE) size = 2;"]) {
+      for (const form of ["export let size = 1;", "let size = 1;\nexport { size };", "let size = 1;\nexport const read = () => size;\nexport default size;"]) {
+        const imports = form.includes("default") ? 'import size, { Other as Box } from "../other.tsx";' : 'import { Other as Box, size } from "../other.tsx";';
+        await assert.rejects(built("reexport-changed", { "src/other.tsx": other(`${form}\n${change}`), "src/pages/index.tsx": page(imports, "String(size)") }), /No matching export/, form + change);
+      }
+    }
+    const { codes, code } = await built("reexport-changed", { "src/other.tsx": other("export let size = 1;\nexport const grow = () => (size = 2);"), "src/pages/index.tsx": page('import { Other as Box, grow, size } from "../other.tsx";', "String(grow() + size)") });
+    assert.deepEqual(codes, []);
+    assert.match(code, /=2/);
+  });
+
   test("in a component and in a row that one module gives it", async () => {
     const { codes, code } = await built("reexport-row", {
       "src/size.ts": `${size}export const next = (n: number) => 'next of ' + n;\n`,
@@ -115,9 +156,10 @@ describe("client code that imports what a component module re-exports", () => {
         resolve: async (specifier: string, { importer }: { importer: string }) => ({ path: join(dirname(importer), specifier), namespace: "file", suffix: "", errors: [] }),
       };
       setupReexports(plugin as never, {
+        errorSource: "import",
         moduleAt({ path }) {
           asked += 1;
-          return { file: path, tree: emitter.session.tree(path), model, resolveDir: undefined, pluginData: undefined };
+          return { file: path, tree: emitter.session.tree(path), model: path.endsWith(".tsx") ? model : undefined, resolveDir: undefined, pluginData: undefined };
         },
       });
       const found = await resolvers[0]?.({ kind: "import-statement", path: "../m0.tsx", importer: join(root, "src/pages/index.tsx"), namespace: "file" });
