@@ -1115,6 +1115,7 @@ function takeAbsent(component: ComponentWork, capture: Capture, prop: string): v
 function dropCapture(component: ComponentWork, capture: Capture): void {
   component.captures.splice(component.captures.indexOf(capture), 1);
   component.syntax.captureNodes.delete(capture);
+  for (const taken of component.takes) if (taken.capture === capture.slot) taken.capture = undefined;
   for (const later of component.captures) if (later.scope === "instance" && later.slot > capture.slot) later.slot -= 1;
   for (const holder of [...component.states, ...component.channels, ...component.takes]) if (holder.capture !== undefined && holder.capture > capture.slot) holder.capture -= 1;
 }
@@ -1155,14 +1156,13 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
       const type = types.get(node);
       const values = type === undefined ? undefined : queries.besidesFunctions(type);
       if (capture.called === true && values?.length === 0) {
-        for (const taken of component.takes) if (taken.capture === capture.slot) taken.capture = undefined;
         dropCapture(component, capture);
         continue;
       }
       const prop = work.input.part === undefined && capture.scope === "instance" ? optionalPropAt(node) : undefined;
       // The state of a prop reads its first value from the capture, so that one cannot be dropped.
       const holdsState = capture.scope === "instance" && component.states.some((state) => state.capture === capture.slot);
-      if (prop !== undefined && type !== undefined && queries.callable(type) && !holdsState) {
+      if (prop !== undefined && type !== undefined && queries.callable(type) && !holdsState && capture.called !== true) {
         takeAbsent(component, capture, prop);
         continue;
       }

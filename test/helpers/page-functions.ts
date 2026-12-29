@@ -155,6 +155,11 @@ export function Lines(props: Given) {
   const label = () => props.textOf(7);
   return <div class="lines"><button type="button" onClick={() => { lines = [...lines, lines.length + 1]; on = true; }}>More</button><input aria-label="label" value={label()} /><dl>{lines.map((line) => <dt key={line} title={label()}>{line}</dt>)}</dl>{on ? <em>{label()}</em> : null}</div>;
 }
+export function Maybe({ first, textOf, last }: { first: string; textOf: ((n: number) => string) | null; last: number }) {
+  let one = $state(first);
+  let said = $state("");
+  return <p class="maybe"><button type="button" onClick={() => { one += "!"; said = [textOf ? textOf(last) : String(textOf), one, last].join(); }}>Say</button><output>{said}</output></p>;
+}
 export function Beside({ textOf }: Given) {
   let said = $state("");
   return <div class="beside"><button type="button" onClick={() => (said = textOf(5))}>Say</button><q>{said}</q><Said textOf={textOf} /></div>;
@@ -166,10 +171,10 @@ export function Listed({ textOf }: Given) {
 }
 `;
 export const earlyPage = `
-import { Beside, Control, Handed, Helped, Lines, Listed, Rows, Side, Spread } from "../early";
+import { Beside, Control, Handed, Helped, Lines, Listed, Maybe, Rows, Side, Spread } from "../early";
 export default function Page() {
   let mark = $state("a");
   let helped = $state([1]);
-  return <main><button type="button" onClick={() => (mark += "b")}>Mark</button><button type="button" onClick={() => (helped = [...helped, 2])}>Help</button><Helped textOf={(n) => mark + n} />{helped.map((one) => <Helped key={one} textOf={(n) => mark + one + n} />)}<Lines textOf={(n) => mark + n} /><Control textOf={(n) => mark + n} /><Rows textOf={(n) => mark + n} /><Side textOf={(n) => mark + n} /><Handed textOf={(n) => mark + n} /><section class="spread"><Spread textOf={(n) => mark + n} /></section><Listed textOf={(n) => mark + n} /><Beside textOf={(n) => mark + n} /></main>;
+  return <main><button type="button" onClick={() => (mark += "b")}>Mark</button><button type="button" onClick={() => (helped = [...helped, 2])}>Help</button><Helped textOf={(n) => mark + n} />{helped.map((one) => <Helped key={one} textOf={(n) => mark + one + n} />)}<Lines textOf={(n) => mark + n} /><Maybe first="x" textOf={(n) => mark + n} last={8} /><Maybe first="y" textOf={null} last={9} /><Control textOf={(n) => mark + n} /><Rows textOf={(n) => mark + n} /><Side textOf={(n) => mark + n} /><Handed textOf={(n) => mark + n} /><section class="spread"><Spread textOf={(n) => mark + n} /></section><Listed textOf={(n) => mark + n} /><Beside textOf={(n) => mark + n} /></main>;
 }
 `;
