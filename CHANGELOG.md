@@ -2,6 +2,10 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A component that returns another one, with no other client code, is plain HTML in a use that passes it no state and no handler. It had a script on every page as soon as one use, on any page, passed it one, and stopped the build where the returned component gives several elements: "is a live component and returns …, which gives something other than one HTML element".
+
 ## 0.9.0 (2026-12-29)
 
 - To change: a site gets errors after the update where a `$context` is given state, by a page or through a component of a library, and a component reads that field in a way the browser cannot follow. It built before, and showed the first value for good. The error names the provider, and each use between it and the state.
