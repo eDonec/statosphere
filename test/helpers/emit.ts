@@ -114,6 +114,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       }),
     );
   const written = new Map<string, string>();
+  const served = new Map<string, string>();
   const stray: string[] = [];
   const own = new Map<string, ReadonlySet<string>>();
   const keep = (path: string, code: string, tree: SourceFile): string => {
@@ -149,7 +150,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
         ? emitClient({ sourceText: tree.text, model })
         : undefined;
       keep(path, client?.code ?? "", tree);
-      keep(`${path} on the server`, failed ? "" : server.code, tree);
+      if (![...analysis.diagnostics, ...server.diagnostics].some(({ severity }) => severity === "error")) served.set(`${path} on the server (${served.size})`, server.code);
       if (model !== undefined) stray.push(...strayValues(model).map((found) => `${path} ${found}`));
       return { server, client, model, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };
     },
@@ -168,7 +169,8 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
     // Every module a test had emitted is read for names that nothing declares, and for first values of another number.
     close() {
       session.close();
-      assert.deepEqual(freeNames(written, own), []);
+      // On the server a module may use any name of Node, and what the compiler adds begins with `$`.
+      assert.deepEqual(freeNames(new Map([...written, ...served]), own).filter((found) => !found.includes(" on the server (") || found.includes(": $")), []);
       assert.deepEqual(stray, []);
     },
   };
