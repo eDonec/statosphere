@@ -543,6 +543,13 @@ function ownEntries(e: ServerEmit, island: boolean, held: JsxAttribute | undefin
 
 // The attributes after the last spread, which the behaviour of a spread follows.
 function writeLater(e: ServerEmit, later: readonly Piece[]): void {
+  // Outside a component an address is no text yet, so `$s` gets the pieces and not a text of them.
+  if (e.outside === true) {
+    e.out.insert("later: [");
+    writePieces(e, later);
+    e.out.insert("]");
+    return;
+  }
   const isOne = merge(later).length === 1;
   e.out.insert(isOne ? "later: " : "later: [");
   writePieces(e, later);
