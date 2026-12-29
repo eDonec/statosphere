@@ -2,6 +2,13 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- What stands in the markup of a component with a `load` waits with it. An inner component was in the first script and started before the outer one, so a click in between was lost. Now its script comes with that of the outer one and it starts straight after it. Children that another component gives do not wait.
+- A component that provides a live context may have a `load`: its readers wait for it. `SS2030` is left for a row of a client list whose list does not wait.
+- A late component is no longer in the first script because another component of its file is.
+- `data-w` is reserved for the compiler: a site that writes it by hand gets `SS1012`.
+
 ## 0.7.0 (2026-12-29)
 
 - A component may pass on a value that depends on whether it was given a handler, `const chosen = $derived(onPick ? value : own)` and `<Part text={chosen} />`. It was refused as state that arrives "by a way the compiler does not follow".

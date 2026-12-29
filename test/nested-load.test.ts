@@ -24,7 +24,7 @@ export function Today() {
 }
 `;
 const page = (jsx: string): string => `import { Day, Month, Today } from "../components/month";\nvoid [Day, Month, Today];\nexport default () => <main>${jsx}</main>;\n`;
-const label = 'export const label = (day: number): string => `day ${day}`;\n';
+const label = 'export const label = (day: number): string => "day ".concat(String(day));\n';
 
 describe("what stands in a late component", () => {
   const names: string[] = [];
@@ -36,7 +36,7 @@ describe("what stands in a late component", () => {
     assert.deepEqual(diagnostics, []);
     const read = (path: string): string => readFileSync(join(root, "dist", path), "utf8");
     const files = (html: string) => {
-      const entry = /<script type="module">([^]*?)<\/script>/.exec(html)?.[1] ?? "";
+      const entry = /<script type="module">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
       const first = [...entry.matchAll(/from"\/([^"]+)"/g)].map(([, path]) => path as string);
       const reach = (path: string): string[] => [path, ...[...read(path).matchAll(/from"\.\/([^"]+)"/g)].flatMap(([, next]) => reach(`_stato/${next}`))];
       const later = Object.fromEntries([...entry.matchAll(/([a-z]{4}):"\/([^"]+)"/g)].map(([, , path]) => [/_stato\/(.*)-[^-]*$/.exec(path as string)?.[1] ?? "", [...new Set(reach(path as string))].map(read).join("\n")]));
@@ -58,8 +58,8 @@ describe("what stands in a late component", () => {
   test("is not there because another component of its module is", async () => {
     const { first, later } = await built("nested-load-split", months("const log: string[] = [];", "log.push('a');", "log.push('b');"), { "src/pages/index.tsx": page('<Today /><Month load="visible" />') });
     assert.match(first, /today/);
-    assert.doesNotMatch(first, /pointerenter|day \$|log|\.push/);
-    assert.match(later["month_month"] ?? "", /day \$/);
+    assert.doesNotMatch(first, /pointerenter|"day "|log|\.push/);
+    assert.match(later["month_month"] ?? "", /"day "/);
     assert.doesNotMatch(later["month_month"] ?? "", /pointerenter|today/);
     const [array] = /[A-Za-z_$]+=\[\]/.exec(later["month_day"] ?? "") ?? [];
     assert.ok(array !== undefined && later["month_month"]?.includes(array), "both use the one array of the module");

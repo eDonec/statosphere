@@ -81,7 +81,7 @@ export function Early() {
 const reader = `import sum, { bag, sizes } from "./split";
 export function Reader() {
   let n = $state(0);
-  return <button type="button" id="reader" onClick={() => (n = sum(bag.n, sizes.length))}>{`${n} ${bag.n}`}</button>;
+  return <button type="button" id="reader" onClick={() => (n = sum(bag.n, sizes.length))}>{n + " " + bag.n}</button>;
 }
 `;
 const page = (jsx: string): string =>

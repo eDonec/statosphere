@@ -80,7 +80,9 @@ export function Player({ src }: { src: string }) {
 | `load="interact"` | On the first hover, focus or touch. That first event is not replayed, so where a quick first tap must count take `visible` and write no script for it |
 | `load={{ media: "(min-width: 60rem)" }}` | When the query matches |
 
-`load` on a component with no script is `SS1210`. A component that provides a live context must not have it.
+- What a component with `load` writes in its own markup waits with it: the script of an inner component comes with that of the outer one, and starts after it. An inner one may have a `load` of its own, which counts from then on.
+- What you give it as children, or as a prop with JSX, does not wait. A component that reads a live context waits for the one that provides it.
+- `load` on a component with no script is `SS1210`.
 
 ## Behaviours
 

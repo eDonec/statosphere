@@ -66,7 +66,7 @@ export function SizePicker({ sizes }: { sizes: string[] }) {
 ```
 
 - Write `const config = $use(Config)` and read `config.size`. No destructuring for a live context.
-- The provider is one element with `<Config.Provider>` inside it, and has no `load`.
+- The provider is one element with `<Config.Provider>` inside it. It may have a `load`; what reads the context then waits for it.
 - A consumer must stand inside the provider in the page.
 
 ## Stores
