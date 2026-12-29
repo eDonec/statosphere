@@ -757,8 +757,8 @@ function nameOf(component: ComponentWork, names: Names, state: StateVariable): N
 }
 
 // The form has nothing that the browser runs. Another form of the same component may.
-function isIdle({ core, rootless, bindings, handlers, conditionals, projections, lists, effects, clients, resources, refs, channels, syntax }: ComponentWork): boolean {
-  const live = [bindings, handlers, conditionals, projections, lists, effects, clients, resources, syntax.gives];
+function isIdle({ core, rootless, bindings, handlers, conditionals, projections, lists, effects, clients, resources, refs, channels, gives, syntax }: ComponentWork): boolean {
+  const live = [bindings, handlers, conditionals, projections, lists, effects, clients, resources, gives, syntax.gives];
   return core?.live !== true && (!rootless || syntax.apart) && live.every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && channels.every(({ kind }) => kind !== "provider");
 }
 

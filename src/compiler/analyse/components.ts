@@ -195,7 +195,6 @@ function nameElements(work: Work, component: ComponentWork, leaf: Node): void {
 
 function checkRoot(work: Work, component: ComponentWork): void {
   const { fn, syntax } = component;
-  chooseForm(work, component);
   if (syntax.returns.length > 1) return;
   const { returned } = syntax;
   const tagged = work.input.part === undefined && returned !== undefined && (isJsxElement(returned) || isJsxSelfClosingElement(returned)) ? openingOf(returned) : undefined;
@@ -353,9 +352,9 @@ export function findComponents(work: Work): void {
     work.components.push(component);
     return undefined;
   });
-  for (const component of liveComponents(work)) {
-    checkRoot(work, component);
-  }
+  // A root asks how many forms the component it returns has, which may stand further down.
+  for (const component of liveComponents(work)) chooseForm(work, component);
+  for (const component of liveComponents(work)) checkRoot(work, component);
 }
 
 const liveRunes: ReadonlySet<string | undefined> = new Set(["$state", "$effect", "$client", "$resource"]);
