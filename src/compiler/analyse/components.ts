@@ -99,6 +99,7 @@ function emptySyntax(): ComponentSyntax {
     returned: undefined,
     rootElement: undefined,
     initials: new Map(),
+    waiting: new Set(),
     derivedCalls: new Map(),
     own: new Map(),
     bodyFunctions: [],

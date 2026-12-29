@@ -67,6 +67,43 @@ export function Title({ children }: { children: Children }) {
   return <h3 {...slot?.attributes}>{children}</h3>;
 }
 `,
+  "src/components/box.tsx": `import type { Children } from "statosphere";
+function Badge({ n }: { n: number }) {
+  return <b>{n}</b>;
+}
+function Box({ children, value }: { children?: Children; value: number }) {
+  return children ? <div class="with" data-val={value}>{children}</div> : <span class="without" data-val={value} />;
+}
+function Item({ children, count }: { children?: Children; count: number }) {
+  return <li>{children && <Badge n={count} />}<i>{count}</i></li>;
+}
+function Late({ value }: { value: number }) {
+  let first = $state(value);
+  const twice = $derived(first * 2);
+  return <p class="late" title={String(first + 1)}>{twice} {value}</p>;
+}
+function Row({ label }: { label: string }) {
+  let first = $state(label);
+  const loud = $derived(first.toUpperCase());
+  return <li title={first.toUpperCase()}>{loud}</li>;
+}
+export function Boxes() {
+  let n = $state(1);
+  let shown = $state(false);
+  let rows = $state(["a"]);
+  return (
+    <section id="boxes">
+      <button type="button" onClick={() => (n += 1)}>More</button>
+      <button type="button" onClick={() => (shown = !shown)}>Show</button>
+      <button type="button" onClick={() => (rows = [...rows, "b"])}>Row</button>
+      <Box value={n}>kids</Box><Box value={n} />
+      <ul class="items"><Item count={n}>x</Item><Item count={n} /></ul>
+      {shown && <Late value={n} />}
+      <ul class="rows">{rows.map((label) => <Row key={label} label={label} />)}</ul>
+    </section>
+  );
+}
+`,
   "src/components/demo.tsx": `import { Began, Choice, Shown } from "./choice.tsx";
 import { Press, Title } from "./part.tsx";
 import { Pop, PopContent, PopTrigger } from "./pop.tsx";
@@ -89,8 +126,9 @@ export function Demo() {
   );
 }
 `,
-  "src/pages/index.tsx": `import { Demo } from "../components/demo.tsx";
-export default () => <main><Demo /></main>;
+  "src/pages/index.tsx": `import { Boxes } from "../components/box.tsx";
+import { Demo } from "../components/demo.tsx";
+export default () => <main><Demo /><Boxes /></main>;
 `,
   "src/pages/still.tsx": `import { Press, Title } from "../components/part.tsx";
 import { Pop, PopContent, PopTrigger } from "../components/pop.tsx";
@@ -145,6 +183,22 @@ async function drive(on: Page): Promise<void> {
 
   await button(on, "Press").click();
   await expect(button(on, "Press")).toHaveAttribute("aria-pressed", "true");
+
+  const boxes = on.locator("#boxes");
+  await button(on, "More").click();
+  await expect(boxes.locator(".with")).toHaveAttribute("data-val", "2");
+  await expect(boxes.locator(".without")).toHaveAttribute("data-val", "2");
+  await expect(boxes.locator(".items li").first()).toHaveText("22");
+  await expect(boxes.locator(".items li").last()).toHaveText("2");
+  await button(on, "Show").click();
+  await expect(boxes.locator(".late")).toHaveText("4 2");
+  await expect(boxes.locator(".late")).toHaveAttribute("title", "3");
+  await button(on, "More").click();
+  await expect(boxes.locator(".late")).toHaveText("4 3");
+  await expect(boxes.locator(".late")).toHaveAttribute("title", "3");
+  await button(on, "Row").click();
+  await expect(boxes.locator(".rows li")).toHaveText(["A", "B"]);
+  await expect(boxes.locator(".rows li").last()).toHaveAttribute("title", "B");
   expect(problems).toEqual([]);
 }
 

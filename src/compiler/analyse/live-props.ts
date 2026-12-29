@@ -103,7 +103,8 @@ export function explainFollowed(work: Work): Diagnostic[] {
 function withFirst(diagnostic: Diagnostic, component: ComponentWork, name: string): Diagnostic {
   if (diagnostic.code !== "SS1104" && diagnostic.code !== "SS1105") return diagnostic;
   const late = diagnostic.code === "SS1105" && component.late ? ` A constant is not followed on its own in \`${component.name}\`, because the build may render it in a branch that is hidden, before ${name} has a value.` : "";
-  return { ...diagnostic, message: `${diagnostic.message}${late}`, fix: `${diagnostic.fix}\nWhere the first value is enough, keep it and read that: \`let first = $state(${name});\`.` };
+  const read = late === "" ? "read that" : "write `$derived` over that";
+  return { ...diagnostic, message: `${diagnostic.message}${late}`, fix: `${diagnostic.fix}\nWhere the first value is enough, keep it and ${read}: \`let first = $state(${name});\`.` };
 }
 
 const isLive = ({ origin }: StateVariable): boolean => origin === "live";

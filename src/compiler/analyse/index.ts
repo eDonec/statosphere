@@ -217,6 +217,8 @@ export interface ComponentSyntax {
   returned: Node | undefined;
   rootElement: HostElement | undefined;
   initials: Map<StateVariable, Node>;
+  // States whose first value may be worked out in the browser, once a parent has given what it reads.
+  waiting: Set<StateVariable>;
   derivedCalls: Map<DerivedConstant, { readonly arguments: readonly Node[] }>;
   own: Map<number, Own>;
   bodyFunctions: BodyFunction[];

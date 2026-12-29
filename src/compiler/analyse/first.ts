@@ -57,8 +57,17 @@ export function isFirstValue(declaration: VariableDeclaration): boolean {
   return call.arguments.some((argument) => identifiersIn(argument).some(isProp)) && readsOf(declaration).every((id) => assignmentOf(id) === undefined);
 }
 
-// One that only plain constants and the providers of contexts of the build read is a value of the build.
-export const isBuildState = (node: Node): boolean => isReadBy(node, isBuildRead);
+// Whether a value comes from a prop that a parent makes follow state, which has none yet where the build hides the component.
+export function readsFollowed(node: Node, isFollowed: (prop: string) => boolean, seen: ReadonlySet<Node> = new Set()): boolean {
+  return identifiersIn(node).some((id) => {
+    const found = declarationAround(id);
+    if (found === undefined || seen.has(found)) return false;
+    if (isVariableDeclaration(found)) return found.initializer !== undefined && readsFollowed(found.initializer, isFollowed, new Set([...seen, found]));
+    if (!isParameterDeclaration(found) || !isComponentFunction(found.parent, { pageModule: true })) return false;
+    const prop = propAt(id) ?? propAt(id.parent);
+    return prop === undefined || isFollowed(prop);
+  });
+}
 
 // One that no other component is given is no state either: the page shows what the build wrote, and client code that reads it captures the value.
 export const isStill = (node: Node): boolean => isReadBy(node, (id) => isBuildRead(id) || isOwnRead(id));
@@ -95,11 +104,14 @@ function isOwnRead(id: Identifier): boolean {
 }
 
 function isBuildRead(id: Identifier): boolean {
-  for (let node: Node = id.parent; !isFunctionLike(node); node = node.parent) {
+  let node: Node = id.parent;
+  for (; !isFunctionLike(node); node = node.parent) {
+    if (isJsxExpression(node) && !isJsxAttribute(node.parent)) return false;
+    if (isJsxSpreadAttribute(node) || (isCallExpression(node) && runeOf(node) !== undefined)) return false;
     if (isJsxAttribute(node)) return jsxAttributeName(node) === "value" && isBuildProvider(node.parent.parent as JsxTagged);
     if (isVariableDeclaration(node)) return node.initializer !== undefined && !["$state", "$derived", "$resource"].includes(runeOf(unwrap(node.initializer)) ?? "");
   }
-  return false;
+  return isComponentFunction(node, { pageModule: true });
 }
 
 function isBuildProvider(opening: JsxTagged): boolean {

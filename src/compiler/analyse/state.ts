@@ -38,8 +38,8 @@ import {
 import type { NameInfo, Names } from "./captures.ts";
 import { assignmentOf, holdsJsx, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
-import { passedTo } from "./live-props.ts";
-import { isBuildState, isFirstValue, isStill } from "./first.ts";
+import { givenTo, passedTo } from "./live-props.ts";
+import { isFirstValue, isStill, readsFollowed } from "./first.ts";
 import { failNames, isInFailedCall } from "./failed.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { DerivedConstant, Range, StateVariable } from "./model.ts";
@@ -166,7 +166,7 @@ export function readState(work: Work): void {
         reportMisplaced(work, call);
         continue;
       }
-      if (!component.live || isBuildState(call) || (!component.late && isStill(call))) continue;
+      if (!component.live || (isStill(call) && !(argument !== undefined && isWaiting(work, component, argument)))) continue;
       const initialiser = argument === undefined ? { start: call.end - 1, end: call.end - 1 } : rangeOf(argument);
       if (rune === "$state") {
         const state = {
@@ -178,6 +178,7 @@ export function readState(work: Work): void {
         };
         component.states.push(state);
         if (argument !== undefined) component.syntax.initials.set(state, argument);
+        if (argument !== undefined && isWaiting(work, component, argument)) component.syntax.waiting.add(state);
         component.syntax.own.set(declaration.getStart(), { kind: "state", state });
         continue;
       }
@@ -223,9 +224,12 @@ function followsProps(work: Work, component: ComponentWork, declaration: Variabl
 const isFollowedField = (component: ComponentWork, own: NameInfo["own"]): boolean =>
   own?.kind === "state" && own.state.origin === "context" && component.channels.some((channel) => channel.followed !== undefined && channel.fields.some(({ state }) => state === own.state));
 
+const isWaiting = (work: Work, component: ComponentWork, value: Node): boolean =>
+  component.late && readsFollowed(value, (prop) => givenTo(work, component.fn)?.get(prop)?.handler === false);
+
 export function isFirst(component: ComponentWork, state: StateVariable): boolean {
   const initial = component.syntax.initials.get(state);
-  if (initial === undefined || component.late || state.origin !== undefined) return false;
+  if (initial === undefined || component.syntax.waiting.has(state) || state.origin !== undefined) return false;
   const declaration = declarationOf(initial.parent as CallExpression);
   return declaration !== undefined && isFirstValue(declaration);
 }
