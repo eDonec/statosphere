@@ -179,7 +179,7 @@ describe("the dev form of the client variant", () => {
   test("a URL attribute is compared through safeUrl, as the flush writes it", () => {
     const text = code("links.tsx");
     assert.match(text, /^import \{ \$find, .* \} from "stato:dev";\nimport \{ safeUrl as \$safeUrl \} from "stato:helper\/safe-url";\n/);
-    assert.match(text, /\$same\(\$e1, "Link_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\$copy\.setAttribute\("src", \$safeUrl\(face, 1\)\);/);
+    assert.match(text, /\$same\(\$e1, "Link_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\{ const \$u = \$safeUrl\(face, 1\); \$u === \$copy\.getAttribute\("src"\) \|\| \$copy\.setAttribute\("src", \$u\); \}/);
     assert.ok(text.includes('(to ?? false) === false ? $copy.removeAttribute("href") : $copy.setAttribute("href", $safeUrl('));
   });
 

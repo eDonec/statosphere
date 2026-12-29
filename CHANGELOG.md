@@ -23,6 +23,8 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A component whose only client code follows its props threw "is not defined" in the browser where it had a condition between the tags of another component.
 - New rows of a list held in state get ids of their own from a component that returns a provider. Each had the id of the row template.
 - A component that passes its props on may be the row of a projection where another use, on any page, passes it `hidden` from state. It was `SS1900`, whose message did not say which use. The case that is left, a component that reads `hidden` for something else in a row that passes state, names it with its file and line.
+- A frame, an `<embed>`, an `<object>` or a video whose `src` or `data` follows state no longer loads again when the state changes and the address stays the same: `<iframe src={step > 3 ? "/b.html" : "/a.html"}>` loaded `/a.html` at every step.
+- A click in a large set of tabs, options or panels that share a context costs the browser less: Chromium gave every hidden part a new style, although only two had changed.
 
 ## 0.9.0 (2026-12-29)
 

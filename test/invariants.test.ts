@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { type BuildOptions, build as esbuild } from "esbuild";
 import { build } from "../src/build/index.ts";
 import { listFiles } from "../src/build/write.ts";
-import { rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
+import { bindingStatement, rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
 import { compilerAttributes, voidElements } from "../src/compiler/html-tables.ts";
 import { runes } from "../src/compiler/ts/nodes.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
@@ -176,7 +176,8 @@ function runeCalls(code: string): string[] {
 
 function uncheckedUrls(code: string): string[] {
   const compared = /if \(\((\$u\d*) = \$safeUrl\(\1 === true \? "" : `\$\{\1\}`, (?:[01]|\$media)\)\) !== (\$\w+)\.getAttribute\(("[^"]+"|\$name)\)\) \2\.setAttribute\(\3, \1\);/g;
-  return [...code.replace(compared, "").matchAll(/\.setAttribute\((?:"(href|src|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
+  const loaded = /\{ const \$u = \$safeUrl\([^;]*, [01]\); \$u === (\$\w+)\.getAttribute\(("[^"]+")\) \|\| \1\.setAttribute\(\2, \$u\); \}/g;
+  return [...code.replace(compared, "").replace(loaded, "").matchAll(/\.setAttribute\((?:"(href|src|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
 }
 
 // `data-x` stands on a root alone. A `data-o` may stand where a component has nothing live, and names a root the page opened before it.
@@ -348,6 +349,14 @@ describe("the output of examples/site", () => {
   test("the URL scan finds an attribute set without safeUrl, and passes a checked one and other names", () => {
     assert.deepEqual(uncheckedUrls('$e0.setAttribute("href", to);\n$e1.setAttribute("SRC",(a, $safeUrl(b, 1)));'), ["href", "SRC"]);
     assert.deepEqual(uncheckedUrls('$e0.setAttribute("href", $safeUrl(to, 0)); $e1.setAttribute("srcset", a); $e2.setAttribute("title", b);'), []);
+  });
+
+  test("the URL scan reads the form of an address that is loaded, and finds one that is not checked", () => {
+    const code = bindingStatement({ kind: "url", name: "src", media: true }, "string", true, "$e0", "to");
+    assert.ok(code.includes("$safeUrl(to, 1)"));
+    assert.deepEqual(uncheckedUrls(code), []);
+    assert.deepEqual(uncheckedUrls(code.replace("$safeUrl(to, 1)", "to")), ["src"]);
+    assert.deepEqual(uncheckedUrls(code.replace('"src", $u)', '"src", to)')), ["src"]);
   });
 
   test("the URL scan reads the form that compares and the function a row's attributes share", () => {

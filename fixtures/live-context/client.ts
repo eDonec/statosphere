@@ -64,7 +64,7 @@ export function $Preview($root) {
   const config = $consume($root, "dpxlti");
   const [, $y0] = config.$;
   const $flush = () => {
-    $root.setAttribute("src", $safeUrl(`/shirt-${config.colour}.png`, 1));
+    { const $u = $safeUrl(`/shirt-${config.colour}.png`, 1); $u === $root.getAttribute("src") || $root.setAttribute("src", $u); }
   };
   $y0.add($flush);
   $flush();
