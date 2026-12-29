@@ -31,6 +31,8 @@ export function captureLocal(component: ComponentModel, capture: Capture, source
   return capture.built || fromState || text.includes(".") ? `$p${capture.slot}` : text;
 }
 
+const given = ({ optional }: Capture, local: string, waits = false): string => (optional && !waits ? `[${local}]` : local);
+
 function replace(range: Range, text: string): Rewrite {
   return { ...range, write: (out) => out.insert(text, range.start) };
 }
@@ -165,7 +167,7 @@ export function writeLoopLocals(
   }
   const captures = iterationCaptures(component, marker);
   if (!captures.some((c) => c.reads.some(inside))) return;
-  const locals = captures.map((capture) => captureLocal(component, capture, source));
+  const locals = captures.map((capture) => given(capture, captureLocal(component, capture, source)));
   const form = dataVForm(captures.map((c) => c.shape));
   if (form === "s") out.insert(`${depth}const ${locals[0]} = ${el}.dataset.v;\n`);
   else if (form === "n") out.insert(`${depth}const ${locals[0]} = +${el}.dataset.v;\n`);
@@ -175,7 +177,8 @@ export function writeLoopLocals(
 function writeCaptures(out: Splice, component: ComponentModel, source: string): void {
   const captures = component.captures.filter((capture) => capture.scope === "instance").sort((a, b) => a.slot - b.slot);
   if (captures.length === 0) return;
-  const locals = [...captures.map((capture) => captureLocal(component, capture, source)), ...orderNames(component)];
+  const waiting = component.starts.map(({ capture }) => capture);
+  const locals = [...captures.map((capture) => given(capture, captureLocal(component, capture, source), waiting.includes(capture.slot))), ...orderNames(component)];
   const text = islandText(component);
   if (component.dev && component.island !== "never" && component.island !== "late") out.insert(`${indent}$find(${JSON.stringify(component.id)}, [[-1, ${text.replace(/\.textContent$/, "")}]]);\n`);
   out.insert(`${indent}const [${locals.join(", ")}] = JSON.parse(${text});\n`);

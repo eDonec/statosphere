@@ -56,7 +56,7 @@ test("the counter counts", async () => {
 ```
 
 - `live` names the components that ship a script. `[]` proves that a component ships none.
-- `captures` holds the data the page carries for the browser.
+- `captures` holds the data the page carries for the browser. A value that may be `undefined` is in an array of its own: `[]`, or `[value]`.
 - `render` rejects with the message of the build when the build would stop.
 
 ## Script

@@ -1,4 +1,5 @@
 declare function $state<T>(initial: T): T;
+declare function $state<T>(): T | undefined;
 
 declare function $derived<T>(value: T): T;
 

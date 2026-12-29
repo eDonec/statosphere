@@ -13,6 +13,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - An only child that is one expression reaches the component as its value, as with `children={…}`: a string can be split, a function called, and `null`, `""` and `false` tested. Literal text alone is a string. It was always markup, so a function printed its source. In a `<style>` or `<script>` that a component writes around its `children`, a string is now written unescaped. A component that tests `children` now sees `<FieldError>{undefined}</FieldError>` as empty.
 - A component whose root is a live component, with captured values and markup around its children, stopped the build with `Cannot create property 'write' on string ' '`.
 - A row of a list held in state that is several elements, given by the component that is the row, is an error. The page was built, and its rows broke. A function of the parent that is called in such a row, `{children(item)}`, is one `SS1310` that says how to write it.
+- Client code may read a value that can be `undefined`: an optional prop with no default, `{ open }: { open?: boolean }`, and `$state<string | undefined>(undefined)`, or `$state<string>()` for short. It arrives as `undefined`. It was `SS1131`.
 
 ## 0.6.0 (2026-12-29)
 

@@ -9,4 +9,4 @@ export { $apart, $at, $bare, $e, $h, $held, $j, $k, $m, $n, $named, $nl, $r, $t,
 export { $list, $row, $rows } from "./list.ts";
 export { $s, $w, $without } from "./spread.ts";
 export { $reflects, $store } from "./store.ts";
-export { $c, $d, $island, $l, $pick, $q, $v, serialise } from "./serialize.ts";
+export { $c, $d, $island, $l, $maybe, $pick, $q, $v, serialise } from "./serialize.ts";

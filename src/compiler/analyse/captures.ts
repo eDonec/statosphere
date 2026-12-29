@@ -409,7 +409,7 @@ function isIndexOf(loop: ArrowFunction | FunctionExpression, start: number): boo
 
 function chainCaptures(groups: Iterable<Read[]>, scope: Capture["scope"]): Found[] {
   const found: Found[] = [];
-  const base = { scope, element: undefined, shape: "general" as const, pick: undefined, built: false };
+  const base = { scope, element: undefined, shape: "general" as const, pick: undefined, optional: false, built: false };
   for (const reads of groups) {
     const chains: Read[] = [];
     for (const read of [...reads].sort((a, b) => a.path.length - b.path.length)) {
@@ -456,7 +456,7 @@ function builtSources(work: Work, component: ComponentWork, names: Names, source
     const items = group.map((source) => fieldsOfItems(work, component, names, source));
     const whole = items.some((fields) => fields === undefined);
     const reads = group.map(rangeOf);
-    const capture = { scope: "instance" as const, element: undefined, expression: rangeOf(node), reads, offset: node.getStart(), shape: "general" as const, pick: undefined, built: true };
+    const capture = { scope: "instance" as const, element: undefined, expression: rangeOf(node), reads, offset: node.getStart(), shape: "general" as const, pick: undefined, optional: false, built: true };
     return [{ first: node.getStart(), capture, node, fields: whole ? undefined : { each: true, reads: items.flatMap((fields) => fields ?? []) } }];
   });
 }
@@ -575,7 +575,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
 
   const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built)];
   for (const [state, argument] of syntax.initials) {
-    if (isLiteralInitialiser(argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
+    if (isLiteralInitialiser(argument) || isUndefined(names, argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
     const variable = envIn(component, names, argument, new Set());
     if (variable !== undefined) {
       reportAt(work, ss1132, argument, state.name, variable);
@@ -585,7 +585,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const isHeld = isJsxSpreadAttribute(argument.parent);
     found.push({
       first: argument.getStart(),
-      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, built: false },
+      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, optional: false, built: false },
       node: isHeld ? undefined : argument,
       state,
     });
@@ -594,7 +594,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
   for (const channel of component.channels) {
     if (channel.kind !== "context" || channel.followed === undefined) continue;
     const at = { start: channel.fields[0]?.state?.declaration.start ?? 0, end: channel.fields[0]?.state?.declaration.start ?? 0 };
-    const capture = { scope: "instance" as const, element: undefined, expression: at, reads: [], offset: at.start, shape: "general" as const, pick: undefined, built: true };
+    const capture = { scope: "instance" as const, element: undefined, expression: at, reads: [], offset: at.start, shape: "general" as const, pick: undefined, optional: false, built: true };
     found.push({ first: Number.POSITIVE_INFINITY, capture, node: undefined, channel });
   }
   const keep = (entries: Found[], element: Node | undefined): void => {
@@ -864,6 +864,8 @@ function withoutIndexes(work: Work, types: ReadonlyMap<Node, Type>, read: Captur
   return read === undefined || reads === undefined || reads.some(({ path, key }) => path.length === 0 && key === undefined) ? undefined : { each: read.each, reads };
 }
 
+const isUndefined = (names: Names, node: Node): boolean => isIdentifier(node) && node.text === "undefined" && names.get(node)?.class !== "local" && names.get(node)?.class !== "instance";
+
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
   const { queries, session, tree } = work.input;
   for (const component of liveComponents(work)) {
@@ -877,8 +879,9 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
       for (const found of checked) {
         const type = types.get(found);
         if (type === undefined) continue;
-        const verdict = queries.serialisable(type, read !== undefined);
-        if (read === undefined) capture.shape = queries.shape(type);
+        const verdict = queries.serialisable(type, true);
+        if (read === undefined) capture.optional = verdict === "yes" && queries.serialisable(type) !== "yes";
+        if (read === undefined) capture.shape = capture.optional ? "general" : queries.shape(type);
         if (verdict === "yes") {
           if (capture.scope === "instance" && !queries.bounded(type)) component.syntax.unbounded = true;
           continue;
@@ -887,7 +890,7 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         if (verdict === "promise") reportAt(work, ss1002, found, chain);
         else if (verdict === "html") reportAt(work, ss1003, found, chain);
         else {
-          const { path = "", type: inner = undefined } = queries.obstacle(type, read !== undefined) ?? {};
+          const { path = "", type: inner = undefined } = queries.obstacle(type, true) ?? {};
           reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner));
         }
       }

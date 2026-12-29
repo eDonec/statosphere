@@ -8,12 +8,13 @@ State, derived values, conditions, form controls and props that follow state.
 - Assign to change it: `=`, `+=`, `++`. Only in handlers, effects, `$client` and functions these call.
 - Replace, never mutate: `rows = [...rows, row]`, `user = { ...user, name }`, `rows = rows.filter(…)`. `push`, `sort`, `splice` and `user.name = …` are `SS1102`.
 - `const y = $derived(expression)` for a value made from state. It takes an expression, not a function. For several steps call a plain function: `$derived(total(rows, rate))`.
+- A `$state` may begin with no value: `$state<string>()` is `undefined`, with the type `string | undefined`.
 - A `$state` made from a prop takes the first value only and does not follow the prop.
 
 ## What client code may read
 
 - State, derived values, props, locals of the component, imports and browser globals.
-- A prop or local that client code reads is written into the page as JSON. It must be a string, number, boolean, `null`, array or plain object, of any depth. A `Date`, `Map` or function is `SS1131`: pass a string or a number.
+- A prop or local that client code reads is written into the page as JSON. It must be a string, number, boolean, `null`, array or plain object, of any depth. An optional prop with no default is fine, and is `undefined` there too. A `Date`, `Map` or function is `SS1131`: pass a string or a number.
 - For `film.title` only `title` is written. A value that is read whole, given to a function, or an array read by number (`films[index]`) is written with every field it has at run time, also those its type leaves out: `Omit<User, "password">` removes nothing. Never let a secret reach such a value; build an object of the fields you need.
 - `$id()` gives an id that is unique in the page, for `for` and `aria-controls`.
 

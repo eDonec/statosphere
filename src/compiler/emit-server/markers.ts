@@ -4,7 +4,7 @@ import type { Channel, Capture, ComponentModel, MarkedElement, Range } from "../
 import type { Splice } from "../splice.ts";
 import { literal, type Piece } from "./jsx.ts";
 
-function copyChain(out: Splice, source: string, range: Range): void {
+function copyChain(out: Splice, source: string, range: Range, optional: boolean): void {
   const text = source.slice(range.start, range.end);
   let cursor = 0;
   let links = 0;
@@ -15,17 +15,24 @@ function copyChain(out: Splice, source: string, range: Range): void {
     links += 1;
   }
   out.copy(range.start + cursor, range.end);
-  if (links > 0) out.insert(" ?? null");
+  if (links > 0 && !optional) out.insert(" ?? null");
 }
 
-function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built }: Capture): void {
+function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional }: Capture): void {
+  if (optional) openMaybe(out, helpers);
   if (pick !== undefined) {
     helpers.add("$pick");
     out.insert("$pick(");
   }
   if (built) out.copy(expression.start, expression.end);
-  else copyChain(out, source, expression);
+  else copyChain(out, source, expression, optional);
   if (pick !== undefined) out.insert(`, ${JSON.stringify(pick.fields)}${pick.each ? ", true" : ""})`);
+  if (optional) out.insert(")");
+}
+
+function openMaybe(out: Splice, helpers: Set<string>): void {
+  helpers.add("$maybe");
+  out.insert("$maybe(");
 }
 
 export function markerParts(
@@ -158,10 +165,18 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
     }
     const state = component.states.find((s) => s.capture === capture.slot);
     const held = state && component.bindings.find((binding) => binding.held?.local === state.local)?.held;
-    if (held !== undefined && source.slice(capture.expression.start, capture.expression.end) !== held.text) out.insert(`${held.text} ?? null`);
-    else if (state !== undefined && component.starts.includes(state)) out.insert(`$got ? [${state.name}] : null`, capture.expression.start);
-    else if (state !== undefined) out.insert(state.name, capture.expression.start);
-    else writeCapture(out, helpers, source, capture);
+    if (state === undefined) {
+      writeCapture(out, helpers, source, capture);
+      return;
+    }
+    const isHeld = held !== undefined && source.slice(capture.expression.start, capture.expression.end) !== held.text;
+    const waits = !isHeld && component.starts.includes(state);
+    if (waits) out.insert("$got ? ");
+    if (capture.optional) openMaybe(out, helpers);
+    if (isHeld) out.insert(capture.optional ? held.text : `${held.text} ?? null`);
+    else out.insert(waits && !capture.optional ? `[${state.name}]` : state.name, capture.expression.start);
+    if (capture.optional) out.insert(")");
+    if (waits) out.insert(" : null");
   });
   out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" || component.island === "late" ? "" : ", $data"}`);
 }

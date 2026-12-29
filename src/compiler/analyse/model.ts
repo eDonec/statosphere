@@ -470,6 +470,8 @@ export interface Capture {
   shape: Shape;
   // The fields that are kept of the value, or of each of its items; undefined for all of it.
   pick: { each: boolean; fields: Fields } | undefined;
+  // It may be `undefined`, so it is written in an array of its own.
+  optional: boolean;
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
 }

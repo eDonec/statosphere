@@ -25,6 +25,21 @@ function isPlainObject(value: object): boolean {
   return prototype === Object.prototype || prototype === null;
 }
 
+// A value that may be `undefined`, which JSON cannot say: `[]`, or the value in an array.
+class Maybe {
+  readonly value: unknown;
+
+  constructor(value: unknown) {
+    this.value = value;
+  }
+
+  toJSON(): readonly unknown[] {
+    return this.value === undefined ? [] : [this.value];
+  }
+}
+
+export const $maybe = (value: unknown): Maybe => new Maybe(value);
+
 function walkValue(value: unknown, path: string, property: boolean): Refused | undefined {
   if (value === null || typeof value === "string" || typeof value === "boolean") return undefined;
   if (typeof value === "number") {
@@ -55,7 +70,7 @@ export function serialise(value: unknown): Serialised {
 export function serialiseAll(ctx: RenderContext, values: readonly unknown[], file: string, offsets: readonly number[]): string | undefined {
   let ok = true;
   values.forEach((value, index) => {
-    const found = walkValue(value, "", false);
+    const found = value instanceof Maybe ? walkValue(value.value, "", true) : walkValue(value, "", false);
     if (found === undefined) return;
     ok = false;
     const at = offsets[index] ?? 0;
