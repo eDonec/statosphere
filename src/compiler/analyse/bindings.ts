@@ -39,7 +39,7 @@ import { isFunctionLike } from "./components.ts";
 import { factOf } from "./load.ts";
 import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
-import { callsMask, maskOf, pushedName, readMask } from "./classify.ts";
+import { callsMask, isHeldFunction, maskOf, pushedName, readMask } from "./classify.ts";
 import { inputType, isControl, isOptional } from "./controls.ts";
 import { placeInFlush } from "./flush.ts";
 import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
@@ -170,7 +170,7 @@ function addPass(work: Work, component: ComponentWork, names: Names, nodes: Node
   for (const { entry, slot } of given) {
     const pushed = entry === attribute && mark === undefined ? pushedName(work, component, names, attribute) : undefined;
     const text = pushed === undefined || pushed.reads === 0 ? mark : callOf(pushed.name);
-    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text, ...(hidden !== undefined && { hidden }) }, value, found.reads, called);
+    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text, ...(hidden !== undefined && { hidden }), ...(text === undefined && isHeldFunction(names, value) && { again: true }) }, value, found.reads, called);
     else if (isFirst && !isExpression(entry)) {
       const binding: Binding = { element: -1, target: { kind: "pass", slot, text: literalText(entry) }, expression: rangeOf(entry), shape: "general", mask: found.reads };
       (found.inRow?.model.bindings ?? component.bindings).push(binding);
@@ -278,7 +278,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
       }
       if (found.part !== undefined) {
         const pushed = pushedName(work, component, names, parent as JsxAttribute);
-        add(component, nodes, found, { kind: "part", prop: jsxAttributeName(parent as JsxAttribute), ...(pushed !== undefined && pushed.reads !== 0 && { text: callOf(pushed.name) }) }, value, found.reads);
+        add(component, nodes, found, { kind: "part", prop: jsxAttributeName(parent as JsxAttribute), ...(pushed !== undefined && pushed.reads !== 0 && { text: callOf(pushed.name) }), ...(isHeldFunction(names, value) && { again: true }) }, value, found.reads);
         return;
       }
       if (isJsxAttribute(parent)) {

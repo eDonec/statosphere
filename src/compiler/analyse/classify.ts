@@ -1,6 +1,7 @@
 import ss1031 from "../diagnostics/ss1031.ts";
 import {
   calledProp,
+  sidesOf,
   runeOf,
   isJsxElement,
   isConditionalExpression,
@@ -30,6 +31,7 @@ import {
   isObjectLiteralExpression,
   isPostfixUnaryExpression,
   isPrefixUnaryExpression,
+  isPropertyAccessExpression,
   isPropertyAssignment,
   isShorthandPropertyAssignment,
   isShorthandRead,
@@ -822,6 +824,15 @@ export function pushedName(work: Work, component: ComponentWork, names: Names, a
   if (inner === undefined || own?.kind !== "function" || !isPushed(work, attribute) || changesState(component, names, own.fn.fn)) return undefined;
   const { reads, calls } = maskOf(component, names, own.fn.fn);
   return { name: inner.getText(), reads: reads | callsMask(calls, "reads") };
+}
+
+// Whether the value may be a function that this component is given and finds on its root.
+export function isHeldFunction(names: Names, value: Node): boolean {
+  const inner = unwrap(value);
+  const sides = isBinaryExpression(inner) && inner.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken ? [inner.right] : sidesOf(inner);
+  if (sides.length > 0) return sides.some((side) => side !== inner && isHeldFunction(names, side));
+  const own = names.get(isPropertyAccessExpression(inner) ? inner.expression : inner)?.own;
+  return own?.kind === "state" && own.state.called === true;
 }
 
 export function givenMask(work: Work, component: ComponentWork, names: Names, attribute: JsxAttribute): number {

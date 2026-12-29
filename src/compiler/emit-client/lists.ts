@@ -10,7 +10,7 @@ import { writeGivenTo, writeRowListener } from "./events.ts";
 import { bindingStatement, guardsText, mediaFlag, rowUrlLines, textFunction } from "./bindings.ts";
 import { copiesIn, writeShows } from "./branches.ts";
 import { hasStarted, partsOf, pulls, receivesInPlace } from "./shared.ts";
-import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
+import { needsFlush, writeHanded, writePush, writeStatement, writeValue } from "./flush.ts";
 
 export function islandText(component: ComponentModel): string {
   const attribute = component.inner ? `($link === $root ? $root.dataset.p : $root.getAttribute("${innerCaptures(component.id)}"))` : "$root.dataset.p";
@@ -388,16 +388,16 @@ function writePart({ out, component, source, list, gated }: Fill, binding: Bindi
   const [given, next] = [`$a${part.marker}`, `$f${part.marker}`];
   const followed = gated ? props.filter(({ mask }) => follows(list, mask)) : [];
   const kept = (prop: Binding): string => `$v${list.bindings.indexOf(prop)}`;
-  const writeGiven = ({ target, expression }: Binding): void => {
-    if (target.kind === "part" && target.text !== undefined) out.insert(target.text);
-    else copyCode(out, component, source, expression);
+  const writeProp = (prop: Binding): void => {
+    if (prop.target.kind === "part" && prop.target.text !== undefined) out.insert(prop.target.text);
+    else writeHanded(out, component, source, prop);
   };
   const inner = followed.length > 0 ? depth + indent : depth;
   if (followed.length > 0) {
     out.insert(`${depth}if ($now < 0`);
     for (const prop of followed) {
       out.insert(` | ${kept(prop)} !== (${kept(prop)} = `);
-      writeGiven(prop);
+      writeProp(prop);
       out.insert(")");
     }
     out.insert(") {\n");
@@ -408,7 +408,7 @@ function writePart({ out, component, source, list, gated }: Fill, binding: Bindi
     if (target.kind !== "part" || target.prop === undefined) return;
     out.insert(`${at === 0 ? "" : ", "}${keyOf(target.prop)}: `);
     if (followed.includes(prop)) out.insert(kept(prop));
-    else writeGiven(prop);
+    else writeProp(prop);
   });
   const started = part.started ? `, $kept${list.marker}, $row${part.consumes ? ", $root" : ""}` : "";
   out.insert(` };\n${inner}${next} ? ${next}(${given}) : (${next} = ${part.local}(${element}, ${given}${started}));\n`);

@@ -529,7 +529,7 @@ function unfrozen(value: Node): Node {
 }
 
 // The two sides of a value that a condition chooses, or that has a fallback.
-function sidesOf(value: Node): readonly Node[] {
+export function sidesOf(value: Node): readonly Node[] {
   const node = unwrapAll(value);
   if (isConditionalExpression(node)) return [node.whenTrue, node.whenFalse];
   return isBinaryExpression(node) && [SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken].includes(node.operatorToken.kind) ? [node.left, node.right] : [];

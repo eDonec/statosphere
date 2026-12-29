@@ -51,6 +51,15 @@ export function writeValue(out: Splice, component: ComponentModel, source: strin
   out.insert('].filter(Boolean).join(" ")');
 }
 
+// A child skips what is the same as before, so a function that may answer otherwise is given as a new one.
+export function writeHanded(out: Splice, component: ComponentModel, source: string, { target, expression }: Binding): void {
+  const isAgain = (target.kind === "pass" || target.kind === "part") && target.again === true;
+  const isPlain = isAgain && component.takes.some(({ capture, reads }) => capture === undefined && reads.some(({ range }) => range.start === expression.start && range.end === expression.end));
+  if (isAgain && !isPlain) out.insert("(($given) => $given?.bind?.() ?? $given)(");
+  copyCode(out, component, source, expression);
+  if (isAgain) out.insert(isPlain ? "?.bind()" : ")");
+}
+
 export function writePush(out: Splice, component: ComponentModel, source: string, group: readonly Binding[], el: string, depth: string): void {
   const slots = new Map(group.flatMap((binding) => (binding.target.kind === "pass" ? [[binding.target.slot, { binding, text: binding.target.text }] as const] : [])));
   const hidden = group.reduce<number>((all, { target }) => Math.max(all, target.kind === "pass" ? (target.hidden ?? -1) : -1), -1);
@@ -62,7 +71,7 @@ export function writePush(out: Splice, component: ComponentModel, source: string
     else if (given === undefined) out.insert("void 0");
     else if (given.text !== undefined) out.insert(given.text);
     else if (given.binding.held !== undefined) out.insert(given.binding.held.local);
-    else copyCode(out, component, source, given.binding.expression);
+    else writeHanded(out, component, source, given.binding);
   }
   out.insert("]);\n");
 }
