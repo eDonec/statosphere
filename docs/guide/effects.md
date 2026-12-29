@@ -77,10 +77,11 @@ export function Player({ src }: { src: string }) {
 | none | With the page |
 | `load="visible"` | When it comes near the screen. In a hidden tab, once that is shown |
 | `load="idle"` | When the browser is idle, after 2 seconds at the latest |
-| `load="interact"` | On the first hover, focus or touch. That first event is not replayed, so where a quick first tap must count take `visible` and write no script for it |
-| `load={{ interact: id }}` | The same, on the element with that id too: for a popup, on the button that opens it. It may be open by then, `root.matches(":popover-open")` |
+| `load="interact"` | On the first hover, focus or touch |
+| `load={{ interact: id }}` | The same, on the element with that id too: the button of a popup, perhaps open by then: `root.matches(":popover-open")` |
 | `load={{ media: "(min-width: 60rem)" }}` | When the query matches |
 
+- **The first press gets slower.** A press before the script has come, a round trip or more, is lost. Write no `load` on what is pressed first.
 - What a component with `load` writes in its own markup waits for it, even if it has no script itself. An inner one may have a `load` of its own that counts from then on. With `load="eager"` it does not wait, and has no handler of the outer one until that has started.
 - What you give it as children, or as a prop with JSX, does not wait. A component that reads a live context waits for the one that provides it.
 - `load` on a component with no script is `SS1210`.
