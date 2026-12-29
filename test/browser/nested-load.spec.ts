@@ -100,6 +100,27 @@ function Select() {
 }
 export default () => <main><Select /><button type="button" id="other">Other</button><Count id="by" load={{ interact: "other" }} /><Count id="own" load="interact" /><p style="margin-top: 20rem">end</p></main>;
 `,
+  "src/lib/c.ts": 'export const c = (text: string): string => "c" + text;\n',
+  "src/lib/b.ts": 'import { c } from "./c";\nexport const b = (text: string): string => "b" + c(text);\n',
+  "src/lib/a.ts": 'import { b } from "./b";\nexport const a = (text: string): string => "a" + b(text);\n',
+  ...Object.fromEntries(
+    ["a", "a", "b", "c"].map((name, index) => [
+      `src/components/field${index}.tsx`,
+      `import { ${name} } from "../lib/${name}";
+export function Field${index}({ id }: { id: string }) {
+  let n = $state(0);
+  return <button type="button" id={id} onClick={() => (n += 1)}>{${name}(String(n))}</button>;
+}
+`,
+    ]),
+  ),
+  "src/pages/dialog.tsx": `import { Field0 } from "../components/field0";
+import { Field1 } from "../components/field1";
+import { Field2 } from "../components/field2";
+import { Field3 } from "../components/field3";
+const never = { media: "(max-width: 1px)" };
+export default () => <main style="padding-top: 20rem"><button type="button" id="get" command="show-modal" commandfor="code">Get Code</button><dialog id="code"><Field0 id="field" load={{ interact: "get" }} /></dialog><Field1 id="f1" load={never} /><Field2 id="f2" load={never} /><Field3 id="f3" load={never} /></main>;
+`,
   "src/components/split.tsx": split,
   "src/components/reader.tsx": reader,
   "src/pages/split.tsx": 'import { Early, Late } from "../components/split";\nimport { Reader } from "../components/reader";\nexport default () => <main><Early /><Reader /><Late load="interact" /></main>;\n',
@@ -224,6 +245,29 @@ for (const where of ["build", "dev"] as const) {
       await page.locator("#own").hover();
       await started(page, "#own");
     });
+
+    if (where === "build") {
+      test("a late component costs one round trip however deep its chunks are, and a click straight after the hover opens its dialog", async ({ page }) => {
+        const held: (() => void)[] = [];
+        await page.route(/\.js$/, async (route) => {
+          await new Promise<void>((done) => held.push(done));
+          await route.continue();
+        });
+        const { errors } = await open(page, "dialog/");
+        expect(held.length).toBe(0);
+        await page.locator("#get").hover();
+        await page.locator("#get").click();
+        await expect.poll(() => held.length).toBe(4);
+        await expect(page.locator("dialog")).toBeVisible();
+        for (const release of held.splice(0)) release();
+        await started(page, "#field");
+        expect(held.length).toBe(0);
+        await page.locator("#field").click();
+        await expect(page.locator("#field")).toHaveText("abc1");
+        await asleep(page, "#f1");
+        expect(errors).toEqual([]);
+      });
+    }
 
     test("a child that takes nothing from a late component does not wait for it", async ({ page }) => {
       await open(page, "child/");

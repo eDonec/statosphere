@@ -75,6 +75,22 @@ describe("what stands in a late component", () => {
     assert.equal(files.filter((name) => name.endsWith(".js")).length, 1, "no file that only names an export of another");
   });
 
+  test("is fetched with all its chunks at once, for the bytes of their addresses and 50 more", () => {
+    const { load } = defaults();
+    const chunks = new Map([["aaaa", "/_stato/a.js"], ["bbbb", "/_stato/b.js"]]);
+    const components = [{ id: "aaaa", load: "eager" }, { id: "bbbb", load: "idle" }];
+    const entry = (needs: readonly string[], form = {}): string => pageEntry(components, chunks, load, { ...form, imports: new Map([["/_stato/a.js", ["/_stato/shared.js"]], ["/_stato/b.js", needs]]) }) ?? "";
+    for (const form of [{}, { nested: true }, { shared: true }]) {
+      const plain = pageEntry(components, chunks, load, form) ?? "";
+      assert.equal(entry([], form), plain);
+      assert.equal(entry(["/_stato/shared.js"], form), plain, "the first script has it");
+      const deep = entry(["/_stato/c.js", "/_stato/shared.js"], form);
+      assert.ok(deep.includes('U=["/_stato/b.js","/_stato/c.js"],L={bbbb:[0,1]},'), deep);
+      const added = deep.length - plain.length - ',"/_stato/c.js"'.length;
+      assert.ok(added <= 50, `${added} bytes`);
+    }
+  });
+
   test("adds to the entry only of a page that has it", () => {
     const { load } = defaults();
     const all = ["eager", "visible", "idle", "interact", "media", "within"].map((name, index) => ({ id: `aaa${index}`, load: name }));
