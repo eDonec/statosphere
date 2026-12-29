@@ -318,3 +318,51 @@ for (const kind of kinds) {
     });
   });
 }
+
+const twoSources = `const One = $context<{ one: string | undefined }>({ one: undefined });
+const Two = $context<{ two: string | undefined }>({ two: undefined });
+function Field({ name, title, onPick }: { name: string; title?: string; onPick?: () => void }) {
+  const { one } = $use(One);
+  const { two } = $use(Two);
+  return <p id={name} title={title} onClick={onPick}><b data-one={one} data-two={two}>x</b></p>;
+}
+function InOne({ one, children }: { one: string | undefined; children: JSX.Element }) {
+  return <One.Provider value={{ one }}><div>{children}</div></One.Provider>;
+}
+function InTwo({ two, children }: { two: string | undefined; children: JSX.Element }) {
+  return <Two.Provider value={{ two }}><div>{children}</div></Two.Provider>;
+}
+function Demo() {
+  let now = $state("s");
+  return (
+    <section>
+      <button type="button" id="set" onClick={() => (now = "a")}>set</button>
+      <Field name="prop" title={now} />
+      <InOne one="q"><Field name="prop-in-one" title={now} /></InOne>
+      <InOne one={now}><InTwo two="q"><Field name="one" title="t" /></InTwo></InOne>
+      <InTwo two={now}><Field name="two" /></InTwo>
+      <InOne one={now}><InTwo two={now}><Field name="both" title={now} /></InTwo></InOne>
+      <InOne one="q"><Field name="handler" onPick={() => (now = "z")} /></InOne>
+      <InTwo two="q"><Field name="still" title="t" /></InTwo>
+    </section>
+  );
+}
+export default function Page() {
+  return <main><Demo /></main>;
+}
+`;
+
+for (const kind of kinds) {
+  test(`a component follows a prop or a context where the other stands still, in a ${kind}`, async ({ page }) => {
+    await onSite("two-sources", kind, page, twoSources, async () => {
+      const shown = (): Promise<string[]> =>
+        page.locator("p").evaluateAll((all) => all.map((p) => [p.id, p.getAttribute("title"), p.firstElementChild?.getAttribute("data-one"), p.firstElementChild?.getAttribute("data-two")].map((part) => part ?? "-").join(" ")));
+      const expected = (now: string): string[] => [`prop ${now} - -`, `prop-in-one ${now} q -`, `one t ${now} q`, `two - - ${now}`, `both ${now} ${now} ${now}`, "handler - q -", "still t - q"];
+      expect(await shown()).toEqual(expected("s"));
+      await page.locator("#set").click();
+      expect(await shown()).toEqual(expected("a"));
+      await page.locator("#handler").click();
+      expect(await shown()).toEqual(expected("z"));
+    });
+  });
+}
