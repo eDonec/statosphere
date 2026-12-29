@@ -4,7 +4,7 @@ import type { Names } from "./captures.ts";
 import { failFunctions, outsideReturn, readMask } from "./classify.ts";
 import { inputType, isControl } from "./controls.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportForm, type Work } from "./index.ts";
-import { checkBefore, heldBy, type HeldProps, isState, passedTo } from "./live-props.ts";
+import { checkBefore, heldBy, type HeldProps, isState, passedTo, sourceOf } from "./live-props.ts";
 import type { ClientListForm } from "./lists.ts";
 import type { Binding, BindingTarget, StateVariable } from "./model.ts";
 import { literalText } from "./parts.ts";
@@ -135,10 +135,11 @@ export function checkSpreads(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     walk(component.fn, guarded((node) => {
       if (!isJsxSpreadAttribute(node) || !isHostElement(work.tags, node.parent.parent as JsxTagged)) return undefined;
-      if (readMask(component, names, node.expression) !== 0) {
+      const mask = readMask(component, names, node.expression);
+      if (mask !== 0) {
         component.syntax.failed.add(node);
         failFunctions(component, names);
-        refuse(work, node, "A spread attribute that reads state", "The compiler writes one statement for each attribute that follows state, and an object does not show their names.", `Write each attribute out in the place of \`${node.getText()}\`, for example \`title={value.title} hidden={value.hidden}\`.`);
+        refuse(work, node, "A spread attribute that reads state", `The compiler writes one statement for each attribute that follows state, and an object does not show their names.${sourceOf(work, component, component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0))}`, `Write each attribute out in the place of \`${node.getText()}\`, for example \`title={value.title} hidden={value.hidden}\`.`);
       }
       for (const attribute of (node.parent.parent as JsxTagged).attributes.properties) {
         if (attribute.getStart() > node.getStart()) break;

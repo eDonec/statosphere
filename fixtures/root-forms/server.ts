@@ -11,7 +11,7 @@ function Button({ children, ...rest }: Rest, $ctx: RenderContext, $load?: string
 
 function Badge({ render, children, ...props }: { render?: (props: { children?: Children }) => JSX.Element; children?: Children } & Omit<JSX.IntrinsicElements["span"], "children">, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  return render ? $h($t($bare($own, $h($k(Slot, { render: render, children: children })), "element"))) : $h("<span", $s("span", { ...props }, $ctx, $file, 496, "10:67"), $own === undefined ? "" : $c($ctx, "ggst", $file, [], [], $load), $own ?? "", ">", $t(children), "</span>");
+  return render ? $h($k(Slot, { render: render, children: children })) : $h("<span", $s("span", { ...props }, $ctx, $file, 496, "10:67"), $own === undefined ? "" : $c($ctx, "ggst", $file, [], [], $load), $own ?? "", ">", $t(children), "</span>");
 }
 
 function Slot({ render, children }: { render: (props: { children?: Children }) => JSX.Element; children?: Children }, $ctx: RenderContext) {

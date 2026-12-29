@@ -319,6 +319,8 @@ export interface Work {
   // The form that this pass compiles, or the last one of a component with fewer, and what it leaves out.
   form: number;
   hidden: Set<Node>;
+  // The props that a use gives where it gets the form of a component that this pass compiles.
+  needs: Map<Node, readonly string[]>;
   // Where the plain constants start that follow a live prop, and so are compiled as `$derived`. A pass that finds one more is run again.
   derive: Set<number>;
   tags: readonly TagUse[];
@@ -614,6 +616,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     input,
     form,
     hidden,
+    needs: new Map(),
     tags: [],
     fetched: undefined,
     derive: new Set(),

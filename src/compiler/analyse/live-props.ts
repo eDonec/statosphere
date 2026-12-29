@@ -39,18 +39,43 @@ import { attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, r
 import { factOf } from "./load.ts";
 import { fieldPlace, type SharedFact, splitFollowed } from "./facts.ts";
 import type { StateVariable } from "./model.ts";
-import type { Follow } from "./passes.ts";
+import { type Follow, isReached } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
 import { isStarted, keepsInstance, rowRoot } from "./parts.ts";
 import { listsIn } from "./rows.ts";
 import { accessOf } from "./state.ts";
 
-export const givenTo = (work: Work, fn: ComponentFunction): ReadonlyMap<string, Follow> | undefined => work.input.followed?.get(functionNameOf(fn) ?? "default");
+export const givenByAny = (work: Work, fn: ComponentFunction): ReadonlyMap<string, Follow> | undefined => work.input.followed?.get(functionNameOf(fn) ?? "default");
+
+// A form that only a use with some prop reaches is given what those uses give.
+export function givenTo(work: Work, fn: ComponentFunction): ReadonlyMap<string, Follow> | undefined {
+  const given = givenByAny(work, fn);
+  const needs = work.needs.get(fn) ?? [];
+  return given === undefined || needs.length === 0 ? given : new Map([...given].filter(([, follow]) => isReached(follow, needs)));
+}
 
 export function passedTo(work: Work, fn: ComponentFunction, name?: string): string {
   const given = givenTo(work, fn);
   const follow = name === undefined ? given?.values().next().value : given?.get(name);
   return follow === undefined ? "" : `, to which ${follow.place} passes ${follow.handler ? "a handler" : "state"},`;
+}
+
+function followedField(work: Work, component: ComponentWork, read: StateVariable): { field: string; place: string; name: string } | undefined {
+  const channel = component.channels.find(({ kind, followed, fields }) => kind === "context" && followed !== undefined && fields.some(({ state }) => state === read));
+  if (channel?.followed === undefined) return undefined;
+  const field = read.name.slice(channel.name.length + 1);
+  const fact = work.shared.get(channel.context);
+  const place = (fact?.kind === "context" ? fieldPlace(fact.moves, field) : undefined) ?? channel.followed;
+  return { field, place, name: channel.picked === undefined ? read.name : field };
+}
+
+// Where a value that a spread reads gets its state, when that is not in the component itself.
+export function sourceOf(work: Work, component: ComponentWork, states: readonly StateVariable[]): string {
+  for (const state of states) {
+    const read = followedField(work, component, state);
+    if (read !== undefined) return ` The field \`${read.field}\` follows state because of ${read.place}.`;
+  }
+  return "";
 }
 
 // An error in a component that only a parent makes live names that parent, which is often in another file.
@@ -59,12 +84,9 @@ export function explainFollowed(work: Work): Diagnostic[] {
     if (diagnostic.file !== work.input.file || diagnostic.code === "SS1900") return diagnostic;
     const component = work.components.find(({ fn }) => fn.getStart() <= diagnostic.start && diagnostic.start < fn.end);
     const read = component?.states.find(({ origin, name }) => origin === "context" && diagnostic.message.includes(`\`${name}\``));
-    const channel = read === undefined ? undefined : component?.channels.find(({ kind, followed, fields }) => kind === "context" && followed !== undefined && fields.some(({ state }) => state === read));
-    if (component !== undefined && read !== undefined && channel !== undefined && diagnostic.severity === "error") {
-      const field = read.name.slice(channel.name.length + 1);
-      const fact = work.shared.get(channel.context);
-      const place = (fact?.kind === "context" ? fieldPlace(fact.moves, field) : undefined) ?? channel.followed;
-      return withFirst({ ...diagnostic, message: `${diagnostic.message} The field \`${field}\` follows state because of ${place}.` }, component, channel.picked === undefined ? read.name : field);
+    const found = component === undefined || read === undefined ? undefined : followedField(work, component, read);
+    if (component !== undefined && found !== undefined && diagnostic.severity === "error") {
+      return withFirst({ ...diagnostic, message: `${diagnostic.message} The field \`${found.field}\` follows state because of ${found.place}.` }, component, found.name);
     }
     const given = component === undefined || diagnostic.severity !== "error" ? undefined : givenTo(work, component.fn);
     if (component === undefined || given === undefined) return diagnostic;
@@ -163,7 +185,9 @@ export function readLiveProps(work: Work): void {
   const inRow = work.input.part !== undefined;
   for (const component of inRow ? liveComponents(work).filter(({ fn }) => isStarted(work, fn)) : work.components) attempt(() => {
     const [what, whole] = inRow ? ["prop", "a component that a client-list row starts"] : ["live prop", "a component with a live prop"];
-    const props = inRow ? propsRead(work, component.fn) : splitFollowed(givenTo(work, component.fn)).live;
+    const reached = givenTo(work, component.fn);
+    // A parent sends the props by their place, so one that this form is never given keeps its place.
+    const props = inRow ? propsRead(work, component.fn) : splitFollowed(reached).live.length === 0 ? [] : splitFollowed(givenByAny(work, component.fn)).live;
     if (props.length === 0) return;
     const parameter = component.fn.parameters[0];
     const pattern = parameter?.name;
@@ -173,6 +197,10 @@ export function readLiveProps(work: Work): void {
       refuse(work, parameter.initializer, `A default for the whole props of ${whole}${passedTo(work, component.fn)}`, "The props come from the parent one by one, so there is never no object.", `Give each prop its own default: \`({ ${props.join(" = …, ")} = … })\`.`);
     }
     for (const name of props) {
+      if (!inRow && reached?.has(name) !== true) {
+        component.receives.push({ state: undefined, fallback: undefined, reads: [] });
+        continue;
+      }
       const given = passedTo(work, component.fn, name);
       const rest = isObjectBindingPattern(pattern) ? pattern.elements.find(({ dotDotDotToken }) => dotDotDotToken !== undefined) : undefined;
       const element = isObjectBindingPattern(pattern) ? pattern.elements.find((entry) => keyOf(entry) === name) : undefined;

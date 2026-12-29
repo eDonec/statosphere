@@ -9,6 +9,8 @@ import {
   isConditionalExpression,
   isElementAccessExpression,
   isHostTag,
+  isIfStatement,
+  isPrefixUnaryExpression,
   isIdentifier,
   isJsxAttribute,
   isJsxSpreadAttribute,
@@ -151,6 +153,39 @@ function isSpare(given: Node, initialOf: (id: Node & { text: string }) => Node |
   return value !== undefined && isSpare(value, initialOf);
 }
 
+
+// The props a use has to give for the build to reach this place: `render` in `render ? <Part … /> : …`.
+export function propsNeeded(fn: Node, place: Node): string[] {
+  const found = new Set<string>();
+  for (let node = place; node !== fn && node.parent !== undefined; node = node.parent) {
+    const { parent } = node;
+    if (isConditionalExpression(parent) && parent.condition !== node) trueWhen(parent.condition, parent.whenTrue === node, found);
+    if (isIfStatement(parent) && parent.expression !== node) trueWhen(parent.expression, parent.thenStatement === node, found);
+    if (isBinaryExpression(parent) && parent.right === node && parent.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken) trueWhen(parent.left, true, found);
+  }
+  return [...found];
+}
+
+function trueWhen(test: Node, holds: boolean, found: Set<string>): void {
+  const node = unwrapAll(test);
+  if (isPrefixUnaryExpression(node) && node.operator === SyntaxKind.ExclamationToken) {
+    trueWhen(node.operand, !holds, found);
+    return;
+  }
+  if (isBinaryExpression(node) && node.operatorToken.kind === (holds ? SyntaxKind.AmpersandAmpersandToken : SyntaxKind.BarBarToken)) {
+    trueWhen(node.left, holds, found);
+    trueWhen(node.right, holds, found);
+    return;
+  }
+  const prop = holds ? propAt(node) : undefined;
+  if (prop !== undefined && !hasDefault(node)) found.add(prop);
+}
+
+function hasDefault(node: Node): boolean {
+  const parameter = isIdentifier(node) ? declarationAround(node) : undefined;
+  if (parameter === undefined || !isParameterDeclaration(parameter) || !isObjectBindingPattern(parameter.name)) return parameter !== undefined && isParameterDeclaration(parameter) && parameter.initializer !== undefined;
+  return parameter.initializer !== undefined || parameter.name.elements.some(({ name, initializer }) => initializer !== undefined && name !== undefined && isIdentifier(name) && name.text === (node as { text?: string }).text);
+}
 
 const isEmpty = ({ components, elements, props }: Held): boolean => components.length + elements.length + props.length === 0;
 

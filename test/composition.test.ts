@@ -200,6 +200,43 @@ function Progress({ value, children }: { value: number; children?: Children }) {
   });
 });
 
+describe("a form that only some uses of a component reach", () => {
+  const parts = `import type { Children } from "statosphere";
+type Given = { title?: string | undefined; "data-active"?: boolean };
+const Slot = $context<{ attributes: Given } | null>(null);
+function Part({ attributes, children }: { attributes: Given; children?: Children }) {
+  return <Slot.Provider value={{ attributes }}>{children}</Slot.Provider>;
+}
+function Press({ render, active = false, children, ...props }: { render?: Children; active?: boolean; children?: Children; title?: string; onClick?: () => void }) {
+  return render ? <Part attributes={{ title: props.title, "data-active": active }}><b>part</b>{render}</Part> : <button type="button" {...props} aria-pressed={active}>{children}</button>;
+}
+function Title({ children }: { children?: Children }) {
+  const slot = $use(Slot);
+  return <h3 {...slot?.attributes}>{children}</h3>;
+}
+`;
+  const app = (uses: string, more = ""): string => `${parts}${more}export function App() {\n  let on = $state(false);\n  return <div>${uses}</div>;\n}\n`;
+
+  test("takes no state from the uses that never reach it", async () => {
+    const result = await built("reach-none", app('<Press active={on} onClick={() => (on = !on)}>x</Press><Press title="a" active render={<Title>in</Title>} />'));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("reach-none"), /<b>part<\/b><h3 title="a" data-active="">in<\/h3>/);
+  });
+
+  test("nor through a component between that passes its props on", async () => {
+    const outer = "function Outer({ children, ...rest }: { render?: Children; active?: boolean; children?: Children; title?: string; onClick?: () => void }) {\n  return <Press {...rest}>{children}</Press>;\n}\n";
+    const result = await built("reach-between", app('<Outer active={on} onClick={() => (on = !on)}>x</Outer><Outer title="a" active render={<Title>in</Title>} />', outer));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("reach-between"), /<b>part<\/b><h3 title="a" data-active="">in<\/h3>/);
+  });
+
+  test("is refused where one use reaches it with state and a reader spreads the field, and the message names that use", async () => {
+    const { diagnostics } = await built("reach-both", app('<Press active={on} onClick={() => (on = !on)}>x</Press><Press active={on} render={<Title>in</Title>} />'));
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+    assert.match(diagnostics[0]?.message ?? "", /spread attribute that reads state[\s\S]*`<Slot\.Provider value=\{…\}>` in src\/app\.tsx:5:\d+, which takes state from `<P[a-z]+ [a-z]+=\{…\}>`/);
+  });
+});
+
 describe("an only child", () => {
   const hostile = '</p><script>alert(1)</script><img src=x onerror=alert(1)> &amp; "';
   const escaped = "&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt; &amp;amp; \"";

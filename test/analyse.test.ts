@@ -882,7 +882,7 @@ function workOf(file: string, pageModule = false): Work {
     input: inputOf(file, pageModule),
     tags: [],
     fetched: undefined,
-    derive: new Set(),
+    derive: new Set(), needs: new Map(),
     components: [],
     shared: new Map(),
     functions: new Set(),

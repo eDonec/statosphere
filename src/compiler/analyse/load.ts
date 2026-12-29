@@ -22,7 +22,7 @@ import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, splitFollo
 import { placeOf } from "./components.ts";
 import { isFailedTag } from "./failed.ts";
 import { contains, liveComponents, reportAt, reportForm, type Work } from "./index.ts";
-import { givenTo } from "./live-props.ts";
+import { givenByAny } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
 
 function holdsState(tree: SourceFile): boolean {
@@ -77,7 +77,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
   const forms = component.live ? component.forms : 1;
-  return { ...(forms > 1 && { forms }), kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenTo(work, component.fn)), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late, rootless: component.rootless || placeOf(work, component.fn)?.rootless === true, ends: component.place?.ends === true, ids: component.place?.ids === true };
+  return { ...(forms > 1 && { forms }), kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenByAny(work, component.fn)), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late, rootless: component.rootless || placeOf(work, component.fn)?.rootless === true, hollow: component.place?.hollow === true, ends: component.place?.ends === true, ids: component.place?.ids === true };
 }
 
 export function checkLoad(work: Work): void {

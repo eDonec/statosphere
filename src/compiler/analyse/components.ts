@@ -26,6 +26,7 @@ import {
   type JsxTagged,
   type Node,
   type ReturnStatement,
+  holdsSeveral,
   rootLeaves,
   openingOf,
   isHostTag,
@@ -45,7 +46,7 @@ import { type ComponentSyntax, type ComponentWork, contains, type HostElement, l
 import { isFailedTag, isInFailedCall } from "./failed.ts";
 import { factOf, mayGive } from "./load.ts";
 import { givenTo } from "./live-props.ts";
-import { formsOf, rootedLeaves } from "./forms.ts";
+import { formsOf, rootedLeaves, propsNeeded } from "./forms.ts";
 import type { ComponentFact } from "./facts.ts";
 import type { Place } from "./places.ts";
 import { reflectedBy, usesShared } from "./shared.ts";
@@ -146,6 +147,7 @@ function chooseForm(work: Work, component: ComponentWork): void {
   if (form === undefined) return;
   component.chosen = leaves.length > 1 || form.picks.length > 0;
   for (const { leaf } of rooted) if (leaf !== form.leaf) work.hidden.add(leaf.node);
+  work.needs.set(fn, propsNeeded(fn, form.leaf.node));
   if (component.chosen) component.bare = leaves.filter(({ element }) => element === undefined).map(({ node, guard }) => ({ range: rangeOf(node), guard, empty: isReturnStatement(node) }));
   const facts = new Map<string, ComponentFact>();
   for (const { tag, value } of form.picks) {
@@ -218,7 +220,7 @@ function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): vo
     work.failed.tags.add(opening.getStart());
     return;
   }
-  if (fact.rootless) {
+  if (fact.rootless || (fact.hollow && holdsSeveral(opening))) {
     setRootless(component, opening);
     return;
   }
