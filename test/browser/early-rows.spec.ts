@@ -22,6 +22,15 @@ export function Told() {
 }
 `;
 
+const picks = `export function Picks({ name, multiple = false }: { name: string; multiple?: boolean }) {
+  let rows = $state([{ id: 1, pick: "b" }, { id: 2, pick: "a" }]);
+  let calls = $state(0);
+  const change = (id: number, pick: string) => { calls += 1; rows = rows.map((row) => (row.id === id ? { ...row, pick } : row)); };
+  return <div class={name}><ul>{rows.map((row) => <li key={row.id}><select multiple={multiple} aria-label={\`\${name} \${row.id}\`} value={row.pick} onChange={(event) => change(row.id, event.currentTarget.value)}><option value="a" selected={!multiple}>A</option><option value="b">B</option><option value="c" selected={multiple}>C</option></select></li>)}</ul><b>{rows.map((row) => row.pick).join()} {calls}</b></div>;
+}
+export default () => <main><Picks name="one" /><Picks name="idle" /><Picks name="many" multiple /><a href="/other/">Other</a></main>;
+`;
+
 const site = `early-rows-${process.pid}`;
 let server: StaticServer;
 
@@ -37,6 +46,7 @@ test.beforeAll(async () => {
     "src/components/cells.tsx": cells,
     "src/pages/cells.tsx": 'import { Own, Told } from "../components/cells.tsx";\nexport default () => <main><Own /><Told /><a href="/other/">Other</a></main>;\n',
     "src/pages/held.tsx": held,
+    "src/pages/picks.tsx": picks,
     "src/pages/other.tsx": "export default () => <p>Other</p>;\n",
   });
   const result = await build({ root });
@@ -287,6 +297,17 @@ test("text that is no number stays in its field", async ({ page }) => {
   await beforeScript(page, () => field(page, "Again").fill("abc"));
   await expect(field(page, "Again")).toHaveValue("abc");
   await expect(page.locator(".count")).toHaveText("NaN");
+});
+
+test("a choice made early in a row reaches the list where the author marks an option too", async ({ page }) => {
+  await beforeScript(page, async () => {
+    await field(page, "one 1").selectOption("a");
+    await field(page, "many 1").selectOption("c");
+  }, "/picks/");
+  await expect(page.locator("b")).toHaveText(["a,a 1", "b,a 0", "c,a 1"]);
+  await expect(field(page, "one 1")).toHaveValue("a");
+  await field(page, "one 2").selectOption("c");
+  await expect(page.locator(".one b")).toHaveText("a,c 2");
 });
 
 test("a component with a script of its own in a row of the build hears what was typed before, once", async ({ page }) => {
