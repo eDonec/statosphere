@@ -2,6 +2,11 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A large site builds faster: each module of the server build is compiled once, where it was read twice, and the constants of a module are looked up once. On the documentation of a component library, 1000 modules, this takes the compiler half the processor time, 14 seconds for 31.
+- `renderTimeoutMs` counts from a worker that is ready. The time that a slow machine took to load the site counted too, so a short limit could fail a page that never ran.
+
 ## 0.8.3 (2026-12-29)
 
 - To change: in a module that holds a component with a script, a module-scope value that a bare statement changes, `let size = 1; size = 2;` or `map.set("a", 1);`, is `SS1134` where code in the browser reads it. The page had 2 and the browser 1. Write the value where it is declared, or let a function make it: `const map = make();`. An export of such a value cannot be imported by code in the browser: move it to a module without a component, with the statement.
