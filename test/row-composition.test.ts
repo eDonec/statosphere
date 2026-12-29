@@ -40,10 +40,24 @@ describe("a component of a row, in the HTML", () => {
     assert.doesNotMatch(html, /MutationObserver|<b data-c/);
   });
 
+  test("keeps the data of a row in the list alone, where the first pass gives it to the component", async () => {
+    const line = "function Line({ item, tone, onDrop }: { item: { id: string; text: string }; tone: string; onDrop: () => void }) {\n  let own = $state(item.text);\n  return <b title={tone} onClick={() => { own = tone + item.id; onDrop(); }}>{item.text}{own}</b>;\n}\n";
+    const row = '<Line item={item} tone="soft" onDrop={() => (items = [])} />';
+    assert.match(await built("sent", list(row, line)), /data-p="\[null,\[&quot;A&quot;\],&quot;soft&quot;\]"[^>]*><span[^>]*>A</);
+    const lazy = await built("sent-lazy", list(row, line).replace("function App()", "function List()") + 'export const App = () => <List load="visible" />;\n');
+    assert.match(lazy, /data-p="\[\{&quot;id&quot;:&quot;a&quot;/, "a component starts before a list that loads later");
+  });
+
+  test("leaves the template of a list in it to the template of the row", async () => {
+    const html = await built("borrowed", list("{[...item.text].map((letter) => <i key={letter}>{letter}</i>)}"));
+    assert.equal(html.match(/<template data-t="[^"]+"><\/template>/g)?.length, 1);
+    assert.equal(html.match(/<template data-t="[^"]+"><i>/g)?.length, 1);
+  });
+
   for (const [name, code, message] of [
-    ["writes its children nowhere", list("<Lost>{item.text}</Lost>", "function Lost(_: { children?: Children }) {\n  return <b>x</b>;\n}\n"), /gives a component an element that the row changes, and the component writes it nowhere\. It has one place in the row/],
-    ["writes its children twice", list("<Twice>{item.text}</Twice>", "function Twice({ children }: { children?: Children }) {\n  return <b>{children}<i>{children}</i></b>;\n}\n"), /writes it 2 times\. It has one place in the row/],
-    ["holds itself in its rows", "export function Tree({ start }: { start: string[] }) {\n  let nodes = $state(start);\n  return <ul onClick={() => (nodes = [])}>{nodes.map((node) => <li key={node}><Hold><Tree start={[]} /></Hold></li>)}</ul>;\n}\nfunction Hold({ children }: { children?: Children }) {\n  return <p>{children}</p>;\n}\nexport const App = () => <Tree start={[]} />;\n", /has rows that hold the component itself, so its row template would have no end/],
+    ["writes its children nowhere", list("<Lost>{item.text}</Lost>", "function Lost(_: { children?: Children }) {\n  return <b>x</b>;\n}\n"), /failed: src\/components\/app\.tsx:\d+:\d+: The list of `<App>` changes this part of its row\. It is in `children` of `<Lost>`, which writes it nowhere\. It has one place in the row/],
+    ["writes its children twice", list("<Twice>{item.text}</Twice>", "function Twice({ children }: { children?: Children }) {\n  return <b>{children}<i>{children}</i></b>;\n}\n"), /app\.tsx:\d+:\d+: .+ It is in `children` of `<Twice>`, which writes it 2 times\. It has one place in the row/],
+    ["holds itself in its rows", "export function Tree({ start }: { start: string[] }) {\n  let nodes = $state(start);\n  return <ul onClick={() => (nodes = [])}>{nodes.map((node) => <li key={node}><Hold><Tree start={[]} /></Hold></li>)}</ul>;\n}\nfunction Hold({ children }: { children?: Children }) {\n  return <p>{children}</p>;\n}\nexport const App = () => <Tree start={[]} />;\n", /app\.tsx:4:44: The rows of this list hold `<Tree>` itself, so its row template would have no end/],
   ] as const) {
     test(`is an error where it ${name}`, async () => {
       await assert.rejects(built(name.replaceAll(" ", "-"), code), message);

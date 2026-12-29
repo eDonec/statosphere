@@ -1,4 +1,5 @@
 import type { Channel, ClientList, ComponentModel, FlushBlock, RowPart, StateVariable } from "../analyse/model.ts";
+import { hasInstances } from "../analyse/rows.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent, linkOf, type Rewrite } from "./attach.ts";
@@ -8,9 +9,6 @@ import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
 
 export const partsOf = (list: ClientList): RowPart[] => [list, ...list.shapes].flatMap(({ parts }) => parts);
-
-// Whether its rows need a first pass at attach.
-export const hasInstances = (list: ClientList): boolean => list.keeps || partsOf(list).some(({ instance }) => instance);
 
 export const hasStarted = (list: ClientList): boolean => partsOf(list).some(({ started }) => started);
 

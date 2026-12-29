@@ -1,7 +1,7 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
-import { listsIn } from "../analyse/rows.ts";
+import { borrowsTemplate, hasInstances, listsIn } from "../analyse/rows.ts";
 import { rangeOf, refusalOf } from "../analyse/index.ts";
 import { initialOf } from "../analyse/resource.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
@@ -36,7 +36,7 @@ import {
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { markerParts, ownTest, rootPart, writeOuter } from "./markers.ts";
+import { markerParts, maxSent, sentBit, ownTest, rootPart, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -186,6 +186,19 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       return markerParts(out, helpers, component, element, source).slice(0, 1);
     },
     passive: (node: Node) => ownerAt(node)?.passive === true,
+    sent(opening: JsxTagged) {
+      const [component, element] = marked.get(opening.getStart()) ?? [];
+      if (component === undefined || element === undefined || component.passive) return 0;
+      const top = component.lists.find((list) => listsIn({ lists: [list] }).some(({ elements }) => elements.includes(element)));
+      if (top === undefined || !hasInstances(top)) return 0;
+      const slots = listsIn({ lists: [top] }).flatMap(({ bindings }) => bindings).flatMap(({ element: marker, target }) => (marker === element.marker && target.kind === "pass" ? [target.slot] : []));
+      return [...new Set(slots)].filter((slot) => slot <= maxSent).reduce((all, slot) => all | sentBit(slot), 0);
+    },
+    borrows(list: ClientList, site: Node) {
+      const component = ownerAt(site);
+      if (component === undefined || component.passive) return false;
+      return listsIn(component).some((outer) => outer.lists.includes(list) && borrowsTemplate(component, outer, list));
+    },
     island: (opening: JsxTagged) => !["never", "late"].includes(roots.get(opening.getStart())?.island ?? "never"),
     provided(node: Node): readonly string[] {
       const root = roots.get(node.getStart());

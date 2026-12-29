@@ -1,4 +1,5 @@
 import { type ComponentFunction, handlerIn, isBinaryExpression, isConditionalExpression, isHostTag, isJsxAttribute, isJsxElement, isJsxFragment, isJsxSelfClosingElement, isJsxSpreadAttribute, isMapCallback, isObjectBindingPattern, attributeValue, type JsxTagged, type Node, runeOf, significant, walk } from "../ts/nodes.ts";
+import type { ClientList, ComponentModel } from "./model.ts";
 
 const isJsx = (node: Node): boolean => isJsxElement(node) || isJsxSelfClosingElement(node) || isJsxFragment(node);
 
@@ -54,4 +55,13 @@ interface Lists<T> {
 // Every list of a component: those in rows of others, and each of the elements that a row of one can be.
 export function listsIn<T extends Lists<T> & { shapes: readonly T[] }>({ lists }: Lists<T>): T[] {
   return lists.flatMap((list) => [list, ...list.shapes]).flatMap((list) => [list, ...listsIn(list)]);
+}
+
+// Whether the rows of a list need a first pass when the script starts, which writes what each of them holds.
+export const hasInstances = (list: ClientList): boolean => list.keeps || [list, ...list.shapes].some(({ parts }) => parts.some(({ instance }) => instance));
+
+// Whether a row that the build wrote can take the template of a list in it from the template of the row.
+export function borrowsTemplate({ lists }: Pick<ComponentModel, "lists">, outer: ClientList, inner: ClientList): boolean {
+  const isTop = lists.some(({ marker }) => marker === outer.marker);
+  return inner.scope === undefined && [inner, ...listsIn(inner), ...inner.shapes].every(({ ids }) => !ids) && (!isTop || (outer.each === "one" && outer.scope === undefined));
 }

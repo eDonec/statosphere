@@ -84,6 +84,8 @@ export interface LiveParts {
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   rowMark(opening: JsxTagged): readonly Piece[] | undefined;
   passive(node: Node): boolean;
+  // Whether a built row leaves the template of this list in it empty.
+  borrows(list: ClientList, site: Node): boolean;
   provided(root: Node): readonly string[];
   projection(expression: Node): [Projection, number] | undefined;
   clientList(expression: Node): ClientList | undefined;
@@ -101,6 +103,8 @@ export interface LiveParts {
   late(node: Node): boolean;
   holds(node: Node): boolean;
   fed(opening: JsxTagged): "late" | "known" | undefined;
+  // The live props of a component in a row that the first pass of the list gives a value, as the bits of `$k`.
+  sent(opening: JsxTagged): number;
   last(side: Node): number;
   markerOf(marker: number, side: Node): string;
   // Whether an element of a row has its marker in the HTML.
@@ -672,10 +676,12 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     if (typeof piece === "string") e.out.insert(literal(piece));
     else piece();
   });
-  const fed = fedText(e, opening);
+  const sent = e.side === "off" ? 0 : (e.live?.sent(opening) ?? 0);
+  const fed = fedText(e, opening) ?? (sent === 0 ? undefined : "undefined");
   if (fed !== undefined) {
     const given = own !== undefined || core !== undefined ? 2 : load !== undefined ? 1 : 0;
     e.out.insert(`${", undefined".repeat(2 - given)}, ${fed}`);
+    if (sent !== 0) e.out.insert(`, $load ? undefined : ${sent}`);
   }
   e.out.insert(")");
 }
