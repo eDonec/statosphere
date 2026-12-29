@@ -2,7 +2,7 @@ export function $Ending($root) {
   let status = "idle";
   const $e2 = $root.querySelector("[data-r=wldj2]");
   const $flush = () => {
-    $e2.textContent = status;
+    ($e2.childNodes[1] || !$e2.textContent ? $e2 : $e2.lastChild).textContent = status;
   };
   $root.addEventListener("click", ($ev) => {
     const $hit = $ev.target;

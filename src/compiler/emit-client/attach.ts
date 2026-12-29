@@ -38,6 +38,8 @@ function replace(range: Range, text: string): Rewrite {
   return { ...range, write: (out) => out.insert(text, range.start) };
 }
 
+const keepsItself = ({ reads, shared }: DerivedConstant): boolean => shared.length > 0 && reads.every((read) => shared.includes(read));
+
 // Code outside a flush may read a value after an assignment, so it drops the kept one first: an argument is evaluated before the call.
 function dropFirst(component: ComponentModel, derived: DerivedConstant, isMixed: boolean): string {
   const drop = `$c_${derived.names[0]} = 0`;
@@ -55,7 +57,7 @@ function derivedRewrites(component: ComponentModel, derived: DerivedConstant, so
       const drop = isMixed || derived.outside.includes(read) ? dropFirst(component, derived, isMixed) : "";
       return replace(read.range, `${label}$d_${derived.names[0]}(${drop})${accessor}`);
     }
-    if (derived.shared.includes(read)) return replace(read.range, `${label}($c_${name} ||= $d_${name}())`);
+    if (derived.shared.includes(read) && !keepsItself(derived)) return replace(read.range, `${label}($c_${name} ||= $d_${name}())`);
     if (!derived.inlined) return replace(read.range, `${label}$d_${name}()`);
     return {
       ...read.range,
@@ -266,7 +268,7 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
     if (derived.shared.length > 0) out.insert(`${indent}let $c_${derived.names[0]};\n`);
     derived.names.forEach((name, index) => {
       if (!derived.reads.some((read) => read.name === index)) return;
-      out.insert(`${indent}const $d_${name} = () => (`, derived.declaration.start);
+      out.insert(`${indent}const $d_${name} = () => (${keepsItself(derived) ? `$c_${name} ||= ` : ""}`, derived.declaration.start);
       copyCode(out, component, source, derived.expression);
       out.insert(`)${derived.accessors[index] ?? ""};\n`);
     });

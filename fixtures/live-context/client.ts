@@ -9,7 +9,7 @@ export function $Configurator($root) {
   const $e0 = [...$root.querySelectorAll("[data-r=ckyc0]")].find($own);
   const $e1 = [...$root.querySelectorAll("[data-r=ckyc1]")].find($own);
   const $flush = () => {
-    $e0.textContent = `${size}, ${colour}`;
+    ($e0.childNodes[1] || !$e0.textContent ? $e0 : $e0.lastChild).textContent = `${size}, ${colour}`;
     if ($out & 1) {
       $out &= -2;
       $y0.forEach(($f) => $f !== $flush && $f());

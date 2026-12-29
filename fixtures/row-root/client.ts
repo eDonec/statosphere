@@ -66,10 +66,10 @@ export function $Search($root) {
   const $flush = () => {
     $e0.value = query;
     const $in1 = new Set(all.filter((todo) => todo.title.includes(query)).map(($i) => $e1[$o1[all.indexOf($i)]]));
-    let $at1 = $e1[0]?.parentNode.firstElementChild;
+    let $at1 = $e1[0]?.parentNode.firstChild;
     $e1.forEach(($el) => ($el.hidden = !$in1.has($el)));
     $in1.forEach(($el) => {
-      while (!$in1.has($at1)) $at1 = $at1.nextElementSibling;
+      while (!$in1.has($at1)) $at1 = $at1.nextSibling;
       if ($el !== $at1) $at1.before($el);
       $in1.delete($el);
     });

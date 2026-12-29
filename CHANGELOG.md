@@ -141,6 +141,8 @@ A reader that now follows gets a script of its own, also where its page had none
 - `export { default } from "./other"`, or a named one, of a value that the browser cannot have fails the build where client code imports it, as a direct import does. It passed, and the script stopped with "c is not defined". The error of both says why the browser cannot have the value.
 - In dev, a text that reads a global whose name starts with `$`, such as `$shop.label`, before the script that makes it has run no longer reports an error as the page loads. 0.8.2 did.
 - A site with many redirects and links builds faster: the documentation of a component library, with 44000 links and some hundred redirects, spent 48 of 125 seconds on checking them. So does a component with some hundred elements that follow state.
+- In Safari a click counts when a text under the pointer is written between the press and the release, wherever it stands, as with a label that follows the press. 0.8.2 did this for rows, for the children of a component and for a prop that follows state. A text costs 33 bytes more for a number and 46 for a string; two or more in one component share a function.
+- A text that something else has split, wrapped or put a comment beside shows the new value everywhere.
 
 ## 0.8.2 (2026-12-29)
 

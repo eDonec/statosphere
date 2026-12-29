@@ -6,7 +6,7 @@ export function $Captures($root) {
   let count = 0;
   const $e8 = $root.querySelector("[data-r=iuak8]");
   const $flush = () => {
-    $e8.textContent = msg;
+    ($e8.childNodes[1] || !$e8.textContent ? $e8 : $e8.lastChild).textContent = msg;
   };
   $root.addEventListener("click", ($ev) => {
     const $in = ($n) => $ev.target.closest("[data-r=iuak" + $n + "]");

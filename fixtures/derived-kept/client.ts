@@ -8,6 +8,9 @@ export function $Calendar($root) {
   let $c_days;
   const $d_days = () => ($c_days ||= [month(first, chosen)])[0];
   const $d_next = () => (first + 1);
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $e0 = $root.querySelector("[data-r=kzdx0]");
   const $e1 = $root.querySelector("[data-r=kzdx1]");
   const $e2 = $root.querySelectorAll("[data-r=kzdx2]");
@@ -16,17 +19,17 @@ export function $Calendar($root) {
     $dirty = 0;
     if ($mask & 3) $c_days = 0;
     if ($mask & 1) {
-      $e0.textContent = $d_next();
+      $text($e0, $d_next());
     }
     if ($mask & 4) {
-      $e1.textContent = open ? "Hide" : "Show";
+      $text($e1, open ? "Hide" : "Show");
     }
     if ($mask & 3) {
       $e2.forEach(($el) => {
         const i = +$el.dataset.v;
         $el.ariaLabel = $d_days()[i]!.text;
         { const $u = $d_days()[i]!.on || undefined; ($u ?? false) === false ? $el.removeAttribute("data-on") : $el.setAttribute("data-on", $u === true ? "" : $u); }
-        ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $d_days()[i]!.text;
+        $text($el, $d_days()[i]!.text);
       });
     }
   };
@@ -57,6 +60,9 @@ export function $Count($root) {
   let $c_words;
   const $d_words = () => ($c_words ||= [`${n} of ${limit}`.split(" ")])[0];
   const word = (at: number) => $d_words($dirty & 1 && ($c_words = 0))[at] ?? "";
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=qttd" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
@@ -66,9 +72,9 @@ export function $Count($root) {
     $dirty = 0;
     $c_words = 0;
     if ($mask & 1) {
-      $e0.textContent = word(0);
-      $e1.textContent = word(1);
-      $e2.textContent = word(2);
+      $text($e0, word(0));
+      $text($e1, word(1));
+      $text($e2, word(2));
     }
   };
   $root.addEventListener("click", () => {
@@ -87,7 +93,7 @@ export function $Chosen($root) {
   const $d_known = () => ($c_known ||= [new Set(ids)])[0];
   const $flush = () => {
     $c_known = 0;
-    $root.textContent = [1, 2, 3].filter((id) => $d_known().has(id)).join(text);
+    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = [1, 2, 3].filter((id) => $d_known().has(id)).join(text);
   };
   $root.addEventListener("click", () => {
     (ids = [...ids, ids.length + 1]);
@@ -104,7 +110,7 @@ export function $Twice($root) {
   const $d_text = () => (String(n));
   const $flush = () => {
     $root.setAttribute("title", $d_text());
-    $root.textContent = $d_text();
+    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = $d_text();
   };
   $root.addEventListener("click", () => {
     (n += 1);

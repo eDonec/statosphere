@@ -44,6 +44,7 @@ export function Counter({ start = 0, step = 1 }: { start?: number; step?: number
   "src/dom.ts": `type Listener = (event: { target: unknown }) => void;
 
 export class FakeElement {
+  childNodes: readonly unknown[] = [];
   dataset: Record<string, string> = {};
   textContent: unknown = "";
   parts = new Map<string, FakeElement>();

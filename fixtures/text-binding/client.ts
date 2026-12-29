@@ -1,15 +1,18 @@
 export function $Clicks($root) {
   let count = 0;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=oqol" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
   const $e2 = $root.querySelectorAll("[data-r=oqol2]");
   const $e3 = $one(3);
   const $flush = () => {
-    $e0.textContent = count;
-    $e1.textContent = count;
+    $text($e0, count);
+    $text($e1, count);
     $e2.forEach(($el) => {
-      ($el.childNodes[1] ? $el : $el.lastChild || $el).textContent = count;
+      $text($el, count);
     });
   };
   $e3.addEventListener("click", () => {

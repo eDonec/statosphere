@@ -5,9 +5,9 @@ import { borrowsTemplate, listsIn } from "../analyse/rows.ts";
 import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, Given, Handler, Projection, ProjectionBlock, Range, RowParameter, RowPart } from "../analyse/model.ts";
 import { innerCaptures } from "../html-tables.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
-import { anyMarker, copyCode, elementOf, indent, lookupName, markerSelector, templateSelector, writeClientFunctions, writeDerived } from "./attach.ts";
+import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector, writeClientFunctions, writeDerived } from "./attach.ts";
 import { writeGivenTo, writeRowListener } from "./events.ts";
-import { bindingStatement, guardsText, mediaFlag, rowUrlLines, textFunction, textNode } from "./bindings.ts";
+import { bindingStatement, guardsText, mediaFlag, rowUrlLines, textFunction } from "./bindings.ts";
 import { copiesIn, writeShows } from "./branches.ts";
 import { hasStarted, partsOf, pulls, receivesInPlace } from "./shared.ts";
 import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
@@ -40,10 +40,10 @@ export function writeProjection(out: Splice, component: ComponentModel, source: 
   out.insert(`${optional ? "?" : ""}.map(($i) => ${rows}[$o${element}[`);
   copyCode(out, component, source, items);
   out.insert(".indexOf($i)]]));\n");
-  out.insert(`${depth}let ${at} = ${rows}[0]?.parentNode.firstElementChild;\n`);
+  out.insert(`${depth}let ${at} = ${rows}[0]?.parentNode.firstChild;\n`);
   out.insert(`${depth}${rows}.forEach(($el) => ($el.hidden = !${shown}.has($el)));\n`);
   out.insert(`${depth}${shown}.forEach(($el) => {\n`);
-  out.insert(`${depth}${indent}while (!${shown}.has(${at})) ${at} = ${at}.nextElementSibling;\n`);
+  out.insert(`${depth}${indent}while (!${shown}.has(${at})) ${at} = ${at}.nextSibling;\n`);
   out.insert(`${depth}${indent}if ($el !== ${at}) ${at}.before($el);\n`);
   out.insert(`${depth}${indent}${shown}.delete($el);\n${depth}});\n`);
   if (several) out.insert(`${own}});\n`);
@@ -482,29 +482,24 @@ function writeSwitch(fill: Fill, conditional: Conditional, depth: string): void 
 
 export const hearName = ({ local }: RowPart): string => `$on_${local.replace(/^\$+/, "")}`;
 
-const keepsNode = (component: ComponentModel, { element, mask }: Binding): boolean =>
-  elementOf(component, element)?.count === "many" || component.states.some(({ origin, bit }) => (origin === "live" || origin === "context") && (mask & (1 << bit)) !== 0);
-
 export function writeTextFunction(out: Splice, component: ComponentModel): void {
   if ((needsFlush(component) || component.dev) && sharesText(component)) out.insert(`${indent}${textFunction}\n`);
 }
 
 const importsText = (component: ComponentModel): boolean => needsFlush(component) && listsIn(component).some(fillsText);
 
-const isKept = (component: ComponentModel, binding: Binding): boolean =>
-  binding.target.kind === "text" && (binding.shape === "string" || binding.shape === "number") && keepsNode(component, binding);
+const isText = ({ target }: Binding): boolean => target.kind === "text";
 
-const sharesText = (component: ComponentModel): boolean => !importsText(component) && component.bindings.filter((binding) => isKept(component, binding)).length > 1;
+const sharesText = (component: ComponentModel): boolean => !importsText(component) && component.bindings.filter(isText).length > 1;
 
 export const takesNodes = (component: ComponentModel): boolean =>
-  receivesInPlace(component) && !sharesText(component) && component.bindings.some((binding) => binding.element === -1 && isKept(component, binding) && !guardsText(binding));
+  receivesInPlace(component) && !sharesText(component) && component.bindings.some((binding) => binding.element === -1 && isText(binding) && !guardsText(binding));
 
-export function keptText(component: ComponentModel, binding: Binding, el: string, value: string): string | undefined {
-  if (!isKept(component, binding)) return undefined;
+// The statement of a text where a function or the parameters of the receiver make it shorter.
+export function sharedText(component: ComponentModel, binding: Binding, el: string, value: string): string | undefined {
+  if (!isText(binding)) return undefined;
   if (importsText(component) || sharesText(component)) return `$text(${el}, ${value})`;
-  if (guardsText(binding)) return `${textNode(el)} = ${value}`;
-  if (binding.element === -1 && takesNodes(component)) return `($more ? ${el} : $node).textContent = ${value}`;
-  return `(${el}.childNodes[1] ? ${el} : ${el}.lastChild || ${el}).textContent = ${value}`;
+  return binding.element === -1 && takesNodes(component) ? `($more ? ${el} : $node).textContent = ${value}` : undefined;
 }
 
 export const fillsText = ({ bindings }: ClientList): boolean => bindings.some(({ target }) => target.kind === "text");

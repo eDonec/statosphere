@@ -10,7 +10,7 @@ import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 import { keptStates } from "./resource.ts";
 import { holdsInstances, keepsSends, liveReads, pulls, sends, sharedReads, writeSeen, writeSends, writeTold } from "./shared.ts";
-import { keptText, writeClientList, writeProjection } from "./lists.ts";
+import { sharedText, writeClientList, writeProjection } from "./lists.ts";
 
 const valueSlot = "\u0000";
 
@@ -82,7 +82,7 @@ function hiddenOfMany(component: ComponentModel, { element, target, shape, mask 
 }
 
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
-  const statement = keptText(component, binding, el, valueSlot) ?? (hiddenOfMany(component, binding) ? `${el}.toggleAttribute("hidden", !!(${valueSlot}))` : bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding)));
+  const statement = sharedText(component, binding, el, valueSlot) ?? (hiddenOfMany(component, binding) ? `${el}.toggleAttribute("hidden", !!(${valueSlot}))` : bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding)));
   const parts = statement.split(valueSlot);
   const { unless } = binding;
   const written = unless === undefined ? undefined : component.captures.find((capture) => capture.written !== undefined && capture.expression.start === unless.start);

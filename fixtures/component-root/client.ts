@@ -13,7 +13,7 @@ export function $Panel($root, $link = $root) {
       $root.ariaExpanded = open;
     }
     if ($mask & 2) {
-      $e1.textContent = hits;
+      ($e1.childNodes[1] ? $e1 : $e1.lastChild || $e1).textContent = hits;
     }
   };
   $receive($link, ([$n0]) => {

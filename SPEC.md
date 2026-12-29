@@ -150,7 +150,7 @@ export default (r) => {
   const [a, s] = JSON.parse(r.dataset.p);
   let c = a;
   const o = r.querySelector("[data-r=c1]");
-  const u = () => { o.textContent = c; };
+  const u = () => { (o.childNodes[1] ? o : o.lastChild || o).textContent = c; };
   r.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest("[data-r=c0]")) { c -= s; u(); }
@@ -774,7 +774,7 @@ Any JSX attribute value or child expression that reads state, a derived constant
 | `class={["tab", active && "is-active"]}` | `el.className = …`                                             |
 | `style={{ "--progress": pct }}`          | `el.style.setProperty("--progress", pct)`                      |
 | `value={query}` on a form control        | `el.value = q` (and see [8.9](#89-form-controls))              |
-| `{count}` as an only child               | `el.textContent = c`                                           |
+| `{count}` as an only child               | `(el.childNodes[1] ? el : el.lastChild \|\| el).textContent = c`  |
 | `{open && <Panel />}`                    | moves the element in or out ([8.7](#87-conditional-rendering)) |
 
 Bindings write the DOM directly and do not compare against the previous value, except for an address that the browser loads.
@@ -805,9 +805,8 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | An `aria-*` name not in `ariaProperties` | any | `string`, `number` | `el.setAttribute(name, v)` |
 | An `aria-*` name not in `ariaProperties` | any | `boolean`, general | `v == null ? el.removeAttribute(name) : el.setAttribute(name, v)`, which writes `"true"` and `"false"` as [7.3](#73-attribute-values) says |
 | `data-*` or any other name | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? "" : v)` |
-| Text | any | `string`, `number` | `el.textContent = v` |
-| Text in a row, in the children given to a component, from a live prop or from a field of a context ([8.6](#86-text-bindings)) | any | `number` | `(el.childNodes[1] ? el : el.lastChild \|\| el).textContent = v` |
-| The same text | any | `string`, or in an element with `contenteditable` | `(el.childNodes[1] \|\| !el.textContent ? el : el.lastChild).textContent = v` |
+| Text | any | `number` | `(el.childNodes[1] ? el : el.lastChild \|\| el).textContent = v` |
+| Text | any | `string`, or in an element with `contenteditable` | `(el.childNodes[1] \|\| !el.textContent ? el : el.lastChild).textContent = v` |
 
 Where a statement reads `v` more than once and `v` is more than a name, the value is put in a local first, so the expression is evaluated once: `{ const u = v; (u ?? false) === false ? … : … }`.
 
@@ -835,8 +834,7 @@ const tabs = $ref.all<HTMLButtonElement>();
 
 ### 8.6 Text bindings
 
-- When the expression is the **only child** of its element, the flush sets that element's `textContent`.
-- **A text in a row, one in the children given to a component, and one that follows a live prop or a field of a context, keep their text node.** The second is any text between the tags of a component, as in `<Button>{open ? "Show less" : "Show more"}</Button>`, in a loop or not, because the component decides how often its children are written. The rows of a list are written all at once, and a parent sends a component its props again when any of them changed, so such a text is often written while another part of the page changed. `el.textContent = v` puts a new node in the place of the old one, and WebKit sends no `click` when the node under the pointer has left the page between `mousedown` and `mouseup`: a day of a calendar that takes the focus at the press lost its click. The flush writes into the node that is there. An empty text has no node in the HTML, so the element gets one. Where a visitor, a translator or an extension has left the element with two or more nodes, the value takes the place of all of them. A single element around the text stays and gets the value as its text: in `<b><font><font>Bo1</font></font></b>` the next value gives `<b><font>Bo2</font></b>`. A single node without text, such as the `<br>` of an emptied field, gives way to a `string`, and to a `number` in an element that is written with `contenteditable`, or inside one. A component with two or more such texts holds the statement of a `string` in one function and writes its numbers with it too, so there a node without text gives way to a number as well. One that only writes what it receives, with such a number on its root, takes the first two nodes as a second parameter of its receiver, `[node = root, more] = root.childNodes`, and writes `(more ? root : node).textContent = v`, which is shorter.
+- When the expression is the **only child** of its element, the flush writes the text of that element. It writes into the text node that is there, because WebKit sends no `click` when the node under the pointer has left the page between `mousedown` and `mouseup`: a day of a calendar that takes the focus at the press lost its click. An empty text has no node in the HTML, so the element gets one. Where a visitor, a translator or an extension has left the element with two or more nodes, the value takes the place of all of them. A single element around the text stays and gets the value as its text: in `<b><font><font>Bo1</font></font></b>` the next value gives `<b><font>Bo2</font></b>`. A single node without text, such as the `<br>` of an emptied field, gives way to a `string`, and to a `number` in an element that is written with `contenteditable`, or inside one. A component with two or more such texts holds the statement of a `string` in one function and writes its numbers with it too, so there a node without text gives way to a number as well. A component that only writes what it receives, with such a number on its root, takes the first two nodes as a second parameter of its receiver, `[node = root, more] = root.childNodes`, and writes `(more ? root : node).textContent = v`, which is shorter.
 - When it is mixed with other children, as in `<p>Clicked {count} times</p>`, the compiler wraps the value in `<span data-r>` and updates the span. The fixed text stays in the HTML and out of the script.
 - When it is a direct child of a component, as in `<Card>{count}</Card>`, the parent has no host element to own it, so it is wrapped the same way.
 
@@ -918,7 +916,7 @@ export default (r) => {
   let on = false;
   const u = () => {
     if (!!e !== on) (on = !on) ? t.replaceWith(p) : p.replaceWith(t);
-    if (on) p.textContent = e.message;
+    if (on) (p.childNodes[1] || !p.textContent ? p : p.lastChild).textContent = e.message;
   };
   r.addEventListener("submit", (ev) => { s(ev); u(); });
 };
@@ -2614,7 +2612,7 @@ Measured in Milestone 8B (2026-12-23, esbuild 0.28.2): 1170 bytes for `reconcile
 
 Measured in Milestone 6 (2026-12-23, esbuild 0.28.2): 251 bytes for `Stepper` and 121 for `Badge` on the reference site, each its entry file alone; each helper bundled alone and minified is 145 bytes for live props, 135 for live contexts, 133 for a store and 497 for one with `persist`. The other chunks keep their sizes.
 
-Measured on 2026-12-29 (esbuild 0.28.2), after a text that follows a live prop keeps its node ([8.6](#86-text-bindings)): 148 bytes for `Badge`. The other components of the first table keep their sizes.
+Measured on 2026-12-29 (esbuild 0.28.2), after a text keeps its node ([8.6](#86-text-bindings)): 293 bytes for `Counter`, 148 for `Badge`, 447 for `Signup` and 1197 for the table. The table was 1225 before the function of a projection that only a flush reads kept its array itself, and before the search for the place of a row went through `firstChild` and `nextSibling`. `Tabs`, `Stepper` and `AmbientVideo` keep their sizes.
 
 ### 25.2 Site budgets
 
@@ -3203,7 +3201,9 @@ The owner asked on 2026-12-28 for components in the shape of a library such as s
 - **A name in a tag is lower case**, since `<Object data>` is an `<object>` to a browser and passed every table of names.
 - **`children` in `<style>` and `<script>`** are written unescaped where a component puts them there: `<Css>{rules}</Css>`. An only child is now its value, and a value is raw in these two elements ([7.4](#74-children-and-escaping)). It came as markup before, escaped once, which broke a `>` in CSS.
 - **One host element in a provider is the root**, since that element is already where an author expects the instance to be, and it costs nothing.
+- **A text keeps its node.** `el.textContent = v` puts a new text node in the place of the old one, and Safari then loses the click of a press in progress. The statement writes into the node that is there, for 33 bytes with a number and 46 with a string ([8.6](#86-text-bindings)). `Counter` went from 260 to 293 bytes, `Signup` from 401 to 447 and the table from 1192 to 1197.
 - **A style name in camel case is refused.** `style={{ backgroundColor: x }}` compiled and did nothing ([7.3](#73-attribute-values)). Turning it into `background-color` was the other way: it would give two spellings of each name.
+- **No comparison with the last value.** A binding still writes a value that did not change, unless it is an address that the browser loads ([8.4](#84-bindings)).
 - **A `style` or a `class` without a value** is no attribute, as `title` and `data-*` have it.
 - **A handler that only serves an absent prop** ships no script ([8.12](#812-live-props)). `onClick={onPick && ((event) => …)}` on a host element stays `SS1200`: the optional call says the same.
 
