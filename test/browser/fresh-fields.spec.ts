@@ -77,7 +77,7 @@ for (const kind of ["build", "dev"] as const) {
       try {
         await tab.goto(new URL("/", server.url).href, { timeout: 8000 });
         await atRest(tab);
-        const reads = (): Promise<string[]> => tab.evaluate('[...document.querySelectorAll("output")].map((node) => `${node.parentElement.id} ${node.dataset.shown} ${node.firstElementChild.title.length}`)');
+        const reads = (): Promise<string[]> => tab.evaluate('[...document.querySelectorAll("output")].map((node) => [node.parentElement.id, node.dataset.shown, node.firstElementChild.title.length].join(" "))');
         await expect.poll(async () => (await reads()).filter((read) => read.endsWith(" 0"))).toEqual([]);
         const first = await reads();
         expect(first[0]).toBe("otherwise [] 1");

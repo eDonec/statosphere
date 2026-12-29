@@ -495,7 +495,6 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
       const name = own.kind === "state" ? own.state.name : node.text;
       if (own.kind === "state") {
         const access = accessOf(node, own.state);
-        const { origin, local } = own.state;
         const changed = mutation(work, access, name);
         if (changed !== undefined) {
           reportAt(work, ss1102, changed.range, name, changed.method, replacingFix(work, component, node, own.state, changed, isServer(region)));
