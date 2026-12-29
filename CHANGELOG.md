@@ -10,6 +10,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - `load={{ interact: id }}` starts a component or a behaviour when another element is first hovered, focused or touched, for a popup that is hidden until its trigger is used.
 - A page loads fewer files: a component whose code is in a chunk with others no longer has a file of its own that only names an export of that chunk.
 - A late component and all the chunks it imports are fetched together. They were fetched level by level, one round trip for each.
+- `$id()` or an address in JSX that a function called at once makes in the default of a parameter, `({ icon = (() => <b id={$id()} />)() })`, is `SS1900`. The build failed with "Cannot access '$ctx' before initialization".
 - `data-w` is reserved for the compiler: a site that writes it by hand gets `SS1012`.
 
 ## 0.7.0 (2026-12-29)

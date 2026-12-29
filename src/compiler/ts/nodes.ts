@@ -530,6 +530,11 @@ export function exportNameOfDeclaration(declaration: FunctionDeclaration | Varia
   return undefined;
 }
 
+export function isCalledAtOnce(node: Node): boolean {
+  const { parent } = node;
+  return isParenthesizedExpression(parent) ? isCalledAtOnce(parent) : isCallExpression(parent) && parent.expression === node;
+}
+
 function isDefaultExport(node: ComponentFunction): boolean {
   if (isFunctionDeclaration(node)) {
     const flags = getCombinedModifierFlags(node);

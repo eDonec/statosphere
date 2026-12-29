@@ -13,6 +13,7 @@ import {
   isAwaitExpression,
   isBlock,
   isCallExpression,
+  isCalledAtOnce,
   isComponentFunction,
   isExpressionStatement,
   isFunctionLikeDeclaration,
@@ -327,7 +328,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
           inParameter.add(node);
           return false;
         }
-        return isFunctionLikeDeclaration(node) ? false : undefined;
+        return isFunctionLikeDeclaration(node) && !isCalledAtOnce(node) ? false : undefined;
       });
     }
     const body = fn.body;
