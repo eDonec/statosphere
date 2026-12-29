@@ -1,5 +1,5 @@
 import ss1200 from "../diagnostics/ss1200.ts";
-import { firedEvents, nonBubblingEvents, passiveEvents } from "../html-tables.ts";
+import { bubblingEvents, firedEvents, passiveEvents } from "../html-tables.ts";
 import {
   slotUses,
   sourceName,
@@ -604,13 +604,14 @@ export function findHandlers(work: Work, names: Names): void {
         syntax.direct.add(handler);
       }
       if (fired !== false) handler.fired = fired;
-      if (handler.capture || nonBubblingEvents.has(handler.event)) syntax.direct.add(handler);
+      if (handler.capture) syntax.direct.add(handler);
       component.handlers.push(handler);
       syntax.handlerFor.set(handler, found);
     }
     spreadHandlers(work, component);
     const rows = syntax.bindings.flatMap(({ clientList }) => clientList?.row ?? []);
     for (const handler of component.handlers) {
+      if (!bubblingEvents.has(handler.event)) syntax.direct.add(handler);
       const { element } = syntax.handlerFor.get(handler) as HandlerOrigin;
       const others = component.handlers.filter((other) => other !== handler && other.event === handler.event);
       const isNested = others.map((other) => (syntax.handlerFor.get(other) as HandlerOrigin).element).some((other) => contains(element, other) || contains(other, element));

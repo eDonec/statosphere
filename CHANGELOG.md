@@ -4,6 +4,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
+- An event of your own is heard on the element that its handler stands on, also where it does not bubble: `<div use={sortable} onRowMove={…} />` with `new CustomEvent("rowmove")`. In a row, and beside another element with the same handler, it was lost without a message.
 - A part that is shown later may give a field of a context to a component that starts from it, `<Switch checked={form.on} />` in a dialog or a new row. The state begins with the value of that moment. It was `SS1900`, at a line of the library.
 - A function in the value of a provider that nothing on the site reads, `value={{ size, grow: () => { size += 1; } }}`, is left out of every script. It was `SS1101`.
 - A function in a field of a context may have a name that starts with `on`, `<Bar.Provider value={{ value, onPick: (n) => { … } }}>`, and readers call it as they call one named `pick`. It was `SS1131`.
