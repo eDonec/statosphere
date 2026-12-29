@@ -40,6 +40,9 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A prop declared `unknown`, or an array of it, may follow state. Where a script reads it, each use that passes state is judged by the type of what it passes, and refused there (`SS1131`) when that cannot be written as JSON. A component that only writes with it takes anything, a `Date` too, and so does a use that passes no state. It was `SS1131` in the component, for every use. A type parameter that each use fills, `Gen<T>({ value }: { value: T })`, follows the same rule, and the `SS2020` for a value the page cannot hold stands at the use that gives it.
 - A function field of a live context that no page gives stopped the build with `Expected ";" but found ":"` where the provider is written with the short form `value={{ month, disabled }}`.
 - An optional function that no provider of a context gives is absent in client code. It was `SS1131`.
+- In Safari a component could start before the stylesheets of the page had arrived, so an effect that measured an element got a wrong size. A page that links a stylesheet, yours or one of the build, and has a live component now ends with a small inline script that waits for them and removes itself. Its hash is in the policy of the page and in `policy.scripts` of `renderPage`. With `entry: "file"` nothing changes.
+- In Safari a click counts when a text under the pointer is written between the press and the release, wherever it stands, as with a label that follows the press. 0.8.2 did this for rows, for the children of a component and for a prop that follows state. A text costs 33 bytes more for a number and 46 for a string; two or more in one component share a function.
+- A text that something else has split, wrapped or put a comment beside shows the new value everywhere.
 
 ## 0.9.0 (2026-12-29)
 
@@ -141,8 +144,6 @@ A reader that now follows gets a script of its own, also where its page had none
 - `export { default } from "./other"`, or a named one, of a value that the browser cannot have fails the build where client code imports it, as a direct import does. It passed, and the script stopped with "c is not defined". The error of both says why the browser cannot have the value.
 - In dev, a text that reads a global whose name starts with `$`, such as `$shop.label`, before the script that makes it has run no longer reports an error as the page loads. 0.8.2 did.
 - A site with many redirects and links builds faster: the documentation of a component library, with 44000 links and some hundred redirects, spent 48 of 125 seconds on checking them. So does a component with some hundred elements that follow state.
-- In Safari a click counts when a text under the pointer is written between the press and the release, wherever it stands, as with a label that follows the press. 0.8.2 did this for rows, for the children of a component and for a prop that follows state. A text costs 33 bytes more for a number and 46 for a string; two or more in one component share a function.
-- A text that something else has split, wrapped or put a comment beside shows the new value everywhere.
 
 ## 0.8.2 (2026-12-29)
 

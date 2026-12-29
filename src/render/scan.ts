@@ -30,7 +30,8 @@ function attributesOf(text: string): Map<string, string> {
   return found;
 }
 
-export function scan(html: string): Scan {
+// With `until` it stops at the first tag that fits, so `loose` and `closed` speak of the text up to there.
+export function scan(html: string, until?: (tag: Tag) => boolean): Scan {
   const top: Tag[] = [];
   const tags: Tag[] = [];
   const open: Tag[] = [];
@@ -66,6 +67,7 @@ export function scan(html: string): Scan {
     const closing = self !== "" && !/=\s*[^\s"']+$/.test(text);
     const tag: Tag = { name, attributes: attributesOf(closing ? text : text + self), end: at - (closing ? 2 : 1), inert: open.some((outer) => outer.name === "template"), within: [...open] };
     tags.push(tag);
+    if (until?.(tag) === true) break;
     if (open.length === 0) top.push(tag);
     const inForeign = foreign.has(name) || open.some((outer) => foreign.has(outer.name));
     if (voidElements.has(name) || (closing && inForeign)) continue;

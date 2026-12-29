@@ -22,7 +22,7 @@ function scriptElements(html: string): number {
 }
 
 function compilerScripts(html: string): number {
-  return (html.match(/<script type="module">|<link rel="modulepreload"/g) ?? []).length;
+  return (html.match(/<script type="module">|<link rel="modulepreload"|<script>document\.currentScript\.remove\(\)<\/script>/g) ?? []).length;
 }
 
 function staticPageScripts(html: string): number {
@@ -310,6 +310,7 @@ describe("the output of examples/site", () => {
 
   test("the static-page scan finds the compiler's entry and preloads, and passes an author script and a live page", () => {
     assert.equal(staticPageScripts('<head><link rel="modulepreload" href="/_stato/a.js"><script type="module">x</script></head>'), 2);
+    assert.equal(staticPageScripts("<body><p>x</p><script>document.currentScript.remove()</script></body>"), 1);
     assert.equal(staticPageScripts('<script type="application/ld+json">{}</script><p>&lt;script type="module"&gt;</p>'), 0);
     assert.equal(staticPageScripts('<script type="module">x</script><div data-c="abcd"></div>'), 0);
   });
