@@ -64,7 +64,7 @@ export function shapesOf(tree: SourceFile, fn: ComponentFunction, of: (node: Nod
   const element = (node: JsxElement | JsxSelfClosingElement): Shape => {
     const attributes = openingOf(node).attributes.properties;
     const children = isJsxElement(node) ? significant(node.children).map((child) => child.node).filter(isJsxExpression) : [];
-    const marked = attributes.some((entry) => isJsxAttribute(entry) && (isHandlerProp(jsxAttributeName(entry)) || ["ref", "use"].includes(jsxAttributeName(entry))));
+    const marked = attributes.some((entry) => isJsxAttribute(entry) && (isHandlerProp(jsxAttributeName(entry)) || jsxAttributeName(entry) === "ref"));
     return { kind: "one", marked, reads: [...attributes, ...children].flatMap(of) };
   };
   const held = (node: JsxElement | JsxSelfClosingElement): Shape => {

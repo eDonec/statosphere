@@ -129,7 +129,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     if (shape.kind === "none") return false;
     if (shape.kind === "either") return shape.of.every((side) => isOne(key, side, nested, held, seen));
     if (shape.kind === "children") return held();
-    if (shape.kind === "one") return !shape.marked && !isMoving(file, name, { when: shape.reads });
+    if (shape.kind === "one") return !isLiveKey(key) || (!shape.marked && !isMoving(file, name, { when: shape.reads }));
     return heldBy(file, name, shape.target).every((target) => {
       const to = targetOf(file, target);
       if (to === undefined) return true;
