@@ -113,6 +113,8 @@ export interface AnalyseInput {
   part?: string;
   followed?: Followed;
   places?: Places;
+  // The name that the maps over the site have for the file, where it is not `file`.
+  path?: string;
   // What the site's providers do to the contexts of this module.
   contexts?: ReadonlyMap<string, ContextMoves> | undefined;
   // What `places` says of a row variant, which is analysed on its own.

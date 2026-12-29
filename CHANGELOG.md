@@ -11,6 +11,9 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - New rows of a list held in state get ids of their own from a component that returns a provider. Each had the id of the row template.
 - A component that passes its props on may be the row of a projection where another use, on any page, passes it `hidden` from state. It was `SS1900`, whose message did not say which use. The case that is left, a component that reads `hidden` for something else in a row that passes state, names it with its file and line.
 
+- A function that a page gives to a component under any name, `<List textOf={(one) => one.name}>`, may be called in the browser too: in a handler, and for a text or an attribute that follows state, also in rows that come from state, and through a context. It was `SS1131`. Where only the build calls it, nothing is added to the page. It may not read state, and it is `SS1900` where it does.
+- An optional function that no provider of a context gives is absent in client code. It was `SS1131`.
+
 ## 0.9.0 (2026-12-29)
 
 - A live component may return a context provider: `return <Menu.Provider value={{ open }}>{children}</Menu.Provider>`. It adds no element to the page. Such roots nest, stand beside each other and in a branch. It was `SS1001`.

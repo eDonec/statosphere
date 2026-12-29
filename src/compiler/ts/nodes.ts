@@ -456,7 +456,20 @@ export function exportedFunctions(tree: SourceFile): ReadonlySet<string> {
 }
 
 // The handlers an `on*` attribute of a component may give: functions written in the component or the module, imports that `imported` names as functions, and props of its own. `unknown` holds the other names of the module. Beside a value, what a prop holds is told by what the parents pass.
-export function handlerIn(attribute: JsxAttribute, imported: ReadonlySet<string> | undefined): { written: boolean; props: readonly string[]; functions: readonly Node[]; unknown: readonly string[]; isValue: boolean } {
+export function handlerIn(attribute: JsxAttribute, imported: ReadonlySet<string> | undefined): HandlerSource {
+  return isHandlerProp(jsxAttributeName(attribute)) ? functionIn(attributeValue(attribute), imported, handlerAt) : { written: false, props: [], functions: [], unknown: [], isValue: false };
+}
+
+export interface HandlerSource {
+  written: boolean;
+  props: readonly string[];
+  functions: readonly Node[];
+  unknown: readonly string[];
+  isValue: boolean;
+}
+
+// What a value that may be a function is made of, whatever the name it is given under.
+export function functionIn(value: Node | undefined, imported: ReadonlySet<string> | undefined, propOf: (node: Node) => string | undefined = propAt): HandlerSource {
   const unknown: string[] = [];
   const props: string[] = [];
   const functions: Node[] = [];
@@ -476,12 +489,11 @@ export function handlerIn(attribute: JsxAttribute, imported: ReadonlySet<string>
         if (imported?.has(node.text) === true || moduleFunctions(node.getSourceFile()).has(node.text)) functions.push(node);
         else unknown.push(node.text);
       }
-      const prop = handlerAt(node);
+      const prop = propOf(node);
       if (prop !== undefined) props.push(prop);
       isValue ||= isNoFunction(node, value);
     }
   };
-  const value = isHandlerProp(jsxAttributeName(attribute)) ? attributeValue(attribute) : undefined;
   if (value !== undefined) visit(value);
   return { written: functions.length > 0, props, functions, unknown, isValue };
 }

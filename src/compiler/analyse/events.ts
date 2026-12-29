@@ -4,9 +4,9 @@ import {
   type ArrowFunction,
   attributeValue,
   declarationAround,
+  findJsxAttribute,
   type FunctionExpression,
   handlerAt,
-  handlerIn,
   type Identifier,
   identifiersIn,
   isArrowFunction,
@@ -21,6 +21,8 @@ import {
   isJsxSelfClosingElement,
   isJsxSpreadAttribute,
   isLiteralInitialiser,
+  isHandlerName,
+  isStringLiteral,
   isParameterDeclaration,
   isPropertyAccessExpression,
   isReturnStatement,
@@ -41,11 +43,11 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import type { Names } from "./captures.ts";
-import { assignmentOf } from "./classify.ts";
+import { assignmentOf, callsMask, maskOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { readsFailed } from "./failed.ts";
-import { checkBefore, givenTo, heldBy, isGiven, refuseUnknownTag } from "./live-props.ts";
+import { checkBefore, givenIn, givenTo, heldBy, isGiven, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
 import type { Given, Handler, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
@@ -136,7 +138,7 @@ const isConst = (declaration: Node): boolean => (declaration.parent.flags & Node
 
 // Whether the build knows what the conditions around a handler give: they read props and constants alone, and call no handler.
 function isSettled(work: Work, names: Names, attribute: JsxAttribute, value: Node): boolean {
-  const { functions } = handlerIn(attribute, work.functions);
+  const { functions } = givenIn(work, attribute);
   const isKnown = (id: Identifier): boolean => {
     if (id.text === "undefined") return true;
     if (names.get(id)?.class === "row" || ![undefined, "given"].includes(names.get(id)?.own?.kind)) return false;
@@ -156,6 +158,70 @@ function isSettled(work: Work, names: Names, attribute: JsxAttribute, value: Nod
   return settled;
 }
 
+// Of a function under another name than `on*`: the build and the browser both call it, and what it makes is not worked out again when state changes.
+function checkFunction(work: Work, component: ComponentWork, names: Names, attribute: JsxAttribute, value: Node): void {
+  const opening = attribute.parent.parent as JsxTagged;
+  const [tag, prop] = [jsxTagName(opening), jsxAttributeName(attribute)];
+  const inner = unwrap(value);
+  const own = isIdentifier(inner) ? names.get(inner)?.own : undefined;
+  const body = own?.kind === "function" ? own.fn.fn : value;
+  const { reads, calls } = maskOf(component, names, body);
+  const mask = reads | callsMask(calls, "reads");
+  const states = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0);
+  const assigned = identifiersIn(body).find((id) => names.get(id)?.own?.kind === "state" && assignmentOf(id) !== undefined);
+  if (assigned !== undefined || callsMask(calls, "assigns") !== 0) {
+    refuse(
+      work,
+      value,
+      `A function that changes state, given as \`${prop}\` to \`<${tag}>\`,`,
+      `The build calls \`${prop}\` too, to write the first HTML, and has no state to change.`,
+      `Give it under a name for an event, \`on${prop.charAt(0).toUpperCase()}${prop.slice(1)}\`, which only the browser calls.`,
+    );
+  }
+  const row = identifiersIn(body).find((id) => names.get(id)?.class === "row");
+  const read = states[0]?.name ?? row?.text;
+  if (read !== undefined) {
+    refuse(
+      work,
+      value,
+      `A function that reads ${row === undefined || states.length > 0 ? "state" : "the item of a row"}, given as \`${prop}\` to \`<${tag}>\`,`,
+      `\`${tag}\` writes a value that it makes with \`${prop}\`, and would not hear that \`${read}\` has changed.`,
+      `Give the value beside it, \`${/^[\w$]+$/.test(read) ? read : "value"}={${read}}\`, and let \`${tag}\` hand it to the function as one more argument.`,
+    );
+  }
+  const load = findJsxAttribute(opening, "load");
+  const strategy = load === undefined ? undefined : attributeValue(load);
+  if (strategy !== undefined && isStringLiteral(strategy) && strategy.text === "eager") {
+    refuse(
+      work,
+      load as Node,
+      `\`load="eager"\` on \`<${tag}>\`, which is given the function \`${prop}\`,`,
+      "It would start before the component that gives the function, and have nothing to call.",
+      `Leave \`load\` out: \`${tag}\` then starts right after the component around it.`,
+    );
+  }
+}
+
+// A value that the build may find to be a function, and that the browser would then not have.
+function refuseUnfollowed(work: Work, component: ComponentWork): void {
+  for (const opening of jsxOpenings(component.fn)) {
+    const functions = factOf(work, opening)?.handlers.filter((name) => !isHandlerName(name)) ?? [];
+    if (functions.length === 0 || isWrittenIn(work, opening)) continue;
+    for (const attribute of opening.attributes.properties.filter(isJsxAttribute)) attempt(() => {
+      const prop = jsxAttributeName(attribute);
+      const value = attributeValue(attribute);
+      if (!functions.includes(prop) || value === undefined || !isCallExpression(unwrapAll(value))) return;
+      refuse(
+        work,
+        value,
+        `A call in the place of the function \`${prop}\` of \`<${jsxTagName(opening)}>\`,`,
+        "The browser calls that function too, and the compiler does not look into what a call gives.",
+        `Write the function in place and call it there: \`${prop}={(value) => …}\`.`,
+      );
+    });
+  }
+}
+
 export function findGiven(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { gives, syntax } = component;
@@ -172,7 +238,7 @@ export function findGiven(work: Work, names: Names): void {
       const prop = jsxAttributeName(attribute);
       const fact = factOf(work, opening);
       if (fact?.handlers.includes(prop) !== true) {
-        if (!handlerIn(attribute, work.functions).written && (fact !== undefined || !handlerIn(attribute, work.functions).props.some(isFollowed))) return;
+        if (!givenIn(work, attribute).written && (fact !== undefined || !givenIn(work, attribute).props.some(isFollowed))) return;
         const tag = jsxTagName(opening);
         if (fact === undefined) refuseUnknownTag(work, attribute, opening, "A handler passed to");
         refuse(
@@ -186,10 +252,12 @@ export function findGiven(work: Work, names: Names): void {
       checkBefore(work, component, attribute, opening.attributes.properties.filter(isJsxSpreadAttribute).filter((spread) => heldBy(component, spread)?.handlers.includes(prop) === true));
       const inner = unwrap(value);
       const resource = refreshOf(names, inner);
-      const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && handlerIn(attribute, work.functions).functions.includes(inner));
+      const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && givenIn(work, attribute).functions.includes(inner));
       const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function" } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
+      if (!isHandlerName(prop)) checkFunction(work, component, names, attribute, value);
       add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source });
     });
+    refuseUnfollowed(work, component);
     if (component.takes.length === 0) continue;
     for (const opening of jsxOpenings(component.fn)) {
       if (isHostElement(work.tags, opening)) continue;

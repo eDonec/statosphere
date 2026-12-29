@@ -18,6 +18,7 @@ import {
   isExpressionStatement,
   isFunctionLikeDeclaration,
   handlerProps,
+  isHandlerProp,
   isIdentifier,
   isImportDeclaration,
   isJsxElementLike,
@@ -309,7 +310,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   for (const component of input.model?.components ?? []) if (component.live || component.idle) formsAt.set(component.fn.start, [...(formsAt.get(component.fn.start) ?? []), component]);
   const takenOf = (fn: Node): [string, string][] => {
     if (!isComponentFunction(fn, { pageModule: true })) return [];
-    const read = (formsAt.get(fn.getStart()) ?? []).flatMap(({ takes }) => takes).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
+    const read = (formsAt.get(fn.getStart()) ?? []).flatMap(({ takes }) => takes).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined || !isHandlerProp(prop) ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
     return [...new Map([...read, ...handlerProps(fn)])].sort(([one], [other]) => (one < other ? -1 : 1));
   };
   const usedText = (fn: Node): string => {

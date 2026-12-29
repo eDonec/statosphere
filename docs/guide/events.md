@@ -39,7 +39,7 @@ export function Search() {
 
 ## Given to a component
 
-A prop whose name starts with `on` and a capital letter takes a handler. It runs in the parent and may change the parent's state. It is written in place or given by name, also of a function you import: `onPick={undo}`. The build cannot call it, so name a function that the build needs otherwise: `format={price}`, not `onFormat={price}`.
+A prop whose name starts with `on` and a capital letter takes a handler. It runs in the parent and may change the parent's state. It is written in place or given by name, also of a function you import: `onPick={undo}`. The build cannot call it, so a function that makes a text has another name: `format={price}`, not `onFormat={price}`.
 
 ```tsx
 interface ChoiceProps {
@@ -87,7 +87,7 @@ export function Picker() {
 ```
 
 - The child calls it in its own handler or effect, puts it on an element (`onClick={onClose}`) or passes it on. It takes no default value: write `onPick?.(value)`.
-- A function under another name, such as `format`, is a value of the build. Client code cannot call it (`SS1131`): import the function in the child instead.
+- A function under another name, such as `format={(n) => n + unit}`, is called by the build and, where client code needs it, by the browser. It may read values of the build, but no state (`SS1900`): give that value beside it, as one more prop, and pass it to the function. It takes no default: write `(format ?? plain)(value)`.
 - A row of a list held in state gives handlers to its components too, and they read the item of the row: `npx statosphere guide lists`.
 
 ## Events of your own

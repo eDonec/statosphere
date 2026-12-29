@@ -34,6 +34,7 @@ import {
   SyntaxKind,
   type VariableDeclaration,
   walk,
+  isHandlerProp,
 } from "../ts/nodes.ts";
 import type { NameInfo, Names } from "./captures.ts";
 import { assignmentOf, holdsJsx, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
@@ -448,7 +449,7 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
       if (region.kind === "failed" && own.kind !== "state") return undefined;
       if (own.kind === "given") {
         const read = isPropertyAccessExpression(node.parent) && node.parent.expression === node ? node.parent : node;
-        if (isServer(region) && isInCall(read)) {
+        if (isHandlerProp(own.taken.prop) && isServer(region) && isInCall(read)) {
           refuse(
             work,
             read,

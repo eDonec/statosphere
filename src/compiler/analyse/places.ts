@@ -5,6 +5,12 @@ import { type Find, isFixedTest, isWhole, type LiveUse, type ModulePasses, type 
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
 export interface Place {
+  // It gives another component a function that the browser calls, and so has a script.
+  gives: boolean;
+  // Where its tags stand that a row writes in place and gives a function.
+  written: ReadonlySet<number>;
+  // No tag of the site names it, so what it calls is not looked for.
+  unused: boolean;
   inner: boolean;
   // It is static itself, and stands between a live component and the one it returns.
   linked: boolean;
@@ -119,7 +125,7 @@ function followControls(modules: ReadonlyMap<string, ModulePasses>, targetOf: (f
   return found;
 }
 
-export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Find, { live: followed, contexts, tags }: SitePasses): ReadonlyMap<string, Places> {
+export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Find, { live: followed, contexts, tags, givers, written, unused }: SitePasses): ReadonlyMap<string, Places> {
   const modules = withTags(given, tags);
   const targetOf = (file: string, target: Target): string | undefined => {
     if ("local" in target) return keyOf(file, target.local);
@@ -129,17 +135,17 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     return fact?.kind === "component" ? keyOf(fact.file, fact.name) : undefined;
   };
   const controls = followControls(modules, targetOf);
-  const isShared = (file: string, { specifier, name, fields }: { specifier: string; name: string; fields?: readonly string[] | undefined }): boolean => {
+  const isShared = (file: string, component: string, { specifier, name, fields }: { specifier: string; name: string; fields?: readonly string[] | undefined }): boolean => {
     const fact = find(specifier, name, file);
-    return makesLive(fact?.kind === "context" ? withMoves(fact, contexts.get(fact.file)?.get(fact.name)) : fact, fields);
+    return makesLive(fact?.kind === "context" ? withMoves(fact, contexts.get(fact.file)?.get(fact.name)) : fact, fields, keyOf(file, component));
   };
-  const isFollowed = (file: string, { name, fields = [] }: { name: string; fields?: readonly string[] }): boolean => fields.some((field) => fieldPlace(contexts.get(file)?.get(name), field) !== undefined);
+  const isFollowed = (file: string, component: string, { name, fields = [] }: { name: string; fields?: readonly string[] }): boolean => fields.some((field) => fieldPlace(contexts.get(file)?.get(name), field, keyOf(file, component)) !== undefined);
   const isMoving = (file: string, name: string, { when }: Pick<Tuck, "when">): boolean =>
-    when.some((origin) => origin.kind === "state" || (origin.kind === "context" ? isFollowed(file, origin) : (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false && !isFixedTest(origin, followed.get(file)?.get(name)?.get(origin.name)) : isShared(file, origin))));
+    when.some((origin) => origin.kind === "state" || (origin.kind === "context" ? isFollowed(file, name, origin) : (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false && !isFixedTest(origin, followed.get(file)?.get(name)?.get(origin.name)) : isShared(file, name, origin))));
   const inRow = (file: string, name: string, { row, ...use }: Pick<Use, "row" | "whole" | "inner">, to: string | undefined): boolean => isMoving(file, name, { when: row }) && (to === undefined || isWhole(modules, find, use, to));
   const inner = new Set<string>();
   const isLive = (file: string, name: string, { live, uses, handlers, contexts: read }: LiveUse): boolean =>
-    live || read.some((context) => isFollowed(file, context)) || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)));
+    live || givers.has(keyOf(file, name)) || read.some((context) => isFollowed(file, name, context)) || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, name, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)));
   // A static one passes its children on, and may well give the one element that its parent shares.
   const rootless = new Set([...modules].flatMap(([file, module]) => [...module.rootless].flatMap(([name, use]) => (isLive(file, name, use) ? [keyOf(file, name)] : []))));
   const returned = [...modules].flatMap(([file, module]) => [...module.roots].flatMap(([name, { targets }]) => targets.map((target) => ({ key: keyOf(file, name), to: targetOf(file, target) }))));
@@ -244,12 +250,12 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     return found;
   };
   const traitsOf = (file: string, name: string): Traits | undefined => modules.get(file)?.traits.get(name);
-  const ends = reach((file, name) => traitsOf(file, name)?.ends === true || traitsOf(file, name)?.uses.some((use) => isShared(file, use)) === true || modules.get(file)?.lives.get(name)?.contexts.some((context) => isFollowed(file, context)) === true);
+  const ends = reach((file, name) => traitsOf(file, name)?.ends === true || traitsOf(file, name)?.uses.some((use) => isShared(file, name, use)) === true || modules.get(file)?.lives.get(name)?.contexts.some((context) => isFollowed(file, name, context)) === true);
   const ids = reach((file, name) => traitsOf(file, name)?.ids === true);
   const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...inner, ...late, ...deep, ...holds, ...rootless, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
+  for (const key of new Set([...givers, ...written.keys(), ...unused, ...inner, ...late, ...deep, ...holds, ...rootless, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map() }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map() }));
   }
   return byFile;
 }

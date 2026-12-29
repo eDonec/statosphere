@@ -30,6 +30,7 @@ import {
   unwrap,
   valueImports,
   walk,
+  functionNameOf,
 } from "../ts/nodes.ts";
 import type { NameInfo, Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
@@ -77,9 +78,11 @@ export function sharedNames(work: Work): ReadonlyMap<string, SharedFact> {
   return found;
 }
 
+const readerOf = (work: Work, fn: ComponentFunction): string => `${work.input.path ?? work.input.file}\n${functionNameOf(fn) ?? "default"}`;
+
 export function usesShared(work: Work, fn: ComponentFunction): boolean {
   const consumed = consumedBy(fn);
-  const live = new Set([...work.shared].filter(([name, fact]) => makesLive(fact, consumed.get(name))).map(([name]) => name));
+  const live = new Set([...work.shared].filter(([name, fact]) => makesLive(fact, consumed.get(name), readerOf(work, fn))).map(([name]) => name));
   return usedAsShared(fn, live).size > 0;
 }
 
@@ -254,7 +257,7 @@ function contextRead(work: Work, info: NameInfo): string | undefined {
 // A name that a pattern takes from a context of the build is that field, and follows it where a provider makes it follow.
 function readPicked(work: Work, component: ComponentWork, context: string, fact: SharedFact & { kind: "context" }, element: BindingElement): void {
   const field = patternField(element);
-  const place = fieldPlace(fact.moves, field);
+  const place = fieldPlace(fact.moves, field, readerOf(work, component.fn));
   if (place === undefined) return;
   const { name, propertyName, initializer } = element;
   if (field !== "*" && name !== undefined && isIdentifier(name) && propertyName === undefined && initializer === undefined) {
@@ -340,7 +343,7 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
         return undefined;
       }
       // A field that no provider makes follow is a value of the build, as in a context that follows nothing.
-      if (context !== undefined && isFollowed(context) && !makesLive(context, fieldRead(node))) return undefined;
+      if (context !== undefined && isFollowed(context) && !makesLive(context, fieldRead(node), readerOf(work, component.fn))) return undefined;
       if (!isPropertyAccessExpression(parent) || parent.expression !== node || parent.name.text === "$") {
         names.set(node, failName(info));
         refuse(

@@ -1,0 +1,84 @@
+import { deepEqual, equal, match } from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { build } from "../src/build/index.ts";
+import { devFiles } from "./helpers/dev-site.ts";
+import { page, parts } from "./helpers/page-functions.ts";
+import { writeSite } from "./helpers/site.ts";
+
+const built = async (name: string, files: Record<string, string>) => {
+  const root = writeSite(`functions-${name}`, { ...devFiles, ...files });
+  const result = await build({ root });
+  const read = (file: string): string => readFileSync(join(root, "dist", file), "utf8");
+  const scripts = result.ok ? readdirSync(join(root, "dist"), { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".js")).sort() : [];
+  return { result, html: result.ok ? read("index.html") : "", scripts: scripts.map(read) };
+};
+const only = (body: string, setup = "", more = ""): Record<string, string> => ({
+  "src/parts.tsx": parts,
+  "src/pages/index.tsx": `import { type Country, Direct, List, Row, Still, Through, Told } from "../parts";
+const all: Country[] = [{ code: "US", name: "United States" }];
+const nameOf = (one: Country) => one.name;
+${more}
+function Example() { ${setup} return <div>${body}</div>; }
+export default () => <main><Example /></main>;
+`,
+});
+
+describe("a function that a page gives to a component", () => {
+  it("writes the text in the build in every shape", async () => {
+    const { result, html } = await built("all", { "src/parts.tsx": parts, "src/pages/index.tsx": page });
+    deepEqual(result.diagnostics.map(({ code, file, message }) => `${code} ${file} ${message}`), []);
+    match(html, /role="option"[^>]*aria-selected="false"[^>]*>- United States<\/div>/);
+    match(html, />UNITED STATES<\/p>/);
+    match(html, />US<\/p>/);
+    match(html, /class="still">United States<\/b>/);
+  });
+
+  it("costs nothing where only the build reads it", async () => {
+    const { result, html, scripts } = await built("still", only('<Still value={all[0] as Country} textOf={(one) => one.name} /><Direct value={all[0] as Country} textOf={nameOf} /><Through one={all[0] as Country} write={nameOf} /><List picked="US" textOf={(one) => one.name}><Row value={all[0] as Country} /></List>'));
+    deepEqual(result.diagnostics, []);
+    deepEqual(scripts, []);
+    equal(/<script|data-/.test(html.slice(html.indexOf("<main"), html.indexOf("</main>"))), false);
+  });
+
+  it("is refused where it reads state, at the place that gives it", async () => {
+    for (const read of ["mark", "wide"]) {
+      const { result } = await built(`state-${read}`, only('<button type="button" onClick={() => { one = { code: "FR", name: "France" }; mark += "!"; }}>x</button><Direct value={one} textOf={(it) => MARK + it.name} />'.replace("MARK", read), 'let one = $state(all[0] as Country); let mark = $state("-"); const wide = $derived(mark + mark);'));
+      deepEqual(result.diagnostics.map(({ code, file }) => `${code} ${file}`), ["SS1900 src/pages/index.tsx"]);
+      match(result.diagnostics[0]?.message ?? "", /^A function that reads state, given as `textOf` to `<Direct>`,? /);
+      match(result.diagnostics[0]?.fix ?? "", /beside it/);
+    }
+  });
+
+  it("is refused where the browser cannot run it", async () => {
+    const { result } = await built("node", only('<button type="button" onClick={() => (one = { code: "FR", name: "France" })}>x</button><Direct value={one} textOf={(it) => basename(it.name)} />', "let one = $state(all[0] as Country);", 'import { basename } from "node:path";'));
+    deepEqual(result.diagnostics.map(({ code, file }) => `${code} ${file}`), ["SS1134 src/pages/index.tsx"]);
+    match(result.diagnostics[0]?.message ?? "", /^Client code reaches `basename` from `node:path`.* `<Direct>` calls `textOf` in the browser too\.$/s);
+  });
+
+  const moving = '<button type="button" onClick={() => (one = { code: "FR", name: "France" })}>x</button>';
+  const state = "let one = $state(all[0] as Country);";
+
+  it("is refused where it changes state, where a call gives it, and with a start before the one that gives it", async () => {
+    const refused: readonly [string, string, RegExp, RegExp][] = [
+      ["changes", '<Direct value={one} textOf={(it) => { one = it; return it.name; }} />', /^A function that changes state, given as `textOf` to `<Direct>`,/, /`onTextOf`/],
+      ["call", "<Direct value={one} textOf={write(1)} /><Direct value={one} textOf={nameOf} />", /^A call in the place of the function `textOf` of `<Direct>`,/, /textOf=\{\(value\) => …\}/],
+      ["eager", '<Direct value={one} load="eager" textOf={nameOf} />', /^`load="eager"` on `<Direct>`,/, /Leave `load` out/],
+    ];
+    for (const [name, body, message, fix] of refused) {
+      const { result } = await built(`refused-${name}`, only(moving + body, state, "const write = (size: number) => (one: Country) => one.name.slice(size);"));
+      deepEqual(result.diagnostics.map(({ code, file }) => `${code} ${file}`), ["SS1900 src/pages/index.tsx"], name);
+      match(result.diagnostics[0]?.message ?? "", message);
+      match(result.diagnostics[0]?.fix ?? "", fix);
+    }
+  });
+
+  it("may be chosen by a condition, left out, or be a function of the component that gives it", async () => {
+    const forms = ["textOf={undefined}", "textOf={all.length > 9 ? nameOf : undefined}", "textOf={all.length > 9 ? undefined : (it) => it.name}", "textOf={own}", "textOf={shout}"];
+    for (const [index, form] of forms.entries()) {
+      const { result } = await built(`form-${index}`, only(`${moving}<Direct value={one} ${form} /><Direct value={one} textOf={nameOf} />`, `${state} const own = (it: Country) => it.name; function shout(it: Country) { return own(it).toUpperCase(); }`));
+      deepEqual(result.diagnostics.map(({ code, message }) => `${code} ${message}`), [], form);
+    }
+  });
+});

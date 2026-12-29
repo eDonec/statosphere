@@ -1,0 +1,115 @@
+export const parts = `
+import type { Children } from "statosphere";
+export interface Country { code: string; name: string }
+type TextOf = (one: Country) => string;
+export const Root = $context<{ picked: string; textOf?: TextOf }>();
+
+export function List({ picked, textOf, children }: { picked: string; textOf?: TextOf; children: Children }) {
+  return <div role="listbox"><Root.Provider value={{ picked, textOf }}>{children}</Root.Provider></div>;
+}
+export function Row({ value }: { value: Country }) {
+  const { picked, textOf } = $use(Root);
+  return <div role="option" aria-selected={value.code === picked}>{textOf ? textOf(value) : value.code}</div>;
+}
+export const Direct = ({ value, textOf }: { value: Country; textOf?: TextOf }) => <p class="direct">{textOf ? textOf(value) : value.code}</p>;
+export const Through = ({ one, write }: { one: Country; write?: TextOf }) => <section><Direct value={one} textOf={write} /></section>;
+export function Told({ value, textOf }: { value: Country; textOf: TextOf }) {
+  let text = $state("");
+  return <button type="button" class="told" onClick={() => (text = textOf(value))}>{text}</button>;
+}
+export function ToldInside({ value }: { value: Country }) {
+  const { textOf } = $use(Root);
+  let text = $state("");
+  return <button type="button" class="told-inside" onClick={() => (text = textOf?.(value) ?? "none")}>{text}</button>;
+}
+export function Unused({ value }: { value: Country }) {
+  const { textOf } = $use(Needed);
+  return <button type="button" onClick={() => (document.title = textOf(value))}>x</button>;
+}
+const Needed = $context<{ textOf: TextOf }>();
+export function Still({ value, textOf }: { value: Country; textOf: TextOf }) {
+  return <b class="still">{textOf(value)}</b>;
+}
+`;
+
+export const page = `
+import { type Country, Direct, List, Root, Row, Still, Through, Told, ToldInside } from "../parts";
+const all: Country[] = [{ code: "US", name: "United States" }, { code: "CA", name: "Canada" }];
+const nameOf = (one: Country) => one.name;
+
+function Rows({ mark }: { mark: string }) {
+  let rows = $state(all);
+  return (
+    <div>
+      <button type="button" onClick={() => (rows = [...rows.slice(1), { code: "FR", name: "France" }])}>rows</button>
+      <List picked="CA" textOf={(one) => mark + one.name}>{rows.map((one) => <Row key={one.code} value={one} />)}</List>
+    </div>
+  );
+}
+function Named() {
+  let rows = $state(all);
+  return (
+    <div class="named">
+      <button type="button" onClick={() => (rows = rows.toReversed())}>named</button>
+      <List picked="CA" textOf={nameOf}>{rows.map((one) => <Row key={one.code} value={one} />)}</List>
+    </div>
+  );
+}
+function Props() {
+  let one = $state(all[0] as Country);
+  return (
+    <div class="props">
+      <button type="button" onClick={() => (one = { code: "FR", name: "France" })}>props</button>
+      <Direct value={one} textOf={(it) => it.name.toUpperCase()} />
+      <Direct value={one} />
+      <Through one={one} write={nameOf} />
+    </div>
+  );
+}
+
+const Inside = () => <section class="inside"><Root.Provider value={{ picked: "CA", textOf: (one) => one.name + "!" }}><ToldInside value={all[1] as Country} /></Root.Provider></section>;
+const Outside = () => <section class="outside"><Root.Provider value={{ picked: "CA" }}><ToldInside value={all[1] as Country} /></Root.Provider></section>;
+
+export default function Home() {
+  return (
+    <main>
+      <Rows mark="- " />
+      <Named />
+      <Props />
+      <Told value={all[1] as Country} textOf={(one) => one.name} />
+      <Inside />
+      <Outside />
+      <Still value={all[0] as Country} textOf={(one) => one.name} />
+    </main>
+  );
+}
+`;
+
+const one = "let one = $state(all[0] as Country);";
+const next = '<button type="button" onClick={() => (one = all[1] as Country)}>NAME</button>';
+const rows = "let rows = $state(all);";
+const less = '<button type="button" onClick={() => (rows = rows.slice(1).concat({ code: "FR", name: "France" }))}>NAME</button>';
+
+// Each with the body of a component, what stands before it, and the texts before and after a click.
+export const shapes: readonly { name: string; setup: string; body: string; before?: string; texts: readonly string[]; later: readonly string[] }[] = [
+  { name: "an item of a row", setup: rows, body: `${less}<ul>{rows.map((one) => <li key={one.code}><Direct value={one} textOf={nameOf} /></li>)}</ul>`, texts: ["United States", "Canada"], later: ["Canada", "France"] },
+  { name: "a row", setup: rows, body: `${less}<ul>{rows.map((one) => <Direct key={one.code} value={one} textOf={(it) => it.name + "?"} />)}</ul>`, texts: ["United States?", "Canada?"], later: ["Canada?", "France?"] },
+  { name: "the item in a function", setup: rows, body: `${less}<ul>{rows.map((one) => <Direct key={one.code} value={one} textOf={(it) => it.name + one.code} />)}</ul>`, texts: ["United StatesUS", "CanadaCA"], later: ["CanadaCA", "FranceFR"] },
+  { name: "a branch", setup: one, body: `${next}{one.code === "CA" ? <Direct value={one} textOf={nameOf} /> : <p class="direct">none</p>}`, texts: ["none"], later: ["Canada"] },
+  { name: "a choice", setup: one, body: `${next}<Direct value={one} textOf={all.length > 1 ? nameOf : undefined} /><Direct value={one} textOf={all.length > 2 ? nameOf : undefined} />`, texts: ["United States", "US"], later: ["Canada", "CA"] },
+  { name: "a function of the component", setup: `${one} const loud = (it: Country) => it.name.toUpperCase(); function twice(it: Country) { return loud(it) + loud(it); }`, body: `${next}<Direct value={one} textOf={loud} /><Direct value={one} textOf={twice} />`, texts: ["UNITED STATES", "UNITED STATESUNITED STATES"], later: ["CANADA", "CANADACANADA"] },
+  { name: "the rest of the props", before: "const Rest = ({ value, ...rest }: { value: Country; textOf?: (one: Country) => string }) => <section><Direct value={value} {...rest} /></section>;", setup: one, body: `${next}<Rest value={one} textOf={nameOf} /><Rest value={one} />`, texts: ["United States", "US"], later: ["Canada", "CA"] },
+  { name: "a function made from a prop", before: 'function Made({ value, label }: { value: Country; label?: (one: Country) => string }) { const text = (one: Country) => (label ? label(one) : one.code); return <Root.Provider value={{ picked: "", textOf: text }}><Row value={value} /></Root.Provider>; }', setup: one, body: `${next}<Made value={one} label={nameOf} /><Made value={one} />`, texts: ["United States", "US"], later: ["Canada", "CA"] },
+  { name: "a derived constant", before: 'function Titled({ value, label }: { value: Country; label: (one: Country) => string }) { const text = $derived(label(value)); return <p class="direct" title={text}>{text}</p>; }', setup: one, body: `${next}<Titled value={one} label={nameOf} />`, texts: ["United States"], later: ["Canada"] },
+  { name: "a plain constant", before: 'function Plain({ value, label }: { value: Country; label: (one: Country) => string }) { const text = label(value); return <p class="direct">{text}</p>; }', setup: one, body: `${next}<Plain value={one} label={nameOf} />`, texts: ["United States"], later: ["Canada"] },
+  { name: "a filter", before: 'function Kept({ items, keep, name }: { items: Country[]; keep: (one: Country) => boolean; name: string }) { let least = $state(0); return <div><button type="button" onClick={() => (least += 7)}>{name}</button><ul>{items.filter((one) => keep(one) && one.name.length > least).map((one) => <li key={one.code} class="direct">{one.name}</li>)}</ul></div>; }', setup: "", body: '<Kept name="NAME" items={[...all, { code: "FR", name: "France" }]} keep={(one) => one.code !== "CA"} />', texts: ["United States", "France"], later: ["United States"] },
+  { name: "a choice of its own", before: 'function Chosen({ value, label }: { value: Country; label?: (one: Country) => string }) { return <p class="direct">{(label ?? nameOf)(value)}</p>; }', setup: one, body: `${next}<Chosen value={one} label={(it) => it.code} /><Chosen value={one} />`, texts: ["US", "United States"], later: ["CA", "Canada"] },
+];
+
+export const shapesPage = `
+import { type Country, Direct, Root, Row } from "../parts";
+const all: Country[] = [{ code: "US", name: "United States" }, { code: "CA", name: "Canada" }];
+const nameOf = (one: Country) => one.name;
+${shapes.map(({ before = "", setup, body, name }, index) => `${before}\nfunction Shape${index}() { ${setup} return <div class="shape">${body.replace("NAME", name)}</div>; }`).join("\n")}
+export default () => <main>${shapes.map((_, index) => `<Shape${index} />`).join("")}</main>;
+`;

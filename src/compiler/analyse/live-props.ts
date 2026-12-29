@@ -6,7 +6,9 @@ import {
   type BindingElement,
   type ComponentFunction,
   functionNameOf,
+  functionIn,
   handlerIn,
+  type HandlerSource,
   handlerProps,
   handlerAt,
   isHandlerName,
@@ -29,10 +31,11 @@ import {
   jsxTagName,
   type Node,
   walk,
+  unwrapAll,
 } from "../ts/nodes.ts";
 import { assignmentOf, bindingAt, isClientCode, regionOf } from "./classify.ts";
 import type { NameInfo, Names } from "./captures.ts";
-import { ownNodes } from "./components.ts";
+import { ownNodes, placeOf } from "./components.ts";
 import { refuseBuildAttribute } from "./bindings.ts";
 import { failNames, isFailedTag } from "./failed.ts";
 import { attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
@@ -85,6 +88,8 @@ export function sourceOf(work: Work, component: ComponentWork, states: readonly 
 export function explainFollowed(work: Work): Diagnostic[] {
   return work.diagnostics.map((diagnostic) => {
     const component = work.components.find(({ fn }) => fn.getStart() <= diagnostic.start && diagnostic.start < fn.end);
+    const called = diagnostic.code === "SS1134" ? component?.syntax.gives.find(({ attribute, value }) => !isHandlerName(jsxAttributeName(attribute)) && value.getStart() <= diagnostic.start && diagnostic.start < value.end) : undefined;
+    if (called !== undefined) return because(diagnostic, `\`<${jsxTagName(called.attribute.parent.parent as JsxTagged)}>\` calls \`${jsxAttributeName(called.attribute)}\` in the browser too.`);
     if (component === undefined || diagnostic.file !== work.input.file || diagnostic.severity !== "error" || isExplained(diagnostic)) return diagnostic;
     const { states, receives } = component;
     const isNamed = ({ name }: StateVariable): boolean => diagnostic.message.includes(`\`${name}\``);
@@ -106,7 +111,7 @@ export function explainFollowed(work: Work): Diagnostic[] {
     const prop = received?.prop ?? taken ?? (diagnostic.code === "SS1001" ? given?.keys().next().value : undefined);
     const follow = prop === undefined ? undefined : given?.get(prop);
     if (follow !== undefined) {
-      const explained = because(diagnostic, `The prop \`${prop}\` ${follow.handler ? "is a handler" : "follows state"}, because ${said(follow.place)} passes it.`);
+      const explained = because(diagnostic, `The prop \`${prop}\` ${follow.handler ? (isHandlerName(prop ?? "") ? "is a handler" : "is a function that the browser calls too") : "follows state"}, because ${said(follow.place)} passes it.`);
       return follow.handler || received?.state === undefined ? explained : withFirst(explained, component, received.state.name);
     }
     const [first] = isAboutState && !states.some(isOwn) && !hasOwnCode(component) ? (given?.values() ?? []) : [];
@@ -173,7 +178,7 @@ function readTaken(work: Work, component: ComponentWork): void {
   for (const attribute of jsxOpenings(fn).flatMap(({ attributes }) => attributes.properties.filter(isJsxAttribute))) {
     const attached = isHostElement(work.tags, attribute.parent.parent as JsxTagged) && isHandlerName(jsxAttributeName(attribute)) ? handlerAt(attributeValue(attribute)) : undefined;
     if (attached !== undefined) props.add(attached);
-    else if (isGiven(work, component, attribute)) for (const prop of handlerIn(attribute, work.functions).props) props.add(prop);
+    else if (isGiven(work, component, attribute)) for (const prop of givenIn(work, attribute).props) props.add(prop);
   }
   for (const prop of [...props].sort()) {
     const taken: TakenWork = { prop, reads: [] };
@@ -191,7 +196,16 @@ function elementFor(fn: ComponentFunction, prop: string): BindingElement | undef
 
 function refuseDefault(work: Work, fn: ComponentFunction, prop: string): void {
   const value = elementFor(fn, prop)?.initializer;
-  if (value !== undefined) {
+  if (value !== undefined && !isHandlerName(prop)) {
+    const named = isIdentifier(value) ? value.text : "write";
+    reportForm(
+      work,
+      value,
+      `A default of the function \`${prop}\`${passedTo(work, fn, prop).replace("passes a handler", "passes a function")}`,
+      "The browser takes the function from the parent, and has no default where the parent gives none.",
+      `Remove the default and choose where it is called: \`(${prop} ?? ${named})(…)\`.${named === "write" ? ` Name the default first, at module scope: \`const write = …;\`.` : ""}`,
+    );
+  } else if (value !== undefined) {
     reportForm(
       work,
       value,
@@ -207,16 +221,33 @@ const keyOf = ({ propertyName, name, dotDotDotToken }: BindingElement): string |
   return dotDotDotToken === undefined && key !== undefined && (isIdentifier(key) || isStringLiteral(key)) ? key.text : undefined;
 };
 
+export const isWrittenIn = (work: Work, opening: JsxTagged): boolean => work.components.some(({ fn }) => placeOf(work, fn)?.written.has(opening.getStart()) === true);
+
+// The function that an attribute may give, where the component it stands on takes one under that name.
+export function givenIn(work: Work, attribute: JsxAttribute): HandlerSource {
+  const name = jsxAttributeName(attribute);
+  if (isWrittenIn(work, attribute.parent.parent as JsxTagged) || isHandlerName(name) || factOf(work, attribute.parent.parent as JsxTagged)?.handlers.includes(name) !== true) return handlerIn(attribute, work.functions);
+  return functionIn(attributeValue(attribute), work.functions);
+}
+
+function readsValue(attribute: JsxAttribute): boolean {
+  const value = attributeValue(attribute);
+  const inner = value === undefined ? undefined : unwrapAll(value);
+  return inner !== undefined && ((isIdentifier(inner) && inner.text !== "undefined") || isPropertyAccessExpression(inner));
+}
+
 export function isGiven(work: Work, component: ComponentWork, attribute: JsxAttribute): boolean {
   if (isHostElement(work.tags, attribute.parent.parent as JsxTagged)) return false;
-  const { written, props, isValue } = handlerIn(attribute, work.functions);
+  const { written, props, isValue } = givenIn(work, attribute);
   const followed = givenTo(work, component.fn);
-  return written || props.some((prop) => followed?.get(prop)?.handler === true) || (!isValue && props.length > 0 && propAt(attributeValue(attribute)) === undefined && props.every((prop) => followed?.get(prop) === undefined));
+  if (written || props.some((prop) => followed?.get(prop)?.handler === true)) return true;
+  if (!isHandlerName(jsxAttributeName(attribute))) return !isWrittenIn(work, attribute.parent.parent as JsxTagged) && props.length === 0 && readsValue(attribute) && factOf(work, attribute.parent.parent as JsxTagged)?.handlers.includes(jsxAttributeName(attribute)) === true;
+  return !isValue && props.length > 0 && propAt(attributeValue(attribute)) === undefined && props.every((prop) => followed?.get(prop) === undefined);
 }
 
 export function readLiveProps(work: Work): void {
   if (work.input.part === undefined) {
-    for (const { fn } of work.components) for (const prop of handlersOf(work, fn)) refuseDefault(work, fn, prop);
+    for (const { fn } of work.components) for (const prop of new Set([...handlersOf(work, fn), ...splitFollowed(givenTo(work, fn)).handlers])) refuseDefault(work, fn, prop);
     for (const component of liveComponents(work)) readTaken(work, component);
   }
   const inRow = work.input.part !== undefined;

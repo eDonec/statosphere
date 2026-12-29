@@ -65,7 +65,7 @@ export function ownNodes(fn: ComponentFunction, visit: (node: Node) => boolean |
 export const placeOf = (work: Work, fn: ComponentFunction): Place | undefined => work.input.places?.get(functionNameOf(fn) ?? "default");
 
 function isLive(work: Work, fn: ComponentFunction): boolean {
-  let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn);
+  let live = placeOf(work, fn)?.gives === true || (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn);
   ownNodes(fn, (node) => {
     if (live) return false;
     if (isLiveNode(node, (opening) => isHostElement(work.tags, opening), work.functions)) live = true;

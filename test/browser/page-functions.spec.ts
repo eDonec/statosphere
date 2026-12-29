@@ -1,0 +1,77 @@
+import { expect, type Page, test } from "@playwright/test";
+import { build } from "../../src/build/index.ts";
+import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
+import { page as index, parts, shapes, shapesPage } from "../helpers/page-functions.ts";
+import { type DevProject, openDev } from "../helpers/dev.ts";
+import { devFiles } from "../helpers/dev-site.ts";
+import { removeSite, writeSite } from "../helpers/site.ts";
+
+for (const kind of ["build", "dev"] as const) {
+  test.describe(`a function that a page gives to a component, in a ${kind}`, () => {
+    const site = `page-functions-${kind}-${process.pid}`;
+    let server: StaticServer | undefined;
+    let dev: DevProject | undefined;
+    const errors: string[] = [];
+
+    test.beforeAll(async () => {
+      const root = writeSite(site, { ...devFiles, "src/parts.tsx": parts, "src/pages/index.tsx": index, "src/pages/shapes.tsx": shapesPage });
+      if (kind === "dev") dev = await openDev(root);
+      else {
+        const result = await build({ root });
+        if (!result.ok) throw new Error(result.diagnostics.map(({ message }) => message).join("\n"));
+        server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+      }
+    });
+    test.afterAll(async () => {
+      await dev?.close();
+      await server?.close();
+      removeSite(site);
+    });
+    test.beforeEach(async ({ page }) => {
+      errors.length = 0;
+      page.on("pageerror", ({ message }) => errors.push(message));
+      await page.goto(server?.url ?? dev?.url ?? "");
+    });
+    test.afterEach(() => expect(errors).toEqual([]));
+
+    const press = (page: Page, name: string): Promise<void> => page.getByRole("button", { name, exact: true }).click();
+    const options = (page: Page, at: number) => page.getByRole("listbox").nth(at).getByRole("option");
+
+    test("a row that the browser makes calls it, with what the page has around it", async ({ page }) => {
+      await expect(options(page, 0)).toHaveText(["- United States", "- Canada"]);
+      await press(page, "rows");
+      await expect(options(page, 0)).toHaveText(["- Canada", "- France"]);
+    });
+
+    test("a function of the module, and rows that move", async ({ page }) => {
+      await press(page, "named");
+      await expect(options(page, 1)).toHaveText(["Canada", "United States"]);
+    });
+
+    test("through a prop, passed on, and not given", async ({ page }) => {
+      const texts = page.locator(".props .direct");
+      await expect(texts).toHaveText(["UNITED STATES", "US", "United States"]);
+      await press(page, "props");
+      await expect(texts).toHaveText(["FRANCE", "FR", "France"]);
+    });
+
+    test("in a handler", async ({ page }) => {
+      await page.locator(".told").click();
+      await expect(page.locator(".told")).toHaveText("Canada");
+      await page.locator(".inside button").click();
+      await expect(page.locator(".inside button")).toHaveText("Canada!");
+      await page.locator(".outside button").click();
+      await expect(page.locator(".outside button")).toHaveText("none");
+    });
+
+    test("every shape shows after a click what the build would show", async ({ page }) => {
+      await page.goto(new URL("shapes/", server?.url ?? dev?.url).href);
+      for (const [at, { name, texts, later }] of shapes.entries()) {
+        const found = page.locator(".shape").nth(at).locator(".direct, [role=option]").filter({ visible: true });
+        await expect(found, name).toHaveText([...texts]);
+        await press(page, name);
+        await expect(found, name).toHaveText([...later]);
+      }
+    });
+  });
+}

@@ -41,11 +41,13 @@ import {
   unwrap,
   type VariableDeclaration,
   walk,
+  declarationAround,
+  runeOf,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
 import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
-import { isFunctionLike, ownNodes } from "./components.ts";
+import { isFunctionLike, ownNodes, placeOf } from "./components.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import {
   attempt,
@@ -897,6 +899,14 @@ function takeAbsent(component: ComponentWork, capture: Capture, prop: string): v
   for (const holder of [...component.states, ...component.channels]) if (holder.capture !== undefined && holder.capture > capture.slot) holder.capture -= 1;
 }
 
+// No provider that a reader can have gives a function there, or the search over the site would have followed it.
+function isContextField(node: Node): boolean {
+  const inner = unwrap(node);
+  const id = isPropertyAccessExpression(inner) ? inner.expression : inner;
+  const declaration = isIdentifier(id) ? declarationAround(id) : undefined;
+  return declaration !== undefined && isVariableDeclaration(declaration) && declaration.initializer !== undefined && runeOf(unwrap(declaration.initializer)) === "$use";
+}
+
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
   const { queries, session, tree } = work.input;
   for (const component of liveComponents(work)) {
@@ -904,8 +914,12 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
       if (except.has(node)) continue;
       const type = types.get(node);
       const prop = work.input.part === undefined && capture.scope === "instance" ? optionalPropAt(node) : undefined;
-      if (prop !== undefined && type !== undefined && isHandlerProp(prop) && queries.callable(type)) {
+      if (prop !== undefined && type !== undefined && queries.callable(type)) {
         takeAbsent(component, capture, prop);
+        continue;
+      }
+      if (capture.scope === "instance" && type !== undefined && (placeOf(work, component.fn)?.unused === true ? queries.callable(type) : queries.maybeCallable(type)) && isContextField(node)) {
+        capture.optional = true;
         continue;
       }
       const read = withoutIndexes(work, types, component.syntax.captureFields.get(capture));

@@ -34,6 +34,8 @@ export interface Queries {
   names(type: Type, field?: string): boolean;
   // Whether it is a function, or a function that may be missing.
   callable(type: Type): boolean;
+  // A function that may be absent.
+  maybeCallable(type: Type): boolean;
   holdsHtml(type: Type): boolean;
   rendersHtml(type: Type): boolean;
 }
@@ -230,6 +232,10 @@ export function createQueries(session: Session): Queries {
     callable(type) {
       current();
       return callableType(type);
+    },
+    maybeCallable(type) {
+      current();
+      return callableType(type) && (about(type).members ?? []).some(({ flags }) => (flags & (TypeFlags.Null | TypeFlags.Undefined)) !== 0);
     },
     prime(types) {
       current();
