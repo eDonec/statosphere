@@ -2475,7 +2475,7 @@ const { html, live, captures } = await render(<Counter start={5} />);
 - **Fixtures.** Each compiler feature has a folder with `input.tsx` and expected `server.ts`, `client.ts` and `page.html`. `server.ts` and `client.ts` are the emitters' own output, before esbuild. A flag regenerates them; review catches regressions.
 - **Diagnostics.** Every code in [section 20](#20-diagnostics) has at least one fixture that triggers it and one near miss that does not.
 - **Size.** The reference components have byte ceilings ([section 25](#25-size-and-speed-budgets)).
-- **Invariants over all output:** a page with no live component has no `<script>` the compiler adds; no generated chunk contains `innerHTML`; output is byte-identical across two builds; no reserved attribute appears without its owner; every `<script>` and `<style>` is closed exactly once, and no `<script>` holds `<!--`.
+- **Invariants over all output:** a page with no live component has no `<script>` the compiler adds; no generated chunk contains `innerHTML`; no generated client code uses a name that it neither declares nor imports and that is no global of the browser; output is byte-identical across two builds; no reserved attribute appears without its owner; every `<script>` and `<style>` is closed exactly once, and no `<script>` holds `<!--`.
 - **Browser tests** drive the example site in real browsers, including with scripts disabled, on both reference hosts ([19.1](#191-host-levels)).
 - **Parity.** The same interaction script runs against `stato dev` and `stato preview` and must leave the same DOM.
 

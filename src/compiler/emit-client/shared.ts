@@ -39,8 +39,14 @@ const providers = ({ channels }: ComponentModel): number => channels.reduce((all
 
 const toldOf = (component: ComponentModel, bit: number): number => sendsOf(component, 1 << bit) & providers(component);
 
+// The other providers that read a state which readers of the provider at `at` write.
+const besides = (component: ComponentModel, at: number, bit: number): number => sendsOf(component, 1 << bit) & ~(1 << at);
+
+const givenMask = (component: ComponentModel): number =>
+  component.channels.reduce((all, { kind, fields }, at) => (kind === "provider" ? fields.reduce((sent, { state }) => (state === undefined ? sent : sent | besides(component, at, state.bit)), all) : all), 0);
+
 const sentMask = (component: ComponentModel): number =>
-  [...component.assignments, ...component.controls.reads].reduce((all, { mask }) => all | sendsOf(component, mask), (sendsOf(component, movedMask(component) | resourceMask(component)) & providers(component)));
+  [...component.assignments, ...component.controls.reads].reduce((all, { mask }) => all | sendsOf(component, mask), (sendsOf(component, movedMask(component) | resourceMask(component)) & providers(component)) | givenMask(component));
 
 const resourceMask = ({ resources }: ComponentModel): number => resources.reduce((all, { bit }) => all | (7 << bit), 0);
 
@@ -94,7 +100,7 @@ export const storesValues = (component: ComponentModel): boolean => component.ch
 
 // A value that is made again only when a state it reads has changed, also for a read between a change and its flush.
 export function writeKeyed(out: Splice, component: ComponentModel, name: string, mask: number, from: number, write: () => void): void {
-  const sources = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0).map(({ name: read, local, origin }, at) => ({ key: `$k${at}_${name}`, read: origin === "context" ? read.replace(".", "?.") : origin === "live" ? (local ?? read) : read }));
+  const sources = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0).map(({ name: read, local, origin }, at) => ({ key: `$k${at}_${name}`, read: origin === "context" ? read.replace(".", "?.") : origin === "store" ? read : (local ?? read) }));
   out.insert(`${indent}let ${[`$c_${name}`, ...sources.map(({ key }) => key)].join(", ")};\n`, from);
   const same = sources.length === 0 ? "" : `(${sources.map(({ key, read }) => `Object.is(${key}, ${key} = ${read})`).join(" & ")}) && `;
   out.insert(`${indent}const $d_${name} = () => (${same}$c_${name} || ($c_${name} = [`);
@@ -129,7 +135,7 @@ export function writeProviders(out: Splice, component: ComponentModel, source: s
         out.insert("; },\n");
       }
       if (state === undefined) continue;
-      const others = sendsOf(component, 1 << state.bit) & ~(1 << at);
+      const others = besides(component, at, state.bit);
       const marks = [...(dirty ? [`$dirty |= ${1 << state.bit}`] : []), ...(others !== 0 ? [`$out |= ${others}`] : [])];
       const observed = marks.length > 0 && (effectMask(component) & (1 << state.bit)) !== 0;
       const set = observed ? `Object.is(${state.name}, ${state.name} = $v) || (${marks.join(", ")});` : [`${state.name} = $v`, ...marks].map((part) => `${part};`).join(" ");

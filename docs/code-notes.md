@@ -1069,6 +1069,11 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by `runeCalls` over every `.js` file of the output (`test/invariants.test.ts`), where the compiler's own helper names are minified away; guarded by the guard case beside it.
   Exceptions: none.
   Source: SPEC 13.3 and 16.4.
+- No module of client code that the compiler writes reads or assigns a name that it neither declares nor imports, and that is no global of the browser.
+  Why: an emitter that writes a name under one condition and declares it under another gives a page that stops with `$out is not defined`, only where both meet. The fixture of either condition alone is right, and the type check of the site does not see the output.
+  Enforced by `freeNames` (`test/helpers/free-names.ts`) over every script of the output and the client code of every fixture (`test/invariants.test.ts`), and by `close` of `openEmitter` over all that a test had emitted, in dev and for a late part too; guarded by the guard case beside the first. It strips the types with esbuild and asks `tsc` for the names it cannot find, against a fixed list of globals and not the DOM library. That library has `name`, `event`, `open` and `status`, which would hide a lost variable. A global that is missing in the list is added to it when generated code or a fixture starts to use it.
+  Exceptions: `test/all-errors.test.ts` closes the session itself, since its modules import from modules that are refused.
+  Source: SPEC 16.4 and 23.2.
 - No output file contains the text `innerHTML`, read byte for byte as Latin-1 so binary files are scanned too.
   Why: generated code that assigns HTML strings in the browser would bypass escaping and `safeUrl`.
   Enforced by `innerHtmlUses` over every file of the output (`test/invariants.test.ts`); guarded by the guard case beside it, with text and binary input.
