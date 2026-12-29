@@ -1164,7 +1164,7 @@ Terms are defined in `SPEC.md` section 3.
   Exceptions: `test/all-errors.test.ts` closes the session itself, since its modules import from modules that are refused.
   Source: SPEC 16.4 and 23.2.
 - The first value of a state, a prop or a channel is read from the page under the number at which the server writes that value.
-  Why: `$p1` for a value that was dropped stops the script, and `$p1` for the value beside it is silent: a name is there, and `freeNames` sees nothing. 80 of 263 generated components with a function as a prop were so.
+  Why: `$p1` for a value that was dropped stops the script, and `$p1` for the value beside it is silent: a name is there, and `freeNames` sees nothing. 80 of 263 generated components with a function as a prop were so. `dropCapture` therefore clears the number at every take of that slot, and the capture of a function prop is dropped only where the type holds nothing else than functions and `undefined`: `null` and a text are values that a use gives in its place.
   Enforced by `strayValues` (`test/helpers/slots.ts`), which reads the model, over every module of the examples (`test/invariants.test.ts`) and by `close` of `openEmitter` over all that a test had emitted, the fixtures included; guarded by the guard case beside the first.
   Exceptions: none.
   Source: SPEC 8.8 and 23.2.

@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
 import { devFiles } from "./helpers/dev-site.ts";
+import { openEmitter } from "./helpers/emit.ts";
 import { early, earlyPage, page, parts } from "./helpers/page-functions.ts";
-import { writeSite } from "./helpers/site.ts";
+import { removeSite, writeSite } from "./helpers/site.ts";
 
 const built = async (name: string, files: Record<string, string>) => {
   const root = writeSite(`functions-${name}`, { ...devFiles, ...files });
@@ -49,6 +50,30 @@ describe("a function that a page gives to a component", () => {
       deepEqual(result.diagnostics, []);
       match(html, new RegExp(`class="still"[^>]*>${name === "state" ? "-" : "--"}United States</b>`));
       equal(scripts.length > 0, true);
+    }
+  });
+
+  it("keeps its own number where a use gives another value than a function", () => {
+    const shapes = [["(() => string) | null", "null"], ["(() => string) | null | undefined", "null"], ["(() => string) | string", '"plain"']] as const;
+    const files = shapes.flatMap(([type, other]) =>
+      ["first, fn, last", "fn, last, first", "last, first, fn"].map((names) => `export function Told({ ${names} }: { first: number; fn${type.includes("undefined") ? "?" : ""}: ${type}; last: number }) {
+  let one = $state(first);
+  let said = $state("");
+  return <button type="button" title={typeof fn === "function" ? fn() : String(fn)} onClick={() => { one += 1; said = String(fn) + last; }}>{one}{said}</button>;
+}
+export default function Page() { let n = $state(0); return <main><b onClick={() => n++}>{n}</b><Told first={1} fn={() => "f" + n} last={2} /><Told first={3} fn={${other}} last={4} /></main>; }
+`),
+    );
+    const emitter = openEmitter("functions-values", Object.fromEntries(files.map((source, at) => [`${at}.tsx`, source])));
+    try {
+      files.forEach((_, at) => {
+        const { diagnostics, client } = emitter.emit(`${at}.tsx`);
+        deepEqual(diagnostics.map(({ code }) => code), []);
+        match(client?.code ?? "", /\$given\?\.fn \?\? \$p\d/);
+      });
+    } finally {
+      emitter.close();
+      removeSite("functions-values");
     }
   });
 
