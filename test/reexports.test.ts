@@ -101,6 +101,13 @@ describe("client code that imports what a component module re-exports", () => {
     });
   }
 
+  test("gets what a module with a static component makes by a call, through an index", async () => {
+    const made = "const make = () => 'size of ';\nexport const size = make();\nexport function Plain() {\n  return <p>plain</p>;\n}\n";
+    const { codes, code } = await built("reexport-static", { "src/box.tsx": box(""), "src/plain.tsx": made, "src/index.ts": 'export * from "./plain.tsx";\n', "src/pages/index.tsx": page('import { Box } from "../box.tsx";\nimport { size } from "../index.ts";', "size") });
+    assert.deepEqual(codes, []);
+    assert.equal(once(code), 1, code);
+  });
+
   test("gets each value that the client variant has, beside one that it leaves out", async () => {
     const pair = { "src/other.tsx": other("export let size = 'size of ', two = 2;\ntwo = 3;") };
     const { codes, code } = await built("reexport-pair", { ...pair, "src/pages/index.tsx": page('import { Other as Box, size } from "../other.tsx";', "size") });
