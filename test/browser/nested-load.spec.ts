@@ -463,7 +463,7 @@ test("the rows of a late list whose script does not arrive hold data of their ow
   await page.route(/parts_rows/, (route) => route.abort());
   await page.goto(`${served.url}rows/`);
   await page.locator("#rows").hover();
-  await started(page, "#rows button >> nth=1");
+  await started(page, "#rows li >> nth=1");
   await page.locator("#rows button").nth(1).click();
   await expect(page.locator("#rows button").nth(1)).toHaveText("b!1");
 });
