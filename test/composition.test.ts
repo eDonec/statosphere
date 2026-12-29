@@ -867,3 +867,26 @@ describe("a function in a context that follows", () => {
     assert.match(htmlOf("field-passive"), /<button type="button">none<\/button>/);
   });
 });
+
+describe("a live component that returns itself", () => {
+  const counted = `import type { Children } from "statosphere";
+export function App({ first = 5, depth, children }: { first?: number; depth: number; children?: Children }) {
+  let n = $state(first);
+  return depth > 0 ? <App first={first + 1} depth={depth - 1}><button type="button" onClick={() => (n += 1)}>{n}</button>{children}</App> : <div><button type="button" onClick={() => (n += 1)}>{n}</button>{children}</div>;
+}
+`;
+
+  test("may have state and elements of its own in each result that is there once", async () => {
+    assert.deepEqual((await built("itself-once", counted, "<App depth={1} />")).diagnostics, []);
+    assert.match(htmlOf("itself-once"), /<div data-p-(\w+)="\[6\]" data-c="(\w+)" data-p="\[5\]" data-b="\1"><button type="button" data-r="\w+">6<\/button><button type="button" data-r="\w+">5<\/button><\/div>/);
+  });
+
+  test("stops the build where a result with those is on one element twice", async () => {
+    await assert.rejects(built("itself-twice", counted, "<App depth={2} />"), /src\/app\.tsx: `App` is a live component and returns `<App>`, and that comes back to a component that stands on this element already and has first values or elements of its own\./);
+  });
+
+  test("costs a component that returns another one nothing", async () => {
+    await built("itself-not", app("<Leaf n={n} />"));
+    assert.doesNotMatch(script("itself-not"), /dataset\.b/);
+  });
+});

@@ -2,6 +2,10 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A live component may return itself, `depth > 0 ? <Tree depth={depth - 1} … /> : <li>…</li>`, or another one that comes back to it. The page was right, and the script stopped with "Maximum call stack size exceeded". Where a result with state or elements of its own would be on one element twice, the build says so.
+
 ## 0.9.1 (2026-12-29)
 
 - To change: more changes of a module-scope value by a bare statement are seen, so that code in the browser that reads the value is `SS1134` where it silently had another one than the page: through a name that is assigned again only later or perhaps, `let cur = list; cur.push(1); cur = [];`, through either side of `const cur = given ?? list`, through a second name of one import, `import { list, list as again }`, and through `import * as all` beside a named import. A reset of such a name inside a condition, a function or another expression no longer ends what it stood for, `if (late) cur = []; cur.push(1);`: write the reset as a statement of its own before the change, or in both branches.

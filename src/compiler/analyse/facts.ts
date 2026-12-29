@@ -93,6 +93,8 @@ export interface ComponentFact {
   several: Results;
   // How many forms it has, where it chooses its root in the build.
   forms?: number;
+  // It is in a circle of components that return each other, or returns itself.
+  loops?: true;
   // What a row that holds it whole has to do for it.
   ends: boolean;
   ids: boolean;
@@ -480,7 +482,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact, local);
     };
     const shared = fact.shared || fact.contexts.some(({ name, fields }) => fields.some((field) => fieldPlace(movesOf?.(from, name), field) !== undefined)) || uses.some(reads((read, local) => makesLive(read, fact.consumes.get(local))));
-    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), several: place?.several ?? [], ends: place?.ends === true, ids: place?.ids === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
+    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), several: place?.several ?? [], ends: place?.ends === true, ids: place?.ids === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(place?.loops === true && { loops: true as const }), ...(forms > 1 && { forms }) };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);

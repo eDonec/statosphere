@@ -442,8 +442,12 @@ export function coreImports(components: readonly ComponentModel[], file: string)
     .join("");
 }
 
+// The components on a root, in the order in which each returns the next.
+const idsOfRoot = `\`\${$root.dataset.c} \${$root.dataset.b}\`.split(" ")`;
+
 function writeCores(out: Splice, component: ComponentModel, file: string): void {
-  const calls = coreForms(component, file).map(({ local }) => `${local}($root, $core)`);
+  const next = component.loops ? ", $at + 1" : component.inner ? `, ${idsOfRoot}.indexOf("${component.id}") + 1` : ", 1";
+  const calls = coreForms(component, file).map(({ local }) => `${local}($root, $core${component.core?.loops === true ? next : ""})`);
   if (calls.length === 0) return;
   if (calls.length === 1) out.insert(`${indent}${component.removable ? "const $end = " : ""}${calls[0]};\n`);
   else if (component.removable) out.insert(`${indent}const $ends = [${calls.join(", ")}];\n${indent}const $end = () => $ends.forEach(($each) => $each?.());\n`);
@@ -457,8 +461,9 @@ export function writeIdle(out: Splice, component: ComponentModel): void {
 
 export function writeAttach(out: Splice, component: ComponentModel, source: string, { file, types }: ModuleModel): void {
   out.glue(component.fn.start);
-  out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}) {\n`);
-  if (component.inner && component.chosen) out.insert(`${indent}if (!$root.matches("[data-c=${component.id}],[data-b~=${component.id}]")) return;\n`);
+  out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}${component.loops ? ", $at = 0" : ""}) {\n`);
+  if (component.loops) out.insert(`${indent}if (${idsOfRoot}[$at] !== "${component.id}") return;\n`);
+  else if (component.inner && component.chosen) out.insert(`${indent}if (!$root.matches("[data-c=${component.id}],[data-b~=${component.id}]")) return;\n`);
   if (component.core?.live === true) out.insert(`${indent}const $core = {};\n`);
   if (component.removable) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);

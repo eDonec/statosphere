@@ -33,6 +33,8 @@ export interface Place {
   // Something in it has to end then, and something in it asks for an id.
   ends: boolean;
   ids: boolean;
+  // It returns itself, or one that comes back to it.
+  loops: boolean;
   // Its props that end at a form control as they are given, each with the attribute they set there.
   controls: ReadonlyMap<string, string>;
   // Its props that take a field which follows state from a component that may be shown later, each with that component.
@@ -338,6 +340,11 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   for (const key of inner) {
     for (const to of roots.get(key) ?? []) inner.add(to);
   }
+  const loops = new Set([...inner].filter((key) => {
+    const reached = new Set(roots.get(key));
+    for (const to of reached) for (const next of roots.get(to) ?? []) reached.add(next);
+    return reached.has(key);
+  }));
   const contextOf = (file: string, target: Target): string | undefined => {
     if ("local" in target) return keyOf(file, target.local);
     const fact = "specifier" in target ? find(target.specifier, target.name, file) : undefined;
@@ -439,7 +446,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   const byFile = new Map<string, Map<string, Place>>();
   for (const key of new Set([...behind.keys(), ...[...calls].filter(([key, props]) => props.size > 0 && late.has(key)).map(([key]) => key), ...inner, ...late.keys(), ...unfed.keys(), ...deep, ...holds, ...several.keys(), ...settled.keys(), ...ends, ...ids, ...controls.keys(), ...[...hideable].filter(isTold)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), lateBy: late.get(key), unfed: unfed.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), several: [...(several.get(key)?.values() ?? [])], ...(settled.get(key) ?? { apart: [], through: [], split: new Map() }), rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map(), behind: behind.get(key) ?? new Map(), calls: calls.get(key) ?? new Set() }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), lateBy: late.get(key), unfed: unfed.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), several: [...(several.get(key)?.values() ?? [])], ...(settled.get(key) ?? { apart: [], through: [], split: new Map() }), rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), loops: loops.has(key), controls: controls.get(key) ?? new Map(), behind: behind.get(key) ?? new Map(), calls: calls.get(key) ?? new Set() }));
   }
   return byFile;
 }

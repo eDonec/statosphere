@@ -247,7 +247,7 @@ function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): vo
   }
   component.syntax.rootElement = (isJsxSelfClosingElement(opening) ? opening : opening.parent) as HostElement;
   component.root = rangeOf(component.syntax.rootElement);
-  component.core = { tag, file: siteFile(work, fact), name: fact.name, live: fact.liveness === "live", forms: fact.forms ?? 1 };
+  component.core = { tag, file: siteFile(work, fact), name: fact.name, live: fact.liveness === "live", forms: fact.forms ?? 1, loops: fact.loops === true };
 }
 
 export function findComponents(work: Work): void {
@@ -305,6 +305,7 @@ export function findComponents(work: Work): void {
       deep: part === undefined && placeOf(work, node)?.deep === true,
       holds: part === undefined && placeOf(work, node)?.holds === true,
       hideable: part === undefined ? placeOf(work, node)?.hideable === true : work.input.hideable === true,
+      loops: part === undefined && placeOf(work, node)?.loops === true,
       form: 0,
       forms: 1,
       picks: [],

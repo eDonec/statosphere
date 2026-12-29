@@ -310,6 +310,7 @@ export interface ComponentWork {
   deep: boolean;
   holds: boolean;
   hideable: boolean;
+  loops: boolean;
   form: number;
   forms: number;
   picks: TagPick[];

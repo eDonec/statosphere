@@ -130,6 +130,8 @@ export interface ComponentModel {
   holds: boolean;
   // It may stand in a side at any depth, or in a component that does, so its effects stop while it is out of the page.
   hideable: boolean;
+  // It may stand several times on one root, as it returns itself.
+  loops: boolean;
   // It may stand in a row of a client list and holds work that ends with the row.
   ends: boolean;
   // The state whose first value is read from a live prop, so the browser computes it where the build had none.
@@ -152,6 +154,7 @@ export interface Core {
   name: string;
   live: boolean;
   forms: number;
+  loops: boolean;
 }
 
 // A root that is the element of the component it returns, or in the uses where `when`, code of the build, is true, one of its own.

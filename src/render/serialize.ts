@@ -240,6 +240,10 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
       if ([...inner, outer?.id ?? id].some((own) => ["data-r", "data-t"].some((attribute) => tag.attributes.get(attribute)?.replace(/\.?[0-9]+$/, "") === own))) {
         return fail("which gives back an element that a component on it already binds. The element a component binds stands inside its root, so return that element itself, or write one around it.");
       }
+      const again = [id, ...inner].find((one, at, all) => outer === undefined && all.indexOf(one) !== at);
+      if (again !== undefined && [`data-p-${again}=`, `data-r="${again}`, `data-t="${again}`].some((own) => html.includes(` ${own}`))) {
+        return fail("and that comes back to a component that stands on this element already and has first values or elements of its own. An element is the root of one instance of such a component, so write an element around the one it returns.");
+      }
       if (provides !== "" && tag.attributes.has("data-x")) return fail("and both provide a live context. An element holds the contexts of one component, so write one around it.");
       const shared = outer === undefined && inner.length > 0 ? ` data-b="${inner.join(" ")}"` : "";
       const opening = html.slice(0, tag.end).trimEnd();
