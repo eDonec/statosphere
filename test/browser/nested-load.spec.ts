@@ -62,6 +62,18 @@ export function Notes() {
   let n = $state(0);
   return <div id="notes"><b onClick={() => (n += 1)}>{n}</b><Noted /></div>;
 }
+export function Host() {
+  let n = $state(0);
+  return <div id="host"><b onClick={() => (n += 1)}>{n}</b><Count id="now" load="eager"><Count id="kid" /></Count><i class="mark" id="marked" use={mark} load="eager">mark</i><Count id="then" /></div>;
+}
+export function Shown() {
+  let on = $state(false);
+  return <div><button type="button" id="show" onClick={() => (on = !on)}>show</button>{on && <button type="button" id="later">later</button>}</div>;
+}
+export function Group() {
+  let n = $state(0);
+  return <section id="group"><button type="button" id="grouped" onClick={() => (n += 1)}>{n}</button><Count id="list" load={{ interact: "grouped" }} /></section>;
+}
 export function Fold() {
   let open = $state(false);
   return <div id="fold"><button type="button" id="open" onClick={() => (open = !open)}>open</button>{open && <Month id="folded" />}</div>;
@@ -85,7 +97,7 @@ export function Reader() {
 }
 `;
 const page = (jsx: string): string =>
-  `import { Count, Deep, Fold, Many, Month, Notes, Pick, Sizes } from "../components/parts";\nvoid [Count, Deep, Fold, Many, Month, Notes, Pick, Sizes];\nexport default function Page() {\n  return <main>${jsx}</main>;\n}\n`;
+  `import { Count, Deep, Fold, Group, Host, Many, Month, Notes, Pick, Shown, Sizes } from "../components/parts";\nvoid [Count, Deep, Fold, Group, Host, Many, Shown, Month, Notes, Pick, Sizes];\nexport default function Page() {\n  return <main>${jsx}</main>;\n}\n`;
 const far = '<div style="height: 3000px">Far above</div>';
 const files: Readonly<Record<string, string>> = {
   ...devFiles,
@@ -127,6 +139,10 @@ export default () => <main style="padding-top: 20rem"><button type="button" id="
   "src/pages/index.tsx": page(`${far}<Month load="visible" />`),
   "src/pages/deep.tsx": page(`${far}<Deep load="visible" />`),
   "src/pages/both.tsx": page('<Month /><Month id="late" load="interact" />'),
+  "src/pages/twice.tsx": page('<button type="button" id="go">Go</button><Month /><Month id="late" load="interact" /><Count id="once" /><Count id="again" load="interact" /><Count id="by" load={{ interact: "go" }} />'),
+  "src/pages/host.tsx": page('<Host load={{ media: "(max-width: 1px)" }} />'),
+  "src/pages/shown.tsx": page('<Shown /><Count id="list" load={{ interact: "later" }} />'),
+  "src/pages/group.tsx": page('<p style="height: 10rem">Above</p><Group load="interact" />'),
   "src/pages/child.tsx": page('<Count id="never" load={{ media: "(max-width: 1px)" }}><Count id="child" /></Count>'),
   "src/pages/context.tsx": page('<Sizes load="interact"><Pick /><Many /><Count id="beside" /></Sizes>'),
   "src/pages/notes.tsx": page('<Notes load="interact" />'),
@@ -151,6 +167,9 @@ test.afterAll(async () => {
   removeSite(site);
 });
 
+let problems: string[] = [];
+test.afterEach(() => expect(problems.splice(0)).toEqual([]));
+
 const started = (page: Page, selector: string) => expect(page.locator(selector)).toHaveAttribute("data-enhanced", "");
 const asleep = (page: Page, selector: string) => expect(page.locator(selector)).not.toHaveAttribute("data-enhanced");
 
@@ -162,6 +181,15 @@ for (const where of ["build", "dev"] as const) {
       if (/parts|mark|chunk-/.test(request.url())) scripts.push(request.url());
     });
     page.on("pageerror", (error) => errors.push(error.message));
+    if (where === "build") {
+      await page.addInitScript(`{
+        const seen = new WeakSet();
+        new MutationObserver((records) => {
+          for (const { target } of records) seen.has(target) ? reportError(new Error(target.id + " started twice")) : seen.add(target);
+        }).observe(document, { attributeFilter: ["data-enhanced"], subtree: true });
+      }`);
+      problems = errors;
+    }
     await page.goto(`${where === "build" ? served.url : project.url}${path}`);
     // Long enough for a script that should not be asked for.
     await page.waitForTimeout(300);
@@ -208,6 +236,42 @@ for (const where of ["build", "dev"] as const) {
       await started(page, "#late .day >> nth=1");
       await page.locator("#late .day").nth(1).click();
       await expect(page.locator("#late output")).toHaveText("2");
+    });
+
+    test("a late root whose code is there already starts once, whatever touches it", async ({ page }) => {
+      await open(page, "twice/");
+      await page.locator("#again button").click();
+      await expect(page.locator("#again button")).toHaveText("1");
+      await page.locator("#go").click();
+      await started(page, "#by");
+      await page.locator("#go").focus();
+      await page.locator("#by button").click();
+      await expect(page.locator("#by button")).toHaveText("1");
+    });
+
+    test("one that is written as eager does not wait for the late component around it", async ({ page }) => {
+      await open(page, "host/");
+      await started(page, "#now");
+      await page.locator("#now > button").click();
+      await expect(page.locator("#now > button")).toHaveText("1");
+      await expect(page.locator("#marked")).toHaveAttribute("title", "before");
+      for (const id of ["host", "kid", "then"]) await asleep(page, `#${id}`);
+    });
+
+    test("a trigger that comes after the page has loaded starts what names it", async ({ page }) => {
+      await open(page, "shown/");
+      await page.locator("#show").click();
+      await asleep(page, "#list");
+      await page.locator("#later").hover();
+      await started(page, "#list");
+    });
+
+    test("the first hover of a trigger in the same late component counts", async ({ page }) => {
+      await page.mouse.move(5, 5);
+      await open(page, "group/");
+      await page.locator("#grouped").hover();
+      await started(page, "#group");
+      await started(page, "#list");
     });
 
     test("a module whose components start apart keeps one scope for them and for those that import from it", async ({ page }) => {

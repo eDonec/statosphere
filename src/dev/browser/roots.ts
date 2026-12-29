@@ -210,9 +210,13 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     } else if (load === "idle") {
       if ("requestIdleCallback" in window) window.requestIdleCallback(begin, { timeout: strategies().idleTimeout });
       else (window as Window).setTimeout(begin, strategies().idleTimeout);
-    } else if (load.startsWith("interact")) {
-      const watched = (load === "interact" ? null : root.ownerDocument.getElementById(load.slice("interact:".length))) ?? root;
-      for (const type of ["pointerenter", "focusin", "touchstart"]) watched.addEventListener(type, begin, { signal });
+    } else if (load === "interact") {
+      for (const type of ["pointerenter", "focusin", "touchstart"]) root.addEventListener(type, begin, { signal });
+    } else if (load.startsWith("interact:")) {
+      const page = root.ownerDocument;
+      const watched = (): Element => page.getElementById(load.slice("interact:".length)) ?? root;
+      for (const type of ["pointerenter", "focusin", "touchstart"]) page.addEventListener(type, ({ target }) => watched().contains(target as Node) && begin(), { signal, capture: true });
+      if (watched().matches(":hover,:focus-within")) begin();
     } else {
       const query = window.matchMedia(load.slice("media:".length));
       const check = (): void => {

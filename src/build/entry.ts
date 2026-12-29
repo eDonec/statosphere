@@ -23,6 +23,10 @@ interface Forms {
 
 const touches = '"pointerenter","focusin","touchstart"';
 
+// Starts a root when the element `id` is used. The element is looked up at each event, because it may come later, and at the start it may be in use already.
+const byTrigger = (id: string, isGiven: string, start: string): string =>
+  `(n=>{const g=(w,b=document.getElementById(${id})||r)=>!n&&w(b)&&(n=1,${start});[${touches}].map(t=>document.addEventListener(t,e=>g(b=>b.contains(e.target)),1));${isGiven}&&g(b=>b.matches(":hover,:focus-within"))})()`;
+
 const strategies: readonly { name: string; code(load: LoadConfig): string }[] = [
   {
     name: "visible",
@@ -40,7 +44,7 @@ const strategies: readonly { name: string; code(load: LoadConfig): string }[] = 
   {
     // A page with one of these uses it for both forms.
     name: "interact-by",
-    code: () => `Q("[data-l^=in]",r=>((n,b)=>[${touches}].map(t=>b.addEventListener(t,()=>n=n||F(r),{once:1})))(0,document.getElementById(r.dataset.l.slice(9))||r));`,
+    code: () => `Q("[data-l^=in]",r=>${byTrigger("r.dataset.l.slice(9)", "r.dataset.l[8]", "F(r)")});`,
   },
   {
     name: "media",
@@ -63,7 +67,7 @@ function sharedEntry(
     waits.push(`l=="visible"?new IntersectionObserver((s,o)=>s.some(e=>e.isIntersecting)&&(o.disconnect(),g()),{rootMargin:${scriptString(visibleMargin)}}).observe(r):`);
   }
   if (loads.has("idle")) waits.push(`l=="idle"?(self.requestIdleCallback||(f=>setTimeout(f,${idleTimeout})))(g,{timeout:${idleTimeout}}):`);
-  if (loads.has("interact-by")) waits.push(`l&&l[0]=="i"&&l[1]=="n"?(b=>[${touches}].map(t=>b.addEventListener(t,g,{once:true})))(document.getElementById(l.slice(9))||r):`);
+  if (loads.has("interact-by")) waits.push(`l&&l[0]=="i"&&l[1]=="n"?${byTrigger("l.slice(9)", "l[8]", "o()")}:`);
   else if (loads.has("interact")) waits.push(`l=="interact"?[${touches}].map(t=>r.addEventListener(t,g,{once:true})):`);
   if (loads.has("media")) waits.push("l?(q=>(q.onchange=()=>q.matches&&(q.onchange=null,g()))())(matchMedia(l.slice(6))):");
   const imported = fetch("i");
@@ -77,7 +81,7 @@ function sharedEntry(
       : "",
     `A=(f,r,u)=>{${branches ? "if(!r.isConnected)return X.delete(r),S[u].delete(r);" : ""}const d=r.dataset,p=d.p,s=v=>v==null?delete d.p:d.p=v;try{u&&s(r.getAttribute("data-p-"+d.u));${nested ? "f&&" : ""}f(r);u||(d.enhanced="")}catch(e){reportError(e)}u&&s(p);${nested ? "u||(d.l||d.w)&&(E.add(r),G())" : ""}},`,
     `F=(r,u)=>{const i=u?r.dataset.u:r.dataset.c,w=u&&P.get(r)${nested ? ",k=u?[]:K(r).filter(i=>!M[i])" : ""};${isStatic || nested ? `if(M[i]&&!w${nested ? "&&!k[0]" : ""})return A(M[i],r,u);` : ""}const p=(async()=>{try{${fetched}const f=${isFetched ? later : "M[i]"};await w;A(f,r,u)}catch(e){reportError(e)}})();u||P.set(r,p)},`,
-    `W=(r,u)=>{let n;const c=r.getAttribute("data-l"),b=r.getAttribute("data-l-"+r.dataset.u),l=u?b:c,t=!u&&l&&b==c,g=()=>n||(n=1,F(r,u),t&&F(r,1));if(u&&X.has(r))return;t&&X.add(r);${waits.join("")}g()},`,
+    `W=(r,u)=>{let n;const c=r.getAttribute("data-l"),b=r.getAttribute("data-l-"+r.dataset.u),l=u?b:c,t=!u&&l&&b==c,g=()=>n||(n=1,F(r,u),t&&F(r,1))${loads.has("interact-by") ? ",o=g" : ""};if(u&&X.has(r))return;t&&X.add(r);${waits.join("")}g()},`,
     `G=()=>[0,1].map(u=>document.querySelectorAll(u?"[data-u]":"[data-c]").forEach(r=>${again ? `${branches ? "r.isConnected&&" : ""}!S[u].has(r)&&${nested ? "N(r)&&" : ""}(S[u].add(r),W(r,u))` : "W(r,u)"}));`,
     branches ? "new MutationObserver(G).observe(document,{childList:true,subtree:true});" : "",
     "G()",
@@ -94,7 +98,7 @@ function nestedEntry(components: readonly { load: string }[], load: LoadConfig, 
     `S=new WeakSet,${waiting}`,
     `D=r=>{const f=M[r.dataset.c];try{f&&(f(r),r.dataset.enhanced="")}catch(e){reportError(e)}E.add(r);G()},`,
     isFetched ? `J=async({dataset:{c}})=>{try{M[c]=M[c]||${fetched("c")}}catch(e){reportError(e)}},` : "",
-    isFetched ? `F=async r=>{await Promise.all([r,...${inside}].map(J));${branches ? "r.isConnected?D(r):S.delete(r)" : "D(r)"}},` : "F=D,",
+    isFetched ? `F=async r=>{await Promise.all([r,...${inside}].map(J));${branches ? "r.isConnected?D(r):S.delete(r)" : "D(r)"}},` : "F=r=>(D(r),1),",
     `Q=(s,f)=>document.querySelectorAll(s).forEach(r=>${branches ? "r.isConnected&&" : ""}!S.has(r)&&N(r)&&(S.add(r),f(r))),`,
     "G=()=>{",
     hasEager ? 'Q("[data-c]:not([data-l]):not([data-w])",r=>{try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}});' : "",
@@ -104,6 +108,12 @@ function nestedEntry(components: readonly { load: string }[], load: LoadConfig, 
     branches ? "new MutationObserver(G).observe(document,{childList:true,subtree:true});" : "",
     "G()",
   ].join("");
+}
+
+function importClause(all: readonly { given: string; local: string }[]): string {
+  const [first] = all;
+  if (first?.given === "default" && all.length === 1) return first.local;
+  return `{${all.map(({ given, local }) => (given === local ? local : `${given} as ${local}`)).join(",")}}`;
 }
 
 export function pageEntry(
@@ -123,7 +133,12 @@ export function pageEntry(
   const eager = idsOf((strategy) => strategy === "eager");
   const lazy = idsOf((strategy) => strategy !== "eager");
   const named = whole ? idsOf(() => true) : eager;
-  const imports = named.map((id, index) => `import ${names.has(id) ? `{${names.get(id)} as ${importName(index)}}` : importName(index)} from${chunkOf(id)};`).join("");
+  const taken = new Map<string, { given: string; local: string }[]>();
+  named.forEach((id, index) => {
+    const one = { given: names.get(id) ?? "default", local: importName(index) };
+    taken.set(chunkOf(id), [...(taken.get(chunkOf(id)) ?? []), one]);
+  });
+  const imports = [...taken].map(([chunk, all]) => `import ${importClause(all)} from${chunk};`).join("");
   const map = `M={${named.map((id, index) => `${id}:${importName(index)}`).join(",")}}`;
   // A root in a side that is not shown stands in a template, so these pages look again when their elements change.
   const watch = "new MutationObserver(G).observe(document,{childList:true,subtree:true});G()";
