@@ -488,7 +488,8 @@ A live component may return another component. The element that component writes
 - The root carries the id of the outermost component as `data-c`, and those of the inner ones as `data-b`, the nearest first. The captures of an inner component are in `data-p-<id>`, with its id in lower case.
 - `load` belongs to a usage of the outermost component and starts all of them together. `load` on the tag a live component returns is refused.
 - The compiler must find the component that is returned: a tag it cannot follow is `SS1001`, and so is `<Head>`, which writes no element. Where that component [chooses its root](#a-root-chosen-in-the-build), the outer one imports the attach functions of all its forms, and each looks at the id on the element.
-- What the returned component writes is known only at build render. More or less than one host element, an element that is already the root of another live component, an element that the outer component binds itself and the returned one gives back, and two components that both provide a live context on the one element are build errors that name both components. They have no `SS` code.
+- A use that passes no state and no handler, to a component with no other client code, has no instance: the returned component stands there as its own markup, and may give several elements or none, whatever another use passes.
+- What the returned component writes is known only at build render. Where a use has an instance, more or less than one host element, an element that is already the root of another live component, an element that the outer component binds itself and the returned one gives back, and two components that both provide a live context on the one element are build errors that name both components. They have no `SS` code.
 
 #### A provider as the root
 

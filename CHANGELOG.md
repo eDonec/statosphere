@@ -14,6 +14,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - The dev server finds a page that is asked for in the moment it is written. For about 70 ms after the write, and longer on a busy machine, it answered 404.
 - A large site builds faster: each module of the server build is compiled once, where it was read twice, and the constants of a module are looked up once. On the documentation of a component library, 1000 modules, this takes the compiler half the processor time, 14 seconds for 31.
 - The 30 seconds that a page may take to render no longer include the time that a worker takes to load the site, so a slow machine or a module that loads slowly does not fail a page that never ran.
+- A component that returns another one, with no other client code, is plain HTML in a use that passes it no state and no handler. It had a script on every page as soon as one use, on any page, passed it one, and stopped the build where the returned component gives several elements: "is a live component and returns …, which gives something other than one HTML element".
 
 ## 0.9.0 (2026-12-29)
 
