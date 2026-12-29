@@ -2471,7 +2471,7 @@ Measured on 2026-12-29 (esbuild 0.28.2), after a text that follows a live prop k
 
 ### 25.2 Site budgets
 
-A value over its key in `budgets` is the warning `SS2060`. The build succeeds. A site accepts a size by raising the key in its config, and the warning goes. Sizes are gzip. A budget that several pages of one page file exceed is reported once, for the largest.
+A value over its key in `budgets` is the warning `SS2060`. The build succeeds. A site accepts a size by raising the key in its config, and the warning goes. Sizes are gzip. `pageJs` takes the entry and every chunk the page loads at the start as one text and compresses that. A browser fetches the chunks as files of their own, which compress less well together, so what is sent is more than the number. A budget that several pages of one page file exceed is reported once, for the largest.
 
 | Key         | Default | Applies to                                |
 | ----------- | ------- | ----------------------------------------- |

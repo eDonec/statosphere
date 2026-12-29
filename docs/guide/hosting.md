@@ -67,7 +67,7 @@ export default defineConfig({
 npx statosphere build --report json > report.json
 ```
 
-A page has `url`, `file`, `htmlBytes`, `htmlGzipBytes`, `scriptBytes`, `scriptGzipBytes`, `chunks` and `captures`. `budgets` has the largest value for each budget. `SS2060` warns about one over its limit: make the component smaller, load it later, or raise the limit in `budgets`.
+A page has `url`, `file`, `htmlBytes`, `htmlGzipBytes`, `scriptBytes`, `scriptGzipBytes`, `chunks` and `captures`. `scriptGzipBytes` compresses the start scripts as one text, so what the browser fetches, file by file, is more. `budgets` has the largest value for each budget. `SS2060` warns about one over its limit: make the component smaller, load it later, or raise the limit in `budgets`.
 
 To make a script smaller:
 
