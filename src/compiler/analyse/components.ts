@@ -110,6 +110,7 @@ function emptySyntax(): ComponentSyntax {
     lifecycle: [],
     bindings: [],
     passes: [],
+    hiding: new Set(),
     handlerFor: new Map(),
     bindingFor: new Map(),
     captureNodes: new Map(),

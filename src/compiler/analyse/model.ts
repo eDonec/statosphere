@@ -437,7 +437,8 @@ export type BindingTarget =
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
   | { kind: "text" }
-  | { kind: "pass"; slot: number; text: string | undefined }
+  // `hidden` is the slot that takes what the element has: a projection sets it on its row.
+  | { kind: "pass"; slot: number; text: string | undefined; hidden?: number }
   | { kind: "part"; prop: string | undefined };
 
 export type Shape = "string" | "number" | "boolean" | "general";

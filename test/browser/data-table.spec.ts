@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { build } from "../../src/build/index.ts";
 import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
-import { parts, payments, table, tabs } from "../helpers/data-table.ts";
+import { hidden, parts, payments, table, tabs } from "../helpers/data-table.ts";
 import { type DevProject, openDev } from "../helpers/dev.ts";
 import { devFiles } from "../helpers/dev-site.ts";
 import { removeSite, writeSite } from "../helpers/site.ts";
@@ -19,6 +19,7 @@ for (const kind of ["build", "dev"] as const) {
         "src/components/parts.tsx": parts,
         "src/components/table.tsx": table,
         "src/components/tabs.tsx": tabs,
+        "src/pages/hidden.tsx": hidden,
         "src/pages/index.tsx": `import { DataTable } from "../components/table.tsx";\nexport default () => <main><DataTable payments={${JSON.stringify(payments)}} /></main>;\n`,
       });
       if (kind === "dev") dev = await openDev(root);
@@ -59,6 +60,15 @@ for (const kind of ["build", "dev"] as const) {
       await input.fill("");
       await expect(emails(page)).toHaveText(names("ken99", "Abe45", "Monserrat44"));
       await expect(page.locator(".none")).toHaveCount(0);
+    });
+
+    test("a row of another page is hidden by its own state", async ({ page }) => {
+      await page.goto(new URL("hidden/", page.url()).href);
+      await expect(page.locator("tbody tr:visible")).toHaveText(["Row"]);
+      await page.getByRole("button", { name: "Turn" }).click();
+      await expect(page.locator("tbody tr:visible")).toHaveCount(0);
+      await page.getByRole("button", { name: "Turn" }).click();
+      await expect(page.locator("tbody tr:visible")).toHaveText(["Row"]);
     });
 
     test("sorts both ways, and turns the pages of what is sorted", async ({ page }) => {

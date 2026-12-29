@@ -9,6 +9,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A static component that one live component returns stays plain HTML with no script in its other uses.
 - A component whose only client code follows its props threw "is not defined" in the browser where it had a condition between the tags of another component.
 - New rows of a list held in state get ids of their own from a component that returns a provider. Each had the id of the row template.
+- A component that passes its props on may be the row of a projection where another use, on any page, passes it `hidden` from state. It was `SS1900`, whose message did not say which use. The case that is left, a component that reads `hidden` for something else in a row that passes state, names it with its file and line.
 
 ## 0.9.0 (2026-12-29)
 

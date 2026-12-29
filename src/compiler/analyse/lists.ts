@@ -8,12 +8,14 @@ import {
   type ArrowFunction,
   attributeValue,
   type CallExpression,
+  type ComponentFunction,
   declaredNames,
   findJsxAttribute,
   type FunctionExpression,
   type Identifier,
   identifiersIn,
   isArrowFunction,
+  isBindingElement,
   isBlock,
   isCallExpression,
   isElementAccessExpression,
@@ -30,6 +32,7 @@ import {
   isLiteralInitialiser,
   isMapCallback,
   isObjectBindingPattern,
+  isParameterDeclaration,
   isPropertyAccessExpression,
   isReturnStatement,
   isStringLiteral,
@@ -212,7 +215,7 @@ export function isGivenCall(node: Node | undefined): node is CallExpression {
 }
 
 // What a component that is the row and puts its own props on its element makes of `hidden`, or undefined for another object.
-function hiddenThrough(work: Work, opening: JsxTagged, spread: JsxSpreadAttribute, fact: ComponentFact | undefined): "free" | (() => void) | undefined {
+function hiddenThrough(work: Work, opening: JsxTagged, spread: JsxSpreadAttribute, fact: ComponentFact | undefined, fn: ComponentFunction, passes: boolean): "free" | (() => void) | undefined {
   const base = propsBase(spread.expression);
   if (base === undefined) return undefined;
   if (base.except.includes("hidden")) return "free";
@@ -224,11 +227,14 @@ function hiddenThrough(work: Work, opening: JsxTagged, spread: JsxSpreadAttribut
     return () =>
       reportForm(work, given, isObject ? "A spread attribute on the row of a projection" : "A `hidden` attribute on the row of a projection, which sets it,", isObject ? `${why} The object could hold one too.` : why, isObject ? `Write out the attributes that \`${given.getText()}\` holds.` : "Leave the row out in the list, `.filter((item) => …)`, or put `hidden` on an element inside the row.");
   }
-  if (fact?.live.includes("hidden") !== true) return "free";
-  return () => reportForm(work, opening.tagName, `${name} as the row of a projection, where another use passes it a \`hidden\` that follows state,`, `${why} The script of the component would set it as well.`, "Give the row a component of its own, or show and hide the other use with a condition.");
+  if (fact?.hidden === undefined || !passes || !readsHidden(fn, spread, base.name)) return "free";
+  return () => reportForm(work, opening.tagName, `${name} as the row of a projection, where ${fact.hidden} passes it a \`hidden\` that follows state,`, `${why} The row passes it state too, and the component reads \`hidden\` for more than the attribute, so the script of the component would need the value that the projection sets.`, "Give the row a component of its own, or show and hide the other use with a condition.");
 }
 
-function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client: boolean, returned: Node | undefined = resultOf(callback)): { row: SideElement; keyed: boolean } | undefined {
+const readsHidden = (fn: ComponentFunction, spread: JsxSpreadAttribute, base: string): boolean =>
+  identifiersIn(fn).some((id) => id.text === base && id !== spread.expression && !isParameterDeclaration(id.parent) && !isBindingElement(id.parent) && !(isPropertyAccessExpression(id.parent) && (id.parent.name === id || id.parent.name.text !== "hidden")));
+
+function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client: boolean, returned: Node | undefined = resultOf(callback), projection?: { component: ComponentWork; names: Names }): { row: SideElement; keyed: boolean } | undefined {
   const result = returned === undefined ? undefined : unwrapAll(returned);
   const isElement = result !== undefined && (isJsxElement(result) || isJsxSelfClosingElement(result));
   const isHost = isElement && isHostElement(work.tags, openingOf(result));
@@ -256,9 +262,11 @@ function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client:
     );
   }
   const spreads = client ? [] : (written === undefined ? opening : openingOf(written.element)).attributes.properties.filter(isJsxSpreadAttribute);
-  const spread = spreads.find((each) => written === undefined || hiddenThrough(work, opening, each, fact) !== "free");
+  const passes = projection !== undefined && opening.attributes.properties.filter(isJsxAttribute).some((given) => !isGiven(work, projection.component, given) && readsState(projection.component, projection.names, given));
+  const spread = spreads.find((each) => written === undefined || hiddenThrough(work, opening, each, fact, written.fn, passes) !== "free");
+  if (spread === undefined && spreads.length > 0 && fact?.hidden !== undefined) projection?.component.syntax.hiding.add(opening);
   if (spread !== undefined) {
-    const through = written === undefined ? undefined : hiddenThrough(work, opening, spread, fact);
+    const through = written === undefined ? undefined : hiddenThrough(work, opening, spread, fact, written.fn, passes);
     if (typeof through === "function") through();
     else reportForm(
       work,
@@ -327,7 +335,7 @@ export function listForm(work: Work, component: ComponentWork, names: Names, exp
   }
   if (root.kind !== "source") return "reported";
   if (callback.parameters.length > 2) refuse(work, callback, "The callback of a projection with a third parameter", "The browser moves the rows and has no list of them to pass.", `Read what is needed from \`${short(root.node)}\` before the list: \`const total = ${short(root.node)}.length;\`.`);
-  const found = rowOf(work, callback, false);
+  const found = rowOf(work, callback, false, undefined, { component, names });
   return found?.keyed !== true ? "reported" : { site, list, source: root.node, row: found.row };
 }
 

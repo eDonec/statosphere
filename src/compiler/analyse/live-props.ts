@@ -348,6 +348,7 @@ export function checkLiveProps(work: Work, names: Names): void {
 }
 
 export interface PassSyntax {
+  hidden: number | undefined;
   attributes: readonly (JsxAttribute | StateVariable | undefined)[];
 }
 
@@ -419,6 +420,7 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
     }
   }
   return {
+    hidden: component.syntax.hiding.has(opening) ? fact.live.indexOf("hidden") : undefined,
     attributes: fact.live.map((name) => {
       const written = attributes.find((attribute) => jsxAttributeName(attribute) === name);
       if (written !== undefined) checkBefore(work, component, written, spreads);

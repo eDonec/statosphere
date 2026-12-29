@@ -233,6 +233,8 @@ export interface ComponentSyntax {
   lifecycle: LifecycleSyntax[];
   bindings: BindingSyntax[];
   passes: PassedSyntax[];
+  // The rows of a projection whose component may set `hidden` too.
+  hiding: Set<Node>;
   handlerFor: Map<Handler, HandlerOrigin>;
   bindingFor: Map<Binding, BindingOrigin>;
   captureNodes: Map<Capture, Node>;
