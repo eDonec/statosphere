@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -6,6 +7,7 @@ import { after, before, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { build as esbuild, type OnResolveArgs, type Plugin, transformSync } from "esbuild";
 import { pageEntry } from "../src/build/entry.ts";
+import { type Entry, finalisePage } from "../src/build/finalise.ts";
 import { type BuildResult, build } from "../src/build/index.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
 import { jsonReport, textReport } from "../src/build/report.ts";
@@ -19,7 +21,9 @@ import { openSession } from "../src/compiler/ts/session.ts";
 import type { ResolvedConfig } from "../src/config/define.ts";
 import { validateConfig } from "../src/config/validate.ts";
 import { discoverRoutes } from "../src/router/discover.ts";
+import { createContext, finish } from "../src/render/context.ts";
 import type * as Render from "../src/render/index.ts";
+import { headToken } from "../src/render/tokens.ts";
 import type { Route } from "../src/router/routes.ts";
 import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
@@ -875,6 +879,28 @@ describe("the page entry, preloads and script bytes", () => {
         ].join(""),
       ),
     );
+  });
+
+  test("a page with a stylesheet and an entry ends with a script that waits for the stylesheet, and its policy allows it", () => {
+    const html = readFileSync(join(siteRoot, "dist", "index.html"), "utf8");
+    const wait = "document.currentScript.remove()";
+    assert.ok(html.endsWith(`</main><script>${wait}</script></body></html>`), html.slice(-200));
+    assert.ok(html.includes(`'sha256-${createHash("sha256").update(wait).digest("base64")}'`));
+  });
+
+  test("the script that waits stands last in the body, and only where there is something to wait for", () => {
+    const usage = { ...finish(createContext({ site: "https://example.com", base: "/", urls: "directory", assetsDir: "_stato", routes: [] }), "").usage, inline: { scripts: [], styles: [] } };
+    const pageWith = (stylesheets: string[], entry: Entry | undefined): string => {
+      const page = finalisePage(`<html><head>${headToken}</head><body><p title="</body>">x</p></body></html>`, usage, { stylesheets, layout: "l", file: "f", expectedLayout: "l", preloads: [], entry });
+      assert.ok(page.ok);
+      return page.html;
+    };
+    const waits = '<p title="</body>">x</p><script>document.currentScript.remove()</script></body></html>';
+    assert.ok(pageWith(["/a.css"], "entry").endsWith(waits));
+    assert.ok(pageWith(["/a.css"], { src: "/@stato/entry", dev: true }).endsWith(waits));
+    for (const [stylesheets, entry] of [[[], "entry"], [["/a.css"], undefined], [["/a.css"], { src: "/e.js" }], [["/a.css"], { classic: "x" }]] as [string[], Entry | undefined][]) {
+      assert.doesNotMatch(pageWith(stylesheets, entry), /currentScript/);
+    }
   });
 
   test("scriptBytes is the entry plus the chunks the page loads, and the report lists those chunks", () => {

@@ -19,7 +19,7 @@ export interface FinaliseOptions {
   document?: string;
 }
 
-export type Entry = string | { src: string } | { classic: string };
+export type Entry = string | { src: string; dev?: true } | { classic: string };
 
 export type FinaliseResult = { ok: true; html: string; policy?: string } | { ok: false; diagnostic: Diagnostic };
 
@@ -33,6 +33,17 @@ function missingPart(html: string, at: number): Exclude<MissingPart, "layout"> |
 }
 
 const inlineOf = (entry: Entry | undefined): string => (typeof entry === "string" ? entry : entry !== undefined && "classic" in entry ? entry.classic : "");
+
+// WebKit holds a module script back for no stylesheet, but a classic one, as the other browsers do for both.
+export function stylesFirst(entry: Entry | undefined, stylesheets: readonly string[]): string {
+  const isInline = typeof entry === "string" || (entry !== undefined && "dev" in entry);
+  return isInline && stylesheets.length > 0 ? "document.currentScript.remove()" : "";
+}
+
+function atEndOfBody(html: string, text: string): string {
+  const end = html.lastIndexOf("</body>");
+  return html.slice(0, end) + text + html.slice(end);
+}
 
 function entryScript(entry: Entry): string {
   if (typeof entry === "string") return `<script type="module">${entry}</script>`;
@@ -66,7 +77,8 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
   }
   const reflect = reflectScript(usage.reflected);
   const rules = options.speculation === undefined ? "" : speculationRules(options.speculation);
-  const policy = pagePolicy(options.csp ?? false, usage.inline, [reflect, inlineOf(options.entry), rules].filter((text) => text !== ""));
+  const wait = stylesFirst(options.entry, options.stylesheets);
+  const policy = pagePolicy(options.csp ?? false, usage.inline, [reflect, inlineOf(options.entry), rules, wait].filter((text) => text !== ""));
   const links = [
     ...options.stylesheets.map((href) => `<link rel="stylesheet" href="${escapeAttribute(href)}">`),
     ...options.preloads.map((href) => `<link rel="modulepreload" href="${escapeAttribute(href)}">`),
@@ -74,5 +86,6 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
     ...(rules === "" ? [] : [`<script type="speculationrules">${rules}</script>`]),
   ];
   const head = [policy === undefined ? "" : policyTag(policy.meta), usage.head, reflect === "" ? "" : `<script>${reflect}</script>`, ...links];
-  return { ok: true, html: doctype + html.slice(0, at) + head.join("") + html.slice(at + headToken.length).replaceAll(`>${headToken}`, ">"), ...(policy === undefined ? {} : { policy: policy.header }) };
+  const rest = html.slice(at + headToken.length).replaceAll(`>${headToken}`, ">");
+  return { ok: true, html: doctype + html.slice(0, at) + head.join("") + (wait === "" ? rest : atEndOfBody(rest, `<script>${wait}</script>`)), ...(policy === undefined ? {} : { policy: policy.header }) };
 }

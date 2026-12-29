@@ -143,7 +143,7 @@ describe("a built site", () => {
 
   test("every inline script of a page is allowed by its hash and nothing else is", () => {
     for (const file of ["index.html", "about/index.html", "404.html"]) hashed(one.read(file));
-    assert.equal(inlineScripts(one.read("index.html")).length, 3);
+    assert.equal(inlineScripts(one.read("index.html")).length, 4);
   });
 
   test("a page with no live component has the speculation rules alone, for links under base", () => {

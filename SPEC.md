@@ -59,7 +59,7 @@ Every design decision below follows from these. When two conflict, the lower num
 4. **No runtime.** There is no scheduler, no dependency tracker and no component tree in the browser. The compiler resolves dependencies at build time and writes direct DOM code. The few shared helpers (list reconciling, URL checking, live props, live context, stores) are each imported only by the components that use them.
 5. **One transform.** The dev server and the build run the same compiler. Dev adds tooling around the output and never changes what the output does.
 6. **The compiler refuses what it cannot compile well.** A clear build error is better than a silent fallback that ships a runtime. Error messages are part of the product.
-7. **The HTML you write is the HTML that ships.** The compiler adds attributes to your elements and never changes or wraps them, with one documented exception ([section 8.6](#86-text-bindings)). What it adds beside them is inert and listed: a `<template>` for a branch or a row, a JSON `<script>` for a data island, and the head tags of [section 6.3](#63-layouts).
+7. **The HTML you write is the HTML that ships.** The compiler adds attributes to your elements and never changes or wraps them, with one documented exception ([section 8.6](#86-text-bindings)). What it adds beside them is inert and listed: a `<template>` for a branch or a row, a JSON `<script>` for a data island, and the tags of [section 6.3](#63-layouts), of which the one in the body removes itself.
 8. **Plain browser APIs.** Observers, timers, `fetch` and storage are used directly. The framework wraps a browser API only where authors reliably get it wrong.
 
 ## 2. Goals and non-goals
@@ -409,7 +409,7 @@ export default function Root({ children, url }: LayoutProps) {
 }
 ```
 
-The build writes `<!doctype html>` and injects into `<head>`, in this order: the CSP `<meta>`, hoisted `<Head>` content, the `reflect` script of a store ([13.3](#133-stores)), stylesheet links, `modulepreload` links, the page entry and the speculation rules. The author's `<meta charset>` and viewport tags stay first. The injected tags follow them and come before the rest of the author's head content, so the policy is in force before any author script or stylesheet. The root layout file must write `<html>`, `<head>` and `<body>` itself, with `<html>` as the outermost element. A root layout that does not is `SS2004`, and so is one whose `<head>` is rendered by a component the layout calls.
+The build writes `<!doctype html>` and injects into `<head>`, in this order: the CSP `<meta>`, hoisted `<Head>` content, the `reflect` script of a store ([13.3](#133-stores)), stylesheet links, `modulepreload` links, the page entry and the speculation rules. A page with a stylesheet link and an inline entry also gets a script at the end of `<body>` that waits for the stylesheets ([17.3](#173-page-entry)). The author's `<meta charset>` and viewport tags stay first. The injected tags follow them and come before the rest of the author's head content, so the policy is in force before any author script or stylesheet. The root layout file must write `<html>`, `<head>` and `<body>` itself, with `<html>` as the outermost element. A root layout that does not is `SS2004`, and so is one whose `<head>` is rendered by a component the layout calls.
 
 ### 6.4 `<Head>`
 
@@ -1907,6 +1907,9 @@ Q("[data-l^=v]", (r) => new IntersectionObserver((s, o) =>
 - **A behaviour on the root of a live component:** a page with one ([14](#14-behaviours-the-escape-hatch)) has an entry of another form, which passes over `[data-c]` and then over `[data-u]` and keeps for each root the start of its component, which the behaviour waits for.
 - `entry: "inline"` puts the entry in the HTML. `entry: "file"` writes it to `_stato/entry-<hash>.js`, shared by pages with the same component set, and allows a CSP with no script hashes, unless the page also holds an inline script of the author's, a `reflect` script or speculation rules. The page then preloads its eager chunks too, which the HTML no longer names.
 - The entry sits in `<head>`. Module scripts are deferred, so it does not block parsing.
+- **No component starts before the stylesheets.** Chromium and Firefox run a module script after the stylesheets above it. WebKit does not wait, so an effect that measured found an element without its styles. It does hold back a classic script, and with it the end of the document, which module scripts wait for. So where the build links a stylesheet, `<script>document.currentScript.remove()</script>` stands last in `<body>`. It takes itself out, so no `:last-child` sees it. Without script it stays.
+  - A stylesheet that fails to load ends the wait. While one hangs nothing starts and nothing is painted, as in the other browsers.
+  - Dev writes it too. With `entry: "file"` it is left out, because that mode promises a page without inline script: there a component may still start first in WebKit.
 - The build adds `<link rel="modulepreload">` for chunks an eager chunk imports statically, so the browser does not discover them one round trip at a time. Lazy chunks are not preloaded.
 
 ### 17.4 Stylesheets
@@ -2432,6 +2435,7 @@ These are tests in the framework's repository. Sizes are minified, before compre
 | Added to a page entry when a live component stands in a branch | 200 bytes     |
 | Added to a page entry when a root waits for a late one around it | 550 bytes   |
 | Added to a page entry when a late component needs more than one chunk, beside their addresses | 50 bytes   |
+| The script that waits for the stylesheets, in a page with both, without its hash in the policy; to be confirmed by the owner | 50 bytes |
 | `Counter` chunk ([section 4](#4-at-a-glance))                 | 300 bytes      |
 | `Tabs` chunk ([11.3](#113-tabs-loops-markers-and-delegation)) | 450 bytes      |
 
@@ -3018,6 +3022,7 @@ Decided on 2026-12-28, for a port of shadcn/ui, whose owner had authorised exten
 - **A module split for a late component.** Two components of one file met in one chunk, so a late one came with the first script when the other was there. Splitting every module would change the files of every site for nothing, so only a module of which some page starts a component late is split ([10.3](#103-load-strategies)). Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
 - **`load={{ interact: id }}`** ([10.3](#103-load-strategies)). The behaviour of a select stands on the list, which is hidden until the trigger is used, so none of the other values fits it. It replays nothing, as `"interact"`. The events are heard on the document, since the triggers of a component library stand in branches and rows that come later. The root is watched beside the trigger, or a popup that opens another way would stay dead without a word. Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
 - **No file that only passes a name on.** Where the code of a component is in a chunk that others share, its entry file held nothing but `import` and `export`. The page entry now imports the name from the chunk itself, and a table `H` names the export of the late ones. A library and dev keep the files, since their addresses are used by others. The budget `component` ([25.2](#252-site-budgets)) measures the components that have a file, as it measured only the short file before. Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
+- **The stylesheets before the first component** ([17.3](#173-page-entry)). WebKit started components without them in 877 of 7200 loads. To wait for `load` in the page entry costs every form of it more, and a stylesheet that had failed before would never report. `blocking="render"` and a module at the end of `<body>` change nothing in WebKit. The script stands last in `<body>` and not in `<head>`, where every browser would stop reading the page. Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
 - **All chunks of a late component at once** ([10.3](#103-load-strategies)). A form in a dialog had chunks five imports deep and took 2.9 s to be ready at 400 ms of latency. `modulepreload` for them would fetch them for every visitor. Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
 - **A style name in camel case is refused.** `style={{ backgroundColor: x }}` compiled and did nothing ([7.3](#73-attribute-values)). Turning it into `background-color` was the other way: it would give two spellings of each name.
 - **A `style` or a `class` without a value** is no attribute, as `title` and `data-*` have it.

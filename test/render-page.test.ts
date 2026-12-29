@@ -99,6 +99,9 @@ describe("renderPage", () => {
     assert.match(plain(page.html), /<link rel="modulepreload" href="https:\/\/cdn\.example\/x\/chunk\.js"><script type="module">import a from"https:\/\/cdn\.example\/x\/counter\.js";/);
     assert.deepEqual(page.files.map(plain), ["chunk.js", "counter.js", "logo it's.svg", "page.css"]);
     assert.deepEqual(page.files, [...page.files].sort());
+    const scripts = [...page.html.matchAll(/<script[^>]*>([^<]*)<\/script>/g)].map(([, text]) => `'sha256-${createHash("sha256").update(text ?? "").digest("base64")}'`);
+    assert.equal(scripts.length, 2);
+    assert.deepEqual(page.policy.scripts, scripts.sort());
   });
 
   test("a behaviour and an asset of the markup are among the files", async () => {

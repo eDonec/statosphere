@@ -423,7 +423,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
               file: route.file,
               expectedLayout: `${toRootPath(root, join(root, build.config.srcDir, "pages"))}/_layout.tsx`,
               preloads: [],
-              entry: src === undefined ? undefined : { src },
+              entry: src === undefined ? undefined : { src, dev: true },
             });
             if (!result.ok) throw new PageProblem(result.diagnostic);
             return result.html;
