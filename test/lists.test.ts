@@ -43,7 +43,7 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
   ["a function only a first link calls stays in the build", list("rows.filter((r) => allowed(r)).slice(n)", "const allowed = (r: Row): boolean => r.name !== label;"), [], ["allowed", "label"]],
   ["a list written with `?.` may be missing", list("shown?", "const shown = $derived(rows?.slice(n));"), ["?.map(($i)"], []],
   ["a chain after an optional one is skipped with it", list("data?.rows.slice(n)", "const data = rows.length > 0 ? { rows } : null;").replace("data?.rows.slice(n).map", "data?.rows.slice(n).map"), ["$p0?.slice(n)?.map(($i)"], []],
-  ["a chain after an optional one on the next line", list("data?.rows\n  .slice(n)\n  ", "const data = rows.length > 0 ? { rows } : null;"), ["$p0?\n  .slice(n)"], []],
+  ["a chain after an optional one on the next line", list("data?.rows\n  .slice(n)\n  ", "const data = rows.length > 0 ? { rows } : null;"), ["$p0?.slice(n)?.map(($i)"], []],
   ["a computed key after an optional chain", control("<b title={data?.labels[lang]} onClick={() => (lang = 'b')}>x</b>", "let lang = $state<'a' | 'b'>('a'); const data = globalThis.name ? { labels: { a: '1', b: '2' } } : null;"), ["$p0?.[lang]"], []],
   ["a void root written with a closing tag keeps data-p", control("").replace(/return .*;/, "return <input onClick={() => console.log(label)}></input>;").replace("Box()", "Box({ label }: { label: string })"), ["$root.dataset.p"], ["data-d"]],
   ["a control is read before a listener or a `$client` body can run", control(input, "$client(() => { n = 1; }); $effect(() => { document.title = s; });"), ["$live", "$sync();\n  addEventListener(\"pageshow\", $sync);\n  $e0.addEventListener"], []],
@@ -53,6 +53,8 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
   ["a row that is a component is found by the marker on its element", itemRow(), ["$root.querySelectorAll(\"[data-r=", "$el.hidden = !"], []],
   ["a constant in the callback of a loop", inline("{rows.map((r) => { const k = n + r.id; return <b title={String(k)}>{r.name}</b>; })}"), ["const $p0_0 = +$el.dataset.v;\n      const k = n + $p0_0;"], ["$d_"]],
   ["a constant of a loop that no client code reads is not written", inline("{rows.map((r) => { const k = n + r.id; return <b title={String(n)}>x</b>; })}"), [], ["const k"]],
+  ["a comment in a chain after an optional one", list("data?.rows // all\n  /* cut */.slice(n)", "const data = rows.length > 0 ? { rows } : null;"), ["$p0?.slice(n)?.map(($i)"], []],
+  ["a key after an optional chain on the next line", control("<b title={data?.labels /* by */\n  [lang]} onClick={() => (lang = 'b')}>x</b>", "let lang = $state<'a' | 'b'>('a'); const data = globalThis.name ? { labels: { a: '1', b: '2' } } : null;"), ["$p0?. /* by */\n  [lang]"], []],
 ];
 
 const none = "is not supported";

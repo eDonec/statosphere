@@ -183,6 +183,54 @@ describe("a context in the compiler", () => {
   });
 });
 
+// `close` of the emitter reads what each of these gives for names that nothing declares.
+describe("a provider that a reader or a fetch moves, and that assigns nothing itself", () => {
+  const parts: Readonly<Record<string, readonly [body: string, outer: string, inner: string]>> = {
+    "resource": ["const data = $resource(async () => 1, { initial: undefined as number | undefined });", "{ open }", "{ shown: data.value ?? [] }"],
+    "resource-derived": ["const data = $resource(async () => 1, { initial: 0 });\n  const all = $derived([data.value]);", "{ open }", "{ shown: { all, busy: data.loading, bad: data.error } }"],
+    "two": ["", "{ open }", "{ shown: open }"],
+    "two-made": ["", "{ open }", "{ shown: [open] }"],
+    "two-derived": ["const all = $derived([open]);", "{ open }", "{ shown: all }"],
+    "two-effect": ["$effect(() => { document.title = String(open); });", "{ open }", "{ shown: open }"],
+  };
+  const source = ([body, outer, inner]: readonly [string, string, string], around: string): string => `import type { Children } from "statosphere";
+const Outer = $context.live<{ open: boolean }>();
+const Inner = $context<{ shown: unknown }>();
+export function Root({ children }: { children: Children }) {
+  let open = $state(false);
+  ${body}
+  return <div${around}><Outer.Provider value={${outer}}><Inner.Provider value={${inner}}>{children}</Inner.Provider></Outer.Provider></div>;
+}
+export function Turn() {
+  const outer = $use(Outer);
+  return <button type="button" onClick={() => { outer.open = !outer.open; }}>{String(outer.open)}</button>;
+}
+export function Look() {
+  const inner = $use(Inner);
+  return <p title={JSON.stringify(inner.shown)} />;
+}
+export default () => <Root><Turn /><Look /></Root>;
+`;
+  const arounds = { still: "", bound: " title={String(open)}" };
+  const emitter = openEmitter("contexts-given", Object.fromEntries(Object.entries(parts).flatMap(([name, given]) => Object.entries(arounds).map(([kind, around]) => [`${name}-${kind}.tsx`, source(given, around)]))));
+  after(() => {
+    emitter.close();
+    removeSite("contexts-given");
+  });
+
+  for (const name of Object.keys(parts)) for (const kind of Object.keys(arounds)) {
+    test(`${name}, ${kind}`, () => {
+      for (const dev of [false, true]) {
+        const { client, diagnostics } = emitter.emit(`${name}-${kind}.tsx`, { pageModule: false, dev });
+        assert.deepEqual(diagnostics, []);
+        const code = client?.code ?? "";
+        if (name.startsWith("two")) assert.deepEqual([/set open\(\$v\) \{.*\$out \|= 2\b/, /if \(\$out & 2\)/, /new Set\(\[\$flush\]\)/].filter((part) => !part.test(code)), [], code);
+        else assert.ok(code.includes("$rv_data") && !code.includes("data.value"), code);
+      }
+    });
+  }
+});
+
 describe("a context in a build", () => {
   test("a page with no provider fails with SS2050 alone, whose frame is the call of $use and whose stack starts at the root layout", async () => {
     const root = copySite("contexts-missing", join(repoRoot, "fixtures", "diagnostics", "ss2050", "trigger"));
