@@ -851,7 +851,7 @@ unless an entry says it is open.
     modules, with the URL Node would give, and leaves the rest to Node. It
     saves about 30 ms of file system calls after an edit that renames 41
     modules, on Windows.
-*   **Since M15**: The same hook gives Node the file that a package of a
+*   **After M15**: The same hook gives Node the file that a package of a
     library is imported from (SPEC.md 16.1). A build of a site that uses such
     a library needs it, so it can no longer be taken out.
 
