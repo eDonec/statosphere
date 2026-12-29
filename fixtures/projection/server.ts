@@ -9,7 +9,7 @@ interface Person {
 
 const COLOURS = ["red", "green", "blue"];
 
-export function People({ people }: { people: Person[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function People({ people }: { people: Person[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let query = "";
   let by = "name";
@@ -24,7 +24,7 @@ export function People({ people }: { people: Person[] }, $ctx: RenderContext, $l
   );
 }
 
-export function Rows({ people }: { people: Person[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function Rows({ people }: { people: Person[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let down = false;
   return (
@@ -35,7 +35,7 @@ export function Rows({ people }: { people: Person[] }, $ctx: RenderContext, $loa
   );
 }
 
-export function Colours($props: unknown, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function Colours($props: unknown, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let open = false;
   let last = false;
@@ -44,7 +44,7 @@ export function Colours($props: unknown, $ctx: RenderContext, $load?: string, $d
   );
 }
 
-export function Edits({ people }: { people: Person[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function Edits({ people }: { people: Person[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let down = false;
   let edits = 0;
@@ -57,7 +57,7 @@ export function Edits({ people }: { people: Person[] }, $ctx: RenderContext, $lo
 
 const LEVELS = [{ name: "low" }, { name: "mid" }, { name: "high" }];
 
-export function Levels({ data }: { data: { tags: string[] } | null }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function Levels({ data }: { data: { tags: string[] } | null }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let from = 1;
   return (

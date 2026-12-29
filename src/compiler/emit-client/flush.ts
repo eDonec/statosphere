@@ -74,7 +74,8 @@ function isName(component: ComponentModel, source: string, { expression, held }:
 }
 
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
-  const parts = bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding)).split(valueSlot);
+  const statement = bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding));
+  const parts = statement.split(valueSlot);
   out.insert(depth);
   parts.forEach((part, at) => {
     if (at > 0) writeValue(out, component, source, binding);

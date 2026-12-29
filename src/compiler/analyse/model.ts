@@ -240,6 +240,7 @@ export interface StateVariable {
   declaration: Range;
   initialiser: Range;
   capture: number | undefined;
+  absent?: true;
 }
 
 export interface DerivedConstant {
@@ -427,6 +428,8 @@ export interface Handler {
   assignsMask: number;
   guarded: boolean;
   passive: boolean;
+  // It does nothing where no parent gives the handler it calls.
+  idle?: true;
   fired: readonly string[] | undefined;
 }
 
@@ -442,6 +445,8 @@ export interface Capture {
   pick: { each: boolean; fields: Fields } | undefined;
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
+  // A use may give no value, which is written as `null`.
+  absent?: true;
 }
 
 export interface Fields {

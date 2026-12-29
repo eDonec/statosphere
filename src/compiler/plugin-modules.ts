@@ -38,6 +38,9 @@ function nameOf(root: string, { path, namespace, suffix }: ModuleAddress): strin
 
 export const isPlainFile = ({ namespace, suffix }: ModuleAddress): boolean => namespace === "file" && suffix === "";
 
+// Where the imports of a compiled module start: the compiler adds some of its own, so there is always a folder.
+export const folderOf = (root: string, { path, namespace }: ModuleAddress, resolveDir: string | undefined): string => resolveDir ?? (namespace === "file" ? dirname(path) : root);
+
 export const placeOf = (root: string, address: ModuleAddress): string => (isPlainFile(address) ? address.path : resolve(root, nameOf(root, address)));
 
 // What esbuild calls the module in its metafile.
@@ -101,7 +104,10 @@ export function createPluginModules(root: string, session: Session, siteResolve:
       const known = modules.get(path);
       const changed = session.provide(path, script);
       if (script === undefined) modules.delete(path);
-      else modules.set(path, { ...script, address, compiled: changed || known === undefined ? holdsSyntax(session.tree(path)) : known.compiled });
+      else {
+        const compiled = changed || known === undefined ? holdsSyntax(session.tree(path)) : known.compiled;
+        modules.set(path, { ...script, address, compiled, resolveDir: script.resolveDir ?? (compiled ? root : undefined) });
+      }
       return { written: script !== undefined, changed };
     },
     typedName(path) {

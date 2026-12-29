@@ -18,7 +18,7 @@ export function Emails($props: unknown, $ctx: RenderContext, $load?: string) {
 
 const people = [{ id: "x", age: 3 }, { id: "y", age: 1 }];
 
-export function People($props: unknown, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function People($props: unknown, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let min = 0;
   return $h($k(Box, { children: $h("<button type=\"button\" data-r=\"jmko0\">Older</button><ul>", $list($ctx, $file, 789, 886, $data, 0, people, people.filter((person) => person.age > min), (person) => $row(person.id, $h("<li data-r=\"jmko1\">", $t(person.id), "</li>"))), "</ul>") }, $load, $q($ctx, "jmko", $file, [$pick(people, {"age":true}, true)], [789], $load, "", "", $data)));

@@ -18,16 +18,16 @@ function Name({ todo, strong }: { todo: Todo; strong: boolean }, $ctx: RenderCon
   return $h("<tr", $a("class", { strong }), "><td>", $t(todo.title), "</td></tr>");
 }
 
-export function Todos({ start }: { start: Todo[] }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Todos({ start }: { start: Todo[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let todos = start;
   let strong = false;
   return (
-    $h("<section", $c($ctx, "hqon", $file, [todos], [486], $load, $data), ">", $d($data, "<button type=\"button\" data-r=\"hqon0\">Turn</button><ul>", $rows($ctx, $file, 665, 720, "hqon1", todos, (todo) => $row(todo.id, $h($k(Item, { todo: todo }, undefined, ""))), $h($m([], (($file: string) => ($ctx.used($file), $h("<li><button type=\"button\"> </button></li>")))("input.tsx")))), "</ul><table><tbody>", $rows($ctx, $file, 748, 819, "hqon3", todos, (todo) => $row(todo.id, $h($k(Name, { todo: todo, strong: strong }))), $h($m([], (($file: string) => ($ctx.used($file), $h("<tr><td> </td></tr>")))("input.tsx")))), "</tbody></table>"), "</section>")
+    $h("<section", $c($ctx, "hqon", $file, [todos], [486], $load, $data), ">", $d($data, "<button type=\"button\" data-r=\"hqon0\">Turn</button><ul>", $rows($ctx, $file, 665, 720, "hqon1", todos, (todo) => $row(todo.id, $h($k(Item, { todo: todo }, undefined, ""))), $h($m([], (($file: string) => ($ctx.used($file), $h("<li><button type=\"button\"> </button></li>")))("input.tsx"))), [], false, "25:12"), "</ul><table><tbody>", $rows($ctx, $file, 748, 819, "hqon3", todos, (todo) => $row(todo.id, $h($k(Name, { todo: todo, strong: strong }))), $h($m([], (($file: string) => ($ctx.used($file), $h("<tr><td> </td></tr>")))("input.tsx"))), [], false, "26:22"), "</tbody></table>"), "</section>")
   );
 }
 
-export function Search({ all }: { all: Todo[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function Search({ all }: { all: Todo[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let query = "";
   return (

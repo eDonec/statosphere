@@ -5,6 +5,7 @@ import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
 import ss1011 from "../diagnostics/ss1011.ts";
 import {
+  booleanAttribute,
   booleanAttributes,
   decodeReferences,
   isUrlAttribute,
@@ -86,7 +87,10 @@ export interface LiveParts {
   isSettled(attribute: JsxAttribute): boolean;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   rowMark(opening: JsxTagged): readonly Piece[] | undefined;
-  passive(node: Node): boolean;
+  // The test for a use that has no root, or nothing for a component that always has one.
+  bare(node: Node): string | undefined;
+  // Whether a built row leaves the template of this list in it empty.
+  borrows(list: ClientList, site: Node): boolean;
   provided(root: Node): readonly string[];
   projection(expression: Node): [Projection, number] | undefined;
   clientList(expression: Node): ClientList | undefined;
@@ -104,6 +108,8 @@ export interface LiveParts {
   late(node: Node): boolean;
   holds(node: Node): boolean;
   fed(opening: JsxTagged): "late" | "known" | undefined;
+  // The live props of a component in a row that the first pass of the list gives a value, as the bits of `$k`.
+  sent(opening: JsxTagged): number;
   last(side: Node): number;
   markerOf(marker: number, side: Node): string;
   // Whether an element of a row has its marker in the HTML.
@@ -365,12 +371,14 @@ function contentPieces(
   const held = valueElements.has(tag) ? heldValue(opening) : undefined;
   const isWritten = (attribute: JsxAttribute): boolean => {
     const name = jsxAttributeName(attribute);
-    return !(name === "key" || name === "ref" || name === "use" || name === "load" || attribute === held || (isHandlerName(name) && (skipsHandlers || handlerAt(attributeValue(attribute)) !== undefined)));
+    return !(name === "key" || name === "ref" || name === "use" || name === "load" || (attribute === held && !isSpreadValue) || (isHandlerName(name) && (skipsHandlers || handlerAt(attributeValue(attribute)) !== undefined)));
   };
   const { properties } = opening.attributes;
   const spread = properties.find(isJsxSpreadAttribute);
   const own = properties.slice(properties.findLastIndex(isJsxSpreadAttribute) + 1).filter(isJsxAttribute);
-  const takesChildren = spread !== undefined && children.length === 0;
+  const isOverSpread = held !== undefined && own.includes(held);
+  const isSpreadValue = spread !== undefined && valueElements.has(tag) && !isOverSpread;
+  const takesChildren = spread !== undefined && (children.length === 0 || isSpreadValue);
   const written: Piece[] = takesChildren ? [] : pieces;
   if (spread !== undefined) {
     const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || property === use || isWritten(property));
@@ -385,7 +393,7 @@ function contentPieces(
     if (later.length > 0) uses.push(() => writeLater(e, later));
     if (takesChildren) {
       written.push(writeGiven, () => {
-        const entries = [...ownEntries(e, e.live?.island(opening) === true, held, e.headTargets.some(({ element }) => element === node)), ...uses];
+        const entries = [...ownEntries(e, e.live?.island(opening) === true, isOverSpread ? held : undefined, children, e.headTargets.some(({ element }) => element === node)), ...uses];
         if (entries.length === 0) e.out.insert("undefined");
         else writeEntries(e, entries);
       });
@@ -495,7 +503,7 @@ function rawTextPieces(e: ServerEmit, tag: string, children: readonly Child[], p
 }
 
 function constantAttribute(name: string, value: string | true): string {
-  if (booleanAttributes.has(name)) return value === true || value !== "" ? ` ${name}` : "";
+  if (booleanAttributes.has(name)) return booleanAttribute(name, value);
   if (value === true) return writesFalse(name) ? ` ${name}="true"` : ` ${name}=""`;
   return ` ${name}="${escapeConstant(value, true)}"`;
 }
@@ -526,7 +534,7 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
 }
 
 // What goes with the children `$w` finds in the object.
-function ownEntries(e: ServerEmit, island: boolean, held: JsxAttribute | undefined, isHead: boolean): (() => void)[] {
+function ownEntries(e: ServerEmit, island: boolean, held: JsxAttribute | undefined, children: readonly Child[], isHead: boolean): (() => void)[] {
   const value = held?.initializer !== undefined && isJsxExpression(held.initializer) ? held.initializer.expression : undefined;
   const isLeftOut = e.side === "off" && value !== undefined && e.live?.isBinding(value) === true;
   const entries: (() => void)[] = [];
@@ -536,6 +544,14 @@ function ownEntries(e: ServerEmit, island: boolean, held: JsxAttribute | undefin
     entries.push(() => {
       e.out.insert("value: ");
       writeValue(e, held);
+    });
+  }
+  if (children.length > 0) {
+    entries.push(() => {
+      const inner: Piece[] = [];
+      childrenPieces(e, children, inner, undefined);
+      e.out.insert("children: ");
+      writeCall(e, "$h", inner);
     });
   }
   return entries;
@@ -714,10 +730,12 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     if (typeof piece === "string") e.out.insert(literal(piece));
     else piece();
   });
-  const fed = fedText(e, opening);
+  const sent = e.side === "off" ? 0 : (e.live?.sent(opening) ?? 0);
+  const fed = fedText(e, opening) ?? (sent === 0 ? undefined : "undefined");
   if (fed !== undefined) {
     const given = own !== undefined || core !== undefined ? 2 : load !== undefined ? 1 : 0;
     e.out.insert(`${", undefined".repeat(2 - given)}, ${fed}`);
+    if (sent !== 0) e.out.insert(`, $load ? undefined : ${sent}`);
   }
   e.out.insert(")");
 }

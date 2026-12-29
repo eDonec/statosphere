@@ -1,6 +1,6 @@
 import { $a, $c, $d, $h, $island, $k, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
-export function Events({ label }: { label: string }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Events({ label }: { label: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let n = 0;
   let last = "none";

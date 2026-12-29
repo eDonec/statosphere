@@ -1,8 +1,8 @@
 import { branchForm } from "../analyse/branches.ts";
 import { resultOf } from "../analyse/lists.ts";
 import type { ClientList, Projection } from "../analyse/model.ts";
-import { type ArrowFunction, type CallExpression, type FunctionExpression, type Node, type PropertyAccessExpression, unwrapAll } from "../ts/nodes.ts";
-import { emitJsx, guardOf, literal, type JsxNode, type ServerEmit, type SideState } from "./jsx.ts";
+import { type ArrowFunction, type CallExpression, type FunctionExpression, isHostTag, isJsxAttribute, isJsxElement, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, type PropertyAccessExpression, unwrapAll, walk } from "../ts/nodes.ts";
+import { emitJsx, guardOf, literal, positionOf, type JsxNode, type ServerEmit, type SideState } from "./jsx.ts";
 
 function writeShown(e: ServerEmit, site: CallExpression): void {
   if (e.side === "off") e.out.insert("null");
@@ -14,10 +14,15 @@ function writeShown(e: ServerEmit, site: CallExpression): void {
   }
 }
 
+function orNothing(e: ServerEmit, site: Node): string {
+  const bare = e.live?.bare(site);
+  return bare === undefined ? "" : `${bare} ? undefined : `;
+}
+
 export function writeList(e: ServerEmit, expression: Node, { source }: Projection, slot: number): void {
   const site = unwrapAll(expression) as CallExpression;
   e.helpers.add("$list");
-  e.out.insert(`$list($ctx, $file, ${site.getStart()}, ${site.end}, $data, ${slot}, `);
+  e.out.insert(`$list($ctx, $file, ${site.getStart()}, ${site.end}, ${orNothing(e, site)}$data, ${slot}, `);
   e.out.copy(source.start, source.end);
   e.out.insert(", ");
   writeShown(e, site);
@@ -33,6 +38,22 @@ function inSide(e: ServerEmit, side: SideState, write: () => void): void {
   e.side = outer;
 }
 
+// The components a node of the row stands in, the nearest first, each with the prop that holds it, after its place in the file.
+function takersOf(site: Node, start: number): string {
+  let node: Node = site;
+  walk(site, (inner) => {
+    if (inner.getStart() === start) node = inner;
+    return start < inner.pos || inner.end <= start ? false : undefined;
+  });
+  const found: string[] = [];
+  for (let inner = node; inner !== site; inner = inner.parent) {
+    const { parent } = inner;
+    if (isJsxElement(parent) && inner !== parent.openingElement && !isHostTag(parent.openingElement)) found.push(`\`children\` of \`<${jsxTagName(parent.openingElement)}>\``);
+    else if (isJsxAttribute(parent) && !isHostTag(parent.parent.parent as JsxTagged)) found.push(`\`${jsxAttributeName(parent)}\` of \`<${jsxTagName(parent.parent.parent as JsxTagged)}>\``);
+  }
+  return `${JSON.parse(positionOf(node))}\n${found.join(", in ")}`;
+}
+
 export function writeRows(e: ServerEmit, expression: Node, list: ClientList): void {
   const site = unwrapAll(expression) as CallExpression;
   e.helpers.add("$rows");
@@ -42,10 +63,16 @@ export function writeRows(e: ServerEmit, expression: Node, list: ClientList): vo
   const callback = unwrapAll(site.arguments[0] as Node) as ArrowFunction | FunctionExpression;
   inSide(e, "on", () => e.emitNode(callback));
   e.out.insert(", ");
+  if (e.side !== "off" && e.live?.borrows(list, site) === true) {
+    e.helpers.add("$h");
+    e.out.insert("$h())");
+    return;
+  }
   const outer = e.skeleton;
   e.skeleton = true;
   const result = resultOf(callback) as Node;
   const rows = list.shapes.length === 0 ? [unwrapAll(result) as JsxNode] : (branchForm(result)?.sides ?? []);
+  e.out.insert(orNothing(e, site));
   if (rows.length > 1) e.out.insert("[");
   rows.forEach((row, at) => {
     if (at > 0) e.out.insert(", ");
@@ -55,10 +82,12 @@ export function writeRows(e: ServerEmit, expression: Node, list: ClientList): vo
   e.skeleton = outer;
   const forms = [list, ...list.shapes];
   const once = forms.filter(({ places }) => places).flatMap(({ elements, conditionals, lists, root }) => {
-    const sides = conditionals.flatMap((conditional) => conditional.sides.map(({ marker }) => marker));
-    return [...elements.map(({ marker }) => marker).filter((marker) => marker !== root), ...lists.map(({ marker }) => marker)].filter((marker) => sides.includes(marker) || lists.some((inner) => inner.marker === marker) || e.live?.isMarked(marker, site));
+    const sides = conditionals.flatMap((conditional) => conditional.sides.map(({ marker }) => ({ marker, start: conditional.site.start })));
+    const given = [...elements.filter(({ marker }) => marker !== root && !sides.some((side) => side.marker === marker) && e.live?.isMarked(marker, site)).map(({ marker, opening }) => ({ marker, start: opening.start })), ...sides, ...lists.map((inner) => ({ marker: inner.marker, start: inner.site.start }))];
+    return given.sort((one, other) => one.marker - other.marker);
   });
   const ids = forms.some((form) => form.ids);
-  if (once.length > 0 || ids) e.out.insert(`, [${once.map((marker) => literal(e.live?.markerOf(marker, site) ?? "")).join(", ")}]${ids ? ", true" : ""}`);
+  const holds = rows.some((row) => jsxOpenings(row).some((opening) => !isHostTag(opening)));
+  if (once.length > 0 || ids || holds) e.out.insert(`, [${once.map(({ marker, start }) => `[${literal(e.live?.markerOf(marker, site) ?? "")}, ${literal(takersOf(site, start))}]`).join(", ")}], ${ids}, ${positionOf(site)}`);
   e.out.insert(")");
 }

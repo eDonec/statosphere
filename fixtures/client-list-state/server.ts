@@ -15,7 +15,7 @@ function Money({ cents, note = "" }: { cents: number; note?: string }, $ctx: Ren
   );
 }
 
-function Note({ name, start = 0 }: { name: string; start?: number }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
+function Note({ name, start = 0 }: { name: string; start?: number }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let open = false;
   let count = start;
@@ -36,14 +36,14 @@ const Like = ($props: unknown, $ctx: RenderContext, $load?: string, $own?: strin
   );
 };
 
-export function Lines({ first }: { first: Line[] }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Lines({ first }: { first: Line[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let lines = first;
   const total = lines.reduce((sum, { cents }) => sum + cents, 0);
   return (
     $h("<div", $c($ctx, "trre", $file, [lines], [1093], $load, $data), ">", $d($data, "<button type=\"button\" data-r=\"trre0\">Turn</button><ul>", $rows($ctx, $file, 1321, 1510, "trre1", lines, (line) => (
           $row(line.id, $h("<li>", $m([" data-r=\"trre2\""], $k(Money, { cents: line.cents, note: "each" })), $m([" data-r=\"trre3\""], $k(Note, { name: line.name }, undefined, "")), $m([" data-r=\"trre4\""], $k(Like, {}, undefined, "")), "</li>"))
-        ), $h("<li>", $m([" data-r=\"trre2\""], (($file: string) => ($ctx.used($file), $h("<span class=\"money\"><data> </data></span>")))("input.tsx")), $m([" data-r=\"trre3\""], (($file: string) => ($ctx.used($file), $h("<div class=\"note\"><button type=\"button\"> </button><button type=\"button\">Add</button><p> </p></div>")))("input.tsx")), $m([" data-r=\"trre4\""], (($file: string) => ($ctx.used($file), $h("<button type=\"button\"> </button>")))("input.tsx")), "</li>")), "</ul>", $k(Money, { cents: total }, undefined, " data-o=\"trre5\"")), "</div>")
+        ), $h("<li>", $m([" data-r=\"trre2\""], (($file: string) => ($ctx.used($file), $h("<span class=\"money\"><data> </data></span>")))("input.tsx")), $m([" data-r=\"trre3\""], (($file: string) => ($ctx.used($file), $h("<div class=\"note\"><button type=\"button\"> </button><button type=\"button\">Add</button><p> </p></div>")))("input.tsx")), $m([" data-r=\"trre4\""], (($file: string) => ($ctx.used($file), $h("<button type=\"button\"> </button>")))("input.tsx")), "</li>"), [], false, "55:10"), "</ul>", $k(Money, { cents: total }, undefined, " data-o=\"trre5\"")), "</div>")
   );
 }
 

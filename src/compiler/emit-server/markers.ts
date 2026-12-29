@@ -61,11 +61,13 @@ export function markerParts(
 }
 
 export function ownTest(component: ComponentModel): string {
+  if (component.passive && component.inRows) return "!$own ? $own : ";
   if (component.passive) return "$own === undefined ? undefined : ";
   return component.inRows ? '$own === "" ? "" : ' : "";
 }
 
-function unmarkedTest(component: ComponentModel): string | undefined {
+export function unmarkedTest(component: ComponentModel): string | undefined {
+  if (component.passive && component.inRows) return "!$own";
   if (component.passive) return "$own === undefined";
   return component.inRows ? '$own === ""' : undefined;
 }
@@ -80,7 +82,7 @@ function unless(out: Splice, test: string, part: Piece): Piece {
 
 // A component that is only given handlers or live props is no root where it is given none.
 export function rootTest(component: ComponentModel): string {
-  return unmarkedTest(component)?.replace("===", "!==") ?? "true";
+  return unmarkedTest(component)?.replace(/^!|===/, (test) => (test === "!" ? "!!" : "!==")) ?? "true";
 }
 
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
@@ -109,6 +111,10 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
   out.insert(")");
 }
 
+export const maxSent = 28;
+// Not the first bit, which `true` has.
+export const sentBit = (slot: number): number => 2 << slot;
+
 function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel, source: string, helper: "$c" | "$q"): void {
   const captures = component.captures.filter((capture) => capture.scope === "instance").sort((a, b) => a.slot - b.slot);
   out.insert(`${helper}($ctx, ${literal(component.id)}, $file, [`);
@@ -116,9 +122,13 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
     if (index > 0) out.insert(", ");
     const state = component.states.find((s) => s.capture === capture.slot);
     const held = state && component.bindings.find((binding) => binding.held?.local === state.local)?.held;
+    const absent = capture.absent === true ? " ?? null" : "";
     if (held !== undefined && source.slice(capture.expression.start, capture.expression.end) !== held.text) out.insert(`${held.text} ?? null`);
-    else if (state !== undefined && component.starts.includes(state)) out.insert(`$got ? [${state.name}] : null`, capture.expression.start);
-    else if (state !== undefined) out.insert(state.name, capture.expression.start);
+    else if (state !== undefined && component.starts.includes(state)) out.insert(`$got ? [${state.name}${absent}] : null`, capture.expression.start);
+    else if (state !== undefined) {
+      const sent = component.late ? component.receives.findIndex((received) => received.state === state) : -1;
+      out.insert(`${sent < 0 || sent > maxSent ? "" : `$got & ${sentBit(sent)} ? null : `}${state.name}${absent}`, capture.expression.start);
+    }
     else writeCapture(out, helpers, source, capture);
   });
   out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" || component.island === "late" ? "" : ", $data"}`);

@@ -144,6 +144,7 @@ export function createServerGraph(
     record,
     models,
     ids,
+    ...(config.library === undefined ? { runsIn: store.dir } : {}),
     ...(dev === undefined ? {} : { dev: true, cache: dev.cache, siblings: dev.siblings }),
   };
   const plugin = statoPlugin(pluginOptions);
