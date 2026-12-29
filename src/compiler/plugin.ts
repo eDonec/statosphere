@@ -21,7 +21,7 @@ import { emitPart, partPrefix } from "./emit-client/parts.ts";
 import { type ClientModule, hasVariant, setupReexports } from "./reexports.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, folderOf, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
-import { Asking, isAskedAgain, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
+import { Asking, isAskedAgain, OfPart, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
 import { type Aliases, aliasesOf } from "./aliases.ts";
 import { importedFrom, packageNameOf } from "./package-from.ts";
 import { forgetPackages, isOutside, modulePath, onlyTheSiteHas, packageFolderOf, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
@@ -973,21 +973,28 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return writtenAt(file) === undefined ? { path: resolve(root, file), suffix: `${partSuffix}${name}` } : { path: `written-part/${file}#${name}`, namespace: "stato" };
   });
 
-  const ownAt = (file: string, name: string) => ({ path: resolve(root, file), suffix: `${ownSuffix}${name}` });
+  // esbuild keeps what the first import of a module says of its side effects, so every way to a module gives the answer of esbuild.
+  const effects = new Map<string, Promise<boolean>>();
+  build.onStart(() => effects.clear());
+  const fileAt = async (file: string, suffix?: string) => {
+    const path = resolve(root, file);
+    const asked = effects.get(path) ?? build.resolve(path, { kind: "import-statement", resolveDir: root, pluginData: new Asking(undefined) }).then(({ sideEffects }) => sideEffects);
+    effects.set(path, asked);
+    return { path, sideEffects: await asked, ...(suffix === undefined ? {} : { suffix }) };
+  };
+  const ownAt = (file: string, name: string) => fileAt(file, `${ownSuffix}${name}`);
   build.onResolve({ filter: /^stato:own\/.*#/ }, ({ path }) => {
     const [file = "", name = ""] = path.slice(ownPrefix.length).split("#");
     return ownAt(file, name);
   });
 
-  build.onResolve({ filter: /^stato:core\// }, ({ path }) => {
+  build.onResolve({ filter: /^stato:core\// }, async ({ path }) => {
     const [file = "", name = ""] = path.slice(corePrefix.length).split("#");
-    return writtenAt(file) ?? (splitNames(file) === undefined ? { path: resolve(root, file) } : ownAt(file, name));
+    return writtenAt(file) ?? (splitNames(file) === undefined ? fileAt(file) : ownAt(file, name));
   });
 
-  const partReads = new Map<string, Set<string>>();
   const storeModules = new Map<string, Analysis | undefined>();
   build.onStart(() => {
-    partReads.clear();
     storeModules.clear();
   });
   const analyseStores = (file: string, path: string): Analysis | undefined => {
@@ -1002,13 +1009,12 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return analysis.diagnostics.some(({ severity }) => severity === "error") ? undefined : analysis;
   };
 
-  const partOf = (path: string, part: string, resolveDir: string): OnLoadResult => {
+  const partOf = (path: string, part: string, resolveDir: string, pluginData?: unknown): OnLoadResult => {
     const file = toRootPath(root, path);
     const whole = options.models().get(file);
     const { hideable, filled, heard } = whole?.model.components.find(({ name }) => name === part) ?? {};
     const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable, filled, heard });
     options.diagnostics.push(...diagnostics);
-    partReads.set(file, new Set([...(partReads.get(file) ?? []), ...model.clientReads]));
     if (diagnostics.some(({ severity }) => severity === "error")) return stub(part);
     const url = options.plainUrls ? undefined : model.components.flatMap(({ lists }) => lists).flatMap(({ bindings }) => bindings).find(({ target }) => target.kind === "url");
     if (url !== undefined) {
@@ -1024,13 +1030,13 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       return stub(part);
     }
     const { code, ranges } = emitPart({ sourceText: source, model });
-    return { contents: options.sourceMaps === true ? withSourceMap(basename(path), source, code, ranges) : code, loader: "ts", resolveDir };
+    return { contents: options.sourceMaps === true ? withSourceMap(basename(path), source, code, ranges) : code, loader: "ts", resolveDir, pluginData: new OfPart(pluginData, model.clientReads) };
   };
 
   build.onLoad({ filter: /^written-part\//, namespace: "stato" }, (args) => {
     const [file = "", part = ""] = args.path.slice("written-part/".length).split("#");
     const from = options.models().get(file)?.written;
-    return { ...partOf(resolve(root, file), part, from?.resolveDir ?? root), pluginData: from?.pluginData };
+    return partOf(resolve(root, file), part, from?.resolveDir ?? root, from?.pluginData);
   });
 
   const wholeOf = (path: string, resolveDir: string, own?: string): OnLoadResult | undefined => {
@@ -1065,8 +1071,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       if (!session.provides(path) && (namespace !== "file" || !isSiteModule(path))) return undefined;
       const file = toRootPath(root, path);
       const analysis = options.models().get(file) ?? analyseStores(file, path);
-      const model = analysis && { ...analysis.model, clientReads: [...analysis.model.clientReads, ...(partReads.get(file) ?? [])] };
-      return { file, tree: session.tree(path), model, resolveDir: analysis?.written?.resolveDir ?? (namespace === "file" ? dirname(path) : undefined), pluginData: analysis?.written?.pluginData };
+      return { file, tree: session.tree(path), model: analysis?.model, resolveDir: analysis?.written?.resolveDir ?? (namespace === "file" ? dirname(path) : undefined), pluginData: analysis?.written?.pluginData };
     },
   });
 
