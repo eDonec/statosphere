@@ -5,6 +5,10 @@ import ss1141 from "../diagnostics/ss1141.ts";
 import {
   attributeValue,
   calledTags,
+  groups,
+  renamed,
+  type Renaming,
+  slotUses,
   type BindingElement,
   type ComponentFunction,
   type Expression,
@@ -47,7 +51,7 @@ import { failNames, isFailedTag } from "./failed.ts";
 import { attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
 import { fieldPlace, type SharedFact, splitFollowed } from "./facts.ts";
-import type { Binding, StateVariable } from "./model.ts";
+import type { Binding, Mix, StateVariable } from "./model.ts";
 import { type Follow, isReached } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
 import type { Type } from "../ts/queries.ts";
@@ -405,23 +409,44 @@ export function checkLiveProps(work: Work, names: Names): void {
 export interface PassSyntax {
   hidden: number | undefined;
   attributes: readonly (JsxAttribute | StateVariable | undefined)[];
+  mixes?: readonly (Mix | undefined)[] | undefined;
+  reads?: number;
 }
 
 export const isState = (entry: JsxAttribute | StateVariable | undefined): entry is StateVariable => entry !== undefined && "bit" in entry;
 
+// The state of the attributes that a given element has of its own, by their names, where a `<Slot>` writes it.
+export function ownOf(component: ComponentWork, opening: JsxTagged): HeldProps | undefined {
+  const value = slotUses.get(opening)?.value;
+  const spread = value === undefined ? undefined : opening.attributes.properties.find((one) => isJsxSpreadAttribute(one) && one.expression === value);
+  return spread === undefined ? undefined : heldBy(component, spread);
+}
+
+export const mixOf = (name: string, { local }: StateVariable, value?: string): Mix => {
+  const join = name === "class" ? " " : name === "style" ? ";" : undefined;
+  return { own: local as string, ...(join !== undefined && { join }), ...(value !== undefined && { value }) };
+};
+
 export interface HeldProps {
   spread: JsxSpreadAttribute;
   base: string;
+  // By the name that the spread gives them.
   states: ReadonlyMap<string, StateVariable>;
   handlers: readonly string[];
+  rename: Renaming | undefined;
 }
 
 export function heldBy(component: ComponentWork, spread: Node): HeldProps | undefined {
   const base = isJsxSpreadAttribute(spread) ? propsBase(spread.expression) : undefined;
   if (base === undefined || !isJsxSpreadAttribute(spread) || base.of !== component.fn) return undefined;
-  const states = component.receives.flatMap(({ prop, state }) => (prop === undefined || state === undefined || base.except.includes(prop) ? [] : [[prop, state] as const]));
-  const handlers = component.takes.map(({ prop }) => prop).filter((prop) => !base.except.includes(prop));
-  return { spread, base: base.name, states: new Map(states), handlers };
+  const { rename } = base;
+  const handed = (prop: string): string[] => {
+    const name = base.except.includes(prop) ? undefined : renamed(prop, rename);
+    return name === undefined ? [] : [name];
+  };
+  const states = component.receives.flatMap(({ prop, state }) => (prop === undefined || state === undefined ? [] : handed(prop).map((name) => [name, state] as const)));
+  const handlers = component.takes.flatMap(({ prop }) => handed(prop));
+  return { spread, base: base.name, states: new Map(states), handlers, rename };
 }
 
 export function refuseUnknownTag(work: Work, at: Node, opening: JsxTagged, what: "A handler passed to" | "State passed to"): never {
@@ -440,7 +465,10 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
   const attributes = opening.attributes.properties.filter(isJsxAttribute);
   const reading = attributes.filter(reads);
   const spreads = opening.attributes.properties.filter(isJsxSpreadAttribute);
-  const held = spreads.map((spread) => heldBy(component, spread)).find((found) => found !== undefined && found.states.size > 0);
+  const all = spreads.flatMap((spread) => heldBy(component, spread) ?? []);
+  const held = all.find((found) => found.states.size > 0);
+  const own = ownOf(component, opening)?.states;
+  const others = all.filter(({ spread }) => slotUses.get(opening)?.value !== spread.expression);
   const first = reading[0] ?? held?.spread;
   if (first === undefined) return undefined;
   const tag = jsxTagName(opening);
@@ -451,7 +479,7 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
   }
   const fact = factOf(work, opening);
   if (fact === undefined) return refuseUnknownTag(work, first, opening, "State passed to");
-  const other = spreads.find((spread) => spreads.length > 1 || propsBase(spread.expression) === undefined);
+  const other = spreads.find((spread) => propsBase(spread.expression) === undefined || (spreads.length > 1 && spreads.every(({ expression }) => !groups.has(expression))));
   if (other !== undefined) {
     refuse(
       work,
@@ -491,8 +519,14 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
       if (written !== undefined) checkBefore(work, component, written, spreads);
       const value = written === undefined ? undefined : attributeValue(written);
       if (value !== undefined) component.syntax.passed.set(value, `prop \`${name}\` of \`<${tag}>\``);
-      return written ?? held?.states.get(name);
+      return written ?? others.map(({ states }) => states.get(name)).find((state) => state !== undefined) ?? own?.get(name);
     }),
+    mixes: own === undefined ? undefined : fact.live.map((name) => {
+      const state = own.get(name);
+      const isBoth = attributes.some((attribute) => jsxAttributeName(attribute) === name) || others.some(({ states }) => states.has(name));
+      return state === undefined || !isBoth ? undefined : mixOf(name, state);
+    }),
+    reads: own === undefined ? 0 : fact.live.reduce((mask, name) => mask | (1 << (own.get(name)?.bit ?? 31)), 0) & ~(1 << 31),
   };
 }
 
@@ -529,7 +563,7 @@ function isPassedOn(names: Names, node: Node): boolean {
 
 // A spread of the props wins over what is written before it, and only the build knows what it holds.
 export function checkBefore(work: Work, component: ComponentWork, attribute: JsxAttribute, spreads: readonly JsxSpreadAttribute[]): void {
-  const later = spreads.find((spread) => spread.getStart() > attribute.getStart() && propsBase(spread.expression)?.except.includes(jsxAttributeName(attribute)) !== true);
+  const later = spreads.find((spread) => spread.getStart() > attribute.getStart() && slotUses.get(spread.parent.parent)?.value !== spread.expression && propsBase(spread.expression)?.except.includes(jsxAttributeName(attribute)) !== true);
   if (later !== undefined) {
     refuse(
       work,

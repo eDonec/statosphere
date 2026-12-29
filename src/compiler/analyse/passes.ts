@@ -52,6 +52,10 @@ import {
   optionalPropAt,
   mayBeUntold,
   propsBase,
+  renamed,
+  type Renaming,
+  slotUses,
+  sourceName,
   providedContext,
   providedElement,
   rootLeaves,
@@ -66,10 +70,11 @@ import {
   valueImports,
   walk,
 } from "../ts/nodes.ts";
+import type { GivenPlace } from "../ts/elements.ts";
 import { isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
 import { consumedBy, type ContextRead, type Fact, fieldRead, handlerImports, isFunctionAt, livenessOf, statePlace, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
-import { type Hand, type Held, type HeldValues, handsOf, heldBy, isEmpty, isHeldTag, type Named, propsNeeded } from "./forms.ts";
+import { type Hand, type Held, type HeldValues, giftsOf, handsOf, heldBy, isEmpty, isHeldTag, type Named, propsNeeded } from "./forms.ts";
 import { links } from "./lists.ts";
 import { keepsInstance, rowRoot } from "./parts.ts";
 import { isWholeUse, takesUnnamed } from "./rows.ts";
@@ -127,6 +132,7 @@ export interface Pass {
   alone?: string;
   // A spread of the props, which passes on every name but these.
   except?: readonly string[];
+  rename?: Renaming;
 }
 
 interface Called {
@@ -263,6 +269,9 @@ export interface ModulePasses {
   // What the text of each component says of its tags that are held in a name, and what each gives to such a tag of another. JSX outside every component is under "".
   held: ReadonlyMap<string, ReadonlyMap<string, Held>>;
   hands: ReadonlyMap<string, readonly Hand[]>;
+  // The props of each component that hold the element of a `<Slot>`, and the uses that give markup to a prop.
+  slotted: ReadonlyMap<string, readonly string[]>;
+  gifts: ReadonlyMap<string, readonly Hand[]>;
   // Those whose result is a provider that holds more than one host element.
   rootless: ReadonlyMap<string, LiveUse>;
   components: ReadonlyMap<string, readonly Pass[]>;
@@ -563,6 +572,46 @@ function holdersOf(fn: ComponentFunction, node: Node): readonly Identifier[] {
   return callee !== undefined && isPropertyAccessExpression(callee) && ["push", "unshift"].includes(callee.name.text) ? identifiersIn(callee.expression) : [];
 }
 
+// The uses whose prop reaches a `<Slot>` in some component, by their module: each may give an element, or hand on what holds one.
+export function givenPlaces(modules: ReadonlyMap<string, ModulePasses>, find: Find, tags: SiteTags): ReadonlyMap<string, readonly GivenPlace[]> {
+  const found = new Map<string, Map<string, GivenPlace>>();
+  if ([...modules.values()].every(({ slotted }) => slotted.size === 0)) return new Map();
+  const wanted = new Map<string, Set<string>>();
+  const want = (key: string, prop: string): boolean => {
+    const known = wanted.get(key) ?? new Set<string>();
+    if (known.has(prop) || prop.includes(".")) return false;
+    wanted.set(key, known.add(prop));
+    return true;
+  };
+  for (const [file, { slotted }] of modules) for (const [name, props] of slotted) for (const prop of props) want(`${file}\n${name}`, prop);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const [file, { hands, gifts }] of modules) {
+      for (const [name, given] of [...hands, ...gifts]) {
+        for (const { to, prop, held, at, except, rename } of given) {
+          const values = ("local" in to ? tags.get(file)?.get(name)?.get(to.local) : undefined) ?? resolveNamed(modules, find, file, to);
+          for (const target of values.filter(isComponent)) {
+            const asked = wanted.get(`${target.file}\n${target.name}`);
+            if (asked === undefined) continue;
+            if (except !== undefined) {
+              for (const one of asked) {
+                const source = sourceName(one, rename);
+                if (source !== undefined && !except.includes(source) && want(`${file}\n${name}`, source)) changed = true;
+              }
+              continue;
+            }
+            if (!asked.has(prop)) continue;
+            const places = found.get(file) ?? new Map<string, GivenPlace>();
+            found.set(file, places.set(`${at}\n${prop}`, { at, prop }));
+            for (const source of held.props) if (want(`${file}\n${name}`, source)) changed = true;
+          }
+        }
+      }
+    }
+  }
+  return new Map([...found].map(([file, places]) => [file, [...places.values()]]));
+}
+
 // None for a tag that is no component of the site, and undefined for one the compiler cannot tell.
 function targetsOf(tree: SourceFile, fn: ComponentFunction | undefined, opening: JsxTagged): readonly (Target | undefined)[] {
   const tag = jsxTagName(opening);
@@ -799,7 +848,9 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
     for (const attribute of opening.attributes.properties) {
       if (isJsxSpreadAttribute(attribute)) {
         const base = propsBase(attribute.expression);
-        if (base !== undefined) found.push({ ...on, prop: "", place: placeOf(tree, file, opening, `{...${base.name}}`), value: [], row: rowOf(), except: [...base.except, ...on.given] });
+        if (base === undefined) continue;
+        const { from, to } = base.rename ?? {};
+        found.push({ ...on, prop: "", place: placeOf(tree, file, opening, from === undefined ? `{...${base.name}}` : `of={${from}}`), value: [], row: rowOf(), except: [...base.except, ...(from === undefined && to === undefined ? on.given : [])], ...(base.rename !== undefined && { rename: base.rename }) });
         continue;
       }
       if (!isJsxAttribute(attribute)) continue;
@@ -852,6 +903,8 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
   const loose: (Target | undefined)[] = [];
   const held = new Map<string, Map<string, Held>>();
   const hands = new Map<string, Hand[]>();
+  const slotted = new Map<string, string[]>();
+  const gifts = new Map<string, Hand[]>();
   for (const opening of jsxOpenings(tree)) {
     if (isHostTag(opening)) continue;
     let fn: Node | undefined = opening.parent;
@@ -859,13 +912,17 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     const within = fn === undefined ? "" : (functionNameOf(fn as ComponentFunction) ?? "default");
     const handed = handsOf(tree, opening);
     if (handed.length > 0) hands.set(within, [...(hands.get(within) ?? []), ...handed]);
+    const given = giftsOf(tree, opening);
+    if (given.length > 0) gifts.set(within, [...(gifts.get(within) ?? []), ...given]);
+    const element = slotUses.get(opening)?.prop;
+    if (element !== undefined) slotted.set(within, [...(slotted.get(within) ?? []), element]);
     if (fn !== undefined && isHeldTag(tree, opening)) held.set(within, (held.get(within) ?? new Map<string, Held>()).set(jsxTagName(opening), heldBy(tree, opening.tagName)));
     if (fn === undefined) {
       loose.push(...targetsOf(tree, undefined, opening));
       continue;
     }
     placing.set(fn as ComponentFunction, [...(placing.get(fn as ComponentFunction) ?? []), opening]);
-    if (!isIdentifier(opening.tagName) || opening.attributes.properties.length === 0) continue;
+    if ((!isIdentifier(opening.tagName) && !slotUses.has(opening)) || opening.attributes.properties.length === 0) continue;
     const known = openings.get(fn as ComponentFunction);
     if (known === undefined) openings.set(fn as ComponentFunction, [opening]);
     else known.push(opening);
@@ -925,7 +982,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { ...rootsOf(tree), placed: [...placedFunctions(tree).values()], components, asks, leads: [...leads], takes, tucks, slots, uses, traits, controls, provides, held, hands, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports], doubts: doubtsOf(tree) };
+  return { ...rootsOf(tree), placed: [...placedFunctions(tree).values()], components, asks, leads: [...leads], takes, tucks, slots, uses, traits, controls, provides, held, hands, slotted, gifts, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports], doubts: doubtsOf(tree) };
 }
 
 const isDoubt = (value: Node | undefined): boolean => value !== undefined && mayBeUntold(value);
@@ -981,7 +1038,7 @@ function followTags(modules: ReadonlyMap<string, ModulePasses>, find: Find, unkn
     for (const [file, module] of modules) {
       for (const [name, hands] of module.hands) {
         const key = `${file}\n${name}`;
-        for (const { to, prop, held, except } of hands) {
+        for (const { to, prop, held, except, rename } of hands) {
           const tag = "local" in to ? module.held.get(name)?.get(to.local) : undefined;
           const targets = (tag === undefined ? resolve(file, to) : [...own(file, tag), ...passed(key, tag)]).filter(isComponent).map((target) => `${target.file}\n${target.name}`);
           for (const target of targets) {
@@ -990,7 +1047,10 @@ function followTags(modules: ReadonlyMap<string, ModulePasses>, find: Find, unkn
               if (candidates.length === 0 && held.props.length === 0) unread.add(`${target}\n${prop}`);
               add(target, prop, candidates);
             }
-            else for (const [handed, candidates] of [...(given.get(key) ?? [])]) if (!except.includes(handed)) add(target, handed, [...candidates.values()]);
+            else for (const [handed, candidates] of [...(given.get(key) ?? [])]) {
+              const name = except.includes(handed) ? undefined : renamed(handed, rename);
+              if (name !== undefined) add(target, name, [...candidates.values()]);
+            }
           }
         }
       }
@@ -1027,9 +1087,12 @@ function followTogether(modules: ReadonlyMap<string, ModulePasses>, find: Find, 
       const known = new Set(needs.get(key));
       for (const { hands, targets } of found) {
         for (const wanted of targets.flatMap((target) => needs.get(target) ?? [])) {
-          for (const { prop, held, except } of hands) {
+          for (const { prop, held, except, rename } of hands) {
             if (except === undefined && wanted.has(prop)) for (const read of held.props) known.add(read);
-            else if (except !== undefined) for (const read of wanted) if (!except.includes(read)) known.add(read);
+            else if (except !== undefined) for (const read of wanted) {
+              const name = sourceName(read, rename);
+              if (name !== undefined && !except.includes(name)) known.add(name);
+            }
           }
         }
       }
@@ -1259,6 +1322,21 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     live.set(key, props.set(prop, { ...(isKnown ? known : follow), given, settled }));
     return true;
   };
+  // The names that some use gives a component in its text, by way of the spreads that hand them on. `title.render` is one of a given element.
+  const owned = new Map<string, Set<string>>();
+  if ([...modules.values()].some(({ slotted }) => slotted.size > 0)) for (let changed = true; changed; ) {
+    changed = false;
+    for (const [key, found] of edges) for (const { to, given, except, rename } of found) {
+      if (to === "") continue;
+      const known = owned.get(to) ?? new Set<string>();
+      owned.set(to, known);
+      for (const name of except === undefined ? given : [...(owned.get(key) ?? [])].flatMap((one) => (except.includes(one) ? [] : (renamed(one, rename) ?? [])))) {
+        if (known.has(name)) continue;
+        known.add(name);
+        changed = true;
+      }
+    }
+  }
   const passing = new Set<string>();
   const givers = new Set<string>();
   const inRows = new Map<string, Set<number>>();
@@ -1310,7 +1388,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       }
     }
     for (const key of order) {
-      for (const { file, to, prop, place, value, row, whole, inner, handler, functions = [], except, given, open, needs, opening, hidden, settledBy, called, named, tag: held } of edges.get(key) ?? []) {
+      for (const { file, to, prop, place, value, row, whole, inner, handler, functions = [], except, given, open, needs, opening, hidden, settledBy, called, named, rename, tag: held } of edges.get(key) ?? []) {
         if (!isWhole(modules, find, { whole, inner }, to) && follows(key, file, needs, row)) {
           if (called !== undefined) inRows.set(key, (inRows.get(key) ?? new Set<number>()).add(opening));
           continue;
@@ -1343,14 +1421,37 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
           if (isHandler || cause !== undefined) send(prop, isHandler, [open || spreads.has(tag) ? "*" : givenWith(given)], settledBy?.every((name) => live.get(key)?.get(name)?.settled === true) === true, cause);
           continue;
         }
-        for (const name of browserCalls.get(to) ?? []) if (!except.includes(name) && isTaken(key, name) && ask(key, name)) changed = true;
+        for (const asked of browserCalls.get(to) ?? []) {
+          const name = sourceName(asked, rename);
+          if (name !== undefined && !except.includes(name) && isTaken(key, name) && ask(key, name)) changed = true;
+        }
         for (const [name, follow] of [...(live.get(key) ?? [])]) {
-          if (except.includes(name) || !isReached(follow, needs)) continue;
-          send(name, follow.handler, open ? ["*"] : [...follow.given].map((use) => (use === "*" ? use : givenWith([...given, ...use.split(" ").filter((one) => !except.includes(one))]))), follow.settled, follow.place, follow.moves);
+          const handed = renamed(name, rename);
+          if (handed === undefined || except.includes(name) || !isReached(follow, needs)) continue;
+          send(handed, follow.handler, open ? ["*"] : [...follow.given].map((use) => (use === "*" ? use : givenWith([...given, ...use.split(" ").filter((one) => !except.includes(one))]))), follow.settled, follow.place, follow.moves);
+        }
+        // What a given element has of its own under a name that follows state has to be there to win over it.
+        if (rename?.from !== undefined) {
+          const besides = (edges.get(key) ?? []).filter((edge) => edge.opening === opening);
+          const isGiven = (name: string): boolean => owned.get(key)?.has(name) === true;
+          for (const { prop: name, except: left } of besides) {
+            const own = left === undefined && name !== "" ? sourceName(name, rename) : undefined;
+            const cause = own !== undefined && isGiven(own) ? [...besides].find((edge) => edge.prop === name && edge.except === undefined) : undefined;
+            if (own !== undefined && cause !== undefined && !isHandlerProp(name) && (follows(key, file, needs, cause.value) || live.get(to)?.has(name) === true) && add(key, own, { place: cause.place, handler: false, given: new Set(["*"]), settled: false })) changed = true;
+          }
+          for (const [name, follow] of [...(live.get(key) ?? [])]) {
+            const own = !name.includes(".") && followsState(follow) && besides.some((edge) => edge.rename?.plain === true && edge.except?.includes(name) !== true) ? sourceName(name, rename) : undefined;
+            if (own !== undefined && isGiven(own) && add(key, own, { ...follow, given: new Set(["*"]), settled: false })) changed = true;
+            const other = followsState(follow) ? renamed(name, rename) : undefined;
+            if (other !== undefined && besides.some((edge) => edge.rename?.plain === true && edge.except?.includes(other) !== true) && isGiven(other) && add(key, other, { ...follow, given: new Set(["*"]), settled: false })) changed = true;
+          }
         }
         // A push holds every live prop of the child, so what a spread may hold of them has to be live here too.
         if (!passing.has(tag)) continue;
-        for (const [name, follow] of [...(live.get(to) ?? [])]) if (followsState(follow) && !except.includes(name) && !given.includes(name) && !live.get(key)?.has(name) && add(key, name, { ...follow, given: new Set(["*"]), settled: false })) changed = true;
+        for (const [taken, follow] of [...(live.get(to) ?? [])]) {
+          const name = sourceName(taken, rename);
+          if (name !== undefined && (!name.includes(".") || owned.get(key)?.has(name) === true) && followsState(follow) && !except.includes(name) && !given.includes(name) && !live.get(key)?.has(name) && add(key, name, { ...follow, given: new Set(["*"]), settled: false })) changed = true;
+        }
       }
     }
   }

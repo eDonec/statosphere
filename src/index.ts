@@ -5,6 +5,7 @@ export type { VisitAnswer, VisitOptions, Visitor, VisitPage, VisitTarget } from 
 export type { Config, LibraryConfig, SiteConfig } from "./config/define.ts";
 export { Head } from "./render/head.ts";
 export { raw } from "./render/raw.ts";
+export { Slot } from "./render/slot.ts";
 
 export type Children = Html | string | number | boolean | null | undefined | Promise<Children> | readonly Children[];
 

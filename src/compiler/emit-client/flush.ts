@@ -28,7 +28,14 @@ export function passesValue(component: ComponentModel): boolean {
 }
 
 export function writeValue(out: Splice, component: ComponentModel, source: string, binding: Binding): void {
-  const { target } = binding;
+  const { target, mix } = binding;
+  if (mix !== undefined) {
+    out.insert(mix.join === undefined ? `(${mix.own} ?? ` : `[${mix.join === ";" ? "" : `${mix.own}, `}`);
+    if (mix.value === undefined) writeValue(out, component, source, { ...binding, mix: undefined });
+    else out.insert(mix.value);
+    out.insert(mix.join === undefined ? ")" : `${mix.join === ";" ? `, ${mix.own}` : ""}].filter(Boolean).join(${JSON.stringify(mix.join)})`);
+    return;
+  }
   if (binding.held !== undefined) {
     out.insert(binding.held.local);
     return;
@@ -61,8 +68,7 @@ export function writePush(out: Splice, component: ComponentModel, source: string
     if (slot === hidden) out.insert(`${el}.hidden`);
     else if (given === undefined) out.insert("void 0");
     else if (given.text !== undefined) out.insert(given.text);
-    else if (given.binding.held !== undefined) out.insert(given.binding.held.local);
-    else copyCode(out, component, source, given.binding.expression);
+    else writeValue(out, component, source, given.binding);
   }
   out.insert("]);\n");
 }
@@ -71,8 +77,8 @@ function isHtml(component: ComponentModel, { element }: Binding): boolean {
   return element === -1 ? component.rootHtml : (elementOf(component, element)?.html ?? true);
 }
 
-function isName(component: ComponentModel, source: string, { expression, held }: Binding): boolean {
-  return held !== undefined || (/^[\w$]+$/.test(source.slice(expression.start, expression.end)) && !component.derived.some(({ reads }) => reads.some(({ range }) => isWithin(expression, range))));
+function isName(component: ComponentModel, source: string, { expression, held, mix }: Binding): boolean {
+  return mix === undefined && held !== undefined || (/^[\w$]+$/.test(source.slice(expression.start, expression.end)) && !component.derived.some(({ reads }) => reads.some(({ range }) => isWithin(expression, range))));
 }
 
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {

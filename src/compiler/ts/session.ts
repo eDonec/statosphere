@@ -4,6 +4,7 @@ import { type Expression, isShorthandPropertyAssignment, type Node, ScriptKind, 
 import { createFileSystemLayer } from "typescript/fs";
 import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
 import { shorthandOf, showCalls } from "./calls.ts";
+import { type GivenPlace, showGiven } from "./elements.ts";
 import { nameFunctions } from "./nodes.ts";
 
 export interface DeclarationSite {
@@ -54,6 +55,8 @@ export interface Session {
   syntaxErrors(file: string): readonly CompilerDiagnostic[];
   // Which functions of a file are components, beside those with the name of one.
   name(file: string, functions: readonly string[]): void;
+  // Which uses in a file give an element that the component adds to.
+  give(file: string, places: readonly GivenPlace[]): void;
   changed(files: readonly string[], moved?: readonly string[]): void;
   // Gives the text of a module that no file holds, or takes it back; says whether that is new. Such a module has a tree, and types once it is included.
   provide(file: string, module: { text: string; loader: keyof typeof scriptKinds } | undefined): boolean;
@@ -118,6 +121,11 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
   let generation = 0;
   let closed = false;
   const functions = new Map<string, readonly string[]>();
+  const places = new Map<string, readonly GivenPlace[]>();
+  const prepare = (tree: SourceFile, file: string): void => {
+    showGiven(tree, places.get(file) ?? []);
+    nameFunctions(tree, functions.get(file) ?? []);
+  };
   const treeGeneration = new WeakMap<SourceFile, number>();
   const provided = new Map<string, Provided>();
   const included = new Map<string, { name: string; text: string }>();
@@ -257,13 +265,13 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       const name = nameOf(file);
       if (module !== undefined && name === undefined) {
         const tree = showCalls(providedTree(file, module));
-        nameFunctions(tree, functions.get(file) ?? []);
+        prepare(tree, file);
         return tree;
       }
       return run([file], (current) => {
         const tree = showCalls(sourceFile(current, name ?? file));
         treeGeneration.set(tree, generation);
-        nameFunctions(tree, functions.get(file) ?? []);
+        prepare(tree, file);
         return tree;
       });
     },
@@ -358,6 +366,10 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     },
     syntaxErrors(file) {
       return run([file], (current) => current.project.program.getSyntacticDiagnostics(nameOf(file) ?? file).map(plain));
+    },
+    give(file, given) {
+      if (given.length === 0) places.delete(file);
+      else places.set(file, given);
     },
     name(file, names) {
       if (names.length === 0) functions.delete(file);

@@ -24,6 +24,7 @@ import {
   type Node,
   runeOf,
   significant,
+  slotUses,
   walk,
 } from "../ts/nodes.ts";
 import { isLiveNode } from "./first.ts";
@@ -137,7 +138,7 @@ function nameTags(work: Work, openings: readonly JsxTagged[], types: ReadonlyMap
     const type = asked[index] as Type;
     const kind = kinds[index] as TagKind;
     const at = opening.getStart();
-    if (kind === "component" || kind === "either") return { opening: at, tag: jsxTagName(opening), names: undefined };
+    if (slotUses.has(opening) || kind === "component" || kind === "either") return { opening: at, tag: jsxTagName(opening), names: undefined };
     if (typeof kind !== "string" && kind.every((name) => elementName.test(name))) return { opening: at, tag: jsxTagName(opening), names: kind };
     if (!isFailedTag(work, opening)) reportTag(work, opening, { kind: "type", type: session.typeToString(type) });
     work.failed.tags.add(at);

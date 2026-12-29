@@ -28,6 +28,7 @@ import {
   type SourceFile,
   SyntaxKind,
 } from "typescript/ast";
+import { showSlots } from "./elements.ts";
 import { calledTags, declarationAround, isHostTag, isJsxElementLike, isNamedAsComponent, significant, unwrapAll, walk } from "./nodes.ts";
 
 const shorthands = new WeakMap<Node, Node>();
@@ -36,13 +37,13 @@ const seen = new WeakSet<SourceFile>();
 // The entry that a name was written as, where the tree now shows it as the value of an attribute.
 export const shorthandOf = (node: Node): Node | undefined => shorthands.get(node);
 
-type Loose = Record<string, unknown>;
+export type Loose = Record<string, unknown>;
 
-const setParent = (node: Node, parent: Node): void => {
+export const setParent = (node: Node, parent: Node): void => {
   Object.defineProperty(node, "parent", { value: parent, configurable: true, writable: true });
 };
 
-function make(kind: SyntaxKind, at: Node, fields: Loose, children: readonly Node[]): Node {
+export function make(kind: SyntaxKind, at: Node, fields: Loose, children: readonly Node[]): Node {
   const node = {
     kind,
     pos: at.pos,
@@ -101,7 +102,7 @@ function tagged(opening: Node): Node {
   return opening;
 }
 
-function replace(old: Node, by: Node): void {
+export function replace(old: Node, by: Node): void {
   const { parent } = old;
   const fields = parent as unknown as Loose;
   const field = ["expression", "body", "whenTrue", "whenFalse", "right", "initializer"].find((name) => fields[name] === old);
@@ -144,6 +145,7 @@ export function showCalls(tree: SourceFile): SourceFile {
   if (seen.has(tree)) return tree;
   seen.add(tree);
   showChildren(tree);
+  showSlots(tree);
   if (!/[\w)]\s*\(\s*\{/.test(tree.text)) return tree;
   const found: Node[] = [];
   walk(tree, (node) => {

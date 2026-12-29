@@ -75,7 +75,7 @@ import { failedIn } from "./failed.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
 import { partForm } from "./parts.ts";
-import { heldBy, isCalled, isGiven, isState, passOf } from "./live-props.ts";
+import { ownOf, heldBy, isCalled, isGiven, isState, passOf } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
 import { listsIn } from "./rows.ts";
 import { checkBuiltProvider, isProviderValue, settleProvided } from "./shared.ts";
@@ -759,6 +759,22 @@ function formOf<T>(component: ComponentWork, expression: JsxExpression, read: ()
   return "reported";
 }
 
+// An attribute of `<Slot>` follows what the given element has under the same name.
+function mixOnSlots(work: Work, component: ComponentWork, names: Map<Node, NameInfo>): void {
+  const { syntax } = component;
+  for (const opening of jsxOpenings(component.fn)) {
+    const own = isHostElement(work.tags, opening) ? ownOf(component, opening) : undefined;
+    if (own === undefined) continue;
+    for (const attribute of opening.attributes.properties) {
+      const state = isJsxAttribute(attribute) ? own.states.get(jsxAttributeName(attribute)) : undefined;
+      if (state === undefined || !isJsxAttribute(attribute) || attribute.initializer === undefined || !isJsxExpression(attribute.initializer)) continue;
+      const expression = attribute.initializer;
+      if (syntax.bindings.some((found) => found.expression === expression) || expression.expression === undefined) continue;
+      syntax.bindings.push({ expression, element: hostOf(expression), reads: 1 << state.bit, parts: styleParts(component, names, expression) });
+    }
+  }
+}
+
 export function classify(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) attempt(() => {
     const { syntax } = component;
@@ -825,7 +841,7 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       const pass = passOf(work, component, opening, (attribute) => maskIn(attribute) !== 0);
       if (pass === undefined) return;
       const given = pass.attributes.filter((entry) => entry !== undefined);
-      const reads = given.reduce((mask, entry) => mask | (isState(entry) ? 1 << entry.bit : maskIn(entry)), 0);
+      const reads = given.reduce((mask, entry) => mask | (isState(entry) ? 1 << entry.bit : maskIn(entry)), pass.reads ?? 0);
       const held = opening.attributes.properties.map((spread) => heldBy(component, spread)).find((found) => found !== undefined);
       if (held !== undefined) syntax.passes.push({ element, reads, pass, held, inRow: undefined });
       for (const attribute of given) {
@@ -835,6 +851,7 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
         syntax.bindings.push({ expression, element, reads, pass });
       }
     });
+    if (work.input.part === undefined) mixOnSlots(work, component, names);
     if (component.late) findStarts(work, component, names);
     const roots = markClientCode(work, component, names, work.input.part !== undefined);
     failFunctions(component, names);

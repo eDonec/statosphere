@@ -25,6 +25,7 @@ import {
   isFunctionExpression,
   isIdentifier,
   isJsxAttribute as isTsJsxAttribute,
+  isJsxSpreadAttribute,
   type BindingElement,
   isBinaryExpression,
   isBlock,
@@ -401,8 +402,64 @@ const keyOfElement = ({ propertyName, name }: BindingElement): string | undefine
   return key !== undefined && (isIdentifier(key) || isStringLiteral(key)) ? key.text : undefined;
 };
 
+// Under which name a spread hands a prop on. What a given element has of its own travels as `title.render`, where `render` is the prop that holds the element.
+export interface Renaming {
+  from?: string;
+  to?: string;
+  // Leaves out what belongs to a given element.
+  plain?: true;
+}
+
+export const ownName = (name: string, prop: string): string => `${name}.${prop}`;
+
+export function renamed(name: string, by: Renaming | undefined): string | undefined {
+  if (by === undefined) return name;
+  if (by.plain === true) return name.includes(".") ? undefined : name;
+  const end = by.from === undefined ? "" : `.${by.from}`;
+  if (!name.endsWith(end)) return undefined;
+  const base = name.slice(0, name.length - end.length);
+  return by.to === undefined ? base : ownName(base, by.to);
+}
+
+export const sourceName = (name: string, { from, to, plain }: Renaming = {}): string | undefined => (plain === true ? renamed(name, { plain }) : renamed(name, { ...(to !== undefined && { from: to }), ...(from !== undefined && { to: from }) }));
+
+export interface PropsBase {
+  name: string;
+  except: readonly string[];
+  of: Node;
+  rename?: Renaming;
+}
+
+export interface SlotUse {
+  label: string;
+  // The value of `of`.
+  value: Node;
+  // The prop that gives it the element, and the object that holds the attributes of that element.
+  prop: string | undefined;
+  base: string | undefined;
+}
+
+export const slotUses = new WeakMap<Node, SlotUse>();
+export const groups = new WeakMap<Node, PropsBase>();
+// The new names of what an object holds that is spread on a given element.
+export const renamings = new WeakMap<Node, Renaming>();
+// The tag that stands for a given element, with that element where the attributes stay with it.
+export const elementTags = new WeakMap<Node, { whole: Node; attributes: readonly Node[] }>();
+
+const isPlainPlace = ({ parent }: Node): boolean => {
+  const opening = isJsxSpreadAttribute(parent) ? (parent.parent.parent as JsxTagged) : undefined;
+  return opening !== undefined && (slotUses.has(opening) || isHostTag(opening));
+};
+
 // The object a name stands for that holds props: all of them, or with a rest element all but `except`.
-export function propsBase(given: Node): { name: string; except: readonly string[]; of: Node } | undefined {
+export function propsBase(given: Node): PropsBase | undefined {
+  const known = groups.get(given);
+  if (known !== undefined) return known;
+  const found = baseOf(given);
+  return found !== undefined && isPlainPlace(given) ? { ...found, rename: { plain: true } } : found;
+}
+
+function baseOf(given: Node): PropsBase | undefined {
   const node = unwrapAll(given);
   if (!isIdentifier(node)) return undefined;
   const parameter = propsParameter(node);
@@ -412,6 +469,15 @@ export function propsBase(given: Node): { name: string; except: readonly string[
   const rest = parameter.name.elements.find(({ dotDotDotToken }) => dotDotDotToken !== undefined);
   if (rest?.name === undefined || !isIdentifier(rest.name) || rest.name.text !== node.text) return undefined;
   return { name: node.text, except: parameter.name.elements.flatMap((element) => (element === rest ? [] : (keyOfElement(element) ?? []))), of: parameter.parent };
+}
+
+// The object that holds what a component is given beside this prop.
+export function restOf(prop: Node): { name: string; of: Node } | undefined {
+  if (isPropertyAccessExpression(prop)) return baseOf(prop.expression);
+  const parameter = isIdentifier(prop) ? propsParameter(prop) : undefined;
+  if (parameter === undefined || !isObjectBindingPattern(parameter.name)) return undefined;
+  const rest = parameter.name.elements.find(({ dotDotDotToken }) => dotDotDotToken !== undefined);
+  return rest?.name !== undefined && isIdentifier(rest.name) ? { name: rest.name.text, of: parameter.parent } : undefined;
 }
 
 export function propAt(given: Node | undefined): string | undefined {
@@ -838,7 +904,7 @@ function containsJsx(fn: ComponentFunction): boolean {
 export type JsxTagged = JsxOpeningElement | JsxSelfClosingElement;
 
 export function jsxTagName(opening: JsxTagged): string {
-  return opening.tagName.getText();
+  return slotUses.get(opening)?.label ?? opening.tagName.getText();
 }
 
 export function providedContext(opening: JsxTagged): Node | undefined {
@@ -882,7 +948,7 @@ export const calledTags = new WeakSet<Node>();
 
 export function isHostTag(opening: JsxTagged): boolean {
   const tag = opening.tagName;
-  if (calledTags.has(opening)) return false;
+  if (calledTags.has(opening) || slotUses.has(opening)) return false;
   if (isJsxNamespacedName(tag)) return true;
   return isIdentifier(tag) && (/^[a-z]/.test(tag.text) || tag.text.includes("-"));
 }

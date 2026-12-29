@@ -166,6 +166,8 @@ export interface Given {
   prop: string;
   value: Range;
   // Of an expression, `settled` says that the build knows whether it gives a handler, because no condition in it reads state.
+  // The handler that a given element has of its own, which runs before.
+  before?: string;
   source: { kind: "function" } | { kind: "refresh"; resource: string } | { kind: "expression"; settled: boolean } | { kind: "given"; prop: string };
 }
 
@@ -465,11 +467,22 @@ export interface Binding {
   shape: Shape;
   mask: number;
   held?: { prop: string; text: string; local: string };
+  mix?: Mix;
+}
+
+// What a given element has of its own under the same name. It wins, or for a class or a style given as text stands beside the other.
+export interface Mix {
+  own: string;
+  join?: " " | ";";
+  // The text that a `<Slot>` writes, where that follows nothing.
+  value?: string;
 }
 
 export interface Handler {
   element: number;
   list: number | undefined;
+  // As in `Given`.
+  before?: string;
   event: string;
   capture: boolean;
   delegated: boolean;

@@ -1,3 +1,4 @@
+import { classList, styleText } from "./attributes.ts";
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
 import { enter, type Outer, type RenderContext, stateOf } from "./context.ts";
 import { $tag } from "./spread.ts";
@@ -124,11 +125,58 @@ export interface HeldName {
 }
 
 // What a tag that is a name in the component holds: a component is called as it is, and the name of an element keeps the place of the tag.
-export function $held(tag: unknown, file: string, start: number, position: string): unknown {
+// The element that a component writes where it is given none: its tag, and the attributes that `<Slot>` adds to.
+class Own {
+  readonly tag: unknown;
+  readonly props: Readonly<Record<string, unknown>>;
+  constructor(tag: unknown, props: Readonly<Record<string, unknown>>) {
+    this.tag = tag;
+    this.props = props;
+  }
+}
+
+export const $own = (tag: unknown, props: Readonly<Record<string, unknown>>): Own => new Own(tag, props);
+
+const tagOf = (value: unknown): unknown => (value instanceof Own ? value.tag : value);
+
+type Props = Readonly<Record<string, unknown>>;
+
+// The props of a given element under the names it has them by, or for the prop that the next component calls `to`.
+export function $as(given: Props | null | undefined, from: string | undefined, to: string | undefined): Props {
+  const end = from === undefined ? "" : `.${from}`;
+  return Object.fromEntries(Object.entries(given ?? {}).flatMap(([name, value]) => (name.endsWith(end) ? [[`${name.slice(0, name.length - end.length)}${to === undefined ? "" : `.${to}`}`, value]] : [])));
+}
+
+const isNone = (value: unknown): boolean => value === undefined || value === null || value === false || value === "";
+
+function joined(one: unknown, other: unknown, textOf: (value: unknown) => string, between: string): unknown {
+  if (isNone(one)) return other;
+  return isNone(other) ? one : `${textOf(one)}${between}${textOf(other)}`;
+}
+
+// What `<Slot>` writes: what it has itself, under what the given element has of its own.
+export function $slot(added: Props, given: Props | undefined, prop: string | undefined, value: unknown, file: string, position: string): Props {
+  const own = { ...(value instanceof Own ? value.props : {}), ...(prop === undefined ? {} : $as(given, prop, undefined)) };
+  const all: Record<string, unknown> = Object.fromEntries(Object.entries(added).filter(([name]) => !name.includes(".")));
+  if (own.use !== undefined && own.use !== null && all.use !== undefined && all.use !== null) {
+    throw new Error(`${file}:${position}: Both the element in \`${prop ?? "of"}\` and this \`<Slot>\` have a behaviour in \`use\`, and an element has one. Leave \`use\` out on one of them, or write one behaviour that starts both.`);
+  }
+  for (const [name, one] of Object.entries(own)) {
+    if (one === undefined || (name === "children" && one === null)) continue;
+    if (name === "class") all.class = joined(one, all.class, classList, " ");
+    else if (name === "style") all.style = joined(all.style, one, styleText, ";");
+    else all[name] = one;
+  }
+  return all;
+}
+
+export function $held(given: unknown, file: string, start: number, position: string): unknown {
+  const tag = tagOf(given);
   if (typeof tag === "function") return tag;
   if (typeof tag === "string" && elementName.test(tag)) return { name: tag, file, start, position } satisfies HeldName;
-  const given = typeof tag === "string" ? JSON.stringify(tag) : tag === null ? "null" : typeof tag === "object" ? "an object" : String(tag);
-  throw new Error(`${file}:${position}: This tag holds ${given}, and takes a component or the name of an HTML element in lower case.`);
+  if (tag instanceof Html) throw new Error(`${file}:${position}: This place takes the element that a component is given, and adds to it. The element came in a way the compiler does not follow. Write it where the component is used, such as \`render={<a href="/x" />}\`, and hand that prop on by its name.`);
+  const found = typeof tag === "string" ? JSON.stringify(tag) : tag === null ? "null" : typeof tag === "object" ? "an object" : String(tag);
+  throw new Error(`${file}:${position}: This tag holds ${found}, and takes a component or the name of an HTML element in lower case.`);
 }
 
 export const $at = Symbol("the render context");
@@ -159,13 +207,14 @@ export function $named<T extends object>(component: T, key: string): T {
 }
 
 // The place in `keys` of what a tag holds: a component by its name, or the name of an element.
-export function $which(tag: unknown, keys: readonly string[], file: string, position: string): number {
+export function $which(given: unknown, keys: readonly string[], file: string, position: string): number {
+  const tag = tagOf(given);
   const key = typeof tag === "function" ? named.get(tag) : tag;
   const found = typeof key === "string" ? keys.indexOf(key) : -1;
   if (found !== -1) return found;
   const nameOf = (known: string): string => (known.includes("#") ? `\`${known.split("#")[1]}\`` : JSON.stringify(known));
-  const given = typeof tag === "function" ? `a component that no page or component of the site gives it by name${tag.name === "" ? "" : `, \`${tag.name}\``}` : typeof tag === "string" ? JSON.stringify(tag) : String(tag);
-  throw new Error(`${file}:${position}: This tag holds ${given}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. ${keys.some((known) => known !== "") ? `It has seen ${keys.map(nameOf).join(", ")}.` : "No page or component of the site gives it one that it can see."}`);
+  const holds = typeof tag === "function" ? `a component that no page or component of the site gives it by name${tag.name === "" ? "" : `, \`${tag.name}\``}` : typeof tag === "string" ? JSON.stringify(tag) : String(tag);
+  throw new Error(`${file}:${position}: This tag holds ${holds}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. ${keys.some((known) => known !== "") ? `It has seen ${keys.map(nameOf).join(", ")}.` : "No page or component of the site gives it one that it can see."}`);
 }
 
 // Two tags of one component hold values that the compiler has seen, and never in one use.

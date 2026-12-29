@@ -12,7 +12,8 @@ import { type Fact, type Facts, findFact, handedIn, tagValues, type Links, linkF
 import { behaviourOf } from "./analyse/ids.ts";
 import { type Analysis, analyse, refusalOf } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
-import { type Followed, followPasses, heldIn, type ModulePasses, modulePasses, type SitePasses } from "./analyse/passes.ts";
+import { givenPlaces, type Followed, followPasses, heldIn, type ModulePasses, modulePasses, type SitePasses } from "./analyse/passes.ts";
+import type { GivenPlace } from "./ts/elements.ts";
 import { followPlaces, type Places } from "./analyse/places.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { corePrefix, devModule, emitClient } from "./emit-client/index.ts";
@@ -366,7 +367,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const direct = new Map<string, Promise<(string | undefined)[]>>();
   const facts = new Map<string, { text: string; named: string; found: ModuleFacts }>();
   const named = new Map<string, readonly string[]>();
-  const namesIn = (path: string): string => (named.get(path) ?? []).join();
+  const shown = new Map<string, readonly GivenPlace[]>();
+  const namesIn = (path: string): string => JSON.stringify([named.get(path) ?? [], shown.get(path) ?? []]);
   const files = new Map<string, string>();
   const passes = new Map<string, { text: string; named: string; found: ModulePasses; targets: readonly Target[] }>();
   const resolved = new Map<string, Promise<string | undefined>>();
@@ -410,6 +412,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const modules = new Map<string, ModulePasses>();
     for (const path of named.keys()) session.name(path, []);
     named.clear();
+    for (const path of shown.keys()) session.give(path, []);
+    shown.clear();
     const asked = new Map<string, Promise<boolean>>();
     const isWritten = (path: string): Promise<boolean> => {
       const found = asked.get(path) ?? written.read(path).then((read) => {
@@ -478,6 +482,16 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
         const known = named.get(path) ?? [];
         if (given.every((name) => known.includes(name))) continue;
         name(path, [...new Set([...known, ...given])].sort());
+        modules.set(path, (await passesOf(path, isRead)).found);
+        changed = true;
+      }
+      for (const [path, given] of givenPlaces(modules, find, found.tags)) {
+        const known = shown.get(path) ?? [];
+        const more = given.filter(({ at, prop }) => !known.some((one) => one.at === at && one.prop === prop));
+        if (more.length === 0) continue;
+        const places = [...known, ...more].sort((one, other) => one.at - other.at || (one.prop < other.prop ? -1 : 1));
+        shown.set(path, places);
+        session.give(path, places);
         modules.set(path, (await passesOf(path, isRead)).found);
         changed = true;
       }

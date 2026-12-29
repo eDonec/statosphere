@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { type Facts, findFact, type Links, linkFacts, moduleFacts, handedIn, tagValues } from "../../src/compiler/analyse/facts.ts";
 import { analyse } from "../../src/compiler/analyse/index.ts";
-import { type Followed, followPasses, heldIn, modulePasses, type SitePasses } from "../../src/compiler/analyse/passes.ts";
+import { type Followed, followPasses, givenPlaces, heldIn, modulePasses, type SitePasses } from "../../src/compiler/analyse/passes.ts";
 import { followPlaces, type Places } from "../../src/compiler/analyse/places.ts";
 import type { ModuleModel } from "../../src/compiler/analyse/model.ts";
 import type { Diagnostic } from "../../src/compiler/diagnostics/index.ts";
@@ -11,6 +11,7 @@ import { emitPart } from "../../src/compiler/emit-client/parts.ts";
 import { type EmitServerResult, emitServer } from "../../src/compiler/emit-server/index.ts";
 import { createQueries } from "../../src/compiler/ts/queries.ts";
 import { runtimeImports } from "../../src/compiler/ts/nodes.ts";
+import type { GivenPlace } from "../../src/compiler/ts/elements.ts";
 import { openSession, type Session } from "../../src/compiler/ts/session.ts";
 import { throwRefusal } from "./refusal.ts";
 import { repoRoot, writeSite } from "./site.ts";
@@ -69,6 +70,7 @@ export function siteIn(session: Session, root: string, files: readonly string[])
   };
   let found = followPasses(modules, find);
   const named = new Map<string, readonly string[]>();
+  const shown = new Map<string, readonly GivenPlace[]>();
   for (let changed = true; changed; ) {
     changed = false;
     for (const [path, module] of modules) {
@@ -77,6 +79,15 @@ export function siteIn(session: Session, root: string, files: readonly string[])
       if (given.every((name) => known.includes(name))) continue;
       named.set(path, [...new Set([...known, ...given])].sort());
       session.name(path, named.get(path) as readonly string[]);
+      modules.set(path, modulePasses(session.tree(path), relative(root, path).replaceAll("\\", "/")));
+      changed = true;
+    }
+    for (const [path, given] of givenPlaces(modules, find, found.tags)) {
+      const known = shown.get(path) ?? [];
+      const more = given.filter(({ at, prop }) => !known.some((one) => one.at === at && one.prop === prop));
+      if (more.length === 0) continue;
+      shown.set(path, [...known, ...more]);
+      session.give(path, shown.get(path) as readonly GivenPlace[]);
       modules.set(path, modulePasses(session.tree(path), relative(root, path).replaceAll("\\", "/")));
       changed = true;
     }

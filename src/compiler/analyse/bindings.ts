@@ -4,6 +4,8 @@ import ss1030 from "../diagnostics/ss1030.ts";
 import { ariaProperties, booleanAttributes, isReserved, isMediaUrl, isUrlAttribute, reflectedProperties, scriptUrls } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import {
+  ownName,
+  slotUses,
   type Expression,
   headImportNames,
   identifiersIn,
@@ -43,8 +45,8 @@ import { failedIn, readsFailed } from "./failed.ts";
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
 import { listsIn } from "./rows.ts";
-import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
-import { isCalled, isState, passedTo } from "./live-props.ts";
+import type { Mix, Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
+import { mixOf, ownOf, isCalled, isState, passedTo } from "./live-props.ts";
 import { stateOf } from "./resource.ts";
 import { holdBindings, refuseFileValue } from "./spreads.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
@@ -142,8 +144,8 @@ function classEntries(work: Work, value: Node): ClassEntry[] | undefined {
   });
 }
 
-function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, target: BindingTarget, value: Node, mask: number): void {
-  const binding: Binding = { element: -1, target, expression: rangeOf(value), shape: "general", mask };
+function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, target: BindingTarget, value: Node, mask: number, mix?: Mix): void {
+  const binding: Binding = { element: -1, target, expression: rangeOf(value), shape: "general", mask, ...(mix !== undefined && { mix }) };
   (found.inRow?.model.bindings ?? component.bindings).push(binding);
   component.syntax.bindingFor.set(binding, { ...found, value });
   nodes.push(value);
@@ -157,9 +159,10 @@ function addPass(work: Work, names: Names, component: ComponentWork, nodes: Node
   const isFirst = given.find(({ entry }) => isExpression(entry))?.entry === attribute;
   const mark = isCalled(work, attribute) ? (readMask(component, names, value) === 0 ? "void 0" : "{}") : undefined;
   for (const { entry, slot } of given) {
-    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: mark, ...(hidden !== undefined && { hidden }) }, value, found.reads);
+    const mix = found.pass?.mixes?.[slot];
+    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: mix === undefined ? mark : undefined, ...(hidden !== undefined && { hidden }) }, value, found.reads, mix);
     else if (isFirst && !isExpression(entry)) {
-      const binding: Binding = { element: -1, target: { kind: "pass", slot, text: literalText(entry) }, expression: rangeOf(entry), shape: "general", mask: found.reads };
+      const binding: Binding = { element: -1, target: { kind: "pass", slot, text: mix === undefined ? literalText(entry) : undefined }, expression: rangeOf(entry), shape: "general", mask: found.reads, ...(mix !== undefined && { mix: { ...mix, value: literalText(entry) } }) };
       (found.inRow?.model.bindings ?? component.bindings).push(binding);
       component.syntax.bindingFor.set(binding, { ...found, value: entry });
     }
@@ -248,6 +251,17 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const tags = hostNames(work.tags, opening) ?? [];
         const control = oneAnswer(work, opening, (name) => isControl(name, lower), `\`${lower}\` bound to state`);
         if (control === undefined) return;
+        const own = ownOf(component, opening)?.states.get(name);
+        const mix = own === undefined ? undefined : mixOf(name, own);
+        if (mix !== undefined && (control || (lower === "style" && isObjectLiteralExpression(unwrap(value))))) {
+          refuse(
+            work,
+            parent,
+            `\`${name}\` on \`<${jsxTagName(opening)}>\`, whose element has a \`${name}\` that follows state${passedTo(work, component.fn, ownName(name, slotUses.get(opening)?.prop ?? "")) || ","}`,
+            control ? "What the visitor enters is written back to one state." : "The names in an object are bound one by one, and a style given as a text is written whole.",
+            control ? `Leave \`${name}\` out on one of the two.` : `Write the style as a text here: \`style={\`color: \${…}\`}\`.`,
+          );
+        }
         if (control) {
           if (found.inRow !== undefined && work.input.part === undefined) checkRowControl(work, names, parent, value);
           const bound = stateOf(names, unwrap(value));
@@ -263,7 +277,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
             );
           }
           if (lower === "value" && inputType(opening) === "file") refuseFileValue(work, parent);
-          add(component, nodes, { ...found, control }, { kind: "property", name: lower, ...(isOptional(work, component, value) && { optional: true }) }, value, found.reads);
+          add(component, nodes, { ...found, control }, { kind: "property", name: lower, ...(isOptional(work, component, value) && { optional: true }) }, value, found.reads | (own === undefined ? 0 : 1 << own.bit), mix);
           return;
         }
         if (lower === "srcdoc") {
@@ -277,17 +291,17 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         }
         const inner = unwrap(value);
         if (tags.some((name) => isUrlAttribute(lower, name))) {
-          add(component, nodes, found, { kind: "url", name: lower, media: tags.every((name) => isMediaUrl(lower, name)) }, value, found.reads);
+          add(component, nodes, found, { kind: "url", name: lower, media: tags.every((name) => isMediaUrl(lower, name)) }, value, found.reads | (own === undefined ? 0 : 1 << own.bit), mix);
         } else if (lower === "class") {
           const entries = classEntries(work, inner);
           const target: BindingTarget = entries === undefined ? { kind: "class", form: "string" } : { kind: "class", form: "literal", entries };
-          add(component, nodes, found, target, value, found.reads);
+          add(component, nodes, found, target, value, found.reads | (own === undefined ? 0 : 1 << own.bit), mix);
         } else if (lower === "style" && isObjectLiteralExpression(inner)) {
           styleEntries(work, component, names, nodes, found, inner);
         } else if (lower === "style") {
-          add(component, nodes, found, { kind: "style", form: "string" }, value, found.reads);
+          add(component, nodes, found, { kind: "style", form: "string" }, value, found.reads | (own === undefined ? 0 : 1 << own.bit), mix);
         } else {
-          add(component, nodes, found, { kind: "attribute", name }, value, found.reads);
+          add(component, nodes, found, { kind: "attribute", name }, value, found.reads | (own === undefined ? 0 : 1 << own.bit), mix);
         }
         return;
       }
@@ -345,7 +359,7 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
       const node = found.value ?? (found.expression.expression as Node);
       const { held } = binding;
       const given = types.get(node);
-      const type = held === undefined || binding.target.kind === "pass" || given === undefined ? given : work.input.queries.member(given, held.prop);
+      const type = binding.mix !== undefined ? undefined : held === undefined || binding.target.kind === "pass" || given === undefined ? given : work.input.queries.member(given, held.prop);
       binding.shape = type === undefined ? "general" : work.input.queries.shape(type);
       if (binding.target.kind === "property" && type !== undefined) binding.shape = work.input.queries.givenShape(type);
       const { target, shape } = binding;
@@ -368,13 +382,13 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
           `Make a text of it: \`{${node.getText()} ?? ""}\` where it can be empty, \`{String(${node.getText()})}\` for any other value, or \`{test ? "yes" : "no"}\` for a boolean.`,
         );
       }
-      const optional = shape === "general" && type !== undefined && work.input.queries.plain(type);
+      const optional = binding.mix !== undefined || (shape === "general" && type !== undefined && work.input.queries.plain(type));
       if (target.kind === "class" && target.form === "string" && shape !== "string" && !optional) refuseClass(work, node);
       if (target.kind === "style" && target.form === "string" && shape !== "string" && !optional) refuseStyle(work, node);
       if (target.kind === "attribute") {
         const { parent } = found.expression;
         const opening = (held === undefined ? parent.parent.parent : parent.parent) as JsxTagged;
-        if (held !== undefined && /^(class|style)$/i.test(held.prop) && (type === undefined || !work.input.queries.plain(type))) {
+        if (held !== undefined && binding.mix === undefined && !slotUses.has(opening) && /^(class|style)$/i.test(held.prop) && (type === undefined || !work.input.queries.plain(type))) {
           refuse(
             work,
             node,

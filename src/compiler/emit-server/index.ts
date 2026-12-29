@@ -1,3 +1,4 @@
+import { decodeReferences } from "../html-tables.ts";
 import { sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
@@ -7,6 +8,14 @@ import { initialOf } from "../analyse/resource.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
+  elementTags,
+  isBinaryExpression,
+  isJsxAttribute,
+  isStringLiteral,
+  jsxAttributeName,
+  jsxOpenings,
+  jsxTagName,
+  slotUses,
   attributeValue,
   type CallExpression,
   type ComponentFunction,
@@ -582,7 +591,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     e.helpers.add("$which");
     const calls = (forms[0]?.picks ?? []).map(({ tag }, index) => {
       const keys = [...new Set(forms.map(({ picks }) => picks[index]?.key ?? ""))];
-      return { keys, text: `$which(${tag}, [${keys.map(literal).join(", ")}], $file, ${positionOf(node)})` };
+      return { keys, text: `$which(${pickText(node, tag)}, [${keys.map(literal).join(", ")}], $file, ${positionOf(node)})` };
     });
     // The first test of several forms refuses a value that none of them has, unless a second tag stands behind it.
     const first = forms.length > 1 && calls.length === 1 ? [] : calls;
@@ -597,7 +606,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     });
     if (isOpen) {
       e.helpers.add("$apart");
-      out.insert(`$apart({ ${(forms[0]?.picks ?? []).map(({ tag }) => `${literal(tag)}: ${tag}`).join(", ")} }, $file, ${positionOf(node)})`);
+      out.insert(`$apart({ ${(forms[0]?.picks ?? []).map(({ tag }) => `${literal(tag)}: ${pickText(node, tag)}`).join(", ")} }, $file, ${positionOf(node)})`);
     }
     out.insert(")");
   };
@@ -611,7 +620,45 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     };
   };
 
+  const tagText = (node: Node): string => (/^[a-z]/.test(node.getText()) ? literal(node.getText()) : node.getText());
+
+  // The tag of an element that a component adds to, with what that element has where it is a default.
+  const writeTag = (node: Node, attributes: readonly Node[]): void => {
+    if (attributes.length === 0) {
+      out.insert(tagText(node), node.getStart());
+      return;
+    }
+    e.helpers.add("$own");
+    out.insert(`$own(${tagText(node)}, {`);
+    attributes.forEach((attribute, index) => {
+      out.insert(index === 0 ? " " : ", ");
+      if (isJsxAttribute(attribute)) {
+        out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
+        const { initializer } = attribute;
+        if (initializer === undefined) out.insert("true");
+        else if (isStringLiteral(initializer)) out.insert(literal(decodeReferences(initializer.text)));
+        else emitNode((initializer as unknown as { expression: Node }).expression);
+      } else {
+        out.insert("...");
+        emitNode((attribute as unknown as { expression: Node }).expression);
+      }
+    });
+    out.insert(" })");
+  };
+
+  // A tag that is chosen in the build, as an expression.
+  const pickText = (node: Node, tag: string): string => {
+    const opening = jsxOpenings(node).find((found) => slotUses.has(found) && jsxTagName(found) === tag);
+    const value = opening === undefined ? undefined : unwrapAll(slotUses.get(opening)?.value as Node);
+    if (value === undefined) return tag;
+    if (!isBinaryExpression(value)) return elementTags.has(value) ? tagText(value) : value.getText();
+    const right = unwrapAll(value.right);
+    return `(${value.left.getText()} ${value.operatorToken.getText()} ${elementTags.has(right) ? tagText(right) : right.getText()})`;
+  };
+
   const rewriteOf = (node: Node): (() => void) | undefined => {
+    const given = elementTags.get(node);
+    if (given !== undefined) return () => writeTag(node, given.attributes);
     if (!checked.has(node) && lost.some((root) => isAt(node, root))) {
       return () => {
         checked.add(node);
@@ -679,7 +726,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       if (node === root) return undefined;
       const run = rewriteOf(node);
       if (run === undefined) return undefined;
-      events.push({ start: node.getStart(), end: node.end, run });
+      const { whole } = elementTags.get(node) ?? { whole: node };
+      events.push({ start: whole.getStart(), end: whole.end, run });
       return false;
     });
     for (const [at, texts] of insertions) {

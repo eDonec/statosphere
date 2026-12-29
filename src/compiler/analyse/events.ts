@@ -1,6 +1,7 @@
 import ss1200 from "../diagnostics/ss1200.ts";
 import { firedEvents, nonBubblingEvents, passiveEvents } from "../html-tables.ts";
 import {
+  sourceName,
   type ArrowFunction,
   attributeValue,
   declarationAround,
@@ -57,7 +58,7 @@ import { assignmentOf, assignsIn } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { readsFailed } from "./failed.ts";
-import { checkBefore, givenIn, givenTo, heldBy, isGeneric, isGiven, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
+import { checkBefore, givenIn, givenTo, heldBy, isGeneric, isGiven, isWrittenIn, ownOf, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
 import type { Given, Handler, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
@@ -316,14 +317,15 @@ export function findGiven(work: Work, names: Names): void {
           `In \`${tag}\`, take the prop by its name, \`({ ${prop} })\`, and write it on an element, \`<button ${/^on/i.test(prop) ? prop : "onClick"}={${prop}}>\`, or call it in a handler, \`onClick={() => ${prop}()}\`.`,
         );
       }
-      checkBefore(work, component, attribute, opening.attributes.properties.filter(isJsxSpreadAttribute).filter((spread) => heldBy(component, spread)?.handlers.includes(prop) === true));
+      checkBefore(work, component, attribute, opening.attributes.properties.filter(isJsxSpreadAttribute).filter((spread) => heldBy(component, spread)?.handlers.includes(prop) === true && spread !== ownOf(component, opening)?.spread));
       const inner = unwrap(value);
       const resource = refreshOf(names, inner);
       const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && givenIn(work, attribute).functions.includes(inner));
       const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function" } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
       if (!isHandlerName(prop)) checkFunction(work, attribute);
       if (!isHandlerName(prop) && !isForBuild(component, names, value)) work.onlyClient.add(value.getStart());
-      add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source });
+      const before = beforeAt(component, opening, prop);
+      add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source, ...(before !== undefined && { before }) });
     });
     if (component.takes.length === 0) continue;
     for (const opening of jsxOpenings(component.fn)) {
@@ -331,10 +333,15 @@ export function findGiven(work: Work, names: Names): void {
       const written = opening.attributes.properties.filter(isJsxAttribute).map(jsxAttributeName);
       for (const spread of opening.attributes.properties) attempt(() => {
         const fact = factOf(work, opening);
-        const held = heldBy(component, spread)?.handlers.filter((prop) => !written.includes(prop)) ?? [];
+        const found = heldBy(component, spread);
+        const besides = found?.rename?.from === undefined ? [] : opening.attributes.properties.flatMap((other) => (other === spread ? [] : (heldBy(component, other)?.handlers ?? [])));
+        const held = found?.handlers.filter((prop) => !written.includes(prop) && !besides.includes(prop)) ?? [];
         if (fact === undefined && held.some(isFollowed)) refuseUnknownTag(work, spread, opening, "A handler passed to");
         const taken = held.filter((prop) => fact?.handlers.includes(prop) === true);
-        for (const prop of taken) add(opening, { element: -1, list: undefined, prop, value: rangeOf(spread), source: { kind: "given", prop } });
+        for (const prop of taken) {
+          const before = found?.rename?.from === undefined ? beforeAt(component, opening, prop) : undefined;
+          add(opening, { element: -1, list: undefined, prop, value: rangeOf(spread), source: { kind: "given", prop: sourceName(prop, found?.rename) ?? prop }, ...(before !== undefined && { before }) });
+        }
       });
     }
   }
@@ -391,6 +398,12 @@ function onlyCallsGiven(names: Names, fn: ArrowFunction | FunctionExpression): b
   return call !== undefined && isCallExpression(call) && call.questionDotToken !== undefined && takenAt(names, call.expression) !== undefined;
 }
 
+// The prop that holds the handler which a given element has of its own for this event.
+function beforeAt(component: ComponentWork, opening: JsxTagged, name: string): string | undefined {
+  const own = ownOf(component, opening);
+  return own?.handlers.includes(name) === true ? sourceName(name, own.rename) : undefined;
+}
+
 function spreadHandlers(work: Work, component: ComponentWork): void {
   if (component.takes.length === 0) return;
   const { handlers, syntax } = component;
@@ -400,13 +413,18 @@ function spreadHandlers(work: Work, component: ComponentWork): void {
     for (const spread of opening.attributes.properties) {
       const held = heldBy(component, spread);
       if (held === undefined) continue;
+      const isOwn = held.rename?.from !== undefined;
+      const besides = isOwn ? opening.attributes.properties.flatMap((other) => (other === spread ? [] : (heldBy(component, other)?.handlers ?? []))) : [];
       for (const prop of held.handlers) {
+        if (besides.includes(prop)) continue;
         const same = written.find((attribute) => jsxAttributeName(attribute).toLowerCase() === prop.toLowerCase());
         if (same !== undefined) {
-          attempt(() => checkBefore(work, component, same, [held.spread]));
+          if (!isOwn) attempt(() => checkBefore(work, component, same, [held.spread]));
           continue;
         }
-        const handler = givenHandler(prop, prop);
+        const handler = givenHandler(prop, sourceName(prop, held.rename) ?? prop);
+        const before = isOwn ? undefined : beforeAt(component, opening, prop);
+        if (before !== undefined) handler.before = before;
         const fired = oneAnswer(work, opening, (tag) => firedTest(handler.event, tag), `a \`${handler.event}\` handler`);
         if (fired !== undefined && fired !== false) handler.fired = fired;
         handlers.push(handler);
@@ -479,6 +497,13 @@ export function findHandlers(work: Work, names: Names): void {
       if (handler === undefined) {
         reportAt(work, ss1200, found.value ?? found.attribute, attribute, value !== undefined && (isIdentifier(value) || isPropertyAccessExpression(value)) ? value.getText() : undefined);
         continue;
+      }
+      const before = beforeAt(component, opening, attribute);
+      if (before !== undefined) {
+        handler.before = before;
+        handler.passive = false;
+        if (handler.source.kind === "inline" && !/^[\w$]*$/.test(handler.source.parameter ?? "")) handler.source = { ...handler.source, spliced: false };
+        syntax.direct.add(handler);
       }
       if (fired !== false) handler.fired = fired;
       if (handler.capture || nonBubblingEvents.has(handler.event)) syntax.direct.add(handler);

@@ -32,12 +32,17 @@ import {
   type Node,
   propAt,
   propsBase,
+  type Renaming,
+  elementTags,
+  slotUses,
   providedContext,
   type RootLeaf,
   type SourceFile,
   SyntaxKind,
   unwrapAll,
 } from "../ts/nodes.ts";
+
+import { holdsMarkup } from "../ts/elements.ts";
 
 export type Named = { local: string } | { specifier: string; name: string };
 
@@ -61,6 +66,7 @@ export interface Hand {
   at: number;
   // A spread of the props, which hands on every one but these.
   except?: readonly string[];
+  rename?: Renaming;
 }
 
 const elementName = /^[a-z][a-z0-9-]*$/;
@@ -69,6 +75,7 @@ const elementName = /^[a-z][a-z0-9-]*$/;
 export function isHeldTag(tree: SourceFile, opening: JsxTagged): boolean {
   const { tagName } = opening;
   if (isHostTag(opening) || providedContext(opening) !== undefined) return false;
+  if (slotUses.has(opening)) return true;
   if (isIdentifier(tagName)) return declarationAround(tagName) !== undefined || (importedAs(tree, tagName.text) === undefined && !componentFunctions(tree).has(tagName.text));
   return propAt(tagName) !== undefined;
 }
@@ -102,6 +109,11 @@ export function heldBy(tree: SourceFile, given: Node): Held {
     const node = unwrapAll(from);
     if (seen.has(node)) return;
     seen.add(node);
+    const given = elementTags.has(node) ? node.getText() : undefined;
+    if (given !== undefined && elementName.test(given)) {
+      elements.add(given);
+      return;
+    }
     const made = placedFunctions(tree).get(node);
     if (made !== undefined) add({ local: made });
     else if (isStringLiteral(node)) {
@@ -205,13 +217,25 @@ export function handsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
   return opening.attributes.properties.flatMap((attribute): Hand[] => {
     if (isJsxSpreadAttribute(attribute)) {
       const base = propsBase(attribute.expression);
-      return base === undefined ? [] : [{ to, prop: "", held: { components: [], elements: [], props: [], sure: false, spare: false }, at: opening.getStart(), except: [...base.except, ...written] }];
+      return base === undefined ? [] : [{ to, prop: "", held: { components: [], elements: [], props: [], sure: false, spare: false }, at: opening.getStart(), except: [...base.except, ...(base.rename?.from === undefined && base.rename?.to === undefined ? written : [])], ...(base.rename !== undefined && { rename: base.rename }) }];
     }
     const value = isJsxAttribute(attribute) ? attributeValue(attribute) : undefined;
     if (value === undefined || !isJsxAttribute(attribute)) return [];
     const held = heldBy(tree, value);
     const isNamed = isIdentifier(unwrapAll(value)) || isPropertyAccessExpression(unwrapAll(value));
     return isEmpty(held) && !isNamed ? [] : [{ to, prop: jsxAttributeName(attribute), held, at: opening.getStart() }];
+  });
+}
+
+// The attributes that hold markup, which a component may write or add to.
+export function giftsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
+  if (isHostTag(opening) || providedContext(opening) !== undefined || slotUses.has(opening)) return [];
+  const { tagName } = opening;
+  const space = isPropertyAccessExpression(tagName) && isIdentifier(tagName.expression) ? namespaceImports(tree).find(({ local }) => local === (tagName.expression as { text?: string }).text) : undefined;
+  const to = space !== undefined && isPropertyAccessExpression(tagName) ? { specifier: space.specifier, name: tagName.name.text } : (importedAs(tree, jsxTagName(opening)) ?? { local: jsxTagName(opening) });
+  return opening.attributes.properties.filter(isJsxAttribute).flatMap((attribute) => {
+    const value = attributeValue(attribute);
+    return value !== undefined && holdsMarkup(value) ? [{ to, prop: jsxAttributeName(attribute), held: { components: [], elements: [], props: [], sure: false, spare: false }, at: opening.getStart() }] : [];
   });
 }
 

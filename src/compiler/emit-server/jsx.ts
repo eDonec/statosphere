@@ -19,6 +19,9 @@ import {
 } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
 import {
+  groups,
+  renamings,
+  slotUses,
   type Child,
   type Expression,
   attributeValue,
@@ -737,23 +740,36 @@ function writeGivenChildren(e: ServerEmit, children: readonly Child[]): void {
 function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child[], inRow = false): void {
   e.helpers.add("$k");
   e.out.insert("$k(");
+  const slot = slotUses.get(opening);
   const isHeld = isHeldTag(opening.getSourceFile(), opening);
   if (isHeld) {
     e.helpers.add("$held");
     e.out.insert("$held(");
   }
-  e.out.copy(opening.tagName.getStart(), opening.tagName.end);
+  if (slot === undefined) e.out.copy(opening.tagName.getStart(), opening.tagName.end);
+  else e.emitNode(slot.value);
   if (isHeld) e.out.insert(`, $file, ${opening.getStart()}, ${positionOf(opening)})`);
-  e.out.insert(", {");
+  if (slot !== undefined) e.helpers.add("$slot");
+  e.out.insert(slot === undefined ? ", {" : ", $slot({");
   let count = 0;
   const separate = (): void => e.out.insert(count++ === 0 ? " " : ", ");
   const load = findJsxAttribute(opening, "load");
   for (const attribute of opening.attributes.properties) {
     if (isJsxAttribute(attribute) && ["key", "load"].includes(jsxAttributeName(attribute))) continue;
+    if (slot !== undefined && isJsxSpreadAttribute(attribute) && attribute.expression === slot.value) continue;
     separate();
     if (isJsxSpreadAttribute(attribute)) {
+      const { expression } = attribute;
+      const group = groups.get(expression);
+      const rename = group?.rename ?? renamings.get(expression);
       e.out.insert("...");
-      e.emitNode(attribute.expression);
+      if (rename !== undefined) {
+        e.helpers.add("$as");
+        e.out.insert("$as(");
+      }
+      if (group?.rename?.from !== undefined) e.out.insert(group.name);
+      else e.emitNode(expression);
+      if (rename !== undefined) e.out.insert(`, ${rename.from === undefined ? "undefined" : literal(rename.from)}, ${literal(rename.to ?? "")})`);
     } else {
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
       const { written, functions } = handlerIn(attribute, e.functions);
@@ -786,6 +802,11 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     writeGivenChildren(e, children);
   }
   e.out.insert(count === 0 ? "}" : " }");
+  if (slot !== undefined) {
+    e.out.insert(`, ${slot.base ?? "undefined"}, ${slot.prop === undefined ? "undefined" : literal(slot.prop)}, `);
+    e.emitNode(slot.value);
+    e.out.insert(`, $file, ${positionOf(opening)})`);
+  }
   const core = e.live?.core(opening);
   const own = e.live?.own(opening);
   const sent = e.side === "off" ? 0 : (e.live?.sent(opening) ?? 0);
