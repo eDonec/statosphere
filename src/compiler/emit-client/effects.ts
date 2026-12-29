@@ -1,3 +1,4 @@
+import { bitsOf } from "../analyse/unarrived.ts";
 import { isPushed } from "../analyse/flush.ts";
 import type { ClientBody, ComponentModel, Effect, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
@@ -30,7 +31,7 @@ export function effectMask(component: ComponentModel): number {
 export const pauses = ({ hideable, effects }: ComponentModel): boolean => hideable && effects.some(({ resource }) => resource === undefined);
 
 function firstBit(component: ComponentModel): number {
-  return 1 << component.states.length;
+  return 1 << bitsOf(component);
 }
 
 interface Result {

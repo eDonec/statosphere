@@ -48,6 +48,7 @@ import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf
 import type { DerivedConstant, Range, StateVariable } from "./model.ts";
 import { readResource } from "./resource.ts";
 import { readOnlyFix } from "./shared.ts";
+import { bitsOf } from "./unarrived.ts";
 
 export const accessOf = (id: Node, { local, origin, name }: StateVariable): Node =>
   local === undefined || (origin === "context" && !name.startsWith(`${(id as { text?: string }).text}.`)) ? id : wrapped(id).parent;
@@ -175,7 +176,7 @@ export function readState(work: Work): void {
       if (rune === "$state") {
         const state = {
           name: (declaration.name as Identifier).text,
-          bit: component.states.length,
+          bit: bitsOf(component),
           declaration: rangeOf(declaration),
           initialiser,
           capture: undefined,
@@ -239,9 +240,12 @@ export function isFirst(component: ComponentWork, state: StateVariable): boolean
 }
 
 export function checkStateCount(work: Work): void {
-  for (const { name, states } of liveComponents(work)) {
-    const over = states[31];
-    if (over !== undefined) reportAt(work, ss1103, over.declaration, name, states.length);
+  for (const component of liveComponents(work)) {
+    const { fn, name, receives, states } = component;
+    const over = states.find(({ bit }) => bit > 30);
+    if (over === undefined) continue;
+    if (!work.crowded.has(fn.getStart()) && receives.filter(({ kept }) => kept === true).length > 1) work.crowded.add(fn.getStart());
+    else reportAt(work, ss1103, over.declaration, name, bitsOf(component));
   }
 }
 

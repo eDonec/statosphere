@@ -62,7 +62,7 @@ import { fieldPlace, type SharedFact, splitFollowed } from "./facts.ts";
 import type { Binding, Mix, StateVariable } from "./model.ts";
 import { type Follow, isReached } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
-import { ownBitOf } from "./unarrived.ts";
+import { bitsOf, ownBitOf } from "./unarrived.ts";
 import type { Type } from "../ts/queries.ts";
 import { isStarted, keepsInstance, literalText, rowRoot } from "./parts.ts";
 import { listsIn } from "./rows.ts";
@@ -347,10 +347,11 @@ export function readLiveProps(work: Work): void {
       const rest = isObjectBindingPattern(pattern) ? pattern.elements.find(({ dotDotDotToken }) => dotDotDotToken !== undefined) : undefined;
       const element = isObjectBindingPattern(pattern) ? pattern.elements.find((entry) => keyOf(entry) === name) : undefined;
       const base = isIdentifier(pattern) ? pattern.text : element === undefined && rest?.name !== undefined && isIdentifier(rest.name) ? rest.name.text : undefined;
+      const still = reached?.get(name)?.echo === true && work.crowded.has(component.fn.getStart()) ? component.receives.find(({ kept }) => kept === true)?.state : undefined;
       const state: StateVariable = {
         name: base === undefined ? name : `${base}.${name}`,
         origin: "live",
-        bit: component.states.length,
+        bit: still?.bit ?? bitsOf(component),
         declaration: rangeOf(parameter),
         initialiser: { start: parameter.end, end: parameter.end },
         capture: undefined,
