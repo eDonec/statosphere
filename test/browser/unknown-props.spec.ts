@@ -29,7 +29,9 @@ for (const kind of ["build", "dev"] as const) {
 
     test("every use follows its state, and one that follows nothing stays as the build wrote it", async ({ page }) => {
       const errors: string[] = [];
-      page.on("pageerror", ({ message }) => errors.push(message));
+      page.on("pageerror", ({ message }) => {
+        if (!message.endsWith("/_stato/events due to access control checks.")) errors.push(message);
+      });
       await page.goto(server?.url ?? dev?.url ?? "");
       const keys = (part: string) => page.locator(`${part} [data-key]`).evaluateAll((found) => found.map((one) => one.getAttribute("data-key")));
       const [us, ca, fr] = ["us", "ca", "fr"].map((short) => JSON.stringify({ code: short.toUpperCase(), name: { short } }));

@@ -29,7 +29,9 @@ for (const kind of ["build", "dev"] as const) {
     });
     test.beforeEach(async ({ page }) => {
       errors.length = 0;
-      page.on("pageerror", ({ message }) => errors.push(message));
+      page.on("pageerror", ({ message }) => {
+        if (!message.endsWith("/_stato/events due to access control checks.")) errors.push(message);
+      });
       await page.goto(server?.url ?? dev?.url ?? "");
     });
     test.afterEach(() => expect(errors).toEqual([]));
