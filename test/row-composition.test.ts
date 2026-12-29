@@ -45,7 +45,7 @@ describe("a component of a row, in the HTML", () => {
     const row = '<Line item={item} tone="soft" onDrop={() => (items = [])} />';
     assert.match(await built("sent", list(row, line)), /data-p="\[null,\[&quot;A&quot;\],&quot;soft&quot;\]"[^>]*><span[^>]*>A</);
     const lazy = await built("sent-lazy", list(row, line).replace("function App()", "function List()") + 'export const App = () => <List load="visible" />;\n');
-    assert.match(lazy, /data-p="\[\{&quot;id&quot;:&quot;a&quot;/, "a component starts before a list that loads later");
+    assert.match(lazy, /data-p="\[null,\[&quot;A&quot;\],&quot;soft&quot;\]"[^>]* data-w=/, "a component starts after a list that loads later");
   });
 
   test("leaves the template of a list in it to the template of the row", async () => {

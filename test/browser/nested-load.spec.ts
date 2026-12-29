@@ -307,7 +307,8 @@ for (const where of ["build", "dev"] as const) {
         await asleep(page, "#menu-count");
         await expect(page.locator("#menu .mark")).not.toHaveAttribute("title");
         await page.evaluate("document.querySelector('#menu').showPopover()");
-        await started(page, "#menu-count");
+        const state = (): Promise<string> => page.evaluate("[document.querySelector('#menu'), document.querySelector('#menu-count')].map((root) => root.hasAttribute('data-enhanced') + ' ' + root.getClientRects().length).join()");
+        await expect.poll(state).toBe("true 1,true 1");
         await page.locator("#menu-count button").click();
         await expect(page.locator("#menu-count button")).toHaveText("1");
         await expect(page.locator("#menu .mark")).toHaveAttribute("title", "after");
