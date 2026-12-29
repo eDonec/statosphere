@@ -37,6 +37,7 @@ import {
   isHandlerProp,
 } from "../ts/nodes.ts";
 import type { NameInfo, Names } from "./captures.ts";
+import { followsState } from "./passes.ts";
 import { assignmentOf, holdsJsx, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { givenTo, passedTo } from "./live-props.ts";
@@ -226,7 +227,7 @@ const isFollowedField = (component: ComponentWork, own: NameInfo["own"]): boolea
   own?.kind === "state" && own.state.origin === "context" && component.channels.some((channel) => channel.followed !== undefined && channel.fields.some(({ state }) => state === own.state));
 
 const isWaiting = (work: Work, component: ComponentWork, value: Node): boolean =>
-  component.late && readsFollowed(value, (prop) => givenTo(work, component.fn)?.get(prop)?.handler === false);
+  component.late && readsFollowed(value, (prop) => followsState(givenTo(work, component.fn)?.get(prop)));
 
 export function isFirst(component: ComponentWork, state: StateVariable): boolean {
   const initial = component.syntax.initials.get(state);

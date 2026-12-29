@@ -18,11 +18,16 @@ function copyChain(out: Splice, source: string, range: Range, optional: boolean)
   if (links > 0 && !optional) out.insert(" ?? null");
 }
 
-function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional }: Capture): void {
+function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, called }: Capture): void {
   if (optional) openMaybe(out, helpers);
   if (pick !== undefined) {
     helpers.add("$pick");
     out.insert("$pick(");
+  }
+  if (called === true) {
+    out.insert("typeof ");
+    out.copy(expression.start, expression.end);
+    out.insert(' === "function" ? undefined : ');
   }
   if (built) out.copy(expression.start, expression.end);
   else copyChain(out, source, expression, optional);

@@ -50,15 +50,15 @@ import {
 import { isLiveNode } from "./first.ts";
 import { ownNodes } from "./components.ts";
 import { formsOf, handsOf, heldBy, type HeldValues, isHeldTag, rootedLeaves } from "./forms.ts";
-import type { ContextMoves, Follow, SitePasses } from "./passes.ts";
+import { type ContextMoves, type Follow, followsState, type SitePasses } from "./passes.ts";
 import type { TagValues } from "./index.ts";
 import type { Place } from "./places.ts";
 import { namesFromReact } from "./react.ts";
 
 export function splitFollowed(followed: ReadonlyMap<string, Follow> | undefined): { live: string[]; handlers: string[]; hidden?: string } {
-  const named = (wanted: boolean): string[] => [...(followed ?? [])].flatMap(([prop, { handler }]) => (handler === wanted ? [prop] : []));
+  const named = (wanted: (follow: Follow) => boolean): string[] => [...(followed ?? [])].flatMap(([prop, follow]) => (wanted(follow) ? [prop] : []));
   const hidden = followed?.get("hidden");
-  return { live: named(false), handlers: named(true), ...(hidden?.handler === false && { hidden: hidden.place }) };
+  return { live: named(followsState), handlers: named(({ handler }) => handler), ...(hidden?.handler === false && { hidden: hidden.place }) };
 }
 
 export type Liveness = "live" | "static" | "unknown";

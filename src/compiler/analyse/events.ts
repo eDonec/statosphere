@@ -165,9 +165,7 @@ function checkFunction(work: Work, component: ComponentWork, names: Names, attri
   const inner = unwrap(value);
   const own = isIdentifier(inner) ? names.get(inner)?.own : undefined;
   const body = own?.kind === "function" ? own.fn.fn : value;
-  const { reads, calls } = maskOf(component, names, body);
-  const mask = reads | callsMask(calls, "reads");
-  const states = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0);
+  const { calls } = maskOf(component, names, body);
   const assigned = identifiersIn(body).find((id) => names.get(id)?.own?.kind === "state" && assignmentOf(id) !== undefined);
   if (assigned !== undefined || callsMask(calls, "assigns") !== 0) {
     refuse(
@@ -178,13 +176,12 @@ function checkFunction(work: Work, component: ComponentWork, names: Names, attri
       `Give it under a name for an event, \`on${prop.charAt(0).toUpperCase()}${prop.slice(1)}\`, which only the browser calls.`,
     );
   }
-  const row = identifiersIn(body).find((id) => names.get(id)?.class === "row");
-  const read = states[0]?.name ?? row?.text;
+  const read = identifiersIn(body).find((id) => names.get(id)?.class === "row")?.text;
   if (read !== undefined) {
     refuse(
       work,
       value,
-      `A function that reads ${row === undefined || states.length > 0 ? "state" : "the item of a row"}, given as \`${prop}\` to \`<${tag}>\`,`,
+      `A function that reads the item of a row, given as \`${prop}\` to \`<${tag}>\`,`,
       `\`${tag}\` writes a value that it makes with \`${prop}\`, and would not hear that \`${read}\` has changed.`,
       `Give the value beside it, \`${/^[\w$]+$/.test(read) ? read : "value"}={${read}}\`, and let \`${tag}\` hand it to the function as one more argument.`,
     );

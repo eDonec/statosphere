@@ -75,7 +75,7 @@ import { failedIn } from "./failed.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
 import { partForm } from "./parts.ts";
-import { heldBy, isGiven, isState, passOf } from "./live-props.ts";
+import { heldBy, isCalled, isGiven, isState, passOf } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
 import { listsIn } from "./rows.ts";
 import { checkBuiltProvider, isProviderValue, settleProvided } from "./shared.ts";
@@ -811,12 +811,16 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
         if (opening.attributes.properties.some((spread) => (heldBy(component, spread)?.states.size ?? 0) > 0)) passes.add(opening);
       }
     }
+    for (const { attribute } of syntax.gives) {
+      const opening = attribute.parent.parent as JsxTagged;
+      if (isCalled(work, attribute) && !rows.some(({ row }) => contains(row, opening))) passes.add(opening);
+    }
     for (const opening of passes) attempt(() => {
       const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
       const maskIn = (attribute: JsxAttribute): number => {
         const value = attributeValue(attribute);
         const inner = value === undefined ? undefined : unwrap(value);
-        return value === undefined || isGiven(work, component, attribute) || (inner !== undefined && names.get(inner)?.own?.kind === "function") ? 0 : readMask(component, names, value);
+        return value === undefined || (!isCalled(work, attribute) && (isGiven(work, component, attribute) || (inner !== undefined && names.get(inner)?.own?.kind === "function"))) ? 0 : readMask(component, names, value);
       };
       const pass = passOf(work, component, opening, (attribute) => maskIn(attribute) !== 0);
       if (pass === undefined) return;

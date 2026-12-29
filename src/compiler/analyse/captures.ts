@@ -44,6 +44,7 @@ import {
   walk,
   declarationAround,
   runeOf,
+  isHandlerName,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
@@ -62,6 +63,7 @@ import {
   reportForm,
   rootedComponents,
   type Work,
+  type TakenWork,
 } from "./index.ts";
 import { fieldsOfItems, holdsIsland, namesOfSource } from "./lists.ts";
 import type { ChannelWork } from "./shared.ts";
@@ -377,6 +379,7 @@ interface Found {
   fields?: CapturedFields | undefined;
   state?: StateVariable;
   channel?: ChannelWork;
+  taken?: TakenWork;
 }
 
 function fieldsRead(reads: readonly Read[], depth: number): CapturedFields | undefined {
@@ -605,6 +608,15 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     });
     if (isHeld) syntax.unbounded = true;
   }
+  for (const taken of work.input.part === undefined ? component.takes : []) {
+    const [first] = taken.reads;
+    if (isHandlerName(taken.prop) || first === undefined) continue;
+    const read = identifiersIn(component.fn).find((id) => id.getStart() === first.range.start);
+    if (read === undefined) continue;
+    const node = read.end === first.range.end ? read : read.parent;
+    const capture = { scope: "instance" as const, element: undefined, expression: first.range, reads: [], offset: first.range.start, shape: "general" as const, pick: undefined, optional: true, called: true as const, built: true };
+    found.push({ first: first.range.start, capture, node, taken });
+  }
   for (const channel of component.channels) {
     if (channel.kind !== "context" || channel.followed === undefined) continue;
     const at = { start: channel.fields[0]?.state?.declaration.start ?? 0, end: channel.fields[0]?.state?.declaration.start ?? 0 };
@@ -622,6 +634,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       if (element !== undefined) return;
       if (entry.state !== undefined) entry.state.capture = slot;
       if (entry.channel !== undefined) entry.channel.capture = slot;
+      if (entry.taken !== undefined) entry.taken.capture = slot;
     });
   };
   keep(found, undefined);
@@ -894,10 +907,14 @@ function takeAbsent(component: ComponentWork, capture: Capture, prop: string): v
   const shorthands = new Set(identifiersIn(component.fn).flatMap((id) => (isShorthandPropertyAssignment(id.parent) ? [id.getStart()] : [])));
   component.takes.push({ prop, reads: capture.reads.map((range) => ({ range, shorthand: shorthands.has(range.start) })) });
   component.takes.sort((one, other) => (one.prop < other.prop ? -1 : 1));
+  dropCapture(component, capture);
+}
+
+function dropCapture(component: ComponentWork, capture: Capture): void {
   component.captures.splice(component.captures.indexOf(capture), 1);
   component.syntax.captureNodes.delete(capture);
   for (const later of component.captures) if (later.scope === "instance" && later.slot > capture.slot) later.slot -= 1;
-  for (const holder of [...component.states, ...component.channels]) if (holder.capture !== undefined && holder.capture > capture.slot) holder.capture -= 1;
+  for (const holder of [...component.states, ...component.channels, ...component.takes]) if (holder.capture !== undefined && holder.capture > capture.slot) holder.capture -= 1;
 }
 
 // No provider that a reader can have gives a function there, or the search over the site would have followed it.
@@ -925,6 +942,12 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
     for (const [capture, node] of component.syntax.captureNodes) {
       if (except.has(node)) continue;
       const type = types.get(node);
+      const values = type === undefined ? undefined : queries.besidesFunctions(type);
+      if (capture.called === true && values?.length === 0) {
+        for (const taken of component.takes) if (taken.capture === capture.slot) taken.capture = undefined;
+        dropCapture(component, capture);
+        continue;
+      }
       const prop = work.input.part === undefined && capture.scope === "instance" ? optionalPropAt(node) : undefined;
       if (prop !== undefined && type !== undefined && queries.callable(type)) {
         takeAbsent(component, capture, prop);
@@ -940,6 +963,12 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         continue;
       }
       const read = withoutIndexes(work, types, component.syntax.captureFields.get(capture));
+      // A use that gives a function is found in the source, and the build refuses one that was not.
+      if (values !== undefined && values.length > 0 && read === undefined && (capture.called === true || prop !== undefined) && values.every((value) => queries.serialisable(value) === "yes")) {
+        capture.optional = true;
+        capture.shape = "general";
+        continue;
+      }
       const checked = read === undefined ? [node] : read.reads.map((field) => field.node);
       const fields = read === undefined ? undefined : namedFields(work, types, read.reads);
       if (read !== undefined && fields === undefined) continue;

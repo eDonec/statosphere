@@ -275,7 +275,11 @@ export interface Follow {
   given: ReadonlySet<string>;
   // Each use that passes state passes a value that the build knows and that is never `undefined`.
   settled: boolean;
+  // Of a function under another name than `on*`: what it reads follows state, so what the component makes with it does too.
+  moves?: boolean;
 }
+
+export const followsState = (follow: Follow | undefined): boolean => follow !== undefined && (!follow.handler || follow.moves === true);
 
 // `open === undefined` asks what each use gives, which does not change where the value is settled.
 export const isFixedTest = (origin: Origin, follow: Follow | undefined): boolean => origin.kind === "prop" && origin.absence === true && follow?.settled === true;
@@ -1189,7 +1193,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     for (const origin of origins) {
       if (origin.kind === "prop") {
         const follow = live.get(key)?.get(origin.name);
-        if (follow !== undefined && follow.handler === handler && !isFixedTest(origin, follow) && isReached(follow, needs)) return follow.place;
+        if (follow !== undefined && (handler ? follow.handler : followsState(follow)) && !isFixedTest(origin, follow) && isReached(follow, needs)) return follow.place;
       } else if (!handler) {
         const place = origin.kind === "state" ? ownState : followedField(file, origin.kind === "context" ? { local: origin.name } : origin, origin.fields ?? []);
         if (place !== undefined) return place;
@@ -1210,7 +1214,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     const known = props.get(prop);
     if (follow.handler && !isTaken(key, prop)) return false;
     const given = new Set([...(known?.given ?? []), ...follow.given]);
-    const isKnown = known !== undefined && (known.handler || !follow.handler);
+    const isKnown = known !== undefined && (known.handler || !follow.handler) && (follow.moves !== true || known.moves === true);
     const settled = follow.settled && known?.settled !== false;
     if (isKnown && given.size === known.given.size && settled === known.settled) return false;
     live.set(key, props.set(prop, { ...(isKnown ? known : follow), given, settled }));
@@ -1273,20 +1277,22 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
         }
         const tag = `${key}\n${opening}`;
         const isEarly = !hidden && !follows(key, file, needs, row);
-        const send = (name: string, isHandler: boolean, uses: readonly string[], settled: boolean, cause: string | undefined): void => {
+        const send = (name: string, isHandler: boolean, uses: readonly string[], settled: boolean, cause: string | undefined, moves = false): void => {
           if (held !== undefined) chosen.add(`${key}\n${held}`);
-          if (to !== "" && add(to, name, { place: chained(place, cause, isHandler), handler: isHandler, given: new Set(uses), settled: settled && isEarly })) changed = true;
-          if (isHandler || passing.has(tag)) return;
+          if (to !== "" && add(to, name, { place: chained(place, cause, isHandler), handler: isHandler, given: new Set(uses), settled: settled && isEarly, ...(moves && { moves }) })) changed = true;
+          if ((isHandler && !moves) || passing.has(tag)) return;
           passing.add(tag);
           changed = true;
         };
         if (except === undefined && called !== undefined && to !== "" && isTaken(to, prop)) {
+          const giver = givesFunction(key, file, needs, called);
+          const moves = giver === undefined ? undefined : causeOf(key, file, needs, value);
+          if (moves !== undefined && ask(to, prop)) changed = true;
           const isAsked = browserCalls.get(to)?.has(prop) === true;
           if (isAsked && askFor(key, file, value)) changed = true;
-          const giver = givesFunction(key, file, needs, called);
           if (isAsked && giver !== undefined) {
             if (giver === "") givers.add(key);
-            send(prop, true, [open || spreads.has(tag) ? "*" : givenWith(given)], false, giver === "" ? undefined : giver);
+            send(prop, true, [open || spreads.has(tag) ? "*" : givenWith(given)], false, giver === "" ? undefined : giver, moves !== undefined);
             continue;
           }
         }
@@ -1300,11 +1306,11 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
         for (const name of browserCalls.get(to) ?? []) if (!except.includes(name) && isTaken(key, name) && ask(key, name)) changed = true;
         for (const [name, follow] of [...(live.get(key) ?? [])]) {
           if (except.includes(name) || !isReached(follow, needs)) continue;
-          send(name, follow.handler, open ? ["*"] : [...follow.given].map((use) => (use === "*" ? use : givenWith([...given, ...use.split(" ").filter((one) => !except.includes(one))]))), follow.settled, follow.place);
+          send(name, follow.handler, open ? ["*"] : [...follow.given].map((use) => (use === "*" ? use : givenWith([...given, ...use.split(" ").filter((one) => !except.includes(one))]))), follow.settled, follow.place, follow.moves);
         }
         // A push holds every live prop of the child, so what a spread may hold of them has to be live here too.
         if (!passing.has(tag)) continue;
-        for (const [name, follow] of [...(live.get(to) ?? [])]) if (!follow.handler && !except.includes(name) && !given.includes(name) && !live.get(key)?.has(name) && add(key, name, { ...follow, given: new Set(["*"]), settled: false })) changed = true;
+        for (const [name, follow] of [...(live.get(to) ?? [])]) if (followsState(follow) && !except.includes(name) && !given.includes(name) && !live.get(key)?.has(name) && add(key, name, { ...follow, given: new Set(["*"]), settled: false })) changed = true;
       }
     }
   }

@@ -234,6 +234,13 @@ export function givenIn(work: Work, attribute: JsxAttribute): HandlerSource {
   return functionIn(attributeValue(attribute), work.functions);
 }
 
+// A function under another name than `on*`, given to a component that calls it in the browser. The build calls it too.
+export function isCalled(work: Work, attribute: JsxAttribute): boolean {
+  const name = jsxAttributeName(attribute);
+  const opening = attribute.parent.parent as JsxTagged;
+  return !isHandlerName(name) && factOf(work, opening)?.handlers.includes(name) === true && !isWrittenIn(work, opening);
+}
+
 function readsValue(attribute: JsxAttribute): boolean {
   const value = attributeValue(attribute);
   const inner = value === undefined ? undefined : unwrapAll(value);
@@ -285,6 +292,7 @@ export function readLiveProps(work: Work): void {
         initialiser: { start: parameter.end, end: parameter.end },
         capture: undefined,
         ...(reached?.get(name)?.settled === true && { settled: true }),
+        ...(reached?.get(name)?.moves === true && { called: true }),
       };
       if (base !== undefined) {
         state.local = `$l_${name.replace(/[^\w$]/g, "_")}`;
@@ -302,7 +310,7 @@ export function readLiveProps(work: Work): void {
         reportForm(work, element, `A pattern in place of the name of the ${what} \`${name}\`${given}`, "The parent replaces the whole value, and names taken out of it would keep the first one.", `Take the prop by its name, \`({ ${name} })\`, and read \`${name}.field\` where it is needed.`);
         continue;
       }
-      if (element.initializer !== undefined && !isLiteralInitialiser(element.initializer)) {
+      if (element.initializer !== undefined && state.called !== true && !isLiteralInitialiser(element.initializer)) {
         failNames([component], element);
         reportForm(
           work,
@@ -334,6 +342,12 @@ export function resolveProps(work: Work, names: Map<Node, NameInfo>): void {
     const isHeld = component.receives.some(({ state }) => state?.local !== undefined) || component.takes.some(({ prop }) => followed?.get(prop)?.handler === true && elementFor(component.fn, prop) === undefined);
     ownNodes(component.fn, guarded((node) => {
       const info = names.get(node);
+      if (info?.own?.kind === "state" && info.own.state.called === true) {
+        const { state } = info.own;
+        const taken = component.takes.find(({ prop }) => prop === component.receives.find((entry) => entry.state === state)?.prop);
+        if (taken !== undefined) noteTaken(work, taken, node, node);
+        return undefined;
+      }
       if (info?.own?.kind === "given") {
         noteTaken(work, info.own.taken, node, node);
         return undefined;
@@ -348,7 +362,8 @@ export function resolveProps(work: Work, names: Map<Node, NameInfo>): void {
       }
       const taken = component.takes.find(({ prop }) => prop === parent.name.text);
       if (taken !== undefined) {
-        names.set(node, { ...info, class: "own", own: { kind: "given", taken } });
+        const moving = component.states.find((found) => found.called === true && found.name === `${base}.${taken.prop}`);
+        names.set(node, { ...info, class: "own", own: moving === undefined ? { kind: "given", taken } : { kind: "state", state: moving } });
         noteTaken(work, taken, parent, node);
         return undefined;
       }
@@ -543,7 +558,7 @@ export function keepLiveProps(work: Work, names: Names): void {
     }
     for (const state of live) {
       const bit = 1 << state.bit;
-      if (((kept | absent) & bit) === 0) continue;
+      if (state.called === true || ((kept | absent) & bit) === 0) continue;
       if ((kept & bit) === 0) state.absent = true;
       const at = nameOf(component, names, state);
       if (at === undefined) continue;

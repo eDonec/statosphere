@@ -96,7 +96,10 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
   const isInConstant = within(component.loopConstants.map(({ expression }) => expression));
   for (const capture of component.captures) rewrites.push(...captureRewrites(component, capture, capture.scope === "iteration" ? capture.reads.filter((read) => !isInConstant(read)) : capture.reads, source));
   rewrites.push(...sharedRewrites(component), ...liveRewrites(component));
-  for (const { prop, reads } of component.takes) for (const { range, shorthand } of reads) rewrites.push(replace(range, `${shorthand ? `${source.slice(range.start, range.end)}: ` : ""}${givenRead(component, prop)}`));
+  for (const { prop, reads, capture } of component.takes) {
+    const read = capture === undefined ? givenRead(component, prop) : `(${givenRead(component, prop)} ?? $p${capture})`;
+    for (const { range, shorthand } of reads) rewrites.push(replace(range, `${shorthand ? `${source.slice(range.start, range.end)}: ` : ""}${read}`));
+  }
   for (const derived of component.derived) rewrites.push(...derivedRewrites(component, derived, source));
   for (const resource of component.resources) {
     for (const call of resource.calls) {

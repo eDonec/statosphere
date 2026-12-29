@@ -148,6 +148,8 @@ export interface Received {
 
 export interface Taken {
   prop: string;
+  // Of a function under another name than `on*`, holds what a use gives in its place.
+  capture?: number | undefined;
   reads: readonly { range: Range; shorthand: boolean }[];
 }
 
@@ -283,6 +285,8 @@ export interface StateVariable {
   capture: number | undefined;
   // A live prop that no use gives as `undefined`, so a test for that is fixed for each use.
   settled?: boolean;
+  // Of a live prop that is a function: what is pushed says only that the function may answer otherwise.
+  called?: boolean;
   absent?: true;
 }
 
@@ -493,6 +497,8 @@ export interface Capture {
   built: boolean;
   // A use may give no value, which is written as `null`.
   absent?: true;
+  // A use may give a function, which reaches the browser another way.
+  called?: true;
 }
 
 export interface Fields {

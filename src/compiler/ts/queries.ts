@@ -34,6 +34,8 @@ export interface Queries {
   names(type: Type, field?: string): boolean;
   // Whether it is a function, or a function that may be missing.
   callable(type: Type): boolean;
+  // The other members of a type that has a function among them, without `undefined`.
+  besidesFunctions(type: Type): readonly Type[] | undefined;
   // `unknown`, or arrays of it.
   open(type: Type): boolean;
   // A function that may be absent.
@@ -234,6 +236,12 @@ export function createQueries(session: Session): Queries {
     callable(type) {
       current();
       return callableType(type);
+    },
+    besidesFunctions(type) {
+      current();
+      const members = (type.flags & TypeFlags.Union) !== 0 ? (about(type).members ?? []) : [type];
+      const others = members.filter((member) => !callableType(member));
+      return others.length === members.length ? undefined : others.filter(({ flags }) => (flags & (TypeFlags.Undefined | TypeFlags.Void)) === 0);
     },
     open(type) {
       current();

@@ -196,7 +196,7 @@ export function sharedRewrites(component: ComponentModel): Rewrite[] {
 
 export function liveRewrites(component: ComponentModel): Rewrite[] {
   return component.receives.flatMap(({ state, reads }) =>
-    state?.local === undefined ? [] : reads.map((range): Rewrite => ({ ...range, write: (out) => out.insert(state.local as string, range.start) })),
+    state?.local === undefined || state.called === true ? [] : reads.map((range): Rewrite => ({ ...range, write: (out) => out.insert(state.local as string, range.start) })),
   );
 }
 

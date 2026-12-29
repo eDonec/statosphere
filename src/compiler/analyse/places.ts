@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { fieldPlace, isFunctionFact, makesLive, withMoves } from "./facts.ts";
 import type { Shape } from "./shapes.ts";
-import { type Find, isFixedTest, isWhole, type LiveUse, type ModulePasses, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
+import { type Find, followsState, isFixedTest, isWhole, type LiveUse, type ModulePasses, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
 export interface Place {
@@ -141,7 +141,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   };
   const isFollowed = (file: string, component: string, { name, fields = [] }: { name: string; fields?: readonly string[] }): boolean => fields.some((field) => fieldPlace(contexts.get(file)?.get(name), field, keyOf(file, component)) !== undefined);
   const isMoving = (file: string, name: string, { when }: Pick<Tuck, "when">): boolean =>
-    when.some((origin) => origin.kind === "state" || (origin.kind === "context" ? isFollowed(file, name, origin) : (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false && !isFixedTest(origin, followed.get(file)?.get(name)?.get(origin.name)) : isShared(file, name, origin))));
+    when.some((origin) => origin.kind === "state" || (origin.kind === "context" ? isFollowed(file, name, origin) : (origin.kind === "prop" ? followsState(followed.get(file)?.get(name)?.get(origin.name)) && !isFixedTest(origin, followed.get(file)?.get(name)?.get(origin.name)) : isShared(file, name, origin))));
   const inRow = (file: string, name: string, { row, ...use }: Pick<Use, "row" | "whole" | "inner">, to: string | undefined): boolean => isMoving(file, name, { when: row }) && (to === undefined || isWhole(modules, find, use, to));
   const inner = new Set<string>();
   const isLive = (file: string, name: string, { live, uses, handlers, contexts: read }: LiveUse): boolean =>
