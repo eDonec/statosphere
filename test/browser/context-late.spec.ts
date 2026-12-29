@@ -70,7 +70,7 @@ test("a reader calculates on a field that has a value only once its row or its s
   const errors: string[] = [];
   page.on("pageerror", ({ message }) => errors.push(message));
   await page.goto(server.url);
-  const read = (): Promise<Record<string, string>> => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("section > div")].map((element) => [element.id, [...element.querySelectorAll("b")].map((b) => `${b.getAttribute("title") ?? ""}${b.textContent}`).join("|")])));
+  const read = (): Promise<Record<string, string>> => page.evaluate(`Object.fromEntries([...document.querySelectorAll("section > div")].map((element) => [element.id, [...element.querySelectorAll("b")].map((b) => (b.getAttribute("title") ?? "") + b.textContent).join("|")]))`);
   const wanted = (q: string, count: number): Record<string, string> => {
     const shown = (reader: string): string => `${reader === "attribute" ? q.toUpperCase() : ""}${(texts[reader] ?? ((text) => text.toUpperCase()))(q)}`;
     return Object.fromEntries([
