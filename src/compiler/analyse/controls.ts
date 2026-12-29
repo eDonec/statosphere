@@ -5,6 +5,7 @@ import { sideOf } from "./branches.ts";
 import type { Names } from "./captures.ts";
 import { type ComponentWork, liveComponents, reportAt, type Work } from "./index.ts";
 import type { Binding, ControlRead, Range } from "./model.ts";
+import { ownBitOf, writesUnarrived } from "./unarrived.ts";
 
 const valueControls: ReadonlySet<string> = new Set(["input", "select", "textarea"]);
 const fixedValues: ReadonlySet<string> = new Set(["checkbox", "radio", "button", "submit", "reset", "hidden", "image"]);
@@ -90,8 +91,8 @@ export function findControls(work: Work, names: Names): void {
     for (const [binding, { control, element }] of component.syntax.bindingFor) {
       if (control === true && isJsxElement(element)) binding.mask |= contentsMask(component, { start: element.openingElement.end, end: element.end });
     }
-    const ownBit = 1 << (component.states.length + 1);
-    if (written !== 0 && component.effects.some(({ mask }) => mask !== 0) && component.states.length < 30) {
+    const ownBit = ownBitOf(component);
+    if (written !== 0 && ownBit !== 0 && (component.effects.some(({ mask }) => mask !== 0) || writesUnarrived(component, written, others))) {
       for (const binding of others) binding.mask |= ownBit;
       written = ownBit;
     }
