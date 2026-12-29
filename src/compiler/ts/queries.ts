@@ -7,7 +7,8 @@ export type { Type } from "typescript/sync";
 export type Verdict = "yes" | "html" | "promise" | "no" | "unknown";
 export type Shape = "string" | "number" | "boolean" | "general";
 
-export type TagKind = readonly string[] | "component" | "other";
+// `either` may hold a component or the name of an element.
+export type TagKind = readonly string[] | "component" | "either" | "other";
 
 export interface Queries {
   prime(types: readonly Type[]): void;
@@ -138,6 +139,8 @@ export function createQueries(session: Session): Queries {
     );
   };
 
+  const noValue = TypeFlags.Undefined | TypeFlags.Null | TypeFlags.Void;
+
   const mayBeComponent = (member: Type): boolean => {
     if ((member.flags & notComponent) !== 0 || member.isErrorType()) return false;
     return (session.intersectionMembers(member) ?? []).every(mayBeComponent);
@@ -148,9 +151,16 @@ export function createQueries(session: Session): Queries {
     return names.length === members.length ? [...new Set(names)].sort() : undefined;
   };
 
+  const isOpen = (type: Type): boolean => (type.flags & TypeFlags.Instantiable) !== 0 || (session.intersectionMembers(type) ?? []).some(isOpen);
+
   const tagKind = (type: Type): TagKind => {
-    const members = session.unionMembers(type) ?? [type];
-    return literalsOf(members) ?? (members.every(mayBeComponent) ? "component" : "other");
+    const members = (session.unionMembers(type) ?? [type]).flatMap((member): readonly Type[] => {
+      const [constraint] = isOpen(member) ? session.constraints([member]) : [];
+      return constraint === undefined ? [member] : (session.unionMembers(constraint) ?? [constraint]);
+    });
+    const names = members.filter((member) => member.isStringLiteralType());
+    const others = members.filter((member) => !member.isStringLiteralType());
+    return literalsOf(members) ?? (!others.every(mayBeComponent) ? "other" : names.length === 0 ? "component" : others.some(({ flags }) => (flags & noValue) !== 0) ? "other" : "either");
   };
 
   const shapeOf = (type: Type): Shape => {

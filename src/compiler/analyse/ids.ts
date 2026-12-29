@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
 import { modulePath } from "../source-packages.ts";
+import { formName } from "./forms.ts";
 import type { AnalyseInput, Work } from "./index.ts";
 import type { ComponentModel } from "./model.ts";
 
@@ -33,8 +34,9 @@ export function markerOf(component: { id: string; dev: boolean }, marker: number
 export function setIds(work: Work): void {
   for (const component of work.components) {
     if (!component.live) continue;
-    const key = idKey(work.input, component);
-    component.id = work.input.ids?.get(key) ?? componentId(key, component.name, 4, component.dev);
+    const name = formName(component.name, component.form);
+    const key = idKey(work.input, { name, exportName: component.exportName && formName(component.exportName, component.form) });
+    component.id = work.input.ids?.get(key) ?? componentId(key, name, 4, component.dev);
   }
 }
 

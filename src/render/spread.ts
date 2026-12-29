@@ -1,6 +1,6 @@
 import { isUrlAttribute, newlineEaters, rawTextElements, spreadProblem, voidElements, writesFalse } from "../compiler/html-tables.ts";
 import { $a, $u } from "./attributes.ts";
-import type { RenderContext } from "./context.ts";
+import { fileOf, type RenderContext } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
 import { $given, refuseFunction } from "./handlers.ts";
 import { $nl, $t, join, type Part } from "./html.ts";
@@ -56,4 +56,11 @@ export function $w(tag: string, given: Given, ctx: RenderContext, file: string, 
   }
   const inner = contentOf(tag, children, own);
   return join([$s(tag, given, ctx, file, start, position), ...after, ">", own?.data === undefined ? inner : $d(own.data, inner)]);
+}
+
+// The element that a tag names where the build alone knows that it holds a name.
+export function $tag(tag: string, props: Given, ctx: RenderContext): Part {
+  const { value, ...rest } = props;
+  const held = (tag === "select" || tag === "textarea") && value !== undefined;
+  return join([`<${tag}`, $w(tag, held ? rest : props, ctx, fileOf(ctx), 0, "1", held ? { value } : undefined), voidElements.has(tag) ? "" : `</${tag}>`]);
 }

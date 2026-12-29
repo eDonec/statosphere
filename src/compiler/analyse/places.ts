@@ -63,9 +63,32 @@ function followSlots(
   return { deep, holds, known, isTucked: (to, prop) => reach(to, prop, new Set()), tucksPages };
 }
 
-export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: Find, { live: followed, contexts }: SitePasses): ReadonlyMap<string, Places> {
+// Puts the components that a tag may hold in the place of the tag.
+function withTags(given: ReadonlyMap<string, ModulePasses>, tags: SitePasses["tags"]): ReadonlyMap<string, ModulePasses> {
+  return new Map(
+    [...given].map(([file, module]) => {
+      if (module.held.size === 0) return [file, module];
+      const each = <T extends { target: Target | undefined }>(name: string, found: readonly T[]): T[] =>
+        found.flatMap((entry) => {
+          const { target } = entry;
+          if (target === undefined || !("held" in target)) return [entry];
+          return (tags.get(file)?.get(name)?.get(target.held) ?? []).flatMap((value) => ("file" in value ? [{ ...entry, target: value }] : []));
+        });
+      const all = <T extends { target: Target | undefined }>(found: ReadonlyMap<string, readonly T[]>): Map<string, T[]> => new Map([...found].map(([name, entries]) => [name, each(name, entries)]));
+      const uses = new Map([...all(module.uses)].map(([name, found]) => [name, found.map((use) => ({ ...use, within: each(name, use.within) }))]));
+      const roots = new Map([...module.roots].map(([name, use]) => [name, { ...use, targets: each(name, use.targets.map((target) => ({ target }))).map(({ target }) => target) }]));
+      const components = new Map([...module.components].map(([name, found]) => [name, each(name, found.map((pass) => ("local" in pass.target && tags.get(file)?.get(name)?.has(pass.target.local) === true ? { ...pass, target: { held: pass.target.local } } : pass)))]));
+      return [file, { ...module, uses, slots: all(module.slots), roots, components }];
+    }),
+  );
+}
+
+export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Find, { live: followed, contexts, tags }: SitePasses): ReadonlyMap<string, Places> {
+  const modules = withTags(given, tags);
   const targetOf = (file: string, target: Target): string | undefined => {
     if ("local" in target) return keyOf(file, target.local);
+    if ("file" in target) return keyOf(target.file, target.name);
+    if ("held" in target) return undefined;
     const fact = find(target.specifier, target.name, file);
     return fact?.kind === "component" ? keyOf(fact.file, fact.name) : undefined;
   };
@@ -79,21 +102,25 @@ export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: F
     live || read.some((context) => isFollowed(file, context)) || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)));
   // A static one passes its children on, and may well give the one element that its parent shares.
   const rootless = new Set([...modules].flatMap(([file, module]) => [...module.rootless].flatMap(([name, use]) => (isLive(file, name, use) ? [keyOf(file, name)] : []))));
-  const returned = [...modules].flatMap(([file, module]) => [...module.roots].map(([name, { target }]) => ({ key: keyOf(file, name), to: targetOf(file, target) })));
+  const returned = [...modules].flatMap(([file, module]) => [...module.roots].flatMap(([name, { targets }]) => targets.map((target) => ({ key: keyOf(file, name), to: targetOf(file, target) }))));
   for (let size = -1; size !== rootless.size; ) {
     size = rootless.size;
     for (const { key, to } of returned) if (to !== undefined && rootless.has(to)) rootless.add(key);
   }
   const late = new Set<string>();
-  const roots = new Map<string, string>();
+  const roots = new Map<string, readonly string[]>();
+  const isLiveKey = (key: string): boolean => {
+    const [file = "", name = ""] = key.split("\n");
+    const use = modules.get(file)?.lives.get(name);
+    return use !== undefined && isLive(file, name, use);
+  };
   const passes = new Map<string, { to: string; hidden: boolean }[]>();
   for (const [file, module] of modules) {
     for (const [name, use] of module.roots) {
-      const to = targetOf(file, use.target);
-      if (to === undefined || rootless.has(to)) continue;
-      const key = keyOf(file, name);
-      roots.set(key, to);
-      if (isLive(file, name, use)) inner.add(to);
+      const found = use.targets.flatMap((target) => targetOf(file, target) ?? []).filter((to) => !rootless.has(to));
+      if (found.length === 0) continue;
+      if (!use.chosen || found.some(isLiveKey)) roots.set(keyOf(file, name), found);
+      if (isLive(file, name, use)) for (const to of found) inner.add(to);
     }
     for (const [name, found] of module.components) {
       for (const { target, prop, except, hidden } of found) {
@@ -110,8 +137,7 @@ export function followPlaces(modules: ReadonlyMap<string, ModulePasses>, find: F
   }
   // A static component between two live ones is made live, so that the script of the outer one can reach the inner one.
   for (const key of inner) {
-    const to = roots.get(key);
-    if (to !== undefined) inner.add(to);
+    for (const to of roots.get(key) ?? []) inner.add(to);
   }
   for (const key of late) for (const { to } of passes.get(key) ?? []) late.add(to);
   const isMoving = (file: string, name: string, { when }: Pick<Tuck, "when">): boolean =>

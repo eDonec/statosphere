@@ -28,7 +28,7 @@ describe("a component as the root of a live component", () => {
   const emitted: readonly (readonly [string, string, string | RegExp])[] = [
     ["a tag held in a variable", app("<Any n={n} />", "const Any = [Leaf][0]!;"), "SS1001"],
     ["a fragment around it", app("<><Leaf n={n} /></>"), "SS1001"],
-    ["one of two components", app("n > 1 ? <Leaf n={n} /> : <Leaf n={1} />"), "SS1001"],
+    ["one of two components", app("n > 1 ? <Leaf n={n} /> : <Leaf n={1} />"), /A root that `App` chooses by `n`, which follows state, is not supported\./],
     ["`load` on it", app('<Leaf n={n} load="idle" />'), /The `load` attribute on `<Leaf>`, which starts with the live component that returns it, is not supported\./],
   ];
   const emitter = openEmitter("composition-unit", Object.fromEntries(emitted.map(([, source], index) => [`${index}.tsx`, source])));
@@ -66,6 +66,33 @@ describe("a component as the root of a live component", () => {
       await assert.rejects(built(name.replaceAll(" ", "-"), source), expected);
     });
   }
+});
+
+describe("a root chosen in the build", () => {
+  const parts = 'import type { Children } from "statosphere";\ntype Part = (props: any) => JSX.Element;\nconst Loud = ({ children, ...rest }: any) => <b {...rest}>{children}</b>;\nconst Calm = ({ children }: any) => <i>{children}</i>;\nfunction Tag({ as: Held = Loud, children, ...rest }: { as?: Part | "a" | "input"; children?: Children; [name: string]: unknown }) {\n  let n = $state(0);\n  return <Held {...rest} title={String(n)} onClick={() => (n += 1)}>{children}</Held>;\n}\nfunction Still({ as, children, ...rest }: { as?: Part | "a" | "input" | "select"; children?: Children; [name: string]: unknown }) {\n  const Held = as ?? Loud;\n  return <Held {...rest}>{children}</Held>;\n}\n';
+  const app = (root: string, more = ""): string => `${parts}${more}export function App() {\n  return <p>${root}</p>;\n}\n`;
+
+  test("a value the compiler did not see is an error that names the tag, the value and those it knows", async () => {
+    await assert.rejects(built("form-unknown", app("<Tag as={pick()}>x</Tag>", "const pick = (): Part => Calm;\n")), /app\.tsx:7:10: This tag holds a component that no page or component of the site gives it by name, `Calm`\. .* It has seen `Loud`\./);
+    await assert.rejects(built("form-name", app('<Tag as={String("xmp") as "a"}>x</Tag><Tag as="a">y</Tag>', "")), /This tag holds "xmp"\./);
+  });
+
+  test("a name in a static component is written as that element, with every value escaped", async () => {
+    const result = await built("form-still", app('<Still as="a" href={"javascript:x"} title={bad}>{bad}</Still><Still as="input" value={bad} disabled /><Still as="select" value="2"><option value="2">two</option></Still><Still>{bad}</Still>', "const bad = '\"><script>alert(1)</script>';\n"));
+    assert.ok(result.ok);
+    const html = htmlOf("form-still");
+    assert.doesNotMatch(html, /<script>|javascript:/);
+    assert.match(html, /<input [^>]*value="&quot;&gt;&lt;script&gt;/);
+    assert.match(html, /disabled/);
+    assert.doesNotMatch(html, /<\/input>/);
+    assert.match(html, /<option value="2" selected[^>]*>two<\/option><\/select>/);
+    assert.match(html, /<b>&quot;&gt;&lt;script|<b>"&gt;&lt;script/);
+  });
+
+  test("an element in one form and a provider of several children in another is refused", async () => {
+    const { diagnostics } = await built("form-mixed", "const Menu = $context.live<{ n: number }>();\nexport function App({ on = true }: { on?: boolean }) {\n  let n = $state(0);\n  return on ? <Menu.Provider value={{ n }}><b /><i /></Menu.Provider> : <p onClick={() => (n += 1)}>{n}</p>;\n}\n");
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+  });
 });
 
 describe("effects of a component in a branch", () => {

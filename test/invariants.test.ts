@@ -178,7 +178,7 @@ function uncheckedUrls(code: string): string[] {
   return [...code.replace(compared, "").matchAll(/\.setAttribute\((?:"(href|src|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
 }
 
-// `data-x` and `data-o` stand on a root alone, and a `data-o` names a root the page opened before it.
+// `data-x` stands on a root alone. A `data-o` may stand where a component has nothing live, and names a root the page opened before it.
 function misplacedShared(html: string): string[] {
   const found: string[] = [];
   const opened = new Set<string>();
@@ -187,8 +187,9 @@ function misplacedShared(html: string): string[] {
     const root = attributes.get("data-c");
     const owner = attributes.get("data-o");
     const ends = tag[1] === "template" && attributes.get("data-x")?.split(" ").every((id) => id.startsWith("/") && opened.has(id.slice(1)));
-    for (const name of ["data-x", "data-o"]) if (attributes.has(name) && root === undefined && !ends) found.push(`<${tag[1]} ${name}>`);
-    if (owner !== undefined && !opened.has(owner.replace(/\.?[0-9]+$/, ""))) found.push(`<${tag[1]} data-o> names no root around it`);
+    const isGiven = owner !== undefined && opened.has(owner.replace(/\.?[0-9]+$/, ""));
+    for (const name of ["data-x", "data-o"]) if (attributes.has(name) && root === undefined && !ends && !(name === "data-o" && isGiven)) found.push(`<${tag[1]} ${name}>`);
+    if (owner !== undefined && !isGiven) found.push(`<${tag[1]} data-o> names no root around it`);
     for (const id of [root ?? [], (attributes.get("data-x") ?? "").split(" ")].flat()) opened.add(id);
   }
   return found;
@@ -467,6 +468,7 @@ describe("the output of examples/site", () => {
     assert.deepEqual(misplacedShared('<i data-c="p" data-x="k l"><b data-c="q" data-o="p1">x</b></i>'), []);
     assert.deepEqual(misplacedShared('<template data-c="p" data-x="k"></template><template data-x="/p /k"></template>'), []);
     assert.deepEqual(misplacedShared('<template data-x="/p"></template>'), ["<template data-x>"]);
+    assert.deepEqual(misplacedShared('<i data-c="p"><a data-o="p1">x</a><template data-o="p2"></template></i>'), []);
     assert.deepEqual(misplacedShared('<b data-c="q" data-o="p1">x</b>'), ["<b data-o> names no root around it"]);
     assert.deepEqual(["data-x", "data-o", "data-c", "data-b", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
   });

@@ -11,7 +11,7 @@ import {
   isHostTag,
   isIdentifier,
   type JsxTagged,
-  rootTagOf,
+  rootTagsOf,
   jsxOpenings,
   jsxTagName,
   runeOf,
@@ -21,7 +21,7 @@ import {
 import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, splitFollowed, usedAsShared } from "./facts.ts";
 import { placeOf } from "./components.ts";
 import { isFailedTag } from "./failed.ts";
-import { liveComponents, reportAt, reportForm, type Work } from "./index.ts";
+import { contains, liveComponents, reportAt, reportForm, type Work } from "./index.ts";
 import { givenTo } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
 
@@ -52,7 +52,7 @@ export function readsFacts(tree: SourceFile, follows: boolean): boolean {
   const local = componentFunctions(tree);
   return [...local].some(([name, fn]) => {
     const isLive = livenessOf(fn, local) !== "static";
-    return (isLive && rootTagOf(fn) !== undefined) || ((tags.has(name) || isLive) && givesOf(fn).from.length > 0);
+    return (isLive && rootTagsOf(fn).length > 0) || ((tags.has(name) || isLive) && givesOf(fn).from.length > 0);
   });
 }
 
@@ -64,6 +64,8 @@ export function mayGive(work: Work, fn: ComponentFunction): boolean {
 export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefined {
   const { tree, facts } = work.input;
   const { tagName } = opening;
+  const picked = work.components.find(({ facts: held, fn }) => held.size > 0 && contains(fn, opening))?.facts.get(jsxTagName(opening));
+  if (picked !== undefined) return picked;
   if (!isIdentifier(tagName)) return undefined;
   const declared = declaredNames(tree).filter((name) => name.text === tagName.text);
   if (declared.length !== 1) return undefined;
@@ -74,7 +76,8 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   }
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
-  return { kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenTo(work, component.fn)), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late, rootless: component.rootless || placeOf(work, component.fn)?.rootless === true };
+  const forms = component.live ? component.forms : 1;
+  return { ...(forms > 1 && { forms }), kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenTo(work, component.fn)), file: work.input.file, name: component.name, leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late, rootless: component.rootless || placeOf(work, component.fn)?.rootless === true };
 }
 
 export function checkLoad(work: Work): void {

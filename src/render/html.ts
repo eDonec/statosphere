@@ -1,5 +1,6 @@
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
 import { enter, type Outer, type RenderContext, stateOf } from "./context.ts";
+import { $tag } from "./spread.ts";
 import { inert, withoutHeads } from "./tokens.ts";
 
 export class Html {
@@ -112,6 +113,8 @@ export function $j(make: (ctx: RenderContext) => Html | Promise<Html>): Html {
   });
 }
 
+const elementName = /^[A-Za-z][A-Za-z0-9-]*$/;
+
 export const $at = Symbol("the render context");
 
 type Helper = (...args: never[]) => Part;
@@ -120,9 +123,38 @@ export function $y(helper: Helper, ...args: readonly unknown[]): Part {
   return (ctx, out) => add(helper(...(args.map((arg) => (arg === $at ? ctx : arg)) as never[])), ctx, out);
 }
 
+// Carries the mark of a parent where nothing here is live: on the element there is, or on a template before what is none.
+export function $bare(own: string | undefined, value: unknown, kind?: "element" | "guard"): unknown {
+  if (own === undefined || own === "" || (kind === "guard" && value instanceof Html)) return value;
+  return new Html(
+    map($t(value), (html) => {
+      const end = kind === "element" ? /^<[^\s/>]+/.exec(html)?.[0].length : undefined;
+      return end === undefined ? `<template${own}></template>${html}` : html.slice(0, end) + own + html.slice(end);
+    }),
+  );
+}
+
+const named = new WeakMap<object, string>();
+
+// Gives a component the name that a tag which may hold it knows it by.
+export function $named(component: object, key: string): void {
+  named.set(component, key);
+}
+
+// The place in `keys` of what a tag holds: a component by its name, or the name of an element.
+export function $which(tag: unknown, keys: readonly string[], file: string, position: string): number {
+  const key = typeof tag === "function" ? named.get(tag) : tag;
+  const found = typeof key === "string" ? keys.indexOf(key) : -1;
+  if (found !== -1) return found;
+  const nameOf = (known: string): string => (known.includes("#") ? `\`${known.split("#")[1]}\`` : JSON.stringify(known));
+  const given = typeof tag === "function" ? `a component that no page or component of the site gives it by name${tag.name === "" ? "" : `, \`${tag.name}\``}` : typeof tag === "string" ? JSON.stringify(tag) : String(tag);
+  throw new Error(`${file}:${position}: This tag holds ${given}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. It has seen ${keys.map(nameOf).join(", ")}.`);
+}
+
 type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean) => unknown;
 
 export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean): Part {
+  if (typeof tag === "string" && elementName.test(tag)) return (ctx, out) => add($tag(tag, props as Readonly<Record<string, unknown>>, ctx), ctx, out);
   if (typeof tag !== "function") throw new Error(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
   return (at, out) => {
     const outer = typeof own === "object" ? own : undefined;

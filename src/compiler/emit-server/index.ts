@@ -9,6 +9,7 @@ import {
   attributeValue,
   type CallExpression,
   type ComponentFunction,
+  componentFunctions,
   isAwaitExpression,
   isBlock,
   isCallExpression,
@@ -36,7 +37,7 @@ import {
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { markerParts, ownTest, rootPart, writeOuter, stillParameter, stillTest } from "./markers.ts";
+import { isOwned, markerParts, ownTest, rootPart, writeOuter, stillParameter, stillTest } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -46,6 +47,8 @@ export interface EmitServerInput {
   pageModule?: boolean;
   rootLayout?: boolean;
   library?: boolean;
+  // The components of the module that a tag of a live component may hold.
+  named?: readonly string[];
   treeOf(file: string): SourceFile;
 }
 
@@ -123,9 +126,10 @@ function isFoundByMarker({ handlers }: ComponentModel, list: ClientList, marker:
   return handlers.some(({ element }) => element === marker) || (marker !== list.root && sideOf(list, marker) !== marker);
 }
 
-function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<string>, source: string): LiveParts | undefined {
-  const live = model?.components.filter((component) => component.live) ?? [];
-  if (live.length === 0) return undefined;
+function liveParts(components: readonly ComponentModel[], out: Splice, helpers: Set<string>, source: string): LiveParts | undefined {
+  const live = components.filter((component) => component.live);
+  const idle = new Set(components.filter((component) => component.idle && isOwned(component)).map(({ root }) => root.start));
+  if (live.length + idle.size === 0) return undefined;
   const roots = new Map<number, ComponentModel>(live.map((component) => [component.root.start, component]));
   const elementsOf = (component: ComponentModel): MarkedElement[] => [...component.elements, ...component.lists.flatMap(({ elements }) => elements)];
   const marked = new Map<number, [ComponentModel, MarkedElement]>(
@@ -148,6 +152,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const at = opening.getStart();
       const root = roots.get(at);
       if (root !== undefined) return rootPart(out, helpers, root, source);
+      if (idle.has(at)) return [() => out.insert('$own ?? ""')];
       const found = marked.get(at);
       return found === undefined ? [] : markerParts(out, helpers, found[0], found[1], source);
     },
@@ -185,6 +190,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       }
       return undefined;
     },
+    isIdle: (opening: JsxTagged) => idle.has(opening.getStart()),
     rowMark(opening: JsxTagged) {
       const [component, element] = marked.get(opening.getStart()) ?? [];
       if (component === undefined || element === undefined || !component.projections.some((list) => list.component && list.element === element.marker)) return undefined;
@@ -274,10 +280,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const diagnostics: Diagnostic[] = [];
   const { inTests, outside, outermost } = jsxOutsideComponents(tree, file, new Set(components), diagnostics);
   const notesOutside = input.library === true || (components.length > 0 && imports.length > 0);
-  const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
+  const formsAt = new Map<number, ComponentModel[]>();
+  for (const component of input.model?.components ?? []) if (component.live || component.idle) formsAt.set(component.fn.start, [...(formsAt.get(component.fn.start) ?? []), component]);
   const takenOf = (fn: Node): [string, string][] => (isComponentFunction(fn, { pageModule: true }) ? [...handlerProps(fn)] : []);
   const usedText = (fn: Node): string => {
-    const { reflects = [] } = liveStarts.get(fn.getStart()) ?? {};
+    const { reflects = [] } = formsAt.get(fn.getStart())?.[0] ?? {};
     const taken = takenOf(fn);
     const takes = taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ");
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
@@ -285,12 +292,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
   let resting = false;
   for (const fn of components) {
-    const component = liveStarts.get(fn.getStart());
-    const island = component?.island;
-    const own = component !== undefined && (component.receives.length + component.takes.length > 0 || component.inRows) ? `, $own?: string${component.late ? ", $got = true" : ""}` : "";
-    const still = component === undefined ? "" : stillParameter(component, (name) => component.channels.find((channel) => channel.name === name)?.context ?? name);
+    const forms = formsAt.get(fn.getStart()) ?? [];
+    const own = forms.some((component) => isOwned(component) || component.inRows) ? `, $own?: string${forms.some(({ late }) => late) ? ", $got = true" : ""}` : "";
+    const still = stillParameter(forms);
     if (still !== "") resting = true;
-    const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(island)}${still}`;
+    const context = forms.length === 0 ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(forms.find(({ island }) => island !== "never")?.island)}${still}`;
     const params = fn.parameters;
     const first = params[0];
     if (first?.dotDotDotToken !== undefined) {
@@ -329,7 +335,14 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
 
   const out = createSplice(source);
   const helpers = new Set<string>();
-  const live = liveParts(input.model, out, helpers, source);
+  const models = input.model?.components ?? [];
+  let live = liveParts(models.filter(({ picks }) => picks.length === 0), out, helpers, source);
+  let shown = models.filter(({ picks }) => picks.length === 0);
+  // The forms of a root that holds a tag chosen in the build, by where that root starts.
+  const picked = new Map<number, ComponentModel[]>();
+  for (const component of models) if (component.picks.length > 0) picked.set(component.root.start, [...(picked.get(component.root.start) ?? []), component]);
+  const bare = models.filter((component) => component.form === 0 && (formsAt.get(component.fn.start) ?? []).some(isOwned)).flatMap((component) => component.bare);
+  const wrapped = new Set<Node>();
   const e: ServerEmit = {
     file,
     out,
@@ -346,13 +359,13 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     stillOf(opening) {
       const name = providedContext(opening);
       if (name === undefined || input.model?.follows.includes(name.getText()) !== true) return undefined;
-      const component = input.model.components.find(({ live, root }) => live && isWithin(root, rangeOf(opening)));
+      const component = shown.find(({ live, root }) => live && isWithin(root, rangeOf(opening)));
       const provides = component?.channels.some(({ kind, context }) => kind === "provider" && context === name.getText()) === true;
       return component === undefined || !provides ? "true" : component.passive ? stillTest(component) : undefined;
     },
     functions: new Set(input.model?.functions),
   };
-  if (input.model?.components.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
+  if (models.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (resting) e.helpers.add("$rests");
   if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
   if (input.model?.components.some(({ reflects }) => reflects.length > 0)) e.helpers.add("$reflects");
@@ -458,7 +471,66 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     };
   };
 
+  const inForm = (component: ComponentModel, node: Node): void => {
+    const before = { live, shown, tags: e.tags };
+    shown = [component];
+    live = liveParts(shown, out, helpers, source);
+    const element = new Map(component.picks.filter(({ key }) => !key.includes("#")).map(({ tag, key }) => [tag, [key]]));
+    e.live = live;
+    e.tags = e.tags.map((use) => {
+      const found = isWithin(component.fn, { start: use.opening, end: use.opening }) ? component.picks.find(({ tag }) => use.tag === tag) : undefined;
+      return found === undefined ? use : { ...use, names: element.get(found.tag) };
+    });
+    emitNode(node);
+    live = before.live;
+    shown = before.shown;
+    e.live = live;
+    e.tags = before.tags;
+  };
+
+  const writeForms = (node: Node, forms: readonly ComponentModel[]): void => {
+    e.helpers.add("$which");
+    const calls = (forms[0]?.picks ?? []).map(({ tag }, index) => {
+      const keys = [...new Set(forms.map(({ picks }) => picks[index]?.key ?? ""))];
+      return { keys, text: `$which(${tag}, [${keys.map(literal).join(", ")}], $file, ${positionOf(node)})` };
+    });
+    // The first test of several forms refuses a value that none of them has, unless a second tag stands behind it.
+    const first = forms.length > 1 && calls.length === 1 ? [] : calls;
+    out.insert(`(${first.map(({ text }) => `${text}, `).join("")}`);
+    forms.forEach((form, at) => {
+      if (at < forms.length - 1) out.insert(`${form.picks.map(({ key }, index) => `${calls[index]?.text} === ${calls[index]?.keys.indexOf(key)}`).join(" && ")} ? `);
+      inForm(form, node);
+      if (at < forms.length - 1) out.insert(" : ");
+    });
+    out.insert(")");
+  };
+
+  const once = (node: Node, write: () => void): (() => void) | undefined => {
+    if (wrapped.has(node)) return undefined;
+    return () => {
+      wrapped.add(node);
+      write();
+      wrapped.delete(node);
+    };
+  };
+
   const rewriteOf = (node: Node): (() => void) | undefined => {
+    const forms = picked.get(node.getStart());
+    if (forms !== undefined && isAt(node, (forms[0] as ComponentModel).root)) {
+      const run = once(node, () => writeForms(node, forms));
+      if (run !== undefined) return run;
+    }
+    const nothing = bare.find(({ range }) => isAt(node, range));
+    if (nothing !== undefined) {
+      const run = once(node, () => {
+        e.helpers.add("$bare");
+        out.insert(`${nothing.empty ? "return " : ""}$bare($own, `);
+        if (nothing.empty) out.insert("undefined");
+        else emitNode(node);
+        out.insert(`${nothing.guard ? ', "guard"' : ""})${nothing.empty ? ";" : ""}`);
+      });
+      if (run !== undefined) return run;
+    }
     if (e.givenFor.has(node)) return () => out.insert("$given");
     const conditional = live?.branch(node);
     if (conditional !== undefined) return () => writeRowBranch(e, node, conditional);
@@ -503,6 +575,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
 
   emitRange(0, source.length, tree);
+  const declared = componentFunctions(tree);
+  for (const name of [...(input.named ?? [])].filter((name) => declared.has(name)).sort()) {
+    e.helpers.add("$named");
+    out.insert(`\n$named(${name}, ${literal(`${file}#${name}`)});`);
+  }
   const body = out.finish();
 
   const names = [...e.helpers].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));

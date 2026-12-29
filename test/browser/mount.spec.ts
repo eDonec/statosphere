@@ -86,6 +86,22 @@ test.describe("what a mount shows", () => {
     expect(await errors(page)).toEqual([]);
   });
 
+  test("a root and a tag chosen in the build are chosen for each mount, and again by an update", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Chosen", {}))');
+    await expect(page.locator(".hint")).toHaveCount(0);
+    await expect(async () => {
+      await page.locator(".loud").click();
+      await expect(page.locator(".quietly")).not.toHaveText("plain 0", { timeout: 200 });
+    }).toPass();
+    await run(page, 'await mounts[0].update({ note: "now" })');
+    await expect(page.locator(".hint")).toHaveText("now 0");
+    await page.locator(".quietly").click();
+    await page.locator(".loud").click();
+    await expect(page.locator(".hint")).toHaveText("now 2");
+    await expect(page.locator(".loud")).toHaveText("press 2");
+    expect(await errors(page)).toEqual([]);
+  });
+
   test("a component that waits for its strategy starts after the context around it, however slow that is", async ({ page }) => {
     await page.route(/shared_tonebox/, async (route) => {
       await new Promise((done) => setTimeout(done, 400));

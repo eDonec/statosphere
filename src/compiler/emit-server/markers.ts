@@ -65,17 +65,18 @@ export function ownTest(component: ComponentModel): string {
   return component.inRows ? '$own === "" ? "" : ' : "";
 }
 
-const isOwned = ({ receives, takes }: ComponentModel): boolean => receives.length + takes.length > 0;
+export const isOwned = ({ receives, takes }: ComponentModel): boolean => receives.length + takes.length > 0;
 
 export const followedContexts = ({ channels }: ComponentModel): Channel[] => channels.filter(({ kind, followed }) => kind === "context" && followed !== undefined);
 
 // Whether nothing that this instance follows can change: the parameter `$still` holds it where contexts are part of the answer.
 export const stillTest = (component: ComponentModel): string => (followedContexts(component).length > 0 ? "$still" : "$own === undefined");
 
-export function stillParameter(component: ComponentModel, contextOf: (name: string) => string): string {
-  if (!component.passive || followedContexts(component).length === 0) return "";
-  const tests = followedContexts(component).map(({ name }) => `$rests($ctx, ${contextOf(name)})`);
-  return `, $still = ${[...(isOwned(component) ? ["$own === undefined"] : []), ...tests].join(" && ")}`;
+export function stillParameter(forms: readonly ComponentModel[]): string {
+  const found = forms.filter(({ passive }) => passive);
+  const tests = new Set(found.flatMap(followedContexts).map(({ name, context }) => `$rests($ctx, ${context ?? name})`));
+  if (tests.size === 0) return "";
+  return `, $still = ${[...(found.some(isOwned) ? ["$own === undefined"] : []), ...tests].join(" && ")}`;
 }
 
 function unmarkedTest(component: ComponentModel): string | undefined {
@@ -109,6 +110,7 @@ export function rootPart(out: Splice, helpers: Set<string>, component: Component
 // The attributes of a component that returns another one: `$k` writes them on the element of that one.
 export function writeOuter(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): void {
   helpers.add("$q");
+  if (component.passive) out.insert(`${stillTest(component)} ? undefined : `);
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   writeRoot(out, helpers, component, source, "$q");
   const owned = component.receives.length + component.takes.length > 0;

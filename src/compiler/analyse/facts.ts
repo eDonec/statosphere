@@ -30,6 +30,7 @@ import {
   namespaceImports,
   type Node,
   ownExports,
+  rootLeaves,
   runeOf,
   scopesOf,
   type SourceFile,
@@ -38,7 +39,9 @@ import {
   walk,
 } from "../ts/nodes.ts";
 import { ownNodes } from "./components.ts";
+import { formsOf, handsOf, heldBy, isHeldTag, rootedLeaves } from "./forms.ts";
 import type { ContextMoves, Follow } from "./passes.ts";
+import type { TagValues } from "./index.ts";
 import type { Place } from "./places.ts";
 import { namesFromReact } from "./react.ts";
 
@@ -61,6 +64,8 @@ export interface ComponentFact {
   built: boolean;
   late: boolean;
   rootless: boolean;
+  // How many forms it has, where it chooses its root in the build.
+  forms?: number;
 }
 
 // Of a context of the build that follows state, `live` is true too: it has the forms and the browser code of a live one.
@@ -97,11 +102,15 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type Own = RefusedFact | FunctionFact | (Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "rootless"> & Gives & { uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: readonly string[]; contexts: readonly string[] }) | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
+type OwnComponent = Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "rootless" | "forms"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: readonly string[]; contexts: readonly string[] };
+
+type Own = RefusedFact | FunctionFact | OwnComponent | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
   uses: readonly string[];
+  // The components that are not exported and that a tag of another module may hold.
+  handed?: ReadonlyMap<string, Own>;
 }
 
 interface Found {
@@ -260,7 +269,7 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
       else if (functions.has(name)) facts.set(name, { kind: "function" });
     }
   }
-  for (const [name, fn] of exportedComponents(tree)) {
+  const ownFact = (fn: ComponentFunction): OwnComponent => {
     const used = usedAsShared(fn, candidates);
     const consumes = consumedBy(fn);
     const shared = [...used].some((name) => makesLive(sharedAs(name), consumes.has(name)));
@@ -268,10 +277,20 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
       const own = consumes.has(name) ? sharedAs(name) : undefined;
       return own?.kind === "context" ? [own.name] : [];
     });
-    facts.set(name, { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf), consumes: [...consumes].map((name) => aliasedName(tree, name)), contexts, handlers: handlerImports(tree, fn), ...givesOf(fn) });
-  }
-  const uses = [...facts.values()].flatMap((fact) => [...(fact.kind === "component" ? [...fact.uses, ...fact.handlers] : []), ...("from" in fact ? fact.from : [])].map(({ specifier }) => specifier));
-  return { ...exportEdges(tree), facts, uses: [...new Set(uses)] };
+    const leaves = rootedLeaves(tree, rootLeaves(fn)).map(({ tags }) => tags);
+    return { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf), consumes: [...consumes].map((name) => aliasedName(tree, name)), contexts, handlers: handlerImports(tree, fn), ...givesOf(fn), ...((leaves.length > 1 || leaves.some(({ length }) => length > 0)) && { leaves }) };
+  };
+  const exported = exportedComponents(tree);
+  for (const [name, fn] of exported) facts.set(name, ownFact(fn));
+  const known = new Set([...exported.values()]);
+  const handed = new Map(
+    jsxOpenings(tree).flatMap((opening) => [...handsOf(tree, opening).map(({ held }) => held), ...(isHeldTag(tree, opening) ? [heldBy(tree, opening.tagName)] : [])]).flatMap(({ components }): [string, Own][] => components.flatMap((found): [string, Own][] => {
+      const fn = "local" in found ? local.get(found.local) : undefined;
+      return fn === undefined || known.has(fn) || !("local" in found) ? [] : [[found.local, ownFact(fn)]];
+    })),
+  );
+  const uses = [...facts.values(), ...handed.values()].flatMap((fact) => [...(fact.kind === "component" ? [...fact.uses, ...fact.handlers] : []), ...("from" in fact ? fact.from : [])].map(({ specifier }) => specifier));
+  return { ...exportEdges(tree), facts, uses: [...new Set(uses)], ...(handed.size > 0 && { handed }) };
 }
 
 export interface Links {
@@ -280,11 +299,12 @@ export interface Links {
   followedOf(file: string, component: string): ReadonlyMap<string, Follow> | undefined;
   placeOf?(file: string, component: string): Place | undefined;
   movesOf?(file: string, context: string): ContextMoves | undefined;
+  tagsOf?(file: string, component: string): ReadonlyMap<string, readonly object[]> | undefined;
 }
 
 const keyOf = ({ from, name }: { from: string; name: string }): string => `${from}\n${name}`;
 
-function finder({ factsOf, fileOf, followedOf, placeOf, movesOf }: Links): (from: string, name: string, seen: Set<string>) => Found | undefined {
+function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links): { find(from: string, name: string, seen: Set<string>): Found | undefined; settle(from: string, fact: Own | undefined, seen: ReadonlySet<string>): Fact | undefined } {
   const locate = (from: string, name: string, seen: Set<string>): Located | undefined => {
     const key = keyOf({ from, name });
     if (seen.has(key)) return undefined;
@@ -321,27 +341,36 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf }: Links): (from
     const { kind, uses, name: declared } = fact;
     const place = placeOf?.(from, declared);
     const { live, handlers } = splitFollowed(followedOf(from, declared));
+    const forms = fact.leaves === undefined ? 1 : formsOf(fact.leaves.map((tags) => ({ leaf: undefined, tags })), tagsOf?.(from, declared)).length;
     const reads = (matches: (fact: Fact | undefined, local: string) => boolean) => ({ local, specifier, name: imported }: NamedImport): boolean => {
       const target = fileOf(specifier, from);
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact, local);
     };
     const shared = fact.shared || fact.contexts.some((name) => movesOf?.(from, name)?.followed === true) || uses.some(reads((read, local) => makesLive(read, fact.consumes.includes(local))));
-    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, rootless: place?.rootless === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness };
+    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, rootless: place?.rootless === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);
     return located === undefined ? undefined : { origin: keyOf(located), fact: settle(located.from, located.own, seen) };
   };
-  return find;
+  return { find, settle };
 }
 
 export function findFact(file: string, name: string, links: Links): Fact | undefined {
-  return finder(links)(file, name, new Set())?.fact;
+  return finder(links).find(file, name, new Set())?.fact;
+}
+
+// The component a module declares by a name, exported or not.
+export function factOfDeclared(file: string, declared: string, links: Links): ComponentFact | undefined {
+  const { facts, handed } = links.factsOf(file);
+  const own = [...facts.values()].find((fact) => fact.kind === "component" && fact.name === declared) ?? handed?.get(declared);
+  const fact = finder(links).settle(file, own, new Set());
+  return fact?.kind === "component" ? fact : undefined;
 }
 
 export function linkFacts(file: string, links: Links): Facts {
   const { factsOf, fileOf } = links;
-  const find = finder(links);
+  const { find } = finder(links);
   const names = new Set<string>();
   const reached = new Set([file]);
   for (const from of reached) {
@@ -359,4 +388,24 @@ export function linkFacts(file: string, links: Links): Facts {
     if (fact !== undefined) linked.set(name, fact);
   }
   return linked;
+}
+
+type SiteTags = ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, readonly ({ element: string } | { file: string; name: string })[]>>>;
+
+// The values of the tags of a module's components, with what is known of each component among them.
+export function tagValues(file: string, tags: SiteTags, links: Links): ReadonlyMap<string, TagValues> | undefined {
+  const components = tags.get(file);
+  if (components === undefined) return undefined;
+  const known = (value: { element: string } | { file: string; name: string }): ({ element: string } | { fact: ComponentFact })[] => {
+    if ("element" in value) return [value];
+    const fact = factOfDeclared(value.file, value.name, links);
+    return fact === undefined ? [] : [{ fact }];
+  };
+  return new Map([...components].map(([name, held]) => [name, new Map([...held].map(([tag, values]) => [tag, values.flatMap(known)]))]));
+}
+
+// The components of a module that a tag of a component may hold.
+export function handedIn(file: string, tags: SiteTags): string[] {
+  const values = [...tags.values()].flatMap((components) => [...components.values()].flatMap((held) => [...held.values()].flat()));
+  return [...new Set(values.flatMap((value) => ("file" in value && value.file === file ? [value.name] : [])))].sort();
 }

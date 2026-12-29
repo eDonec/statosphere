@@ -67,13 +67,6 @@ const laterNamed: readonly (readonly [string, string, string, string, number | "
     "none",
   ],
   [
-    "two-returns",
-    box(["let n = $state(0);", "if (ok) return <p>{n}</p>;", "return <div>{n}</div>;"], "{ ok }: { ok: boolean }"),
-    "return <div>",
-    "A live component with more than one `return`",
-    "none",
-  ],
-  [
     "outside-return",
     box(["let n = $state(0);", "const b = <button onClick={() => (n += 1)}>+</button>;", "return <div>{b}</div>;"]),
     "onClick",
@@ -710,7 +703,6 @@ const refusedTags: readonly (readonly [string, string, string, string, string])[
   ["any", "{ as: Tag }: { as: any }", "", "<Tag />", "is `any`"],
   ["unknown", "{ as }: { as: unknown }", "  const Tag = as as unknown;", "<Tag />", "is `unknown`"],
   ["error", "", "  const Tag = missing;", "<Tag />", "is `any`"],
-  ["mixed", "{ on }: { on: boolean }", '  const Tag = on ? "p" : Card;', "<Tag />", 'is `"p" | (() => '],
   ["optional", '{ as: Tag }: { as?: "p" }', "", "<Tag />", 'is `"p" | undefined`'],
   ["branded", "{ as: Tag }: { as: string & {} }", "", "<Tag />", "is `string & {}`"],
   ["upper-case", '{ as: Tag }: { as: "p" | "sCRIPT" }', "", "<Tag>x</Tag>", 'is `"p" | "sCRIPT"`'],
@@ -734,6 +726,7 @@ const acceptedTags: readonly (readonly [string, string, string, string])[] = [
   ["video-click", '{ as: Tag }: { as: "video" | "div" }', "", "<Tag onClick={() => {}} />"],
   ["option-alone", '{ as: Tag }: { as: "option" | "li" }', "  let n = $state(0);", "<div onClick={() => (n += 1)}><Tag>{n}</Tag></div>"],
   ["compound", "{ as: Tag }: { as: (() => never) & { part: string } }", "", "<Tag />"],
+  ["component-or-name", "{ on }: { on: boolean }", '  const Tag = on ? "p" : Card;', "<Tag />"],
   ["maybe-component", "{ on }: { on: boolean }", "  const Tag = on ? Card : undefined;", "<Tag />"],
 ];
 for (const [name, params, body, jsx] of acceptedTags) files[`tags/${name}.tsx`] = page(params, body, jsx);
@@ -781,7 +774,6 @@ const generics: readonly (readonly [string, string, string, readonly string[] | 
   ["through-another", 'U extends "ul" | "ol", T extends U', "T", ["ol", "ul"]],
   ["component", "T extends () => never", "T", undefined],
   ["unconstrained", "T", "T", "SS1013"],
-  ["mixed", 'T extends "h1" | (() => never)', "T", "SS1013"],
   ["string", "T extends string", "T", "SS1013"],
   ["void", 'T extends "br" | "div"', "T", "SS1013"],
   ["defaulted", 'T extends "h1" | "h2"', "T | undefined", "SS1013"],
@@ -895,6 +887,8 @@ function workOf(file: string, pageModule = false): Work {
     functions: new Set(),
     refAttributes: [],
     diagnostics: [],
+    form: 0,
+    hidden: new Set(),
     failed: noFailures(),
     keyless: [],
     module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },

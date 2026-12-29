@@ -1,0 +1,179 @@
+import {
+  aliasedName,
+  attributeValue,
+  componentFunctions,
+  declarationAround,
+  importedAs,
+  isBinaryExpression,
+  isBindingElement,
+  isConditionalExpression,
+  isElementAccessExpression,
+  isHostTag,
+  isIdentifier,
+  isJsxAttribute,
+  isJsxSpreadAttribute,
+  isObjectBindingPattern,
+  isObjectLiteralExpression,
+  isParameterDeclaration,
+  isPropertyAccessExpression,
+  isStringLiteral,
+  isVariableDeclaration,
+  entryOf,
+  type JsxTagged,
+  jsxAttributeName,
+  jsxOpenings,
+  jsxTagName,
+  moduleConstants,
+  namespaceImports,
+  type Node,
+  propAt,
+  propsBase,
+  providedContext,
+  type RootLeaf,
+  type SourceFile,
+  SyntaxKind,
+  unwrapAll,
+} from "../ts/nodes.ts";
+
+export type Named = { local: string } | { specifier: string; name: string };
+
+// What the text of a tag or of an attribute says it can hold: components, names of elements, and props that hold either.
+export interface Held {
+  components: readonly Named[];
+  elements: readonly string[];
+  props: readonly string[];
+}
+
+// A prop of a component that is given something a tag can hold. The component is named by a tag, which may hold it too.
+export interface Hand {
+  to: Named;
+  prop: string;
+  held: Held;
+  // A spread of the props, which hands on every one but these.
+  except?: readonly string[];
+}
+
+const elementName = /^[a-z][a-z0-9-]*$/;
+
+// A tag that is a name in the component, or a member of its props, and no component's own name.
+export function isHeldTag(tree: SourceFile, opening: JsxTagged): boolean {
+  const { tagName } = opening;
+  if (isHostTag(opening) || providedContext(opening) !== undefined) return false;
+  if (isIdentifier(tagName)) return declarationAround(tagName) !== undefined || (importedAs(tree, tagName.text) === undefined && !componentFunctions(tree).has(tagName.text));
+  return propAt(tagName) !== undefined;
+}
+
+export function heldBy(tree: SourceFile, given: Node): Held {
+  const components = new Map<string, Named>();
+  const elements = new Set<string>();
+  const props = new Set<string>();
+  const seen = new Set<Node>();
+  const add = (found: Named): void => {
+    components.set(JSON.stringify(found), found);
+  };
+  const values = (node: Node, key?: string): void => {
+    const object = unwrapAll(node);
+    const value = isIdentifier(object) ? initialOf(object) : object;
+    const literal = value && unwrapAll(value);
+    if (literal === undefined || !isObjectLiteralExpression(literal)) return;
+    for (const entry of literal.properties) {
+      const found = entryOf(entry);
+      if (found !== undefined && (key === undefined || (isIdentifier(found.name) || isStringLiteral(found.name) ? found.name.text : key) === key)) visit(found.value);
+    }
+  };
+  const initialOf = (id: Node & { text: string }): Node | undefined => {
+    const declaration = isIdentifier(id) ? declarationAround(id) : undefined;
+    if (declaration === undefined) return moduleConstants(tree).find(({ name }) => name === aliasedName(tree, id.text))?.value;
+    return isVariableDeclaration(declaration) && isIdentifier(declaration.name) ? declaration.initializer : undefined;
+  };
+  const visit = (from: Node): void => {
+    const node = unwrapAll(from);
+    if (seen.has(node)) return;
+    seen.add(node);
+    if (isStringLiteral(node)) {
+      if (elementName.test(node.text)) elements.add(node.text);
+    } else if (isConditionalExpression(node)) [node.whenTrue, node.whenFalse].forEach(visit);
+    else if (isBinaryExpression(node)) {
+      const kind = node.operatorToken.kind;
+      if (kind === SyntaxKind.BarBarToken || kind === SyntaxKind.QuestionQuestionToken) visit(node.left);
+      if ([SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken, SyntaxKind.AmpersandAmpersandToken].includes(kind)) visit(node.right);
+    } else if (isIdentifier(node)) {
+      const prop = propAt(node);
+      if (prop !== undefined) props.add(prop);
+      const declaration = declarationAround(node);
+      if (declaration !== undefined && isParameterDeclaration(declaration)) {
+        const pattern = declaration.name;
+        const element = isObjectBindingPattern(pattern) ? pattern.elements.find(({ name }) => name !== undefined && isIdentifier(name) && name.text === node.text) : undefined;
+        if (element !== undefined && isBindingElement(element) && element.initializer !== undefined) visit(element.initializer);
+        return;
+      }
+      const imported = declaration === undefined ? importedAs(tree, node.text) : undefined;
+      if (imported !== undefined) add(imported);
+      else if (declaration === undefined && componentFunctions(tree).has(node.text)) add({ local: node.text });
+      else {
+        const value = initialOf(node);
+        if (value !== undefined) visit(value);
+      }
+    } else if (isPropertyAccessExpression(node)) {
+      const prop = propAt(node);
+      const { expression } = node;
+      const space = isIdentifier(expression) ? namespaceImports(tree).find(({ local: name }) => name === expression.text) : undefined;
+      if (prop !== undefined) props.add(prop);
+      else if (space !== undefined) add({ specifier: space.specifier, name: node.name.text });
+      else values(expression, node.name.text);
+    } else if (isElementAccessExpression(node)) values(node.expression);
+  };
+  visit(given);
+  return { components: [...components.values()], elements: [...elements], props: [...props] };
+}
+
+const isEmpty = ({ components, elements, props }: Held): boolean => components.length + elements.length + props.length === 0;
+
+export function handsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
+  if (isHostTag(opening) || providedContext(opening) !== undefined) return [];
+  const tag = jsxTagName(opening);
+  const { tagName } = opening;
+  const space = isPropertyAccessExpression(tagName) && isIdentifier(tagName.expression) ? namespaceImports(tree).find(({ local }) => local === (tagName.expression as { text?: string }).text) : undefined;
+  const to = space !== undefined && isPropertyAccessExpression(tagName) ? { specifier: space.specifier, name: tagName.name.text } : (importedAs(tree, tag) ?? { local: tag });
+  const written = opening.attributes.properties.filter(isJsxAttribute).map(jsxAttributeName);
+  return opening.attributes.properties.flatMap((attribute): Hand[] => {
+    if (isJsxSpreadAttribute(attribute)) {
+      const base = propsBase(attribute.expression);
+      return base === undefined ? [] : [{ to, prop: "", held: { components: [], elements: [], props: [] }, except: [...base.except, ...written] }];
+    }
+    const value = isJsxAttribute(attribute) ? attributeValue(attribute) : undefined;
+    if (value === undefined || !isJsxAttribute(attribute)) return [];
+    const held = heldBy(tree, value);
+    return isEmpty(held) ? [] : [{ to, prop: jsxAttributeName(attribute), held }];
+  });
+}
+
+export function heldTagsIn(tree: SourceFile, root: Node): string[] {
+  return [...new Set(jsxOpenings(root).filter((opening) => isHeldTag(tree, opening)).map(jsxTagName))];
+}
+
+export interface Form<Leaf, Value> {
+  leaf: Leaf;
+  picks: readonly { tag: string; value: Value }[];
+}
+
+// Each element a component may return, once for every value of the tags in it that are chosen in the build.
+// A tag that only ever holds names of elements needs no form for each: one element is written with the name it has.
+export function formsOf<Leaf, Value extends object>(leaves: readonly { leaf: Leaf; tags: readonly string[] }[], values: ReadonlyMap<string, readonly Value[]> | undefined): Form<Leaf, Value>[] {
+  return leaves.flatMap(({ leaf, tags }) =>
+    tags.reduce<Form<Leaf, Value>[]>(
+      (found, tag) => {
+        const held = values?.get(tag) ?? [];
+        return held.every((value) => "element" in value) ? found : held.flatMap((value) => found.map(({ picks }) => ({ leaf, picks: [...picks, { tag, value }] })));
+      },
+      [{ leaf, picks: [] }],
+    ),
+  );
+}
+
+export function rootedLeaves(tree: SourceFile, leaves: readonly RootLeaf[]): { leaf: RootLeaf; tags: readonly string[] }[] {
+  return leaves.filter(({ element }) => element !== undefined).map((leaf) => ({ leaf, tags: heldTagsIn(tree, leaf.node) }));
+}
+
+// The first form is the component as it would be alone, so it keeps the name.
+export const formName = (name: string, form: number): string => (form === 0 ? name : `${name}$$${form}`);

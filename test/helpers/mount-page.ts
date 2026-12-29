@@ -136,6 +136,20 @@ function HeldButton() {
   const menu = $use(Menu);
   return <button class="held-button" onClick={() => menu.onOpenChange?.(!menu.open)}>toggle</button>;
 }
+export function Chosen({ note = "" }: { note?: string }) {
+  let hits = $state(0);
+  return <section class="chosen"><Hint text={\`\${note} \${hits}\`} show={note !== ""} /><Press as={Loud} text={\`press \${hits}\`} onPress={() => (hits += 1)} /><Press text={\`plain \${hits}\`} onPress={() => (hits += 1)} /></section>;
+}
+function Hint({ text, show }: { text: string; show: boolean }) {
+  if (!show) return null;
+  return <p class="hint">{text}</p>;
+}
+type Key = { text: string; onPress: () => void };
+const Quietly = ({ text, onPress }: Key) => <button type="button" class="quietly" onClick={onPress}>{text}</button>;
+const Loud = ({ text, onPress }: Key) => <b class="loud" onClick={onPress}>{text}</b>;
+function Press({ as: Tag = Quietly, ...rest }: { as?: typeof Quietly } & Key) {
+  return <Tag {...rest} />;
+}
 export function Holder({ note }: { note: string }) {
   let open = $state(false);
   return <section class="holder"><h3>{note}</h3><Held open={open} onOpenChange={(next) => (open = next)}><b>{note}</b><HeldButton /><HeldState /></Held></section>;

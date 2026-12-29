@@ -2,6 +2,7 @@ import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { sideOf } from "../analyse/branches.ts";
 import { isPassed, markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, ModuleModel, Range, Ref } from "../analyse/model.ts";
+import { formName } from "../analyse/forms.ts";
 import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
 import type { Splice } from "../splice.ts";
@@ -330,18 +331,44 @@ function writeKept(out: Splice, component: ComponentModel, source: string, types
   out.insert(`${indent}});\n`);
 }
 
-const coreName = ({ name, core }: ComponentModel, file: string): string => (core?.file === file ? `$${core.name}` : `$core_${name}`);
+interface CoreForm {
+  exported: string;
+  local: string;
+}
+
+// The attach functions of the component that another one returns: one for each of its forms.
+function coreForms({ name, core }: ComponentModel, file: string): CoreForm[] {
+  if (core?.live !== true) return [];
+  return Array.from({ length: core.forms }, (_, form) => {
+    const exported = `$${formName(core.name, form)}`;
+    return { exported, local: core.file === file ? exported : `$core_${formName(name, form)}` };
+  });
+}
 
 export function coreImports(components: readonly ComponentModel[], file: string): string {
   return components
-    .filter(({ core }) => core?.live === true && core.file !== file)
-    .map((component) => `import { $${component.core?.name} as ${coreName(component, file)} } from ${JSON.stringify(`${corePrefix}${component.core?.file}`)};\n`)
+    .filter(({ core }) => core?.file !== file)
+    .flatMap((component) => coreForms(component, file).map(({ exported, local }) => `import { ${exported} as ${local} } from ${JSON.stringify(`${corePrefix}${component.core?.file}`)};\n`))
     .join("");
+}
+
+function writeCores(out: Splice, component: ComponentModel, file: string): void {
+  const calls = coreForms(component, file).map(({ local }) => `${local}($root, $core)`);
+  if (calls.length === 0) return;
+  if (calls.length === 1) out.insert(`${indent}${component.removable ? "const $end = " : ""}${calls[0]};\n`);
+  else if (component.removable) out.insert(`${indent}const $ends = [${calls.join(", ")}];\n${indent}const $end = () => $ends.forEach(($each) => $each?.());\n`);
+  else out.insert(calls.map((call) => `${indent}${call};\n`).join(""));
+}
+
+// Nothing of an idle form runs, but a component that returns this one calls all its forms.
+export function writeIdle(out: Splice, component: ComponentModel): void {
+  out.insert(`export function $${component.name}() {}\n`);
 }
 
 export function writeAttach(out: Splice, component: ComponentModel, source: string, { file, types }: ModuleModel): void {
   out.glue(component.fn.start);
   out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}) {\n`);
+  if (component.inner && component.chosen) out.insert(`${indent}if (!$root.matches("[data-c=${component.id}],[data-b~=${component.id}]")) return;\n`);
   if (component.core?.live === true) out.insert(`${indent}const $core = {};\n`);
   if (component.removable) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);
@@ -374,7 +401,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeClients(out, component, source);
   writeFirstEffects(out, component, source);
   writePause(out, component, source);
-  if (component.core?.live === true) out.insert(`${indent}${component.removable ? "const $end = " : ""}${coreName(component, file)}($root, $core);\n`);
+  writeCores(out, component, file);
   if (component.removable) writeDispose(out, component);
   out.insert("}\n");
   out.glue(undefined);

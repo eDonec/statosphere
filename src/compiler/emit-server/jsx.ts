@@ -59,9 +59,9 @@ export interface ServerEmit {
   readonly helpers: Set<string>;
   readonly diagnostics: Diagnostic[];
   readonly headNames: ReadonlySet<string>;
-  readonly tags: readonly TagUse[];
+  tags: readonly TagUse[];
   readonly headTargets: readonly HeadTarget[];
-  readonly live: LiveParts | undefined;
+  live: LiveParts | undefined;
   treeOf(file: string): SourceFile;
   side: SideState;
   outside?: boolean;
@@ -86,6 +86,8 @@ export interface LiveParts {
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
   isSettled(attribute: JsxAttribute): boolean;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
+  // The root of a form in which nothing is live, which carries the mark of a parent.
+  isIdle(opening: JsxTagged): boolean;
   rowMark(opening: JsxTagged): readonly Piece[] | undefined;
   stillTest(node: Node): string | undefined;
   provided(root: Node): readonly string[];
@@ -599,6 +601,11 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
   const mark = row?.mark ?? e.live?.rowMark(opening) ?? [];
   const skeleton = row !== undefined && e.side === "off";
   const isMarked = mark.length > 0 || skeleton;
+  const idle = e.live?.isIdle(opening) === true;
+  if (idle) {
+    e.helpers.add("$bare").add("$h").add("$t");
+    e.out.insert("$t($bare($own, $h(");
+  }
   if (isMarked) {
     e.helpers.add("$m");
     e.out.insert("$m([");
@@ -608,6 +615,7 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
   if (skeleton) writeSkeleton(e, row.part, e.treeOf(row.part.file));
   else writeCallOf(e, opening, children, row?.part.instance);
   if (isMarked) e.out.insert(")");
+  if (idle) e.out.insert('), "element"))');
 }
 
 function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child[], inRow = false): void {

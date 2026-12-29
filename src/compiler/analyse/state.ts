@@ -16,9 +16,11 @@ import {
   isDeleteExpression,
   isElementAccessExpression,
   isIdentifier,
+  isIfStatement,
   isObjectBindingPattern,
   isParenthesizedExpression,
   isPropertyAccessExpression,
+  isReturnStatement,
   isVariableDeclaration,
   isVariableDeclarationList,
   isVariableStatement,
@@ -33,7 +35,8 @@ import {
 } from "../ts/nodes.ts";
 import type { NameInfo } from "./captures.ts";
 import { assignmentOf, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
-import { ownNodes } from "./components.ts";
+import { isFunctionLike, ownNodes } from "./components.ts";
+import { passedTo } from "./live-props.ts";
 import { failNames, isInFailedCall } from "./failed.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { DerivedConstant, StateVariable } from "./model.ts";
@@ -331,6 +334,40 @@ function plainDeclaration(region: Region, id: Identifier): VariableDeclaration |
 }
 
 // What the author can do about a read of state that is in none of the places state is read from.
+const holdsReturn = (statement: Node): boolean => {
+  let found = false;
+  walk(statement, (node) => {
+    if (isFunctionLike(node)) return false;
+    found ||= isReturnStatement(node);
+    return !found;
+  });
+  return found;
+};
+
+// Whether a name is read by what chooses between the things a component may return.
+function choosesRoot({ fn, chosen }: ComponentWork, id: Node): boolean {
+  if (!chosen) return false;
+  for (let inner = id; inner !== fn && !isFunctionLike(inner); inner = inner.parent) {
+    const { parent } = inner;
+    if (isIfStatement(parent) && parent.expression === inner) return holdsReturn(parent);
+    if (isConditionalExpression(parent) ? parent.condition !== inner : !isBinaryExpression(parent) || parent.left !== inner) continue;
+    let outer: Node = parent;
+    while (isConditionalExpression(outer.parent) || isBinaryExpression(outer.parent) || isParenthesizedExpression(outer.parent)) outer = outer.parent;
+    if (outer.parent === fn || isReturnStatement(outer.parent)) return true;
+  }
+  return false;
+}
+
+function refuseRoot(work: Work, component: ComponentWork, node: Identifier): never {
+  return refuse(
+    work,
+    node,
+    `A root that \`${component.name}\` chooses by \`${node.text}\`${passedTo(work, component.fn, node.text) || ", which follows state,"}`,
+    "The root is where the instance lives, so the browser cannot change it. Only a condition that the build knows can choose it.",
+    `Return one element in every case, and choose inside it or hide it: \`<div hidden={…}>\`, or \`<div>{… ? <p>…</p> : <p>…</p>}</div>\`.`,
+  );
+}
+
 function refuseRead(work: Work, component: ComponentWork, node: Identifier, region: Region): never {
   const { failed } = component.syntax;
   const what = `A read of \`${node.text}\` in this position`;
@@ -429,6 +466,7 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
         }
         return undefined;
       }
+      if (choosesRoot(component, node)) return refuseRoot(work, component, node);
       const statement = region.kind === "body" && !region.nested ? region.statement : undefined;
       if (statement !== undefined && !isVariableStatement(statement)) {
         if (!reported.has(statement)) {

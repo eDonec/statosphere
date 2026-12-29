@@ -8,7 +8,7 @@ import { assetToken } from "./asset-token.ts";
 import type { Route } from "../router/routes.ts";
 import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
-import { type Fact, type Facts, findFact, type Links, linkFacts, type ModuleFacts, moduleFacts } from "./analyse/facts.ts";
+import { type Fact, type Facts, findFact, handedIn, tagValues, type Links, linkFacts, type ModuleFacts, moduleFacts } from "./analyse/facts.ts";
 import { behaviourOf } from "./analyse/ids.ts";
 import { type Analysis, analyse, refusalOf } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
@@ -315,6 +315,7 @@ interface Site {
   live: ReadonlyMap<string, Followed>;
   places: ReadonlyMap<string, Places>;
   contexts: SitePasses["contexts"];
+  tags: SitePasses["tags"];
 }
 
 function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
@@ -340,7 +341,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   };
 
   const fileOf = (specifier: string, importer: string): string | undefined => files.get(`${importer}\n${specifier}`);
-  const linksTo = ({ live, places, contexts }: Site): Links => ({ factsOf, fileOf, followedOf: (file, name) => live.get(file)?.get(name), placeOf: (file, name) => places.get(file)?.get(name), movesOf: (file, name) => contexts.get(file)?.get(name) });
+  const linksTo = ({ live, places, contexts, tags }: Site): Links => ({ factsOf, fileOf, followedOf: (file, name) => live.get(file)?.get(name), placeOf: (file, name) => places.get(file)?.get(name), movesOf: (file, name) => contexts.get(file)?.get(name), tagsOf: (file, name) => tags.get(file)?.get(name) });
 
   const passesOf = async (path: string, isRead: (file: string) => boolean) => {
     const tree = session.tree(path);
@@ -375,7 +376,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
         reached.add(file);
       }
     }
-    const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map() });
+    const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map(), tags: new Map() });
     const find = (specifier: string, name: string, importer: string): Fact | undefined => {
       const file = fileOf(specifier, importer);
       return file === undefined ? undefined : findFact(file, name, links);
@@ -409,7 +410,10 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const ids = idsFor(options.ids, srcDir, path);
     followed ??= findFollowed();
     const site = await followed;
-    const { live, places, contexts } = site;
+    const { live, places, contexts, tags } = site;
+    const values = tagValues(path, tags, linksTo(site));
+    const named = handedIn(path, tags);
+    const given = values === undefined && named.length === 0 ? "" : JSON.stringify([named, [...(values ?? [])].map(([component, held]) => [component, [...held]])]);
     const own = live.get(path);
     const used = places.get(path);
     const followedBy = (imports: readonly string[]): string => {
@@ -426,7 +430,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
         const name = toRootPath(root, other);
         return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { followed, fixed }]) => [context, followed, ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
       });
-      return [...found.sort(), "", ...placed.sort(), "", ...moving.sort()].join("\n");
+      return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), given].join("\n");
     };
     const previous = cache.get(file);
     const fresh = previous?.ids === ids && previous.followed === followedBy(previous.imports) && ((own === undefined && contexts.size === 0) || previous.diagnostics.length === 0) && (options.cache !== undefined || previous.analysis.source === session.tree(path).text);
@@ -446,7 +450,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
         return session.tree(other);
       },
     };
-    const analysis = analyse({ file, root, srcDir, tree, session: noting, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own, contexts: contexts.get(path), ...(used === undefined ? {} : { places: used }) });
+    const analysis = analyse({ file, root, srcDir, tree, session: noting, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own, contexts: contexts.get(path), tags: values, ...(used === undefined ? {} : { places: used }) });
     const emitted = emitServer({
       file,
       sourceText: tree.text,
@@ -455,6 +459,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       pageModule,
       rootLayout,
       library: options.library === true,
+      named,
       treeOf: (other) => noting.tree(resolve(root, other)),
     });
     const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));

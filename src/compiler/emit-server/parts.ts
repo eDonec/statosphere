@@ -18,6 +18,7 @@ const nothing: LiveParts = {
   isSettled: () => false,
   own: () => undefined,
   inRow: () => undefined,
+  isIdle: () => false,
   rowMark: () => undefined,
   stillTest: () => undefined,
   provided: () => [],

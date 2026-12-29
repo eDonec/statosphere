@@ -84,6 +84,23 @@ export function Page({ title, content }: { title: string; content: readonly Bloc
 
 `npx statosphere build` writes `dist/index.js` for the program, `dist/_stato/` for browsers and `dist/stato-library.json`. `--watch` builds again after each edit. Page options such as `site`, `csp` and `redirects` are refused. A stylesheet must be imported by a component module.
 
+## Let the user choose the element
+
+```tsx
+import type { Children } from "statosphere";
+
+type Given = { children?: Children; "aria-pressed"?: boolean; onClick?: () => void };
+
+const Button = ({ children, ...rest }: Given) => <button {...rest}>{children}</button>;
+
+export function Toggle({ as: Tag = Button, children }: { as?: typeof Button | "a"; children?: Children }) {
+  let on = $state(false);
+  return <Tag aria-pressed={on} onClick={() => (on = !on)}>{children}</Tag>;
+}
+```
+
+Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source.
+
 ## Render pages
 
 The program needs `statosphere` installed, in the same version, but starts no compiler. This is `publish.js`:

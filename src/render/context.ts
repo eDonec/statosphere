@@ -20,6 +20,8 @@ export interface HeadEntry {
 interface Names {
   readonly name: string;
   readonly above: Names | undefined;
+  // The module of the component, once it runs.
+  file?: string;
 }
 
 export class Context {
@@ -91,6 +93,7 @@ class Frame implements RenderContext {
   }
 
   used(file: string): void {
+    if (this.names !== undefined) this.names.file = file;
     this.page.used(file);
   }
 }
@@ -183,6 +186,8 @@ function frameOf(ctx: RenderContext): Frame {
   if (!(ctx instanceof Frame)) throw new Error("A render context must come from createContext.");
   return ctx;
 }
+
+export const fileOf = (ctx: RenderContext): string => frameOf(ctx).names?.file ?? "";
 
 export function $f(ctx: RenderContext, file: string): string {
   ctx.used(file);

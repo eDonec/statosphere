@@ -1,6 +1,6 @@
 import type { ModuleModel } from "../analyse/model.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
-import { coreImports, writeAttach } from "./attach.ts";
+import { coreImports, writeAttach, writeIdle } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
 import { needsFlush } from "./flush.ts";
 import { partImports } from "./parts.ts";
@@ -78,6 +78,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
       if (index > 0 || before > 0) out.insert("\n");
       writeAttach(out, component, source, model);
     });
+  for (const component of model.components) if (component.idle && component.inner) writeIdle(out, component);
   const { text, ranges } = out.finish();
   return { code: text, ranges };
 }

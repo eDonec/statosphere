@@ -5,6 +5,7 @@ export interface Range {
 
 export interface TagUse {
   opening: number;
+  tag: string;
   names: readonly string[] | undefined;
 }
 
@@ -81,6 +82,15 @@ export interface ComponentModel {
   passive: boolean;
   // The component this one returns in place of an element of its own.
   core: Core | undefined;
+  // Which of the things it may return this is compiled for. The first one has the plain name.
+  form: number;
+  picks: readonly TagPick[];
+  // The build chooses between more than one, or the value of a tag.
+  chosen: boolean;
+  // Nothing in this form is live, so it is written as in a static component.
+  idle: boolean;
+  // What the component returns that is no element, component or provider.
+  bare: readonly { range: Range; guard: boolean; empty: boolean }[];
   // It returns a provider, so an empty template before its children is its root.
   rootless: boolean;
   // A live component returns this one, so its attach function also takes the object that links it to that one.
@@ -110,6 +120,13 @@ export interface Core {
   file: string;
   name: string;
   live: boolean;
+  forms: number;
+}
+
+// The value of a tag in the form that is compiled: the component `key` names, or an element.
+export interface TagPick {
+  tag: string;
+  key: string;
 }
 
 export interface Received {

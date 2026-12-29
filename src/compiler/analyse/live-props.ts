@@ -419,12 +419,19 @@ function nameOf(component: ComponentWork, names: Names, state: StateVariable): N
   return undefined;
 }
 
+// The form has nothing that the browser runs. Another form of the same component may.
+function isIdle({ core, rootless, bindings, handlers, conditionals, projections, lists, effects, clients, resources, refs, channels, syntax }: ComponentWork): boolean {
+  const live = [bindings, handlers, conditionals, projections, lists, effects, clients, resources, syntax.gives];
+  return core?.live !== true && !rootless && live.every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && channels.every(({ kind }) => kind !== "provider");
+}
+
 export function setPassive(work: Work): void {
   for (const component of liveComponents(work)) {
     component.inRows = (keepsInstance(component.fn) || component.channels.length > 0) && !("what" in rowRoot(component.fn)) && !readsBuiltContext(work, component.fn);
     const { receives, takes, states, handlers, effects, clients, projections, lists, refs, resources, channels } = component;
     const follows = channels.filter(({ followed }) => followed !== undefined);
-    component.passive = component.core === undefined && receives.length + takes.length + follows.length > 0 && states.every((state) => isLive(state) || follows.some(({ fields }) => fields.some((field) => field.state === state))) && follows.length === channels.length && component.syntax.provided.every(({ value }) => !holdsFunction(value)) && handlers.every(({ source }) => source.kind === "given") && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, projections, lists, resources].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0);
+    component.idle = component.chosen && isIdle(component);
+    component.passive = !component.idle && (component.core === undefined || component.chosen) && receives.length + takes.length + follows.length > 0 && states.every((state) => isLive(state) || follows.some(({ fields }) => fields.some((field) => field.state === state))) && follows.length === channels.length && component.syntax.provided.every(({ value }) => !holdsFunction(value)) && handlers.every(({ source }) => source.kind === "given") && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, projections, lists, resources].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0);
     if (!component.passive) continue;
     component.captures = component.captures.filter(({ slot, scope }) => scope !== "instance" || !channels.some(({ capture }) => capture === slot));
     for (const channel of channels) channel.capture = undefined;

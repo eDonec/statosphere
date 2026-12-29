@@ -444,8 +444,8 @@ A component is **live** when its body declares `$state`, calls `$effect` or `$cl
 
 A live component:
 
-- **must** return exactly one host element as its root, one component, or one context provider, on every return path (`SS1001`). Fragments, arrays and strings are refused, because the root is where the instance lives. What a returned component and a returned provider do is below ([a component](#a-component-as-the-root), [a provider](#a-provider-as-the-root)).
-- **must** be declared at the top level of its module, have one `return`, and write its handlers and bindings in the JSX of that `return`. A live component declared inside another function, one with several `return` statements, and a handler or binding on JSX outside the `return` are refused until a milestone builds them ([section 26](#26-milestones)).
+- **must** return one host element as its root, one component, or one context provider (`SS1001`). Fragments, arrays and strings are refused, because the root is where the instance lives. What a returned component and a returned provider do is below ([a component](#a-component-as-the-root), [a provider](#a-provider-as-the-root)), and so is a component that [chooses its root](#a-root-chosen-in-the-build).
+- **must** be declared at the top level of its module, and write its handlers and bindings in the JSX it returns. A live component declared inside another function, and a handler or binding on JSX outside a `return`, are refused until a milestone builds them ([section 26](#26-milestones)).
 - **must not** be `async` if client code reads a value computed after an `await` that the compiler cannot capture (`SS1002`). Awaiting and then capturing a plain value is fine. The rule is decided by type: `SS1002` is client code reading a build-time value whose static type has a `then` property.
 - may accept `children` and other JSX-valued props. These are rendered at build time and placed as opaque HTML. Client code cannot read them (`SS1003`). The rule is decided by type: `SS1003` is a capture whose type holds `Html`, the type of rendered JSX.
 
@@ -464,7 +464,7 @@ A live component may return another component. The element that component writes
 - Each instance keeps its own state, handlers and effects. Client code is not merged: the chunk of the outer component imports the attach function of the inner one and calls it last, on the same element. The inner instance therefore attaches after the outer one and its effects run first when the outer one passes it a value.
 - The root carries the id of the outermost component as `data-c`, and those of the inner ones as `data-b`, the nearest first. The captures of an inner component are in `data-p-<id>`, with its id in lower case.
 - `load` belongs to a usage of the outermost component and starts all of them together. `load` on the tag a live component returns is refused.
-- The compiler must find the component that is returned: a tag it cannot follow is `SS1001`, and so is `<Head>`, which writes no element.
+- The compiler must find the component that is returned: a tag it cannot follow is `SS1001`, and so is `<Head>`, which writes no element. Where that component [chooses its root](#a-root-chosen-in-the-build), the outer one imports the attach functions of all its forms, and each looks at the id on the element.
 - What the returned component writes is known only at build render. More or less than one host element, an element that is already the root of another live component or of a behaviour ([14](#14-behaviours-the-escape-hatch)), an element that the outer component binds itself and the returned one gives back, and two components that both provide a live context on the one element are build errors that name both components. They have no `SS` code.
 
 #### A provider as the root
@@ -487,6 +487,47 @@ A live component may return a context provider, of a live context or of one of t
 - As a side of a branch it is `SS1120` unless it renders one element, which it never does: write an element around it. An element around it may be a side. It cannot be a row ([11](#11-lists)), for the same reason.
 - The template renders nothing, and structural selectors such as `:first-child` and `+` count it ([7.5](#75-reserved-attributes)). It comes first, so `:last-child`, `:not(:last-child)` and `~` see the children as they are. Where the first child matters, `:nth-child(1 of :not(template))` passes over it.
 
+#### A root chosen in the build
+
+```tsx
+export function Badge({ render, children, ...props }: BadgeProps) {
+  return render ? <Slot render={render}>{children}</Slot> : <span {...props}>{children}</span>;
+}
+
+export function FieldError({ children, ...props }: FieldErrorProps) {
+  if (!children) return null;
+  return <p role="alert" {...props}>{children}</p>;
+}
+```
+
+A live component may choose what it returns: by `? :` and `&&` as the whole of a `return`, and by several `return` statements. Every element, component or provider it may return is one **form** of the component.
+
+- What it chooses by is known in the build, for each use. A condition that reads state, a derived constant or a live prop is refused (`SS1900`), because the browser cannot change the root of an instance. It names the parent that passes the state. A handler prop may be tested: the build knows whether one is given.
+- Each form is compiled for the root it has, as a component of its own, with an id and an attach function of its own. A page loads those of the forms it uses. In dev, an edit that gives a use another form starts it again. The first form in source order has the id the component would have alone.
+- A form in which nothing is live has no id, no script and no attribute, whatever the other forms do: nothing in its JSX is bound or handled, and the component has no effect, no `$client`, no resource and provides no live context. A handler or a value that a parent passes and the form does not use is dropped, as any prop that is not read.
+- A return that is no element, component or provider, such as `null`, `children`, a string or `<>{render(props)}</>`, has no instance either. Its effects do not run, and what a parent passes goes nowhere. It must not hold a handler or a binding. A component of which every return is such is `SS1001`.
+- Where a parent passes such a use a handler or a value that follows state, the build writes one empty `<template>` in its place, which carries the mark of the parent. It is the one case in which a use of `null` adds something to the page.
+- Either every form has an element of its own or none has: a component that returns `<Menu.Provider>` with several children in one form and `<div>` in another is refused.
+
+#### A tag given by the user of a component
+
+```tsx
+export function Trigger({ as: Tag = Button, children, ...rest }: TriggerProps) {
+  const menu = $use(Menu);
+  return <Tag {...rest} aria-expanded={menu.open} onClick={() => (menu.open = !menu.open)}>{children}</Tag>;
+}
+
+<Trigger as={IconButton}>Open</Trigger>
+<Trigger as="a" href="/menu">Open</Trigger>
+```
+
+A tag that is a name in the component, and not a component itself, may hold a component, the name of an element, or either: `as ?? Button`.
+
+- In a static component, and on a tag in a live one that is given no state and no handler and is not the root, the build looks at the value when it renders. A component is called, a string is written as that element with the props as its attributes, by the rules of a spread ([7.3](#73-attribute-values)). The type may mix both. `script` and `style` take no children this way.
+- Where the tag is the root of a live component, or is given state or a handler, each value it can hold is a form, as above. Where all of them are names of elements there is one form, by the rules of a union of names below. The compiler finds them in the whole site: the components and the string literals that the name can stand for by its own text, its default included, and those that a parent writes for the prop, through any number of components that pass the prop on.
+- Everything the outer component writes on the tag reaches the component it holds by the rules of [8.12](#812-live-props) and [9.1](#91-handlers), as if the tag had been that component's name. A component that takes its props in `...rest` and spreads them on its element therefore gets attributes that follow and handlers that work.
+- A value that comes another way, such as one a program gives to a component of a library or one computed by a function, is a build error at render that names the tag, the value and the values the compiler knows. It has no `SS` code. A component is known by the name it is declared with, so one that has none, `export default () => …`, cannot be given.
+
 **Tags held in a variable.** A JSX tag may be a name whose value is a host element's name:
 
 ```tsx
@@ -497,11 +538,11 @@ const Heading = isH1 ? "h1" : "h2";
 
 `<Heading>` is written as that element, with its attributes and children.
 
-- The rule is decided by type. A tag that is a name or a property access, and not a lower-case name, is a host element when every member of its static type is a string literal, and a component when no member is. Where the name is declared does not matter: it may be a `const`, a prop or an import. A tag whose type is a type parameter is judged by its constraint; a type parameter that is only one member of a union is not.
+- The rule is decided by type. A tag that is a name or a property access, and not a lower-case name, is a host element when every member of its static type is a string literal, and a component when no member is. Where the name is declared does not matter: it may be a `const`, a prop or an import. A tag whose type is a type parameter is judged by its constraint, and so is a type parameter that is one member of a union.
 - Such a tag is a host element for every rule. It may be the root of a live component, carry handlers, bindings, `ref` and `use`, and be a branch. A React attribute name on it is `SS1010`, and `load` on it without `use` is `SS1210`.
 - A rule that reads the element's name must give one answer for every member of the type. These rules are: void elements, the children of `<style>` and `<script>`, children of `<pre>`, `<textarea>` and `<listing>` that start with an expression or a component ([7.4](#74-children-and-escaping)), URL attributes (`data` on `<object>` and `src` on a media element included), the elements where a text wrapper or a branch is refused, the already-fired and passive event rules, and `<html>`, `<head>` and `<body>` in the root layout. Members that disagree, as in `"div" | "br"`, are `SS1013`.
 - A member name is written in lower case, as the HTML tables are. A name with an upper-case letter, such as the SVG name `linearGradient`, is `SS1013`; write such an element directly.
-- A tag whose type is not a union of host element names is `SS1013`. That covers `string`, `any`, `unknown`, an error type, a type parameter with no constraint, and a type that mixes names and components.
+- A tag whose type is neither a union of host element names, nor a component, nor a mix of both is `SS1013`. That covers `string`, `any`, `unknown`, an error type and a type parameter with no constraint. A tag that may be a component is not a host element for these rules ([above](#a-tag-given-by-the-user-of-a-component)).
 - The tag's value is a build-time value, since the browser cannot rename an element. A tag that reads state or a derived constant is refused by the rules that already cover such a read: `SS1104` when the tag is itself state or a derived constant, `SS1105` when it is a plain declaration that reads one, or the positions of [section 26](#26-milestones).
 - At render the value is checked against the members of the type. Any other value takes a cast to get there, and is a build error that names the usage. It has no `SS` code.
 
@@ -588,7 +629,7 @@ The compiler owns these names. Writing one by hand is `SS1012`.
 | `data-p-<id>`   | root                 | Captures of one of those components, as JSON           |
 | `data-l`        | root                 | Load strategy, when not eager                          |
 | `data-x`        | root                 | Ids of the live contexts this root provides; on the `<template>` that ends a scope, the ids that end, each after a `/` ([7.1](#a-provider-as-the-root)) |
-| `data-o`        | root                 | Marker of the parent that passes this root a live prop or a handler |
+| `data-o`        | root                 | Marker of the parent that passes this root a live prop or a handler. Without `data-c` where the component has nothing live in this use ([7.1](#a-root-chosen-in-the-build)) |
 | `data-r`        | any element          | Marker: component id plus a number                     |
 | `data-i`        | marked element       | Loop index                                             |
 | `data-v`        | marked element       | Per-iteration captures                                 |
@@ -2169,13 +2210,13 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 
 | Code     | Meaning                                                                                           |
 | -------- | ------------------------------------------------------------------------------------------------- |
-| `SS1001` | A live component does not return exactly one host element, one context provider, or one component the compiler can follow, on every path |
+| `SS1001` | A live component returns no host element, context provider or component the compiler can follow |
 | `SS1002` | Client code reads a value computed after `await` that cannot be captured: its static type has a `then` property |
 | `SS1003` | Client code reads `children` or a JSX-valued prop: a capture whose type holds `Html`              |
 | `SS1010` | React attribute name (`className`, `htmlFor`, [7.2](#72-attribute-names)) on a host element; use the HTML name |
 | `SS1011` | Children on a void element                                                                        |
 | `SS1012` | A reserved `data-*` attribute written by hand                                                     |
-| `SS1013` | A tag held in a variable whose type is not a union of host element names, or whose members a rule treats differently ([7.1](#71-components)) |
+| `SS1013` | A tag held in a variable whose type is neither a list of host element names nor a component, nor both, or whose members a rule treats differently ([7.1](#71-components)) |
 | `SS1020` | A hook or another component function of React: a call of `useState` and the like that nothing in the site declares, or an import of one from `react`, `react-dom` or `preact`. Other imports of those packages, such as `react-dom/server` at build time, are allowed |
 | `SS1030` | A binding inside `<Head>`                                                                         |
 | `SS1031` | `raw()` called from client code                                                                   |
@@ -2494,7 +2535,7 @@ A use in any other position is refused, with the `SS` code that covers it where 
 | A `.map()` over an array held in state | M5 |
 | A call of `$resource`; a URL attribute bound to state, `data` on `<object>` included | M5 |
 | A call of `$context` or `$store`; state read in an attribute passed to a component; a component that is not live in a client-list row | M6 |
-| A live component declared inside another function, or with more than one `return`, or with a handler or binding on JSX outside its `return`; a `class`, `style` or text binding outside the forms of [8.4](#84-bindings) and [8.6](#86-text-bindings); a derived constant with a pattern outside [8.3](#83-derived-constants); client code that reads a name of an outer loop's callback; a marked element inside a nested function that is not the inline callback of a `.map()` call; `srcdoc` bound to state; an `on*` handler on a host element outside every component function | not assigned |
+| A live component declared inside another function, or with a handler or binding on JSX outside its `return`; a `class`, `style` or text binding outside the forms of [8.4](#84-bindings) and [8.6](#86-text-bindings); a derived constant with a pattern outside [8.3](#83-derived-constants); client code that reads a name of an outer loop's callback; a marked element inside a nested function that is not the inline callback of a `.map()` call; `srcdoc` bound to state; an `on*` handler on a host element outside every component function | not assigned |
 | A declaration whose name starts with `$` in a module with a live component. Its error says the names are reserved for the compiler, since no milestone lifts it | never: the names are reserved |
 | JSX in a module-scope declaration that client code reads. Until then the client build fails with esbuild's own error, a known limit of M1 | M3 |
 
@@ -2732,6 +2773,8 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **`stato explain`.** It takes a name or `<file>#<name>`, does not render, and prints the component, its markers and captures, its server module as emitted, before esbuild, and its client module ([5.4](#54-cli)).
 - **Tags held in a variable.** A tag whose static type is a union of host element names is that host element, for every rule. The type decides, not the declaration ([7.1](#71-components)).
 - **`SS1013`.** A tag in a variable whose type is not a union of host element names, or whose members a rule treats differently. A value outside the type at render is a build error with no `SS` code ([7.1](#71-components), [20](#20-diagnostics)).
+- **A root chosen in the build.** A live component may return one of several elements, components or providers, or nothing, by a condition the build knows. Each is a form with an id and an attach function of its own, so a page loads only what it uses and a use in which nothing is live ships nothing. A condition that follows state is refused ([7.1](#a-root-chosen-in-the-build)).
+- **A component as the value of a tag.** `as: Tag = Button` compiles in a live component too: each component or element name that the site gives is a form. The compiler reads the values from the source of the whole site, not from the type, because a type such as `(props: any) => JSX.Element` names no component. A value it did not see is a build error at render ([7.1](#a-tag-given-by-the-user-of-a-component)).
 - **State in a tag.** The tag's value is a build-time value, because the browser cannot rename an element ([7.1](#71-components)).
 - **`key`.** Removed from the output on every tag and required only on a projected or client-list row ([7.3](#73-attribute-values)).
 - **`value` on `<select>` and `<textarea>`.** Written as a selected option and as text at build time ([7.3](#73-attribute-values)).

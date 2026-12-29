@@ -28,6 +28,7 @@ import {
   type SourceFile,
   type Statement,
   type VariableDeclaration,
+  hiding,
   walk,
   valueImports,
 } from "../ts/nodes.ts";
@@ -40,7 +41,7 @@ import { buildCaptures, type CapturedFields, checkCaptureTypes, findClientJsx, t
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
-import { type Facts, isFunctionFact, type SharedFact, isFollowed } from "./facts.ts";
+import { type Facts, isFunctionFact, type SharedFact, isFollowed, type ComponentFact } from "./facts.ts";
 import { delegateLoops, findGiven, findHandlers } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { isInFailedCall, spreadFailure } from "./failed.ts";
@@ -81,9 +82,11 @@ import type {
   Wait,
   StateVariable,
   StoreModel,
+  TagPick,
   TagUse,
   Taken,
 } from "./model.ts";
+import { formName } from "./forms.ts";
 import type { ContextMoves, Followed } from "./passes.ts";
 import type { Places } from "./places.ts";
 import { failReact, findReact } from "./react.ts";
@@ -92,7 +95,7 @@ import { resolveMembers, type ResourceWork } from "./resource.ts";
 import { findRuns } from "./runs.ts";
 import { checkSpreads, refuseHeadSpreads } from "./spreads.ts";
 import { checkState, checkStateCount, readState } from "./state.ts";
-import { checkLiveTags, findTags, isHostElement } from "./tags.ts";
+import { checkLiveTags, findTags, isHostElement, nodesTypesStepMayAsk } from "./tags.ts";
 
 export interface AnalyseInput {
   file: string;
@@ -113,7 +116,11 @@ export interface AnalyseInput {
   contexts?: ReadonlyMap<string, ContextMoves> | undefined;
   // What `places` says of a row variant, which is analysed on its own.
   hideable?: boolean;
+  // The values of the tags of each component that the build chooses, as the whole site gives them.
+  tags?: ReadonlyMap<string, TagValues> | undefined;
 }
+
+export type TagValues = ReadonlyMap<string, readonly ({ element: string } | { fact: ComponentFact })[]>;
 
 export interface Analysis {
   source: string;
@@ -275,6 +282,13 @@ export interface ComponentWork {
   deep: boolean;
   holds: boolean;
   hideable: boolean;
+  form: number;
+  forms: number;
+  picks: TagPick[];
+  facts: ReadonlyMap<string, ComponentFact>;
+  chosen: boolean;
+  idle: boolean;
+  bare: { range: Range; guard: boolean; empty: boolean }[];
   starts: StateVariable[];
   fed: number[];
   mixed: boolean;
@@ -297,6 +311,9 @@ export interface ModuleWork {
 
 export interface Work {
   input: AnalyseInput;
+  // The form that this pass compiles, or the last one of a component with fewer, and what it leaves out.
+  form: number;
+  hidden: Set<Node>;
   tags: readonly TagUse[];
   fetched: { generation: number; types: ReadonlyMap<Node, Type> } | undefined;
   components: ComponentWork[];
@@ -481,17 +498,21 @@ function refuseLiveShapes(work: Work): void {
 }
 
 function strip(component: ComponentWork): ComponentModel {
-  const { fn, syntax: _syntax, ...rest } = component;
+  const { fn, syntax: _syntax, facts: _facts, forms: _forms, ...rest } = component;
   const refs = component.refs.map(({ name, all, elements, reads }) => ({ name, all, elements, reads }));
   const resources = component.resources.map(({ name, bit, site, fetcher, reads, calls }) => ({ name, bit, site, fetcher, reads, calls }));
-  return { ...rest, refs, resources, fn: rangeOf(fn) };
+  return { ...rest, name: formName(component.name, component.form), exportName: component.exportName && formName(component.exportName, component.form), live: component.live && !component.idle, refs, resources, fn: rangeOf(fn) };
 }
 
-function typesOf(work: Work, nodes: readonly Node[]): ReadonlyMap<Node, Type> {
+// What is asked for is kept, because the steps after it and the other forms of a component ask for the same nodes.
+export function typesOf(work: Work, nodes: readonly Node[], more: () => readonly Node[]): ReadonlyMap<Node, Type> {
   const { fetched, input } = work;
   if (fetched?.generation === input.session.generation() && nodes.every((node) => fetched.types.has(node))) return fetched.types;
-  const answers = input.session.types(nodes);
-  return new Map(nodes.map((node, index) => [node, answers[index] as Type]));
+  const asked = [...new Set([...nodes, ...more()])];
+  const answers = input.session.types(asked);
+  const types = new Map(asked.map((node, index) => [node, answers[index] as Type]));
+  work.fetched = { generation: input.session.generation(), types };
+  return types;
 }
 
 // Types cannot move to a new compiler process, so a step that lost its process runs once more, without the diagnostics it had added.
@@ -517,7 +538,7 @@ function typesStep(
   const rendered = new Map(liveComponents(work).map((component) => [component, renderedNodes(work, component)]));
   const nodes = [...captureNodes, ...bindingNodes, ...props.values(), ...[...rendered.values()].flat(), ...work.keyless.flatMap(({ item, fields }): readonly Node[] => (item === undefined ? fields : [item]))];
   retryOnce(work, () => {
-    const types = typesOf(work, nodes);
+    const types = typesOf(work, nodes, () => (work.components.some(({ forms }) => forms > 1) ? hiding(new Set(), () => nodesTypesStepMayAsk(work)) : []));
     work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
     checkCaptureTypes(work, types, checkControls(work, types));
     setShapes(work, types);
@@ -528,9 +549,55 @@ function typesStep(
   });
 }
 
+// The first pass compiles the first form of every component, and each further one the next form of those that have it.
 export function analyse(input: AnalyseInput): Analysis {
-  const work: Work = {
+  const first = analyseForm(input, 0, undefined);
+  const passes = [first];
+  for (let form = 1; form < first.forms; form += 1) passes.push(analyseForm(input, form, first.fetched));
+  return passes.length === 1 ? first.analysis : merge(passes.map(({ analysis }) => analysis));
+}
+
+function unite(found: readonly (readonly Range[])[]): Range[] {
+  return [...new Map(found.flat().map((range) => [range.start, range])).values()].sort((one, other) => one.start - other.start);
+}
+
+function merge(passes: readonly Analysis[]): Analysis {
+  const [first] = passes as readonly [Analysis];
+  const models = passes.map(({ model }) => model);
+  const seen = new Set<string>();
+  const diagnostics = passes.flatMap((pass) => pass.diagnostics).filter(({ code, file, start, end }) => {
+    const key = `${code}\n${file}\n${start}\n${end}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return {
+    ...first,
+    diagnostics,
+    model: {
+      ...first.model,
+      components: models.flatMap(({ components }, form) => components.filter((component) => form === 0 || component.form === form)),
+      clientImports: unite(models.map(({ clientImports }) => clientImports)),
+      clientScope: unite(models.map(({ clientScope }) => clientScope)),
+      clientExports: [...new Map(models.flatMap(({ clientExports }) => clientExports).map((specifiers) => [JSON.stringify(specifiers), specifiers])).values()],
+      clientOnlyImports: first.model.clientOnlyImports.filter(({ start }) => models.every(({ clientOnlyImports }) => clientOnlyImports.some((range) => range.start === start))),
+    },
+  };
+}
+
+function analyseForm(input: AnalyseInput, form: number, fetched: Work["fetched"]): { analysis: Analysis; forms: number; fetched: Work["fetched"] } {
+  const hidden = new Set<Node>();
+  return hiding(hidden, () => {
+    const work = { ...startWork(input, form, hidden), fetched };
+    return { analysis: analyseWork(work), fetched: work.fetched, forms: Math.max(1, ...work.components.map(({ forms }) => forms)) };
+  });
+}
+
+function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
+  return {
     input,
+    form,
+    hidden,
     tags: [],
     fetched: undefined,
     components: [],
@@ -542,6 +609,10 @@ export function analyse(input: AnalyseInput): Analysis {
     keyless: [],
     module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
   };
+}
+
+function analyseWork(work: Work): Analysis {
+  const { input } = work;
   const finish = (): Analysis => ({
     source: input.tree.text,
     model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },

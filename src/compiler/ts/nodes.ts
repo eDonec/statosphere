@@ -214,8 +214,22 @@ export type ComponentFunction = FunctionDeclaration | ArrowFunction | FunctionEx
 
 const runeNames: ReadonlySet<string> = new Set(runes);
 
+let hidden: ReadonlySet<Node> = new Set();
+
+// Runs a stage that must not see some nodes: no walk enters them.
+export function hiding<T>(nodes: ReadonlySet<Node>, run: () => T): T {
+  const before = hidden;
+  hidden = nodes;
+  try {
+    return run();
+  } finally {
+    hidden = before;
+  }
+}
+
 export function walk(root: Node, visit: (node: Node) => boolean | undefined): void {
   const step = (node: Node): undefined => {
+    if (hidden.has(node)) return undefined;
     if (visit(node) !== false) node.forEachChild(step);
     return undefined;
   };
@@ -704,25 +718,45 @@ export function ownExports(tree: SourceFile): Map<string, string | Node> {
   return found;
 }
 
-// The tag of a component that another one returns as the whole of its result.
-export function rootTagOf(fn: ComponentFunction): JsxTagged | undefined {
+// One of the things a component may return.
+export interface RootLeaf {
+  // What is returned, or the statement where a `return` has no value.
+  node: Node;
+  // Undefined where it is no element, component or provider.
+  element: JsxElement | JsxSelfClosingElement | undefined;
+  // The whole of an `a && b`, which is returned as it is where `a` counts as false.
+  guard: boolean;
+}
+
+function leavesIn(given: Node): RootLeaf[] {
+  const node = unwrap(given);
+  if (isJsxElement(node) || isJsxSelfClosingElement(node)) return [{ node, element: node, guard: false }];
+  const sides = isConditionalExpression(node)
+    ? [...leavesIn(node.whenTrue), ...leavesIn(node.whenFalse)]
+    : isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken
+      ? [{ node, element: undefined, guard: true }, ...leavesIn(node.right)]
+      : [];
+  return sides.some(({ element }) => element !== undefined) ? sides : [{ node, element: undefined, guard: false }];
+}
+
+export function rootLeaves(fn: ComponentFunction): RootLeaf[] {
   const { body } = fn;
-  if (body === undefined) return undefined;
-  let returned: Node | undefined = isBlock(body) ? undefined : body;
-  let count = 0;
-  if (isBlock(body)) {
-    walk(body, (node) => {
-      if (isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node)) return false;
-      if (isReturnStatement(node)) {
-        count += 1;
-        returned = node.expression;
-      }
-      return undefined;
-    });
-  }
-  const root = returned === undefined || count > 1 ? undefined : unwrap(returned);
-  const opening = root === undefined ? undefined : isJsxElement(root) ? root.openingElement : isJsxSelfClosingElement(root) ? root : undefined;
-  return opening === undefined || isHostTag(opening) ? undefined : opening;
+  if (body === undefined) return [];
+  if (!isBlock(body)) return leavesIn(body);
+  const found: RootLeaf[] = [];
+  walk(body, (node) => {
+    if (isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node)) return false;
+    if (isReturnStatement(node)) found.push(...leavesIn(node.expression ?? node));
+    return undefined;
+  });
+  return found;
+}
+
+export const openingOf = (element: JsxElement | JsxSelfClosingElement): JsxTagged => (isJsxElement(element) ? element.openingElement : element);
+
+// The tags of the components and providers that another component may return as the whole of its result.
+export function rootTagsOf(fn: ComponentFunction): JsxTagged[] {
+  return rootLeaves(fn).flatMap(({ element }) => (element === undefined || isHostTag(openingOf(element)) ? [] : [openingOf(element)]));
 }
 
 export function componentFunctions(tree: SourceFile): Map<string, ComponentFunction> {
