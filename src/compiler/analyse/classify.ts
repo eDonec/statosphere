@@ -823,7 +823,7 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       const clientList = jsxPlace(work, expression) === "child" ? formOf(component, expression, () => clientListForm(work, component, names, expression)) : undefined;
       if (clientList === "reported") return;
       if (clientList !== undefined) {
-        rows.push(clientList.form);
+        rows.push(...clientList.bindings.flatMap(({ clientList: form }) => form ?? []));
         component.lists.push(clientList.form.model);
         syntax.bindings.push(...clientList.bindings);
         return;
