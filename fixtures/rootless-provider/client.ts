@@ -66,7 +66,7 @@ export function $Panel($root) {
   const menu = $consume($root, "ubptfu");
   const [, $y0] = menu.$;
   const $flush = () => {
-    $root.toggleAttribute("hidden", !menu.open);
+    $root.toggleAttribute("hidden", !!(!menu.open));
   };
   $y0.add($flush);
   $flush();

@@ -99,3 +99,51 @@ test("an element whose `hidden` stays as it is gets no new style", async ({ page
     await expect(page.locator("main p:visible")).toHaveCount(1);
   });
 });
+
+const flags = `import type { Children } from "statosphere";
+const Flags = $context.live<{ closed: Record<string, boolean>; n: number }>();
+const names = ["a", "b"];
+const users = JSON.parse('[{"name":"a","off":false},{"name":"b"}]') as { name: string; off: boolean }[];
+function Panel({ name }: { name: string }) {
+  const flags = $use(Flags);
+  return <p class="read" hidden={flags.closed[name]}>{name} {flags.n}</p>;
+}
+function Root({ children }: { children?: Children }) {
+  let closed = $state<Record<string, boolean>>({});
+  let all = $state(false);
+  let n = $state(0);
+  return (
+    <div><Flags.Provider value={{ closed, n }}>
+      <button type="button" onClick={() => { n += 1; all = !all; }}>More</button>
+      <button type="button" onClick={() => { closed = { ...closed, a: closed.a !== true }; }}>Close</button>
+      <ul>{names.map((name) => <li hidden={closed[name]}>{name}</li>)}</ul>
+      <ol>{users.map((user) => <li hidden={all || user.off}>{user.name}</li>)}</ol>
+      {children}
+    </Flags.Provider></div>
+  );
+}
+export default function Page() {
+  return <main><Root>{names.map((name) => <Panel name={name} />)}</Root></main>;
+}
+`;
+
+test("a value that is missing at run time shows the element, though its type is boolean", async ({ page }) => {
+  await onSite("missing-hidden", page, { "src/pages/index.tsx": flags }, async () => {
+    const visible = async (selector: string, texts: string[]): Promise<void> => expect(page.locator(`${selector}:visible`)).toHaveText(texts);
+    const more = page.getByRole("button", { name: "More" });
+    const close = page.getByRole("button", { name: "Close" });
+    await visible(".read", ["a 0", "b 0"]);
+    await visible("ul li", ["a", "b"]);
+    await more.click();
+    await visible(".read", ["a 1", "b 1"]);
+    await visible("ol li", []);
+    await more.click();
+    await visible("ol li", ["a", "b"]);
+    await close.click();
+    await visible(".read", ["b 2"]);
+    await visible("ul li", ["b"]);
+    await close.click();
+    await visible(".read", ["a 2", "b 2"]);
+    await visible("ul li", ["a", "b"]);
+  });
+});

@@ -174,10 +174,32 @@ function runeCalls(code: string): string[] {
   return [...code.matchAll(/(?<![\w$.])(\$\w+)(?:\.\w+)?\(/g)].map(([, name]) => name as string).filter((name) => (runes as readonly string[]).includes(name));
 }
 
+function callEnd(code: string, open: number): number {
+  const token = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|[()]/g;
+  token.lastIndex = open;
+  let depth = 0;
+  for (let match = token.exec(code); match !== null; match = token.exec(code)) {
+    if (match[0] === "(") depth += 1;
+    if (match[0] === ")") depth -= 1;
+    if (depth === 0) return token.lastIndex;
+  }
+  return code.length;
+}
+
+// Takes out each address that is loaded, `{ const $u = $safeUrl(…); … }`, where the call is all that `$u` is given.
+function withoutLoaded(code: string): string {
+  const start = "{ const $u = $safeUrl(";
+  const rest = /^; \$u === (\$\w+)\.getAttribute\(("[^"]+")\) \|\| \1\.setAttribute\(\2, \$u\); \}/;
+  const [before = "", ...blocks] = code.split(start);
+  return before + blocks.map((block) => {
+    const after = block.slice(callEnd(`(${block}`, 0) - 1);
+    return rest.test(after) ? after.replace(rest, "") : start + block;
+  }).join("");
+}
+
 function uncheckedUrls(code: string): string[] {
   const compared = /if \(\((\$u\d*) = \$safeUrl\(\1 === true \? "" : `\$\{\1\}`, (?:[01]|\$media)\)\) !== (\$\w+)\.getAttribute\(("[^"]+"|\$name)\)\) \2\.setAttribute\(\3, \1\);/g;
-  const loaded = /\{ const \$u = \$safeUrl\([^;]*, [01]\); \$u === (\$\w+)\.getAttribute\(("[^"]+")\) \|\| \1\.setAttribute\(\2, \$u\); \}/g;
-  return [...code.replace(compared, "").replace(loaded, "").matchAll(/\.setAttribute\((?:"(href|src|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
+  return [...withoutLoaded(code.replace(compared, "")).matchAll(/\.setAttribute\((?:"(href|src|data|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
 }
 
 // `data-x` stands on a root alone. A `data-o` may stand where a component has nothing live, and names a root the page opened before it.
@@ -357,6 +379,9 @@ describe("the output of examples/site", () => {
     assert.deepEqual(uncheckedUrls(code), []);
     assert.deepEqual(uncheckedUrls(code.replace("$safeUrl(to, 1)", "to")), ["src"]);
     assert.deepEqual(uncheckedUrls(code.replace('"src", $u)', '"src", to)')), ["src"]);
+    for (const joined of ["$safeUrl(a, 1) + raw(to, 1)", "$safeUrl(a, 1) && pick(to, 0)"]) assert.deepEqual(uncheckedUrls(code.replace("$safeUrl(to, 1)", joined)), ["src"], joined);
+    for (const value of ['on ? "/a;x=1" : "/b)"', "(a, b)(`)`)"]) assert.deepEqual(uncheckedUrls(code.replace("(to, 1)", `(${value}, 1)`)), [], value);
+    assert.deepEqual(uncheckedUrls(`${code} $e0.setAttribute("src", to); $e1.setAttribute("data", to);`), ["src", "data"]);
   });
 
   test("the URL scan reads the form that compares and the function a row's attributes share", () => {

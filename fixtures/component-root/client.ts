@@ -37,7 +37,7 @@ export function $Drawer($root) {
   const $flush = ($v) => {
     $push($core, [open]);
     $e0.forEach(($el) => {
-      $el.toggleAttribute("hidden", !open);
+      $el.toggleAttribute("hidden", !!(!open));
     });
     return $v;
   };

@@ -80,7 +80,7 @@ function hiddenOfMany(component: ComponentModel, { element, target, shape, mask 
 }
 
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
-  const statement = keptText(component, binding, el, valueSlot) ?? bindingStatement(hiddenOfMany(component, binding) ? { kind: "boolean", name: "hidden" } : binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding));
+  const statement = keptText(component, binding, el, valueSlot) ?? (hiddenOfMany(component, binding) ? `${el}.toggleAttribute("hidden", !!(${valueSlot}))` : bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding)));
   const parts = statement.split(valueSlot);
   const { unless } = binding;
   const written = unless === undefined ? undefined : component.captures.find((capture) => capture.written !== undefined && capture.expression.start === unless.start);
