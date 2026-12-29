@@ -75,16 +75,20 @@ export function Player({ src }: { src: string }) {
 | Value | Loads |
 | --- | --- |
 | none | With the page |
-| `load="visible"` | When it comes near the screen |
-| `load="idle"` | When the browser has nothing to do, after 2 seconds at the latest |
-| `load="interact"` | On the first hover, focus or touch. That first event is not replayed, so where a quick first tap must count take `visible` and write no script for it |
+| `load="visible"` | When it comes near the screen. In a hidden tab, once that is shown |
+| `load="idle"` | When the browser is idle, after 2 seconds at the latest |
+| `load="interact"` | On the first hover, focus or touch |
+| `load={{ interact: id }}` | The same, on the element with that id too: the button of a popup, perhaps open by then: `root.matches(":popover-open")` |
 | `load={{ media: "(min-width: 60rem)" }}` | When the query matches |
 
-`load` on a component with no script is `SS1210`. A component that provides a live context must not have it.
+- **The first press gets slower.** A press before the script has come, a round trip or more, is lost. Write no `load` on what is pressed first.
+- What a component with `load` writes in its own markup waits for it, even if it has no script itself. An inner one may have a `load` of its own that counts from then on. With `load="eager"` it does not wait, and has no handler of the outer one until that has started.
+- What you give it as children, or as a prop with JSX, does not wait. A component that reads a live context waits for the one that provides it.
+- `load` on a component with no script is `SS1210`.
 
 ## Behaviours
 
-A `.client.ts` file is code for one element. It never runs at build time. Choose it over a component when the code has no state that the page shows: copying a text, starting a script that others wrote on an element, a canvas, an analytics call. It ships less, and it may stand around any content.
+A `.client.ts` file is code for one element. It never runs at build time. Choose it over a component when the code has no state that the page shows: copying a text, starting a script of others on an element, a canvas, an analytics call. It ships less, and it may stand around any content.
 
 ```ts src/behaviours/copy.client.ts
 export default (root: HTMLElement, props: { text: string }) => {
@@ -115,8 +119,8 @@ export default function Home() {
 ```
 
 - `use={fn}` or `use={fn.with(props)}` goes on an HTML element. The props are plain data.
-- To start a widget that others wrote, call it and return what stops it: `export default (canvas: HTMLCanvasElement, props: { zoom: number }) => startMap(canvas, props);`. The element may also have handlers for the events of the widget.
-- `use` may also come in a spread, `<nav {...props} />` with `use` in `props`, so a component can hand its behaviour to an element that its caller renders. The last `use` wins. `load` is written on the element, not in the spread, and holds for the `use` that arrives. Where none does, it is `SS1210`.
+- For a widget of others, call it and return what stops it: `export default (canvas: HTMLCanvasElement, props: { zoom: number }) => startMap(canvas, props);`. The element may also have handlers for its events.
+- `use` may also come in a spread, `<nav {...props} />` with `use` in `props`, to hand a behaviour to an element that a caller renders. The last `use` wins. `load` is written on the element, not in the spread, and holds for the `use` that arrives. Where none does, it is `SS1210`.
 - The element may also be the root of a live component. The component starts first, so the behaviour sees what it wrote. Each has its own `load`: the one of the component on its tag, the one of the behaviour beside `use`.
 - In a row of a list from state each row starts its own, with the same props.
 - A stylesheet that the behaviour imports is linked on the pages that use it.

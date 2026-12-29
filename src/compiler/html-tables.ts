@@ -521,6 +521,7 @@ export const compilerAttributes: readonly string[] = [
   "data-b",
   "data-p",
   "data-l",
+  "data-w",
   "data-u",
   "data-x",
   "data-o",

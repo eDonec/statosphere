@@ -42,6 +42,7 @@ import {
   valueImports,
   walk,
   functionNameOf,
+  wrapped,
 } from "../ts/nodes.ts";
 import type { NameInfo, Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
@@ -159,7 +160,7 @@ function readProvider(work: Work, component: ComponentWork, names: Names, name: 
   }
   const attribute = findJsxAttribute(opening, "value");
   const value = attribute === undefined ? undefined : attributeValue(attribute);
-  const literal = value === undefined ? undefined : unwrap(value);
+  const literal = value === undefined ? undefined : unwrapAll(value);
   const channel = channelOf(component, "provider", name, contextId(work.input, fact), name, followedAt(fact));
   channel.around = opening.end <= (component.syntax.rootElement as Node).getStart();
   channel.literal = literal ?? opening.tagName;
@@ -275,7 +276,7 @@ export function checkBuiltProvider(work: Work, component: ComponentWork, names: 
   const value = attributeValue(attribute);
   if (name === undefined || value === undefined || fact?.kind !== "context" || fact.live) return;
   const unread = fact.moves?.unread ?? new Set<string>();
-  const literal = unwrap(value);
+  const literal = unwrapAll(value);
   if (!isObjectLiteralExpression(literal) && unread.has("*")) return;
   const isUnread = (id: Node): boolean => isObjectLiteralExpression(literal) && literal.properties.some((entry) => entry.getStart() <= id.getStart() && id.end <= entry.end && unread.has(nameIn(entry)));
   const read = identifiersIn(value).find((id) => !isInJsx(id, value) && !isUnread(id) && (readMask(component, names, id) & ~firstMask(component)) !== 0);
@@ -453,7 +454,7 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       if (!store && consumed === undefined) return undefined;
       const context = consumed === undefined ? undefined : work.shared.get(consumed);
       const place = context === undefined ? undefined : followedAt(context);
-      const { parent } = node;
+      const { parent } = store ? node : wrapped(node);
       if (isVariableDeclaration(parent) && parent.name === node) return undefined;
       if (consumed !== undefined && context !== undefined && isPicked(info, component)) {
         if (isBindingElement(parent) && parent.name === node) return undefined;
@@ -465,7 +466,7 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       }
       // A field that no provider makes follow is a value of the build, as in a context that follows nothing.
       if (context !== undefined && isFollowed(context) && !makesLive(context, fieldRead(node), readerOf(work, component.fn))) return undefined;
-      if (!isPropertyAccessExpression(parent) || parent.expression !== node || parent.name.text === "$") {
+      if (!isPropertyAccessExpression(parent) || unwrapAll(parent.expression) !== node || parent.name.text === "$") {
         names.set(node, failName(info));
         refuse(
           work,

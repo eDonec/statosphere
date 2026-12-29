@@ -35,6 +35,7 @@ import {
   type VariableDeclaration,
   walk,
   isHandlerProp,
+  wrapped,
 } from "../ts/nodes.ts";
 import type { NameInfo, Names } from "./captures.ts";
 import { assignmentOf, holdsJsx, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
@@ -48,7 +49,7 @@ import { readResource } from "./resource.ts";
 import { readOnlyFix } from "./shared.ts";
 
 export const accessOf = (id: Node, { local, origin, name }: StateVariable): Node =>
-  local === undefined || (origin === "context" && !name.startsWith(`${(id as { text?: string }).text}.`)) ? id : id.parent;
+  local === undefined || (origin === "context" && !name.startsWith(`${(id as { text?: string }).text}.`)) ? id : wrapped(id).parent;
 
 export function declarationOf(call: CallExpression): VariableDeclaration | undefined {
   let node: Node = call;

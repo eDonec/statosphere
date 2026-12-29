@@ -424,7 +424,7 @@ interface CoreForm {
 }
 
 // The attach functions of the component that another one returns: one for each of its forms.
-function coreForms({ name, core }: ComponentModel, file: string): CoreForm[] {
+export function coreForms({ name, core }: ComponentModel, file: string): CoreForm[] {
   if (core?.live !== true) return [];
   return Array.from({ length: core.forms }, (_, form) => {
     const exported = `$${formName(core.name, form)}`;
@@ -435,7 +435,7 @@ function coreForms({ name, core }: ComponentModel, file: string): CoreForm[] {
 export function coreImports(components: readonly ComponentModel[], file: string): string {
   return components
     .filter(({ core }) => core?.file !== file)
-    .flatMap((component) => coreForms(component, file).map(({ exported, local }) => `import { ${exported} as ${local} } from ${JSON.stringify(`${corePrefix}${component.core?.file}`)};\n`))
+    .flatMap((component) => coreForms(component, file).map(({ exported, local }) => `import { ${exported} as ${local} } from ${JSON.stringify(`${corePrefix}${component.core?.file}#${exported.slice(1)}`)};\n`))
     .join("");
 }
 

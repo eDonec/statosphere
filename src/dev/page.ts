@@ -33,7 +33,7 @@ export interface PageInfo {
 
 export function pageComponents(usage: Usage, client: ClientBuild): Record<string, PageComponent> {
   return Object.fromEntries(
-    usage.components.map(({ id }): [string, PageComponent] => [
+    usage.components.filter(({ id }) => !id.startsWith("-")).map(({ id }): [string, PageComponent] => [
       id,
       {
         url: client.chunks.get(id) ?? "",

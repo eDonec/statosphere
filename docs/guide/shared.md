@@ -70,7 +70,8 @@ export function SizePicker({ sizes }: { sizes: string[] }) {
 
 - A field may also be a prop, a `$derived`, a handler or a function, and is then read-only: `value={{ open, onOpenChange }}`. `npx statosphere guide library` shows it.
 - Write `const config = $use(Config)` and read `config.size`. No destructuring for a live context.
-- The component that provides may return `<Config.Provider>` itself, with any children. It then adds no element to the page, only an empty `<template>` before the children, which `:first-child` and `+` in CSS count. It has no `load`, and as a side of a condition or a row of a list it needs an element around it.
+- The component that provides may return `<Config.Provider>` itself, with any children. It then adds no element to the page, only an empty `<template>` before the children, which `:first-child` and `+` in CSS count. Then it takes no `load`, and as a side of a condition or a row of a list it needs an element around it.
+- One with an element may have a `load`: what reads the context waits.
 - A consumer must stand inside the provider in the page.
 
 ## Stores
