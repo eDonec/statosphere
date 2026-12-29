@@ -17,7 +17,7 @@ import { followPlaces, type Places } from "./analyse/places.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { corePrefix, devModule, emitClient, emitWhole, ownPrefix } from "./emit-client/index.ts";
 import { emitPart, partPrefix } from "./emit-client/parts.ts";
-import { type ClientModule, setupReexports } from "./reexports.ts";
+import { type ClientModule, hasVariant, setupReexports } from "./reexports.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, folderOf, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
 import { Asking, isAskedAgain, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
@@ -974,7 +974,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const analysis = options.models().get(file) ?? analyseStores(file, path);
     if (analysis === undefined) return undefined;
     const { model, source } = analysis;
-    if (model.stores.length === 0 && !model.components.some((component) => component.live)) return undefined;
+    if (!hasVariant(model)) return undefined;
     const names = splitNames(file);
     const variants = emitted.get(analysis) ?? new Map<string | undefined, string>();
     emitted.set(analysis, variants);
@@ -989,6 +989,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   };
 
   setupReexports(build, {
+    errorSource: importErrorSource,
     scopeOf({ path, namespace, suffix }) {
       if (namespace !== "file" || suffix !== "" || !isSiteModule(path)) return undefined;
       const file = toRootPath(root, path);

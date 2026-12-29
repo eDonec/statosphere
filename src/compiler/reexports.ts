@@ -1,7 +1,7 @@
-import type { OnResolveArgs, PluginBuild, ResolveResult } from "esbuild";
-import type { ModuleModel } from "./analyse/model.ts";
+import type { OnResolveArgs, PartialMessage, PluginBuild, ResolveResult } from "esbuild";
+import type { LeftOut, ModuleModel } from "./analyse/model.ts";
 import { Asking, Following } from "./site-resolve.ts";
-import { exportEdges, type SourceFile, valueImports } from "./ts/nodes.ts";
+import { exportedComponents, exportEdges, identifiersIn, importedAt, type SourceFile, valueImports } from "./ts/nodes.ts";
 
 export interface ClientModule {
   file: string;
@@ -13,6 +13,8 @@ export interface ClientModule {
 }
 
 export interface ReexportOptions {
+  // The name that the command line knows such an error by.
+  errorSource: string;
   // The module at an address, or nothing for one that is no module of the site.
   moduleAt(address: { path: string; namespace: string }): ClientModule | undefined;
   // The module scope of a module whose components are modules of their own, which is all that its own address gives.
@@ -24,6 +26,8 @@ interface Found {
   name: string;
   // Whether a client variant, which has no re-export, stands on the way.
   isLeftOut: boolean;
+  // Why the client variant it ends in does not have the name either.
+  without?: { file: string; left: LeftOut };
 }
 
 const compiled = /^(?:stato:|statosphere(?:\/|$))|\.css$/;
@@ -31,9 +35,30 @@ const compiled = /^(?:stato:|statosphere(?:\/|$))|\.css$/;
 // Whether the browser gets the client variant of a module, as `emitClient` decides it.
 const isVariant = (model: ModuleModel | undefined): boolean => model !== undefined && (model.clientScope.length > 0 || model.components.some(({ live }) => live));
 
+export const hasVariant = (model: ModuleModel): boolean => model.stores.length > 0 || model.components.some(({ live }) => live);
+
+// Such an export of a module, unless it is a component, which client code never reads as a value. A store module with no JSX is written whole.
+function leftOutOf({ tree, model }: ClientModule, name: string): LeftOut | undefined {
+  if (model === undefined || !hasVariant(model) || !isVariant(model) || exportedComponents(tree).has(name)) return undefined;
+  return model.leftOut.find((one) => one.name === name);
+}
+
+function explain(file: string, { name, line, reason, movable }: LeftOut): string {
+  const what = name === "default" ? "The default export" : `\`${name}\``;
+  const fix = movable ? `Move ${name === "default" ? "it" : what}, with what it needs, to a module that holds no component, which the browser gets as it is written, or read the value in a component body.` : "Read the value in a component body, or pass it on as a prop.";
+  return `No matching export in "${file}" for import "${name}"\n\n${what} is in line ${line} of ${file}, a module that holds a component. The browser gets only what can run there alone, and ${name === "default" ? "this" : what} ${reason}.\n\nFix:  ${fix}`;
+}
+
+function placeOf({ file, tree }: ClientModule, specifier: string, name: string): PartialMessage["location"] {
+  const at = importedAt(tree, specifier, name)?.getStart();
+  if (at === undefined) return null;
+  const before = tree.text.slice(0, at).split("\n");
+  return { file, line: before.length, column: Buffer.byteLength(before.at(-1) ?? ""), lineText: (tree.text.split("\n")[before.length - 1] ?? "").trimEnd() };
+}
+
 const keyOf = ({ path, namespace, suffix }: ResolveResult): string => `${namespace}:${path}${suffix}`;
 
-export function setupReexports(build: PluginBuild, { moduleAt, scopeOf }: ReexportOptions): void {
+export function setupReexports(build: PluginBuild, { moduleAt, scopeOf, errorSource }: ReexportOptions): void {
   // Only what is settled: a plugin that asks esbuild from its own `onResolve` would wait for itself.
   const resolved = new Map<string, string | undefined>();
   const targets = new Map<string, ResolveResult>();
@@ -63,7 +88,9 @@ export function setupReexports(build: PluginBuild, { moduleAt, scopeOf }: Reexpo
     if (module === undefined || seen.has(at)) return undefined;
     seen.add(at);
     const { own, names, stars } = exportEdges(module.tree);
-    if (own.has(name)) return { target, name, isLeftOut: false };
+    const without = leftOutOf(module, name);
+    const left = without?.changed !== true && names.some(({ exported }) => exported === name) ? undefined : without;
+    if (left !== undefined || own.has(name)) return { target, name, isLeftOut: false, ...(left === undefined ? {} : { without: { file: module.file, left } }) };
     const isLeftOut = isVariant(module.model);
     const named = names.filter(({ exported }) => exported === name).map(({ specifier, imported }) => ({ specifier, imported }));
     const outside: string[] = [];
@@ -93,6 +120,13 @@ export function setupReexports(build: PluginBuild, { moduleAt, scopeOf }: Reexpo
     if (target === undefined || moduleAt(targets.get(target) as ResolveResult) === undefined) return undefined;
     if (names.size === 0) return scopeOf(targets.get(target) as ResolveResult);
     const found = await Promise.all([...names].map(async (name) => ({ name, at: await follow(target, name, new Set()) })));
+    // esbuild takes a name that is missing behind a re-export for a type, and drops it.
+    if (found.some(({ at }) => at?.without !== undefined)) {
+      const values = reads ?? identifiersIn(importer.tree).map(({ text }) => text);
+      const read = valueImports(importer.tree).filter(({ specifier, local }) => specifier === args.path && values.includes(local));
+      const errors = found.flatMap(({ name, at }) => (at?.without !== undefined && read.some((one) => one.name === name) ? [{ pluginName: errorSource, text: explain(at.without.file, at.without.left), location: placeOf(importer, args.path, name) }] : []));
+      if (errors.length > 0) return { errors };
+    }
     if (!found.some(({ at }) => at?.isLeftOut)) return scopeOf(targets.get(target) as ResolveResult);
     const from = (key: string): string => JSON.stringify(`stato:at/${key}`);
     const lines = found.map(({ name, at }) => (at?.isLeftOut ? `export { ${JSON.stringify(at.name)} as ${JSON.stringify(name)} } from ${from(at.target)};` : `export { ${JSON.stringify(name)} } from ${from(target)};`));

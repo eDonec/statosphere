@@ -46,6 +46,8 @@ import {
   isFunctionLikeDeclaration,
   isNewExpression,
   isTaggedTemplateExpression,
+  isEnumDeclaration,
+  isModuleDeclaration,
   isExportDeclaration,
   isExportSpecifier,
   isExpressionWithTypeArguments,
@@ -149,6 +151,9 @@ export {
   isExpressionStatement,
   isForStatement,
   isIfStatement,
+  isStatement,
+  isEnumDeclaration,
+  isExportSpecifier,
   isLabeledStatement,
   isNewExpression,
   isPropertyDeclaration,
@@ -698,6 +703,37 @@ export function topLevelNames(statement: Statement): string[] {
   return [];
 }
 
+// The names that an exported declaration is imported by, and its own.
+export function exportsOf(statement: Statement): { name: string; local: string }[] {
+  const names = topLevelNames(statement);
+  const { modifiers } = statement as Statement & { modifiers?: readonly Node[] };
+  return isExportAssignment(statement) || modifiers?.some(({ kind }) => kind === SyntaxKind.DefaultKeyword) === true ? [{ name: "default", local: names[0] ?? "" }] : names.map((name) => ({ name, local: name }));
+}
+
+// What declares one name of a statement that may declare several, such as `size` of `import list, { size } from "./list.ts"`.
+export function declarationIn(statement: Statement, name: string): Node | undefined {
+  const imported = isImportDeclaration(statement) ? statement.importClause : undefined;
+  const names = isVariableStatement(statement) ? statement.declarationList.declarations.flatMap((declaration) => declaredNames(declaration.name)) : imported === undefined ? [] : declaredNames(imported);
+  const found = names.find(({ text }) => text === name);
+  return found === undefined || found === imported?.name ? found : found.parent;
+}
+
+// The exports whose declaration is code that runs, and that the client variant never has.
+export function ranExports(tree: SourceFile): { name: string; node: Statement }[] {
+  const found = tree.statements.filter((statement) => isEnumDeclaration(statement) || (isModuleDeclaration(statement) && isIdentifier(statement.name)));
+  return found.flatMap((node) => {
+    const { name, modifiers } = node as unknown as Statement & { name: Identifier; modifiers?: readonly Node[] };
+    const kinds = (modifiers ?? []).map(({ kind }) => kind);
+    if (kinds.includes(SyntaxKind.DeclareKeyword)) return [];
+    const listed = moduleExportLists(tree).filter(({ local }) => local === name.text).map(({ exported }) => ({ name: exported, node }));
+    return kinds.includes(SyntaxKind.ExportKeyword) ? [{ name: name.text, node }, ...listed] : listed;
+  });
+}
+
+function moduleExportLists(tree: SourceFile): { local: string; exported: string }[] {
+  return moduleExports(tree).lists.flatMap(({ specifiers }) => specifiers.flatMap(({ local, node }) => (isExportSpecifier(node) ? [{ local, exported: node.name.text }] : [])));
+}
+
 export interface ExportEdges {
   own: ReadonlySet<string>;
   names: readonly { specifier: string; imported: string; exported: string }[];
@@ -816,6 +852,18 @@ export function importedAs(tree: SourceFile, local: string): { specifier: string
     if (bindings === undefined || !isNamedImports(bindings)) continue;
     const found = bindings.elements.find((element) => element.name.text === local);
     if (found !== undefined) return { specifier, name: importedName(found) };
+  }
+  return undefined;
+}
+
+// Where a module names what it imports from there.
+export function importedAt(tree: SourceFile, specifier: string, name: string): Node | undefined {
+  for (const statement of tree.statements) {
+    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== specifier) continue;
+    const { name: whole, namedBindings } = statement.importClause ?? {};
+    if (name === "default" && whole !== undefined) return whole;
+    const found = namedBindings !== undefined && isNamedImports(namedBindings) ? namedBindings.elements.find((element) => importedName(element) === name) : undefined;
+    if (found !== undefined) return found;
   }
   return undefined;
 }

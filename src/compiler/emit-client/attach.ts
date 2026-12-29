@@ -291,7 +291,7 @@ export function selectorText(component: ComponentModel, marker: number): string 
 const isPlainLookup = (component: ComponentModel, { marker, scope, each }: MarkedElement): boolean =>
   scope === undefined && each === "one" && !component.nested && !isPassed(component, marker) && sideOf(component, marker) !== marker;
 
-export function sharesLookup(component: ComponentModel, used: ReadonlySet<number>): boolean {
+function sharesLookup(component: ComponentModel, used: ReadonlySet<number>): boolean {
   return component.elements.filter((element) => used.has(element.marker) && isPlainLookup(component, element)).length >= 3;
 }
 
@@ -299,8 +299,8 @@ export function anyMarker(component: ComponentModel): string {
   return JSON.stringify(selectorText(component, 0)).replace(/0(?=\D*$)/, '" + $n + "');
 }
 
-export function lookupOf(component: ComponentModel, element: MarkedElement, used: ReadonlySet<number>): string {
-  if (isPlainLookup(component, element) && sharesLookup(component, used)) return `$one(${element.marker})`;
+export function lookupOf(component: ComponentModel, element: MarkedElement, shares: boolean): string {
+  if (shares && isPlainLookup(component, element)) return `$one(${element.marker})`;
   return search(component, element.scope, markerSelector(component, element.marker), element.each === "many");
 }
 
@@ -379,9 +379,10 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
     const found = `$el.${above ? `parentElement${component.mixed ? "?" : ""}.` : ""}${closest}`;
     out.insert(`${indent}const $own = ($el) => ${component.mixed ? `(${found} ?? $root)` : found} === $root;\n`);
   }
-  if (sharesLookup(component, used)) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);
+  const shares = sharesLookup(component, used);
+  if (shares) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);
   for (const marker of [...listed].sort((a, b) => a - b)) out.insert(`${indent}const $l${marker} = [];\n`);
-  writeLookupsIn({ out, component, source, used, listed }, undefined, indent);
+  writeLookupsIn({ out, component, source, used, listed, shares }, undefined, indent);
   writeRefs(out, component, named);
 }
 
