@@ -19,14 +19,13 @@ import {
 } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
 import {
-  groups,
-  renamings,
-  slotUses,
-  type SlotUse,
-  type Child,
-  type Expression,
   attributeValue,
+  type Child,
+  type ComponentFunction,
+  type Expression,
   findJsxAttribute,
+  functionNameOf,
+  groups,
   handlerAt,
   handlerIn,
   isHandlerName,
@@ -38,18 +37,22 @@ import {
   isJsxSpreadAttribute,
   isStringLiteral,
   type JsxAttribute,
+  jsxAttributeName,
   type JsxElement,
   type JsxFragment,
   type JsxSelfClosingElement,
   type JsxSpreadAttribute,
   type JsxTagged,
-  jsxAttributeName,
   jsxTagName,
   type Node,
+  propsBase,
   providedContext,
-  waitsForSide,
+  renamings,
   significant,
+  type SlotUse,
+  slotUses,
   type SourceFile,
+  waitsForSide,
 } from "../ts/nodes.ts";
 import { writeBranch } from "./branches.ts";
 import { writeList, writeRows } from "./lists.ts";
@@ -557,6 +560,13 @@ function constantAttribute(name: string, value: string | true): string {
   return ` ${name}="${escapeConstant(value, true)}"`;
 }
 
+// What ends the call that keeps names out of a spread. For a spread of the props it names the component, whose user can leave them out.
+function withoutEnd(tag: string, names: readonly string[], spread: JsxSpreadAttribute): string {
+  const base = propsBase(spread.expression);
+  const part = base === undefined ? undefined : functionNameOf(base.of as ComponentFunction);
+  return `, ${literal(tag)}, [${names.map(literal).join(", ")}], $file, ${positionOf(spread)}${part === undefined ? "" : `, ${literal(part)}`})`;
+}
+
 // Attributes before the last spread go into its object, where a later one wins; the names written after it are taken out.
 function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (JsxAttribute | JsxSpreadAttribute)[], names: readonly string[]): void {
   const isBound = (property: JsxAttribute | JsxSpreadAttribute): boolean => {
@@ -571,7 +581,7 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
       if (names.length > 0) e.helpers.add("$without");
       e.out.insert(names.length > 0 ? "...$without(" : "...");
       e.emitNode(property.expression);
-      if (names.length > 0) e.out.insert(`, ${literal(tag)}, [${names.map(literal).join(", ")}], $file, ${positionOf(property)})`);
+      if (names.length > 0) e.out.insert(withoutEnd(tag, names, property));
     } else {
       checkName(e, property);
       e.out.insert(`${propertyKey(jsxAttributeName(property))}: `);
@@ -837,7 +847,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
       if (group?.rename?.from !== undefined) e.out.insert(group.name);
       else e.emitNode(expression);
       if (rename !== undefined) e.out.insert(`, ${rename.from === undefined ? "undefined" : literal(rename.from)}, ${literal(rename.to ?? "")})`);
-      if (withheld.length > 0) e.out.insert(`, ${literal(jsxTagName(opening))}, [${withheld.map(literal).join(", ")}], $file, ${positionOf(attribute)})`);
+      if (withheld.length > 0) e.out.insert(withoutEnd(jsxTagName(opening), withheld, attribute));
     } else {
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
       const { written, functions } = handlerIn(attribute, e.functions);
