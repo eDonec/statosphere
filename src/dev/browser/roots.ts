@@ -101,15 +101,17 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     return false;
   };
 
+  const waitedBy = (root: Element): (Element | undefined)[] =>
+    (root.getAttribute("data-w") ?? "").split(" ").filter((id) => id !== "").map((id) => root.parentElement?.closest(`[data-c="${id}"]`) ?? undefined);
+
   const mayStart = (root: Element): boolean =>
-    (root.getAttribute("data-w") ?? "").split(" ").every((id) => {
-      const around = id === "" ? undefined : root.parentElement?.closest(`[data-c="${id}"]`);
-      return id === "" || (around !== null && around !== undefined && started.has(around));
-    });
+    waitedBy(root).every((around) => around !== undefined && started.has(around));
 
   // The components a late one starts with it, which are fetched together.
-  const inside = (root: Element): string[] =>
-    [...root.querySelectorAll("[data-w]:not([data-l])")].filter((one) => one.parentElement?.closest("[data-l]") === root).flatMap((one) => (one.hasAttribute("data-u") ? [idOf(one), besideOf(one)] : [idOf(one)]));
+  const inside = (root: Element): string[] => {
+    const together = new Set([root]);
+    return [...root.querySelectorAll("[data-w]:not([data-l])")].filter((one) => waitedBy(one).some((around) => around !== undefined && together.has(around)) && together.add(one)).flatMap((one) => (one.hasAttribute("data-u") ? [idOf(one), besideOf(one)] : [idOf(one)]));
+  };
 
   const release = (): void => {
     const free = held.filter(({ job, stop }) => !stop.signal.aborted && mayStart(job.root));

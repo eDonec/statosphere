@@ -24,8 +24,9 @@ interface Forms {
 const touches = '"pointerenter","focusin","touchstart"';
 
 // Starts a root when it or the element `id` is used. The element is looked up at each event, because it may come later, and at the start it may be in use already.
-const byTrigger = (id: string, isGiven: string, start: string): string =>
-  `(n=>{const g=w=>!n&&[r,document.getElementById(${id})].some(b=>b&&w(b))&&(n=1,${start});[${touches}].map(t=>document.addEventListener(t,e=>g(b=>b.contains(e.target)),1));${isGiven}&&g(b=>b.matches(":hover,:focus-within"))})()`;
+const watched = `Z=new Set,Y=(z,w)=>[z[0],document.getElementById(z[1])].some(b=>b&&w(b))&&(Z.delete(z),z[2]()),`;
+const listen = `[${touches}].map(t=>document.addEventListener(t,e=>Z.forEach(z=>Y(z,b=>b.contains(e.target))),1));`;
+const byTrigger = (id: string, isGiven: string, start: string): string => `(z=>{Z.add(z);${isGiven}&&Y(z,b=>b.matches(":hover,:focus-within"))})([r,${id},()=>${start}])`;
 
 const strategies: readonly { name: string; code(load: LoadConfig): string }[] = [
   {
@@ -75,36 +76,40 @@ function sharedEntry(
   const fetched = nested ? "await Promise.all([J(i),...k.map(J)]);" : "";
   return [
     "P=new WeakMap,X=new WeakSet,",
+    loads.has("interact-by") ? watched : "",
     again ? "S=[new WeakSet,new WeakSet]," : "",
     nested
-      ? `${waiting}J=async i=>{try{M[i]=M[i]||${imported}}catch(e){reportError(e)}},K=r=>${inside}.flatMap(k=>[k.dataset.c,...k.getAttribute("data-l-"+k.dataset.u)?[]:[k.dataset.u||[]].flat()]),`
+      ? `${waiting}J=async i=>{try{M[i]=M[i]||${imported}}catch(e){reportError(e)}},K=${inside}.flatMap(k=>[k.dataset.c,...k.getAttribute("data-l-"+k.dataset.u)?[]:[k.dataset.u||[]].flat()]),`
       : "",
-    `A=(f,r,u)=>{${branches ? "if(!r.isConnected)return X.delete(r),S[u].delete(r);" : ""}const d=r.dataset,p=d.p,s=v=>v==null?delete d.p:d.p=v;try{u&&s(r.getAttribute("data-p-"+d.u));${nested ? "f&&" : ""}f(r);u||(d.enhanced="")}catch(e){reportError(e)}u&&s(p);${nested ? "u||(d.l||d.w)&&(E.add(r),G())" : ""}},`,
+    `A=(f,r,u)=>{${branches ? "if(!r.isConnected)return X.delete(r),S[u].delete(r);" : ""}const d=r.dataset,p=d.p,s=v=>v==null?delete d.p:d.p=v;try{u&&s(r.getAttribute("data-p-"+d.u));${nested ? "f&&" : ""}f(r);u||(d.enhanced="")}catch(e){reportError(e)}u&&s(p);${nested ? "u||(d.l||d.w)&&G(E.add(r))" : ""}},`,
     `F=(r,u)=>{const i=u?r.dataset.u:r.dataset.c,w=u&&P.get(r)${nested ? ",k=u?[]:K(r).filter(i=>!M[i])" : ""};${isStatic || nested ? `if(M[i]&&!w${nested ? "&&!k[0]" : ""})return A(M[i],r,u);` : ""}const p=(async()=>{try{${fetched}const f=${isFetched ? later : "M[i]"};await w;A(f,r,u)}catch(e){reportError(e)}})();u||P.set(r,p)},`,
     `W=(r,u)=>{let n;const c=r.getAttribute("data-l"),b=r.getAttribute("data-l-"+r.dataset.u),l=u?b:c,t=!u&&l&&b==c,g=()=>n||(n=1,F(r,u),t&&F(r,1))${loads.has("interact-by") ? ",o=g" : ""};if(u&&X.has(r))return;t&&X.add(r);${waits.join("")}g()},`,
     `G=()=>[0,1].map(u=>document.querySelectorAll(u?"[data-u]":"[data-c]").forEach(r=>${again ? `${branches ? "r.isConnected&&" : ""}!S[u].has(r)&&${nested ? "N(r)&&" : ""}(S[u].add(r),W(r,u))` : "W(r,u)"}));`,
+    loads.has("interact-by") ? listen : "",
     branches ? "new MutationObserver(G).observe(document,{childList:true,subtree:true});" : "",
     "G()",
   ].join("");
 }
 
 // The roots without a `load` that wait for the late root `r`, and whether the roots that `r` waits for have started.
-const inside = '[...r.querySelectorAll("[data-w]:not([data-l])")].filter(k=>k.parentElement.closest("[data-l]")==r)';
-const waiting = `E=new WeakSet,N=r=>!r.dataset.w||r.dataset.w.split(" ").every(i=>E.has(r.parentElement.closest('[data-c="'+i+'"]'))),`;
+const inside = '(r,s=new Set([r]))=>[...r.querySelectorAll("[data-w]:not([data-l])")].filter(k=>O(k,s,"some")&&s.add(k))';
+const waiting = `E=new WeakSet,O=(r,s,m)=>r.dataset.w?.split(" ")[m](i=>s.has(r.parentElement.closest(\`[data-c="\${i}"]\`))),N=r=>O(r,E,"every")!=0,`;
 
 function nestedEntry(components: readonly { load: string }[], load: LoadConfig, { branches, isFetched, hasEager, fetched }: Forms & { hasEager: boolean }): string {
   const loads = new Set(components.map((component) => component.load));
   return [
     `S=new WeakSet,${waiting}`,
+    loads.has("interact-by") ? watched : "",
     `D=r=>{const f=M[r.dataset.c];try{f&&(f(r),r.dataset.enhanced="")}catch(e){reportError(e)}E.add(r);G()},`,
     isFetched ? `J=async({dataset:{c}})=>{try{M[c]=M[c]||${fetched("c")}}catch(e){reportError(e)}},` : "",
-    isFetched ? `F=async r=>{await Promise.all([r,...${inside}].map(J));${branches ? "r.isConnected?D(r):S.delete(r)" : "D(r)"}},` : "F=r=>(D(r),1),",
+    isFetched ? `I=${inside},F=async r=>{await Promise.all([r,...I(r)].map(J));${branches ? "r.isConnected?D(r):S.delete(r)" : "D(r)"}},` : "F=r=>(D(r),1),",
     `Q=(s,f)=>document.querySelectorAll(s).forEach(r=>${branches ? "r.isConnected&&" : ""}!S.has(r)&&N(r)&&(S.add(r),f(r))),`,
     "G=()=>{",
     hasEager ? 'Q("[data-c]:not([data-l]):not([data-w])",r=>{try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}});' : "",
     ...blocksOf(loads, load),
     loads.has("within") ? `Q("[data-w]:not([data-l])",${isFetched ? "r=>M[r.dataset.c]?D(r):F(r)" : "D"})` : "",
     "};",
+    loads.has("interact-by") ? listen : "",
     branches ? "new MutationObserver(G).observe(document,{childList:true,subtree:true});" : "",
     "G()",
   ].join("");
@@ -112,7 +117,7 @@ function nestedEntry(components: readonly { load: string }[], load: LoadConfig, 
 
 function importClause(all: readonly { given: string; local: string }[]): string {
   const [first] = all;
-  if (first?.given === "default" && all.length === 1) return first.local;
+  if (first?.given === "default" && all.length === 1) return ` ${first.local} `;
   return `{${all.map(({ given, local }) => (given === local ? local : `${given} as ${local}`)).join(",")}}`;
 }
 
@@ -138,7 +143,7 @@ export function pageEntry(
     const one = { given: names.get(id) ?? "default", local: importName(index) };
     taken.set(chunkOf(id), [...(taken.get(chunkOf(id)) ?? []), one]);
   });
-  const imports = [...taken].map(([chunk, all]) => `import ${importClause(all)} from${chunk};`).join("");
+  const imports = [...taken].map(([chunk, all]) => `import${importClause(all)}from${chunk};`).join("");
   const map = `M={${named.map((id, index) => `${id}:${importName(index)}`).join(",")}}`;
   // A root in a side that is not shown stands in a template, so these pages look again when their elements change.
   const watch = "new MutationObserver(G).observe(document,{childList:true,subtree:true});G()";
@@ -166,6 +171,7 @@ export function pageEntry(
   if (lazy.length === 0) {
     return `${imports}const ${map};for(const r of document.querySelectorAll("[data-c]"))try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}`;
   }
+  const isWatching = components.some((component) => component.load === "interact-by");
   const imported = fetchOf("r.dataset.c");
   const fetched = urls.length === 0 ? "M[r.dataset.c]" : urls.length === lazy.length ? imported : `M[r.dataset.c]||${imported}`;
   return [
@@ -174,11 +180,14 @@ export function pageEntry(
     maps,
     table,
     'A=(f,r)=>{try{f(r);r.dataset.enhanced=""}catch(e){reportError(e)}},',
+    isWatching ? watched : "",
     branches
       ? `S=new WeakSet,F=async r=>{const f=${fetched};r.isConnected?A(f,r):S.delete(r)},Q=(s,f)=>document.querySelectorAll(s).forEach(r=>r.isConnected&&!S.has(r)&&(S.add(r),f(r))),G=()=>{`
       : `F=async r=>A(${fetched},r),Q=(s,f)=>document.querySelectorAll(s).forEach(f);`,
     eager.length === 0 ? "" : 'Q("[data-c]:not([data-l])",r=>A(M[r.dataset.c],r));',
     ...blocksOf(new Set(components.map((component) => component.load)), load),
-    branches ? `};${watch}` : "",
+    branches ? "};" : "",
+    isWatching ? listen : "",
+    branches ? watch : "",
   ].join("");
 }

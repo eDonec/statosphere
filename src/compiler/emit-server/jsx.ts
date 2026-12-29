@@ -735,7 +735,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
   if (fed !== undefined) {
     const given = own !== undefined || core !== undefined ? 2 : load !== undefined ? 1 : 0;
     e.out.insert(`${", undefined".repeat(2 - given)}, ${fed}`);
-    if (sent !== 0) e.out.insert(`, $load ? undefined : ${sent}`);
+    if (sent !== 0) e.out.insert(`, ${sent}`);
   }
   e.out.insert(")");
 }
