@@ -3,7 +3,7 @@ export function $Meter($root) {
   const $e0 = $root.querySelectorAll("[data-r=dxjp0]");
   const $flush = () => {
     $e0.forEach(($el) => {
-      ($el.lastChild || $el).textContent = count;
+      ($el.childNodes[1] ? $el : $el.lastChild || $el).textContent = count;
     });
   };
   $root.addEventListener("click", () => {
