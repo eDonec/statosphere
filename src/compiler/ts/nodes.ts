@@ -290,6 +290,13 @@ export function unwrapAll(node: Node): Node {
   return inner;
 }
 
+// The outermost of the parentheses, `!`, `as` and `satisfies` around a node, which change nothing when the page runs.
+export function wrapped(node: Node): Node {
+  let outer = node;
+  while (isWrapper(outer.parent)) outer = outer.parent;
+  return outer;
+}
+
 export function entryOf(entry: Node): { name: Node; value: Node } | undefined {
   if (isPropertyAssignment(entry)) return { name: entry.name, value: entry.initializer };
   return isShorthandPropertyAssignment(entry) ? { name: entry.name, value: entry.name } : undefined;

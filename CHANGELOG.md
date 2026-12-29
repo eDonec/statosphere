@@ -36,7 +36,11 @@ return <div><Drawing.Provider value={{ value: first, off }}><Parts /></Drawing.P
 
 The error names the provider and each use between it and the state. What it can be about:
 
+- `SS1900`, a reader that uses the context as a whole: hands it to a function or a component, `label(slot)`, takes names out of it later, `const { title } = slot`, or renames, gives a default or goes deeper in the pattern of `$use`, or writes `slot["title"]`, `slot ?? other` or `Boolean(slot)`. Read `slot.title` by name, and hand on what is needed. For the test, write `!!slot`.
+- `SS1900`, a text that may be empty, `{slot?.title}` or `{slot && slot.title}` on a context that may be `null`: write `{slot?.title ?? ""}`.
+- `SS1900`, a reader that returns another element, or nothing, by the field: `if (!menu.open) return null`. Return one element and choose inside it, or hide it, `<div hidden={!menu.open}>`.
 - `SS1900`, a reader that takes `...rest`, spreads the field on an element, `{...slot.attributes}`, tests it in a statement or shows it as markup: read what it needs by name, `title={slot.title}`, and make a text of a value that may be `undefined`, `{slot.label ?? ""}`.
+- `SS1131`, a reader that calls a function of the context with a value that follows, `slot.format(slot.size)`, where the function itself reads no state: give what it makes as a field, `value={{ size, text: format(size) }}`.
 - `SS1001`, a reader with two root elements, a fragment or text at its root: put one element around them.
 - `SS1301`, a reader that makes a list from the field without a `key`: `<li key={item.id}>`.
 - `SS1400`, a provider whose value is no object literal, or holds a spread that follows state or stands after a field that does: write each field out, also one that may be absent, `value={{ open, memory: kept }}`.

@@ -532,6 +532,8 @@ export interface Capture {
   id?: true;
   // A condition that the build settles for each use: whether it wrote the text itself, on the side named here.
   written?: "yes" | "no";
+  // What the build evaluates in the place of the expression.
+  text?: string;
   // A use may give no value, which is written as `null`.
   absent?: true;
 }
