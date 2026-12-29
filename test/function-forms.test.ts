@@ -2,7 +2,7 @@ import { deepEqual, match } from "node:assert/strict";
 import { describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
 import { devFiles } from "./helpers/dev-site.ts";
-import { filesOf, forms, placeFiles, places } from "./helpers/function-forms.ts";
+import { filesOf, forms, optional, optionalFiles, placeFiles, places } from "./helpers/function-forms.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const codesOf = async (name: string, files: Record<string, string>) => {
@@ -28,6 +28,14 @@ describe("a function that the browser calls, in every form it is given in", () =
         }
       });
     }
+  }
+  for (const [index, { name, page, refused, fix }] of optional.entries()) {
+    it(`${name} ${refused === undefined ? "builds" : "is refused at the use that gives it"}`, async () => {
+      const files = optionalFiles(page);
+      const found = await codesOf(`optional-${index}`, files);
+      deepEqual(found.map(({ code, file, start }) => `${code} ${file} ${(files[file] ?? "").slice(start).split(/\s/)[0]}`), refused === undefined ? [] : [`SS2020 src/pages/index.tsx ${refused}`]);
+      if (fix !== undefined) match(found[0]?.fix ?? "", fix);
+    });
   }
   for (const [index, { name, page, refused }] of places.entries()) {
     it(`${name} ${refused === undefined ? "builds" : "is refused"}`, async () => {

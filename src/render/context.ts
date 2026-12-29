@@ -1,12 +1,13 @@
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
-import ss2020 from "../compiler/diagnostics/ss2020.ts";
+import ss2020, { type Held } from "../compiler/diagnostics/ss2020.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import ss2070 from "../compiler/diagnostics/ss2070.ts";
-import { isDeclared } from "./handlers.ts";
+import { $given, isDeclared } from "./handlers.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, type Part } from "./html.ts";
+import { givenAt } from "./serialize.ts";
 import { byteLength } from "./tokens.ts";
 
 export interface RenderContext {
@@ -308,6 +309,18 @@ export function $member<Value>(ctx: RenderContext, value: Value, names: readonly
   const args = ["a function", "", undefined, undefined, undefined, { text, tag, prop }] as const;
   reportOnce(ctx, { file, start, end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
   return value;
+}
+
+// Leaves out a function that a use gives in an object, which the browser would call and does not have.
+export function $loose<Value>(ctx: RenderContext, value: Value, base: unknown, held: Held, file: string, start: number, end: number): Value {
+  const { props, spread } = held;
+  const at = spread ? (value as Record<string, unknown> | undefined) : { [props[0] as string]: value };
+  const found = props.filter((prop) => typeof at?.[prop] === "function" && at[prop] !== $given);
+  if (found.length === 0) return value;
+  const place = givenAt(spread ? value : base);
+  const args = ["a function", "", nameIn(ctx), undefined, undefined, undefined, { ...held, prop: found[0] as string }] as const;
+  reportOnce(ctx, { file: place?.[0] ?? file, start: place?.[1] ?? start, end: place?.[1] ?? end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  return (spread ? { ...at, ...Object.fromEntries(found.map((prop) => [prop, undefined])) } : undefined) as Value;
 }
 
 // A use gives a function that only the build can call, and what the function takes changes in the browser.

@@ -148,3 +148,36 @@ const whole = { picked: "US", textOf: fmts.upper };
 void [Direct, List, Root, Row, Still, Through, Told, ToldInside, fns, options, whole];
 ${page}`,
 });
+
+const sample = "const Sample = ({ root }: { root?: BoxProps }) => <section><Box {...root} /></section>;";
+const byName = "const Sample = ({ root }: { root?: BoxProps }) => <section><Box {...root} onPick={root?.onPick} textOf={root?.textOf} /></section>;";
+const beside = "const Sample = ({ root, onPick, textOf }: { root?: BoxProps } & Pick<BoxProps, \"onPick\" | \"textOf\">) => <section><Box {...root} onPick={onPick} textOf={textOf} /></section>;";
+const upper = "(text) => text.toUpperCase()";
+
+// An object whose type may hold a function, judged by what each use gives. `refused` is the text that the error stands at.
+export const optional: readonly { name: string; page: string; refused?: string; fix?: RegExp }[] = [
+  { name: "an object of options in a prop", page: `${sample}\nexport default () => <main><Sample root={{ open: true, label: "CANADA" }} /></main>;` },
+  { name: "an object of options that no use gives", page: `${sample}\nexport default () => <main><Sample /></main>;` },
+  { name: "a constant object of options", page: 'const options = { open: true, label: "CANADA" };\nexport default () => <main><Box {...options} /></main>;' },
+  { name: "a constant object of options with a type", page: 'const options: BoxProps = { open: true, label: "CANADA" };\nexport default () => <main><Box {...options} /></main>;' },
+  { name: "a member of an object of options", page: `${byName}\nexport default () => <main><Sample root={{ label: "CANADA" }} /></main>;` },
+  { name: "an object of options with a handler", page: `${sample}\nexport default () => <main><Sample root={{ label: "CANADA", onPick: (text) => console.log(text) }} /></main>;`, refused: "{", fix: /^Give it to `<Sample>` as a prop of its own, `onPick=\{…\}`, and hand that on beside the object: `<Box \{\.\.\.root\} onPick=\{onPick\}>`\.$/ },
+  { name: "an object of options with a function", page: `${sample}\nexport default () => <main><Sample root={{ label: "CANADA", textOf: ${upper} }} /></main>;`, refused: "{" },
+  { name: "an object of options from a constant with a function", page: `${sample}\nconst options: BoxProps = { textOf: ${upper} };\nexport default () => <main><Sample root={options} /></main>;`, refused: "options}" },
+  { name: "a constant object with a type and a function", page: `const options: BoxProps = { textOf: ${upper} };\nexport default () => <main><Box {...options} /></main>;`, refused: "options}", fix: /^Give it by its name, beside the object: `<Box \{\.\.\.options\} textOf=\{options\.textOf\}>`\.$/ },
+  { name: "a member of an object of options that is a function", page: `${byName}\nexport default () => <main><Sample root={{ textOf: ${upper} }} /></main>;`, refused: "{" },
+  { name: "a function in a use beside one without", page: `${sample}\nexport default () => <main><Sample root={{ label: "a" }} /><Sample root={{ textOf: ${upper} }} /></main>;`, refused: "{" },
+  { name: "what the fix for a prop says", page: `${beside}\nexport default () => <main><Sample root={{ label: "canada" }} onPick={(text) => console.log(text)} textOf={${upper}} /></main>;` },
+  { name: "what the fix for a constant says", page: `const options: BoxProps = { label: "canada", textOf: ${upper} };\nexport default () => <main><Box {...options} textOf={options.textOf} /></main>;` },
+];
+
+export const optionalFiles = (page: string): Record<string, string> => ({
+  "src/parts.tsx": `export interface BoxProps { open?: boolean; label?: string; onPick?: (text: string) => void; textOf?: (text: string) => string }
+export function Box({ open = false, label = "CANADA", onPick, textOf }: BoxProps) {
+  let shown = $state(open);
+  let text = $state("-");
+  return <p title={shown ? "open" : "shut"}><button type="button" class="told" onClick={() => { shown = !shown; onPick?.(label); text = textOf ? textOf(label) : label; }}>{text}</button></p>;
+}
+`,
+  "src/pages/index.tsx": `import { Box, type BoxProps } from "../parts";\n${page}\n`,
+});

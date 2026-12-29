@@ -314,6 +314,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     return undefined;
   });
   const members = input.model?.members ?? [];
+  const loose = input.model?.loose ?? [];
   const objects = objectsNamed(tree, new Set(members.flatMap(({ names }) => names.map(({ base }) => base))));
   const isWhole = input.model !== undefined && !hasVariant(input.model);
   for (const object of objects) {
@@ -702,6 +703,15 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (binding !== undefined) return binding;
     const member = members.find(({ range }) => isAt(node, range));
     if (member !== undefined) return () => writeMember(node, member);
+    const held = loose.find(({ range }) => isAt(node, range));
+    const run = held === undefined ? undefined : once(node, () => {
+      e.helpers.add("$loose");
+      out.insert("$loose($ctx, ");
+      emitNode(node);
+      const given = { props: held.props, tag: held.tag, spread: held.spread, base: held.base, own: held.own };
+      out.insert(`, ${held.spread ? "undefined" : held.base}, ${JSON.stringify(given)}, $file, ${node.getStart()}, ${node.end})`);
+    });
+    if (run !== undefined) return run;
     if (!usedBodies.has(node)) return plain(node);
     return () => {
       out.insert(`(${usedText(node.parent)}, `);

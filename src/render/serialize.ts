@@ -35,6 +35,9 @@ export function $from<Value>(value: Value, file: string, start: number): Value {
   return value;
 }
 
+// Where a use gives this value, if it is one that a use noted.
+export const givenAt = (value: unknown): readonly [file: string, start: number] | undefined => (typeof value === "object" && value !== null ? given.get(value) : undefined);
+
 // A value that may be `undefined`, which JSON cannot say: `[]`, or the value in an array.
 class Maybe {
   readonly value: unknown;

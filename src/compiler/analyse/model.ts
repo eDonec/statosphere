@@ -16,6 +16,17 @@ export interface GivenMember {
   names: readonly { base: string; keys: readonly string[] }[];
 }
 
+// A value whose type may hold a function, which each use answers for in the render.
+export interface LooseGiven {
+  range: Range;
+  props: readonly string[];
+  tag: string;
+  spread: boolean;
+  // Where the object that holds it starts, and the prop that this object is, if it is one.
+  base: string;
+  own: boolean;
+}
+
 export interface ModuleModel {
   // The names of the contexts here that follow state, which the build tells apart from the ones it alone reads.
   follows: readonly string[];
@@ -38,6 +49,7 @@ export interface ModuleModel {
   kept: readonly number[];
   // The functions given by the name of a member, which code that no text shows may have set again.
   members: readonly GivenMember[];
+  loose: readonly LooseGiven[];
   // Where the values start that a use gives a prop declared `unknown`, and that JSON may not hold.
   untold: readonly number[];
   stores: readonly StoreModel[];

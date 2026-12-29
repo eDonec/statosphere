@@ -35,6 +35,8 @@ export interface Queries {
   callable(type: Type): boolean;
   // Whether a value of the type, or the member of it with this name, may be a function.
   mayCall(type: Type, member?: string): boolean;
+  // Whether every value of the type, or its member with this name, is a function.
+  mustCall(type: Type, member?: string): boolean;
   // Whether the type says nothing: `any`, or an error type.
   loose(type: Type): boolean;
   // `unknown`, or arrays of it.
@@ -292,6 +294,14 @@ export function createQueries(session: Session): Queries {
       if (name === undefined) return may(type);
       const every = (type.flags & TypeFlags.Union) !== 0 ? (about(type).members ?? []) : (type.flags & TypeFlags.Intersection) !== 0 ? (about(type).parts ?? []) : [type];
       return every.some((one) => one.isObjectType() && about(one).object?.members.some((member) => member.name === name && may(member.type)) === true);
+    },
+    mustCall(type, name) {
+      current();
+      const must = (inner: Type): boolean => ((inner.flags & TypeFlags.Union) !== 0 ? (about(inner).members ?? []).every(must) : callableType(inner));
+      if (name === undefined) return must(type);
+      const holds = (one: Type): boolean => one.isObjectType() && about(one).object?.members.some((member) => member.name === name && must(member.type)) === true;
+      if ((type.flags & TypeFlags.Union) !== 0) return (about(type).members ?? []).every(holds);
+      return (type.flags & TypeFlags.Intersection) !== 0 ? (about(type).parts ?? []).some(holds) : holds(type);
     },
     maybeCallable(type) {
       current();

@@ -42,7 +42,9 @@ import {
   type JsxTagged,
   jsxAttributeName,
   jsxTagName,
+  holdsFunctions,
   membersNamed,
+  propAt,
   moduleConstants,
   type Node,
   NodeFlags,
@@ -60,7 +62,7 @@ import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostEle
 import { readsFailed } from "./failed.ts";
 import { checkBefore, givenIn, givenTo, heldBy, isGeneric, isGiven, isGotIn, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
-import type { Given, GivenMember, Handler, Range } from "./model.ts";
+import type { Given, GivenMember, Handler, LooseGiven, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
 import { namedRun, ownRun } from "./runs.ts";
 import { isHostElement, oneAnswer } from "./tags.ts";
@@ -282,6 +284,18 @@ export const keptByBuild = (work: Work): number[] =>
     })
     .map((attribute) => attribute.getStart()));
 
+// Whether it is an object that the component is given in a prop, or a member of one.
+function ownObject(node: Node, spread: boolean): boolean {
+  const inner = unwrapAll(node);
+  return spread ? propAt(inner) !== undefined : isPropertyAccessExpression(inner) && propAt(inner.expression) !== undefined;
+}
+
+// Where a use gives a component an object that holds a function, which the render can then name.
+export const objectsGiven = (work: Work): number[] =>
+  jsxOpenings(work.input.tree).filter((opening) => !isHostElement(work.tags, opening) && providedContext(opening) === undefined)
+    .flatMap(({ attributes }) => attributes.properties.filter(isJsxAttribute).map(attributeValue))
+    .flatMap((value) => (value !== undefined && holdsFunctions(value) ? [value.getStart()] : []));
+
 export function membersGiven(work: Work): GivenMember[] {
   const membersOf = (value: Node | undefined, opening: JsxTagged, prop: string): GivenMember[] =>
     functionIn(value, work.functions).functions.flatMap((node) => {
@@ -330,6 +344,7 @@ export function refuseUnfollowed(work: Work, types: ReadonlyMap<Node, Type>, fou
     const type = types.get(node);
     return !spread && type !== undefined && queries.loose(type);
   };
+  work.loose = [];
   const loose = found.filter(isLoose).map(({ node }) => node);
   const declared = session.declared(loose as Expression[]);
   queries.prime(declared.filter((one) => one !== undefined));
@@ -339,6 +354,13 @@ export function refuseUnfollowed(work: Work, types: ReadonlyMap<Node, Type>, fou
     const prop = type === undefined ? undefined : spread ? props.find((name) => queries.mayCall(type, name)) : queries.mayCall(type) ? props[0] : undefined;
     if (prop === undefined) continue;
     const text = tree.text.slice(node.getStart(), node.end);
+    const own = ownObject(node, spread);
+    const may = props.filter((name) => type !== undefined && (!spread || queries.mayCall(type, name)));
+    if (type !== undefined && (spread || own) && !may.some((name) => queries.mustCall(type, spread ? name : undefined))) {
+      const base = unwrapAll(spread ? node : (node as Node & { expression: Node }).expression);
+      work.loose = [...work.loose, { range: rangeOf(node), props: may, tag: jsxTagName(opening), spread, base: tree.text.slice(base.getStart(), base.end), own }];
+      continue;
+    }
     reportAt(work, ss1131, node, spread ? `...${text}` : text, "", prop, undefined, undefined, jsxTagName(opening), "function");
   }
 }

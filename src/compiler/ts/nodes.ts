@@ -548,6 +548,18 @@ export function membersNamed(given: Node, seen: ReadonlySet<Node> = new Set()): 
   return keys.length === 0 ? [] : [{ base: base.text, keys }];
 }
 
+// Whether a value is an object of the module, or one written in place, that has a function by a name.
+export function holdsFunctions(value: Node): boolean {
+  const found = declaredAs(value);
+  if (found === undefined || !("node" in found) || !isObjectLiteralExpression(found.node)) return false;
+  return found.node.properties.map(keyIn).some((key) => {
+    const member = key === undefined ? undefined : memberIn(found.node, key);
+    if (member === undefined) return false;
+    const { written, unknown } = functionIn(member, undefined);
+    return written || unknown.length > 0;
+  });
+}
+
 // The object literals of a module that hold a function which another module or a component names, with those inside them.
 export function objectsNamed(tree: SourceFile, bases: ReadonlySet<string>): ReadonlySet<Node> {
   const found = new Set<Node>();

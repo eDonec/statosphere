@@ -34,7 +34,7 @@ import {
   valueImports,
   namespaceImports,
 } from "../ts/nodes.ts";
-import type { LeftOut } from "./model.ts";
+import type { LeftOut, LooseGiven } from "./model.ts";
 import type { Queries, Type } from "../ts/queries.ts";
 import type { SourceRoot } from "../source-packages.ts";
 import type { Session } from "../ts/session.ts";
@@ -45,7 +45,7 @@ import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
 import { type Facts, functionPaths, type SharedFact, isFollowed, type ComponentFact } from "./facts.ts";
-import { delegateLoops, findGiven, findHandlers, refuseUnfollowed, givenInRows, keptByBuild, membersGiven, noteUntold, toldBy, unfollowedIn } from "./events.ts";
+import { delegateLoops, findGiven, findHandlers, refuseUnfollowed, givenInRows, keptByBuild, membersGiven, noteUntold, objectsGiven, toldBy, unfollowedIn } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { isInFailedCall, spreadFailure } from "./failed.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
@@ -356,6 +356,7 @@ export interface Work {
   shared: ReadonlyMap<string, SharedFact>;
   functions: ReadonlySet<string>;
   untold: readonly number[];
+  loose: readonly LooseGiven[];
   refAttributes: { attribute: JsxAttribute; value: Node }[];
   diagnostics: Diagnostic[];
   failed: Failed;
@@ -675,6 +676,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     shared: new Map(),
     functions: new Set([...valueImports(input.tree).flatMap(({ local, specifier, name }) => functionPaths(input.facts?.get(specifier)?.get(name), local)), ...namespaceImports(input.tree).flatMap(({ local, specifier }) => [...(input.facts?.get(specifier) ?? [])].flatMap(([name, fact]) => functionPaths(fact, `${local}.${name}`)))]),
     untold: [],
+    loose: [],
     refAttributes: [],
     diagnostics: [],
     failed: noFailures(),
@@ -687,7 +689,7 @@ function analyseWork(work: Work): Analysis {
   const { input } = work;
   const finish = (): Analysis => ({
     source: input.tree.text,
-    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], rowGives: givenInRows(work), kept: keptByBuild(work), members: membersGiven(work), untold: work.untold, follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },
+    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], rowGives: givenInRows(work), kept: keptByBuild(work), members: membersGiven(work), untold: [...work.untold, ...objectsGiven(work)], loose: work.loose, follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },
     diagnostics: explainFollowed(work),
     facts: input.facts,
   });
