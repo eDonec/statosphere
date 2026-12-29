@@ -770,8 +770,7 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | An `aria-*` name in `ariaProperties` | any | `boolean`, `string`, `number` | `el.ariaPressed = v` |
 | An `aria-*` name in `ariaProperties` | any | general | `el.ariaPressed = v ?? null` |
 | `hidden` | SVG | `string`, or more than one type | `v ? el.setAttribute("hidden", /^until-found$/i.test(v) ? "until-found" : "") : el.removeAttribute("hidden")` |
-| A name in `booleanAttributes` not matched above | any | `boolean` | `el.toggleAttribute(name, v)` |
-| A name in `booleanAttributes` not matched above | any | other | `el.toggleAttribute(name, !!v)` |
+| A name in `booleanAttributes` not matched above | any | any | `el.toggleAttribute(name, !!v)`, since `undefined` as the second argument would flip the attribute, and a value typed `boolean` may be missing at run time |
 | `class` | HTML | `string` | `el.className = v` |
 | `class` | SVG or MathML | `string` | `el.setAttribute("class", v)` |
 | `class` | any | `string` with `undefined`, `null` or `false` | `v == null \|\| v === false ? el.removeAttribute("class") : ` and the statement for a `string`, with `""` for `true` |
@@ -781,7 +780,7 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | `style`, an object literal | any | per entry | One statement per entry that reads state, in the short form `{ width }` too: `el.style.setProperty(key, value)` for a `string` or `number` value, otherwise `value == null \|\| value === false ? el.style.removeProperty(key) : el.style.setProperty(key, value)` |
 | A URL attribute ([section 21](#21-security)); `src`, `data` and `poster` only when `el.getAttribute(name)` is not that | any | `string`, `number` | `el.setAttribute(name, safeUrl(v, media))`, where `media` says whether it is a media `src`; a number is passed as its string form |
 | A URL attribute, and the same three only when it differs | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, safeUrl(v === true ? "" : v, media))` |
-| `data-*` or any other name | any | `boolean` | `el.toggleAttribute(name, v)` |
+| `data-*` or any other name | any | `boolean` | `el.toggleAttribute(name, !!v)` |
 | `data-*` or any other name | any | `string`, `number` | `el.setAttribute(name, v)` |
 | An `aria-*` name not in `ariaProperties` | any | `string`, `number` | `el.setAttribute(name, v)` |
 | An `aria-*` name not in `ariaProperties` | any | `boolean`, general | `v == null ? el.removeAttribute(name) : el.setAttribute(name, v)`, which writes `"true"` and `"false"` as [7.3](#73-attribute-values) says |

@@ -34,7 +34,7 @@ export function $Bindings($root) {
     $e2.tabIndex = n > 0 ? 0 : -1;
     $e3.ariaPressed = n > 0;
     $e4.ariaLabel = (n > 0 ? "on" : undefined) ?? null;
-    $e5.toggleAttribute("open", n > 0);
+    $e5.toggleAttribute("open", !!(n > 0));
     $e6.hidden = n > 0 || null;
     $e7.className = n > 0 ? "on" : "off";
     { const $u = n > 0 ? "on" : undefined; ($u ?? false) === false ? $e8.removeAttribute("class") : $e8.className = $u === true ? "" : $u; }
@@ -47,7 +47,7 @@ export function $Bindings($root) {
     $e15.hidden = n > 0 && "until-found";
     $e16.style.setProperty("--n", n);
     { const $u = n > 0 ? "red" : undefined; ($u ?? false) === false ? $e16.style.removeProperty("color") : $e16.style.setProperty("color", $u); }
-    $e17.toggleAttribute("data-on", n > 0);
+    $e17.toggleAttribute("data-on", !!(n > 0));
     $e18.setAttribute("data-count", n);
     { const $u = n > 0 ? "y" : null; ($u ?? false) === false ? $e19.removeAttribute("data-maybe") : $e19.setAttribute("data-maybe", $u === true ? "" : $u); }
     $e20.setAttribute("title", n > 0 ? "a" : "b");

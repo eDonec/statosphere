@@ -59,7 +59,7 @@ export function bindingStatement(
     case "boolean": {
       const name = JSON.stringify(target.name);
       if (target.name.toLowerCase() === "hidden" && (shape === "string" || shape === "general")) return once(value, isName, (v) => `${v} ? ${element}.setAttribute(${name}, /^until-found$/i.test(${v}) ? "until-found" : "") : ${element}.removeAttribute(${name})`);
-      return shape === "boolean" ? `${element}.toggleAttribute(${name}, ${value})` : `${element}.toggleAttribute(${name}, !!(${value}))`;
+      return `${element}.toggleAttribute(${name}, !!(${value}))`;
     }
     case "class":
       if (target.form === "string" && shape === "general") {
@@ -92,7 +92,7 @@ export function bindingStatement(
       if (writesFalse(target.name)) {
         return once(value, isName, (v) => `${v} == null ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${v})`);
       }
-      if (shape === "boolean") return `${element}.toggleAttribute(${name}, ${value})`;
+      if (shape === "boolean") return `${element}.toggleAttribute(${name}, !!(${value}))`;
       return absentOrSet(`${element}.removeAttribute(${name})`, (v) => `${element}.setAttribute(${name}, ${v} === true ? "" : ${v})`);
     }
   }

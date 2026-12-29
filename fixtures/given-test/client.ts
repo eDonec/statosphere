@@ -2,7 +2,7 @@ import { push as $push, receive as $receive } from "stato:helper/props";
 export function $Panel($root) {
   const [defaultOpen] = JSON.parse($root.dataset.p);
   $receive($root, ([open]) => {
-    $root.toggleAttribute("open", open ?? defaultOpen);
+    $root.toggleAttribute("open", !!(open ?? defaultOpen));
   });
 }
 
