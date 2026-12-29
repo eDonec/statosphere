@@ -602,7 +602,7 @@ The compiler owns these names. Writing one by hand is `SS1012`.
 
 `data-enhanced` may be read in CSS and in tests. It must not be written by hand.
 
-`data-l` holds `visible`, `idle`, `interact`, or `media:` followed by the media query. The page entry reads the query from the attribute.
+`data-l` holds `visible`, `idle`, `interact`, `interact:` followed by an id, or `media:` followed by the media query. The page entry reads the id and the query from the attribute.
 
 The element of a branch is a marked element like any other. It carries `data-r`, with `data-i` and `data-v` in a loop, in the document and inside its template alike, and its `<template>` carries the same marker as `data-t` ([8.7](#87-conditional-rendering)).
 
@@ -1145,6 +1145,7 @@ A component that throws during attach is reported with `reportError` and skipped
 | `"idle"`            | Imports in `requestIdleCallback`, at the latest after `load.idleTimeout` (default 2000 ms), and after that time where it is unsupported |
 | `"interact"`        | Imports on the first `pointerenter`, `focusin` or `touchstart` on the root                        |
 | `{ media: "(…)" }`  | Imports when the media query first matches                                                        |
+| `{ interact: id }`  | As `"interact"`, on the element with that id in place of the root                                 |
 
 - Module scripts run after parsing, so no component ever waits for `DOMContentLoaded`.
 - `load` is evaluated at build time and may differ per usage. It is not passed to the component.
@@ -1160,6 +1161,7 @@ A component that throws during attach is reported with `reportError` and skipped
   - A component that is used elsewhere on the page as eager is imported once, statically. Its places in a late component still wait.
   - Where the outer one fails to load or to start, those inside start all the same.
   - JSX that is given to the late component as a child or a prop belongs to the one that wrote it, and does not wait: `<Panel load={{ media: "(min-width: 60rem)" }}><Theme /></Panel>` in a page starts `Theme` at once, since on a narrow screen `Panel` never starts and the button of `Theme` would do nothing for good. What the outer component does hand to such a child is a live context, and a component that reads one waits for its provider. JSX inside an object, or made by a function that the late component calls, counts as its own.
+- **`{ interact: id }`** is for a part of the page that is hidden until another is used, such as the list of a select: `<div id={list} popover="auto" use={listbox} load={{ interact: trigger }}>`. Hidden, it is never `"visible"` and is never touched itself. The id may come from `$id()`. Where no element of the page has it, the root itself is watched. Nothing is replayed, so the popup may be open by the time the script runs: the code sees that in the page, with `root.matches(":popover-open")` or the `open` of a `<dialog>`.
 - A provider of a live context may be late. Each component that reads the context waits for it as above. A component in a row of a client list has no start of its own, so where only the row reads the context of a late provider, and the component with the list is not in the markup of that provider and does not read the context itself, it is `SS2030`.
 
 ### 10.4 Back/forward cache
@@ -2606,7 +2608,7 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 
 ### 28.1 Open
 
-None. The questions once listed here are answered in [28.2](#282-decided).
+- **The first click on a component whose script is on its way.** With `load="visible"` on a card, a visitor who scrolls to it and clicks at once clicks before its handler is there, and the click is lost; the same click works a second later. Three cards of the port's `/preview/preview-02/` stay in the first script for that reason. The entry could keep the click and send it again when the component has started. But a native control has acted on it already: a checkbox would change twice, a link would be followed, a form sent. Which clicks are replayed, if any, is for the owner. Until then a component that must take the first click has no `load`, or does it with HTML alone.
 
 ### 28.2 Decided
 
@@ -2977,3 +2979,4 @@ Decided on 2026-12-28, for a port of shadcn/ui, whose owner had authorised exten
 - **Captures of any depth.** JSON has no limit, so the limit of three levels is gone ([8.8](#88-captures)). It refused `modifiers={{ booked: [{ dayOfWeek: [0, 6] }] }}`. A type that holds itself stays refused, as it was.
 - **`load` and what stands inside.** A component in the markup of a late component was in the first script and started before it: it cost its bytes at once, and a click in between called a handler that was not there yet. It waits now ([10.3](#103-load-strategies)). JSX that another component gives as a child or a prop does not wait, because of `media` and `"interact"`: such a child would do nothing for a visitor for whom the outer one never starts. A reader of a live context waits for its provider, so a provider may be late, and `SS2030` is left for a row of a client list. Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
 - **A module split for a late component.** Two components of one file met in one chunk, so a late one came with the first script when the other was there. Splitting every module would change the files of every site for nothing, so only a module of which some page starts a component late is split ([10.3](#103-load-strategies)). Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
+- **`load={{ interact: id }}`** ([10.3](#103-load-strategies)). The behaviour of a select stands on the list, which is hidden until the trigger is used, so none of the other values fits it. It replays nothing, as `"interact"`. Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.

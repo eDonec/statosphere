@@ -12,6 +12,8 @@ function scriptString(text: string): string {
   return JSON.stringify(text).replaceAll("<", "\\u003c");
 }
 
+const touches = '"pointerenter","focusin","touchstart"';
+
 const strategies: readonly { name: string; code(load: LoadConfig): string }[] = [
   {
     name: "visible",
@@ -24,14 +26,21 @@ const strategies: readonly { name: string; code(load: LoadConfig): string }[] = 
   },
   {
     name: "interact",
-    code: () =>
-      'Q("[data-l^=in]",r=>(n=>["pointerenter","focusin","touchstart"].map(t=>r.addEventListener(t,()=>n=n||F(r),{once:1})))());',
+    code: () => `Q("[data-l^=in]",r=>(n=>[${touches}].map(t=>r.addEventListener(t,()=>n=n||F(r),{once:1})))());`,
+  },
+  {
+    // A page with one of these uses it for both forms.
+    name: "interact-by",
+    code: () => `Q("[data-l^=in]",r=>((n,b)=>[${touches}].map(t=>b.addEventListener(t,()=>n=n||F(r),{once:1})))(0,document.getElementById(r.dataset.l.slice(9))||r));`,
   },
   {
     name: "media",
     code: () => 'Q("[data-l^=m]",r=>(q=>(q.onchange=()=>q.matches&&F(r,q.onchange=0))())(matchMedia(r.dataset.l.slice(6))));',
   },
 ];
+
+const blocksOf = (loads: ReadonlySet<string>, load: LoadConfig): string[] =>
+  strategies.filter(({ name }) => loads.has(name) && !(name === "interact" && loads.has("interact-by"))).map(({ code }) => code(load));
 
 // A page where a behaviour is on the root of a component. `u` tells the behaviour of a root from its component, P holds the starts of components that are still fetched, and X the roots whose two parts share one trigger, since the browser does not say which of two would come first.
 function sharedEntry(
@@ -45,7 +54,8 @@ function sharedEntry(
     waits.push(`l=="visible"?new IntersectionObserver((s,o)=>s.some(e=>e.isIntersecting)&&(o.disconnect(),g()),{rootMargin:${scriptString(visibleMargin)}}).observe(r):`);
   }
   if (loads.has("idle")) waits.push(`l=="idle"?(self.requestIdleCallback||(f=>setTimeout(f,${idleTimeout})))(g,{timeout:${idleTimeout}}):`);
-  if (loads.has("interact")) waits.push('l=="interact"?["pointerenter","focusin","touchstart"].map(t=>r.addEventListener(t,g,{once:true})):');
+  if (loads.has("interact-by")) waits.push(`l&&l[0]=="i"&&l[1]=="n"?(b=>[${touches}].map(t=>b.addEventListener(t,g,{once:true})))(document.getElementById(l.slice(9))||r):`);
+  else if (loads.has("interact")) waits.push(`l=="interact"?[${touches}].map(t=>r.addEventListener(t,g,{once:true})):`);
   if (loads.has("media")) waits.push("l?(q=>(q.onchange=()=>q.matches&&(q.onchange=null,g()))())(matchMedia(l.slice(6))):");
   const imported = "(await import(L[i])).default";
   const later = nested ? "M[i]" : isStatic ? `M[i]||${imported}` : imported;
@@ -79,7 +89,7 @@ function nestedEntry(components: readonly { load: string }[], load: LoadConfig, 
     `Q=(s,f)=>document.querySelectorAll(s).forEach(r=>${branches ? "r.isConnected&&" : ""}!S.has(r)&&N(r)&&(S.add(r),f(r))),`,
     "G=()=>{",
     hasEager ? 'Q("[data-c]:not([data-l]):not([data-w])",r=>{try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}});' : "",
-    ...strategies.filter(({ name }) => loads.has(name)).map(({ code }) => code(load)),
+    ...blocksOf(loads, load),
     loads.has("within") ? `Q("[data-w]:not([data-l])",${isFetched ? "r=>M[r.dataset.c]?D(r):F(r)" : "D"})` : "",
     "};",
     branches ? "new MutationObserver(G).observe(document,{childList:true,subtree:true});" : "",
@@ -133,7 +143,7 @@ export function pageEntry(
       ? `S=new WeakSet,F=async r=>{const f=${fetched};r.isConnected?A(f,r):S.delete(r)},Q=(s,f)=>document.querySelectorAll(s).forEach(r=>r.isConnected&&!S.has(r)&&(S.add(r),f(r))),G=()=>{`
       : `F=async r=>A(${fetched},r),Q=(s,f)=>document.querySelectorAll(s).forEach(f);`,
     eager.length === 0 ? "" : 'Q("[data-c]:not([data-l])",r=>A(M[r.dataset.c],r));',
-    ...strategies.filter(({ name }) => components.some((component) => component.load === name)).map(({ code }) => code(load)),
+    ...blocksOf(new Set(components.map((component) => component.load)), load),
     branches ? `};${watch}` : "",
   ].join("");
 }

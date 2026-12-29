@@ -624,9 +624,9 @@ describe("serialise, $c and $v", () => {
       ["media:(width > 1px)", '"media:(width > 1px)"'],
       [null, "null"],
       [true, "true"],
-      [{ media: " " }, "an object with no media query"],
-      [{ media: 1 }, "an object with no media query"],
-      [["visible"], "an object with no media query"],
+      [{ media: " " }, "an object with no media query and no id"],
+      [{ media: 1 }, "an object with no media query and no id"],
+      [["visible"], "an object with no media query and no id"],
     ] as const) {
       assert.throws(() => l(value), (error: Error) => error.message.startsWith(`src/a.tsx:3:7: The value of \`load\` is ${given}, `), given);
     }

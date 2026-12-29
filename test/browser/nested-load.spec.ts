@@ -91,6 +91,15 @@ const files: Readonly<Record<string, string>> = {
   ...devFiles,
   "src/mark.client.ts": 'export default (root: HTMLElement) => {\n  root.title = root.closest("[id]")?.hasAttribute("data-enhanced") ? "after" : "before";\n};\n',
   "src/components/parts.tsx": parts,
+  "src/popup.client.ts": 'export default (root: HTMLElement) => {\n  root.title = root.matches(":popover-open") ? "open" : "closed";\n};\n',
+  "src/pages/popup.tsx": `import popup from "../popup.client";
+import { Count } from "../components/parts";
+function Select() {
+  const id = $id();
+  return <div><button type="button" id={id} class="trigger" popovertarget={id + "-list"}>Choose</button><div id={id + "-list"} class="list" popover="auto" use={popup} load={{ interact: id }}>list</div></div>;
+}
+export default () => <main><Select /><button type="button" id="other">Other</button><Count id="by" load={{ interact: "other" }} /><Count id="own" load="interact" /><p style="margin-top: 20rem">end</p></main>;
+`,
   "src/components/split.tsx": split,
   "src/components/reader.tsx": reader,
   "src/pages/split.tsx": 'import { Early, Late } from "../components/split";\nimport { Reader } from "../components/reader";\nexport default () => <main><Early /><Reader /><Late load="interact" /></main>;\n',
@@ -192,6 +201,27 @@ for (const where of ["build", "dev"] as const) {
       await page.locator("#reader").click();
       await expect(page.locator("#reader")).toHaveText("4 2");
       expect(errors).toEqual([]);
+    });
+
+    test("a hidden popup loads when its trigger is used, and its behaviour sees that it is open", async ({ page }) => {
+      await page.route(/popup/, async (route) => {
+        if (route.request().resourceType() === "script") await new Promise((done) => setTimeout(done, 300));
+        await route.continue();
+      });
+      await open(page, "popup/");
+      await page.mouse.move(5, 600);
+      const list = page.locator(".list");
+      await expect(list).not.toHaveAttribute("title");
+      await page.locator(".trigger").click();
+      await expect(list).toBeVisible();
+      await expect(list).toHaveAttribute("title", "open");
+      await page.keyboard.press("Escape");
+      for (const id of ["by", "own"]) await asleep(page, `#${id}`);
+      await page.locator("#other").hover();
+      await started(page, "#by");
+      await asleep(page, "#own");
+      await page.locator("#own").hover();
+      await started(page, "#own");
     });
 
     test("a child that takes nothing from a late component does not wait for it", async ({ page }) => {

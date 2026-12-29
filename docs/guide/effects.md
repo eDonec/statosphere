@@ -78,6 +78,7 @@ export function Player({ src }: { src: string }) {
 | `load="visible"` | When it comes near the screen |
 | `load="idle"` | When the browser has nothing to do, after 2 seconds at the latest |
 | `load="interact"` | On the first hover, focus or touch. That first event is not replayed, so where a quick first tap must count take `visible` and write no script for it |
+| `load={{ interact: id }}` | The same, on the element with that id: for a popup, on the button that opens it. It may be open by then, `root.matches(":popover-open")` |
 | `load={{ media: "(min-width: 60rem)" }}` | When the query matches |
 
 - What a component with `load` writes in its own markup waits with it: the script of an inner component comes with that of the outer one, and starts after it. An inner one may have a `load` of its own, which counts from then on.

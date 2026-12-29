@@ -160,7 +160,7 @@ class PageContext {
   root(id: string, load: string | undefined, name: string, file: string, waits = false): void {
     const component = this.components.get(id) ?? { loads: new Set(), name, file };
     this.shares(id);
-    component.loads.add(load?.replace(/:.*/s, "") ?? (waits ? "within" : "eager"));
+    component.loads.add(load?.replace(/:.*/s, load.startsWith("interact:") ? "-by" : "") ?? (waits ? "within" : "eager"));
     this.components.set(id, component);
   }
 

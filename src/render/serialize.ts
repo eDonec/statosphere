@@ -121,9 +121,11 @@ export function $l(value: unknown, file: string, position: string): string | und
   if (strategies.includes(value)) return value as string;
   const media = typeof value === "object" && value !== null && "media" in value ? value.media : undefined;
   if (typeof media === "string" && media.trim() !== "") return `media:${media}`;
-  const given = value !== null && typeof value === "object" ? "an object with no media query" : typeof value === "string" ? JSON.stringify(value) : nameOf(value);
+  const trigger = typeof value === "object" && value !== null && "interact" in value ? value.interact : undefined;
+  if (typeof trigger === "string" && trigger !== "") return `interact:${trigger}`;
+  const given = value !== null && typeof value === "object" ? "an object with no media query and no id" : typeof value === "string" ? JSON.stringify(value) : nameOf(value);
   throw new Error(
-    `${file}:${position}: The value of \`load\` is ${given}, which is not a load strategy. It can be "eager", "visible", "idle", "interact" or { media: "(...)" }.`,
+    `${file}:${position}: The value of \`load\` is ${given}, which is not a load strategy. It can be "eager", "visible", "idle", "interact", { media: "(...)" } or { interact: "id" }.`,
   );
 }
 
