@@ -11,6 +11,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A late component and all the chunks it imports are fetched together. They were fetched level by level, one round trip for each.
 - `$id()` or an address in JSX that a function called at once makes in the default of a parameter, `({ icon = (() => <b id={$id()} />)() })`, is `SS1900`. The build failed with "Cannot access '$ctx' before initialization".
 - To change: what stands in the markup of a component with a `load` waits with it. An inner component was in the first script and worked before the outer one, though without the handlers that one gives it. Now its script comes with that of the outer one and it starts straight after it, so with `load={{ media: "(…)" }}` it does nothing where the query does not match. It holds too where the outer one gets no handler and no state, and so has no script itself: such a `load` was dropped. Write `load="eager"` on an inner component or behaviour that must work at once. Children that another component gives do not wait. A library that was built with an older version keeps the old way until it is built again.
+- The rows of a list that starts late hold their props in the page, so they work when the script of the list does not arrive. They held `null`, and a page with such a list grows by that data.
 - To change: `data-w` is reserved for the compiler: a site that writes it by hand gets `SS1012`.
 
 ## 0.8.3 (2026-12-29)

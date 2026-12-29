@@ -3,7 +3,7 @@ const $file = "input.tsx";
 export function Amount({ count, label }: { count: number; label: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   return (
-    $h("<span class=\"amount\"", $a("hidden", count === 0), $a("aria-label", label), $own === undefined ? "" : $c($ctx, "hmiy", $file, [], [], $load), $own ?? "", ">", $t(count), "</span>")
+    $h("<span class=\"amount\"", $a("hidden", count === 0), $a("aria-label", label), $own === undefined ? $late($ctx, "hmiy", $load, $own) : $c($ctx, "hmiy", $file, [], [], $load), $own ?? "", ">", $t(count), "</span>")
   );
 }
 

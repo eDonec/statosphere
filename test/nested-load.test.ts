@@ -213,18 +213,49 @@ export function Shell() {
     assert.deepEqual(tags, ['<div class="itself" data-c="" data-l="visible">', '<i data-c="" data-w="">']);
   });
 
-  test("is there for a component that a function among the props makes", async () => {
-    const slots = `import { Today } from "./month";
-type Given = { value: number; onPick?: () => void; render?: (value: number) => JSX.Element };
-export const Slot = ({ value, onPick, render }: Given) => <p id="slot" onClick={() => onPick?.()}>{value}{render?.(value)}</p>;
-export const Either = ({ value, onPick, render }: Given) => <p id="either" onClick={() => onPick?.()}>{render ? render(value) : <i>{value}</i>}</p>;
-export const Each = ({ value, onPick, render }: Given) => <p id="each" onClick={() => onPick?.()}>{render && [value].map(render)}</p>;
-export const Text = ({ value, onPick }: Given) => <p id="text" onClick={() => onPick?.()}>{value.toFixed(1)}</p>;
-export const Page = () => <main><Slot value={1} load="visible" render={() => <Today />} /><Either value={1} load="visible" render={() => <Today />} /><Each value={1} load="visible" render={() => <Today />} /><Text value={1} load="visible" render={() => <Today />} /></main>;
+  test("is there for a component that comes from a prop in any form", async () => {
+    const none = "<i>none</i>";
+    const forms: Readonly<Record<string, readonly [placed: string, before?: string, given?: string]>> = {
+      call: ["{render?.(value)}"],
+      props: ["{props.render?.(props.value)}"],
+      fallback: [`{render?.(value) ?? ${none}}`],
+      helper: ["{show(render, value)}"],
+      branch: ["{value > 0 ? <b>{render?.(value)}</b> : null}"],
+      each: ["{[value].map((one) => <b>{render?.(one)}</b>)}"],
+      eachProps: ["{[value].map((one) => <b>{props.render?.(one)}</b>)}"],
+      slot: ["{slots.head?.(value)}", "", "slots={{ head: made }}"],
+      choice: [`{props.render ? props.render(props.value) : ${none}}`],
+      before: ["{made}", "const made = render?.(value);"],
+      beforeFallback: [`{made ?? ${none}}`, "const made = render?.(value);"],
+      alias: [`{r ? r(value) : ${none}}`, "const r = render;"],
+      rest: [`{rest.render ? rest.render(value) : ${none}}`],
+      slotChoice: [`{slots.head ? slots.head(value) : ${none}}`, "", "slots={{ head: made }}"],
+      mapped: [`{render ? [value].map(render) : ${none}}`],
+      called: [`{render ? render.call(null, value) : ${none}}`],
+      helperFallback: [`{show(render, value) ?? ${none}}`],
+      context: [`{draw ? draw(value) : ${none}}`, "const draw = $use(Draw);", ""],
+      object: ["{icons.head}", "", "icons={{ head: <Today /> }}"],
+      objects: ["{parts.map((part) => <b>{part.body}</b>)}", "", "parts={[{ body: <Today /> }]}"],
+    };
+    const names = Object.keys(forms);
+    const nameOf = (form: string): string => `F${form[0]?.toUpperCase()}${form.slice(1)}`;
+    const parts = `import { Today } from "./month";
+type Make = (value: number) => JSX.Element;
+interface Given { value: number; onPick?: () => void; render?: Make; slots?: { head?: Make }; icons?: { head?: JSX.Element }; parts?: { body: JSX.Element }[] }
+const Draw = $context<Make | undefined>(undefined);
+const show = (make: Make | undefined, value: number) => make?.(value);
+const made = () => <Today />;
+${names.map((form) => {
+  const [placed, before = ""] = forms[form] ?? [""];
+  const given = placed.includes("props.") ? "props: Given" : `{ value, onPick, ${form === "rest" ? "...rest" : "render, slots = {}, icons = {}, parts = []"} }: Given`;
+  return `function ${nameOf(form)}(${given}) { ${before} return <p id="${form}" onClick={() => ${placed.includes("props.") ? "props." : ""}onPick?.()}>${placed.includes("props.") ? placed.replace("[value]", "[props.value]") : placed}</p>; }`;
+}).join("\n")}
+const Plain = ({ value, onPick, render }: Given) => <p id="plain" onClick={() => onPick?.()}>{value.toFixed(1)}{render?.(value)}</p>;
+export const Page = () => <main><Draw.Provider value={made}>${names.map((form) => `<${nameOf(form)} value={1} load="visible" ${forms[form]?.[2] ?? "render={made}"} />`).join("")}</Draw.Provider><Plain value={1} load="visible" render={() => <i>text</i>} /></main>;
 `;
-    const { html } = await built("nested-load-function", months(), { "src/components/slots.tsx": slots, "src/pages/index.tsx": 'export { Page as default } from "../components/slots";\n' });
-    const tags = [...html.matchAll(/<(?:p|b)\b[^>]*>/g)].map(([tag]) => tag.replace(/data-(c|w)="(-?)[a-z]+"/g, 'data-$1="$2"'));
-    assert.deepEqual(tags, [...["slot", "either", "each"].flatMap((id) => [`<p id="${id}" data-c="-" data-l="visible">`, '<b data-c="" data-w="-">']), '<p id="text">']);
+    const { html } = await built("nested-load-function", months(), { "src/components/parts.tsx": parts, "src/pages/index.tsx": 'export { Page as default } from "../components/parts";\n' });
+    const shown = Object.fromEntries([...html.matchAll(/<p id="(\w+)"([^>]*)>(?:<b>)?(<b[^>]*>)?/g)].map(([, id, own, inner = ""]) => [id, `${own} ${inner}`.replace(/data-(c|w)="(-?)[a-z]+"/g, 'data-$1="$2"')]));
+    assert.deepEqual(shown, { ...Object.fromEntries(names.map((form) => [form, ' data-c="-" data-l="visible" <b data-c="" data-w="-">'])), plain: " " });
   });
 
   test("gives the `load` to a behaviour that a spread brings to the element of such a component", async () => {

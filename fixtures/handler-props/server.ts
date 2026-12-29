@@ -28,7 +28,7 @@ export function Counter($props: unknown, $ctx: RenderContext, $load?: string) {
 export function Choice({ value, onPick }: { value: string; onPick?: (value: string) => void }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file), $takes({ onPick: onPick }, $file, "31:24");
   return (
-    $h("<button type=\"button\"", !$own ? "" : $c($ctx, "pcnu", $file, [value], [758], $load, $data), $own ?? "", ">", $d($data, $t(value)), "</button>")
+    $h("<button type=\"button\"", !$own ? $late($ctx, "pcnu", $load, $own) : $c($ctx, "pcnu", $file, [value], [758], $load, $data), $own ?? "", ">", $d($data, $t(value)), "</button>")
   );
 }
 
@@ -42,7 +42,7 @@ export function Detail({ id, onOpen }: { id: string; onOpen?: (id: string, open:
 
 export function Row({ id, onOpen }: { id: string; onOpen?: (id: string) => void }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file), $takes({ onOpen: onOpen }, $file, "51:21");
-  return $h("<button type=\"button\"", !$own ? "" : $c($ctx, "nnvj", $file, [id], [1215], $load), $own ?? "", ">", $t(id), "</button>");
+  return $h("<button type=\"button\"", !$own ? $late($ctx, "nnvj", $load, $own) : $c($ctx, "nnvj", $file, [id], [1215], $load), $own ?? "", ">", $t(id), "</button>");
 }
 
 export function Gate({ shut, onClick }: { shut: boolean; onClick?: () => void }, $ctx: RenderContext, $load?: string, $own?: string) {
