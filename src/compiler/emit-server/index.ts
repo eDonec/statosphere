@@ -276,7 +276,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       const at = opening.getStart();
       const component = live.find(({ fed }) => fed.includes(at));
       if (component === undefined) return undefined;
-      const marker = elementsOf(component).find(({ opening }) => opening.start === at)?.marker;
+      const marker = elementsOf(component).find(({ opening }) => opening.start === at)?.marker ?? (component.core !== undefined && component.root.start === at ? -1 : undefined);
       const passed = [component, ...listsIn(component)].flatMap((list) => list.bindings).filter(({ element, target }) => target.kind === "pass" && element === marker);
       if (passed.length === 0) return undefined;
       return component.late && passed.some(({ mask }) => (mask & lateMask(component)) !== 0) ? "late" : "known";
