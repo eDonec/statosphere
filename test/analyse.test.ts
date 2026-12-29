@@ -6,6 +6,7 @@ import { findComponents } from "../src/compiler/analyse/components.ts";
 import { longerIds, idOf, setIds } from "../src/compiler/analyse/ids.ts";
 import { throwRefusal } from "./helpers/refusal.ts";
 import { type AnalyseInput, analyse, noFailures, type Work } from "../src/compiler/analyse/index.ts";
+import { isSourceFile, type Node } from "../src/compiler/ts/nodes.ts";
 import { createQueries, type Queries } from "../src/compiler/ts/queries.ts";
 import { openSession, startApi } from "../src/compiler/ts/session.ts";
 import { emitterTsconfig, siteIn } from "./helpers/emit.ts";
@@ -871,6 +872,10 @@ const keylessLists = (count: number): string =>
   `interface Row { slug: string; size: number }\nexport default function Rows() {\n  let rows = $state<Row[]>([]);\n  return <div onClick={() => (rows = [])}>${"<ul>{rows.map((row) => <li>{row.size}</li>)}</ul>".repeat(count)}</div>;\n}\n`;
 files["keyless-one/input.tsx"] = keylessLists(1);
 files["keyless-three/input.tsx"] = keylessLists(3);
+const orderedStyles = (count: number): string =>
+  `export default function Page() { return <main><Styles /></main>; }\nfunction Styles() {\n  let n = $state(0);\n  return <div><button onClick={() => (n += 1)}>{n}</button>${Array.from({ length: count }, (_, at) => `<i style={{ margin: "2px", "margin-top": n > ${at} ? "${at}px" : undefined }} />`).join("")}</div>;\n}\n`;
+files["styles-one/input.tsx"] = orderedStyles(1);
+files["styles-three/input.tsx"] = orderedStyles(3);
 files["crash/error.tsx"] = "export function Box() {\n  let items = $state([1]);\n  return <button onClick={() => items.push(2)}>{items.length}</button>;\n}\n";
 const named = (entries: string): string => `export function Box({ colour }: { colour: string }) {\n  return <p style={{ ${entries} }}>{colour}</p>;\n}\n`;
 files["names/camel.tsx"] = named('backgroundColor: "red", WebkitLineClamp: 2, webkitLineClamp: 2, MozAppearance: "none", msTransform: "none", cssFloat: "left", "fontSize": "1px", backgroundImage: colour, lineHeight: colour');
@@ -892,6 +897,7 @@ function workOf(file: string, pageModule = false): Work {
     input: inputOf(file, pageModule),
     tags: [],
     fetched: undefined,
+    always: undefined,
     derive: new Set(), needs: new Map(),
     components: [],
     shared: new Map(),
@@ -1150,7 +1156,24 @@ test("the types behind the keys that SS1301 suggests are asked for together, not
   assert.equal(requestsFor("keyless-three"), requestsFor("keyless-one"));
 });
 
-function requestsFor(name: string): number {
+test("styles that may lose an entry are asked about in one request, however many there are", () => {
+  assert.equal(requestsFor("styles-three", "getTypeAtLocations"), 1);
+});
+
+test("styles that may lose an entry cost one walk over the module, however many there are", (t) => {
+  const tree = session.tree(join(root, "styles-one/input.tsx"));
+  let owner = tree as unknown as { forEachChild: (...given: unknown[]) => unknown };
+  while (!Object.hasOwn(owner, "forEachChild")) owner = Object.getPrototypeOf(owner);
+  const walks = t.mock.method(owner, "forEachChild");
+  const walksFor = (name: string): number => {
+    walks.mock.resetCalls();
+    requestsFor(name);
+    return walks.mock.calls.filter(({ this: node }) => isSourceFile(node as Node)).length;
+  };
+  assert.equal(walksFor("styles-three"), walksFor("styles-one"));
+});
+
+function requestsFor(name: string, method?: string): number {
   let requests = 0;
   const counting = openSession(join(root, "tsconfig.json"), {
     createApi(cwd) {
@@ -1158,7 +1181,7 @@ function requestsFor(name: string): number {
       const client = (api as unknown as { client: { apiRequest: (...args: unknown[]) => unknown } }).client;
       const send = client.apiRequest.bind(client);
       client.apiRequest = (...args: unknown[]) => {
-        requests += 1;
+        if (method === undefined || args[0] === method) requests += 1;
         return send(...args);
       };
       return api;

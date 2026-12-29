@@ -2,7 +2,7 @@ import type { ClientList, ComponentModel, ModuleModel, RowPart } from "../analys
 import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import { copyCode, indent, writeClientFunctions, writeDerived, writeDrops, writeState } from "./attach.ts";
-import { urlCheck } from "./bindings.ts";
+import { isOrderedStyle, urlCheck } from "./bindings.ts";
 import { controlRead } from "./controls.ts";
 import { writeListeners, writeRowHandlers, writeRowListeners } from "./events.ts";
 import { hasDirty, needsFlush, passesValue, usesOld, writeWrappers } from "./flush.ts";
@@ -179,8 +179,10 @@ export function emitPart({ sourceText: source, model }: { sourceText: string; mo
   const component = model.components.find(({ live }) => live) as ComponentModel;
   const out = createSplice(source);
   const [list] = component.lists;
-  if (list?.bindings.some(({ target }) => target.kind === "url") === true) out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
+  const targets = listsIn(component).flatMap(({ bindings }) => bindings.map(({ target }) => target));
+  if (targets.some(({ kind }) => kind === "url")) out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
   out.insert(helperImport("reconcile", { text: list !== undefined && fillsText(list) }));
+  out.insert(helperImport("style", { style: targets.some(isOrderedStyle) }));
   out.insert(helperImport("pause", { pause: pauses(component) }));
   out.insert(helperImport("context", { consume: component.channels.some(({ kind }) => kind === "context") }));
   out.insert(storeHelpers(model.stores, false));

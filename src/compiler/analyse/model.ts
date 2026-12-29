@@ -471,12 +471,20 @@ export type BindingTarget =
   | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
+  // Entries of which a later one may decide over an earlier one, so they are written together, in the order of the object.
+  | { kind: "style"; form: "ordered"; entries: readonly StyleEntry[] }
   | { kind: "text"; edited?: true }
   // `hidden` is the slot that takes what the element has: a projection sets it on its row.
   | { kind: "pass"; slot: number; text: string | undefined; hidden?: number }
   | { kind: "part"; prop: string | undefined };
 
 export type Shape = "string" | "number" | "boolean" | "general";
+
+export interface StyleEntry {
+  property: string;
+  value: Range;
+  mask: number;
+}
 
 export interface ClassEntry {
   name: string | undefined;

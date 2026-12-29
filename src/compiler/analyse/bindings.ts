@@ -2,6 +2,7 @@ import { literalText } from "./parts.ts";
 import ss1012 from "../diagnostics/ss1012.ts";
 import ss1030 from "../diagnostics/ss1030.ts";
 import { ariaProperties, booleanAttributes, isReserved, isMediaUrl, isUrlAttribute, reflectedProperties, scriptUrls } from "../html-tables.ts";
+import { styleNamesMeet } from "../css-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import {
   type Expression,
@@ -18,9 +19,11 @@ import {
   isJsxElement,
   isJsxExpression,
   isLiteralInitialiser,
+  isNoSubstitutionTemplateLiteral,
   isObjectLiteralExpression,
   isSourceFile,
   isStringLiteral,
+  isTemplateExpression,
   type JsxAttribute,
   type JsxExpression,
   type JsxTagged,
@@ -39,10 +42,10 @@ import { isFunctionLike } from "./components.ts";
 import { factOf } from "./load.ts";
 import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
-import { callsMask, maskOf } from "./classify.ts";
+import { readMask } from "./classify.ts";
 import { inputType, isControl, isOptional } from "./controls.ts";
 import { placeInFlush } from "./flush.ts";
-import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
+import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, retryOnce, rootedComponents, typesOf, type Work } from "./index.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
@@ -193,12 +196,82 @@ function calledIn(work: Work, component: ComponentWork, opening: JsxTagged): tru
   return tests.length === 0 ? undefined : tests.map((test) => `typeof ${test} === "function"`).join(" || ");
 }
 
-function styleEntries(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, value: ObjectLiteralExpression): void {
-  for (const entry of value.properties) {
-    const { key: property, value: initialiser } = keyedValue(entry) ?? refuseStyle(work, entry);
-    const read = maskOf(component, names, initialiser);
-    const mask = read.reads | callsMask(read.calls, "reads");
-    if (found.inRow === undefined ? mask !== 0 : !isLiteralInitialiser(unwrap(initialiser))) add(component, nodes, found, { kind: "style", form: "literal", property }, initialiser, mask);
+interface StyleGroup {
+  entries: readonly { key: string; value: Node }[];
+  // Writing one of them alone could leave the element with the wrong one of two.
+  ordered: boolean;
+}
+
+const keyedEntries = (object: ObjectLiteralExpression): { key: string; value: Node }[] => object.properties.flatMap((entry) => keyedValue(entry) ?? []);
+const important = /!\s*important/i;
+const isImportant = (value: Node): boolean => important.test(value.getText());
+
+// Whether a value is a text with something in it, whatever its type says: a type `string` holds the empty text too, which is no value in CSS.
+function hasText(value: Node): boolean {
+  const node = unwrap(value);
+  if (isConditionalExpression(node)) return hasText(node.whenTrue) && hasText(node.whenFalse);
+  if (isTemplateExpression(node)) return [node.head, ...node.templateSpans.map(({ literal }) => literal)].some(({ text }) => text.trim() !== "");
+  return (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) && node.text.trim() !== "";
+}
+
+// Of all styles in the module, the values whose type may be asked for, so that they are asked for together.
+function laterValues(work: Work): Node[] {
+  const found: Node[] = [];
+  walk(work.input.tree, (node) => {
+    if (!isJsxAttribute(node) || jsxAttributeName(node).toLowerCase() !== "style") return undefined;
+    const value = attributeValue(node);
+    const object = value === undefined ? undefined : unwrap(value);
+    const entries = object !== undefined && isObjectLiteralExpression(object) ? keyedEntries(object) : [];
+    found.push(...entries.flatMap(({ key, value: later }, at) => (!hasText(later) && entries.slice(0, at).some((one) => styleNamesMeet(one.key, key)) ? [later] : [])));
+    return undefined;
+  });
+  return found;
+}
+
+// Those of them that always have a value which is not important, asked for once for the whole module.
+function alwaysThere(work: Work): ReadonlySet<Node> {
+  const { queries, session } = work.input;
+  const known = work.always;
+  if (known?.generation === session.generation()) return known.values;
+  const all = laterValues(work);
+  const types = typesOf(work, all);
+  queries.prime(all.map((node) => types.get(node) as Type));
+  const isThere = (type: Type): boolean => queries.shape(type) === "number" || queries.literals(type)?.every((text) => text.trim() !== "" && !important.test(text)) === true;
+  const values = new Set(all.filter((node) => isThere(types.get(node) as Type)));
+  work.always = { generation: session.generation(), values };
+  return values;
+}
+
+// The entries by the sides they share, those that nothing moves left out.
+export function styleGroups(work: Work, object: ObjectLiteralExpression, moves: (value: Node) => boolean): StyleGroup[] {
+  const entries = keyedEntries(object);
+  const moving = new Set(entries.filter(({ value }) => moves(value)));
+  if (moving.size === 0) return [];
+  let groups: (typeof entries)[] = [];
+  for (const entry of entries) {
+    const met = groups.filter((group) => group.some(({ key }) => styleNamesMeet(key, entry.key)));
+    groups = [...groups.filter((group) => !met.includes(group)), [...met.flat(), entry]];
+  }
+  const found = groups.filter((group) => group.some((entry) => moving.has(entry))).map((group) => entries.filter((entry) => group.includes(entry)));
+  const pairs = found.map((group) => group.flatMap((first, at) => group.slice(at + 1).flatMap((then) => ((moving.has(first) || moving.has(then)) && styleNamesMeet(first.key, then.key) ? [[first, then] as const] : []))));
+  // Where a fixed entry comes first, writing the later one alone is enough, if it has a value each time and none of the two is important.
+  const overFixed = pairs.flat().filter(([first, then]) => !moving.has(first) && !isImportant(first.value) && !isImportant(then.value)).map(([, then]) => then.value);
+  const always = new Set(overFixed.filter(hasText));
+  const asked = overFixed.filter((value) => !always.has(value));
+  if (asked.length > 0) retryOnce(work, () => {
+    const there = alwaysThere(work);
+    for (const node of asked) if (there.has(node)) always.add(node);
+  });
+  return found.map((group, at) => ({ entries: group, ordered: pairs[at]?.some(([first, then]) => moving.has(first) || !always.has(then.value)) === true }));
+}
+
+function styleEntries(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, object: ObjectLiteralExpression): void {
+  for (const entry of object.properties) if (keyedValue(entry) === undefined) refuseStyle(work, entry);
+  const moves = (entry: Node): boolean => (found.inRow === undefined ? readMask(component, names, entry) !== 0 : !isLiteralInitialiser(unwrap(entry)));
+  for (const { entries, ordered } of styleGroups(work, object, moves)) {
+    const written = entries.map(({ key: property, value }) => ({ property, value, mask: readMask(component, names, value) }));
+    if (ordered) add(component, nodes, found, { kind: "style", form: "ordered", entries: written.map((entry) => ({ ...entry, value: rangeOf(entry.value) })) }, object, written.reduce((all, { mask }) => all | mask, 0));
+    else for (const { property, value, mask } of written) if (moves(value)) add(component, nodes, found, { kind: "style", form: "literal", property }, value, mask);
   }
 }
 

@@ -1987,6 +1987,7 @@ the place where they are written.
 | `src/compiler/ts/configs.ts`        | 0.8.1 | The configs that a `tsconfig.json` extends, each with a mark that changes when the file does, so that dev asks TypeScript again only then |
 | `src/compiler/ts/queries.ts`        | M1 | Type questions the rules need: members of a literal union, fields of a type, whether a type is serialisable, whether it is `any`, `unknown` or an error type |
 | `src/compiler/ts/nodes.ts`          | M0 | Syntax helpers: walk a tree, recognise JSX forms, rune calls and component functions                         |
+| `src/compiler/css-tables.ts`        | M15 | The longer names that each CSS shorthand fills in, and whether two names set the same side |
 | `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the media elements whose `src` admits `data:image/` and `blob:` (`img`, `video`, `audio`, `source`, `track`; 21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), from M1 the non-bubbling events (9.2), the reflected properties and ARIA properties of the binding statements (8.4) and the compiler's own attributes (7.5), and from M3 the already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
 | `src/compiler/splice.ts`            | M0 | Builds output text by copying source ranges and inserting generated text, recording each copied range        |
 | `src/compiler/sourcemap.ts`         | M2 | Turns the recorded ranges into a source map; from M7 also for server variants (SPEC.md 16.7)                                                                  |
@@ -2217,6 +2218,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/client/props.ts`      | M6 | `push` and `receive` for live props, with one `WeakMap`                                          |
 | `src/client/deep.ts`       | M14 | The lookup of a component whose elements may stand in a hidden side of another: it enters templates |
 | `src/client/pause.ts`      | M14 | Runs the cleanups and the effects of a component when a branch hides and shows it |
+| `src/client/style.ts`      | M15 | Writes the entries of a style that share a side in the order of the object |
 | `src/client/context.ts`    | M6 | Provider registry and consumer lookup for live contexts, with one `WeakMap`                      |
 | `src/client/store.ts`      | M6 | Store subscription, persistence, versions and migration, storage events                          |
 

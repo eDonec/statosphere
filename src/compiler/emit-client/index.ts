@@ -2,7 +2,7 @@ import type { ComponentModel, ModuleModel } from "../analyse/model.ts";
 import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
 import { coreForms, coreImports, writeAttach, writeIdle } from "./attach.ts";
-import { urlCheck } from "./bindings.ts";
+import { isOrderedStyle, urlCheck } from "./bindings.ts";
 import { needsFlush } from "./flush.ts";
 import { partImports } from "./parts.ts";
 import { pauses } from "./effects.ts";
@@ -76,6 +76,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   const channels = live.flatMap((component) => component.channels);
   const provides = channels.some(({ kind }) => kind === "provider");
   out.insert(helperImport("props", { push: bindings.some(({ target }) => target.kind === "pass"), receive: live.some(({ receives }) => receives.some(({ state }) => state !== undefined)) }));
+  out.insert(helperImport("style", { style: bindings.some(({ target }) => isOrderedStyle(target)) }));
   out.insert(helperImport("deep", { deep: live.some(({ deep }) => deep) }));
   out.insert(helperImport("rows", { drop: lists.some(({ ends }) => ends), fresh: lists.some(({ ids }) => ids) }));
   out.insert(helperImport("pause", { pause: live.some(pauses) }));

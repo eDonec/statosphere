@@ -31,6 +31,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A constant may take a field where it reads the context, `const off = $use(Slot)?.attributes.disabled`, in place of two lines. It was `SS1900`.
 - The advice of `SS1900` on a text that can be empty names a form that builds for a number too: `{String(count ?? "")}`.
 - `stato guide styles` says that a condition leaves a `<template>` as a list does, and how a style looks past it.
+- Of two entries of a `style` object that set the same side, `{ margin: size, "margin-top": 3 }`, the later one decides after a change too, as in the page. The browser wrote only the one that changed, so the shorthand won. A longer name that becomes `undefined` gives way to the shorthand again. Other styles compile as before.
 
 ## 0.9.0 (2026-12-29)
 
