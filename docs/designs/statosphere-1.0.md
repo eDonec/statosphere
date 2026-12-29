@@ -2090,7 +2090,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/react.ts`                       | 1020                                       |
 | any analyse stage and `emit-client/`, through `refuse` in `analyse/index.ts` | 1900 |
 | `analyse/events.ts`                      | 1200                                       |
-| `analyse/load.ts`                        | 1210 |
+| `analyse/load.ts`, and `render/spread.ts` for a `use` that only a spread could bring | 1210 |
 | `analyse/tags.ts`                        | 1013                                       |
 | `analyse/lists.ts`                       | 1300, 1301, 1310                           |
 | `analyse/controls.ts`                    | 1142                                       |

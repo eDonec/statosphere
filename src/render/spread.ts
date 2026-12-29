@@ -47,7 +47,7 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
   }
   if (behaviour === undefined && own?.load !== undefined) {
     const at = own?.loadAt ?? start;
-    reportOnce(ctx, { code: ss1210.code, severity: ss1210.severity, file, start: at, end: at, message: ss1210.message(tag, "element"), fix: ss1210.fix(tag, "element") });
+    reportOnce(ctx, { code: ss1210.code, severity: ss1210.severity, file, start: at, end: at, message: ss1210.message(tag, "spread"), fix: ss1210.fix(tag, "spread") });
   }
   for (const part of [own?.later ?? ""].flat()) text += write(part, ctx);
   return text + (behaviour ?? "");
