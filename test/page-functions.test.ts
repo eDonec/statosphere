@@ -81,4 +81,54 @@ describe("a function that a page gives to a component", () => {
       deepEqual(result.diagnostics.map(({ code, message }) => `${code} ${message}`), [], form);
     }
   });
+
+  // A component of the build beside a row that calls the same functions keeps every form that the build allows.
+  const root = `
+import type { Children } from "statosphere";
+export interface Country { code: string; name: string }
+interface Fields { picked: readonly unknown[]; items: Country[]; textOf: (one: Country) => string }
+const Root = $context<Fields>();
+const Turn = $context<{ values: readonly unknown[] } | null>(null);
+const sizeOf = (root: Fields) => root.items.length;
+export function Select({ items, textOf, children }: { items: Country[]; textOf: (one: Country) => string; children: Children }) {
+  const picked = [items[0]];
+  return <div><Root.Provider value={{ picked, items, textOf }}>{children}</Root.Provider></div>;
+}
+export function Value() {
+  const root = $use(Root);
+  const { items, textOf } = root;
+  return <><b data-size={sizeOf(root)}>{items.map(textOf).join()}</b><Turn.Provider value={{ values: items.filter((one) => textOf(one) !== "") }}><Chips /></Turn.Provider></>;
+}
+const Chips = () => { const turn = $use(Turn); return turn ? <i class="chips">{turn.values.length}</i> : null; };
+export const Title = ({ text }: { text: string }) => <><h2>{text}</h2></>;
+export const Named = ({ value, textOf }: { value: Country; textOf: (one: Country) => string }) => <section><Title text={textOf({ code: "", name: "still" })} /><p class="direct">{textOf(value)}</p></section>;
+export function Row({ value }: { value: Country }) {
+  const { textOf } = $use(Root);
+  return <div role="option">{textOf(value)}</div>;
+}
+`;
+  const roots = { "src/parts.tsx": root, "src/pages/index.tsx": `import { type Country, Named, Row, Select, Value } from "../parts";
+const all: Country[] = [{ code: "US", name: "United States" }];
+const nameOf = (one: Country) => one.name;
+function Example() { let rows = $state(all); return <div><button type="button" onClick={() => (rows = [...rows, { code: "FR", name: "France" }])}>x</button><Select items={all} textOf={nameOf}><Value />{rows.map((one) => <Row key={one.code} value={one} />)}</Select><Named value={rows[0] as Country} textOf={nameOf} /></div>; }
+export default () => <main><Example /></main>;
+` };
+
+  it("leaves what the build makes with it to the build", async () => {
+    const { result, html } = await built("beside", roots);
+    deepEqual(result.diagnostics.map(({ code, message }) => `${code} ${message}`), []);
+    match(html, /<b data-size="1">United States<\/b><i class="chips">1<\/i>/);
+    match(html, /<h2>still<\/h2>/);
+  });
+
+  it("asks for an object literal and a field by its name where the browser cannot find it", async () => {
+    for (const [name, from, to] of [
+      ["constant", "return <div><Root.Provider value={{ picked, items, textOf }}>", "const root = { picked, items, textOf }; return <div><Root.Provider value={root}>"],
+      ["whole", "const { textOf } = $use(Root);\n  return <div role", "const root = $use(Root); const { textOf } = root;\n  return <div role"],
+    ] as const) {
+      const { result } = await built(`form-${name}`, { ...roots, "src/parts.tsx": root.replace(from, to) });
+      deepEqual(result.diagnostics.map(({ code }) => code), ["SS1131"], name);
+      match(result.diagnostics[0]?.fix ?? "", /`<Root\.Provider value=\{\{ textOf \}\}>`.*`const \{ textOf \} = \$use\(Root\);`/, name);
+    }
+  });
 });

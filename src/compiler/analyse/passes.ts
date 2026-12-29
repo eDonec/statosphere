@@ -1252,7 +1252,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
           continue;
         }
         const state = causeOf(key, file, provider.needs, from);
-        const cause = state ?? causeOf(key, file, provider.needs, from, true);
+        const cause = state ?? causeOf(key, file, provider.needs, isHandlerName(name) ? from : from.filter((origin) => origin.kind === "prop" && isHandlerName(origin.name)), true);
         if (cause === undefined || followedField(file, provider.context, [name]) !== undefined) continue;
         if (!isWanted(context, name, provider.whole)) {
           movesOf(context, provider.place).unread.add(name);

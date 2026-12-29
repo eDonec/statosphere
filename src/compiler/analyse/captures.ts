@@ -15,6 +15,7 @@ import {
   identifiersIn,
   isAwaitExpression,
   isElementAccessExpression,
+  isCallExpression,
   isIdentifier,
   isHandlerProp,
   isImportDeclaration,
@@ -901,10 +902,21 @@ function takeAbsent(component: ComponentWork, capture: Capture, prop: string): v
 
 // No provider that a reader can have gives a function there, or the search over the site would have followed it.
 function isContextField(node: Node): boolean {
+  const given = valueBehind(node);
+  return given !== undefined && runeOf(given) === "$use";
+}
+
+function valueBehind(node: Node): Node | undefined {
   const inner = unwrap(node);
   const id = isPropertyAccessExpression(inner) ? inner.expression : inner;
   const declaration = isIdentifier(id) ? declarationAround(id) : undefined;
-  return declaration !== undefined && isVariableDeclaration(declaration) && declaration.initializer !== undefined && runeOf(unwrap(declaration.initializer)) === "$use";
+  return declaration !== undefined && isVariableDeclaration(declaration) && declaration.initializer !== undefined ? unwrap(declaration.initializer) : undefined;
+}
+
+function contextBehind(node: Node): string | undefined {
+  const given = valueBehind(node);
+  if (given === undefined) return undefined;
+  return runeOf(given) === "$use" && isCallExpression(given) ? given.arguments[0]?.getText() : isIdentifier(given) ? contextBehind(given) : undefined;
 }
 
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
@@ -943,7 +955,7 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         else if (verdict === "html") reportAt(work, ss1003, found, chain);
         else {
           const { path = "", type: inner = undefined } = queries.obstacle(type, true) ?? {};
-          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner));
+          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), queries.callable(type) ? contextBehind(found) : undefined);
         }
       }
     }

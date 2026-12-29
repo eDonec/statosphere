@@ -287,7 +287,7 @@ export const fieldPlace = (moves: ContextMoves | undefined, field: string, reade
 
 export const statePlace = (moves: ContextMoves | undefined, field: string): string | undefined => {
   if (moves?.followed !== true || field === "?") return undefined;
-  return moves.fields.get(field) ?? moves.fields.get("*") ?? (field === "*" ? moves.place : undefined);
+  return moves.fields.get(field) ?? moves.fields.get("*") ?? (field === "*" ? moves.fields.values().next().value : undefined);
 };
 
 // A context of the build makes a reader live where one of the fields it reads follows state, and only a value that follows makes a provider live.
