@@ -389,7 +389,7 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
 }
 
 // What the build wrote for a prop with no value is not what the binding gives for it, so the first delivery writes them all.
-const keptProps = ({ receives }: ComponentModel): number => receives.reduce((all, { state }) => (state?.capture === undefined ? all : all | (1 << state.bit)), 0);
+export const keptProps = ({ receives }: ComponentModel): number => receives.reduce((all, { state }) => (state?.capture === undefined ? all : all | (1 << state.bit)), 0);
 
 // What an edit has to leave as it was for the next instance to take over the state of this one.
 function writeKept(out: Splice, component: ComponentModel, source: string, types: readonly Range[]): void {

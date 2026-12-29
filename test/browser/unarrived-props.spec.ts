@@ -34,6 +34,7 @@ const cases: Readonly<Record<string, string>> = {
   "rows-of-rows-rest": `export function Box({ look, ...rest }: { theme: string; look: string }) {\n  ${items}\n  return <div data-look={look} data-probe={JSON.stringify({ theme: rest.theme, look })}><button type="button" class="own" onClick={() => (items = [...items])}>x</button>${nested("look")}</div>;\n}`,
   "rows-of-a-prop": `function List({ rows, theme }: { rows: { id: number; parts: { id: number }[] }[]; theme: string }) {\n  let n = $state(0);\n  return <div data-probe={JSON.stringify({ size: rows.length, theme })}>${own}${nested('"t"', "rows")}</div>;\n}\nexport function Box({ theme }: { theme: string; look: string }) {\n  let rows = $state([{ id: 1, parts: [{ id: 1 }] }]);\n  return <section onDblClick={() => (rows = [])}><List rows={rows} theme={theme} /></section>;\n}`,
   "a-control": box('<input value={look} onInput={() => (n += 1)} /><b title={String(n)}>x</b>'),
+  "a-control-in-a-row": box('{items.map((item) => <p key={item.id}><input value={String(item.parts.length)} title={look} onInput={() => (n += 1)} /></p>)}', items),
   "a-control-of-its-own": box('<input value={text} onInput={(event) => (text = event.currentTarget.value)} />', 'let text = $state("");'),
   "a-control-and-an-effect": box('<input value={look} />', "$effect(() => { document.title = look + n; });"),
   "an-effect": box("", "$effect(() => { document.title = look; });"),

@@ -1,9 +1,10 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { Binding, ClientList, ComponentModel, ControlRead, Meeting } from "../analyse/model.ts";
-import { listsIn } from "../analyse/rows.ts";
+import { listsIn, metLists } from "../analyse/rows.ts";
 import { sendsOf } from "../analyse/shared.ts";
+import { writesUnarrived } from "../analyse/unarrived.ts";
 import type { Splice } from "../splice.ts";
-import { elementOf, indent, linkOf, lookupName, readsLoop, writeLoopLocals } from "./attach.ts";
+import { elementOf, indent, keptProps, linkOf, lookupName, readsLoop, writeLoopLocals } from "./attach.ts";
 import { copiesAround, listName, sideTest } from "./branches.ts";
 import { metName, writeMet } from "./events.ts";
 import { hasDirty, needsFlush, writeValue } from "./flush.ts";
@@ -14,10 +15,9 @@ export function hasControls(component: ComponentModel): boolean {
   return reads.length > 0 || written !== 0 || meetsControls(component);
 }
 
-// The lists whose rows hold a control that a visitor may have changed: their first pass is what tells the handlers.
-export const metRows = ({ controls, lists }: ComponentModel): number => {
-  const met = new Set(controls.meets.map(({ binding }) => binding));
-  return lists.filter((list) => listsIn({ lists: [list] }).some(({ bindings }) => bindings.some((binding) => met.has(binding)))).reduce((all, { mask }) => all | mask, 0);
+export const metRows = (component: ComponentModel): number => {
+  const lists = metLists(component);
+  return lists.length === 0 ? 0 : component.first || lists.reduce((all, { mask }) => all | mask, 0);
 };
 
 export const controlRead = ({ state, element, property, number }: ControlRead): string => `${state} = ${number ? "+" : ""}${lookupName(element)}.${property}`;
@@ -51,6 +51,13 @@ const metMask = (component: ComponentModel): number => ownMeets(component).reduc
 
 // What an instance that waits for its giver writes only then, since the control may hold what a visitor did.
 export const heldBack = (component: ComponentModel): number => (waitsForGiver(component) ? metMask(component) : 0);
+
+// A state bit is left out: it may write a prop with no value yet beside the control. A component that starts with all its bits set gets back those that were held.
+const startMask = (component: ComponentModel): number => {
+  if (!waitsForGiver(component)) return 0;
+  const kept = keptProps(component);
+  return metRows(component) | (component.late && !writesUnarrived(component, kept) ? heldBack(component) & kept : 0);
+};
 
 const isReceiving = ({ receives }: ComponentModel): boolean => receives.some(({ state }) => state !== undefined);
 
@@ -118,7 +125,7 @@ export function writeWakes(out: Splice, component: ComponentModel): void {
 function writeMeetSync(out: Splice, component: ComponentModel, source: string, depth: string): void {
   if (pulls(component)) out.insert(`${depth}$pull();\n`);
   for (const derived of component.derived) if (derived.shared.length > 0 || derived.kept) out.insert(`${depth}$c_${derived.names[0]} = 0;\n`);
-  const written = component.controls.written | heldBack(component);
+  const written = component.controls.written | startMask(component);
   const waits = waitsForGiver(component);
   const inner = waits ? depth + indent : depth;
   if (waits) out.insert(`${depth}if ($ready(${linkOf(component)}, ${component.controls.wakes.length > 0 ? "() => ($sync(), $pass())" : "$sync"})) {\n`);

@@ -1,6 +1,6 @@
 import { sideOf } from "./branches.ts";
 import { type ComponentWork, liveComponents, type Work } from "./index.ts";
-import { hasInstances, listsIn } from "./rows.ts";
+import { hasInstances, listsIn, metLists } from "./rows.ts";
 import type { Binding, ConditionalBlock, FlushBlock } from "./model.ts";
 import { ownBitOf, writesUnarrived } from "./unarrived.ts";
 
@@ -68,7 +68,8 @@ function conditionalBlock(component: Planned, index: number, masked: boolean): C
 }
 
 function setFirst(component: ComponentWork): void {
-  const filled = component.lists.filter(hasInstances);
+  const met = metLists(component);
+  const filled = component.lists.filter((list) => hasInstances(list) || met.includes(list));
   if (!writesUnarrived(component, filled.reduce((all, { mask }) => all | mask, 0), filled)) return;
   component.first = ownBitOf(component);
   for (const list of filled) {
