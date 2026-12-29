@@ -53,9 +53,9 @@ export function Details({ text }: { text: string }) {
 
 - `class` takes a string, an array `["tab", active && "is-active"]` or an object `{ tab: true, "is-active": active }`.
 - `style={{ "--progress": pct, width: `${pct}%` }}` with CSS names, or a string. `undefined` leaves a `class` or `style` out.
-- `aria-*` writes `true` and `false` as words.
+- `aria-*` writes `true` and `false`.
 - A text that follows state is a string or a number. For a boolean: `{on ? "yes" : "no"}`.
-- A text that follows state and has anything beside it, `<p>Clicked {n} times</p>`, gets a `<span>` of its own. To avoid it, and always inside `<option>`, `<textarea>`, `<title>` and SVG, write one template string: ``<p>{`Clicked ${n} times`}</p>``.
+- A text that follows state and has anything beside it, `<p>Clicked {n} times</p>`, gets a `<span>` of its own. Else, and always inside `<option>`, `<textarea>`, `<title>` and SVG, write one template string: ``<p>{`Clicked ${n} times`}</p>``.
 
 ## Forms
 
@@ -91,7 +91,7 @@ export function Order() {
 
 ## Props that follow state
 
-Pass state to a component like any value. The child reads it like state.
+Pass state to a component like any value.
 
 ```tsx
 function Meter({ value, label }: { value: number; label: string }) {
@@ -112,5 +112,5 @@ export function Volume() {
 
 - Such a prop is read-only (`SS1141`). To change it, give a handler too: `npx statosphere guide events`.
 - Destructure it in the parameter, not in the body, read `props.value`, or pass `{...props}` and `{...rest}` on in JSX.
-- A default for it is a literal.
+- Its default is a literal.
 - `children` may hold state of the parent. The child cannot read `children` in client code.
