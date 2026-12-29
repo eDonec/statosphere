@@ -7,8 +7,9 @@ import { removeSite, writeSite } from "../helpers/site.ts";
 
 const cells = `function Cell({ label, text, onText }: { label: string; text: string; onText?: (text: string) => void }) {
   let heard = $state("");
+  let times = $state(0);
   const id = $id();
-  return <p><input id={id} aria-label={label} value={text} onInput={(event) => { heard = event.currentTarget.value; onText?.(event.currentTarget.value); }} /><i>{heard}</i></p>;
+  return <p data-times={times}><input id={id} aria-label={label} value={text} onInput={(event) => { times += 1; heard = event.currentTarget.value; onText?.(event.currentTarget.value); }} /><i>{heard}</i></p>;
 }
 export function Own() {
   let rows = $state([{ id: 1, text: "a" }, { id: 2, text: "b" }]);
@@ -295,8 +296,11 @@ test("a component with a script of its own in a row of the build hears what was 
   }, "/cells/");
   await expect(page.locator(".own i")).toHaveText(["", "early"]);
   await expect(page.locator(".told i")).toHaveText(["first", ""]);
+  await page.getByRole("button", { name: "Add" }).click();
+  await expect(page.locator(".own i")).toHaveText(["", "early", ""]);
+  expect(await page.locator("p").evaluateAll((cells) => cells.map((cell) => (cell as HTMLElement).dataset.times))).toEqual(["0", "1", "0", "1", "0"]);
   await expect(page.locator(".told b")).toHaveText("first,b");
   await expect(field(page, "Told 1")).toHaveValue("first");
   await field(page, "Own 1").fill("later");
-  await expect(page.locator(".own i")).toHaveText(["later", "early"]);
+  await expect(page.locator(".own i")).toHaveText(["later", "early", ""]);
 });
