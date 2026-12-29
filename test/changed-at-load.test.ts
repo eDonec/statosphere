@@ -69,6 +69,8 @@ const refused: Readonly<Record<string, readonly [source: string, name: string, s
   laterExported: [`const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nexport { add as more };\nadd();\ncur = list;\n${own("list.length")}`, "list", "add();", 7],
   asyncPastWait: [`const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  await null;\n  cur.push(1);\n}\nvoid add();\ncur = list;\n${own("list.length")}`, "list", "void add();", 7],
   asyncWaitsInCall: [`const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  cur.push(await 1);\n}\nvoid add();\ncur = list;\n${own("list.length")}`, "list", "void add();", 6],
+  asyncForAwait: [`const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  for await (const n of [1]) cur.push(n);\n}\nvoid add();\ncur = list;\n${own("list.length")}`, "list", "void add();", 6],
+  asyncArgument: [`const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  await cur.push(await 1);\n}\nvoid add();\ncur = list;\n${own("list.length")}`, "list", "void add();", 6],
   asyncUnnamed: [`const list = [0];\nlet cur: number[] = [];\nvoid (async () => {\n  await null;\n  cur.push(1);\n})();\ncur = list;\n${own("list.length")}`, "list", "cur.push(1);", 5],
   asyncCalls: [`const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nasync function run() {\n  await null;\n  add();\n}\nvoid run();\ncur = list;\n${own("list.length")}`, "list", "void run();", 10],
   asyncWaitsWithin: [`const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  await null;\n  cur.push(1);\n}\nasync function run() {\n  await add();\n}\nvoid run();\ncur = list;\n${own("list.length")}`, "list", "void run();", 10],
@@ -116,6 +118,9 @@ const kept: Readonly<Record<string, string>> = {
   storedNameLocal: `const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nfunction other() {\n  const add = 1;\n  return add;\n}\nadd();\nvoid other();\ncur = list;\n${own("list.length")}`,
   asyncBeforeWait: `const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  cur.push(1);\n  await null;\n}\nvoid add();\ncur = list;\n${own("list.length")}`,
   asyncWaitedFor: `const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  await null;\n  cur.push(1);\n}\nawait add();\ncur = list;\n${own("list.length")}`,
+  asyncInWaited: `const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nasync function outer() {\n  await add();\n}\nvoid outer();\ncur = list;\n${own("list.length")}`,
+  asyncAsWaited: `const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  await cur.push(1);\n}\nvoid add();\ncur = list;\n${own("list.length")}`,
+  declaredBefore: `const list = [0];\nlet cur: number[] = [];\ndeclare function gtag(...args: unknown[]): void;\nfunction add() {\n  cur.push(1);\n}\nadd();\nif (typeof gtag === "function") gtag(1);\ncur = list;\n${own("list.length")}`,
   callEachOther: `const list = [0];\nlet cur: number[] = [];\nfunction one(n: number) {\n  cur.push(1);\n  if (n > 0) two(n - 1);\n}\nfunction two(n: number) {\n  if (n > 0) one(n - 1);\n}\none(3);\ncur = list;\n${own("list.length")}`,
   resetsInside: `const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\n{\n  later = add;\n  function add() {\n    cur = [];\n    cur.push(1);\n  }\n}\ncur = list;\nlater();\n${own("list.length")}`,
   callbackThenGiven: `const list = [0];\nlet cur = list;\ncur = [];\n[1, 2].forEach((n) => cur.push(n));\ncur = list;\n${own("list.length")}`,
@@ -182,9 +187,11 @@ for (const key of Object.keys(overloads)) {
 }
 
 test("a module with many functions that call each other takes no time to speak of", () => {
-  const start = performance.now();
+  // The time of the processor, since a busy machine makes any other longer.
+  const start = process.cpuUsage();
   assert.deepEqual(emitter.emit("chain.tsx").diagnostics.map(({ code }) => code), ["SS1134"]);
-  assert.ok(performance.now() - start < 4000);
+  const { user, system } = process.cpuUsage(start);
+  assert.ok(user + system < 4_000_000);
 });
 
 test("so is a row of a component", () => {

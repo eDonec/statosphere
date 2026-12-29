@@ -205,8 +205,6 @@ function laterIn(tree: SourceFile, names: Names): (fn: Node, at: Node) => boolea
   const stored = new Set<Node>();
   const loose = new Set<Node>();
   const functions: Node[] = [];
-  // Where the declarations of an overloaded function without a body start, by which its name is known.
-  let heads: number[] = [];
   walk(tree, (node) => {
     if (isAwaitExpression(node) || (isForOfStatement(node) && node.awaitModifier !== undefined)) {
       const fn = around(node, isFunctionLikeDeclaration);
@@ -221,18 +219,16 @@ function laterIn(tree: SourceFile, names: Names): (fn: Node, at: Node) => boolea
     const declared = isFunctionDeclaration(node) ? node : isVariableDeclaration(parent) ? parent : undefined;
     const name = declared?.name;
     if (declared !== undefined && name !== undefined && isIdentifier(name)) {
-      heads.push(declared.getStart());
-      if (isFunctionDeclaration(node) && node.body === undefined) return undefined;
-      for (const at of heads) named.set(at, node);
-      heads = [];
+      named.set(declared.getStart(), node);
       if (functionsAround(node).length === 0) exported.set(name.text, node);
     } else if (!isCallExpression(parent) && !isNewExpression(parent)) stored.add(node);
     else if (!isCallExpression(parent) || parent.expression !== whole || !isAwaited(parent)) loose.add(node);
     if (isGenerator(node)) stored.add(node);
     return undefined;
   });
-  // In `cur.push(await next())` the call comes after the `await` in it.
-  const isPast = (fn: Node, at: Node): boolean => waits.get(fn)?.some((wait) => wait.getStart() < (around(at, isStatement)?.end ?? at.end) || loopWith(wait, at, fn.getStart()) !== undefined) === true;
+  // In `cur.push(await next())` the call comes after the `await` in it, and in `await cur.push(1)` before it.
+  const isBefore = (wait: Node, at: Node): boolean => wait.getStart() < (around(at, isStatement)?.end ?? at.end) && !(isAwaitExpression(wait) && contains(wait, at));
+  const isPast = (fn: Node, at: Node): boolean => waits.get(fn)?.some((wait) => isBefore(wait, at) || loopWith(wait, at, fn.getStart()) !== undefined) === true;
   const isLate = (fn: Node, at: Node): boolean => stored.has(fn) || (loose.has(fn) && isPast(fn, at));
 
   for (const { local } of moduleExports(tree).lists.flatMap(({ specifiers }) => specifiers)) {
