@@ -755,11 +755,13 @@ function exportedValue(statement: Statement): boolean {
   return kinds.includes(SyntaxKind.ExportKeyword) && !kinds.includes(SyntaxKind.DeclareKeyword);
 }
 
+export const isCalling = (node: Node): boolean => isCallExpression(node) || isNewExpression(node) || isTaggedTemplateExpression(node);
+
 export function callsAtLoad(statement: Node): boolean {
   let found = false;
   walk(statement, (node) => {
     if (found || isFunctionLikeDeclaration(node)) return false;
-    if (isCallExpression(node) || isNewExpression(node) || isTaggedTemplateExpression(node) || isDecorator(node)) found = true;
+    if (isCalling(node) || isDecorator(node)) found = true;
     return undefined;
   });
   return found;

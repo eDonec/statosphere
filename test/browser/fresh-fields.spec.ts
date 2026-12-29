@@ -131,3 +131,92 @@ for (const kind of ["build", "dev"] as const) {
     });
   }
 }
+
+// Fields with a primitive value that is another one at each read. `calls` counts what each provider asks for.
+const drawn: Readonly<Record<string, string>> = {
+  template: `made: \`f-\${value}-\${next("template")}\``,
+  sum: 'made: value + Math.random() + 0 * next("sum")',
+  derived: "made: direct",
+  chain: "made: chained",
+  constant: "made: plain",
+  choice: 'made: value > 0 ? value + next("choice") : -value',
+  tagged: `made: mark\`tagged \${value}\``,
+  created: 'made: +new Date(performance.now()) + value + next("created")',
+  clock: 'made: performance.now() + value + 0 * next("clock")',
+};
+
+const drawnPage = (context: string): string => `import type { Children } from "statosphere";
+const count = globalThis as unknown as { calls?: Record<string, number>; at?: number };
+const next = (name: string): number => {
+  if (typeof document !== "undefined") (count.calls ??= {})[name] = (count.calls[name] ?? 0) + 1;
+  return (count.at = (count.at ?? 0) + 1);
+};
+const mark = (parts: TemplateStringsArray, value: number): string => parts[0] + String(value) + next("tagged");
+${Object.entries(drawn).map(([name, field]) => `const Ctx_${name} = ${context}<{ n: number; made: string | number; once: number }>();
+function Part_${name}() {
+  const c = $use(Ctx_${name});
+  let seen = $state("-");
+  $effect(() => { seen = "seen" + c.n; });
+  return <p id={String(c.made).slice(0, 1)} data-made={c.made}>{seen}</p>;
+}
+function Told_${name}() {
+  const c = $use(Ctx_${name});
+  let seen = $state("-");
+  $effect(() => { seen = String(c.made); });
+  return <p data-made={c.made} data-once={c.once}>{seen}</p>;
+}
+function Around_${name}({ value, children }: { value: number; children: Children }) {
+  const direct = $derived(\`d-\${value}-\${next("derived")}\`);
+  const base = $derived(value + next("chain"));
+  const chained = $derived(base + "!");
+  const plain = \`p-\${value}-\${next("constant")}\`;
+  return <div id="${name}" data-all={[direct, chained, plain].length}><Ctx_${name}.Provider value={{ n: value, ${field}, once: next("once") }}>{children}</Ctx_${name}.Provider></div>;
+}`).join("\n")}
+function App() {
+  let at = $state(1);
+  let other = $state(0);
+  return <main><button type="button" id="more" onClick={() => (at += 1)}>{at}</button><button type="button" id="other" onClick={() => (other += 1)}>{other}</button>${Object.keys(drawn).map((name) => `<Around_${name} value={at}><Part_${name} /><Told_${name} /></Around_${name}>`).join("")}</main>;
+}
+export default () => <App />;
+`;
+
+for (const kind of ["build", "dev"] as const) {
+  for (const context of ["$context", "$context.live"]) {
+    test(`a field that is another string or number at each read is made once for a change in ${context} (${kind})`, async ({ page: tab }) => {
+      const site = `drawn-fields-${context.length}-${kind}-${process.pid}-${test.info().project.name}`;
+      const root = writeSite(site, { ...devFiles, "src/pages/index.tsx": drawnPage(context) });
+      const errors: string[] = [];
+      tab.on("pageerror", ({ message }) => errors.push(message));
+      if (kind === "build") expect((await build({ root })).diagnostics).toEqual([]);
+      const server = kind === "dev" ? await openDev(root) : await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+      const read = (): Promise<string[][]> => tab.evaluate('[...document.querySelectorAll("main > div")].map((node) => { const [one, two] = node.querySelectorAll("p"); return [node.id, one.textContent, one.dataset.made, two.dataset.made, two.textContent, two.dataset.once]; })');
+      const agree = (all: string[][], n: number): void => {
+        for (const [name, seen, one, two, told] of all) expect([name, seen, two, told]).toEqual([name, `seen${n}`, one, one]);
+      };
+      try {
+        await tab.goto(new URL("/", server.url).href, { timeout: 8000 });
+        await atRest(tab);
+        await expect.poll(async () => (await read()).filter(([, seen]) => seen !== "seen1")).toEqual([]);
+        const first = await read();
+        agree(first, 1);
+        await tab.evaluate("globalThis.calls = {}");
+        await tab.locator("#more").click();
+        await atRest(tab);
+        const second = await read();
+        agree(second, 2);
+        for (const [at, [name, , made, , , once]] of second.entries()) expect([name, made === first[at]?.[2], once]).toEqual([name, false, first[at]?.[5]]);
+        const calls = (await tab.evaluate("calls")) as Record<string, number>;
+        expect(calls).toMatchObject({ template: 1, sum: 1, choice: 1, tagged: 1, created: 1, clock: 1 });
+        expect(calls.once).toBeUndefined();
+        await tab.locator("#other").click();
+        await atRest(tab);
+        expect(await read()).toEqual(second);
+        expect((await tab.evaluate("calls")) as Record<string, number>).toEqual(calls);
+        expect(errors).toEqual([]);
+      } finally {
+        await server.close();
+        removeSite(site);
+      }
+    });
+  }
+}

@@ -13,6 +13,7 @@ import {
   isBindingElement,
   isBinaryExpression,
   isCallExpression,
+  isCalling,
   isConditionalExpression,
   isLiteralInitialiser,
   isIdentifier,
@@ -206,7 +207,7 @@ function hasMoving(component: ComponentWork, names: Names, value: Node): boolean
 export const mayBeFresh = (work: Work): Node[] =>
   liveComponents(work).flatMap((component) => component.syntax.provided.flatMap(({ value, field, kept }) => (field.fresh === undefined && kept !== true && isWrittenField(work, component, field) ? [value] : [])));
 
-// Whether it is proven that each read gives the same value while nothing changes. In doubt the type tells whether that matters.
+// Whether it is proven that each read gives the same value while nothing changes. In doubt a call or an object is made once.
 function isKept(component: ComponentWork, names: Names, value: Node): boolean {
   const inner = unwrapAll(value);
   const own = names.get(inner)?.own;
@@ -222,11 +223,23 @@ function isKept(component: ComponentWork, names: Names, value: Node): boolean {
   return isLiteralInitialiser(inner) && !isObjectLiteralExpression(inner) && !isArrayLiteralExpression(inner);
 }
 
+// Whether reading it calls something, also in what a derived value that it reads is made from.
+function holdsCall(component: ComponentWork, names: Names, value: Node, seen: ReadonlySet<Node> = new Set()): boolean {
+  let found = false;
+  walk(value, (node) => {
+    const own = names.get(node)?.own;
+    const from = own?.kind === "derived" ? component.syntax.derivedCalls.get(own.derived)?.arguments[0] : undefined;
+    found ||= isCalling(node) || (from !== undefined && !seen.has(from) && holdsCall(component, names, from, new Set([...seen, from])));
+    return found ? false : undefined;
+  });
+  return found;
+}
+
 export function setFresh(work: Work, values: readonly Node[], types: ReadonlyMap<Node, Type>): void {
   for (const { syntax } of liveComponents(work)) {
-    for (const { value, field } of syntax.provided) {
+    for (const { value, field, called } of syntax.provided) {
       const type = values.includes(value) ? types.get(value) : undefined;
-      if (type !== undefined && !work.input.queries.plain(type)) field.fresh = "made";
+      if (type !== undefined && (called === true || !work.input.queries.plain(type))) field.fresh = "made";
     }
   }
 }
@@ -257,6 +270,7 @@ export function settleProvided(work: Work, component: ComponentWork, names: Name
   for (const given of syntax.provided) {
     const { value, field } = given;
     given.kept = isKept(component, names, value);
+    given.called = holdsCall(component, names, value);
     const isFunction = isFunctionValue(names, value);
     const isWritten = isWrittenField(work, component, field);
     if (!isFunction || isWritten) field.mask = readMask(component, names, value);
