@@ -3,7 +3,7 @@ import { fieldPlace, isFunctionAt, makesLive, withMoves } from "./facts.ts";
 import { followHeard, type Heard } from "./heard.ts";
 import { contrary, type PropTest, type Tests } from "./forms.ts";
 import { type Given, isPossible, type Known, knownIn, meets, type Results, type Shape, testIn, testText } from "./shapes.ts";
-import { type Find, followsState, isFixedTest, isWhole, type LiveUse, type ModulePasses, type Origin, type Reached, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
+import { type Find, followsState, isFixedTest, isWhole, lengthLimit, type LiveUse, type ModulePasses, type Origin, type Reached, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
 import type { StoreField } from "./starts.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
@@ -417,7 +417,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   }
   for (const key of hideable) for (const to of renders.get(key) ?? []) hide(to);
   for (const key of rowed) for (const to of renders.get(key) ?? []) mark(rowed, to);
-  const heard = followHeard(modules, keyOf, targetOf, named, rowed);
+  const heard = followHeard(modules, keyOf, targetOf, named, rowed, lengthLimit(modules), heldBy);
   // What holds of a component holds of each one that renders it.
   const reach = (holds: (file: string, name: string) => boolean): Set<string> => {
     const found = new Set([...rowed].filter((key) => holds(...(key.split("\n") as [string, string]))));

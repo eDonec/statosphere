@@ -1,5 +1,6 @@
 import {
   isOwnName,
+  ownName,
   partsOf,
   calledProp,
   significant,
@@ -606,6 +607,8 @@ function controlsOf(tree: SourceFile, fn: ComponentFunction): Map<string, string
 
 const isControlTag = (tree: SourceFile, fn: ComponentFunction, opening: JsxTagged): boolean => {
   if (isHostTag(opening)) return isControl(jsxTagName(opening), "value");
+  // What a use gives it to write may be a control.
+  if (slotUses.has(opening)) return true;
   let found = false;
   walk(tagValue(tree, fn, opening) ?? opening.tagName, (node) => {
     found ||= isStringLiteral(node) && isControl(node.text, "value");
@@ -618,7 +621,7 @@ function controlGifts(opening: JsxTagged, control: boolean, fromOf: (value: Node
   return opening.attributes.properties.flatMap((property): ControlGift[] => {
     if (isJsxSpreadAttribute(property)) {
       const base = propsBase(property.expression);
-      return [{ name: "*", from: [], ...(base && { except: base.except }) }];
+      return [{ name: "*", from: [], ...(base && { except: base.except, ...(base.rename && { rename: base.rename }) }) }];
     }
     if (!isJsxAttribute(property)) return [];
     const written = jsxAttributeName(property);
@@ -626,6 +629,12 @@ function controlGifts(opening: JsxTagged, control: boolean, fromOf: (value: Node
     if (isHostTag(opening) && name === written && ![...controlValues, ...controlHandlers].includes(name)) return [];
     return [{ name, from: fromOf(attributeValue(property), isHandlerProp(name)) }];
   });
+}
+
+// What the element that a use gives to `<Slot>` has of its own.
+function ownGifts(opening: JsxTagged): ControlGift[] {
+  const prop = slotUses.get(opening)?.prop;
+  return prop === undefined ? [] : [...controlValues, ...controlHandlers].map((name) => ({ name, from: [ownName(name, prop)], beside: true }));
 }
 
 function feedsOf(tree: SourceFile, fn: ComponentFunction): Feed[] {
@@ -642,7 +651,7 @@ function feedsOf(tree: SourceFile, fn: ComponentFunction): Feed[] {
     if (!control && isHostTag(opening)) return [];
     const targets = targetsOf(tree, fn, opening);
     if (!control && targets.length === 0) return [];
-    return [{ control, ...(control ? editsOf(opening) : { radio: false, typed: false }), row: rowsAround(fn, opening).length > 0, targets, gifts: controlGifts(opening, control, fromOf) }];
+    return [{ control, ...(control ? editsOf(opening) : { radio: false, typed: false }), row: rowsAround(fn, opening).length > 0, targets, gifts: [...controlGifts(opening, control, fromOf), ...ownGifts(opening)] }];
   });
 }
 
@@ -1188,7 +1197,7 @@ export function isWhole(modules: ReadonlyMap<string, ModulePasses>, find: Find, 
 const isComponent = (candidate: Candidate): candidate is { file: string; name: string } => "file" in candidate;
 
 // Whether a name is longer than any that uses give each other, which only a component that ends up in itself makes.
-function lengthLimit(modules: ReadonlyMap<string, ModulePasses>): (name: string) => boolean {
+export function lengthLimit(modules: ReadonlyMap<string, ModulePasses>): (name: string) => boolean {
   const all = [...modules.values()].flatMap(({ hands }) => [...hands.values()].flat());
   const dots = (name: string): number => partsOf(name).length;
   const given = [...modules.values()].flatMap(({ gives }) => [...gives.values()].flat().flatMap(({ names }) => names));

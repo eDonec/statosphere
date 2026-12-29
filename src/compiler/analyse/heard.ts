@@ -1,3 +1,4 @@
+import { type Renaming, sourceName } from "../ts/nodes.ts";
 import type { ModulePasses, Target } from "./passes.ts";
 
 // What an attribute, or a spread as `*`, gives: the props of its own component it reads, and "" for anything else.
@@ -6,6 +7,9 @@ export interface Gift {
   from: readonly string[];
   // The names a spread leaves out, or undefined where the compiler cannot tell what it holds.
   except?: readonly string[];
+  rename?: Renaming;
+  // It comes with the element that `<Slot>` is given, beside what `<Slot>` has.
+  beside?: true;
 }
 
 // A tag that may get a value and a handler for its change: a form control, or the components it may stand for.
@@ -43,17 +47,24 @@ interface Needs {
 export const controlValues: readonly string[] = ["value", "checked"];
 export const controlHandlers: readonly string[] = ["onInput", "onChange", "onInputCapture", "onChangeCapture"];
 
-const flowOf = (gifts: readonly Gift[], names: Iterable<string>): string[] =>
-  [...names].flatMap((name) => {
-    if (name === "") return [""];
-    const written = gifts.filter((gift) => gift.name === name);
-    if (written.length > 0) return written.flatMap(({ from }) => from);
-    return gifts.filter((gift) => gift.name === "*" && gift.except?.includes(name) !== true).map(({ except }) => (except === undefined ? "" : name));
-  });
-
-export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (file: string, name: string) => string, targetOf: (file: string, target: Target) => string | undefined, named: readonly string[], rowed: ReadonlySet<string>): ReadonlyMap<string, Heard> {
+export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (file: string, name: string) => string, targetOf: (file: string, target: Target) => string | undefined, named: readonly string[], rowed: ReadonlySet<string>, isTooLong: (name: string) => boolean, heldBy: (file: string, name: string, target: Target) => readonly Target[]): ReadonlyMap<string, Heard> {
+  const flowOf = (gifts: readonly Gift[], names: Iterable<string>): string[] =>
+    [...names].flatMap((name) => {
+      if (name === "") return [""];
+      const named = gifts.filter((gift) => gift.name === name);
+      const written = named.filter(({ beside }) => beside !== true);
+      const found = named.filter(({ beside }) => beside === true).flatMap(({ from }) => from);
+      if (written.length > 0) return [...found, ...written.flatMap(({ from }) => from)];
+      if (isTooLong(name)) return found;
+      return [...found, ...gifts.filter((gift) => gift.name === "*" && gift.except?.includes(name) !== true).flatMap(({ except, rename }) => (except === undefined ? "" : (sourceName(name, rename) ?? [])))];
+    });
+  // What a tag that stands for a function or a component of a prop is given on the site, in the place of any that could be meant.
+  const toOf = (file: string, name: string, targets: readonly (Target | undefined)[]): string[] => {
+    const held = targets.flatMap((target) => (target !== undefined && "held" in target ? heldBy(file, name, target).flatMap((one) => targetOf(file, one) ?? []) : []));
+    return [...held, ...targets.flatMap((target) => (target === undefined ? (held.length > 0 ? [] : named) : (targetOf(file, target) ?? [])))];
+  };
   const feeds = [...modules].flatMap(([file, module]) =>
-    [...module.feeds].flatMap(([name, found]) => found.map(({ targets, ...feed }) => ({ ...feed, from: keyOf(file, name), to: targets.flatMap((target) => (target === undefined ? named : (targetOf(file, target) ?? []))) }))),
+    [...module.feeds].flatMap(([name, found]) => found.map(({ targets, ...feed }) => ({ ...feed, from: keyOf(file, name), to: toOf(file, name, targets) }))),
   );
   const needs = new Map<string, Needs>();
   const need = (key: string, values: readonly string[], handlers: readonly string[]): boolean => {
