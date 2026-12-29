@@ -24,20 +24,27 @@ function whenReady(rows: readonly (Row | Promise<Row>)[], write: (rows: readonly
   return rows.some((row) => row instanceof Promise) ? later(Promise.all(rows), write) : write(rows as readonly Row[]);
 }
 
+// The rows of a use whose list never changes, which no script has to find.
+function plainRows(place: ListPlace, rows: readonly Row[]): Part {
+  checkKeys(place, undefined, rows.map(({ key }) => key));
+  return join(rows.map(({ html }) => html.html));
+}
+
 // The rows on show come first, in their order, then the rest in the order of the source. `shown` is null in a branch that is not shown.
 export function $list<T>(
   ctx: RenderContext,
   file: string,
   start: number,
   end: number,
-  data: Island,
+  data: Island | undefined,
   slot: number,
   source: readonly T[] | null | undefined,
   shown: readonly T[] | null | undefined,
   row: (item: T, index: number) => Row | Promise<Row>,
 ): Part {
-  const items = source ?? [];
   const place: ListPlace = { ctx, file, start, end };
+  if (data === undefined) return whenReady((shown ?? []).map(row), (rows) => plainRows(place, rows));
+  const items = source ?? [];
   checkCount(place, items.length);
   const places = new Map(items.map((item, index) => [item, index]));
   const first = shown === null ? [...items.keys()] : (shown ?? []).map((item) => places.get(item) as number);
@@ -88,14 +95,16 @@ export function $rows<T>(
   marker: string,
   items: readonly T[] | null | undefined,
   row: (item: T, index: number) => Row | Promise<Row>,
-  skeleton: Html | readonly Html[],
+  skeleton: Html | readonly Html[] | undefined,
   once: readonly string[] = [],
   ids = false,
 ): Part {
   const place: ListPlace = { ctx, file, start, end };
+  const made = (): (Row | Promise<Row>)[] => (items ?? []).map((item, index) => row(item, index));
+  if (skeleton === undefined) return whenReady(made(), (rows) => plainRows(place, rows));
   const template = writeTemplate(place, [skeleton].flat(), once, ids);
   return whenReady(
-    (items ?? []).map((item, index) => row(item, index)),
+    made(),
     (rows) => {
       checkKeys(place, undefined, rows.map(({ key }) => key));
       const written = rows.map(({ key, html }) => withAttribute(html, `data-k="${escapeAttribute(String(key))}"`));

@@ -17,7 +17,7 @@ function writeShown(e: ServerEmit, site: CallExpression): void {
 export function writeList(e: ServerEmit, expression: Node, { source }: Projection, slot: number): void {
   const site = unwrapAll(expression) as CallExpression;
   e.helpers.add("$list");
-  e.out.insert(`$list($ctx, $file, ${site.getStart()}, ${site.end}, $data, ${slot}, `);
+  e.out.insert(`$list($ctx, $file, ${site.getStart()}, ${site.end}, ${e.live?.passive(site) === true ? "$own === undefined ? undefined : " : ""}$data, ${slot}, `);
   e.out.copy(source.start, source.end);
   e.out.insert(", ");
   writeShown(e, site);
@@ -46,6 +46,7 @@ export function writeRows(e: ServerEmit, expression: Node, list: ClientList): vo
   e.skeleton = true;
   const result = resultOf(callback) as Node;
   const rows = list.shapes.length === 0 ? [unwrapAll(result) as JsxNode] : (branchForm(result)?.sides ?? []);
+  if (e.live?.passive(site) === true) e.out.insert("$own === undefined ? undefined : ");
   if (rows.length > 1) e.out.insert("[");
   rows.forEach((row, at) => {
     if (at > 0) e.out.insert(", ");

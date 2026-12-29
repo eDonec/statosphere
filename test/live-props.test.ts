@@ -226,6 +226,31 @@ describe("a control that some uses give no value", () => {
   });
 });
 
+const lists = (row: string, before = ""): string =>
+  `${before}export function List({ items, onPick }: { items: string[]; onPick?: (item: string) => void }) {\n  void onPick;\n  return <ul>{items.map((item) => ${row})}</ul>;\n}\nexport function User() {\n  let items = $state<string[]>([]);\n  return <div><button onClick={() => (items = ["a"])}>+</button><List items={items} /></div>;\n}\n`;
+const kept: readonly (readonly [string, string, boolean])[] = [
+  ["of text", lists("<li key={item}>{item}</li>"), true],
+  ["of a condition", lists('<li key={item}>{item === "a" ? <b>a</b> : <i>b</i>}</li>'), true],
+  ["of components with text", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  return <b>{text}</b>;\n}\n"), true],
+  ["of components with children", lists("<Item key={item}><i>{item}</i></Item>", 'import type { Children } from "statosphere";\nfunction Item({ children }: { children: Children }) {\n  return <li>{children}</li>;\n}\n'), true],
+  ["with a handler of its own", lists("<li key={item} onClick={() => console.log(item)}>{item}</li>"), false],
+  ["of components with a handler", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  return <b onClick={() => console.log(1)}>{text}</b>;\n}\n"), false],
+  ["of components with state", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  let n = $state(0);\n  return <b onClick={() => n++}>{text + n}</b>;\n}\n"), false],
+  ["of a projection", lists("<li key={item}>{item}</li>").replace("items.map", "items.filter((item) => item !== \"\").map"), true],
+];
+
+describe("a component with a list", () => {
+  const emitted = openEmitter("live-props-lists", Object.fromEntries(kept.map(([, source], index) => [`${index}.tsx`, source])));
+  after(() => emitted.close());
+  kept.forEach(([name, , passive], index) => {
+    test(`${name} ${passive ? "is plain HTML where the list is fixed" : "always attaches"}`, () => {
+      const { model, diagnostics } = emitted.emit(`${index}.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics, []);
+      assert.equal(model?.components.find((component) => component.name === "List")?.passive, passive);
+    });
+  });
+});
+
 const layout = 'import type { LayoutProps } from "statosphere";\nexport default ({ children }: LayoutProps) => <html lang="en"><head><title>x</title></head><body>{children}</body></html>;\n';
 const partSite = (config: string, href: string, name: string): string =>
   writeSite(name, {

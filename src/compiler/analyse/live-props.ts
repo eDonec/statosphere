@@ -427,12 +427,12 @@ function nameOf(component: ComponentWork, names: Names, state: StateVariable): N
 export function setPassive(work: Work): void {
   for (const component of liveComponents(work)) {
     component.inRows = (keepsInstance(component.fn) || component.channels.length > 0) && rowRoot(component.fn) !== undefined && !readsBuiltContext(work, component.fn);
-    const { receives, takes, states, handlers, effects, clients, projections, lists, refs, resources, channels } = component;
+    const { receives, takes, states, handlers, effects, clients, refs, resources, channels } = component;
     component.ends = component.place?.rowed === true && effects.length + resources.length + channels.length > 0;
     for (const list of work.input.part === undefined ? listsIn(component) : []) {
       const { marker } = list;
       list.keeps = list.lists.length > 0 || component.gives.some((given) => given.list === marker) || handlers.some((handler) => handler.list === marker && !handler.delegated);
     }
-    component.passive = component.core === undefined && receives.length + takes.length > 0 && states.every(isLive) && handlers.every(({ source }) => source.kind === "given") && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, projections, lists, resources, channels].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0);
+    component.passive = component.core === undefined && receives.length + takes.length > 0 && states.every(isLive) && handlers.every(({ source }) => source.kind === "given") && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, resources, channels].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && listsIn(component).every(({ parts }) => parts.every(({ instance, hears }) => !instance && !hears));
   }
 }
