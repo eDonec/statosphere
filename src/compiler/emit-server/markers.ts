@@ -20,7 +20,7 @@ function copyChain(out: Splice, source: string, range: Range, optional: boolean)
 
 export const idName = (start: number): string => `$id_${start}`;
 
-function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, id, written }: Capture): void {
+function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, id, written, text }: Capture): void {
   if (optional) openMaybe(out, helpers);
   if (pick !== undefined) {
     helpers.add("$pick");
@@ -31,6 +31,7 @@ function writeCapture(out: Splice, helpers: Set<string>, source: string, { expre
     out.copy(expression.start, expression.end);
     out.insert(written === "yes" ? ") ? 1 : 0" : ") ? 0 : 1");
   } else if (id === true) out.insert(idName(expression.start));
+  else if (text !== undefined) out.insert(text, expression.start);
   else if (built) out.copy(expression.start, expression.end);
   else copyChain(out, source, expression, optional);
   if (pick !== undefined) out.insert(`, ${JSON.stringify(pick.fields)}${pick.each ? ", true" : ""})`);
@@ -120,9 +121,12 @@ function unmarkedTest(component: ComponentModel): string | undefined {
   return component.inRows ? '$own === ""' : undefined;
 }
 
-function unless(out: Splice, test: string, part: Piece): Piece {
+function unless(out: Splice, test: string, part: Piece, otherwise?: () => void): Piece {
   return () => {
-    out.insert(`${test} ? "" : `);
+    out.insert(`${test} ? `);
+    if (otherwise === undefined) out.insert('""');
+    else otherwise();
+    out.insert(" : ");
     if (typeof part === "string") out.insert(literal(part));
     else part();
   };
@@ -142,8 +146,12 @@ export function rootPart(out: Splice, helpers: Set<string>, component: Component
     writeRoot(out, helpers, component, source, "$c");
     out.insert(")");
   };
+  const place = (): void => {
+    helpers.add("$late");
+    out.insert(`$late($ctx, ${literal(component.id)}, $load, $own)`);
+  };
   return [
-    unmarked === undefined ? root : unless(out, unmarked, root),
+    unmarked === undefined ? root : unless(out, unmarked, root, component.passive && component.mayHold && !component.rootless ? place : undefined),
     ids.length === 0 ? "" : unmarked === undefined ? scopes : unless(out, unmarked, scopes),
     ...(component.receives.length + component.takes.length === 0 ? [] : [() => out.insert('$own ?? ""')]),
   ];

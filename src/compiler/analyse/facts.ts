@@ -1,6 +1,7 @@
 import {
   type BindingElement,
   isHandlerProp,
+  isWrapper,
   jsxAttributeName,
   isPropertyAssignment,
   isShorthandPropertyAssignment,
@@ -9,7 +10,6 @@ import {
   isVariableDeclaration,
   declarationAround,
   isObjectBindingPattern,
-  isParenthesizedExpression,
   isConditionalExpression,
   isPrefixUnaryExpression,
   isIfStatement,
@@ -50,8 +50,10 @@ import {
   scopesOf,
   type SourceFile,
   SyntaxKind,
+  unwrapAll,
   valueImports,
   walk,
+  wrapped,
 } from "../ts/nodes.ts";
 import { isLiveNode } from "./first.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
@@ -247,14 +249,14 @@ export function patternField({ propertyName, dotDotDotToken, name }: BindingElem
 
 // The field that a name of a context value is read for, or none where it is only tested.
 export function fieldRead(id: Node): readonly string[] | undefined {
-  const { parent } = id;
-  if (isPropertyAccessExpression(parent) && parent.expression === id) return [parent.name.text];
+  const { parent } = wrapped(id);
+  if (isPropertyAccessExpression(parent) && unwrapAll(parent.expression) === id) return [parent.name.text];
   return isTested(id) ? undefined : ["*"];
 }
 
-function isTested(node: Node): boolean {
+export function isTested(node: Node): boolean {
   const { parent } = node;
-  if (isParenthesizedExpression(parent)) return isTested(parent);
+  if (isWrapper(parent)) return isTested(parent);
   if (isConditionalExpression(parent)) return parent.condition === node;
   if (isPrefixUnaryExpression(parent)) return parent.operator === SyntaxKind.ExclamationToken;
   if (isIfStatement(parent)) return parent.expression === node;

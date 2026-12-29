@@ -1,4 +1,4 @@
-import { $a, $c, $d, $h, $island, $k, $m, $row, $rows, $t, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $h, $island, $k, $late, $m, $row, $rows, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 interface Line {
   id: string;
@@ -11,7 +11,7 @@ const money = (cents: number): string => (cents / 100).toFixed(2);
 function Money({ cents, note = "" }: { cents: number; note?: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   return (
-    $h("<span class=\"money\"", $a("title", note), $own === undefined ? "" : $c($ctx, "knsq", $file, [], [], $load), $own ?? "", "><data", $a("value", String(cents)), $own === undefined ? "" : " data-r=\"knsq0\"", ">", $t(money(cents)), "</data></span>")
+    $h("<span class=\"money\"", $a("title", note), $own === undefined ? $late($ctx, "knsq", $load, $own) : $c($ctx, "knsq", $file, [], [], $load), $own ?? "", "><data", $a("value", String(cents)), $own === undefined ? "" : " data-r=\"knsq0\"", ">", $t(money(cents)), "</data></span>")
   );
 }
 

@@ -264,6 +264,7 @@ export interface ComponentWork {
   removable: boolean;
   nested: boolean;
   hosts: boolean;
+  mayHold: boolean;
   root: Range;
   rootHtml: boolean;
   states: StateVariable[];
