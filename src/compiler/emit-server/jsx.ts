@@ -1,6 +1,6 @@
 import { isHeldTag } from "../analyse/forms.ts";
 import type { ClientList, Conditional, Projection, RowPart, TagUse } from "../analyse/model.ts";
-import { rangeOf, refusalOf } from "../analyse/index.ts";
+import { contains, rangeOf, refusalOf } from "../analyse/index.ts";
 import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
@@ -19,16 +19,16 @@ import {
 } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
 import {
-  groups,
-  renamings,
-  slotUses,
-  type SlotUse,
-  type Child,
-  type Expression,
   attributeValue,
+  type Child,
+  declarationAround,
+  type Expression,
   findJsxAttribute,
+  groups,
   handlerAt,
   handlerIn,
+  identifiersIn,
+  isFunctionLikeDeclaration,
   isHandlerName,
   isHostTag,
   isJsxAttribute,
@@ -38,18 +38,22 @@ import {
   isJsxSpreadAttribute,
   isStringLiteral,
   type JsxAttribute,
+  jsxAttributeName,
   type JsxElement,
   type JsxFragment,
   type JsxSelfClosingElement,
   type JsxSpreadAttribute,
   type JsxTagged,
-  jsxAttributeName,
   jsxTagName,
   type Node,
   providedContext,
-  waitsForSide,
+  renamings,
   significant,
+  type SlotUse,
+  slotUses,
   type SourceFile,
+  unwrap,
+  waitsForSide,
 } from "../ts/nodes.ts";
 import { writeBranch } from "./branches.ts";
 import { writeList, writeRows } from "./lists.ts";
@@ -801,6 +805,14 @@ function writeGivenChildren(e: ServerEmit, children: readonly Child[]): void {
   writeCall(e, "$h", pieces);
 }
 
+// Whether this is written for a row that has no item, which it reads.
+export function readsItem({ itemless = [] }: ServerEmit, value: Node): boolean {
+  return itemless.length > 0 && identifiersIn(value).some((id) => {
+    const declared = declarationAround(id);
+    return declared !== undefined && itemless.some((callback) => contains(callback, declared)) && !contains(value, declared);
+  });
+}
+
 function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child[], inRow = false): void {
   e.helpers.add("$k");
   e.out.insert("$k(");
@@ -847,7 +859,8 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
       } else if (e.live?.isShared(attribute) === true) {
         e.helpers.add("$gives");
         e.out.insert("$gives(");
-        writeValue(e, attribute);
+        if (given !== undefined && isFunctionLikeDeclaration(unwrap(given)) && readsItem(e, given)) e.out.insert("() => null");
+        else writeValue(e, attribute);
         e.out.insert(")");
       } else if (given !== undefined && e.untold.includes(given.getStart())) {
         e.helpers.add("$from");

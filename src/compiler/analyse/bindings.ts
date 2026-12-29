@@ -48,7 +48,7 @@ import { isFunctionLike } from "./components.ts";
 import { factOf } from "./load.ts";
 import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
-import { isHeldFunction, pushedName, readMask } from "./classify.ts";
+import { isHeldFunction, pushedName, readMask, readsRow } from "./classify.ts";
 import { inputType, isControl, isOptional } from "./controls.ts";
 import { placeInFlush } from "./flush.ts";
 import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, retryOnce, rootedComponents, typesOf, type Work } from "./index.ts";
@@ -191,7 +191,7 @@ function addPass(work: Work, component: ComponentWork, names: Names, nodes: Node
   const name = jsxAttributeName(attribute);
   const isText = factOf(work, opening)?.texts.includes(name) === true;
   const isFirst = given.find(({ entry }) => isExpression(entry))?.entry === attribute;
-  const mark = isCalled(work, attribute) ? (readMask(component, names, value) === 0 ? "void 0" : "{}") : undefined;
+  const mark = isCalled(work, attribute) ? (readMask(component, names, value) === 0 && !readsRow(names, value) ? "void 0" : "{}") : undefined;
   for (const { entry, slot } of given) {
     const mix = found.pass?.mixes?.[slot];
     const pushed = entry === attribute && mark === undefined ? pushedName(work, component, names, attribute) : undefined;

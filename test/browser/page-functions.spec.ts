@@ -98,6 +98,22 @@ for (const kind of ["build", "dev"] as const) {
       await expect(page.locator(".lines em")).toHaveText("ab7");
     });
 
+    test("in rows, through a component whose child calls it in a text and in a handler", async ({ page }) => {
+      await page.goto(new URL("/early/", server?.url ?? dev?.url).href);
+      const holds = async (texts: string[]): Promise<void> => {
+        await expect(page.locator(".passed u")).toHaveText(texts.map((text) => `${text}3`));
+        for (const button of await page.locator(".passed ol button").all()) await button.click();
+        await expect(page.locator(".passed q")).toHaveText(texts.map((text) => `${text}2`));
+      };
+      await holds(["a", "a", "xa"]);
+      await press(page, "Longer");
+      await holds(["a", "a", "xa", "a", "a", "ya"]);
+      await press(page, "Mark");
+      await holds(["ab", "ab", "xab", "ab", "ab", "yab"]);
+      await press(page, "Rename");
+      await holds(["ab", "ab", "xzab", "ab", "ab", "yzab"]);
+    });
+
     test("where one use gives `null`, beside other values", async ({ page }) => {
       await page.goto(new URL("/early/", server?.url ?? dev?.url).href);
       await press(page, "Mark");
