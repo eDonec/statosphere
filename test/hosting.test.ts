@@ -10,6 +10,7 @@ import { checkBudgets } from "../src/build/budgets.ts";
 import type { Manifest } from "../src/build/manifest.ts";
 import { textReport } from "../src/build/report.ts";
 import { devPolicy, pagePolicy } from "../src/build/csp.ts";
+import { speculationRules } from "../src/build/speculation.ts";
 import { type StaticServer, startStaticServer } from "../src/dev/static.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
@@ -318,6 +319,11 @@ describe("redirects that cannot be written", () => {
 });
 
 describe("speculation that draws pages ahead", () => {
+  test("a star in `base` is a plain character of the pattern, in every form", () => {
+    assert.equal(speculationRules(true, "/a*b/"), JSON.stringify({ prefetch: [{ where: { href_matches: "/a\\*b/*" }, eagerness: "moderate" }] }));
+    assert.match(speculationRules({ mode: "prefetch", except: ["/go/*"] }, "/a*b/"), /"\/a\\\\\*b\/go\/\*"/);
+  });
+
   const rulesIn = (html: string): { prefetch?: unknown; prerender?: unknown } => JSON.parse(/<script type="speculationrules">([^<]*)<\/script>/.exec(html)?.[1] ?? "{}");
   const where = (...except: string[]) => ({
     and: [

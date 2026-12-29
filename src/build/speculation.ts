@@ -6,16 +6,18 @@ export const isDrawnAhead = (speculation: Speculation): boolean => speculation =
 // A pattern reads the characters below as its own.
 const escaped = (path: string): string => path.replace(/[\\+?:(){}]/g, "\\$&");
 
+const escapedBase = (base: string): string => escaped(base).replaceAll("*", "\\*");
+
 const exceptions = '[download],[rel~="nofollow"],[href^="#"]';
 
 function pathPattern(base: string, path: string): string {
-  const full = escaped(withBase(base, path));
+  const full = withBase(escapedBase(base), escaped(path));
   return full === "/" || full.endsWith("*") ? full : `${full.replace(/\/$/, "")}{/}?`;
 }
 
 export function speculationRules(speculation: Speculation, base: string): string {
   if (speculation === false) return "";
-  const links = { href_matches: `${escaped(base)}*` };
+  const links = { href_matches: `${escapedBase(base)}*` };
   const rule = (where: object) => [{ where, eagerness: "moderate" }];
   const write = (rules: object): string => JSON.stringify(rules).replaceAll("<", "\\u003c");
   if (speculation === true) return write({ prefetch: rule(links) });
