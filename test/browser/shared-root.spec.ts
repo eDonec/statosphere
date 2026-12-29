@@ -42,7 +42,7 @@ export function Outer({ id }: { id: string }) {
 }
 export function Fold() {
   let open = $state(false);
-  return <div><button id="open" onClick={() => (open = !open)}>open</button>{open && <section><Own id="inside" when="idle" /></section>}</div>;
+  return <div><button id="open" onClick={() => (open = !open)}>open</button>{open && <section><Own id="inside" when={{ media: "(min-width: 1px)" }} /></section>}</div>;
 }
 `;
 const page = (jsx: string): string => `import { Fold, Outer, Own, Spread } from "../components/parts";\nvoid [Fold, Outer, Own, Spread];\nexport default function Page() {\n  return <main>${jsx}</main>;\n}\n`;
