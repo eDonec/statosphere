@@ -38,6 +38,7 @@ import {
   isVariableDeclaration,
   isVariableStatement,
   isWrapper,
+  isComponentFunction,
   type JsxAttribute,
   type JsxExpression,
   type JsxTagged,
@@ -329,6 +330,13 @@ function ownReads(component: ComponentWork, names: Names): Read[] {
   return reads;
 }
 
+// A function given in an attribute may be a component of its own, whose props are no state of the one around it.
+function isOfNested(component: ComponentWork, id: Node, state: StateVariable): boolean {
+  let node: Node = id;
+  while (node !== component.fn && !(isComponentFunction(node) && isWithin(rangeOf(node), state.declaration))) node = node.parent;
+  return node !== component.fn;
+}
+
 export function maskOf(component: ComponentWork, names: Names, root: Node): { reads: number; calls: Set<BodyFunction> } {
   let reads = 0;
   const calls = new Set<BodyFunction>();
@@ -336,6 +344,7 @@ export function maskOf(component: ComponentWork, names: Names, root: Node): { re
     const own = names.get(id)?.own;
     if (own === undefined || !contains(component.fn, id)) continue;
     if (isFixedTest(own, id)) continue;
+    if (own.kind === "state" && isOfNested(component, id, own.state)) continue;
     if (own.kind === "state" && !isPureWrite(accessOf(id, own.state))) reads |= 1 << own.state.bit;
     else if (own.kind === "derived") reads |= own.derived.mask;
     else if (own.kind === "function") calls.add(own.fn);
