@@ -4,12 +4,17 @@ import {
   isBinaryExpression,
   isBlock,
   isCallExpression,
+  isCaseClause,
+  isConditionalExpression,
+  isDefaultClause,
   isElementAccessExpression,
   isExpressionStatement,
   isForInStatement,
   isForOfStatement,
+  isFunctionDeclaration,
   isFunctionLikeDeclaration,
   isIdentifier,
+  isIfStatement,
   isParameterDeclaration,
   isPropertyAccessExpression,
   isSourceFile,
@@ -78,34 +83,63 @@ function around(node: Node, test: (outer: Node) => boolean): Node | undefined {
   return outer;
 }
 
-// Whether nothing given earlier is left when the code at `at` runs.
-function isLast({ node, isPure }: Given, at: Node): boolean {
-  if (isVariableDeclaration(node) || isParameterDeclaration(node)) return true;
-  if (!isPure) return false;
-  if (isForOfStatement(node) || isForInStatement(node)) return contains(node.statement, at);
+// The statement of its own that an assignment is.
+function statementOf(node: Node): Node | undefined {
   let whole = node;
   while (isWrapper(whole.parent)) whole = whole.parent;
-  const statement = whole.parent;
-  return isExpressionStatement(statement) && (isBlock(statement.parent) || isSourceFile(statement.parent)) && contains(statement.parent, at) && statement.end <= at.getStart();
+  return isExpressionStatement(whole.parent) ? whole.parent : undefined;
+}
+
+const isSequence = (node: Node): boolean => isBlock(node) || isSourceFile(node) || isCaseClause(node) || isDefaultClause(node);
+
+function runsBefore(statement: Node, at: Node): boolean {
+  const { parent } = statement;
+  if (!isSequence(parent) || !contains(parent, at) || statement.end > at.getStart()) return false;
+  // A function declared beside the statement may be called above it.
+  const declared = around(at, (outer) => outer === parent || isFunctionDeclaration(outer));
+  return declared === parent;
+}
+
+// From where in the text on a value may still be there when the code at `at` runs, if this one surely ends what was given before.
+function endsBefore({ node, isPure }: Given, all: readonly Given[], at: Node): number | undefined {
+  if (isVariableDeclaration(node) || isParameterDeclaration(node)) return node.getStart();
+  if (!isPure) return undefined;
+  if (isForOfStatement(node) || isForInStatement(node)) return contains(node.statement, at) ? node.getStart() : undefined;
+  const statement = statementOf(node);
+  if (statement === undefined) return undefined;
+  if (runsBefore(statement, at)) return node.getStart();
+  const branch = isBlock(statement.parent) ? statement.parent : statement;
+  const choice = branch.parent;
+  if (!isIfStatement(choice) || !runsBefore(choice, at)) return undefined;
+  const other = branch === choice.thenStatement ? choice.elseStatement : choice.thenStatement;
+  const isGiven = all.some((given) => {
+    const own = given.isPure ? statementOf(given.node) : undefined;
+    return own !== undefined && (own === other || (own.parent === other && isBlock(other)));
+  });
+  return isGiven ? choice.getStart() : undefined;
 }
 
 function reaching(all: readonly Given[], at: Node): { values: Given[]; isWhole: boolean } {
-  const last = all.filter((given) => isLast(given, at)).reduce<Given | undefined>((found, given) => (found === undefined || given.node.getStart() > found.node.getStart() ? given : found), undefined);
-  const from = last?.node.getStart() ?? -1;
-  const values = all.filter((given) => {
-    const start = given.node.getStart();
-    if (given === last) return true;
-    const fn = around(given.node, isFunctionLikeDeclaration);
+  const ends = all.map((given) => endsBefore(given, all, at)).filter((end) => end !== undefined);
+  const from = Math.max(-1, ...ends);
+  const values = all.filter(({ node }) => {
+    const start = node.getStart();
+    if (start === from) return true;
+    const fn = around(node, isFunctionLikeDeclaration);
     if (start < from || (fn !== undefined && !contains(fn, at))) return false;
-    return start < at.getStart() || around(given.node, (outer) => loops.has(outer.kind) && outer.getStart() > from && contains(outer, at)) !== undefined;
+    return start < at.getStart() || around(node, (outer) => loops.has(outer.kind) && outer.getStart() > from && contains(outer, at)) !== undefined;
   });
-  return { values, isWhole: last !== undefined };
+  return { values, isWhole: ends.length > 0 };
 }
 
-function baseOf(value: Node): Identifier | undefined {
-  let node = unwrapAll(value);
-  while (isPropertyAccessExpression(node) || isElementAccessExpression(node)) node = unwrapAll(node.expression);
-  return isIdentifier(node) ? node : undefined;
+const eitherSide: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.QuestionQuestionToken, SyntaxKind.BarBarToken]);
+
+function basesOf(value: Node): Identifier[] {
+  const node = unwrapAll(value);
+  if (isPropertyAccessExpression(node) || isElementAccessExpression(node)) return basesOf(node.expression);
+  if (isConditionalExpression(node)) return [...basesOf(node.whenTrue), ...basesOf(node.whenFalse)];
+  if (isBinaryExpression(node) && eitherSide.has(node.operatorToken.kind)) return [...basesOf(node.left), ...basesOf(node.right)];
+  return isIdentifier(node) ? [node] : [];
 }
 
 // The names whose value another name may stand for at a place, through other names too.
@@ -122,10 +156,11 @@ export function aliasesIn(tree: Node, names: Names): (place: Place) => readonly 
     const found = new Set<Identifier>();
     const visit = (id: Identifier): void => {
       for (const { value } of valuesAt({ ...place, id })) {
-        const base = value === undefined ? undefined : baseOf(value);
-        if (base === undefined || found.has(base)) continue;
-        found.add(base);
-        visit(base);
+        for (const base of value === undefined ? [] : basesOf(value)) {
+          if (found.has(base)) continue;
+          found.add(base);
+          visit(base);
+        }
       }
     };
     visit(place.id);
