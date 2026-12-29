@@ -129,10 +129,12 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const inline = config.scripts === "inline";
     const used = new Set(rendered.flatMap((page) => page.usage.components.map((component) => component.id)));
     const live = server.components.filter((component) => used.has(component.id));
+    const late = new Set(rendered.flatMap((page) => page.usage.components.filter(({ load }) => load !== "eager").map(({ id }) => id)));
+    const split = new Set(live.filter(({ id }) => late.has(id)).map(({ file }) => file));
     const client =
       live.length === 0
         ? undefined
-        : await buildClient({ config, root, session, components: live, models: server.models, sourceMaps: options.sourceMaps === true && !inline });
+        : await buildClient({ config, root, session, components: live, models: server.models, split, sourceMaps: options.sourceMaps === true && !inline });
     if (client !== undefined && hasError(client.diagnostics)) return failed(client.diagnostics);
     const prefix = publicPath(config.base);
     const serverAssets = new Set(server.assets.map((file) => file.path));

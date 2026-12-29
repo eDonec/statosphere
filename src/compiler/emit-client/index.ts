@@ -1,4 +1,4 @@
-import type { ModuleModel } from "../analyse/model.ts";
+import type { ComponentModel, ModuleModel } from "../analyse/model.ts";
 import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
 import { coreImports, writeAttach } from "./attach.ts";
@@ -15,30 +15,64 @@ export { corePrefix } from "./attach.ts";
 export interface EmitClientInput {
   sourceText: string;
   model: ModuleModel;
+  // For a module whose components are modules of their own: the names of its module scope, and the component that is written, or "" for the scope.
+  split?: { names: readonly string[]; own: string };
 }
+
+export const ownPrefix = "stato:own/";
+const shareName = (name: string): string => `$m_${name}`;
 
 export interface EmitClientResult {
   code: string;
   ranges: readonly CopiedRange[];
 }
 
+const holds = (text: string, name: string): boolean => new RegExp(`(?<![\\w$])${name.replaceAll("$", "\\$&")}(?![\\w$])`).test(text);
+
+const from = (file: string, name: string): string => JSON.stringify(`${ownPrefix}${file}#${name}`);
+
+// What the address of a split module itself gives, to those that import from it. A component never imports this, since it leads to all the others.
+export function emitWhole({ sourceText, model }: EmitClientInput): string {
+  const scope = [...model.clientScope, ...model.clientExports.flat()].map(({ start, end }) => sourceText.slice(start, end));
+  return [
+    ...model.components.filter(({ live }) => live).map(({ name }) => `export { $${name} } from ${from(model.file, name)};`),
+    `export * from ${from(model.file, "")};`,
+    ...(scope.some((text) => /\bexport\s+default\b|\bdefault\s*$/.test(text)) ? [`export { default } from ${from(model.file, "")};`] : []),
+    "",
+  ].join("\n");
+}
+
+// A component takes the names of its module that its text holds.
+function splitImports({ sourceText, model, split }: EmitClientInput, component: ComponentModel): string {
+  const text = sourceText.slice(component.fn.start, component.fn.end);
+  const names = (split?.names ?? []).filter((name) => holds(text, name)).map((name) => `${shareName(name)} as ${name}`);
+  const { core } = component;
+  return [
+    names.length === 0 ? "" : `import { ${names.join(", ")} } from ${from(model.file, "")};\n`,
+    core?.live === true && core.file === model.file ? `import { $${core.name} } from ${from(model.file, core.name)};\n` : "",
+  ].join("");
+}
+
 export function emitClient(input: EmitClientInput): EmitClientResult {
-  const { sourceText: source, model } = input;
+  const { sourceText: source, model, split } = input;
   const out = createSplice(source);
-  if (model.components.some((component) => component.live && component.dev)) {
+  const all = model.components.filter((component) => component.live);
+  const isOwn = split !== undefined && split.own !== "";
+  const live = split === undefined ? all : all.filter(({ name }) => name === split.own);
+  if (live.some((component) => component.dev)) {
     out.insert(`import { $find, $freeze, $instance, $keys, $loop, $same, $shown, $signal } from "${devModule}";\n`);
-  } else if (model.components.some((component) => component.live && component.removable)) {
+  } else if (live.some((component) => component.removable)) {
     out.insert(`import { $instance } from "${devModule}";\n`);
   }
-  const lists = model.components.filter((component) => component.live && needsFlush(component)).flatMap((component) => listsIn(component));
+  const lists = live.filter(needsFlush).flatMap((component) => listsIn(component));
   out.insert(helperImport("reconcile", { reconcile: lists.length > 0, text: lists.some(fillsText) }));
-  const bindings = [...model.components.filter((component) => component.live).flatMap((component) => component.bindings), ...lists.flatMap((list) => list.bindings)];
+  const bindings = [...live.flatMap((component) => component.bindings), ...lists.flatMap((list) => list.bindings)];
   if (bindings.some(({ target }) => target.kind === "url")) {
     out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
   }
-  out.insert(partImports(model.components.filter((component) => component.live && needsFlush(component))));
-  const live = model.components.filter((component) => component.live);
+  out.insert(partImports(live.filter(needsFlush)));
   out.insert(coreImports(live, model.file));
+  if (split !== undefined && live[0] !== undefined) out.insert(splitImports(input, live[0]));
   const channels = live.flatMap((component) => component.channels);
   const provides = channels.some(({ kind }) => kind === "provider");
   out.insert(helperImport("props", { push: bindings.some(({ target }) => target.kind === "pass"), receive: live.some(({ receives }) => receives.some(({ state }) => state !== undefined)) }));
@@ -46,8 +80,8 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   out.insert(helperImport("rows", { drop: lists.some(({ ends }) => ends), fresh: lists.some(({ ids }) => ids) }));
   out.insert(helperImport("pause", { pause: live.some(pauses) }));
   out.insert(helperImport("context", { consume: channels.some(({ kind }) => kind === "context"), provide: provides }));
-  out.insert(storeHelpers(model.stores, provides));
-  if (live.length === 0 && model.clientScope.length === 0) {
+  out.insert(storeHelpers(!isOwn ? model.stores : [], provides));
+  if (all.length === 0 && model.clientScope.length === 0) {
     let start = 0;
     for (const { call } of [...model.contexts].sort((one, other) => one.call.start - other.call.start)) {
       copyWithStores(out, model.stores, { start, end: call.start });
@@ -58,12 +92,13 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
     const { text, ranges } = out.finish();
     return { code: text, ranges };
   }
-  const kept = [...model.clientImports, ...model.clientScope];
+  const kept = [...model.clientImports, ...(isOwn ? [] : model.clientScope)];
   for (const range of kept) {
     copyWithStores(out, model.stores, range);
     out.insert("\n");
   }
-  for (const specifiers of model.clientExports) {
+  if (split?.own === "" && split.names.length > 0) out.insert(`export { ${split.names.map((name) => `${name} as ${shareName(name)}`).join(", ")} };\n`);
+  for (const specifiers of isOwn ? [] : model.clientExports) {
     out.insert("export { ");
     specifiers.forEach((range, index) => {
       if (index > 0) out.insert(", ");
@@ -72,12 +107,10 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
     out.insert(" };\n");
   }
   const before = kept.length + model.clientExports.length;
-  model.components
-    .filter((component) => component.live)
-    .forEach((component, index) => {
-      if (index > 0 || before > 0) out.insert("\n");
-      writeAttach(out, component, source, model);
-    });
+  live.forEach((component, index) => {
+    if (index > 0 || before > 0) out.insert("\n");
+    writeAttach(out, component, source, model);
+  });
   const { text, ranges } = out.finish();
   return { code: text, ranges };
 }

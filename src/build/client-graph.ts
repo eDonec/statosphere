@@ -11,6 +11,7 @@ import {
   publicPath,
   statoPlugin,
   toRootPath,
+  variantSuffix,
 } from "../compiler/plugin.ts";
 import { markWritten } from "../compiler/plugin-modules.ts";
 import { createSiteResolve, type SiteResolve } from "../compiler/site-resolve.ts";
@@ -92,6 +93,7 @@ export interface ClientGraphOptions {
 export interface ClientGraphInput {
   components: readonly LiveComponent[];
   models: ReadonlyMap<string, Analysis>;
+  split?: ReadonlySet<string>;
 }
 
 export interface ClientGraph {
@@ -117,6 +119,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   const assets = new Map<string, Uint8Array>();
   const assetsBySource = new Map<string, string>();
   let models: ReadonlyMap<string, Analysis> = new Map();
+  let split: ReadonlySet<string> = new Set();
   let current: { key: string; context: ClientContext; siteResolve: SiteResolve } | undefined;
   const dev = options.devUrl !== undefined;
   const mount = options.mount === true;
@@ -154,6 +157,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           assetsDir: config.assetsDir,
           components,
           models: () => models,
+          split: () => split,
           siteResolve,
           sourceMaps: options.sourceMaps ?? false,
           ...(options.devUrl === undefined ? {} : { devUrl: options.devUrl }),
@@ -179,6 +183,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
 
   const rebuild = async (input: ClientGraphInput): Promise<ClientBuild> => {
     models = input.models;
+    split = input.split ?? new Set();
     diagnostics.length = 0;
     assets.clear();
     assetsBySource.clear();
@@ -215,7 +220,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     return {
       codes,
       watched: siteResolve.watched(),
-      inputs: new Set(Object.keys(result.metafile.inputs).map((input) => input.replace(/\?part=.*$/, ""))),
+      inputs: new Set(Object.keys(result.metafile.inputs).map((input) => input.replace(variantSuffix, ""))),
       chunks,
       frame,
       imports,

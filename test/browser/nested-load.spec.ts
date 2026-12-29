@@ -67,6 +67,23 @@ export function Fold() {
   return <div id="fold"><button type="button" id="open" onClick={() => (open = !open)}>open</button>{open && <Month id="folded" />}</div>;
 }
 `;
+const split = `export const sizes = ["s", "m"];
+export const bag = $store({ n: 0 });
+export default function sum(a: number, b: number) { return a + b; }
+export function Late() {
+  return <button type="button" id="late" onClick={() => (bag.n = sum(bag.n, sizes.length))}>{bag.n}</button>;
+}
+export function Early() {
+  let n = $state(0);
+  return <button type="button" id="early" onClick={() => (n = sum(n, 1))}>{n}</button>;
+}
+`;
+const reader = `import sum, { bag, sizes } from "./split";
+export function Reader() {
+  let n = $state(0);
+  return <button type="button" id="reader" onClick={() => (n = sum(bag.n, sizes.length))}>{`${n} ${bag.n}`}</button>;
+}
+`;
 const page = (jsx: string): string =>
   `import { Count, Deep, Fold, Many, Month, Notes, Pick, Sizes } from "../components/parts";\nvoid [Count, Deep, Fold, Many, Month, Notes, Pick, Sizes];\nexport default function Page() {\n  return <main>${jsx}</main>;\n}\n`;
 const far = '<div style="height: 3000px">Far above</div>';
@@ -74,6 +91,9 @@ const files: Readonly<Record<string, string>> = {
   ...devFiles,
   "src/mark.client.ts": 'export default (root: HTMLElement) => {\n  root.title = root.closest("[id]")?.hasAttribute("data-enhanced") ? "after" : "before";\n};\n',
   "src/components/parts.tsx": parts,
+  "src/components/split.tsx": split,
+  "src/components/reader.tsx": reader,
+  "src/pages/split.tsx": 'import { Early, Late } from "../components/split";\nimport { Reader } from "../components/reader";\nexport default () => <main><Early /><Reader /><Late load="interact" /></main>;\n',
   "src/pages/index.tsx": page(`${far}<Month load="visible" />`),
   "src/pages/deep.tsx": page(`${far}<Deep load="visible" />`),
   "src/pages/both.tsx": page('<Month /><Month id="late" load="interact" />'),
@@ -157,6 +177,21 @@ for (const where of ["build", "dev"] as const) {
       await started(page, "#late .day >> nth=1");
       await page.locator("#late .day").nth(1).click();
       await expect(page.locator("#late output")).toHaveText("2");
+    });
+
+    test("a module whose components start apart keeps one scope for them and for those that import from it", async ({ page }) => {
+      const { errors } = await open(page, "split/");
+      await page.locator("#early").click();
+      await expect(page.locator("#early")).toHaveText("1");
+      await asleep(page, "#late");
+      await page.locator("#late").hover();
+      await started(page, "#late");
+      await page.locator("#late").click();
+      await expect(page.locator("#late")).toHaveText("2");
+      await expect(page.locator("#reader")).toHaveText("0 2");
+      await page.locator("#reader").click();
+      await expect(page.locator("#reader")).toHaveText("4 2");
+      expect(errors).toEqual([]);
     });
 
     test("a child that takes nothing from a late component does not wait for it", async ({ page }) => {

@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+import { build } from "../src/build/index.ts";
+import { pageEntry } from "../src/build/entry.ts";
+import { defaults } from "../src/config/defaults.ts";
+import { devFiles } from "./helpers/dev-site.ts";
+import { removeSite, writeSite } from "./helpers/site.ts";
+
+const months = (scope = "", first = "", second = ""): string => `import { label } from "../label";
+${scope}
+export function Day({ day, onPick }: { day: number; onPick?: (day: number) => void }) {
+  let seen = $state(false);
+  return <button type="button" data-seen={seen} onPointerEnter={() => (seen = true)} onClick={() => { ${first} onPick?.(day); }}>{day}</button>;
+}
+export function Month() {
+  let picked = $state(1);
+  return <div><Day day={1} onPick={(day) => (picked = day)} /><output onClick={() => { ${second} picked = 0; }}>{label(picked)}</output></div>;
+}
+export function Today() {
+  let on = $state(false);
+  return <b onClick={() => (on = !on)}>{on ? "today" : "now"}</b>;
+}
+`;
+const page = (jsx: string): string => `import { Day, Month, Today } from "../components/month";\nvoid [Day, Month, Today];\nexport default () => <main>${jsx}</main>;\n`;
+const label = 'export const label = (day: number): string => `day ${day}`;\n';
+
+describe("what stands in a late component", () => {
+  const names: string[] = [];
+  after(() => names.forEach((name) => void removeSite(name)));
+  const built = async (name: string, module: string, pages: Readonly<Record<string, string>>) => {
+    names.push(name);
+    const root = writeSite(name, { ...devFiles, "src/label.ts": label, "src/components/month.tsx": module, ...pages });
+    const { diagnostics, report } = await build({ root, workers: 1 });
+    assert.deepEqual(diagnostics, []);
+    const read = (path: string): string => readFileSync(join(root, "dist", path), "utf8");
+    const files = (html: string) => {
+      const entry = /<script type="module">([^]*?)<\/script>/.exec(html)?.[1] ?? "";
+      const first = [...entry.matchAll(/from"\/([^"]+)"/g)].map(([, path]) => path as string);
+      const reach = (path: string): string[] => [path, ...[...read(path).matchAll(/from"\.\/([^"]+)"/g)].flatMap(([, next]) => reach(`_stato/${next}`))];
+      const later = Object.fromEntries([...entry.matchAll(/([a-z]{4}):"\/([^"]+)"/g)].map(([, , path]) => [/_stato\/(.*)-[^-]*$/.exec(path as string)?.[1] ?? "", [...new Set(reach(path as string))].map(read).join("\n")]));
+      return { entry, first: [...new Set(first.flatMap(reach))].map(read).join("\n"), later };
+    };
+    return { report, html: read("index.html"), ...files(read("index.html")) };
+  };
+
+  test("is in no script that the page starts with", async () => {
+    const { html, first, entry, later, report } = await built("nested-load-report", months(), { "src/pages/index.tsx": page('<Month load="visible" />') });
+    const [, month] = /<div data-c="([a-z]+)" data-l="visible">/.exec(html) ?? [];
+    assert.match(html, new RegExp(`<button type="button"[^>]* data-w="${month}"[^>]*>1</button>`));
+    assert.equal(first, "");
+    assert.doesNotMatch(entry, /import [a-z]/);
+    assert.deepEqual(Object.keys(later).sort(), ["month_day", "month_month"]);
+    assert.equal(report.pages[0]?.scriptBytes, Buffer.byteLength(entry));
+  });
+
+  test("is not there because another component of its module is", async () => {
+    const { first, later } = await built("nested-load-split", months("const log: string[] = [];", "log.push('a');", "log.push('b');"), { "src/pages/index.tsx": page('<Today /><Month load="visible" />') });
+    assert.match(first, /today/);
+    assert.doesNotMatch(first, /pointerenter|day \$|log|\.push/);
+    assert.match(later["month_month"] ?? "", /day \$/);
+    assert.doesNotMatch(later["month_month"] ?? "", /pointerenter|today/);
+    const [array] = /[A-Za-z_$]+=\[\]/.exec(later["month_day"] ?? "") ?? [];
+    assert.ok(array !== undefined && later["month_month"]?.includes(array), "both use the one array of the module");
+  });
+
+  test("shares the script of its module where the module assigns a name of its own", async () => {
+    const { first } = await built("nested-load-whole", months("let times = 0;", "times += 1;", "times += 2;"), { "src/pages/index.tsx": page('<Today /><Month load="visible" />') });
+    assert.match(first, /today/);
+    assert.match(first, /pointerenter/);
+  });
+
+  test("adds to the entry only of a page that has it", () => {
+    const { load } = defaults();
+    const all = ["eager", "visible", "idle", "interact", "media", "within"].map((name, index) => ({ id: `aaa${index}`, load: name }));
+    const chunks = new Map(all.map(({ id }) => [id, `/_stato/some_component-1A2B3C4${id.at(-1)}.js`]));
+    const five = all.slice(0, 5);
+    for (const shared of [false, true]) {
+      const size = (components: typeof all, nested: boolean): number => (pageEntry(components, chunks, load, { shared, nested }) ?? "").length;
+      const address = `,aaa5:"${chunks.get("aaa5")}"`.length;
+      const added = size(all, true) - size(five, false) - address;
+      assert.ok(added <= 550, `${added} bytes`);
+    }
+  });
+});

@@ -673,6 +673,8 @@ export function moduleExports(tree: SourceFile): ModuleExports {
   return found;
 }
 
+export const isAssignable = (statement: Statement): boolean => isVariableStatement(statement) && (statement.declarationList.flags & NodeFlags.Const) === 0;
+
 export function topLevelNames(statement: Statement): string[] {
   if (isVariableStatement(statement)) return statement.declarationList.declarations.flatMap((d) => declaredNames(d.name)).map((id) => id.text);
   if ((isFunctionDeclaration(statement) || isClassDeclaration(statement)) && statement.name !== undefined) return [statement.name.text];
