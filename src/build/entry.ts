@@ -135,16 +135,19 @@ export function pageEntry(
   };
   const idsOf = (wanted: (load: string) => boolean): string[] =>
     [...new Set(components.filter((component) => wanted(component.load)).map(({ id }) => id))].sort(byCodeUnit);
+  const isPlace = (id: string): boolean => id.startsWith("-");
   const eager = idsOf((strategy) => strategy === "eager");
-  const lazy = idsOf((strategy) => strategy !== "eager");
-  const named = whole ? idsOf(() => true) : eager;
+  const lazy = idsOf((strategy) => strategy !== "eager").filter((id) => !isPlace(id));
+  const named = whole ? idsOf(() => true).filter((id) => !isPlace(id)) : eager;
+  // A place has no code of its own, only a start that others wait for.
+  const places = idsOf(() => true).filter(isPlace);
   const taken = new Map<string, { given: string; local: string }[]>();
   named.forEach((id, index) => {
     const one = { given: names.get(id) ?? "default", local: importName(index) };
     taken.set(chunkOf(id), [...(taken.get(chunkOf(id)) ?? []), one]);
   });
   const imports = [...taken].map(([chunk, all]) => `import${importClause(all)}from${chunk};`).join("");
-  const map = `M={${named.map((id, index) => `${id}:${importName(index)}`).join(",")}}`;
+  const map = `M={${[...named.map((id, index) => `${id}:${importName(index)}`), ...places.map((id) => `"${id}"(){}`)].join(",")}}`;
   // A root in a side that is not shown stands in a template, so these pages look again when their elements change.
   const watch = "new MutationObserver(G).observe(document,{childList:true,subtree:true});G()";
   const fetchedIds = lazy.filter((id) => !named.includes(id));
@@ -155,12 +158,12 @@ export function pageEntry(
   const isDeep = [...needed.values()].some((files) => files.length > 1);
   const files = isDeep ? [...new Set([...needed.values()].flat())].sort(byCodeUnit) : [];
   const urls = fetchedIds.map((id) => `${id}:${isDeep ? `[${needed.get(id)?.map((url) => files.indexOf(url)).join(",")}]` : chunkOf(id)}`);
-  const maps = `${named.length === 0 ? (nested ? "M={}," : "") : `${map},`}${urls.length === 0 ? "" : `${isDeep ? `U=[${files.map(scriptString).join(",")}],` : ""}L={${urls.join(",")}},`}`;
+  const maps = `${named.length + places.length === 0 ? (nested ? "M={}," : "") : `${map},`}${urls.length === 0 ? "" : `${isDeep ? `U=[${files.map(scriptString).join(",")}],` : ""}L={${urls.join(",")}},`}`;
   const given = fetchedIds.filter((id) => names.has(id)).map((id) => `${id}:"${names.get(id)}"`);
   const table = given.length === 0 ? "" : `H={${given.join(",")}},`;
   const member = (id: string): string => (given.length === 0 ? ".default" : given.length === urls.length ? `[H[${id}]]` : `[H[${id}]||"default"]`);
   const fetchOf = (id: string): string => `(${isDeep ? `await Promise.all(L[${id}].map(n=>import(U[n])))` : `await import(L[${id}])`})${isDeep ? "[0]" : ""}${member(id)}`;
-  const forms = { branches, nested, isStatic: named.length > 0, isFetched: urls.length > 0, fetched: fetchOf };
+  const forms = { branches, nested, isStatic: named.length + places.length > 0, isFetched: urls.length > 0, fetched: fetchOf };
   if (nested && !shared) return `${imports}const ${maps}${table}${nestedEntry(components, load, { ...forms, hasEager: eager.length > 0 })}`;
   if (shared) {
     return `${imports}const ${maps}${table}${sharedEntry(new Set(components.map((component) => component.load)), load, forms)}`;

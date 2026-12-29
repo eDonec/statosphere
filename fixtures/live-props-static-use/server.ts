@@ -1,4 +1,4 @@
-import { $a, $c, $h, $k, $l, $t, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $k, $l, $late, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export function Amount({ count, label }: { count: number; label: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
@@ -10,7 +10,7 @@ export function Amount({ count, label }: { count: number; label: string }, $ctx:
 export function Total({ count, note }: { count: number; note: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   return (
-    $h("<p", $a("title", note), $own === undefined ? "" : $c($ctx, "znrc", $file, [], [], $load), $own ?? "", ">", $k(Amount, { count: count * 2, label: note }, undefined, $own === undefined ? undefined : " data-o=\"znrc0\""), "</p>")
+    $h("<p", $a("title", note), $own === undefined ? $late($ctx, "znrc", $load, $own) : $c($ctx, "znrc", $file, [], [], $load), $own ?? "", ">", $k(Amount, { count: count * 2, label: note }, undefined, $own === undefined ? undefined : " data-o=\"znrc0\""), "</p>")
   );
 }
 

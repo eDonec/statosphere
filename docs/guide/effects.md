@@ -81,7 +81,7 @@ export function Player({ src }: { src: string }) {
 | `load={{ interact: id }}` | The same, on the element with that id too: for a popup, on the button that opens it. It may be open by then, `root.matches(":popover-open")` |
 | `load={{ media: "(min-width: 60rem)" }}` | When the query matches |
 
-- What a component with `load` writes in its own markup waits for it. An inner one may have a `load` of its own that counts from then on. With `load="eager"` it does not wait, and has no handler of the outer one until that has started.
+- What a component with `load` writes in its own markup waits for it, even if it has no script itself. An inner one may have a `load` of its own that counts from then on. With `load="eager"` it does not wait, and has no handler of the outer one until that has started.
 - What you give it as children, or as a prop with JSX, does not wait. A component that reads a live context waits for the one that provides it.
 - `load` on a component with no script is `SS1210`.
 
@@ -119,7 +119,7 @@ export default function Home() {
 
 - `use={fn}` or `use={fn.with(props)}` goes on an HTML element. The props are plain data.
 - To start a widget that others wrote, call it and return what stops it: `export default (canvas: HTMLCanvasElement, props: { zoom: number }) => startMap(canvas, props);`. The element may also have handlers for the events of the widget.
-- `use` may also come in a spread, `<nav {...props} />` with `use` in `props`, so a component can hand its behaviour to an element that its caller renders. The last `use` wins. `load` is written on the element, not in the spread, and holds for the `use` that arrives. Where none does, it is `SS1210`.
+- `use` may also come in a spread, `<nav {...props} />` with `use` in `props`, to hand a behaviour to an element that a caller renders. The last `use` wins. `load` is written on the element, not in the spread, and holds for the `use` that arrives. Where none does, it is `SS1210`.
 - The element may also be the root of a live component. The component starts first, so the behaviour sees what it wrote. Each has its own `load`: the one of the component on its tag, the one of the behaviour beside `use`.
 - In a row of a list from state each row starts its own, with the same props.
 - A stylesheet that the behaviour imports is linked on the pages that use it.

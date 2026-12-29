@@ -111,6 +111,99 @@ describe("what stands in a late component", () => {
     assert.equal(new Set([...entry.matchAll(/from"([^"]+)"/g)].map(([, url]) => url)).size, 1);
   });
 
+  const command = `import mark from "../mark.client";
+import type { Children } from "statosphere";
+type Given = { load?: never; children?: Children; onPick?: (e: Event) => void; use?: typeof mark };
+export function Command({ onPick, children }: Given) {
+  return <div class="command" onClick={(event) => onPick?.(event)}><label hidden use={mark}>a</label>{children}</div>;
+}
+export function Plain({ onPick, children }: Given) {
+  return <div class="plain" onClick={(event) => onPick?.(event)}><i>nothing</i>{children}</div>;
+}
+export function Outer({ onPick }: Given) {
+  return <div class="outer" onClick={(event) => onPick?.(event)}><Plain load="idle" /><Command /></div>;
+}
+export function Now({ onPick }: Given) {
+  return <div class="now" onClick={(event) => onPick?.(event)}><b use={mark} load="eager">at once</b></div>;
+}
+export function Itself({ onPick }: Given) {
+  return <div class="itself" use={mark} onClick={(event) => onPick?.(event)}><i use={mark}>in it</i></div>;
+}
+export function Panel() {
+  let n = $state(0);
+  return <section onClick={() => (n += 1)}>{n}<Command load="visible" /></section>;
+}
+export function Shell() {
+  let n = $state(0);
+  return <section onClick={() => (n += 1)}>{n}<Command load="visible" onPick={() => (n = 0)} /></section>;
+}
+`;
+  const uses = (from: string, jsx: string): string => `import { Today } from "../components/month";\nimport { Command, Itself, Now, Outer, Panel, Plain, Shell } from "${from}";\nvoid [Command, Itself, Now, Outer, Panel, Plain, Shell, Today];\nexport default () => <main>${jsx}</main>;\n`;
+  const mark = { "src/mark.client.ts": "export default (root: HTMLElement) => { root.title = 'marked'; };\n", "src/components/command.tsx": command };
+  const placed = async (name: string, jsx: string) => {
+    const site = await built(name, months(), { ...mark, "src/pages/index.tsx": uses("../components/command", jsx) });
+    return { ...site, tags: [...site.html.matchAll(/<(?:div|label|i|b|section)\b[^>]*>/g)].map(([tag]) => tag.replace(/data-(c|w)="(-?)[a-z]+"/g, 'data-$1="$2"')) };
+  };
+
+  test("waits for a component that has nothing to start itself in this use", async () => {
+    const { tags, first, entry, later } = await placed("nested-load-place", '<Command load="visible" />');
+    assert.deepEqual(tags, ['<div class="command" data-c="-" data-l="visible">', '<label hidden data-c="" data-w="-">']);
+    assert.equal(first, "");
+    assert.match(entry, /M=\{"-[a-z]+"\(\)\{\}\}/);
+    assert.deepEqual(Object.keys(later), ["mark_client"]);
+  });
+
+  test("waits in a use with children, which do not", async () => {
+    const { tags, later } = await placed("nested-load-children", '<Command load="visible"><Today /></Command>');
+    assert.deepEqual(tags.slice(0, 2), ['<div class="command" data-c="-" data-l="visible">', '<label hidden data-c="" data-w="-">']);
+    assert.match(tags[2] ?? "", /^<b data-c=""( data-r="[^"]*")?>$/);
+    assert.deepEqual(Object.keys(later), ["mark_client"]);
+  });
+
+  test("leaves no trace of a `load` where nothing waits", async () => {
+    for (const jsx of ['<Plain load="visible" />', '<Plain load="visible"><i>text</i></Plain>']) {
+      const { tags, entry } = await placed("nested-load-nothing", jsx);
+      assert.doesNotMatch(tags.join(""), /data-/);
+      assert.equal(entry, "");
+    }
+    const { tags, entry } = await placed("nested-load-nothing", '<Now load="visible" /><Command load="eager" />');
+    assert.deepEqual(tags, ['<div class="now">', '<b data-c="">', '<div class="command">', '<label hidden data-c="">']);
+    assert.doesNotMatch(entry, /data-l/);
+  });
+
+  test("waits through others that have nothing to start", async () => {
+    const { tags } = await placed("nested-load-through", '<Outer load="visible" />');
+    assert.deepEqual(tags, ['<div class="outer" data-c="-" data-l="visible">', '<div class="plain">', "<i>", '<div class="command">', '<label hidden data-c="" data-w="-">']);
+  });
+
+  test("keeps its own `load` in a late component that starts another way", async () => {
+    const { tags } = await placed("nested-load-inside", '<Panel load="idle" />');
+    assert.match(tags[0] ?? "", /^<section data-c="" data-l="idle">$/);
+    assert.deepEqual(tags.slice(1), ['<div class="command" data-c="-" data-l="visible" data-w="">', '<label hidden data-c="" data-w="-">']);
+  });
+
+  test("gives the `load` to a behaviour on the element of such a component", async () => {
+    const { tags } = await placed("nested-load-itself", '<Itself load="visible" />');
+    assert.deepEqual(tags, ['<div class="itself" data-c="" data-l="visible">', '<i data-c="" data-w="">']);
+  });
+
+  test("keeps the root and the script of a use that has something to start", async () => {
+    const { tags, later } = await placed("nested-load-given", "<Shell />");
+    assert.match(tags[1] ?? "", /^<div class="command" data-c="" data-l="visible" data-o="[^"]*">$/);
+    assert.ok(Object.keys(later).some((name) => name.startsWith("command")));
+  });
+
+  test("waits in a component of a package", async () => {
+    const { tags } = await built("nested-load-package", months(), {
+      ...mark,
+      "node_modules/kit/package.json": JSON.stringify({ name: "kit", type: "module", statosphere: true, exports: "./command.tsx" }),
+      "node_modules/kit/command.tsx": command.replace("../mark.client", "./mark.client"),
+      "node_modules/kit/mark.client.ts": "export default (root: HTMLElement) => { root.title = 'marked'; };\n",
+      "src/pages/index.tsx": uses("kit", '<Command load="visible" />'),
+    }).then(({ html }) => ({ tags: [...html.matchAll(/<(?:div|label)\b[^>]*>/g)].map(([tag]) => tag.replace(/data-(c|w)="(-?)[a-z]+"/g, 'data-$1="$2"')) }));
+    assert.deepEqual(tags, ['<div class="command" data-c="-" data-l="visible">', '<label hidden data-c="" data-w="-">']);
+  });
+
   test("is fetched with all its chunks at once, for the bytes of their addresses and 50 more", () => {
     const { load } = defaults();
     const chunks = new Map([["aaaa", "/_stato/a.js"], ["bbbb", "/_stato/b.js"]]);

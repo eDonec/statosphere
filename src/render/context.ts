@@ -62,6 +62,13 @@ export interface Root {
   readonly id: string;
   readonly load: string | undefined;
   readonly waits: Set<string>;
+  readonly place?: Place;
+}
+
+// The place of a component that has a `load` and nothing to start itself. It is written only where something inside waits for it.
+interface Place {
+  readonly above: Root | undefined;
+  isUsed: boolean;
 }
 
 const isLate = (root: Root | undefined): root is Root => root !== undefined && (root.load !== undefined || root.waits.size > 0);
@@ -118,6 +125,8 @@ interface Captured {
   written: string;
 }
 
+const strategyOf = (load: string): string => load.replace(/:.*/s, load.startsWith("interact:") ? "-by" : "");
+
 class PageContext {
   readonly site: SiteInfo;
   readonly addresses: Addresses;
@@ -160,7 +169,13 @@ class PageContext {
   root(id: string, load: string | undefined, name: string, file: string, waits = false): void {
     const component = this.components.get(id) ?? { loads: new Set(), name, file };
     this.shares(id);
-    component.loads.add(load?.replace(/:.*/s, load.startsWith("interact:") ? "-by" : "") ?? (waits ? "within" : "eager"));
+    component.loads.add(load === undefined ? (waits ? "within" : "eager") : strategyOf(load));
+    this.components.set(id, component);
+  }
+
+  place(id: string, load: string, name: string): void {
+    const component = this.components.get(id) ?? { loads: new Set(), name, file: "" };
+    component.loads.add(strategyOf(load));
     this.components.set(id, component);
   }
 
@@ -240,7 +255,10 @@ export function asWritten(ctx: RenderContext, author: RenderContext): RenderCont
 export function waitsOf(ctx: RenderContext, isBehaviour: boolean): ReadonlySet<string> {
   const { page, root, waits } = frameOf(ctx);
   const all = isBehaviour ? new Set<string>() : waits;
-  if (isLate(root)) all.add(root.id);
+  if (isLate(root)) {
+    all.add(root.id);
+    if (root.place !== undefined) root.place.isUsed = true;
+  }
   if (all.size > 0) page.nested = true;
   return all;
 }
@@ -255,6 +273,37 @@ export function ownRoot(ctx: RenderContext, id: string, load: string | undefined
   const frame = frameOf(ctx);
   ownWaits(ctx);
   frame.root = { id, load, waits: frame.waits };
+}
+
+const placeToken = "\uE000w\uE001";
+
+export function $late(ctx: RenderContext, id: string, load: string | undefined, own: string | undefined): string {
+  if (load === undefined || own !== undefined) return "";
+  const frame = frameOf(ctx);
+  frame.root = { id: `-${id}`, load, waits: frame.waits, place: { above: frame.root, isUsed: false } };
+  return placeToken;
+}
+
+// A behaviour on the element of such a component is its script, and takes the place over.
+export function takePlace(ctx: RenderContext, id: string, load: string | undefined): string | undefined {
+  const frame = frameOf(ctx);
+  const { root } = frame;
+  if (root?.place === undefined || root.waits !== frame.waits) return undefined;
+  frame.root = root.place.above;
+  waitsOf(ctx, false);
+  frame.root = { id, load: load ?? root.load, waits: frame.waits };
+  return load ?? root.load;
+}
+
+export function settlePlace(ctx: RenderContext, html: string, write: (root: Root, waits: ReadonlySet<string>) => string): string {
+  if (!html.includes(placeToken)) return html;
+  const frame = frameOf(ctx);
+  const { root } = frame;
+  if (root?.place?.isUsed !== true) return html.replace(placeToken, "");
+  frame.root = root.place.above;
+  const waits = waitsOf(ctx, false);
+  frame.root = root;
+  return html.replace(placeToken, () => write(root, waits));
 }
 
 export const templateOf = (ctx: RenderContext): Template | undefined => frameOf(ctx).template;

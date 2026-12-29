@@ -1,7 +1,7 @@
 import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { innerCaptures, ownLoad } from "../compiler/html-tables.ts";
-import { nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, reportOnce, stateOf, waitsOf } from "./context.ts";
+import { nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, reportOnce, settlePlace, stateOf, takePlace, waitsOf } from "./context.ts";
 import { escapeAttribute, join, map, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
 import { byteLength, inert } from "./tokens.ts";
@@ -144,14 +144,25 @@ function writtenRoot(ctx: RenderContext, id: string, json: string | undefined, l
   return ` data-c="${escapeAttribute(id)}"${data}${strategy}${waits.size === 0 ? "" : ` data-w="${[...waits].join(" ")}"`}`;
 }
 
+// What `$k` writes on the element of a component that has a `load` and nothing to start itself.
+export const settled = (ctx: RenderContext, html: string): string =>
+  settlePlace(ctx, html, ({ id, load = "" }, waits) => {
+    stateOf(ctx).place(id, load, nameIn(ctx));
+    return ` data-c="${id}" data-l="${escapeAttribute(load)}"${waits.size === 0 ? "" : ` data-w="${[...waits].join(" ")}"`}`;
+  });
+
 const behaviourText = (id: string, data: string | undefined, load: string | undefined): string =>
   ` data-u="${id}"${data === undefined ? "" : ` ${innerCaptures(id)}="${data}"`}${load === undefined ? "" : ` ${ownLoad(id)}="${load}"`}`;
 
-export function behaviourAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number, onRoot: boolean): string {
+export function behaviourAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number, onRoot: boolean | undefined): string {
   const page = stateOf(ctx);
   page.behaviours.add(id);
   const start = load === "eager" ? undefined : load;
-  if (!onRoot) return writtenRoot(ctx, id, json, start, file, at, load === "eager" ? new Set() : waitsOf(ctx, true));
+  if (onRoot === false) {
+    const given = takePlace(ctx, id, start);
+    if (given !== undefined) return writtenRoot(ctx, id, json, given, file, at, ownWaits(ctx));
+  }
+  if (onRoot !== true) return writtenRoot(ctx, id, json, start, file, at, load === "eager" ? new Set() : waitsOf(ctx, true));
   page.shared = true;
   page.root(id, start, nameIn(ctx), file, ownWaits(ctx).size > 0);
   const written = behaviourText(id, json === undefined ? undefined : escapeAttribute(json), start === undefined ? undefined : escapeAttribute(start));

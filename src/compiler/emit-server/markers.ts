@@ -72,9 +72,12 @@ export function unmarkedTest(component: ComponentModel): string | undefined {
   return component.inRows ? '$own === ""' : undefined;
 }
 
-function unless(out: Splice, test: string, part: Piece): Piece {
+function unless(out: Splice, test: string, part: Piece, otherwise?: () => void): Piece {
   return () => {
-    out.insert(`${test} ? "" : `);
+    out.insert(`${test} ? `);
+    if (otherwise === undefined) out.insert('""');
+    else otherwise();
+    out.insert(" : ");
     if (typeof part === "string") out.insert(literal(part));
     else part();
   };
@@ -92,8 +95,12 @@ export function rootPart(out: Splice, helpers: Set<string>, component: Component
     writeRoot(out, helpers, component, source, "$c");
     out.insert(")");
   };
+  const place = (): void => {
+    helpers.add("$late");
+    out.insert(`$late($ctx, ${literal(component.id)}, $load, $own)`);
+  };
   return [
-    unmarked === undefined ? root : unless(out, unmarked, root),
+    unmarked === undefined ? root : unless(out, unmarked, root, component.passive && component.mayHold ? place : undefined),
     ids.length === 0 ? "" : ` data-x="${ids.join(" ")}"`,
     ...(component.receives.length + component.takes.length === 0 ? [] : [() => out.insert('$own ?? ""')]),
   ];

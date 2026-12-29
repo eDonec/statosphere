@@ -1,4 +1,4 @@
-import { $a, $c, $d, $given, $h, $island, $k, $s, $t, $takes, $v, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $given, $h, $island, $k, $late, $s, $t, $takes, $v, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -13,7 +13,7 @@ interface ButtonProps {
 export function Button({ class: name = "", children, ...rest }: ButtonProps, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   return (
-    $h("<button", $s("button", { class: ["button", name], type: "button", ...rest }, $ctx, $file, 348, "13:52", { root: $own !== undefined }), $own === undefined ? "" : $c($ctx, "dzeh", $file, [], [], $load), $own ?? "", ">", $t(children), "</button>")
+    $h("<button", $s("button", { class: ["button", name], type: "button", ...rest }, $ctx, $file, 348, "13:52", { root: $own !== undefined }), $own === undefined ? $late($ctx, "dzeh", $load, $own) : $c($ctx, "dzeh", $file, [], [], $load), $own ?? "", ">", $t(children), "</button>")
   );
 }
 
@@ -47,7 +47,7 @@ export function Row({ id, onOpen }: { id: string; onOpen?: (id: string) => void 
 
 export function Gate({ shut, onClick }: { shut: boolean; onClick?: () => void }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file), $takes({ onClick: onClick }, $file, "55:22");
-  return $h("<p", $a("title", shut ? "shut" : "open"), $own === undefined ? "" : $c($ctx, "kmjw", $file, [shut], [1379], $load), $own ?? "", ">", $k(Button, { onClick: shut ? undefined : onClick, children: $h("Go") }, undefined, $own === undefined ? undefined : " data-o=\"kmjw0\""), "</p>");
+  return $h("<p", $a("title", shut ? "shut" : "open"), $own === undefined ? $late($ctx, "kmjw", $load, $own) : $c($ctx, "kmjw", $file, [shut], [1379], $load), $own ?? "", ">", $k(Button, { onClick: shut ? undefined : onClick, children: $h("Go") }, undefined, $own === undefined ? undefined : " data-o=\"kmjw0\""), "</p>");
 }
 
 export function Picker({ values }: { values: string[] }, $ctx: RenderContext, $load?: string) {

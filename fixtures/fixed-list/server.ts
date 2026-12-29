@@ -1,4 +1,4 @@
-import { $a, $b, $c, $d, $h, $island, $k, $list, $m, $pick, $row, $rows, $t, $v, type RenderContext } from "statosphere/render";
+import { $a, $b, $c, $d, $h, $island, $k, $late, $list, $m, $pick, $row, $rows, $t, $v, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 function Item({ text }: { text: string }, $ctx: RenderContext) {
   $ctx.used($file);
@@ -8,7 +8,7 @@ function Item({ text }: { text: string }, $ctx: RenderContext) {
 export function List({ items, label }: { items: string[]; label: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   return (
-    $h("<ul", $a("aria-label", label), $own === undefined ? "" : $c($ctx, "fysw", $file, [items], [94], $load, $data), $own ?? "", ">", $d($data, $rows($ctx, $file, 194, 349, "fysw0", items, (item) => (
+    $h("<ul", $a("aria-label", label), $own === undefined ? $late($ctx, "fysw", $load, $own) : $c($ctx, "fysw", $file, [items], [94], $load, $data), $own ?? "", ">", $d($data, $rows($ctx, $file, 194, 349, "fysw0", items, (item) => (
         $row(item, $h("<li>", $m([$own === undefined ? "" : " data-r=\"fysw1\""], $k(Item, { text: item })), $b($ctx, $file, "11:12", (item === "b") ? 0 : 1, [{ marker: "fysw2", last: 2, name: "i", start: 297, end: 310, html: ($on) => $h("<i>second</i>") }, { marker: "fysw3", last: 3, name: "u", start: 313, end: 325, html: ($on) => $h("<u>other</u>") }], true, $own === undefined), "</li>"))
       ), $own === undefined ? undefined : $h("<li>", $m([$own === undefined ? "" : " data-r=\"fysw1\""], (($file: string) => ($ctx.used($file), $h("<b> </b>")))("input.tsx")), $b($ctx, $file, "11:12", -1, [{ marker: "fysw2", last: 2, name: "i", start: 297, end: 310, html: () => $h("<i>second</i>") }, { marker: "fysw3", last: 3, name: "u", start: 313, end: 325, html: () => $h("<u>other</u>") }], true, $own === undefined), "</li>"), [], false, "8:8")), "</ul>")
   );

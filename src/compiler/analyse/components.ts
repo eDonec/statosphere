@@ -12,6 +12,7 @@ import {
   isFunctionExpression,
   isFunctionLikeDeclaration,
   isJsxAttribute,
+  jsxAttributeName,
   isJsxElement,
   isJsxElementLike,
   isJsxExpression,
@@ -181,6 +182,7 @@ export function findComponents(work: Work): void {
       removable: part === undefined && (work.input.dev ?? false),
       nested: false,
       hosts: false,
+      mayHold: false,
       root: { start: 0, end: 0 },
       rootHtml: true,
       states: [],
@@ -275,13 +277,16 @@ export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>, r
     if (!component.live) continue;
     const others: JsxTagged[] = [];
     let takesChildren = false;
+    let takesUse = false;
     ownNodes(component.fn, (node) => {
+      if (isJsxSpreadAttribute(node) || (isJsxAttribute(node) && jsxAttributeName(node) === "use")) takesUse = true;
       if (isJsxSpreadAttribute(node)) takesChildren ||= mayGiveChildren(work, node.parent.parent as JsxTagged);
       if ((isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) && !isHostElement(work.tags, node)) others.push(node);
       return undefined;
     });
     const type = props.get(component);
     const given = takesChildren || (type !== undefined && work.input.queries.holdsHtml(type)) || rendered.get(component)?.some((found) => work.input.queries.rendersHtml(found)) === true;
+    component.mayHold = takesUse || others.length > 0 || mayGive(work, component.fn);
     component.hosts = given || others.length > 0;
     component.nested = component.deep || given || others.some((opening) => factOf(work, opening)?.leaf !== true) || (others.length > 0 && mayGive(work, component.fn));
   }

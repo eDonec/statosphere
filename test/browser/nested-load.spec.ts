@@ -74,6 +74,25 @@ export function Group() {
   let n = $state(0);
   return <section id="group"><button type="button" id="grouped" onClick={() => (n += 1)}>{n}</button><Count id="list" load={{ interact: "grouped" }} /></section>;
 }
+export function Menu({ id, onPick }: { id: string; onPick?: (event: Event) => void }) {
+  return <div id={id} popover="manual" onClick={(event) => onPick?.(event)}><Count id={id + "-count"} /><i class="mark" use={mark}>mark</i></div>;
+}
+function Row({ label }: { label: string }) {
+  let n = $state(0);
+  return <li><button type="button" onClick={() => (n += 1)}>{label + n}</button></li>;
+}
+export function Rows() {
+  let ids = $state(["a", "b"]);
+  return <ul id="rows" onDblClick={() => (ids = [...ids, "c"])}>{ids.map((id) => <Row key={id} label={id + "!"} />)}</ul>;
+}
+function Frame({ children }: { children: Children }) {
+  let n = $state(0);
+  return <div id="frame" onDblClick={() => (n += 1)}><u>{n}</u>{children}</div>;
+}
+export function Nest() {
+  let n = $state(0);
+  return <div id="nest"><output>{n}</output><Frame load="visible"><Day day={7} onPick={(day) => (n = day)} /></Frame></div>;
+}
 export function Fold() {
   let open = $state(false);
   return <div id="fold"><button type="button" id="open" onClick={() => (open = !open)}>open</button>{open && <Month id="folded" />}</div>;
@@ -97,7 +116,7 @@ export function Reader() {
 }
 `;
 const page = (jsx: string): string =>
-  `import { Count, Deep, Fold, Group, Host, Many, Month, Notes, Pick, Shown, Sizes } from "../components/parts";\nvoid [Count, Deep, Fold, Group, Host, Many, Shown, Month, Notes, Pick, Sizes];\nexport default function Page() {\n  return <main>${jsx}</main>;\n}\n`;
+  `import { Count, Deep, Fold, Group, Host, Many, Menu, Month, Nest, Notes, Pick, Rows, Shown, Sizes } from "../components/parts";\nvoid [Count, Deep, Fold, Group, Host, Many, Menu, Shown, Month, Nest, Notes, Pick, Rows, Sizes];\nexport default function Page() {\n  return <main>${jsx}</main>;\n}\n`;
 const far = '<div style="height: 3000px">Far above</div>';
 const files: Readonly<Record<string, string>> = {
   ...devFiles,
@@ -143,6 +162,10 @@ export default () => <main style="padding-top: 20rem"><button type="button" id="
   "src/pages/host.tsx": page('<Host load={{ media: "(max-width: 1px)" }} />'),
   "src/pages/shown.tsx": page('<Shown /><Count id="list" load={{ interact: "later" }} />'),
   "src/pages/group.tsx": page('<p style="height: 10rem">Above</p><Group load="interact" />'),
+  "src/pages/menu.tsx": page('<Menu id="menu" load="visible" />'),
+  "src/pages/menus.tsx": page('<Notes /><Count id="eager" /><Menu id="menu" load="visible" />'),
+  "src/pages/rows.tsx": page('<Rows load="interact" />'),
+  "src/pages/nest.tsx": page('<Nest load="interact" />'),
   "src/pages/child.tsx": page('<Count id="never" load={{ media: "(max-width: 1px)" }}><Count id="child" /></Count>'),
   "src/pages/context.tsx": page('<Sizes load="interact"><Pick /><Many /><Count id="beside" /></Sizes>'),
   "src/pages/notes.tsx": page('<Notes load="interact" />'),
@@ -278,6 +301,36 @@ for (const where of ["build", "dev"] as const) {
       await expect(page.locator(".list")).toHaveAttribute("title", "open");
     });
 
+    for (const path of ["menu/", "menus/"]) {
+      test(`what waits for a component with nothing to start itself starts with its \`load\`, ${path}`, async ({ page }) => {
+        await open(page, path);
+        await asleep(page, "#menu-count");
+        await expect(page.locator("#menu .mark")).not.toHaveAttribute("title");
+        await page.evaluate("document.querySelector('#menu').showPopover()");
+        await started(page, "#menu-count");
+        await page.locator("#menu-count button").click();
+        await expect(page.locator("#menu-count button")).toHaveText("1");
+        await expect(page.locator("#menu .mark")).toHaveAttribute("title", "after");
+      });
+    }
+
+    test("the rows of a late list start after it, with what it gives them", async ({ page }) => {
+      await open(page, "rows/");
+      await asleep(page, "#rows");
+      await page.locator("#rows button").first().hover();
+      await started(page, "#rows");
+      await page.locator("#rows button").first().click();
+      await expect(page.locator("#rows button")).toHaveText(["a!1", "b!0"]);
+    });
+
+    test("one that a late component gives to another late one is fetched with the first", async ({ page }) => {
+      await open(page, "nest/");
+      await asleep(page, "#nest .day");
+      await clickAtStart(page, "#nest", "#nest .day");
+      await page.locator("#nest > output").hover();
+      await expect(page.locator("#nest > output")).toHaveText("7");
+    });
+
     test("the first hover of a trigger in the same late component counts", async ({ page }) => {
       await page.mouse.move(5, 5);
       await open(page, "group/");
@@ -402,3 +455,17 @@ test("what stands in a late component whose script does not arrive starts all th
   await asleep(page, "#month");
   expect(errors.length).toBeGreaterThan(0);
 });
+
+for (const path of ["menu", "group"] as const) {
+  test(`an edit that takes the \`load\` away starts what waited for it, ${path}`, async ({ page }) => {
+    const [inner, load] = path === "menu" ? ["#menu-count", ' load="visible"'] : ["#group", ' load="interact"'];
+    await page.goto(`${project.url}${path}/`);
+    await page.waitForTimeout(300);
+    await asleep(page, inner);
+    const file = `src/pages/${path}.tsx`;
+    project.edit(file, load, "");
+    await started(page, inner);
+    await page.locator(`${inner} button`).first().dispatchEvent("click");
+    await expect(page.locator(`${inner} button`).first()).toHaveText("1");
+  });
+}
