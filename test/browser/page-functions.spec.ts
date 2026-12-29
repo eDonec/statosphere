@@ -98,6 +98,13 @@ for (const kind of ["build", "dev"] as const) {
       await expect(page.locator(".lines em")).toHaveText("ab7");
     });
 
+    test("where one use gives `null`, beside other values", async ({ page }) => {
+      await page.goto(new URL("/early/", server?.url ?? dev?.url).href);
+      await press(page, "Mark");
+      for (const button of await page.locator(".maybe button").all()) await button.click();
+      await expect(page.locator(".maybe output")).toHaveText(["ab8,x!,8", "null,y!,9"]);
+    });
+
     test("in a handler", async ({ page }) => {
       await page.locator(".told").click();
       await expect(page.locator(".told")).toHaveText("Canada");
