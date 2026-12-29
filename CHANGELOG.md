@@ -5,7 +5,6 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 ## 0.8.2 (2026-12-29)
 
 - To change: `$id()` where the browser would run it is `SS1900`: in a handler, an effect, an expression that follows state or a row of a list in state. It compiled, and the script stopped with "$id is not defined". Write `const id = $id();` in the component, or make the row a component.
-- To change: with a `baseUrl` in `tsconfig.json`, `paths` lead from the folder of the config, as in TypeScript 7. The build started from `baseUrl`, so it could take another file than the types.
 - `import "#sheet"`, where `imports` of `package.json` leads to a stylesheet, puts it in the output. It was left out with no error.
 - A site opened through a link, or in a folder given by its short name on Windows (`RUNNER~1`), can use the components of a package. They were "not part of the project".
 - In dev, a change of a config that the `tsconfig.json` of a linked package extends counts at the next change.

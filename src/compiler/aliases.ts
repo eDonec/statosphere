@@ -11,8 +11,6 @@ export interface Aliases {
   file(specifier: string, importer: string): string | undefined;
   // The config nearest to a file, or none for one in node_modules.
   configOf(importer: string): string | undefined;
-  // Where `paths` lead an import whose config has a `baseUrl` too: esbuild would start from that one, and TypeScript does not.
-  besideBaseUrl(specifier: string, importer: string): readonly string[] | undefined;
   // Reads the configs again, which a rebuild may find changed with no event.
   forget(): void;
 }
@@ -52,25 +50,17 @@ export function createAliases(root: string, session: Session): Aliases {
   // esbuild reads no config in node_modules.
   const isInstalled = (importer: string): boolean => importer.split(/[\\/]/).includes("node_modules");
   const configOf = (importer: string): string | undefined => (isInstalled(importer) ? undefined : nearest(dirname(importer)));
-  const readOf = (config: string): PathAliases => {
-    const found = read.get(config) ?? session.aliases(config);
-    read.set(config, found);
-    return found;
-  };
   const targets = (specifier: string, importer: string): readonly string[] | undefined => {
     const config = bare.test(specifier) ? configOf(importer) : undefined;
     if (config === undefined) return undefined;
-    return targetsOf(readOf(config), specifier);
+    const aliases = read.get(config) ?? session.aliases(config);
+    read.set(config, aliases);
+    return targetsOf(aliases, specifier);
   };
   const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
   return {
     targets,
     configOf,
-    besideBaseUrl(specifier, importer) {
-      const config = bare.test(specifier) ? configOf(importer) : undefined;
-      const { baseUrl, ...paths } = config === undefined ? { baseUrl: undefined } : readOf(config);
-      return baseUrl === undefined || !("paths" in paths) ? undefined : targetsOf(paths, specifier);
-    },
     forget() {
       configs.clear();
       read.clear();

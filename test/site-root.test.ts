@@ -115,28 +115,6 @@ describe("a stylesheet that `imports` of package.json names", () => {
   });
 });
 
-describe("`baseUrl` beside `paths`", () => {
-  test("`paths` lead from the folder of the config, as in TypeScript", async () => {
-    const root = site("base-url", {
-      "tsconfig.json": config({ baseUrl: "./base", paths: { "~/*": ["./src/*"] } }),
-      "src/part.tsx": counter("Part", "from the config"),
-      "base/src/part.tsx": counter("Part", "from baseUrl"),
-      "src/sheet.css": ".from-the-config { color: red; }\n",
-      "base/src/sheet.css": ".from-base-url { color: red; }\n",
-      "src/say.ts": 'export const say = (): string => "said by the config";\n',
-      "base/src/say.ts": 'export const say = (): string => "said by baseUrl";\n',
-      "src/pages/index.tsx": 'import "~/sheet.css";\nimport { Part } from "~/part";\nimport { say } from "~/say";\nfunction Own() {\n  let text = $state("");\n  return <p onClick={() => (text = say())}>{text}</p>;\n}\nexport default function Page() {\n  return <main><Part /><Own /></main>;\n}\n',
-    });
-    const { code, err } = await run(root, "build");
-    assert.equal(code, 0, err);
-    assert.match(page(root), /from the config/);
-    assert.match(styles(root) + page(root), /from-the-config/);
-    const scripts = readdirSync(join(root, "dist/_stato")).filter((name) => name.endsWith(".js")).map((name) => readFileSync(join(root, "dist/_stato", name), "utf8")).join("");
-    assert.match(scripts, /said by the config/);
-    assert.doesNotMatch(scripts + page(root), /baseUrl/);
-  });
-});
-
 describe("the config of a linked package", () => {
   test("counts in dev when one that it extends has changed", async () => {
     names.push("kit-config");
