@@ -573,6 +573,48 @@ A component may return the result of a call of a prop, `return render({ … })`.
 - It may read what the build knows around it, such as the props of the component it is written in, which it then captures ([8.8](#88-captures)). State of that component, a derived constant and a function that reads either is refused (`SS1900`): the function has a script of its own, which nothing there reaches. A row of a client list may write one too, that reads nothing around it but names of the module: what it would read of the row or the component is `SS1310`, because the browser makes that row and has one copy of what the function makes.
 - A component whose tag or call no use in the site gives a value is built all the same, so a library may hold one that its own pages do not use. A value that reaches it at render is the build error of a tag.
 
+#### An element given by the user of a component
+
+```tsx
+import { Slot } from "statosphere";
+
+export function Trigger({ render, children, ...props }: TriggerProps) {
+  const menu = $use(Menu);
+  return (
+    <Slot of={render ?? <button type="button" />} {...props} aria-expanded={menu.open} onClick={() => (menu.open = !menu.open)}>
+      {children}
+    </Slot>
+  );
+}
+
+<Trigger render={<a href="/menu" class="link" />}>Open</Trigger>
+<Trigger render={<Button variant="outline" />} disabled={busy}>Open</Trigger>
+```
+
+`<Slot of={render}>` writes the element that `render` holds, with the attributes, the handlers and the children that `<Slot>` has. It adds no element of its own. *Each rule of this part was decided by the coordinator on 2026-12-29 and is to be confirmed by the owner.*
+
+- **A given element is a tag and its props.** `render={<Button variant="outline" onClick={save} />}` means the tag `Button` ([above](#a-tag-given-by-the-user-of-a-component)) and two more props of `<Trigger>`, which only `<Slot>` reads. So state and handlers in the given element reach it by the rules of [8.12](#812-live-props) and [9.1](#91-handlers), through every component that passes `render` on, and in a row of a client list. The component that wrote the element does not bind it.
+- **What both have is merged.** "Own" is what the given element has, and "added" what `<Slot>` has:
+
+  | Name | Result |
+  | --- | --- |
+  | `class` | Both, own first, with a space between |
+  | `style` | Both, by property; own wins |
+  | A handler | Both run, own first. The added one does not run when `event.defaultPrevented` is then true |
+  | `children` | Own when the element has any, else added |
+  | Any other | Own; an own `undefined` gives way |
+
+  Classes are joined and nothing more: two that contradict each other both stand on the element. A component that is given `class` as a prop may settle that itself.
+- `of` takes an element, a function as in [the part above](#a-function-that-gives-the-root), which gets what `<Slot>` has as its object, or a choice by `??`, `||` or `? :` between these. What it chooses by is known in the build (`SS1900`).
+- **Nested**, `render={<Item render={<a href="/x" />} />}`, the inner `render` is one more prop of the element: `Item` gets it with the rest, and its own `<Slot>` writes the `<a>`.
+- Where nothing follows state and no handler is given, the page holds the element as if it had been written by hand, with no script and no attribute of the compiler. Else the element is the root of the component that has the `<Slot>`, or one it binds, as an element of its own is.
+- A given element has no `load`: write it on the component (`SS1900`).
+- A fragment, a text, a list, `null` or a call that gives JSX in `of` is refused where the compiler sees it (`SS1900`), and is else a build error. Both name the prop and the element to write. So is an element that reaches `<Slot>` by a way the compiler does not follow, if it or `<Slot>` has a handler or follows state.
+- A spread in the given element is an object of the build. A name in it that `<Slot>` binds to state is a build error at the spread, since the browser does not see the object.
+- `use` on both the element and `<Slot>` is a build error, because an element has one behaviour ([14](#14-behaviours-the-escape-hatch)).
+- A prop that reaches `of` is not also placed as `{render}` in the same component (`SS1900`), since there it would lack what is added.
+- The compiler does not make a control of an element that is none: `type`, `disabled`, `role`, and Enter and Space on an `<a>` or a `<span>` are for the component to add.
+
 **Tags held in a variable.** A JSX tag may be a name whose value is a host element's name:
 
 ```tsx
@@ -3120,6 +3162,7 @@ The owner asked for Milestone 15 on 2026-12-28, after a trial of the programming
 
 Decided on 2026-12-29, for the same library:
 
+- **A given element that takes more.** `render={<Button variant="outline" />}` and `render={<a href="/x" />}` are what the documentation of shadcn shows, and a component could only place such an element, not add to it. It is read as a tag and props, because state and handlers then use the channels that exist. The other two ways were to read it as a function, `(props) => <Button {...props} />`, which costs a script for each use and may read no state of the page, and to let the rest of the props through a context, which does nothing for a plain element ([7.1](#an-element-given-by-the-user-of-a-component)). *Decided by the coordinator on 2026-12-29, to be confirmed by the owner: the names `Slot` and `of`, the merge rules, the plain join of classes, `use` on both as an error, and the refusals.*
 - **A function that gives the root.** `render={(props) => <Button {...props} />}` is the main form of the `render` prop of Base UI, on which the library stands, and what it is called with follows state. It is read as the tag it stands for, so there is one set of rules, and nothing is sent that a tag would not send. The other way, HTML that the browser makes from the function, would need a second compiler of JSX in the browser. The function sees no state of the component around it, because it is started like any component, from the page ([7.1](#a-function-that-gives-the-root)).
 - **`undefined` in a capture.** `open?: boolean` is how every controlled part of such a library is typed, and `null` in its place would differ from the build, where a default and a test for `undefined` see `undefined`. An array around the value costs a few bytes, and only where the type asks for it. Leaving items out at the end of the list of captures would cost less there, but it says nothing about one in the middle ([8.8](#88-captures)).
 
