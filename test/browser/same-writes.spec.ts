@@ -147,3 +147,53 @@ test("a value that is missing at run time shows the element, though its type is 
     await visible("ul li", ["a", "b"]);
   });
 });
+
+const switches = `import type { Children } from "statosphere";
+const Flags = $context.live<{ on: Record<string, boolean> }>();
+const names = ["a", "b"];
+function Reader({ name }: { name: string }) {
+  const flags = $use(Flags);
+  return <p class="read" data-open={flags.on[name]} inert={flags.on[name]}>{name}</p>;
+}
+function Root({ children }: { children?: Children }) {
+  let on = $state<Record<string, boolean>>({});
+  let rows = $state([{ id: "a" }, { id: "b" }]);
+  return (
+    <div>
+      <button type="button" onClick={() => { on = { ...on, a: on.a !== true }; }}>Change</button>
+      <button type="button" onClick={() => { rows = [...rows, { id: "c" }]; }}>Add</button>
+      <p class="own a" data-open={on.a} inert={on.a}>a</p>
+      <p class="own b" data-open={on.b} inert={on.b}>b</p>
+      <ul>{names.map((name) => <li data-open={on[name]} inert={on[name]}>{name}</li>)}</ul>
+      <ol>{rows.map((row) => <li key={row.id} data-open={on[row.id]} inert={on[row.id]}>{row.id}</li>)}</ol>
+      <Flags.Provider value={{ on }}>{children}</Flags.Provider>
+    </div>
+  );
+}
+export default function Page() {
+  return <main><Root>{names.map((name) => <Reader name={name} />)}</Root></main>;
+}
+`;
+
+test("an attribute whose boolean is missing at run time stays off", async ({ page, request }) => {
+  await onSite("missing-switch", page, { "src/pages/index.tsx": switches }, async () => {
+    const html = await (await request.get(page.url())).text();
+    expect(html).not.toMatch(/<(?:p|li)[^>]*(?: data-open| inert)/);
+    const on = (attribute: string): Promise<string[]> => page.locator(`:is(p, li)[${attribute}]`).evaluateAll((all) => all.map((element) => element.textContent ?? ""));
+    const isOn = async (texts: string[]): Promise<void> => {
+      await expect.poll(() => on("data-open")).toEqual(texts);
+      expect(await on("inert")).toEqual(texts);
+    };
+    const change = page.getByRole("button", { name: "Change" });
+    await isOn([]);
+    await change.click();
+    await isOn(["a", "a", "a", "a"]);
+    await page.getByRole("button", { name: "Add" }).click();
+    await expect(page.locator("ol li")).toHaveText(["a", "b", "c"]);
+    await isOn(["a", "a", "a", "a"]);
+    await change.click();
+    await isOn([]);
+    await change.click();
+    await isOn(["a", "a", "a", "a"]);
+  });
+});

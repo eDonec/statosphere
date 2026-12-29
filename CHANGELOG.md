@@ -5,6 +5,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 ## Unreleased
 
 - A frame, an `<embed>`, an `<object>` or a video whose `src` or `data` follows state no longer loads again when the state changes and the address stays the same: `<iframe src={step > 3 ? "/b.html" : "/a.html"}>` loaded `/a.html` at every step.
+- Fixed: an attribute that is on or off, such as `data-open={flags[name]}` or `inert={flags[name]}`, turned on in the browser where its value was missing, although the page had it off. A key that a `Record<string, boolean>` lacks has the type `boolean`, so nothing said so.
 - A click in a large set of tabs, options or panels that share a context costs the browser less: Chromium gave every hidden part a new style, although only two had changed.
 
 ## 0.9.0 (2026-12-29)
