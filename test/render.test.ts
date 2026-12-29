@@ -965,6 +965,17 @@ describe("the value of a <select> and of a <textarea>", () => {
 });
 
 describe("$rows", () => {
+  test("a component that throws in the row template says where the list is and that the build renders a row without an item", async () => {
+    const thrown = new TypeError("Cannot read properties of null (reading 'slice')");
+    const broken = new Html(() => {
+      throw thrown;
+    });
+    const ctx = createContext(site);
+    const message =
+      "src/a.tsx:4:9: A row without an item could not be rendered: Cannot read properties of null (reading 'slice'). The build renders one such row for each list, which the browser copies for a new item, so what a component or a context in it reads must allow `null`, as in `items ?? []` or `user?.name`.";
+    await assert.rejects(async () => part($rows(ctx, "src/a.tsx", 1, 2, "x0", [], () => $row(1, new Html("<li></li>")), broken, [], false, "4:9")), { message, cause: thrown });
+  });
+
   const skeleton = new Html("<li data-r=\"x1\"></li>");
   const li = (item: { id: unknown; name?: string }): ReturnType<typeof $row> => $row(item.id, new Html(`<li a=">" data-r="x1"><b>${item.name ?? ""}</b></li>`));
   const rendered = async (items: readonly { id: unknown }[] | null | undefined, row: (item: { id: unknown }) => Row | Promise<Row> = li) => {
