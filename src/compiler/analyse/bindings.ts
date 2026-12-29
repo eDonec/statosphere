@@ -39,7 +39,7 @@ import { placeInFlush } from "./flush.ts";
 import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
-import { isHtml } from "./markers.ts";
+import { isHtml, sideAround } from "./markers.ts";
 import { listsIn } from "./rows.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape, TextPlace } from "./model.ts";
 import { isState, passedTo } from "./live-props.ts";
@@ -311,7 +311,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         found.element = placed?.element ?? expression;
         place = placed?.place;
       }
-      add(component, nodes, found, { kind: "text", ...(place !== undefined && { place, ...(component.late && found.inRow === undefined && { bare: true }) }) }, value, found.reads);
+      add(component, nodes, found, { kind: "text", ...(place !== undefined && { place, ...((sideAround(component, expression) !== undefined || (component.late && found.inRow === undefined)) && { bare: true }) }) }, value, found.reads);
     });
     nodes.push(...holdBindings(work, component));
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);
