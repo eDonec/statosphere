@@ -11,7 +11,11 @@ import {
   identifiersIn,
   isArrayLiteralExpression,
   isBindingElement,
+  isBinaryExpression,
   isCallExpression,
+  isConditionalExpression,
+  isElementAccessExpression,
+  isLiteralInitialiser,
   isIdentifier,
   isJsxAttribute,
   isJsxElementLike,
@@ -34,6 +38,7 @@ import {
   providedContext,
   runeOf,
   unwrap,
+  unwrapAll,
   valueImports,
   walk,
 } from "../ts/nodes.ts";
@@ -47,6 +52,7 @@ import type { Channel, ChannelField, Range, StateVariable } from "./model.ts";
 import type { Type } from "../ts/queries.ts";
 import { assignmentOf, computes, isCallee, readMask } from "./classify.ts";
 import { isFirstValue, readsSource } from "./first.ts";
+import { logical } from "./runs.ts";
 import { accessOf, isFirst, runeCalls } from "./state.ts";
 
 export type FieldWork = { -readonly [Key in keyof ChannelField]: ChannelField[Key] };
@@ -198,12 +204,21 @@ function hasMoving(component: ComponentWork, names: Names, value: Node): boolean
 }
 
 export const mayBeFresh = (work: Work): Node[] =>
-  liveComponents(work).flatMap((component) => component.syntax.provided.flatMap(({ value, field }) => (field.fresh === undefined && makes(value) && isWrittenField(work, component, field) ? [value] : [])));
+  liveComponents(work).flatMap((component) => component.syntax.provided.flatMap(({ value, field, kept }) => (field.fresh === undefined && kept !== true && isWrittenField(work, component, field) ? [value] : [])));
 
-const makes = (value: Node): boolean => {
-  const inner = unwrap(value);
-  return isObjectLiteralExpression(inner) || isArrayLiteralExpression(inner) || computes(inner);
-};
+// Whether each read gives the same value while nothing changes. In doubt it does not: the type then tells whether that matters.
+function isKept(component: ComponentWork, names: Names, value: Node): boolean {
+  const inner = unwrapAll(value);
+  if (isIdentifier(inner)) {
+    const own = names.get(inner)?.own;
+    const from = own?.kind === "derived" ? component.syntax.derivedCalls.get(own.derived)?.arguments[0] : undefined;
+    return from === undefined || computes(from) || isKept(component, names, from);
+  }
+  if (isPropertyAccessExpression(inner) || isElementAccessExpression(inner)) return isKept(component, names, inner.expression);
+  if (isConditionalExpression(inner)) return isKept(component, names, inner.whenTrue) && isKept(component, names, inner.whenFalse);
+  if (isBinaryExpression(inner) && logical.has(inner.operatorToken.kind)) return isKept(component, names, inner.left) && isKept(component, names, inner.right);
+  return isLiteralInitialiser(inner) && !isObjectLiteralExpression(inner) && !isArrayLiteralExpression(inner);
+}
 
 export function setFresh(work: Work, values: readonly Node[], types: ReadonlyMap<Node, Type>): void {
   for (const { syntax } of liveComponents(work)) {
@@ -237,7 +252,9 @@ export function settleProvided(work: Work, component: ComponentWork, names: Name
     else if (unnamed !== undefined) reportAt(work, ss1400, unnamed, channel.name, true);
   }
   // A handler reads the newest state when it is called, so only a function that a reader calls in a pass over the page has to follow.
-  for (const { value, field } of syntax.provided) {
+  for (const given of syntax.provided) {
+    const { value, field } = given;
+    given.kept = isKept(component, names, value);
     const isFunction = isFunctionValue(names, value);
     const isWritten = isWrittenField(work, component, field);
     if (!isFunction || isWritten) field.mask = readMask(component, names, value);

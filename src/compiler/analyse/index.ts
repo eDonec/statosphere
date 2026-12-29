@@ -182,6 +182,8 @@ export interface GivenSyntax {
 
 // A field of a provider's value that is no `$state`: the browser computes it when a consumer reads it.
 export interface ProvidedSyntax {
+  // Whether each read gives the same value while nothing changes.
+  kept?: boolean;
   value: Node;
   field: FieldWork;
 }

@@ -38,7 +38,7 @@ export function $ProgressValue($root) {
       (look ?? false) === false ? $root.removeAttribute("title") : $root.setAttribute("title", look === true ? "" : look);
     }
     if ($mask & 2) {
-      if (!$p0) $root.textContent = bar.value;
+      if (!$p0) ($root.childNodes[1] ? $root : $root.lastChild || $root).textContent = bar.value;
     }
   };
   $receive($root, ([$n0]) => {

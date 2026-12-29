@@ -51,7 +51,7 @@ export function $Trigger($root) {
       $root.setAttribute("data-size", menu.size);
     }
     if ($mask & 8) {
-      $root.textContent = menu.label;
+      ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = menu.label;
     }
   };
   $y0.add($flush);

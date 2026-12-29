@@ -57,6 +57,8 @@ export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
 
 export interface ServerEmit {
   skeleton?: boolean;
+  // The callbacks of the rows whose templates are being written, which have no item to read.
+  itemless?: readonly Node[];
   readonly file: string;
   readonly out: Splice;
   readonly helpers: Set<string>;

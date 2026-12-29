@@ -2,7 +2,7 @@ import { sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
 import { borrowsTemplate, hasInstances, listsIn } from "../analyse/rows.ts";
-import { isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
+import { contains, isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
 import { initialOf } from "../analyse/resource.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
@@ -11,6 +11,8 @@ import {
   type CallExpression,
   type ComponentFunction,
   componentFunctions,
+  declarationAround,
+  identifiersIn,
   isAwaitExpression,
   isBlock,
   isCallExpression,
@@ -34,6 +36,7 @@ import {
   isVariableStatement,
   openStatements,
   importsTestHelpers,
+  unwrap,
   unwrapAll,
   walk,
 } from "../ts/nodes.ts";
@@ -551,9 +554,19 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     else run();
   };
 
+  const readsItem = (value: Node): boolean => {
+    const callbacks = e.itemless ?? [];
+    if (callbacks.length === 0 || isFunctionLikeDeclaration(unwrap(value))) return false;
+    return identifiersIn(value).some((id) => {
+      const declared = declarationAround(id);
+      return declared !== undefined && callbacks.some((callback) => contains(callback, declared)) && !contains(value, declared);
+    });
+  };
+
   const bindingInBranch = (node: Node): (() => void) | undefined => {
     if (live?.isBinding(node) !== true) return undefined;
-    const called = live.calledAt(node);
+    const isItemless = readsItem(node);
+    const called = isItemless ? undefined : live.calledAt(node);
     if (called === true) return undefined;
     const wanted = called === undefined ? "" : ` || ${called}`;
     const guard = guardOf(e, node);
