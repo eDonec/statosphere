@@ -114,10 +114,10 @@ function measure(ctx: RenderContext, file: string, at: number, json: string): vo
   if (bytes > warnFrom) reportOnce(ctx, { code: ss3020.code, severity: ss3020.severity, file, start: at, end: at, message: ss3020.message(bytes), fix: ss3020.fix(bytes) });
 }
 
-const strategies: readonly unknown[] = ["visible", "idle", "interact"];
+const strategies: readonly unknown[] = ["eager", "visible", "idle", "interact"];
 
 export function $l(value: unknown, file: string, position: string): string | undefined {
-  if (value === undefined || value === "eager") return undefined;
+  if (value === undefined) return undefined;
   if (strategies.includes(value)) return value as string;
   const media = typeof value === "object" && value !== null && "media" in value ? value.media : undefined;
   if (typeof media === "string" && media.trim() !== "") return `media:${media}`;
@@ -129,8 +129,11 @@ export function $l(value: unknown, file: string, position: string): string | und
   );
 }
 
-export function rootAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number, isBehaviour = false): string {
-  const waits = isBehaviour ? waitsOf(ctx, true) : ownWaits(ctx);
+export function rootAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number): string {
+  return writtenRoot(ctx, id, json, load, file, at, ownWaits(ctx));
+}
+
+function writtenRoot(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number, waits: ReadonlySet<string>): string {
   stateOf(ctx).root(id, load, nameIn(ctx), file, waits.size > 0);
   const data = json === undefined ? "" : ` data-p="${escapeAttribute(json)}"`;
   if (json !== undefined) {
@@ -147,10 +150,11 @@ const behaviourText = (id: string, data: string | undefined, load: string | unde
 export function behaviourAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number, onRoot: boolean): string {
   const page = stateOf(ctx);
   page.behaviours.add(id);
-  if (!onRoot) return rootAttributes(ctx, id, json, load, file, at, true);
+  const start = load === "eager" ? undefined : load;
+  if (!onRoot) return writtenRoot(ctx, id, json, start, file, at, load === "eager" ? new Set() : waitsOf(ctx, true));
   page.shared = true;
-  page.root(id, load, nameIn(ctx), file, ownWaits(ctx).size > 0);
-  const written = behaviourText(id, json === undefined ? undefined : escapeAttribute(json), load === undefined ? undefined : escapeAttribute(load));
+  page.root(id, start, nameIn(ctx), file, ownWaits(ctx).size > 0);
+  const written = behaviourText(id, json === undefined ? undefined : escapeAttribute(json), start === undefined ? undefined : escapeAttribute(start));
   if (json !== undefined) {
     page.captured(id, json, written);
     measure(ctx, file, at, json);

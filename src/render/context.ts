@@ -220,8 +220,9 @@ export const outerOf = (ctx: RenderContext): Outer | undefined => frameOf(ctx).o
 
 export function enter(ctx: RenderContext, name: string, load: string | undefined, outer?: Outer, inRow = false): RenderContext {
   const { page, names, root, provided, template, waits } = frameOf(ctx);
-  if (load !== undefined) page.late = true;
-  return new Frame(page, { name, above: names }, root, provided, outer, template, outer === undefined ? undefined : waits, inRow);
+  const isEager = load === "eager" && outer === undefined;
+  if (load !== undefined && load !== "eager") page.late = true;
+  return new Frame(page, { name, above: names }, isEager ? undefined : root, provided, outer, template, outer === undefined ? undefined : waits, inRow);
 }
 
 function provide(ctx: RenderContext, given: Omit<Provided, "above">): RenderContext {

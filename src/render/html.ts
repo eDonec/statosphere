@@ -136,10 +136,11 @@ export function $k(tag: unknown, props: object, load?: string, own?: string | Ou
   if (typeof tag !== "function") throw new Error(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
   return (at, out) => {
     const outer = typeof own === "object" ? own : undefined;
+    const start = load === "eager" ? undefined : load;
     const ctx = enter(at, tag.name, load, outer, own === "");
     const all = stateOf(at).late ? given(props, at) : props;
     // A component with nothing live in this usage tells by `own` that a parent needs it, so the space stands for one.
-    const part = $t((tag as Component)(all, ctx, load, typeof own === "object" ? " " : own, sent ?? (fed && true)));
+    const part = $t((tag as Component)(all, ctx, start, typeof own === "object" ? " " : own, sent ?? (fed && true)));
     add(outer === undefined ? part : map(part, (html) => outer.place(html, tag.name)), ctx, out);
   };
 }

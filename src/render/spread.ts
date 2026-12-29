@@ -45,7 +45,7 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     }
     text += isUrlAttribute(lower, tag) ? $u(lower, value, ctx, file, start, tag) : $a(name, value);
   }
-  if (behaviour === undefined && own?.load !== undefined) {
+  if (behaviour === undefined && own?.load !== undefined && own.load !== "eager") {
     const at = own?.loadAt ?? start;
     reportOnce(ctx, { code: ss1210.code, severity: ss1210.severity, file, start: at, end: at, message: ss1210.message(tag, "spread"), fix: ss1210.fix(tag, "spread") });
   }
