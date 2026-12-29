@@ -9,6 +9,7 @@ import {
   isPropertyAccessExpression,
   isSourceFile,
   isSpreadElement,
+  isVariableDeclaration,
   type JsxTagged,
   jsxAttributeName,
   jsxTagName,
@@ -16,6 +17,7 @@ import {
   providedContext,
   runeOf,
   walk,
+  wrapped,
 } from "../ts/nodes.ts";
 import { contextId } from "./ids.ts";
 import { guarded, rangeOf, refuse, reportForm, type Work } from "./index.ts";
@@ -56,7 +58,8 @@ function readDeclaration(work: Work, call: CallExpression): void {
 }
 
 function checkUse(work: Work, call: CallExpression): void {
-  const declaration = declarationOf(call);
+  const { parent } = wrapped(call);
+  const declaration = isVariableDeclaration(parent) ? parent : undefined;
   const placed = declaration !== undefined && keyword(declaration) === "const" && work.components.some((component) => atTopLevel(component, declaration));
   const [context, second] = call.arguments;
   const named = context !== undefined && isIdentifier(context) ? context.text : "Name";

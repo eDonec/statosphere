@@ -21,6 +21,14 @@ const forms: Readonly<Record<string, readonly [read: string, first: string, next
   Wrapped: ['{(box as Size | null) ? box!.name + box!.label : "none"}', "as1", "as2", "none"],
 };
 const alone = Object.entries(forms).filter(([, [read]]) => !/^\{(box!|\(box as Size\)|\(box satis|\(\(box)/.test(read));
+const uses: Readonly<Record<string, readonly [use: string, read: string, first: string, next: string]>> = {
+  UseBang: ["const box = $use(Box)!;", "{box.name} {box.size}", "a 1", "a 2"],
+  UseCast: ["const box = $use(Box) as Size;", "{box.label}", "s1", "s2"],
+  UseParens: ["const box = ($use(Box))!;", "{box.at.x}{box.label}", "xs1", "xs2"],
+  UsePattern: ["const { label, name } = $use(Box)!;", "{name}{label}", "as1", "as2"],
+  UsePatternCast: ["const { size } = $use(Box) as Size;", "{size}", "1", "2"],
+  UseConstant: ["const box = $use(Box)!;\n  const twice = box.size * 2;", "{twice}", "2", "4"],
+};
 const names = Object.keys(forms);
 
 const files: Readonly<Record<string, string>> = {
@@ -37,6 +45,10 @@ ${names.map((name) => `export function ${name}() {
   let own = $state(5);
   return <p class="${name}"><span>${forms[name]?.[0]}</span><button type="button" onClick={() => (own += 1)}>{own}</button></p>;
 }`).join("\n")}
+${Object.entries(uses).map(([name, [use, read]]) => `export function ${name}() {
+  ${use}
+  return <p class="${name}"><span>${read}</span></p>;
+}`).join("\n")}
 export function Early() {
   const box = $use(Box);
   if (!box) return null;
@@ -51,11 +63,11 @@ export function Seen() {
   return <p>seen</p>;
 }
 `,
-  "src/components/app.tsx": `import { Early, Holder, Seen, ${names.join(", ")} } from "./box.tsx";
+  "src/components/app.tsx": `import { Early, Holder, Seen, ${[...names, ...Object.keys(uses)].join(", ")} } from "./box.tsx";
 export function App() {
   let size = $state(1);
   let rows = $state([1]);
-  return <div id="app"><Holder size={size}>${names.map((name) => `<${name} />`).join("")}<Early /><Seen /><ul>{rows.map((row) => <li key={row}><Choice /></li>)}</ul></Holder><button type="button" onClick={() => { size += 1; rows = [...rows, rows.length + 1]; }}>Grow</button></div>;
+  return <div id="app"><Holder size={size}>${[...names, ...Object.keys(uses)].map((name) => `<${name} />`).join("")}<Early /><Seen /><ul>{rows.map((row) => <li key={row}><Choice /></li>)}</ul></Holder><button type="button" onClick={() => { size += 1; rows = [...rows, rows.length + 1]; }}>Grow</button></div>;
 }
 `,
   "src/pages/index.tsx": `import { App } from "../components/app.tsx";
@@ -84,9 +96,11 @@ test("a reader follows a field behind `!`, a cast or parentheses, and may ask wh
   page.on("pageerror", ({ message }) => errors.push(message));
   await page.goto(server.url);
   const shown = (at: string, name: string) => page.locator(`${at} > .${name} > span`).textContent();
+  for (const [name, [, , first]] of Object.entries(uses)) expect(await shown(".holder", name), name).toBe(first);
   for (const [name, [, first]] of Object.entries(forms)) expect(await shown(".holder", name), name).toBe(first);
   await page.getByRole("button", { name: "Grow" }).click();
   for (const [name, [, , next]] of Object.entries(forms)) await expect(page.locator(`.holder > .${name} > span`), name).toHaveText(next);
+  for (const [name, [, , , next]] of Object.entries(uses)) await expect(page.locator(`.holder > .${name} > span`), name).toHaveText(next);
   await expect(page.locator(".holder > .early")).toHaveText("2");
   await expect(page.locator("html")).toHaveAttribute("data-box", "2");
   await expect(page.locator(".holder li span")).toHaveText(["s2", "s2"]);

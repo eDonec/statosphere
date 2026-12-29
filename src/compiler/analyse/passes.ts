@@ -343,7 +343,7 @@ function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of
     const declaration = declaring(name);
     if (declaration === parameter) return testOf(id, propOf(id, name));
     const variable = isVariableDeclaration(declaration) ? declaration : undefined;
-    const used = variable?.initializer === undefined ? undefined : unwrap(variable.initializer);
+    const used = variable?.initializer === undefined ? undefined : unwrapAll(variable.initializer);
     const context = used !== undefined && runeOf(used) === "$use" && isCallExpression(used) ? used.arguments[0] : undefined;
     if (variable !== undefined && context !== undefined && isIdentifier(context)) {
       const fields = isIdentifier(variable.name) ? (fieldRead(id) ?? []) : [fieldNamed(name, variable)];

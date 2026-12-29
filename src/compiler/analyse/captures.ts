@@ -47,6 +47,7 @@ import {
   type Statement,
   topLevelNames,
   unwrap,
+  unwrapAll,
   type VariableDeclaration,
   walk,
   runeOf,
@@ -1033,7 +1034,7 @@ function contextBehind(node: Node): string | undefined {
   const inner = unwrap(node);
   const id = isPropertyAccessExpression(inner) ? inner.expression : inner;
   const declaration = isIdentifier(id) ? declarationAround(id) : undefined;
-  const given = declaration !== undefined && isVariableDeclaration(declaration) && declaration.initializer !== undefined ? unwrap(declaration.initializer) : undefined;
+  const given = declaration !== undefined && isVariableDeclaration(declaration) && declaration.initializer !== undefined ? unwrapAll(declaration.initializer) : undefined;
   return given !== undefined && runeOf(given) === "$use" && isCallExpression(given) ? given.arguments[0]?.getText() : undefined;
 }
 

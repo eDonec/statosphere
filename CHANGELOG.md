@@ -4,6 +4,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
+- `$use(Box)!`, `$use(Box) as T` and a pattern on them, `const { size } = $use(Box)!`, are read as `$use(Box)`. They were `SS1900`.
 - A function with overloads, `function over(it: string): string;` and more above its body, may be called in the browser. The script had only the first signature, and stopped with "over is not defined".
 - A component that returns another component, `Menu({ label }) => <Group first={label} />`, hands it the first value in a row that the browser makes and in a side that was hidden. `$state(first)` stayed empty there.
 - A list whose callback chooses between two rows follows the state that the second one reads too. Its script stopped with "$e4 is not defined", or the build refused a component there.

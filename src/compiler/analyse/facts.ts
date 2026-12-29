@@ -193,9 +193,10 @@ export function consumedBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlyS
     if (argument === undefined || !isIdentifier(argument)) return undefined;
     const fields = found.get(argument.text) ?? new Set<string>();
     found.set(argument.text, fields);
-    const name = isVariableDeclaration(node.parent) ? node.parent.name : undefined;
+    const holder = wrapped(node).parent;
+    const name = isVariableDeclaration(holder) ? holder.name : undefined;
     if (name !== undefined && isIdentifier(name)) {
-      for (const id of identifiersIn(fn)) if (id !== name && id.text === name.text && declarationAround(id) === node.parent) for (const field of fieldRead(id) ?? ["?"]) fields.add(field);
+      for (const id of identifiersIn(fn)) if (id !== name && id.text === name.text && declarationAround(id) === holder) for (const field of fieldRead(id) ?? ["?"]) fields.add(field);
     } else for (const field of name === undefined ? ["*"] : patternFields(name)) fields.add(field);
     return undefined;
   });
@@ -208,7 +209,8 @@ export function writtenBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlySe
   walk(fn, (node) => {
     const [argument] = runeOf(node) === "$use" && isCallExpression(node) ? node.arguments : [];
     if (argument === undefined || !isIdentifier(argument)) return undefined;
-    const name = isVariableDeclaration(node.parent) ? node.parent.name : undefined;
+    const holder = wrapped(node).parent;
+    const name = isVariableDeclaration(holder) ? holder.name : undefined;
     const fields = found.get(argument.text) ?? new Set<string>();
     found.set(argument.text, fields);
     if (name === undefined) {
@@ -216,7 +218,7 @@ export function writtenBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlySe
       return undefined;
     }
     for (const id of identifiersIn(fn)) {
-      if (id.parent === name || id === name || (isBindingElement(id.parent) && id.parent.name === id) || declarationAround(id) !== node.parent || !isWritten(fn, id)) continue;
+      if (id.parent === name || id === name || (isBindingElement(id.parent) && id.parent.name === id) || declarationAround(id) !== holder || !isWritten(fn, id)) continue;
       const elements = isObjectBindingPattern(name) ? name.elements.filter((element) => element.name !== undefined && isIdentifier(element.name) && element.name.text === id.text) : undefined;
       for (const field of elements?.map(patternField) ?? fieldRead(id) ?? []) fields.add(field);
     }

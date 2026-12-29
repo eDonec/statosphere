@@ -315,7 +315,7 @@ export function refuseLateFirsts(work: Work): void {
           return found !== undefined;
         }
         const { name, initializer } = source;
-        const [context] = initializer === undefined ? [] : (unwrap(initializer) as CallExpression).arguments;
+        const [context] = initializer === undefined ? [] : (unwrapAll(initializer) as CallExpression).arguments;
         const fact = context !== undefined && isIdentifier(context) ? work.shared.get(context.text) : undefined;
         if (!isAway || fact?.kind !== "context") return false;
         const fields = isObjectBindingPattern(name) ? name.elements.filter((element) => element.name?.getText() === id.text).map(patternField) : (fieldRead(id) ?? []);
@@ -388,7 +388,7 @@ export function readConsumers(work: Work): void {
       const [argument] = node.arguments;
       const fact = argument !== undefined && isIdentifier(argument) ? work.shared.get(argument.text) : undefined;
       if (fact?.kind !== "context" || !fact.live) return undefined;
-      const declaration = node.parent;
+      const declaration = wrapped(node).parent;
       if (isFollowed(fact) && isVariableDeclaration(declaration) && isObjectBindingPattern(declaration.name)) {
         for (const element of declaration.name.elements) readPicked(work, component, (argument as Identifier).text, fact, element);
         return undefined;

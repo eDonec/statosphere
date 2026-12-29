@@ -1656,7 +1656,7 @@ export function Footer() {
 }
 ```
 
-- `$context<T>(fallback?)` is declared at module scope, as the whole initialiser of a `const`; so is `$context.live<T>()`. The provider is written `<Name.Provider value={…}>` and takes `value` and children only. `$use(Name)` is the whole initialiser of a `const` at the top level of a component.
+- `$context<T>(fallback?)` is declared at module scope, as the whole initialiser of a `const`; so is `$context.live<T>()`. The provider is written `<Name.Provider value={…}>` and takes `value` and children only. `$use(Name)` is the whole initialiser of a `const` at the top level of a component; `!`, `as`, `satisfies` and parentheses may stand around it, `$use(Name)!`, and change nothing.
 - The value is passed down during the build render through the hidden render context. Nothing reaches the browser.
 - The build renders from the top down. The expressions around a component call are evaluated where they are written, and the component itself is rendered when the HTML around it is written, so a provider's value reaches its children and the provider of a root layout reaches the page. A component whose `children` are never written does not render them, and children written twice are rendered twice, each with its own `$id`s.
 - `$use` with no provider above and no fallback fails the build with the component stack (`SS2050`).
