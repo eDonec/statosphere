@@ -67,7 +67,7 @@ import { editsOf, isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
 import { writtenBy, consumedBy, type ContextRead, type Fact, fieldPlace, fieldRead, handlerImports, isFunctionFact, livenessOf, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
 import { type Hand, type Held, type HeldValues, handsOf, heldBy, isHeldTag, type Named, propsNeeded } from "./forms.ts";
-import { controlHandlers, controlValues, type Feed, type Gift } from "./heard.ts";
+import { controlHandlers, controlValues, type Feed, type Gift, type LooseFeed } from "./heard.ts";
 import { links } from "./lists.ts";
 import { keepsInstance, rowRoot } from "./parts.ts";
 import { isWholeUse, takesUnnamed } from "./rows.ts";
@@ -224,6 +224,7 @@ export interface ModulePasses {
   traits: ReadonlyMap<string, Traits>;
   // What it writes outside every component, which may be placed anywhere.
   loose: readonly (Target | undefined)[];
+  looseFeeds: readonly LooseFeed[];
   // Whether a component of it may have an effect.
   effects: boolean;
   // The components it names other than as a tag, which are those a tag that holds a value may stand for.
@@ -503,6 +504,20 @@ const isControlTag = (tree: SourceFile, fn: ComponentFunction, opening: JsxTagge
   return found;
 };
 
+function giftsOf(opening: JsxTagged, control: boolean, fromOf: (value: Node | undefined, isHandler: boolean) => string[]): Gift[] {
+  return opening.attributes.properties.flatMap((property): Gift[] => {
+    if (isJsxSpreadAttribute(property)) {
+      const base = propsBase(property.expression);
+      return [{ name: "*", from: [], ...(base && { except: base.except }) }];
+    }
+    if (!isJsxAttribute(property)) return [];
+    const written = jsxAttributeName(property);
+    const name = control ? ([...controlValues, ...controlHandlers].find((each) => each.toLowerCase() === written.toLowerCase()) ?? written) : written;
+    if (isHostTag(opening) && name === written && ![...controlValues, ...controlHandlers].includes(name)) return [];
+    return [{ name, from: fromOf(attributeValue(property), isHandlerProp(name)) }];
+  });
+}
+
 function feedsOf(tree: SourceFile, fn: ComponentFunction): Feed[] {
   let origins: ReturnType<typeof originsIn> | undefined;
   const fromOf = (value: Node | undefined, isHandler: boolean): string[] => {
@@ -513,23 +528,11 @@ function feedsOf(tree: SourceFile, fn: ComponentFunction): Feed[] {
     return props.length === 0 || found.some(({ kind }) => kind !== "prop") ? [...props, ""] : props;
   };
   return jsxOpenings(fn).flatMap((opening): Feed[] => {
-    const { properties } = opening.attributes;
     const control = isControlTag(tree, fn, opening);
     if (!control && isHostTag(opening)) return [];
     const targets = targetsOf(tree, fn, opening);
     if (!control && targets.length === 0) return [];
-    const gifts = properties.flatMap((property): Gift[] => {
-      if (isJsxSpreadAttribute(property)) {
-        const base = propsBase(property.expression);
-        return [{ name: "*", from: [], ...(base && { except: base.except }) }];
-      }
-      if (!isJsxAttribute(property)) return [];
-      const written = jsxAttributeName(property);
-      const name = control ? ([...controlValues, ...controlHandlers].find((each) => each.toLowerCase() === written.toLowerCase()) ?? written) : written;
-      if (isHostTag(opening) && name === written && ![...controlValues, ...controlHandlers].includes(name)) return [];
-      return [{ name, from: fromOf(attributeValue(property), isHandlerProp(name)) }];
-    });
-    return [{ control, ...(control ? editsOf(opening) : { radio: false, typed: false }), row: rowsAround(fn, opening).length > 0, targets, gifts }];
+    return [{ control, ...(control ? editsOf(opening) : { radio: false, typed: false }), row: rowsAround(fn, opening).length > 0, targets, gifts: giftsOf(opening, control, fromOf) }];
   });
 }
 
@@ -823,6 +826,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
   const openings = new Map<ComponentFunction, JsxTagged[]>();
   const placing = new Map<ComponentFunction, JsxTagged[]>();
   const loose: (Target | undefined)[] = [];
+  const looseFeeds: LooseFeed[] = [];
   const held = new Map<string, Map<string, Held>>();
   const hands = new Map<string, Hand[]>();
   for (const opening of jsxOpenings(tree)) {
@@ -834,7 +838,9 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     if (handed.length > 0) hands.set(within, [...(hands.get(within) ?? []), ...handed]);
     if (fn !== undefined && isHeldTag(tree, opening)) held.set(within, (held.get(within) ?? new Map<string, Held>()).set(jsxTagName(opening), heldBy(tree, opening.tagName)));
     if (fn === undefined) {
-      loose.push(...targetsOf(tree, undefined, opening));
+      const targets = targetsOf(tree, undefined, opening);
+      loose.push(...targets);
+      looseFeeds.push({ targets, gifts: giftsOf(opening, false, () => [""]) });
       continue;
     }
     placing.set(fn as ComponentFunction, [...(placing.get(fn as ComponentFunction) ?? []), opening]);
@@ -902,7 +908,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { ...rootsOf(tree), components, leads: [...leads], calls, takes, tucks, slots, uses, traits, controls, feeds, provides, held, hands, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
+  return { ...rootsOf(tree), components, leads: [...leads], calls, takes, tucks, slots, uses, traits, controls, feeds, provides, held, hands, loose, looseFeeds, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
 }
 
 export type Find = (specifier: string, name: string, importer: string) => Fact | undefined;

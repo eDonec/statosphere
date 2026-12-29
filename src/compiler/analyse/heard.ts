@@ -20,6 +20,9 @@ export interface Feed {
   gifts: readonly Gift[];
 }
 
+// A tag outside every component, whose value and handler are no props.
+export type LooseFeed = Pick<Feed, "targets" | "gifts">;
+
 // How a component hears what a visitor did to a control in it, at any depth.
 export interface Heard {
   // Some use gives the control both a value and a handler.
@@ -94,8 +97,19 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
   };
   const used = new Set(feeds.flatMap(({ to }) => to));
   for (const key of needs.keys()) if (!used.has(key)) add(key, 0);
-  const loose = [...modules].flatMap(([file, module]) => module.loose.flatMap((target) => (target === undefined ? named : (targetOf(file, target) ?? []))));
-  for (const key of loose) if (needs.has(key)) add(key, 3);
+  // No component around it could run its handler.
+  const own: string[] = [];
+  for (const [file, { looseFeeds }] of modules) {
+    for (const { targets, gifts } of looseFeeds) {
+      for (const key of targets.flatMap((target) => (target === undefined ? named : (targetOf(file, target) ?? [])))) {
+        const { values, handlers } = needs.get(key) ?? {};
+        if (values === undefined || handlers === undefined) continue;
+        const shape = (flowOf(gifts, values).length > 0 ? 1 : 0) | (flowOf(gifts, handlers).length > 0 ? 2 : 0);
+        add(key, shape);
+        if (shape === 3 && flowOf(gifts, [...handlers].filter((name) => name !== "")).length > 0) own.push(key);
+      }
+    }
+  }
   for (let changed = true; changed; ) {
     changed = false;
     for (const { from, to, gifts } of feeds) {
@@ -130,10 +144,8 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
   const radios = spread(({ radio, gifts }) => (radio ? flowOf(gifts, ["checked"]) : []));
   const inputs = spread(({ gifts }) => flowOf(gifts, controlHandlers.filter((name) => name.startsWith("onInput"))));
   const changes = spread(({ typed, gifts }) => (typed ? flowOf(gifts, controlHandlers.filter((name) => name.startsWith("onChange"))) : []));
-  // One without a control has nothing that a handler could be run for.
-  const held = loose.filter((key) => needs.has(key));
-  const brings = new Set(held);
-  const hard = new Set(held);
+  const brings = new Set(own);
+  const hard = new Set(own);
   const inRows = new Set([...rowed, ...feeds.filter(({ row }) => row).map(({ from }) => from)]);
   for (let changed = true; changed; ) {
     changed = false;
@@ -155,15 +167,20 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
     const told = given(["onInput", "onInputCapture"], inputs);
     if (ticks.length > 0 || (typed.length > 0 && told.length === 0) || inRows.has(from)) hard.add(from);
   }
-  // A row that is compiled into its list has no imports, so the list has what the row would bring.
+  // A row that is compiled into its list has no imports, so the component with the list has what the row would bring, and no one between them.
+  const carries = new Set([...brings].filter((key) => rowed.has(key)));
   for (let changed = true; changed; ) {
     changed = false;
     for (const { from, to } of feeds) {
-      if ((brings.has(from) && hard.has(from)) || !to.some((key) => rowed.has(key) && brings.has(key))) continue;
-      brings.add(from);
-      hard.add(from);
+      if (!rowed.has(from) || carries.has(from) || !to.some((key) => carries.has(key))) continue;
+      carries.add(from);
       changed = true;
     }
+  }
+  for (const { from, to, row } of feeds) {
+    if (!row || !to.some((key) => carries.has(key))) continue;
+    brings.add(from);
+    hard.add(from);
   }
   // One that only hands a value on waits for its own giver, or the control behind it would wait for ever.
   const waiting = new Map([...written].filter(([key]) => shapes.get(key)?.has(3) === true));
