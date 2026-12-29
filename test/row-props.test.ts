@@ -90,3 +90,52 @@ test("a constant over a first value is refused in a row, with the reason", async
   assert.match(diagnostics[0]?.message ?? "", /`first` takes its first value in the browser, because the build may write `Kept` in a row or a hidden side/);
   assert.match(diagnostics[0]?.fix ?? "", /const big = \$derived\(first\.toUpperCase\(\)\);/);
 });
+
+describe("a live component around a static one that chooses what it gives", { concurrency: false }, () => {
+  const wrappers = `import type { Children } from "statosphere";
+export const Maybe = ({ show, children }: { show?: boolean; children?: Children }) => (show ? <div>{children}</div> : null);
+export const Early = ({ off, children }: { off?: boolean; children?: Children }) => {
+  if (off) return null;
+  return <div>{children}</div>;
+};
+export const Guard = ({ show, children }: { show?: boolean; children?: Children }) => show && <div>{children}</div>;
+export const Inside = ({ show, children }: { show?: boolean; children?: Children }) => <>{show ? <div>{children}</div> : null}</>;
+export const Handed = ({ show, children }: { show?: boolean; children?: Children }) => <Maybe show={show}>{children}</Maybe>;
+export const Tree = ({ depth, children }: { depth: number; children?: Children }) => (depth > 0 ? <Tree depth={depth - 1}>{children}</Tree> : <div>{children}</div>);
+export const Else = ({ children }: { children?: Children }) => children ?? <span>empty</span>;
+`;
+  const uses: Readonly<Record<string, [html: string, isOne: boolean]>> = {
+    Shown: ["<Maybe show>{label}</Maybe>", true],
+    Unknown: ['<Maybe show={label !== "y"}>{label}</Maybe>', false],
+    Hidden: ["<Maybe>{label}</Maybe>", false],
+    NotOff: ["<Early>{label}</Early>", true],
+    Off: ["<Early off>{label}</Early>", false],
+    Guarded: ["<Guard show>{label}</Guard>", true],
+    Unguarded: ["<Guard show={false}>{label}</Guard>", false],
+    InAFragment: ["<Inside show>{label}</Inside>", true],
+    HandedOn: ["<Handed show>{label}</Handed>", true],
+    HandedNone: ["<Handed>{label}</Handed>", false],
+    Recursive: ["<Tree depth={2}>{label}</Tree>", true],
+    Given: ["<Else><b>x</b></Else>", true],
+    Fallback: ["<Else />", true],
+  };
+  const files = (row: (name: string) => string): Record<string, string> => ({
+    "src/components/wrappers.tsx": wrappers,
+    "src/components/parts.tsx": `import { Early, Else, Guard, Handed, Inside, Maybe, Tree } from "./wrappers";\n${Object.entries(uses).map(([name, [html]]) => `export function ${name}({ label }: { label: string }) {\n  $effect(() => void (document.title = label));\n  return ${html};\n}`).join("\n")}\n`,
+    "src/pages/index.tsx": `import { ${Object.keys(uses).join(", ")} } from "../components/parts";\nfunction App() {\n  let items = $state([{ id: "a", text: "one" }]);\n  return <section><button type="button" onClick={() => (items = [...items, { id: "b", text: "two" }])}>x</button>${Object.keys(uses).map((name) => `<div class="${name}"><${name} label="x" /></div>${row(name)}`).join("")}</section>;\n}\nexport default () => <main><App /></main>;\n`,
+  });
+
+  test("shares its element where the use says which, and has a template where it does not", async () => {
+    const root = written("row-props-chosen", files(() => ""));
+    assert.deepEqual(await check(root), { code: 0, text: "" });
+    assert.deepEqual((await build({ root })).diagnostics, []);
+    const page = readFileSync(join(root, "dist", "index.html"), "utf8");
+    for (const [name, [, isOne]] of Object.entries(uses)) assert.equal(new RegExp(`<div class="${name}"><template data-c=`).test(page), !isOne, name);
+  });
+
+  test("may be the row itself where its element is sure", async () => {
+    const root = written("row-props-chosen-row", files((name) => (uses[name]?.[1] === true ? `<div>{items.map((item) => <${name} key={item.id} label={item.text} />)}</div>` : "")));
+    assert.deepEqual(await check(root), { code: 0, text: "" });
+    assert.deepEqual((await build({ root })).diagnostics, []);
+  });
+});

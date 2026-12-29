@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import { fieldPlace, isFunctionFact, makesLive, withMoves } from "./facts.ts";
-import type { Shape } from "./shapes.ts";
+import type { PropTest } from "./forms.ts";
+import type { Given, Shape } from "./shapes.ts";
 import { type Find, isFixedTest, isWhole, type LiveUse, type ModulePasses, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
@@ -31,6 +32,23 @@ export interface Place {
 export type Places = ReadonlyMap<string, Place>;
 
 const keyOf = (file: string, name: string): string => `${file}\n${name}`;
+
+// What a use says of a prop, or undefined where its text does not.
+type Known = (prop: string) => "yes" | "no" | "absent" | undefined;
+
+const knownIn = ({ props, open }: Given, outer: Known): Known => (prop) => {
+  const given = props.get(prop);
+  if (typeof given === "object") return outer(given.prop);
+  return given ?? (open ? undefined : "absent");
+};
+
+function meets({ prop, is, spare }: PropTest, known: Known): boolean | undefined {
+  const value = known(prop);
+  if (value === undefined || (value === "absent" && spare)) return undefined;
+  if (is === "yes") return value === "yes";
+  if (is === "no") return value !== "yes";
+  return (value === "absent") === (is === "absent");
+}
 
 const covers = (prop: string, given: string): boolean => prop === "*" || given === "*" || prop === given;
 
@@ -154,10 +172,15 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     return values === undefined ? [target] : values.flatMap((value) => ("file" in value ? [value] : []));
   };
   // Whether a result is one element that no component has marked. `held` tells it of what a use puts between the tags.
-  const isOne = (key: string, shape: Shape, nested: boolean, held: () => boolean, seen: readonly string[]): boolean => {
+  const isOne = (key: string, shape: Shape, nested: boolean, held: () => boolean, seen: readonly string[], known: Known): boolean => {
     const [file = "", name = ""] = key.split("\n");
     if (shape.kind === "none") return false;
-    if (shape.kind === "either") return shape.of.every((side) => isOne(key, side, nested, held, seen));
+    if (shape.kind === "either") return shape.of.every((side) => isOne(key, side, nested, held, seen, known));
+    if (shape.kind === "when") {
+      const found = shape.tests.map((test) => meets(test, known));
+      if (found.includes(false)) return !shape.guard;
+      return (!shape.guard || (found.length > 0 && found.every((one) => one === true))) && isOne(key, shape.shape, nested, held, seen, known);
+    }
     if (shape.kind === "children") return held();
     if (shape.kind === "one") return !isLiveKey(key) || (!shape.marked && !isMoving(file, name, { when: shape.reads }));
     return heldBy(file, name, shape.target).every((target) => {
@@ -165,7 +188,8 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
       if (to === undefined) return true;
       if (isLiveKey(to)) return !nested && !shape.nested;
       const [other = "", component = ""] = to.split("\n");
-      return !seen.includes(to) && (modules.get(other)?.shapes.get(component) ?? []).every((inner) => isOne(to, inner, nested || shape.nested, () => isOne(key, shape.holds, true, held, seen), [...seen, to]));
+      // One that returns itself ends at another of its results, which is looked at beside it.
+      return seen.includes(to) || (modules.get(other)?.shapes.get(component) ?? []).every((inner) => isOne(to, inner, nested || shape.nested, () => isOne(key, shape.holds, true, held, seen, known), [...seen, to], knownIn(shape.given, known)));
     });
   };
   const apart = new Map<string, readonly number[]>();
@@ -174,8 +198,8 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     for (const [name, found] of shapes) {
       const key = keyOf(file, name);
       if (!isLiveKey(key)) continue;
-      const components = found.filter((shape) => shape.kind === "component");
-      const unsure = components.filter((shape) => !isOne(key, shape, false, () => false, [key]));
+      const components = found.map((shape) => (shape.kind === "when" ? shape.shape : shape)).filter((shape) => shape.kind === "component");
+      const unsure = components.filter((shape) => !isOne(key, shape, false, () => false, [key], () => undefined));
       if (unsure.length === 0) continue;
       apart.set(key, unsure.map(({ at }) => at));
       shared.set(key, new Set(components.filter((shape) => !unsure.includes(shape)).flatMap(({ target }) => heldBy(file, name, target)).map((target) => targetOf(file, target))));
