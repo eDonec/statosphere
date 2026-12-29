@@ -10,6 +10,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A site opened through a link, or in a folder given by its short name on Windows (`RUNNER~1`), can use the components of a package. They were "not part of the project".
 - In dev, a change of a config that the `tsconfig.json` of a linked package extends counts at the next change.
 - `stato check` reports a spread that holds an attribute bound to state before it, `<p title={text} {...given}>`, where the object is written in the module. Only the build did.
+- Code in the browser can import a default export that is a value, `export default size` or `export default 7`, from a module that holds a component with a script. The build stopped with "No matching export".
 
 ## 0.8.1 (2026-12-29)
 
