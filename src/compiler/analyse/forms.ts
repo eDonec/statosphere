@@ -184,8 +184,9 @@ export interface PropTest {
   fallback?: string;
   // The code that reads the value of the prop, where a component asks for one that it hands on.
   read?: string;
+  // What it asks for is made of more than one prop, so `prop` is only a name for `read` and no use of the component settles it.
+  local?: boolean;
 }
-
 // The tests on the way to a place, and whether they are all that decides.
 export interface Tests {
   tests: readonly PropTest[];
@@ -195,7 +196,8 @@ export interface Tests {
 // A value as text: a literal as written in JSON, or `{}` for any other that counts as true.
 export function literalText(given: Node): string | undefined {
   const node = unwrapAll(given);
-  if (isStringLiteral(node)) return JSON.stringify(node.text);
+  // An entity in an attribute stands for another character than the text shows.
+  if (isStringLiteral(node)) return node.parent !== undefined && isJsxAttribute(node.parent) && node.text.includes("&") ? undefined : JSON.stringify(node.text);
   if (isNumericLiteral(node)) return String(Number(node.text));
   if (node.kind === SyntaxKind.TrueKeyword) return "true";
   if (node.kind === SyntaxKind.FalseKeyword) return "false";

@@ -177,16 +177,18 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   };
   type Found = { tests: readonly (PropTest & { of?: string })[]; sure: boolean; open?: boolean };
   // Puts what the component around a use has to be given in the place of what the use gives. `open` is a result that the text of the use leaves open.
-  const handedOn = (found: readonly Found[], to: string, key: string, given: Given): Found[] =>
+  // With `asks`, the component can ask for such a value itself, and what it cannot ask for is left to the finished page.
+  const handedOn = (found: readonly Found[], to: string, key: string, given: Given, asks = false): Found[] =>
     found.flatMap((result): Found[] => {
       const tests: Found["tests"][number][] = [];
       let { sure, open = false } = result;
       for (const test of result.tests) {
-        const own = test.of === to ? testIn(test, given) : test;
+        const made = test.of === to ? testIn(test, given) : test;
+        const own = typeof made === "object" && made.local === true && !asks ? "use" : made;
         if (own === false) return [];
         if (typeof own === "object") tests.push(test.of === to ? { ...own, of: key } : own);
         else if (own !== true) sure = false;
-        if (own === "use") open = true;
+        if (own === "use" && !asks) open = true;
       }
       return isPossible(tests) ? [{ tests, sure, open }] : [];
     });
@@ -229,9 +231,11 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   const canBe = (key: string, tests: readonly PropTest[], known: Known = () => undefined): boolean => tests.every((test) => meets(test, (prop) => known(prop) ?? knownOf(key)(prop)) !== false);
   const addSeveral = (key: string, { tests, sure }: Tests): void => {
     if (!canBe(key, tests) || !isPossible(tests)) return;
-    const named = new Map(tests.map(({ prop, is, value, spare, fallback }) => [[prop, is, value].join(), { prop, is, ...(value !== undefined && { value }), spare, ...(fallback !== undefined && { fallback }) }]));
+    const asked = tests.filter(({ local }) => local !== true);
+    const isSure = sure && asked.length === tests.length;
+    const named = new Map(asked.map(({ prop, is, value, spare, fallback }) => [[prop, is, value].join(), { prop, is, ...(value !== undefined && { value }), spare, ...(fallback !== undefined && { fallback }) }]));
     const found = several.get(key) ?? new Map<string, Tests>();
-    several.set(key, found.set([sure, ...[...named.keys()].sort()].join("\n"), { tests: [...named.values()], sure }));
+    several.set(key, found.set([isSure, ...[...named.keys()].sort()].join("\n"), { tests: [...named.values()], sure: isSure }));
   };
   const resultsOf = (key: string): readonly Shape[] => {
     const [file = "", name = ""] = key.split("\n");
@@ -292,7 +296,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
       for (const use of uses) {
         const { given } = use.shape;
         const reached = [...inner.values()].filter(({ tests }) => canBe(to, tests, knownIn(given, knownOf(key))));
-        const found = handedOn(reached.map(({ tests, sure }) => ({ tests: tests.map((test) => ({ ...test, of: to })), sure })), to, key, given);
+        const found = handedOn(reached.map(({ tests, sure }) => ({ tests: tests.map((test) => ({ ...test, of: to })), sure })), to, key, given, true);
         part(key, use, found, false);
       }
       if (uses.every(({ shape }) => isAlways(key, shape))) parted.add(`${key}\n${to}`);

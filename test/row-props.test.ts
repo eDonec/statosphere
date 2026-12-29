@@ -194,6 +194,69 @@ describe("a side whose component hands on to one that returns several elements o
   }
 });
 
+describe("a wrapper of one that returns several elements only where it is given a prop", { concurrency: false }, () => {
+  const press = `<button type="button" class="count" onClick={(event) => (event.currentTarget.textContent = "1")}>0</button>`;
+  const parts = `import type { Children } from "statosphere";
+type Props = { id?: string; label?: string; render?: JSX.Element; kind?: string; big?: boolean; children?: Children };
+const Two = ({ children }: { children?: Children }) => <><i>two</i>{children}</>;
+const pick = (given: JSX.Element | undefined) => given;
+export function Clicked({ id, label, render, children }: Props) {
+  return render ? <Two>${press}{render}{children}</Two> : <li id={id} title={label}>${press}{children}</li>;
+}
+export function Kind({ id, label, kind = "group", children }: Props) {
+  return kind === "group" ? <Two>${press}{children}</Two> : <li id={id} title={label}>${press}{children}</li>;
+}
+export const Entity = ({ id, label, kind, children }: Props) => (kind === "a&b" ? <Two>${press}{children}</Two> : <li id={id} title={label}>${press}{children}</li>);
+export const Called = ({ id, label, render, children }: Props) => <Clicked id={id} label={label} render={pick(render)}>{children}</Clicked>;
+export const Either = ({ id, label, render, big, children }: Props) => (big ? <Clicked id={id} label={label} render={render}>{children}</Clicked> : <Clicked id={id} label={label}>{children}</Clicked>);
+export const Split = ({ id, label, render, kind, big, children }: Props) => (big ? <Clicked id={id} label={label} render={render}>{children}</Clicked> : <Entity id={id} label={label} kind={kind}>{children}</Entity>);
+`;
+  const files = (name: string, given: string, beside = ""): Record<string, string> => ({
+    "src/components/parts.tsx": parts,
+    "src/components/app.tsx": `import { ${name} } from "./parts";
+export function App() {
+  let items = $state([{ id: "a" }]);
+  let shown = $state(true);
+  return <section><button type="button" onClick={() => { items = [...items, { id: "b" }]; shown = !shown; }}>x</button><ul>{items.map((item) => <${name} key={item.id} id={item.id} label={item.id}${given}>x</${name}>)}</ul><ol>{shown && <${name} label={items[0]?.id ?? ""}${given}>x</${name}>}</ol><div class="beside">${beside}</div></section>;
+}
+`,
+    "src/pages/index.tsx": 'import { App } from "../components/app";\nexport default () => <main><App /></main>;\n',
+  });
+
+  for (const [name, beside] of [["Called", ""], ["Either", "<Either big render={<b>r</b>}>s</Either>"], ["Split", '<Split big render={<b>r</b>}>s</Split><Split kind="a&amp;b">s</Split>']] as const) {
+    test(`builds where the use comes to one element: ${name}`, async () => {
+      const root = written("row-props-wrapper", files(name, "", beside));
+      assert.deepEqual(await check(root), { code: 0, text: "" });
+      assert.deepEqual((await build({ root })).diagnostics, []);
+      const page = readFileSync(join(root, "dist", "index.html"), "utf8");
+      assert.match(page, /<ul[^>]*><li id="a"/);
+      if (beside !== "") assert.match(page, /<div class="beside"><template data-c="\w+"><\/template><i>two<\/i><button[^>]*>0<\/button><b>r<\/b>s/, "a wrapper that is given no state starts nothing around the template of the other");
+    });
+  }
+
+  test("is not settled by an entity in the text of an attribute, so the finished page decides", async () => {
+    await assert.rejects(build({ root: written("row-props-entity", files("Entity", ' kind="a&amp;b"')) }), /The list of `<App>` has rows that are text, given by the component that is the row/);
+  });
+
+  test("asks a spread of other props for the one that decides", async () => {
+    const { "src/components/app.tsx": app = "", ...others } = files("Spread", "");
+    others["src/components/parts.tsx"] += "export function Spread({ render, big, children }: Props) {\n  const more = { big, render };\n  $effect(() => void document.title);\n  return <Clicked id=\"s\" {...{ big }} {...more}>{children}</Clicked>;\n}\n";
+    const root = written("row-props-spread", { ...others, "src/components/app.tsx": app.replace(/<ul>.*<\/ol>/, "<ol>{shown && <Spread>x</Spread>}</ol><p><Spread render={<b>r</b>}>y</Spread></p>") });
+    assert.deepEqual(await check(root), { code: 0, text: "" });
+    assert.deepEqual((await build({ root })).diagnostics, []);
+    const page = readFileSync(join(root, "dist", "index.html"), "utf8");
+    assert.match(page, /<ol><li id="s"/);
+    assert.match(page, /<p><template data-c=/);
+  });
+
+  for (const [given, message] of [["", /`<Kind>`, which is without `kind` here,/], [' kind="group"', /`<Kind>`, which is given `kind` here,/]] as const) {
+    test(`names the prop that has a default,${given || " not given"}`, async () => {
+      const { diagnostics } = await build({ root: written("row-props-default", files("Kind", given)) });
+      assert.ok(diagnostics.some(({ code, message: text }) => code === "SS1300" && message.test(text)), diagnostics.map(({ message: text }) => text).join("\n"));
+    });
+  }
+});
+
 describe("a component that chooses its result by any plain test of a prop", { concurrency: false }, () => {
   for (const [name, isBeside, handler] of [["alone", false, false], ["beside a use that comes to several elements", true, false], ["beside such a use with a handler", true, true]] as const) {
     test(`is a row and a side where its use comes to one element, ${name}`, async () => {
