@@ -5,6 +5,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 ## Unreleased
 
 - In Safari a click counts when a text under the pointer is written between the press and the release, as with a label that follows the press. A text that follows state was put in the page as a new node, and Safari sends no `click` when the old one is gone. It costs 15 bytes for a number and 46 for a string.
+- In Safari a click counts on a row whose texts are written between the press and the release, as on a day of a calendar that takes the focus at the press. The text was put in the page as a new node, and Safari sends no `click` when the old one is gone. The rows of a list in state were right already; now those of a list the build knows are too, and a component that takes its text from a prop that follows state. It costs such a component 15 bytes for a number and 46 for a string.
 
 ## 0.8.0 (2026-12-29)
 
