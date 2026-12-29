@@ -214,9 +214,9 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
       for (const type of ["pointerenter", "focusin", "touchstart"]) root.addEventListener(type, begin, { signal });
     } else if (load.startsWith("interact:")) {
       const page = root.ownerDocument;
-      const watched = (): Element => page.getElementById(load.slice("interact:".length)) ?? root;
-      for (const type of ["pointerenter", "focusin", "touchstart"]) page.addEventListener(type, ({ target }) => watched().contains(target as Node) && begin(), { signal, capture: true });
-      if (watched().matches(":hover,:focus-within")) begin();
+      const isUsed = (test: (watched: Element) => boolean): boolean => [root, page.getElementById(load.slice("interact:".length))].some((watched) => watched !== null && test(watched));
+      for (const type of ["pointerenter", "focusin", "touchstart"]) page.addEventListener(type, ({ target }) => isUsed((watched) => watched.contains(target as Node)) && begin(), { signal, capture: true });
+      if (isUsed((watched) => watched.matches(":hover,:focus-within"))) begin();
     } else {
       const query = window.matchMedia(load.slice("media:".length));
       const check = (): void => {

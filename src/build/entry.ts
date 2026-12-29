@@ -23,9 +23,9 @@ interface Forms {
 
 const touches = '"pointerenter","focusin","touchstart"';
 
-// Starts a root when the element `id` is used. The element is looked up at each event, because it may come later, and at the start it may be in use already.
+// Starts a root when it or the element `id` is used. The element is looked up at each event, because it may come later, and at the start it may be in use already.
 const byTrigger = (id: string, isGiven: string, start: string): string =>
-  `(n=>{const g=(w,b=document.getElementById(${id})||r)=>!n&&w(b)&&(n=1,${start});[${touches}].map(t=>document.addEventListener(t,e=>g(b=>b.contains(e.target)),1));${isGiven}&&g(b=>b.matches(":hover,:focus-within"))})()`;
+  `(n=>{const g=w=>!n&&[r,document.getElementById(${id})].some(b=>b&&w(b))&&(n=1,${start});[${touches}].map(t=>document.addEventListener(t,e=>g(b=>b.contains(e.target)),1));${isGiven}&&g(b=>b.matches(":hover,:focus-within"))})()`;
 
 const strategies: readonly { name: string; code(load: LoadConfig): string }[] = [
   {

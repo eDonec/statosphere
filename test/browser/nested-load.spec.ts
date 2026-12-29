@@ -110,7 +110,7 @@ function Select() {
   const id = $id();
   return <div><button type="button" id={id} class="trigger" popovertarget={id + "-list"}>Choose</button><div id={id + "-list"} class="list" popover="auto" use={popup} load={{ interact: id }}>list</div></div>;
 }
-export default () => <main><Select /><button type="button" id="other">Other</button><Count id="by" load={{ interact: "other" }} /><Count id="own" load="interact" /><p style="margin-top: 20rem">end</p></main>;
+export default () => <main><Select /><button type="button" id="other">Other</button><Count id="by" load={{ interact: "other" }} /><Count id="itself" load={{ interact: "other" }} /><Count id="own" load="interact" /><p style="margin-top: 20rem">end</p></main>;
 `,
   "src/lib/c.ts": 'export const c = (text: string): string => "c" + text;\n',
   "src/lib/b.ts": 'import { c } from "./c";\nexport const b = (text: string): string => "b" + c(text);\n',
@@ -264,6 +264,18 @@ for (const where of ["build", "dev"] as const) {
       await asleep(page, "#list");
       await page.locator("#later").hover();
       await started(page, "#list");
+    });
+
+    test("a part that is opened without its trigger starts when it is touched itself", async ({ page }) => {
+      await page.mouse.move(5, 600);
+      await open(page, "popup/");
+      await page.locator("#itself button").hover();
+      await started(page, "#itself");
+      await asleep(page, "#by");
+      await page.evaluate("document.querySelector('.list').showPopover()");
+      await expect(page.locator(".list")).not.toHaveAttribute("title");
+      await page.locator(".list").hover();
+      await expect(page.locator(".list")).toHaveAttribute("title", "open");
     });
 
     test("the first hover of a trigger in the same late component counts", async ({ page }) => {
