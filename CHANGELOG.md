@@ -5,7 +5,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 ## Unreleased
 
 - A frame, an `<embed>`, an `<object>` or a video whose `src` or `data` follows state no longer loads again when the state changes and the address stays the same: `<iframe src={step > 3 ? "/b.html" : "/a.html"}>` loaded `/a.html` at every step.
-- A click in a large set of tabs, options or panels that share a context or a store costs the browser less: Chromium gave every hidden part a new style, although only two had changed.
+- A click in a large set of tabs, options or panels that share a context costs the browser less: Chromium gave every hidden part a new style, although only two had changed.
 
 ## 0.9.0 (2026-12-29)
 

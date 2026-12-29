@@ -761,7 +761,7 @@ The statement is fixed by the attribute, the element and the shape of the expres
 
 | Attribute | Element | Shape | Statement |
 | --------- | ------- | ----- | --------- |
-| `hidden` on a looped element, or following a context or a store | HTML | `boolean` | `el.toggleAttribute("hidden", v)`, which costs the browser nothing where the value stays |
+| `hidden` on a looped element, or following a context | HTML | `boolean` | `el.toggleAttribute("hidden", v)`, which costs the browser nothing where the value stays |
 | `hidden` | HTML | any | `el.hidden = v` |
 | `disabled` | `button`, `input`, `select`, `textarea`, `fieldset`, `optgroup`, `option` | `boolean` | `el.disabled = v` |
 | `tabindex` | HTML | `number` | `el.tabIndex = v` |

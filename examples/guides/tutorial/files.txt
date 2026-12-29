@@ -5,7 +5,7 @@ dist/_stato/plant_finder-5WZ2MLAS.js
 dist/_stato/site-FKKYL7QS.css
 dist/_stato/want-button-P34X64FP.css
 dist/_stato/want_button-OFA3DY5J.js
-dist/_stato/wanted_count-H4JQBCRY.js
+dist/_stato/wanted_count-RV47QP3W.js
 dist/about/index.html
 dist/index.html
 dist/plants/cast-iron-plant/index.html

@@ -76,7 +76,7 @@ function isName(component: ComponentModel, source: string, { expression, held }:
 // Chromium gives an element a new style when `hidden` is set to what it is, so where one change writes it on many, it is toggled.
 function hiddenOfMany(component: ComponentModel, { element, target, shape, mask }: Binding): boolean {
   if (target.kind !== "property" || target.name !== "hidden" || shape !== "boolean") return false;
-  return elementOf(component, element)?.count === "many" || component.states.some(({ origin, bit }) => (origin === "context" || origin === "store") && (mask & (1 << bit)) !== 0);
+  return elementOf(component, element)?.count === "many" || component.states.some(({ origin, bit }) => origin === "context" && (mask & (1 << bit)) !== 0);
 }
 
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
