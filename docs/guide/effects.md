@@ -57,10 +57,10 @@ export function Player({ src }: { src: string }) {
 
 ## Effects
 
-- `$effect(() => { … })` is a statement of the component body, with an inline function that is not `async`. It takes no list of dependencies (`SS1151`): what it reads, also through functions of the component, is what it follows.
-- It runs once at the start and after each change of what it reads. A returned function runs before the next run and when the component is hidden by a condition.
+- `$effect(() => { … })` is a statement of the component body, with an inline function that is not `async`. It takes no dependencies (`SS1151`): it follows what it reads, also through functions.
+- It runs once at the start and after each change of what it reads. A returned function runs before the next run and when a condition hides the component.
 - An effect that assigns state it also reads runs again. Make sure it stops.
-- For async work, call an `async` function inside it, or use `$resource`.
+- For async work, call an `async` function in it or use `$resource`.
 
 ## Refs
 
@@ -75,20 +75,20 @@ export function Player({ src }: { src: string }) {
 | Value | Loads |
 | --- | --- |
 | none | With the page |
-| `load="visible"` | When it comes near the screen. In a hidden tab, once that is shown |
+| `load="visible"` | When it comes near the screen. In a hidden tab, once shown |
 | `load="idle"` | When the browser is idle, after 2 seconds at the latest |
 | `load="interact"` | On the first hover, focus or touch |
 | `load={{ interact: id }}` | The same, on the element with that id too: the button of a popup, perhaps open by then: `root.matches(":popover-open")` |
 | `load={{ media: "(min-width: 60rem)" }}` | When the query matches |
 
-- **The first press gets slower.** A press before the script has come, a round trip or more, is lost. Write no `load` on what is pressed first.
-- What a component with `load` writes in its own markup waits for it, even if it has no script itself. An inner one may have a `load` of its own that counts from then on. With `load="eager"` it does not wait, and has no handler of the outer one until that has started.
+- **A press before the script has come is lost**, a click or a key, such as an arrow on a late menu's button. Write no `load` on what may be pressed at once, `"visible"` on what is reached by scrolling. `"interact"` loses the first click, unless HTML does the work (`popovertarget`).
+- What a component with `load` writes in its own markup waits for it. An inner one's own `load` counts from then on. With `load="eager"` it does not wait, and has no handler of the outer one until that has started.
 - What you give it as children, or as a prop with JSX, does not wait. A component that reads a live context waits for the one that provides it.
 - `load` on a component with no script is `SS1210`.
 
 ## Behaviours
 
-A `.client.ts` file is code for one element. It never runs at build time. Choose it over a component when the code has no state that the page shows: copying a text, starting a script of others on an element, a canvas, an analytics call. It ships less, and it may stand around any content.
+A `.client.ts` file is code for one element. It never runs at build time. Choose it over a component when the code has no state that the page shows: copying a text, a script of others, a canvas, an analytics call. It ships less, and it may stand around any content.
 
 ```ts src/behaviours/copy.client.ts
 export default (root: HTMLElement, props: { text: string }) => {
@@ -103,7 +103,7 @@ import copy from "../behaviours/copy.client";
 
 export function Share({ link }: { link: string }) {
   return (
-    <button type="button" use={copy.with({ text: link })} load="interact">
+    <button type="button" use={copy.with({ text: link })}>
       Copy the link
     </button>
   );
