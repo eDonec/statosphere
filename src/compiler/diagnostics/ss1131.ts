@@ -12,8 +12,9 @@ const ss1131 = {
     `Client code reads \`${chain}\`, whose type \`${type}\` cannot be written into the page as JSON.${inside(chain, path, inner)}\nCaptured values are serialised into the HTML and parsed back in the browser.`,
   fix: (chain: string, _type: string, path: string, inner: string | undefined, kind: "function" | "open" | undefined, context?: string) => {
     if (kind === "function" && context !== undefined) {
-      const [name = "", field = ""] = `${chain}${path}`.split(".");
-      return `Give what it makes as a field of its own, where \`<${context}.Provider>\` stands, \`value={{ text: ${field}(…) }}\`, and read \`${name}.text\` here. A reader in the browser can call a function of the provider only where that function reads state.`;
+      const parts = `${chain}${path}`.split(".");
+      const [field = "", from] = [parts.at(-1), parts.length > 1 ? `${parts[0]}.` : ""];
+      return `Give what it makes as a field of its own, where \`<${context}.Provider>\` stands, \`value={{ text: ${field}(…) }}\`, and read \`${from}text\` here. A reader in the browser can call a function of the provider only where that function reads state.`;
     }
     if (inner === undefined) return `Pass less: leave \`${chain}${path}\` out, or give it a type of its own that ends, such as \`Pick<…>\` of what is shown.`;
     if (inner === "undefined") return `Give \`${chain}${path}\` a value in every case, such as \`""\` or \`null\`.`;

@@ -90,6 +90,14 @@ const cases: readonly (Advice & { page: string })[] = [
     applied: [meter("{ value, show, text: show(value) }", "bar.text").replace("const Bar", 'const show = (n: number): string => n + "%";\nconst Bar'), meter("{ value, show: (n) => n + unit, text: \"\" }", "bar.show(bar.value)", 'let unit = $state("%");', "onClick={() => (unit += \"%\")}")],
   },
   {
+    name: "a function of the provider that a reader takes out by its name",
+    code: "SS1131",
+    fix: /^Give what it makes as a field of its own, where `<Bar\.Provider>` stands, `value=\{\{ text: show\(…\) \}\}`, and read `text` here\. A reader in the browser/,
+    page: page("<Page />"),
+    refused: meter('{ value, show: (n) => n + "%", text: "" }', "show(value)").replace("const bar =", "const { show, value } ="),
+    applied: [meter("{ value, show, text: show(value) }", "text").replace("const bar =", "const { text } =").replace("const Bar", 'const show = (n: number): string => n + "%";\nconst Bar')],
+  },
+  {
     name: "a condition whose text may be nothing",
     code: "SS1900",
     fix: /^Make a text of it: `\{\(on \? label : undefined\) \?\? ""\}` where it can be empty,/,
