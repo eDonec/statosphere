@@ -114,8 +114,8 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       }),
     );
   const written = new Map<string, string>();
-  const own = new Map<string, ReadonlySet<string>>();
   const stray: string[] = [];
+  const own = new Map<string, ReadonlySet<string>>();
   const keep = (path: string, code: string, tree: SourceFile): string => {
     const key = `${path} (${written.size})`;
     if (code !== "") {

@@ -971,6 +971,7 @@ Terms are defined in `SPEC.md` section 3.
   A `<template>` is replaced whole too, and compared by `outerHTML`, because `isEqualNode` does not look at its content.
 - What follows the template of a rootless component is its instance, so the patcher replaces everything from the first such template of a parent when any of it differs, and `restoreStale` restarts all of `reachOf(root)`. `rootAround` finds the root around another one, also a template before it.
 - `$same` runs the binding on a shallow copy of the element and compares parsed styles, not the attribute, because the server writes `--a:1` where the browser writes `--a: 1;`.
+  It compares the declared values by name and not `cssText`: the `style` helper removes and sets the names that meet, so they stand behind the others. The order inside such a group shows in the values, `margin-top` before `margin` or after it, but not between a side of the page and the same side of the text (`margin-left`, `margin-inline-start`), which `style-order.spec.ts` holds.
   A comment put into the copy tells a text binding from the rest: writing `textContent` removes it.
   An expression that throws is left alone, because a build evaluates it only at the first flush.
 - A lazy root that has not attached sits in `waiting` with an `AbortController`, which `dispose` aborts; a trigger that fires during the import finds the signal aborted and does not attach.
