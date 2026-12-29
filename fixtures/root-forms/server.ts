@@ -1,4 +1,4 @@
-import { $a, $bare, $c, $e, $given, $h, $held, $k, $lost, $n, $named, $q, $s, $t, $u, $which, type RenderContext } from "statosphere/render";
+import { $a, $bare, $c, $e, $given, $h, $held, $k, $late, $lost, $n, $named, $q, $s, $t, $u, $which, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -6,12 +6,12 @@ type Rest = { children?: Children } & Omit<JSX.IntrinsicElements["button"], "chi
 
 function Button({ children, ...rest }: Rest, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  return $h("<button", $s("button", { type: "button", ...rest }, $ctx, $file, 214, "6:32", { root: $own !== undefined }), $own === undefined ? "" : $c($ctx, "dzeh", $file, [], [], $load), $own ?? "", ">", $t(children), "</button>");
+  return $h("<button", $s("button", { type: "button", ...rest }, $ctx, $file, 214, "6:32", { root: $own !== undefined, later: [$own === undefined ? $late($ctx, "dzeh", $load, $own) : $c($ctx, "dzeh", $file, [], [], $load), $own ?? ""].join("") }), ">", $t(children), "</button>");
 }
 
 function Badge({ render, children, ...props }: { render?: (props: { children?: Children }) => JSX.Element; children?: Children } & Omit<JSX.IntrinsicElements["span"], "children">, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  return render ? ($lost($own, $file, "10:19"), $h($k(Slot, { render: render, children: children }))) : $h("<span", $s("span", { ...props }, $ctx, $file, 496, "10:67", { root: $own !== undefined }), $own === undefined ? "" : $c($ctx, "ggst", $file, [], [], $load), $own ?? "", ">", $t(children), "</span>");
+  return render ? ($lost($own, $file, "10:19"), $h($k(Slot, { render: render, children: children }))) : $h("<span", $s("span", { ...props }, $ctx, $file, 496, "10:67", { root: $own !== undefined, later: [$own === undefined ? $late($ctx, "ggst", $load, $own) : $c($ctx, "ggst", $file, [], [], $load), $own ?? ""].join("") }), ">", $t(children), "</span>");
 }
 
 function Slot({ render, children }: { render: (props: { children?: Children }) => JSX.Element; children?: Children }, $ctx: RenderContext) {
@@ -22,7 +22,7 @@ function Slot({ render, children }: { render: (props: { children?: Children }) =
 function FieldError({ children, ...props }: { children?: Children } & Omit<JSX.IntrinsicElements["p"], "children">, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   if (!children) return $bare($own, null);
-  return $h("<p", $s("p", { role: "alert", ...props }, $ctx, $file, 863, "19:26", { root: $own !== undefined }), $own === undefined ? "" : $c($ctx, "kmmn", $file, [], [], $load), $own ?? "", ">", $t(children), "</p>");
+  return $h("<p", $s("p", { role: "alert", ...props }, $ctx, $file, 863, "19:26", { root: $own !== undefined, later: [$own === undefined ? $late($ctx, "kmmn", $load, $own) : $c($ctx, "kmmn", $file, [], [], $load), $own ?? ""].join("") }), ">", $t(children), "</p>");
 }
 
 function Press({ as, children, ...rest }: { as?: typeof Button | "a"; href?: string } & Rest, $ctx: RenderContext, $load?: string) {

@@ -185,6 +185,7 @@ export interface GivenSyntax {
 export interface ProvidedSyntax {
   // Whether each read gives the same value while nothing changes.
   kept?: boolean;
+  called?: boolean;
   value: Node;
   field: FieldWork;
 }
@@ -264,6 +265,7 @@ export interface ComponentWork {
   removable: boolean;
   nested: boolean;
   hosts: boolean;
+  mayHold: boolean;
   root: Range;
   rootHtml: boolean;
   states: StateVariable[];

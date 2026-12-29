@@ -1,21 +1,21 @@
-import { $a, $c, $d, $given, $h, $island, $k, $t, $w, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $given, $h, $island, $k, $late, $t, $w, type RenderContext } from "statosphere/render";
 import type { JSX } from "statosphere";
 const $file = "input.tsx";
 
 export function Field({ value, ...props }: { value?: string } & Omit<JSX.IntrinsicElements["input"], "value">, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  return $h("<input", $w("input", { ...props, value: undefined }, $ctx, $file, 170, "4:17", { root: $own !== undefined, later: $a("value", value) }, $own === undefined ? "" : $c($ctx, "bick", $file, [value ?? null], [65], $load), $own ?? ""));
+  return $h("<input", $w("input", { ...props, value: undefined }, $ctx, $file, 170, "4:17", { root: $own !== undefined, later: $a("value", value) }, $own === undefined ? $late($ctx, "bick", $load, $own) : $c($ctx, "bick", $file, [value ?? null], [65], $load), $own ?? ""));
 }
 
 export function Notes(props: JSX.IntrinsicElements["textarea"], $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  return $h("<textarea", $w("textarea", { ...props }, $ctx, $file, 287, "8:20", { root: $own !== undefined }, $own === undefined ? "" : $c($ctx, "pdof", $file, [props.value ?? null], [291], $load), $own ?? ""), "</textarea>");
+  return $h("<textarea", $w("textarea", { ...props }, $ctx, $file, 287, "8:20", { root: $own !== undefined }, $own === undefined ? $late($ctx, "pdof", $load, $own) : $c($ctx, "pdof", $file, [props.value ?? null], [291], $load), $own ?? ""), "</textarea>");
 }
 
 export function Choice({ children, ...props }: JSX.IntrinsicElements["select"], $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   return (
-    $h("<p", $own === undefined ? "" : $c($ctx, "pcnu", $file, [props.value ?? null], [424], $load, $data), $own ?? "", ">", $d($data, "<select", $w("select", { ...props }, $ctx, $file, 420, "14:15", { children: $h($t(children)) }, $own === undefined ? "" : " data-r=\"pcnu0\""), "</select>"), "</p>")
+    $h("<p", $own === undefined ? $late($ctx, "pcnu", $load, $own) : $c($ctx, "pcnu", $file, [props.value ?? null], [424], $load, $data), $own ?? "", ">", $d($data, "<select", $w("select", { ...props }, $ctx, $file, 420, "14:15", { children: $h($t(children)) }, $own === undefined ? "" : " data-r=\"pcnu0\""), "</select>"), "</p>")
   );
 }
 

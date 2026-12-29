@@ -13,8 +13,8 @@ import {
   isBindingElement,
   isBinaryExpression,
   isCallExpression,
+  isCalling,
   isConditionalExpression,
-  isElementAccessExpression,
   isLiteralInitialiser,
   isIdentifier,
   isJsxAttribute,
@@ -41,6 +41,7 @@ import {
   unwrapAll,
   valueImports,
   walk,
+  wrapped,
 } from "../ts/nodes.ts";
 import type { NameInfo, Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
@@ -50,7 +51,7 @@ import { failName, failNames } from "./failed.ts";
 import { type ComponentWork, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Channel, ChannelField, Range, StateVariable } from "./model.ts";
 import type { Type } from "../ts/queries.ts";
-import { assignmentOf, computes, isCallee, readMask } from "./classify.ts";
+import { assignmentOf, isCallee, readMask } from "./classify.ts";
 import { isFirstValue, readsSource } from "./first.ts";
 import { logical } from "./runs.ts";
 import { accessOf, isFirst, runeCalls } from "./state.ts";
@@ -156,7 +157,7 @@ function readProvider(work: Work, component: ComponentWork, names: Names, name: 
   }
   const attribute = findJsxAttribute(opening, "value");
   const value = attribute === undefined ? undefined : attributeValue(attribute);
-  const literal = value === undefined ? undefined : unwrap(value);
+  const literal = value === undefined ? undefined : unwrapAll(value);
   const channel = channelOf(component, "provider", name, contextId(work.input, fact), name, followedAt(fact));
   channel.around = opening.end <= (component.syntax.rootElement as Node).getStart();
   channel.literal = literal ?? opening.tagName;
@@ -206,25 +207,39 @@ function hasMoving(component: ComponentWork, names: Names, value: Node): boolean
 export const mayBeFresh = (work: Work): Node[] =>
   liveComponents(work).flatMap((component) => component.syntax.provided.flatMap(({ value, field, kept }) => (field.fresh === undefined && kept !== true && isWrittenField(work, component, field) ? [value] : [])));
 
-// Whether each read gives the same value while nothing changes. In doubt it does not: the type then tells whether that matters.
+// Whether it is proven that each read gives the same value while nothing changes. In doubt a call or an object is made once.
 function isKept(component: ComponentWork, names: Names, value: Node): boolean {
   const inner = unwrapAll(value);
-  if (isIdentifier(inner)) {
-    const own = names.get(inner)?.own;
-    const from = own?.kind === "derived" ? component.syntax.derivedCalls.get(own.derived)?.arguments[0] : undefined;
-    return from === undefined || computes(from) || isKept(component, names, from);
+  const own = names.get(inner)?.own;
+  if (own?.kind === "state") return own.state.origin !== "context";
+  if (own?.kind === "derived") {
+    const from = component.syntax.derivedCalls.get(own.derived)?.arguments[0];
+    return from !== undefined && own.derived.accessors.every((accessor) => accessor === "") && isKept(component, names, from);
   }
-  if (isPropertyAccessExpression(inner) || isElementAccessExpression(inner)) return isKept(component, names, inner.expression);
+  if (own !== undefined) return own.kind === "given";
+  if (isIdentifier(inner)) return true;
   if (isConditionalExpression(inner)) return isKept(component, names, inner.whenTrue) && isKept(component, names, inner.whenFalse);
   if (isBinaryExpression(inner) && logical.has(inner.operatorToken.kind)) return isKept(component, names, inner.left) && isKept(component, names, inner.right);
   return isLiteralInitialiser(inner) && !isObjectLiteralExpression(inner) && !isArrayLiteralExpression(inner);
 }
 
+// Whether reading it calls something, also in what a derived value that it reads is made from.
+function holdsCall(component: ComponentWork, names: Names, value: Node, seen: ReadonlySet<Node> = new Set()): boolean {
+  let found = false;
+  walk(value, (node) => {
+    const own = names.get(node)?.own;
+    const from = own?.kind === "derived" ? component.syntax.derivedCalls.get(own.derived)?.arguments[0] : undefined;
+    found ||= isCalling(node) || (from !== undefined && !seen.has(from) && holdsCall(component, names, from, new Set([...seen, from])));
+    return found ? false : undefined;
+  });
+  return found;
+}
+
 export function setFresh(work: Work, values: readonly Node[], types: ReadonlyMap<Node, Type>): void {
   for (const { syntax } of liveComponents(work)) {
-    for (const { value, field } of syntax.provided) {
+    for (const { value, field, called } of syntax.provided) {
       const type = values.includes(value) ? types.get(value) : undefined;
-      if (type !== undefined && !work.input.queries.plain(type)) field.fresh = "made";
+      if (type !== undefined && (called === true || !work.input.queries.plain(type))) field.fresh = "made";
     }
   }
 }
@@ -255,6 +270,7 @@ export function settleProvided(work: Work, component: ComponentWork, names: Name
   for (const given of syntax.provided) {
     const { value, field } = given;
     given.kept = isKept(component, names, value);
+    given.called = holdsCall(component, names, value);
     const isFunction = isFunctionValue(names, value);
     const isWritten = isWrittenField(work, component, field);
     if (!isFunction || isWritten) field.mask = readMask(component, names, value);
@@ -270,7 +286,7 @@ export function checkBuiltProvider(work: Work, component: ComponentWork, names: 
   const value = attributeValue(attribute);
   if (name === undefined || value === undefined || fact?.kind !== "context" || fact.live) return;
   const unread = fact.moves?.unread ?? new Set<string>();
-  const literal = unwrap(value);
+  const literal = unwrapAll(value);
   if (!isObjectLiteralExpression(literal) && unread.has("*")) return;
   const isUnread = (id: Node): boolean => isObjectLiteralExpression(literal) && literal.properties.some((entry) => entry.getStart() <= id.getStart() && id.end <= entry.end && unread.has(nameIn(entry)));
   const read = identifiersIn(value).find((id) => !isInJsx(id, value) && !isUnread(id) && (readMask(component, names, id) & ~firstMask(component)) !== 0);
@@ -448,7 +464,7 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       if (!store && consumed === undefined) return undefined;
       const context = consumed === undefined ? undefined : work.shared.get(consumed);
       const place = context === undefined ? undefined : followedAt(context);
-      const { parent } = node;
+      const { parent } = store ? node : wrapped(node);
       if (isVariableDeclaration(parent) && parent.name === node) return undefined;
       if (consumed !== undefined && context !== undefined && isPicked(info, component)) {
         if (isBindingElement(parent) && parent.name === node) return undefined;
@@ -460,7 +476,7 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       }
       // A field that no provider makes follow is a value of the build, as in a context that follows nothing.
       if (context !== undefined && isFollowed(context) && !makesLive(context, fieldRead(node))) return undefined;
-      if (!isPropertyAccessExpression(parent) || parent.expression !== node || parent.name.text === "$") {
+      if (!isPropertyAccessExpression(parent) || unwrapAll(parent.expression) !== node || parent.name.text === "$") {
         names.set(node, failName(info));
         refuse(
           work,

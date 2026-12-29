@@ -4,7 +4,7 @@ import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { print } from "../compiler/diagnostics/print.ts";
 import { createContext, type Finished, finish, RenderProblem, stateOf } from "../render/context.ts";
 import { $k, write } from "../render/html.ts";
-import { urlOfFile } from "../render/tokens.ts";
+import { isPlace, urlOfFile } from "../render/tokens.ts";
 
 export class RenderPageError extends Error {
   readonly code: string;
@@ -76,7 +76,7 @@ export function renderComponent<Props extends object>({ library, component, prop
       if (!Object.hasOwn(library.modules, file)) throw new Error(`The ${thing} holds a component of ${file}, which the library \`${library.package}\` does not list. Every component of a ${thing} comes from the library whose manifest is given.`);
     }
     for (const { id } of done.usage.components) {
-      if (Object.hasOwn(library.components, id)) continue;
+      if (isPlace(id) || Object.hasOwn(library.components, id)) continue;
       const { name, file } = page.components.get(id) ?? { name: id, file: "" };
       throw new Error(`The ${thing} holds the live component \`${name}\` of ${file}, which the library \`${library.package}\` does not list. Every live component and behaviour of a ${thing} comes from the library whose manifest is given.`);
     }

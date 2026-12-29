@@ -1,4 +1,4 @@
-import { $a, $c, $d, $get, $h, $island, $k, $maybe, $o, $p, $rests, $t, $x, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $get, $h, $island, $k, $late, $maybe, $o, $p, $rests, $t, $x, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 let made = 0;
 const next = (): string => `field-${made++}`;
@@ -10,7 +10,7 @@ function Field({ id, label }: { id?: string; label: string }, $ctx: RenderContex
   const own = id ?? next();
   const long = label.length > 3;
   return (
-    $h("<p", $a("data-long", long), $own === undefined ? "" : $c($ctx, "bick", $file, [$maybe(id)], [133], $load, $data), $own ?? "", ">", $d($data, "<label", $a("for", own), $own === undefined ? "" : " data-r=\"bick0\"", ">", $t(label), "</label><input", $a("id", own), $own === undefined ? "" : " data-r=\"bick1\"", ">"), "</p>")
+    $h("<p", $a("data-long", long), $own === undefined ? $late($ctx, "bick", $load, $own) : $c($ctx, "bick", $file, [$maybe(id)], [133], $load, $data), $own ?? "", ">", $d($data, "<label", $a("for", own), $own === undefined ? "" : " data-r=\"bick0\"", ">", $t(label), "</label><input", $a("id", own), $own === undefined ? "" : " data-r=\"bick1\"", ">"), "</p>")
   );
 }
 
