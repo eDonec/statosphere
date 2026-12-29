@@ -39,7 +39,9 @@ describe("what stands in a late component", () => {
       const entry = /<script type="module">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
       const first = [...entry.matchAll(/from"\/([^"]+)"/g)].map(([, path]) => path as string);
       const reach = (path: string): string[] => [path, ...[...read(path).matchAll(/from"\.\/([^"]+)"/g)].flatMap(([, next]) => reach(`_stato/${next}`))];
-      const later = Object.fromEntries([...entry.matchAll(/([a-z]{4}):"\/([^"]+)"/g)].map(([, , path]) => [/_stato\/(.*)-[^-]*$/.exec(path as string)?.[1] ?? "", [...new Set(reach(path as string))].map(read).join("\n")]));
+      const table: string[] = JSON.parse(/U=(\[[^\]]*\])/.exec(entry)?.[1] ?? "[]");
+      const late = [...entry.matchAll(/[a-z]{4}:(?:"(\/_stato[^"]+)"|\[(\d+))/g)].map(([, url, at]) => (url ?? table[Number(at)] ?? "").slice(1));
+      const later = Object.fromEntries(late.map((path) => [/_stato\/(.*)-[^-]*$/.exec(path)?.[1] ?? "", [...new Set(reach(path))].map(read).join("\n")]));
       return { entry, first: [...new Set(first.flatMap(reach))].map(read).join("\n"), later };
     };
     return { report, html: read("index.html"), ...files(read("index.html")) };
