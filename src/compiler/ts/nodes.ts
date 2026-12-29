@@ -662,12 +662,6 @@ export function givenNames(opening: JsxTagged): string[] {
   return isJsxElement(parent) && parent.openingElement === opening && significant(parent.children).length > 0 ? [...names, "children"] : names;
 }
 
-// Whether more than one thing stands between the tags.
-export function holdsSeveral(opening: JsxTagged): boolean {
-  const { parent } = opening;
-  return isJsxElement(parent) && parent.openingElement === opening && significant(parent.children).length > 1;
-}
-
 export function isLiveContextCall(call: CallExpression): boolean {
   return isPropertyAccessExpression(call.expression) && call.expression.name.text === "live";
 }

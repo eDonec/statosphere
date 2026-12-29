@@ -115,6 +115,8 @@ export interface ComponentModel {
   bare: readonly { range: Range; guard: boolean; empty: boolean }[];
   // It returns a provider, so an empty template before its children is its root.
   rootless: boolean;
+  // It is static, and live only where it stands between a live component and the one that it returns.
+  link: boolean;
   // A live component returns this one, so its attach function also takes the object that links it to that one.
   inner: boolean;
   // The build may render it before its live props have a value.
@@ -459,7 +461,8 @@ export type BindingTarget =
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
   | { kind: "text"; edited?: true }
-  | { kind: "pass"; slot: number; text: string | undefined }
+  // `hidden` is the slot that takes what the element has: a projection sets it on its row.
+  | { kind: "pass"; slot: number; text: string | undefined; hidden?: number }
   | { kind: "part"; prop: string | undefined };
 
 export type Shape = "string" | "number" | "boolean" | "general";

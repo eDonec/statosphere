@@ -225,6 +225,8 @@ export interface ComponentSyntax {
   returns: ReturnStatement[];
   returned: Node | undefined;
   rootElement: HostElement | undefined;
+  // It has a template of its own only for what a static component gives back.
+  apart: boolean;
   initials: Map<StateVariable, Node>;
   // States whose first value may be worked out in the browser, once a parent has given what it reads.
   waiting: Set<StateVariable>;
@@ -238,6 +240,8 @@ export interface ComponentSyntax {
   lifecycle: LifecycleSyntax[];
   bindings: BindingSyntax[];
   passes: PassedSyntax[];
+  // The rows of a projection whose component may set `hidden` too.
+  hiding: Set<Node>;
   handlerFor: Map<Handler, HandlerOrigin>;
   bindingFor: Map<Binding, BindingOrigin>;
   captureNodes: Map<Capture, Node>;
@@ -295,6 +299,7 @@ export interface ComponentWork {
   passive: boolean;
   core: Core | undefined;
   rootless: boolean;
+  link: boolean;
   inner: boolean;
   late: boolean;
   deep: boolean;

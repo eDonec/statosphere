@@ -27,7 +27,6 @@ import {
   type JsxTagged,
   type Node,
   type ReturnStatement,
-  holdsSeveral,
   rootLeaves,
   openingOf,
   isHostTag,
@@ -67,7 +66,7 @@ export function ownNodes(fn: ComponentFunction, visit: (node: Node) => boolean |
 export const placeOf = (work: Work, fn: ComponentFunction): Place | undefined => work.input.places?.get(functionNameOf(fn) ?? "default");
 
 function isLive(work: Work, fn: ComponentFunction): boolean {
-  let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn) || placeOf(work, fn)?.linked === true;
+  let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn);
   ownNodes(fn, (node) => {
     if (live) return false;
     if (isLiveNode(node, (opening) => isHostElement(work.tags, opening), work.functions)) live = true;
@@ -99,6 +98,7 @@ function emptySyntax(): ComponentSyntax {
     returns: [],
     returned: undefined,
     rootElement: undefined,
+    apart: false,
     initials: new Map(),
     waiting: new Set(),
     derivedCalls: new Map(),
@@ -111,6 +111,7 @@ function emptySyntax(): ComponentSyntax {
     lifecycle: [],
     bindings: [],
     passes: [],
+    hiding: new Set(),
     handlerFor: new Map(),
     bindingFor: new Map(),
     captureNodes: new Map(),
@@ -222,8 +223,9 @@ function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): vo
     work.failed.tags.add(opening.getStart());
     return;
   }
-  if (fact.rootless || (fact.hollow && holdsSeveral(opening))) {
+  if (fact.rootless || placeOf(work, component.fn)?.apart.includes(opening.getStart()) === true) {
     setRootless(component, opening);
+    component.syntax.apart = !fact.rootless;
     return;
   }
   const load = findJsxAttribute(opening, "load");
@@ -245,11 +247,14 @@ export function findComponents(work: Work): void {
   const { tree, pageModule, part } = work.input;
   walk(tree, (node) => {
     if (!isComponentFunction(node, { pageModule })) return undefined;
+    const isOwnLive = part === undefined && isLive(work, node);
+    const isLink = part === undefined && !isOwnLive && placeOf(work, node)?.linked === true;
     const component: ComponentWork = {
       name: functionNameOf(node) ?? "default",
       exportName: exportNameOf(node),
       fn: node,
-      live: part === undefined ? isLive(work, node) : (functionNameOf(node) ?? "default") === part,
+      live: part === undefined ? isOwnLive || isLink : (functionNameOf(node) ?? "default") === part,
+      link: isLink,
       id: "",
       island: "never",
       dev: part === undefined && (work.input.dev ?? false),

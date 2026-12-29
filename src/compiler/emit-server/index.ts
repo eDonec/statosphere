@@ -467,6 +467,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     return undefined;
   };
 
+  const writeLate = (argument: Node, name: Node, late: string): void => {
+    out.insert(`${late} ? `);
+    emitNode(argument);
+    out.insert(` : ${isIdentifier(name) ? "null" : "[]"}`);
+  };
+
   const emitFirst = (argument: Node): void => {
     const waits = input.model?.components.some(({ starts }) => starts.some(({ initialiser }) => isAt(argument, initialiser))) === true;
     if (waits) out.insert("$got ? ");
@@ -512,12 +518,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       const argument = node.arguments[0];
       const late = argument === undefined || rune !== "$derived" ? undefined : lateDerived(argument);
       if (argument !== undefined && late !== undefined) {
-        const empty = isVariableDeclaration(node.parent) && isIdentifier(node.parent.name) ? "null" : "[]";
-        return () => {
-          out.insert(`${late} ? `);
-          emitNode(argument);
-          out.insert(` : ${empty}`);
-        };
+        return () => writeLate(argument, isVariableDeclaration(node.parent) ? node.parent.name : node, late);
       }
       return () => (argument === undefined ? out.insert("undefined") : emitFirst(argument));
     }
@@ -657,6 +658,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
         if (built.contexts.length > 0) e.helpers.add("$rests");
         out.insert(` : $both($ctx, $file, ${node.getStart()}, ${node.end}, ${literal(built.prop)}, ${literal(built.given.join("`, `"))}))`);
       };
+    }
+    const { parent } = node;
+    const late = parent !== undefined && isVariableDeclaration(parent) && parent.initializer === node ? lateDerived(node) : undefined;
+    if (parent !== undefined && isVariableDeclaration(parent) && late !== undefined) {
+      const run = once(node, () => writeLate(node, parent.name, late));
+      if (run !== undefined) return run;
     }
     const forms = picked.get(node.getStart());
     if (forms !== undefined && isAt(node, (forms[0] as ComponentModel).root)) {

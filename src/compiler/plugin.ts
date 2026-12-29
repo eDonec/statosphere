@@ -501,7 +501,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const reached = new Set([file, ...imports]);
       const placed = [...places].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { inner, linked, late, deep, holds, hideable, rootless, rowed, ends, ids, controls, behind, calls }]) => [component, inner, linked, late, deep, holds, hideable, rootless, rowed, ends, ids, [...behind].sort(([a], [b]) => (a < b ? -1 : 1)), [...calls].sort(), ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, controls, behind, calls }]) => [component, inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, [...behind].sort(([a], [b]) => (a < b ? -1 : 1)), [...calls].sort(), ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
       });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);

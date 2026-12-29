@@ -63,9 +63,10 @@ import type { TagValues } from "./index.ts";
 import type { Place } from "./places.ts";
 import { namesFromReact } from "./react.ts";
 
-export function splitFollowed(followed: ReadonlyMap<string, Follow> | undefined): { live: string[]; handlers: string[] } {
+export function splitFollowed(followed: ReadonlyMap<string, Follow> | undefined): { live: string[]; handlers: string[]; hidden?: string } {
   const named = (wanted: boolean): string[] => [...(followed ?? [])].flatMap(([prop, { handler }]) => (handler === wanted ? [prop] : []));
-  return { live: named(false), handlers: named(true) };
+  const hidden = followed?.get("hidden");
+  return { live: named(false), handlers: named(true), ...(hidden?.handler === false && { hidden: hidden.place }) };
 }
 
 export type Liveness = "live" | "static" | "unknown";
@@ -74,6 +75,8 @@ export interface ComponentFact {
   kind: "component";
   liveness: Liveness;
   live: readonly string[];
+  // The use that gives it a `hidden` from state.
+  hidden?: string;
   handlers: readonly string[];
   file: string;
   name: string;
@@ -84,7 +87,6 @@ export interface ComponentFact {
   // The props that hold a function which the build calls, there or in a component that is handed it.
   calls: readonly string[];
   rootless: boolean;
-  hollow: boolean;
   // How many forms it has, where it chooses its root in the build.
   forms?: number;
   // What a row that holds it whole has to do for it.
@@ -126,7 +128,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type OwnComponent = Omit<ComponentFact, "calls" | "file" | "live" | "handlers" | "late" | "rootless" | "hollow" | "forms" | "ends" | "ids"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
+type OwnComponent = Omit<ComponentFact, "calls" | "file" | "live" | "handlers" | "late" | "rootless" | "forms" | "ends" | "ids"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
 
 type Own = RefusedFact | FunctionFact | OwnComponent | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
@@ -461,14 +463,15 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
     if (fact?.kind !== "component") return fact;
     const { kind, uses, name: declared } = fact;
     const place = placeOf?.(from, declared);
-    const { live, handlers } = splitFollowed(followedOf(from, declared));
+    const passed = splitFollowed(followedOf(from, declared));
+    const { live, handlers } = passed;
     const forms = fact.leaves === undefined ? 1 : formsOf(fact.leaves.map((tags) => ({ leaf: undefined, tags })), tagsOf?.(from, declared)).length;
     const reads = (matches: (fact: Fact | undefined, local: string) => boolean) => ({ local, specifier, name: imported }: NamedImport): boolean => {
       const target = fileOf(specifier, from);
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact, local);
     };
     const shared = fact.shared || fact.contexts.some(({ name, fields }) => fields.some((field) => fieldPlace(movesOf?.(from, name), field) !== undefined)) || uses.some(reads((read, local) => makesLive(read, fact.consumes.get(local))));
-    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), rootless: place?.rootless === true, hollow: place?.hollow === true, ends: place?.ends === true, ids: place?.ids === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
+    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), rootless: place?.rootless === true, ends: place?.ends === true, ids: place?.ids === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);

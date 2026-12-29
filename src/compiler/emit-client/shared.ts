@@ -231,7 +231,7 @@ export const passesDown = (component: ComponentModel): boolean => component.give
 const readsLater = ({ handlers, gives }: ComponentModel): boolean => handlers.some(({ source }) => source.kind !== "given") || gives.some(({ source }) => source.kind === "expression");
 
 export function receivesInPlace(component: ComponentModel): boolean {
-  return component.passive && component.channels.length === 0 && !readsLater(component) && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
+  return component.passive && component.channels.length === 0 && !readsLater(component) && component.conditionals.every(({ each }) => each === "one") && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
 }
 
 // JSON has no `undefined`, which the default of a prop needs.

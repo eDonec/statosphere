@@ -53,11 +53,13 @@ export function writeValue(out: Splice, component: ComponentModel, source: strin
 
 export function writePush(out: Splice, component: ComponentModel, source: string, group: readonly Binding[], el: string, depth: string): void {
   const slots = new Map(group.flatMap((binding) => (binding.target.kind === "pass" ? [[binding.target.slot, { binding, text: binding.target.text }] as const] : [])));
+  const hidden = group.reduce<number>((all, { target }) => Math.max(all, target.kind === "pass" ? (target.hidden ?? -1) : -1), -1);
   out.insert(`${depth}$push(${el}, [`);
-  for (let slot = 0; slot <= Math.max(...slots.keys()); slot += 1) {
+  for (let slot = 0; slot <= Math.max(hidden, ...slots.keys()); slot += 1) {
     if (slot > 0) out.insert(", ");
     const given = slots.get(slot);
-    if (given === undefined) out.insert("void 0");
+    if (slot === hidden) out.insert(`${el}.hidden`);
+    else if (given === undefined) out.insert("void 0");
     else if (given.text !== undefined) out.insert(given.text);
     else if (given.binding.held !== undefined) out.insert(given.binding.held.local);
     else copyCode(out, component, source, given.binding.expression);

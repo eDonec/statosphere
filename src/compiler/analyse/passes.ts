@@ -11,7 +11,6 @@ import {
   entryOf,
   exportNameOfDeclaration,
   findJsxAttribute,
-  holdsSeveral,
   functionNameOf,
   givenNames,
   handlerIn,
@@ -71,9 +70,10 @@ import { type Hand, type Held, type HeldValues, handsOf, heldBy, isHeldTag, type
 import { links } from "./lists.ts";
 import { keepsInstance, rowRoot } from "./parts.ts";
 import { isWholeUse, takesUnnamed } from "./rows.ts";
+import { type Shape, shapesOf } from "./shapes.ts";
 
 // Where a value may come from: state of the component, one of its props, or a name another module exports.
-type Origin = { kind: "state"; fixed?: boolean } | { kind: "prop"; name: string; absence?: boolean } | { kind: "context"; name: string; fields?: readonly string[] } | { kind: "import"; specifier: string; name: string; fields?: readonly string[] };
+export type Origin = { kind: "state"; fixed?: boolean } | { kind: "prop"; name: string; absence?: boolean } | { kind: "context"; name: string; fields?: readonly string[] } | { kind: "import"; specifier: string; name: string; fields?: readonly string[] };
 
 // `held` is a tag of the component it is written in, whose values are chosen in the build.
 export type Target = Named | { held: string } | { file: string; name: string };
@@ -127,8 +127,6 @@ export interface Pass {
 // The components that are the whole result of another, and what tells whether that other one is live. `chosen` says that it has more than one.
 interface RootUse extends LiveUse {
   targets: readonly Target[];
-  // Those it returns with several things between the tags, which a provider with no element would leave without one root.
-  several: readonly Target[];
   chosen: boolean;
 }
 
@@ -229,6 +227,8 @@ export interface ModulePasses {
   slots: ReadonlyMap<string, readonly Slot[]>;
   roots: ReadonlyMap<string, RootUse>;
   lives: ReadonlyMap<string, LiveUse>;
+  // What each component may return.
+  shapes: ReadonlyMap<string, readonly Shape[]>;
   // What the text of each component says of its tags that are held in a name, and what each gives to such a tag of another. JSX outside every component is under "".
   held: ReadonlyMap<string, ReadonlyMap<string, Held>>;
   hands: ReadonlyMap<string, readonly Hand[]>;
@@ -594,16 +594,17 @@ function slotsOf(tree: SourceFile, fn: ComponentFunction, openings: readonly Jsx
   return found;
 }
 
-function rootsOf(tree: SourceFile): Pick<ModulePasses, "roots" | "rootless" | "lives"> {
+function rootsOf(tree: SourceFile): Pick<ModulePasses, "roots" | "rootless" | "lives" | "shapes"> {
   const roots = new Map<string, RootUse>();
   const rootless = new Map<string, LiveUse>();
   const lives = new Map<string, LiveUse>();
+  const shapes = new Map<string, readonly Shape[]>();
   const local = new Map(componentFunctions(tree));
   walk(tree, (node) => {
     if (isComponentFunction(node, { pageModule: true }) && ![...local.values()].includes(node)) local.set(functionNameOf(node) ?? "", node);
     return undefined;
   });
-  if (local.size === 0) return { roots, rootless, lives };
+  if (local.size === 0) return { roots, rootless, lives, shapes };
   const shared = sharedIn(tree);
   for (const [name, fn] of local) {
     const used = usedAsShared(fn, shared.candidates);
@@ -617,6 +618,7 @@ function rootsOf(tree: SourceFile): Pick<ModulePasses, "roots" | "rootless" | "l
     };
     const key = name === "" ? "default" : name;
     lives.set(key, use);
+    shapes.set(key, shapesOf(tree, fn, originsIn(tree, fn).of));
     const openings = rootTagsOf(fn);
     if (openings.some((opening) => providedContext(opening) !== undefined && providedElement(opening) === undefined)) rootless.set(key, use);
     const targetsIn = (tags: readonly JsxTagged[]): Target[] => tags.flatMap((opening): Target[] => {
@@ -626,9 +628,9 @@ function rootsOf(tree: SourceFile): Pick<ModulePasses, "roots" | "rootless" | "l
       return isIdentifier(opening.tagName) ? [importedAs(tree, tag) ?? { local: tag }] : [];
     });
     const targets = targetsIn(openings);
-    if (targets.length > 0) roots.set(key, { targets, several: targetsIn(openings.filter(holdsSeveral)), chosen: rootLeaves(fn).length > 1 || targets.some((target) => "held" in target), ...use });
+    if (targets.length > 0) roots.set(key, { targets, chosen: rootLeaves(fn).length > 1 || targets.some((target) => "held" in target), ...use });
   }
-  return { roots, rootless, lives };
+  return { roots, rootless, lives, shapes };
 }
 
 function writtenIn(tree: SourceFile, found: ReturnType<typeof writtenBy>): LiveUse["written"] {
