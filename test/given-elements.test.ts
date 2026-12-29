@@ -1,7 +1,8 @@
 import { deepEqual, equal, match, rejects } from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
+import { check } from "../src/cli/commands/check.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
@@ -192,6 +193,20 @@ export function Live() {
     it("builds with no use of it, or none that gives an element", async () => {
       for (const use of ["", "<Part>a</Part>"]) await mainOf({ ...devFiles, ...kit, "src/pages/index.tsx": `${use === "" ? "" : 'import { Part } from "kit";\n'}${page(use)}` });
     });
+  });
+
+  it("types the event of a handler, and what `<Slot>` takes", async () => {
+    const root = writeSite(`given-elements-types-${process.pid}`, siteOf(`export function Part({ render, children, ...rest }: Props) {
+  let at = $state(0);
+  return <Slot of={render ?? <button type="button" />} {...rest} aria-expanded={at > 0} commandfor="x" class={["a", at > 0 && "b"]} style={{ top: "1px" }} onClick={(event) => { rest.onClick?.(event); at = event.clientX; }}>{children}</Slot>;
+}`, page(`<Part render={<a href="#x" />}>a</Part>`)));
+    const written: string[] = [];
+    try {
+      writeFileSync(`${root}/src/pages/index.tsx`, readFileSync(`${root}/src/pages/index.tsx`, "utf8").replace(/import \* as.*parts;/s, `import { Part } from "../parts";`));
+      equal(await check(root, {}, { out: (text: string) => written.push(text), err: (text: string) => written.push(text) } as Parameters<typeof check>[2]), 0, written.join("\n"));
+    } finally {
+      removeSite(`given-elements-types-${process.pid}`);
+    }
   });
 
   it("lets a component stand twice on one element, each time with another tag on it", async () => {

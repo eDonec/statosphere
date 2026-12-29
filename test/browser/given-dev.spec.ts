@@ -25,6 +25,8 @@ export default () => <main><Demo /><p><Toggle id="beside" render={<Button />}>be
 `,
 };
 
+const titled = `<Button look="ghost" title={\`n \${n}\`} />`;
+const following = `<a href="#a" title={\`now \${n}\`} onClick={() => (n += 1)} />`;
 const site = `given-dev-${process.pid}`;
 let project: DevProject;
 let problems: string[] = [];
@@ -68,9 +70,9 @@ test("edits of a given element reach the page, whatever it was before and is aft
   await pressed(page, "#own", "BUTTON");
   const steps: readonly [from: string, to: string, tag: string, attribute: string, value: string][] = [
     [`<Button look="outline" />`, `<Button look="ghost" />`, "BUTTON", "data-look", "ghost"],
-    [`<Button look="ghost" />`, `<Button look="ghost" title={\`n \${n}\`} />`, "BUTTON", "title", "n 0"],
-    ["<Button look=\"ghost\" title={`n ${n}`} />", "<a href=\"#a\" title={`now ${n}`} onClick={() => (n += 1)} />", "A", "title", "now 0"],
-    ["<a href=\"#a\" title={`now ${n}`} onClick={() => (n += 1)} />", `<a href="#a" class="still" />`, "A", "class", "still"],
+    [`<Button look="ghost" />`, titled, "BUTTON", "title", "n 0"],
+    [titled, following, "A", "title", "now 0"],
+    [following, `<a href="#a" class="still" />`, "A", "class", "still"],
     [` render={<a href="#a" class="still" />}`, ` title="none"`, "BUTTON", "title", "none"],
   ];
   for (const [from, to, tag, attribute, value] of steps) {
@@ -85,7 +87,7 @@ test("edits of a given element reach the page, whatever it was before and is aft
 test("an edit of the part and one of the component given to it reach each element", async ({ page }) => {
   project.edit("src/kit.tsx", "aria-pressed={on} onClick", "aria-pressed={on} data-part=\"new\" onClick");
   for (const place of ["#own", "#beside"]) await expect(page.locator(place)).toHaveAttribute("data-part", "new");
-  project.edit("src/kit.tsx", "data-look={look} {", "data-look={`my ${look}`} {");
+  project.edit("src/kit.tsx", "data-look={look} {", `data-look={\`my \${look}\`} {`);
   await expect(page.locator("#own")).toHaveAttribute("data-look", "my outline");
   await asFresh();
   await pressed(page, "#own", "BUTTON");
