@@ -20,6 +20,8 @@ import {
   exportsOf,
   declarationIn,
   ranExports,
+  declarationAround,
+  isCallExpression,
   isIdentifier,
   isHandlerProp,
   isImportDeclaration,
@@ -996,6 +998,15 @@ function takeAbsent(component: ComponentWork, capture: Capture, prop: string): v
   for (const holder of [...component.states, ...component.channels]) if (holder.capture !== undefined && holder.capture > capture.slot) holder.capture -= 1;
 }
 
+// The context whose value a name holds, or the name before a field.
+function contextBehind(node: Node): string | undefined {
+  const inner = unwrap(node);
+  const id = isPropertyAccessExpression(inner) ? inner.expression : inner;
+  const declaration = isIdentifier(id) ? declarationAround(id) : undefined;
+  const given = declaration !== undefined && isVariableDeclaration(declaration) && declaration.initializer !== undefined ? unwrap(declaration.initializer) : undefined;
+  return given !== undefined && runeOf(given) === "$use" && isCallExpression(given) ? given.arguments[0]?.getText() : undefined;
+}
+
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
   const { queries, session, tree } = work.input;
   for (const component of liveComponents(work)) {
@@ -1031,7 +1042,7 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         }
         else {
           const { path = "", type: inner = undefined, kind = undefined } = queries.obstacle(type, true) ?? {};
-          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind);
+          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind, contextBehind(found));
         }
       }
     }

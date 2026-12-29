@@ -26,6 +26,11 @@ const spread = (inner: string): string =>
 
 const reads = (type: string, body: string, read: string): string => `export function Show({ value, write }: { value: ${type}; write: (value: string) => string }) {\n  void write;\n${body}  let shown = $state("");\n  return <button type="button" onClick={() => (shown = ${read})}>Show {shown}</button>;\n}\n`;
 
+const meter = (value: string, read: string, body = "", attributes = ""): string =>
+  `${imports}const Bar = $context<{ value: number; text: string; show: (n: number) => string }>({ value: 0, text: "", show: String });\nfunction Meter({ value, children }: { value: number; children: Children }) {\n  ${body}\n  return <div ${attributes}><Bar.Provider value={${value}}>{children}</Bar.Provider></div>;\n}\nfunction Value() {\n  const bar = $use(Bar);\n  return <b>{${read}}</b>;\n}\nexport function Page() {\n  let n = $state(1);\n  return <section><button type="button" onClick={() => (n += 1)}>x</button><Meter value={n}><Value /></Meter></section>;\n}\n`;
+
+const chosen = (text: string): string => `export function Page({ label = "a" }: { label?: string }) {\n  let on = $state(false);\n  return <button type="button" onClick={() => (on = !on)}>{${text}}</button>;\n}\n`;
+
 const items = (label: string, read: string): string =>
   `${imports}interface Item { value: string; label: ${label} }\nexport function List({ items }: { items: Item[] }) {\n  let shown = $state("");\n  return <div><button type="button" onClick={() => (shown = ${read})}>Show {shown}</button>{items.map(({ label }) => <p>{label}</p>)}</div>;\n}\n`;
 
@@ -75,6 +80,22 @@ const cases: readonly (Advice & { page: string })[] = [
       reads("string", "  const result = write(value);\n", "result"),
       'function Inner({ onWrite }: { onWrite?: (value: string) => void }) {\n  return <button type="button" onClick={() => onWrite?.("a")}>x</button>;\n}\nexport function Show({ value }: { value: string; write: unknown }) {\n  let shown = $state(value);\n  return <div><Inner onWrite={(next) => (shown = next)} />{shown}</div>;\n}\n',
     ],
+  },
+  {
+    name: "a function of the provider that a reader calls",
+    code: "SS1131",
+    fix: /^Give what it makes as a field of its own, where `<Bar\.Provider>` stands, `value=\{\{ text: show\(…\) \}\}`, and read `bar\.text` here\. A reader in the browser can call a function of the provider only where that function reads state\.$/,
+    page: page("<Page />"),
+    refused: meter('{ value, show: (n) => n + "%", text: "" }', "bar.show(bar.value)"),
+    applied: [meter("{ value, show, text: show(value) }", "bar.text").replace("const Bar", 'const show = (n: number): string => n + "%";\nconst Bar'), meter("{ value, show: (n) => n + unit, text: \"\" }", "bar.show(bar.value)", 'let unit = $state("%");', "onClick={() => (unit += \"%\")}")],
+  },
+  {
+    name: "a condition whose text may be nothing",
+    code: "SS1900",
+    fix: /^Make a text of it: `\{\(on \? label : undefined\) \?\? ""\}` where it can be empty,/,
+    page: page("<Page />"),
+    refused: chosen("on ? label : undefined"),
+    applied: [chosen('(on ? label : undefined) ?? ""')],
   },
   {
     name: "a value of an unknown type",

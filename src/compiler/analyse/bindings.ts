@@ -398,12 +398,13 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
         );
       }
       if (target.kind === "text" && shape !== "string" && shape !== "number") {
+        const text = isConditionalExpression(node) || isBinaryExpression(node) ? `(${node.getText()})` : node.getText();
         refuse(
           work,
           node,
           "A text binding whose type is not `string` or `number`",
           `The browser writes this text itself${causeOf(work, component, binding)}, and \`${node.getText()}\` has the type \`${type === undefined ? "unknown" : work.input.session.typeToString(type)}\`.`,
-          `Make a text of it: \`{${node.getText()} ?? ""}\` where it can be empty, \`{String(${node.getText()})}\` for any other value, or \`{test ? "yes" : "no"}\` for a boolean.`,
+          `Make a text of it: \`{${text} ?? ""}\` where it can be empty, \`{String(${node.getText()})}\` for any other value, or \`{test ? "yes" : "no"}\` for a boolean.`,
         );
       }
       const optional = shape === "general" && type !== undefined && work.input.queries.plain(type);

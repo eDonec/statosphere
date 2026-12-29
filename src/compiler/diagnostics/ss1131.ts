@@ -8,15 +8,19 @@ const inside = (chain: string, path: string, inner: string | undefined): string 
 const ss1131 = {
   code: "SS1131",
   severity: "error",
-  message: (chain: string, type: string, path: string, inner: string | undefined, _kind: "function" | "open" | undefined) =>
+  message: (chain: string, type: string, path: string, inner: string | undefined, _kind: "function" | "open" | undefined, _context?: string) =>
     `Client code reads \`${chain}\`, whose type \`${type}\` cannot be written into the page as JSON.${inside(chain, path, inner)}\nCaptured values are serialised into the HTML and parsed back in the browser.`,
-  fix: (chain: string, _type: string, path: string, inner: string | undefined, kind: "function" | "open" | undefined) => {
+  fix: (chain: string, _type: string, path: string, inner: string | undefined, kind: "function" | "open" | undefined, context?: string) => {
+    if (kind === "function" && context !== undefined) {
+      const [name = "", field = ""] = `${chain}${path}`.split(".");
+      return `Give what it makes as a field of its own, where \`<${context}.Provider>\` stands, \`value={{ text: ${field}(…) }}\`, and read \`${name}.text\` here. A reader in the browser can call a function of the provider only where that function reads state.`;
+    }
     if (inner === undefined) return `Pass less: leave \`${chain}${path}\` out, or give it a type of its own that ends, such as \`Pick<…>\` of what is shown.`;
     if (inner === "undefined") return `Give \`${chain}${path}\` a value in every case, such as \`""\` or \`null\`.`;
     if (kind === "function") return path === "" ? `Call it in the component body and let client code read the result: \`const result = ${chain}(…);\`. A function that the browser has to call is a handler, and its name starts with \`on\`.` : `Leave \`${chain}${path}\` out: call the function in the component body, and let client code read the result.`;
     if (kind === "open") return `Say what \`${chain}${path}\` is with a type that JSON can hold, such as \`string\` or \`string | null\`, in the place of \`${inner}\`.`;
     return "Read a string, number, boolean, array or plain object; convert other values in the component body first.";
   },
-} satisfies DiagnosticDefinition<[chain: string, type: string, path: string, inner: string | undefined, kind: "function" | "open" | undefined]>;
+} satisfies DiagnosticDefinition<[chain: string, type: string, path: string, inner: string | undefined, kind: "function" | "open" | undefined, context?: string]>;
 
 export default ss1131;
