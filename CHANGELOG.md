@@ -46,6 +46,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - In Safari a component could start before the stylesheets of the page had arrived, so an effect that measured an element got a wrong size. A page that links a stylesheet, yours or one of the build, and has a live component now ends with a small inline script that waits for them and removes itself. Its hash is in the policy of the page and in `policy.scripts` of `renderPage`. With `entry: "file"` nothing changes.
 - In Safari a click counts when a text under the pointer is written between the press and the release, wherever it stands, as with a label that follows the press. 0.8.2 did this for rows, for the children of a component and for a prop that follows state. A text costs 33 bytes more for a number and 46 for a string; two or more in one component share a function.
 - A text that something else has split, wrapped or put a comment beside shows the new value everywhere.
+- `stato guide styles` says that a condition leaves a `<template>` as a list does, and how a style looks past it.
 
 ## 0.9.0 (2026-12-29)
 
