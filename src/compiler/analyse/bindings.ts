@@ -311,7 +311,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         found.element = placed?.element ?? expression;
         place = placed?.place;
       }
-      add(component, nodes, found, { kind: "text", ...(place !== undefined && { place }) }, value, found.reads);
+      add(component, nodes, found, { kind: "text", ...(place !== undefined && { place, ...(component.late && found.inRow === undefined && { bare: true }) }) }, value, found.reads);
     });
     nodes.push(...holdBindings(work, component));
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);

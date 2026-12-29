@@ -405,7 +405,8 @@ export type BindingTarget =
   | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
-  | { kind: "text"; place?: TextPlace }
+  // `bare`: the build may write no text there, although a number is never an empty one.
+  | { kind: "text"; place?: TextPlace; bare?: boolean }
   | { kind: "pass"; slot: number; text: string | undefined }
   | { kind: "part"; prop: string | undefined };
 

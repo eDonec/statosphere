@@ -61,7 +61,7 @@ const site = {
   ...devFiles,
   "src/components/parts.tsx": parts,
   "src/pages/index.tsx": 'import { Demo } from "../components/parts";\nexport default function Page() {\n  return <main><Demo /><a href="/still/">Still</a></main>;\n}\n',
-  "src/pages/still.tsx": 'import { Cell, Input, Loud, Picks } from "../components/parts";\nexport default function Page() {\n  return <main><Loud value="a" /><Picks items={["one", "two"]} /><Cell day={3} note="n" /><Cell day={4} /><Input aria-label="x" /><Lines lines={["l"]} /></main>;\n}\n',
+  "src/pages/still.tsx": 'import { Cell, Input, Lines, Loud, Picks } from "../components/parts";\nexport default function Page() {\n  return <main><Loud value="a" /><Picks items={["one", "two"]} /><Cell day={3} note="n" /><Cell day={4} /><Input aria-label="x" /><Lines lines={["l"]} /></main>;\n}\n',
 };
 
 for (const kind of ["build", "dev"] as const) {
