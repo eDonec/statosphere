@@ -1,7 +1,8 @@
 import { sideOf } from "./branches.ts";
 import { type ComponentWork, liveComponents, type Work } from "./index.ts";
-import { listsIn } from "./rows.ts";
+import { hasInstances, listsIn } from "./rows.ts";
 import type { Binding, ConditionalBlock, FlushBlock } from "./model.ts";
+import { ownBitOf, writesUnarrived } from "./unarrived.ts";
 
 // The events Chromium fires in the middle of moving an element that has focus.
 const removalEvents: ReadonlySet<string> = new Set(["blur", "change", "focusout"]);
@@ -66,8 +67,19 @@ function conditionalBlock(component: Planned, index: number, masked: boolean): C
   return { mask: masked ? conditional.mask : undefined, conditional: index, sides: same ? sidesWith(false) : sides };
 }
 
+function setFirst(component: ComponentWork): void {
+  const filled = component.lists.filter(hasInstances);
+  if (!writesUnarrived(component, filled.reduce((all, { mask }) => all | mask, 0), filled)) return;
+  component.first = ownBitOf(component);
+  for (const list of filled) {
+    list.mask |= component.first;
+    list.given |= component.first;
+  }
+}
+
 export function planFlush(work: Work): void {
   for (const component of liveComponents(work)) {
+    if (work.input.part === undefined) setFirst(component);
     const masks = new Set([...component.bindings, ...component.conditionals, ...component.projections, ...component.lists].map(({ mask }) => mask));
     const reentrant = movesRunHandlers(component);
     const selects = component.lists.some(({ given, mask }) => (mask & ~given) !== 0);

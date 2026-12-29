@@ -5,6 +5,7 @@ import type { Capture, ComponentModel, DerivedConstant, MarkedElement, ModuleMod
 import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
 import { listsIn } from "../analyse/rows.ts";
+import { writesUnarrived } from "../analyse/unarrived.ts";
 import type { Splice } from "../splice.ts";
 import { copiesAround, copiesIn, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { heldBack, writeMeets, writeSync, writeWakes } from "./controls.ts";
@@ -444,6 +445,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   if (component.dev) writeChecks(out, component, source);
   writeMeets(out, component, source);
   writeReceive(out, component, source);
+  if (component.late && hasDirty(component) && writesUnarrived(component, keptProps(component))) out.insert(`${indent}$dirty = 0;\n`);
   writeJoin(out, component);
   writeSync(out, component, source);
   writeFirstRows(out, component);

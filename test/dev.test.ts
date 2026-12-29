@@ -162,6 +162,7 @@ describe("the dev server", () => {
           const wrapped = {
             batch: api.batch.bind(api),
             parseConfigFile: api.parseConfigFile.bind(api),
+            readConfigFile: api.readConfigFile.bind(api),
             close: () => api.close(),
             createSnapshot: (options: object) => wrap(api.createSnapshot(options as never)),
           };

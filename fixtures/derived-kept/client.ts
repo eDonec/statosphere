@@ -26,7 +26,7 @@ export function $Calendar($root) {
         const i = +$el.dataset.v;
         $el.ariaLabel = $d_days()[i]!.text;
         { const $u = $d_days()[i]!.on || undefined; ($u ?? false) === false ? $el.removeAttribute("data-on") : $el.setAttribute("data-on", $u === true ? "" : $u); }
-        $el.textContent = $d_days()[i]!.text;
+        ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $d_days()[i]!.text;
       });
     }
   };

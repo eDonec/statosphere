@@ -41,6 +41,7 @@ import { splitFollowed } from "./facts.ts";
 import type { Binding, StateVariable } from "./model.ts";
 import type { Follow } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
+import { ownBitOf } from "./unarrived.ts";
 import { isStarted, keepsInstance, rowRoot } from "./parts.ts";
 import { listsIn } from "./rows.ts";
 import { accessOf } from "./state.ts";
@@ -361,7 +362,8 @@ export function keepLiveProps(work: Work, names: Names): void {
     for (const opening of jsxOpenings(component.fn)) if (!isHostElement(work.tags, opening) && factOf(work, opening)?.late === true) component.fed.push(opening.getStart());
     const live = component.states.filter(isLive);
     if (live.length === 0) continue;
-    const others = ~live.reduce((all, { bit }) => all | (1 << bit), 0);
+    // With no bit to spare, what fills rows or controls at the start marks props too.
+    const others = ownBitOf(component) === 0 ? -1 : ~live.reduce((all, { bit }) => all | (1 << bit), 0);
     const isInBranch = (from: Node): boolean => {
       for (let outer: Node = from.parent; outer !== component.fn; outer = outer.parent) {
         if (component.syntax.bindings.some(({ expression, branch, reads }) => expression === outer && branch !== undefined && (reads & others) !== 0)) return true;

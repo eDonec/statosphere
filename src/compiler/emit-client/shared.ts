@@ -133,7 +133,8 @@ export function writeJoin(out: Splice, component: ComponentModel): void {
     if (channel.kind !== "provider" && told.includes(channel)) out.insert(`${indent}$y${at}.add($flush);\n`);
   });
   const rows = component.lists.filter(hasInstances);
-  const first = rows.reduce((all, { mask }) => all | mask, meetsControls(component) ? 0 : metRows(component));
+  const listed = rows.length === 0 ? 0 : component.first || rows.reduce((all, { mask }) => all | mask, 0);
+  const first = listed | (meetsControls(component) ? 0 : metRows(component));
   const marks = first !== 0 && hasDirty(component) ? `${indent}$dirty |= ${first};\n` : "";
   const later = hasControls(component);
   if (!later) out.insert(marks);
@@ -226,7 +227,7 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
       out.insert(hasDirty(component) ? `${two}Object.is(${local}, ${local} = $n${slot}) || ($dirty |= ${1 << state.bit});\n` : `${two}${local} = $n${slot};\n`);
     });
     writeStarts(out, component, source, two);
-    if (component.dev || liveReads(component) || (waits(component) && needsFlush(component))) out.insert(`${two}${meetsControls(component) ? "$on && " : ""}$flush();\n`);
+    if (needsFlush(component) && (component.dev || liveReads(component) || waits(component))) out.insert(`${two}${meetsControls(component) ? "$on && " : ""}$flush();\n`);
   }
   out.insert(`${indent}});\n`);
 }

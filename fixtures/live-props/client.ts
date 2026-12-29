@@ -2,7 +2,7 @@ import { push as $push, receive as $receive } from "stato:helper/props";
 export function $Badge($root) {
   $receive($root, ([count]) => {
     $root.hidden = count === 0;
-    $root.textContent = count;
+    ($root.lastChild || $root).textContent = count;
   });
 }
 
@@ -34,7 +34,7 @@ export function $Meter($root) {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 1) {
-      $e0.textContent = $l_value;
+      ($e0.lastChild || $e0).textContent = $l_value;
     }
     let $m1 = $mask;
     if ($mask & 2) {
@@ -45,7 +45,7 @@ export function $Meter($root) {
     }
     if ($on1) {
       if ($m1 & 1) {
-        $e1.textContent = $l_value * 2;
+        ($e1.lastChild || $e1).textContent = $l_value * 2;
       }
     }
     if ($live && $mask & 5) {

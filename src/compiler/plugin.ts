@@ -21,7 +21,7 @@ import { type ClientModule, setupReexports } from "./reexports.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, folderOf, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
 import { Asking, isAskedAgain, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
-import { type Aliases, createAliases } from "./aliases.ts";
+import { type Aliases, aliasesOf } from "./aliases.ts";
 import { importedFrom, packageNameOf } from "./package-from.ts";
 import { forgetPackages, isOutside, modulePath, onlyTheSiteHas, packageFolderOf, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
@@ -358,7 +358,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const pages = new Set(options.pages ?? options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
   const siblings = options.siblings ?? createSiblingCache(() => true);
-  const aliases = createAliases(root, session);
+  const aliases = aliasesOf(root, session);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
   const facts = new Map<string, { text: string; found: ModuleFacts }>();
   const files = new Map<string, string>();
@@ -556,6 +556,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   build.onStart(() => {
     forgetPackages();
     external.clear();
+    aliases.forget();
     direct.clear();
     if (options.siblings === undefined) siblings.clear();
     files.clear();
@@ -681,6 +682,12 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     return from === undefined ? path : besideImporter(from);
   };
 
+  // A stylesheet by its name, or by one that `imports` of package.json or `paths` lead to it.
+  const sheetOf = async (specifier: string, importer: string): Promise<ModuleImport | undefined> => {
+    const path = cssFilter.test(specifier) ? cssPath(specifier, besideOf(importer), root, aliases) : await resolveFile(specifier, importer);
+    return path !== undefined && cssFilter.test(path) ? { kind: "css", file: toRootPath(root, path) } : undefined;
+  };
+
   const clientCss = async (path: string, seen: Set<string>): Promise<ModuleImport[]> => {
     if (seen.has(path)) return [];
     seen.add(path);
@@ -688,8 +695,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (holdsComponent(tree)) return [];
     const found: ModuleImport[] = [];
     for (const specifier of runtimeImports(tree)) {
-      if (cssFilter.test(specifier)) {
-        found.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root, aliases)) });
+      const sheet = await sheetOf(specifier, path);
+      if (sheet !== undefined) {
+        found.push(sheet);
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -722,8 +730,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const records: ModuleImport[] = [];
     const seen = new Set<string>([path]);
     for (const specifier of specifiers) {
-      if (cssFilter.test(specifier)) {
-        records.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root, aliases)) });
+      const sheet = await sheetOf(specifier, path);
+      if (sheet !== undefined) {
+        records.push(sheet);
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -803,7 +812,7 @@ const stub = (part: string) => ({ contents: `export const $${part} = () => {};\n
 
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
-  const aliases = createAliases(root, session);
+  const aliases = aliasesOf(root, session);
   const byId = new Map(options.components.map((component) => [component.id, component]));
   const emitted = new WeakMap<Analysis, string>();
   build.onStart(() => options.siteResolve?.forget());

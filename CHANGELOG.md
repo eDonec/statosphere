@@ -7,11 +7,29 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - What a visitor types, ticks or chooses before the script starts, or what the browser puts back after a visit elsewhere, is kept where a control is bound to a prop, an expression, a context or the item of a row. Its `onInput` or `onChange` runs once with the control as `currentTarget`. Until now only a control bound to a state variable of its own component kept it.
 - A component that uses others hundreds of times builds faster.
 
+## 0.8.2 (2026-12-29)
+
+- To change: `$id()` where the browser would run it is `SS1900`: in a handler, an effect, an expression that follows state or a row of a list in state. It compiled, and the script stopped with "$id is not defined". Write `const id = $id();` in the component, or make the row a component.
+- `import "#sheet"`, where `imports` of `package.json` leads to a stylesheet, puts it in the output. It was left out with no error.
+- A site opened through a link, or in a folder given by its short name on Windows (`RUNNER~1`), can use the components of a package. They were "not part of the project".
+- In dev, a change of a config that the `tsconfig.json` of a linked package extends counts at the next change.
+- `stato check` reports a spread that holds an attribute bound to state before it, `<p title={text} {...given}>`, where the object is written in the module. Only the build did.
+- Code in the browser can import a default export that is a value, `export default size` or `export default 7`, from a module that holds a component with a script. The build stopped with "No matching export".
+- In Safari a click counts on a row whose texts are written between the press and the release, as on a day of a calendar that takes the focus at the press. The text was put in the page as a new node, and Safari sends no `click` when the old one is gone. The rows of a list in state were right already; now those of a list the build knows are too, and a component that takes its text from a prop that follows state. It costs such a component 15 bytes for a number and 46 for a string.
+
+## 0.8.1 (2026-12-29)
+
+- An attribute or a text that reads two props which follow state no longer loses one of them when the script starts: `data-both={JSON.stringify({ theme, look })}` became `{"theme":{},"look":"wide"}`. It took a prop that is also read in the rows of a list with a list or a handler of its own, in the value of a control such as `<input value={look}>`, or in a handler of a component that stands in a condition.
+- In dev, a change of `paths` in a config that `tsconfig.json` extends, such as `config/base.json` or one above the site, counts at the next change. The page took the new file with the types of the old one, so a text could stay as it was with no error.
+- Two keys of `paths` that agree up to their `*`, such as `lib/*` and `lib/*x`: the compiler takes the longer one, as esbuild does. A component could be built from one file and get the script of another.
+- A key of `paths` may start with `#`, also for a stylesheet: `import "#/styles.css"`. The build stopped with "Cannot find module".
+- `SS1142` for a prop that may be `null` advises on the type of the prop, and no longer on a first value of state.
+
 ## 0.8.0 (2026-12-29)
 
 - `hidden="until-found"` is written as it stands, from a constant, a computed value, a spread and a binding. It was written as `hidden`, so the search of the browser never found the text.
-- A style name in camel case, `style={{ backgroundColor: x }}`, is an error that names the right one, `"background-color"`. It compiled and the browser ignored it. The type of `style` refuses it too, so an editor shows it.
-- `style` and `class` may follow state and be `undefined`, `null` or `false`: the element then has no such attribute. It was `SS1900`.
+- A style name in camel case, `style={{ backgroundColor: x }}`, is an error that names the right one, `"background-color"`. It compiled and the browser ignored it. The build refuses an object written in the `style` of an element. An object that comes from elsewhere, as through a prop, is only an error of its type, in an editor and in `stato check`.
+- `style` and `class` may follow state and be `undefined`, `null` or `false`: the element then has no such attribute, as in `style={on && "color: red"}`. It was `SS1900`.
 - A condition that reads only whether a handler is given, `{onPick !== undefined ? <b>{n}</b> : <i>{n}</i>}`, is one that the build knows. It was `SS1900`. In a row the browser makes it was `SS1131` where no use of the component gives `onPick`; the row now shows what it shows without one. The error of a text whose type is no text now names what it follows, and the parent that passes it.
 - `onClick={(event) => onPick?.(event, id)}` on an element ships no script where a use of the component does not give `onPick` and it has nothing else to do.
 - A site from `create-stato-site` can import from `src/` with `@/`, as in `import { Card } from "@/components/card"`.
@@ -26,8 +44,10 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - The page of a list in state is smaller where its rows hold components with a script or a list of their own. The data of a row is in the list alone, and a list in a row has its template once. A page of 1000 rows went from 661 KB to 335 KB, and one with a list in each row from 962 KB to 591 KB.
 - The error for a component that writes what a row gives it nowhere, or more than once, names the component and the prop, with line and column. So does the one for a component whose rows hold itself.
 - A component may return one whose event handler reads a prop and whose children stand before other elements: `<Watch name="a"><Chip onPress={…} /></Watch>`, where `Watch` writes `<form onChange={() => save(name)}>{children}<hr /></form>`. The build stopped with "Cannot create property 'write' on string".
-- A state variable has its declared type wherever it is read, and no longer that of its first value. After `let on = $state(false)`, `title={!on && "a"}` wrote `title="false"`, and `href={!on && "/a"}` stopped every update of the component. After `let name: string | null = $state(null)`, `{name && name.length}` was an error of `stato check` and of the build.
+- A state variable has its declared type wherever it is read, and no longer that of its first value. After `let on = $state(false)`, `title={!on && "a"}` wrote `title="false"`, and `href={!on && "/a"}` stopped every update of the component. After `let name: string | null = $state(null)`, `name && name.length` was an error of `stato check` and of the build, also in an attribute, where it now compiles. As a text, `{name && name.length}` is still `SS1900`, because it may be `null`.
+- In dev, a component that reads a prop from state only in a handler no longer stops the update of its parent with "$flush is not defined".
 - To change: a text such as `{!on && "a"}` after `let on = $state(false)` is now `SS1900`, as it is for any other boolean. It compiled, and showed "false". Write `{on ? "" : "a"}`.
+- To change: a state that is declared wider than its first value has the declared type too. After `let v: string | null = $state("a")`, the text `{v}` is `SS1900`, as for `string | undefined`, `string | number` and `boolean | "mixed"`: write what stands there for the other type, `{v ?? ""}`, or `{String(v)}` for a number. After `let user: User | undefined = $state(first)`, `user.name` is an error of `stato check`, since `user` may be `undefined`.
 
 ## 0.7.0 (2026-12-29)
 

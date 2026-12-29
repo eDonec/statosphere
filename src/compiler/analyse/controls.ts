@@ -9,6 +9,7 @@ import type { Binding, ControlRead, Meeting, Range } from "./model.ts";
 import { listsIn } from "./rows.ts";
 import { emptyStart, rowsAround } from "./starts.ts";
 import { isHostElement } from "./tags.ts";
+import { ownBitOf, writesUnarrived } from "./unarrived.ts";
 
 const valueControls: ReadonlySet<string> = new Set(["input", "select", "textarea"]);
 const fixedValues: ReadonlySet<string> = new Set(["checkbox", "radio", "button", "submit", "reset", "hidden", "image"]);
@@ -34,8 +35,9 @@ export function checkControls(work: Work, types: ReadonlyMap<Node, Type>): Reado
       if (control !== true || target.kind !== "property") continue;
       const shape = target.optional === true ? queries.givenShape(type) : queries.shape(type);
       if (target.name === "checked" ? shape === "boolean" : shape === "string" || shape === "number") continue;
-      reportAt(work, ss1142, value as Node, target.name, work.input.session.typeToString(type));
       const read = component.states.filter(({ name }) => name === unwrap(value as Node).getText());
+      const prop = component.receives.find(({ state }) => state !== undefined && read.includes(state))?.prop;
+      reportAt(work, ss1142, value as Node, target.name, work.input.session.typeToString(type), ...(prop === undefined ? [] : [prop]));
       for (const state of read) {
         const initial = component.syntax.initials.get(state);
         if (initial !== undefined) refused.add(initial);
@@ -139,8 +141,8 @@ export function findControls(work: Work, names: Names): void {
       if (control === true && isJsxElement(element)) binding.mask |= contentsMask(component, { start: element.openingElement.end, end: element.end });
     }
     const meets = meetingsOf(component, [...others, ...inLists]).filter(({ binding }) => isRendered(work, component, component.syntax.bindingFor.get(binding)?.element as Node));
-    const ownBit = 1 << (component.states.length + 1);
-    if (written !== 0 && component.effects.some(({ mask }) => mask !== 0) && component.states.length < 30) {
+    const ownBit = ownBitOf(component);
+    if (written !== 0 && ownBit !== 0 && (component.effects.some(({ mask }) => mask !== 0) || writesUnarrived(component, written, others))) {
       for (const binding of others) binding.mask |= ownBit;
       written = ownBit;
     }
